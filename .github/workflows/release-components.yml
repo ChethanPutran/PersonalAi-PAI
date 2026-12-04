@@ -40,7 +40,7 @@ jobs:
         run: |
           git fetch origin main
           [ "$GITHUB_SHA" = "$(git rev-parse origin/main)" ] || { echo "::error::release tags must point at the current tip of main (an old commit cannot be released under a new version)"; exit 1; }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install packaging
       - name: The version in the repo must equal the tag (the installer asks pip for exactly this version)
@@ -158,7 +158,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - name: Build a wheelhouse (the venv installer installs ONLY from it, offline)
         run: |
@@ -209,7 +209,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install ./device
       - uses: actions/download-artifact@v4
