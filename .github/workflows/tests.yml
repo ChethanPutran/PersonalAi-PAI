@@ -8,10 +8,10 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, voice-enabled-features]
     paths-ignore: ["**.md", "frontend/**", "plugin_registry/**"]
   pull_request:
-    branches: [main]
+    branches: [main, voice-enabled-features]
     paths-ignore: ["**.md", "frontend/**", "plugin_registry/**"]
   workflow_dispatch:
 
