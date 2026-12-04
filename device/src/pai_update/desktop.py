@@ -1,0 +1,250 @@
+"""``pai-desktop-update``: keeps the Linux desktop app (the Flutter bundle) up to date.
+
+A GUI app must not restart under the user, so updates are staged while it runs and applied the next time it starts:
+
+    pai-desktop-update launch        what the menu entry runs. Applies a staged update, starts the app, keeps checking and
+                                     downloading in the background, confirms the new version after it has stayed up,
+                                     and returns to the previous version when the new one cannot stay up
+    pai-desktop-update setup ...     one-time: adopt an unpacked bundle as version X and write the menu entry
+    pai-desktop-update status | check | install | rollback
+
+Layout (``$PAI_APP_ROOT``, default ``~/.local/share/pai-app``)::
+
+    app/slots/1.4.0/ pai_mobile lib/ data/ ...     previous versions kept for rollback
+    app/current -> slots/1.4.0                     the one thing an update switches (atomic)
+    update-state.json, staging/                    state and verified downloads
+
+The same signed manifests and checks as everywhere else (``pai_update``): signature, signed sha256 + size, safe
+archive extraction, boot counting, automatic rollback.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import platform as _platform
+import shutil
+import signal
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
+
+from .errors import DownloadError, UpdateError
+from .installers.slot import SlotInstaller
+from .manager import LAUNCHER_ENV, UpdateManager
+from .settings import ComponentPolicy, UpdateSettings
+from .source import HttpSource
+from .state import StateStore
+from .versioning import Channel, require_version
+
+logger = logging.getLogger("pai_update.desktop")
+
+COMPONENT = "app"
+BINARY = "pai_mobile"          # BINARY_NAME in frontend/linux/CMakeLists.txt
+
+
+def default_root() -> Path:
+    return Path(os.environ.get("PAI_APP_ROOT") or Path.home() / ".local/share/pai-app")
+
+
+def _arch() -> str:
+    m = _platform.machine().lower()
+    return {"amd64": "x86_64", "aarch64": "arm64"}.get(m, m)
+
+
+class _OfflineSource:
+    """Used at launch: never wait for the network. The manager then falls back to its last VERIFIED manifest, and an
+    already downloaded (and re-verified) update file is used as is."""
+
+    async def fetch_manifest(self, channel, etag=None):
+        raise DownloadError("offline (launch must not wait for the network)")
+
+    async def download(self, artifact, dest, progress=None):
+        raise DownloadError("offline (launch does not download)")
+
+
+class DesktopUpdater:
+    def __init__(self, root: Path, settings: Optional[UpdateSettings] = None, *, source: Any = None,
+                 confirm_after: Optional[float] = None, stable_seconds: float = 60.0,
+                 backoff: Sequence[float] = (1, 2, 5, 10, 30)) -> None:
+        self.root = Path(root)
+        env_channel = os.environ.get("PAI_UPDATE_CHANNEL")
+        self.settings = settings or UpdateSettings(**({"channel": Channel(env_channel.lower())} if env_channel else {}))
+        self.installer = SlotInstaller(self.root, COMPONENT, required_files=(BINARY,))
+        self._source = source
+        self.confirm_after = self.settings.confirm_after_seconds if confirm_after is None else confirm_after
+        self.stable_seconds, self.backoff = stable_seconds, list(backoff)
+        self._stopping = False
+        self._child: Optional[asyncio.subprocess.Process] = None
+
+    # ---- manager construction ------------------------------------------------------------------------
+    def manager(self, *, online: bool, auto_install: bool = False) -> UpdateManager:
+        settings = self.settings.model_copy(deep=True)
+        settings.components[COMPONENT] = ComponentPolicy(
+            **{**settings.policy_for(COMPONENT).model_dump(), "auto_install": auto_install})
+        source = self._source if self._source is not None and online else (
+            HttpSource(settings.base_url, allowed_hosts=settings.allowed_hosts,
+                       rate_limit_kbps=settings.download_rate_limit_kbps) if online else _OfflineSource())
+        return UpdateManager(
+            settings=settings, state=StateStore(self.root / "update-state.json"), source=source,
+            installers={COMPONENT: self.installer}, platform="linux", arch=_arch(), staging_dir=self.root / "staging")
+
+    # ---- one-time setup --------------------------------------------------------------------------------
+    def setup(self, bundle: Path, version: str, *, desktop_entry: bool = False, exe: Optional[str] = None) -> Path:
+        require_version(version)
+        bundle = Path(bundle)
+        if not (bundle / BINARY).is_file():
+            raise SystemExit(f"{bundle} does not contain {BINARY}: point --from at the unpacked bundle")
+        if self.installer.current.is_symlink():
+            raise SystemExit(f"already set up ({self.installer.current} exists); use `install` to update")
+        dest = self.installer.slot_path(version)
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(bundle, dest, symlinks=True)
+        self.installer.adopt(version)
+        if desktop_entry:
+            apps = Path.home() / ".local/share/applications"
+            apps.mkdir(parents=True, exist_ok=True)
+            entry = apps / "pai.desktop"
+            entry.write_text(
+                "[Desktop Entry]\nType=Application\nName=PAI\nComment=Personal AI\n"
+                f"Exec={exe or shutil.which('pai-desktop-update') or 'pai-desktop-update'} launch\n"
+                "Terminal=false\nCategories=Utility;\n", encoding="utf-8")
+        return dest
+
+    # ---- applying a staged update (at launch, before the window exists) ----------------------------------
+    async def apply_staged(self) -> Optional[str]:
+        """Install a previously downloaded, still-valid update. Never touches the network; any problem means
+        "start the current version"."""
+        mgr = self.manager(online=False)
+        try:
+            await mgr.check()
+            cand = next((c for c in mgr.last_result.candidates if c.component_id == COMPONENT and c.installable), None)
+            st = mgr.state.read().components.get(COMPONENT)
+            if cand is None or st is None or st.staged is None or st.staged.version != cand.version:
+                return None
+            if st.pending is not None:
+                return None
+            res = await mgr.install(cand)
+            logger.info("applied update %s: %s", cand.version, res.status)
+            return cand.version if res.status != "rolled_back" else None
+        except UpdateError as exc:
+            logger.warning("could not apply the staged update: %s", exc)
+            return None
+
+    async def _count_boot(self) -> List[str]:
+        os.environ.pop(LAUNCHER_ENV, None)              # this process counts the boot; the app must not
+        report = await self.manager(online=False).startup()
+        return report.rolled_back
+
+    # ---- the launch loop -----------------------------------------------------------------------------------
+    def _on_signal(self, signum: int, _frame=None) -> None:
+        self._stopping = True
+        if self._child and self._child.returncode is None:
+            self._child.send_signal(signum)
+
+    async def launch(self, extra_args: Sequence[str] = ()) -> int:
+        for s in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(s, self._on_signal)
+        streak = 0
+        while not self._stopping:
+            await self.apply_staged()
+            rolled = await self._count_boot()
+            if rolled:
+                logger.warning("rolled back %s before starting", ", ".join(rolled))
+            cur = self.installer.current_path()
+            if cur is None:
+                print(f"nothing installed at {self.installer.current}; run `pai-desktop-update setup`", file=sys.stderr)
+                return 2
+            started = time.monotonic()
+            self._child = await asyncio.create_subprocess_exec(str(cur / BINARY), *extra_args,
+                                                               env={**os.environ, LAUNCHER_ENV: "1"}, cwd=str(cur))
+            stop = asyncio.Event()
+            background = [asyncio.create_task(self._confirm_later(stop)),
+                          asyncio.create_task(self._keep_staging(stop))]
+            code = await self._child.wait()
+            self._child = None
+            stop.set()
+            for t in background:
+                t.cancel()
+            await asyncio.gather(*background, return_exceptions=True)
+            if self._stopping or code == 0:
+                return 0 if code in (0, -signal.SIGTERM, -signal.SIGINT) else code
+            streak = 1 if time.monotonic() - started >= self.stable_seconds else streak + 1
+            delay = self.backoff[min(streak - 1, len(self.backoff) - 1)]
+            logger.error("the app exited with %s after %.1fs; restarting in %.0fs", code, time.monotonic() - started, delay)
+            await asyncio.sleep(delay)
+        return 0
+
+    async def _confirm_later(self, stop: asyncio.Event) -> None:
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=self.confirm_after)
+            return                                       # it exited first: not confirmed
+        except asyncio.TimeoutError:
+            pass
+        await self.manager(online=False).confirm(COMPONENT)
+
+    async def _keep_staging(self, stop: asyncio.Event) -> None:
+        """Check and DOWNLOAD while the app runs (no install: that waits for the next launch)."""
+        try:
+            await self.manager(online=True, auto_install=False).run_forever(stop, initial_delay=60.0)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("background update check failed")
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+    p = argparse.ArgumentParser(prog="pai-desktop-update")
+    p.add_argument("--root", type=Path, default=None)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("setup")
+    s.add_argument("--from", dest="bundle", required=True, type=Path, help="the unpacked bundle directory")
+    s.add_argument("--version", required=True)
+    s.add_argument("--desktop-entry", action="store_true")
+    launch = sub.add_parser("launch")
+    launch.add_argument("args", nargs="*")
+    for name in ("status", "check", "install", "rollback"):
+        sub.add_parser(name)
+    a = p.parse_args(argv)
+    up = DesktopUpdater(a.root or default_root())
+    try:
+        if a.cmd == "setup":
+            print(f"installed {up.setup(a.bundle, a.version, desktop_entry=a.desktop_entry)}")
+            return 0
+        if a.cmd == "launch":
+            return asyncio.run(up.launch(a.args))
+        return asyncio.run(_oneshot(up, a.cmd))
+    except UpdateError as exc:
+        print(f"error ({exc.code}): {exc}", file=sys.stderr)
+        return 1
+
+
+async def _oneshot(up: DesktopUpdater, cmd: str) -> int:
+    mgr = up.manager(online=True, auto_install=False)
+    if cmd in ("status", "check"):
+        if cmd == "check":
+            await mgr.check()
+        print(json.dumps(await mgr.status(), indent=2, default=str))
+        return 0
+    if cmd == "install":
+        await mgr.check()
+        cand = next((c for c in mgr.last_result.candidates if c.component_id == COMPONENT), None)
+        if cand is None:
+            print("already up to date")
+            return 0
+        await mgr.download(cand)
+        res = await mgr.install(cand)
+        print(f"{res.version}: {res.status}. It runs the next time you start the app.")
+        return 0
+    ok = await up.manager(online=False).rollback(COMPONENT, "requested on the command line")
+    print("rolled back" if ok else "nothing to roll back to")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

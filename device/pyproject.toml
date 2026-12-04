@@ -15,6 +15,8 @@ dependencies = [
     "pydantic>=2.0",
     "argcomplete>=3.0",
     "pyyaml>=6.0",
+    "packaging>=24.0",            # pai_update: version and channel rules
+    "cryptography>=42.0",         # pai_update: Ed25519 verification of signed update manifests
 ]
 
 [project.optional-dependencies]
@@ -27,9 +29,16 @@ documents = ["pypdf>=4.0"]
 [project.scripts]
 pai-server = "pai_device._entry:main"      # the device agent (kept name; not the API server)
 pai-device = "pai_device.cli:entry"       # the CLI; no arguments / `run` starts the agent
+pai-update-launcher = "pai_update.launcher:main"   # runs the current version, restarts for updates, rolls back
+pai-updater = "pai_update.sidecar:main"             # Docker sidecar: updates the backend container by image digest
+pai-desktop-update = "pai_update.desktop:main"      # Linux desktop app: stage updates, apply at next launch, roll back
+pai-update-tool = "pai_update.tool:main"           # release side: keygen, describe, build + sign manifests, verify
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+pai_update = ["trusted_keys.json"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

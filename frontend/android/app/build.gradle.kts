@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -9,6 +10,13 @@ plugins {
 
     // Google services (Firebase). Requires android/app/google-services.json.
     id("com.google.gms.google-services")
+}
+
+// Release signing: android/key.properties is written by CI (release-components.yml) from secrets and is gitignored.
+// Updates only install over an existing app when signed with the SAME key, so keep this keystore safe.
+val keyProps = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
 }
 
 android {
@@ -66,11 +74,23 @@ android {
         }
     }
 
+    signingConfigs {
+        if (keyProps.isNotEmpty()) {
+            create("release") {
+                storeFile = file(keyProps.getProperty("storeFile"))
+                storePassword = keyProps.getProperty("storePassword")
+                keyAlias = keyProps.getProperty("keyAlias")
+                keyPassword = keyProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Replace with release keystore before publishing to Play Store.
-            // Using debug signing in release builds is insecure and will be rejected.
-            signingConfig = signingConfigs.getByName("debug")
+            // Real release key when key.properties exists (CI); local builds fall back to debug signing and
+            // cannot update an installed release build.
+            signingConfig = if (keyProps.isNotEmpty()) signingConfigs.getByName("release")
+                            else signingConfigs.getByName("debug")
         }
     }
 }

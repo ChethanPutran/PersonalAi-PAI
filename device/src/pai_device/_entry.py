@@ -64,11 +64,13 @@ def _configure_logging(log_dir: Path, verbose_http: bool = False) -> None:
 
 
 def _run_once(cfg: DeviceConfig) -> int:
+    agent = DeviceAgent(cfg)
     try:
-        asyncio.run(DeviceAgent(cfg).run())
+        asyncio.run(agent.run())
     except KeyboardInterrupt:
         pass
-    return 0
+    # 75 = "an update was installed, start me again" (pai-update-launcher does); 0 otherwise.
+    return getattr(getattr(agent, "updater", None), "exit_code", 0) or 0
 
 
 def _spawn_child() -> subprocess.Popen:

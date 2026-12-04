@@ -486,3 +486,13 @@ admin:
   history_enabled: true
   history_dir: ./data/admin_history
   history_retention_days: 7     # events + finished DAG runs older than this are deleted
+
+# Automatic updates (signed manifests published by GitHub Actions; see device/src/pai_update/README.md).
+# Nothing is installed until a trusted signing key exists (device/src/pai_update/trusted_keys.json or trusted_keys below).
+update:
+  enabled: true
+  channel: stable                  # stable | beta | dev
+  check_interval_hours: 6
+  # components:                    # per component: channel, auto_download, auto_install, pin, max_version, managed_by
+  #   "plugin:desktop": {channel: beta}
+  #   backend: {auto_install: false}

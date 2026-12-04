@@ -1,0 +1,71 @@
+# Aggregate every component release into the SIGNED per-channel manifests clients poll
+# (stable.json / beta.json / dev.json on the rolling release `update-manifests`).
+#
+# Runs after a release, weekly (re-signs so a manifest never expires), and on demand. This is the ONLY job that sees
+# the signing key (secret PAI_UPDATE_SIGNING_KEY, environment `update-signing`: add required reviewers to it if you
+# want a human gate). Clients verify the signature, so GitHub itself is not trusted.
+#
+# One-time setup: `pai-update-tool keygen` locally; store the seed as the secret; commit the PUBLIC key to
+# device/src/pai_update/trusted_keys.json (and the Android client's trusted keys).
+name: update-manifest
+
+on:
+  release:
+    types: [published, edited, deleted]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      rollout:
+        description: 'Staged rollout overrides, JSON like {"app": {"1.4.0": 25}}'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-manifest
+  cancel-in-progress: false           # queue, so a sequence number is never reused
+
+jobs:
+  build:
+    # the manifest release itself must not retrigger this workflow
+    if: github.event_name != 'release' || github.event.release.tag_name != 'update-manifests'
+    runs-on: ubuntu-latest
+    environment: update-signing
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install ./device
+      - name: Collect descriptors from published releases
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p desc prev
+          gh release list --limit 300 --json tagName,isDraft --jq '.[] | select(.isDraft|not) | .tagName' | while read -r tag; do
+            [ "$tag" = update-manifests ] && continue
+            mkdir -p "desc/$tag"
+            gh release download "$tag" --pattern component.json --dir "desc/$tag" 2>/dev/null || rmdir "desc/$tag"
+          done
+          # plugin releases publish their descriptor the same way (release-plugin.yml)
+          find desc -name component.json | wc -l
+          gh release download update-manifests --dir prev --pattern '*.json' 2>/dev/null || echo "first publication"
+      - name: Build, sign and self-check
+        env:
+          PAI_UPDATE_SIGNING_KEY: ${{ secrets.PAI_UPDATE_SIGNING_KEY }}
+          ROLLOUT: ${{ github.event.inputs.rollout }}
+        run: |
+          [ -n "$PAI_UPDATE_SIGNING_KEY" ] || { echo "::error::PAI_UPDATE_SIGNING_KEY is not set"; exit 1; }
+          args=(--descriptors desc --out out --repository "$GITHUB_REPOSITORY" --previous prev --require-tag-dirs)
+          if [ -n "$ROLLOUT" ]; then echo "$ROLLOUT" > rollout.json; args+=(--rollout rollout.json); fi
+          pai-update-tool build "${args[@]}"
+          for ch in stable beta dev; do pai-update-tool verify "out/$ch.json" --channel "$ch"; done
+      - name: Publish (rolling release, replaced in place)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view update-manifests >/dev/null 2>&1 || \
+            gh release create update-manifests --title "Update manifests" --prerelease \
+              --notes "Signed update manifests. Machine-read; do not edit."
+          gh release upload update-manifests out/stable.json out/beta.json out/dev.json --clobber

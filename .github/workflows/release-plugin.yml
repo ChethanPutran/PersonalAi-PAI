@@ -60,6 +60,19 @@ jobs:
       - name: Package the plugin version named by the tag
         run: pai-package-plugin "$GITHUB_REF_NAME" --out dist       # also verifies tag <-> folder <-> manifest version
 
+      - name: Registry bundle + update descriptor (what the UpdateManager installs)
+        run: |
+          pip install ./device
+          rest="${GITHUB_REF_NAME#plugin/}"; pid="${rest%%/v*}"; ver="${rest##*/v}"
+          bundle="${pid}-${ver}-registry.tar.gz"
+          # the whole version folder, so every platform's manifest and artifact is present (deterministic)
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2020-01-01 00:00Z' \
+              -C plugin_registry/plugins -czf "dist/$bundle" "$pid/$ver"
+          pai-update-tool describe --id "plugin:$pid" --version "$ver" --out dist/component.json \
+            --summary "$pid $ver" --restart none \
+            --artifact "any:any:registry.tar.gz:dist/$bundle:https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/$bundle"
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS)
+
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
@@ -68,4 +81,5 @@ jobs:
           files: |
             dist/*.tar.gz
             dist/SHA256SUMS
+            dist/component.json
           fail_on_unmatched_files: true

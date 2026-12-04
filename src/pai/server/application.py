@@ -16,6 +16,7 @@ from pai.api.routes.push_tokens import router as push_tokens_router
 from pai.api.routes import observability as observability_routes
 from pai.api.routes import voice as voice_routes
 from pai.api.routes import admin as admin_routes
+from pai.api.routes import updates as updates_routes
 from pai.api.admin.static_app import AdminStaticFiles, ADMIN_STATIC_DIR
 from pai.app_context import PAIAppContext
 from pai.config.app import Config
@@ -66,6 +67,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     app.include_router(chat.router, prefix=config.api.prefix)
     app.include_router(voice_routes.router, prefix=config.api.prefix)
     app.include_router(agents_routes.router, prefix=config.api.prefix)
+    app.include_router(updates_routes.router, prefix=config.api.prefix)
     if config.admin.enabled:
         app.include_router(admin_routes.router, prefix=config.api.prefix)
         # JS/CSS modules for the new tabs of the EXISTING admin page (GET {prefix}/system/admin).

@@ -1,0 +1,64 @@
+# PAI backend + Caddy (automatic HTTPS) for a single VM.
+# Run from this folder:  docker compose up -d --build
+# Needs a .env next to this file (see .env.example and init-env.sh).
+#
+# Only Caddy publishes ports (80, 443). The backend is reachable inside the compose network only.
+name: pai
+
+services:
+  pai:
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile.backend
+    image: ${PAI_BACKEND_IMAGE:-pai-backend:local}      # pai-updater points this at a signed image digest
+    env_file: .env
+    environment:
+      TZ: Asia/Kolkata
+    volumes:
+      - pai-data:/app/data
+      - pai-logs:/app/logs
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    depends_on:
+      - pai
+    environment:
+      PAI_DOMAIN: ${PAI_DOMAIN:?set PAI_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+  # Automatic backend updates (opt-in):  docker compose --profile updater up -d
+  # Needs the Docker socket, which is root-equivalent on this VM. It only pulls image DIGESTS that a trusted key
+  # signed, but if you do not want that trade-off, leave this profile off and update with `git pull && docker compose up -d --build`.
+  pai-updater:
+    profiles: ["updater"]
+    build:
+      context: ../..
+      dockerfile: deploy/gcp/Dockerfile.updater
+    environment:
+      PAI_UPDATE_DEPLOY_DIR: ${PAI_DEPLOY_DIR:?set PAI_DEPLOY_DIR to the absolute path of this folder}
+      PAI_UPDATE_IMAGE: ${PAI_UPDATE_IMAGE:?set PAI_UPDATE_IMAGE, e.g. ghcr.io/<owner>/<repo>-backend}
+      PAI_UPDATE_CHANNEL: ${PAI_UPDATE_CHANNEL:-stable}
+      PAI_UPDATE_HEALTH_URL: http://pai:8000/api/v1/system/health
+      COMPOSE_PROJECT_NAME: pai
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${PAI_DEPLOY_DIR}:${PAI_DEPLOY_DIR}
+      - updater-state:/state
+    restart: unless-stopped
+
+volumes:
+  updater-state:
+  pai-data:
+  pai-logs:
+  caddy-data:
+  caddy-config:

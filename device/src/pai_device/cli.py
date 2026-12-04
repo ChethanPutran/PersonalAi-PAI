@@ -759,6 +759,9 @@ def entry(argv: Optional[List[str]] = None) -> int:
     """The ``pai-device`` command: the CLI, or the agent when started the old way (no arguments,
     ``run``, or the agent's own flags), so existing service files keep working."""
     args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] == "update":                       # offline-capable: no login needed
+        from .updater import cli as update_cli
+        return update_cli(args[1:])
     if not args or args[0] == "run" or args[0].startswith(AGENT_FLAGS):
         return _run_agent(args[1:] if args and args[0] == "run" else args)
     return main(args)

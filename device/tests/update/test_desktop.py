@@ -1,0 +1,104 @@
+"""Linux desktop app: stage while running, apply at next launch, confirm, roll back, with REAL child processes."""
+import asyncio
+import time
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from pai_update.desktop import BINARY, DesktopUpdater
+from pai_update.settings import UpdateSettings
+from pai_update.versioning import Channel
+
+from .helpers import FakeSource, manifest, new_signer, release, signed, tar_gz
+
+pytestmark = pytest.mark.asyncio
+
+
+def bundle_files(script: str, version: str):
+    return {BINARY: f"#!/bin/sh\n{script}\n", "VERSION": version, "data/x.txt": version}
+
+
+class World:
+    def __init__(self, tmp_path, **settings_kw):
+        self.tmp = tmp_path
+        self.signer = new_signer()
+        self.source = FakeSource()
+        self.seq = 0
+        self.settings = UpdateSettings(trusted_keys={self.signer.key_id: self.signer.public_b64()}, **settings_kw)
+        self.root = tmp_path / "app"
+        src = tmp_path / "bundle"
+        (src / "data").mkdir(parents=True)
+        (src / BINARY).write_text("#!/bin/sh\nexit 0\n")
+        (src / BINARY).chmod(0o755)
+        self.updater(confirm_after=0.2).setup(src, "1.0.0")
+
+    def updater(self, **kw) -> DesktopUpdater:
+        return DesktopUpdater(self.root, self.settings, source=self.source, backoff=(0,), stable_seconds=999, **kw)
+
+    def publish(self, version: str, script: str):
+        blob = tar_gz(bundle_files(script, version), exec_names=(BINARY,))
+        rel = release("app", version, blob)
+        self.source.serve(rel.artifacts[0], blob)
+        self.seq += 1
+        now = datetime.now(timezone.utc)
+        self.source.publish(Channel.STABLE, signed(manifest(Channel.STABLE, [rel], sequence=self.seq,
+                                                            generated=now - timedelta(hours=1)), self.signer))
+
+    async def stage(self):
+        mgr = self.updater().manager(online=True, auto_install=False)
+        await mgr.run_cycle()                      # downloads (auto_install is off)
+        return mgr
+
+
+async def test_setup_refuses_a_directory_without_the_app(tmp_path):
+    with pytest.raises(SystemExit):
+        DesktopUpdater(tmp_path / "r").setup(tmp_path, "1.0.0")
+
+
+async def test_update_is_staged_while_running_and_not_installed_until_next_launch(tmp_path):
+    w = World(tmp_path)
+    w.publish("1.1.0", "exit 0")
+    mgr = await w.stage()
+    assert await w.updater().installer.current_version() == "1.0.0"          # staged only
+    assert mgr.state.read().components["app"].staged.version == "1.1.0"
+
+
+async def test_next_launch_applies_runs_and_confirms_the_new_version(tmp_path):
+    w = World(tmp_path)
+    w.publish("1.1.0", "sleep 0.6; exit 0")
+    await w.stage()
+    assert await w.updater(confirm_after=0.2).launch() == 0
+    assert await w.updater().installer.current_version() == "1.1.0"
+    st = w.updater().manager(online=False).state.read().components["app"]
+    assert st.pending is None and st.installed == "1.1.0" and st.previous == "1.0.0"
+
+
+async def test_launch_without_network_uses_only_what_is_already_staged(tmp_path):
+    w = World(tmp_path)
+    w.publish("1.1.0", "exit 0")                        # published but never downloaded
+    t = time.monotonic()
+    assert await w.updater().launch() == 0
+    assert time.monotonic() - t < 5
+    assert await w.updater().installer.current_version() == "1.0.0"
+
+
+async def test_a_new_version_that_keeps_crashing_is_rolled_back_and_the_old_one_runs(tmp_path):
+    w = World(tmp_path, max_boot_attempts=2)
+    w.publish("1.1.0", "exit 1")
+    await w.stage()
+    assert await w.updater().launch() == 0              # ends by running 1.0.0, which exits 0
+    assert await w.updater().installer.current_version() == "1.0.0"
+    st = w.updater().manager(online=False).state.read().components["app"]
+    assert "1.1.0" in st.bad and st.pending is None
+
+
+async def test_a_tampered_download_is_never_applied(tmp_path):
+    w = World(tmp_path)
+    w.publish("1.1.0", "exit 0")
+    url = next(iter(w.source.blobs))
+    good = w.source.blobs[url]
+    w.source.blobs[url] = good[:-5] + b"XXXXX"
+    mgr = await w.stage()                               # the cycle logs the integrity failure and moves on
+    assert mgr.state.read().components["app"].staged is None
+    assert await w.updater().launch() == 0
+    assert await w.updater().installer.current_version() == "1.0.0"
