@@ -26,6 +26,12 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Tests that start the app need these settings to exist. They are throwaway CI-only values, not real secrets.
+    env:
+      SECURITY__JWT_SECRET: ci-test-only-jwt-secret-not-a-real-secret-0123456789
+      SECURITY__ENCRYPTION_KEY: cGFpLWNpLXRlc3Qtb25seS1lbmNyeXB0aW9uLWtleQ==
+      LLM_PROVIDER__API_KEY: ci-test-only-key
+      PAI_LLM_AIROUTER_KEY: ci-test-only-key
     steps:
       - uses: actions/checkout@v4
         with:
