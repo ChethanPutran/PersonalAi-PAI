@@ -1,0 +1,248 @@
+# Build and publish ONE component as a GitHub release plus a descriptor (component.json) for the manifest job.
+#
+#   git tag app/v1.4.0            && git push origin app/v1.4.0              # Android APK + Linux bundle
+#   git tag backend/v1.4.0        && git push origin backend/v1.4.0          # OCI image (ghcr) + wheel bundle
+#   git tag agent/v1.4.0-beta.1   && git push origin agent/v1.4.0-beta.1     # device agent wheel (beta channel)
+#   git tag service/<name>/v1.0.0 && git push ...                            # a service (descriptor only for now)
+#
+# The CHANNEL comes from the version (1.4.0 stable, 1.4.0-beta.N beta, 1.4.0-dev.N dev). Each component has its own
+# version and tag. This workflow never holds the manifest signing key: `update-manifest.yml` does, and it only
+# signs descriptors that were produced here.
+name: release-components
+
+on:
+  push:
+    tags:
+      - "app/v*"
+      - "backend/v*"
+      - "agent/v*"
+      - "service/*/v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-components-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      component: ${{ steps.p.outputs.component }}
+      kind: ${{ steps.p.outputs.kind }}
+      version: ${{ steps.p.outputs.version }}
+      prerelease: ${{ steps.p.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: The tag must be the tip of main
+        run: |
+          git fetch origin main
+          [ "$GITHUB_SHA" = "$(git rev-parse origin/main)" ] || { echo "::error::release tags must point at the current tip of main (an old commit cannot be released under a new version)"; exit 1; }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install packaging
+      - name: The version in the repo must equal the tag (the installer asks pip for exactly this version)
+        run: |
+          python3 - <<'PY'
+          import os, re, sys, tomllib
+          from packaging.version import Version
+          tag = os.environ["GITHUB_REF_NAME"]
+          kind = tag.split("/")[0]
+          files = {"backend": "pyproject.toml", "agent": "device/pyproject.toml"}
+          if kind not in files:
+              sys.exit(0)                      # app is checked against pubspec.yaml in its own job; plugins by pai-package-plugin
+          want = Version(tag.rsplit("/v", 1)[1])
+          have = Version(tomllib.load(open(files[kind], "rb"))["project"]["version"])
+          if want != have:
+              sys.exit(f"::error::tag {tag} says {want} but {files[kind]} says {have}: bump the version, commit, then tag")
+          print(f"{kind} version {have} matches the tag")
+          PY
+      - id: p
+        name: Parse the tag
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          case "$tag" in
+            service/*/v*) kind=service; name="${tag#service/}"; name="${name%%/*}"; component="service:$name" ;;
+            app/v*|backend/v*|agent/v*) kind="${tag%%/*}"; component="$kind" ;;
+            *) echo "::error::unsupported tag $tag"; exit 1 ;;
+          esac
+          version="${tag##*/v}"
+          python3 - "$version" <<'PY'
+          import re, sys
+          v = sys.argv[1]
+          if not re.fullmatch(r"\d+\.\d+\.\d+((-|\.)?(a|b|rc|alpha|beta|dev)\.?\d+)?", v):
+              sys.exit(f"::error::{v!r} is not a valid version")
+          PY
+          pre=false; [[ "$version" =~ (beta|dev|alpha|rc|a[0-9]|b[0-9]) ]] && pre=true
+          { echo "component=$component"; echo "kind=$kind"; echo "version=$version"; echo "prerelease=$pre"; } >> "$GITHUB_OUTPUT"
+
+  android:
+    if: needs.meta.outputs.kind == 'app'
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Check the version in the repo matches the tag
+        run: |
+          want="${{ needs.meta.outputs.version }}"
+          have=$(grep -E '^version:' frontend/pubspec.yaml | sed -E 's/version: *([^+]+).*/\1/')
+          [ "$want" = "$have" ] || { echo "::error::pubspec version $have != tag $want (run pai-sync-versions --write)"; exit 1; }
+      - name: Signing key (release keystore; the SAME key every release or Android refuses the update)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::ANDROID_KEYSTORE_B64 secret is not set; a debug-signed APK cannot update an installed release"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > frontend/android/key.properties
+      - name: Build the APK (versionCode from the commit count keeps it monotonic)
+        working-directory: frontend
+        run: |
+          flutter pub get
+          flutter build apk --release --build-number "$(git rev-list --count HEAD)"
+      - name: Stage
+        run: |
+          mkdir -p dist
+          cp frontend/build/app/outputs/flutter-apk/app-release.apk "dist/pai-app-${{ needs.meta.outputs.version }}-android.apk"
+          echo "$(git rev-list --count HEAD)" > dist/versioncode
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: dist, retention-days: 7 }
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" frontend/android/key.properties
+
+  linux-app:
+    if: needs.meta.outputs.kind == 'app'
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev clang cmake pkg-config
+      - name: Build the Linux bundle
+        working-directory: frontend
+        run: |
+          flutter pub get
+          flutter build linux --release
+      - name: "Pack (deterministic - sorted, fixed owner and mtime)"
+        run: |
+          mkdir -p dist
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2020-01-01 00:00Z' \
+            -C frontend/build/linux/x64/release/bundle -czf "dist/pai-app-${{ needs.meta.outputs.version }}-linux-x86_64.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-app, path: dist, retention-days: 7 }
+
+  python-bundle:
+    if: needs.meta.outputs.kind == 'backend' || needs.meta.outputs.kind == 'agent'
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Build a wheelhouse (the venv installer installs ONLY from it, offline)
+        run: |
+          pip install --upgrade pip build
+          mkdir -p dist wheels
+          if [ "${{ needs.meta.outputs.kind }}" = agent ]; then src=device; else src=.; fi
+          if [ "${{ needs.meta.outputs.kind }}" = backend ]; then
+            # the backend depends on pai-device, a workspace member that is not on PyPI: build it first
+            python -m build --wheel --outdir wheels device
+          fi
+          python -m build --wheel --outdir wheels "$src"
+          pip wheel --wheel-dir wheels --find-links wheels "$src" 2>&1 | tail -3
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2020-01-01 00:00Z' \
+            -czf "dist/pai-${{ needs.meta.outputs.kind }}-${{ needs.meta.outputs.version }}-wheelhouse.tar.gz" wheels
+      - uses: actions/upload-artifact@v4
+        with: { name: python-bundle, path: dist, retention-days: 7 }
+
+  image:
+    if: needs.meta.outputs.kind == 'backend'
+    needs: meta
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    timeout-minutes: 60
+    outputs:
+      image: ${{ steps.n.outputs.image }}
+      digest: ${{ steps.b.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: n
+        run: echo "image=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr 'A-Z' 'a-z')-backend" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - id: b
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.backend
+          push: true
+          tags: ${{ steps.n.outputs.image }}:${{ needs.meta.outputs.version }}
+
+  publish:
+    permissions: { contents: write }
+    needs: [meta, android, linux-app, python-bundle, image]
+    if: always() && needs.meta.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install ./device
+      - uses: actions/download-artifact@v4
+        with: { path: staged, merge-multiple: true }
+        continue-on-error: true       # a service tag has no build outputs
+      - name: Describe the release (hashes are computed here, from the exact files that get uploaded)
+        env:
+          COMPONENT: ${{ needs.meta.outputs.component }}
+          KIND: ${{ needs.meta.outputs.kind }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          IMAGE: ${{ needs.image.outputs.image }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          mkdir -p dist; [ -d staged ] && cp staged/* dist/ || true
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          args=(--id "$COMPONENT" --version "$VERSION" --out dist/component.json --summary "$COMPONENT $VERSION")
+          case "$KIND" in
+            app)
+              vc=$(cat dist/versioncode); rm -f dist/versioncode
+              args+=(--artifact "android:any:apk:dist/pai-app-$VERSION-android.apk:$base/pai-app-$VERSION-android.apk#vc=$vc"
+                     --artifact "linux:x86_64:tar.gz:dist/pai-app-$VERSION-linux-x86_64.tar.gz:$base/pai-app-$VERSION-linux-x86_64.tar.gz") ;;
+            backend)
+              args+=(--artifact "linux:any:tar.gz:dist/pai-backend-$VERSION-wheelhouse.tar.gz:$base/pai-backend-$VERSION-wheelhouse.tar.gz"
+                     --oci "docker:$IMAGE@$DIGEST") ;;
+            agent)
+              args+=(--artifact "linux:any:tar.gz:dist/pai-agent-$VERSION-wheelhouse.tar.gz:$base/pai-agent-$VERSION-wheelhouse.tar.gz") ;;
+          esac
+          pai-update-tool describe "${args[@]}"
+          (cd dist && sha256sum * > SHA256SUMS)
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          prerelease: ${{ needs.meta.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: dist/*
+          fail_on_unmatched_files: true

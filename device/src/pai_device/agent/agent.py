@@ -112,6 +112,7 @@ class DeviceAgent:
         self._stop = asyncio.Event()
         # Background asyncio.Tasks started by ``run``; cancelled on shutdown.
         self._background: list[asyncio.Task] = []
+        self.updater = None          # DeviceUpdater (automatic updates); exit_code 75 asks the launcher to restart
         self.builtins = BuiltinCapabilities()
         # Document search (Files plugin "Index documents"): own task, woken by settings changes.
         self._index_wake = asyncio.Event()
@@ -171,11 +172,19 @@ class DeviceAgent:
         self._background.append(asyncio.create_task(self._heartbeat_loop()))
         self._background.append(asyncio.create_task(self._sync_loop()))
         self._background.append(asyncio.create_task(self._index_loop()))
+        try:
+            from ..updater import DeviceUpdater
+            self.updater = DeviceUpdater(self)
+            await self.updater.start()
+        except Exception:                      # an updater problem must never stop the agent
+            logger.exception("Automatic updates could not start")
 
         # Block until someone sets the stop event (signal or fatal WS close).
         await self._stop.wait()
 
         logger.info("Shutting down device agent...")
+        if self.updater is not None:
+            await self.updater.stop()
         for t in self._background:
             t.cancel()
         for t in self._background:
