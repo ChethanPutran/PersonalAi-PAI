@@ -40,6 +40,25 @@ jobs:
         run: |
           git fetch origin main
           [ "$GITHUB_SHA" = "$(git rev-parse origin/main)" ] || { echo "::error::release tags must point at the current tip of main (an old commit cannot be released under a new version)"; exit 1; }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install packaging
+      - name: The version in the repo must equal the tag (the installer asks pip for exactly this version)
+        run: |
+          python3 - <<'PY'
+          import os, re, sys, tomllib
+          from packaging.version import Version
+          tag = os.environ["GITHUB_REF_NAME"]
+          kind = tag.split("/")[0]
+          files = {"backend": "pyproject.toml", "agent": "device/pyproject.toml"}
+          if kind not in files:
+              sys.exit(0)                      # app is checked against pubspec.yaml in its own job; plugins by pai-package-plugin
+          want = Version(tag.rsplit("/v", 1)[1])
+          have = Version(tomllib.load(open(files[kind], "rb"))["project"]["version"])
+          if want != have:
+              sys.exit(f"::error::tag {tag} says {want} but {files[kind]} says {have}: bump the version, commit, then tag")
+          print(f"{kind} version {have} matches the tag")
+          PY
       - id: p
         name: Parse the tag
         run: |
@@ -146,8 +165,12 @@ jobs:
           pip install --upgrade pip build
           mkdir -p dist wheels
           if [ "${{ needs.meta.outputs.kind }}" = agent ]; then src=device; else src=.; fi
+          if [ "${{ needs.meta.outputs.kind }}" = backend ]; then
+            # the backend depends on pai-device, a workspace member that is not on PyPI: build it first
+            python -m build --wheel --outdir wheels device
+          fi
           python -m build --wheel --outdir wheels "$src"
-          pip wheel --wheel-dir wheels "$src" 2>&1 | tail -3
+          pip wheel --wheel-dir wheels --find-links wheels "$src" 2>&1 | tail -3
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2020-01-01 00:00Z' \
             -czf "dist/pai-${{ needs.meta.outputs.kind }}-${{ needs.meta.outputs.version }}-wheelhouse.tar.gz" wheels
       - uses: actions/upload-artifact@v4
