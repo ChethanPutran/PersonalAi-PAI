@@ -112,7 +112,13 @@ class VenvInstaller(SlotInstaller):
     async def stage(self, release: ComponentRelease, artifact: Artifact, file: Optional[Path]) -> None:
         if file is None:
             raise InstallError("no downloaded file to install")
-        tmp = self.slots / f".stage-{release.version}-{uuid.uuid4().hex[:8]}"
+        # Built at its FINAL path: a venv records absolute paths (script shebangs), so it must never be moved.
+        final = self.slot_path(release.version)
+        if final.exists():
+            if await self.current_version() == release.version:
+                raise InstallError(f"{release.version} is already the active version")
+            shutil.rmtree(final)
+        tmp = final
         work = self.slots / f".work-{uuid.uuid4().hex[:8]}"
         try:
             tmp.mkdir(parents=True)
@@ -125,7 +131,9 @@ class VenvInstaller(SlotInstaller):
                 spec: List[str] = [str(file)]
             elif artifact.format == "tar.gz":
                 safe_extract_tar(file, work)
-                spec = ["--find-links", str(work / "wheels"), f"{self.package}=={release.version}"]
+                # OFFLINE: only the signed wheelhouse; nothing may come from PyPI or a PIP_INDEX_URL
+                spec = ["--no-index", "--only-binary=:all:", "--find-links", str(work / "wheels"),
+                        f"{self.package}=={release.version}"]
             else:
                 raise InstallError(f"venv installer cannot use a {artifact.format} artifact")
             rc, out = await run_command(
@@ -136,12 +144,6 @@ class VenvInstaller(SlotInstaller):
             rc, out = await run_command([a.replace("{python}", py) for a in self.smoke], timeout=120)
             if rc != 0:
                 raise InstallError(f"smoke test failed: {out[-600:]}")
-            final = self.slot_path(release.version)
-            if final.exists():
-                if await self.current_version() == release.version:
-                    raise InstallError(f"{release.version} is already the active version")
-                shutil.rmtree(final)
-            os.rename(tmp, final)
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
             raise

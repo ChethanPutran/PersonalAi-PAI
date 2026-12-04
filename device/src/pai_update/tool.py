@@ -87,7 +87,8 @@ def cmd_describe(args: argparse.Namespace) -> int:
 def cmd_build(args: argparse.Namespace) -> int:
     signers = [Signer.from_env()]
     trust = _trust(args)
-    releases = load_descriptors(Path(args.descriptors))
+    releases = load_descriptors(Path(args.descriptors), repository=args.repository,
+                                require_tag_dirs=args.require_tag_dirs)
     if args.rollout:
         apply_rollout(releases, json.loads(Path(args.rollout).read_text(encoding="utf-8")))
     previous = {}
@@ -95,8 +96,12 @@ def cmd_build(args: argparse.Namespace) -> int:
         for ch in Channel:
             p = Path(args.previous) / f"{ch.value}.json"
             if p.is_file():
-                payload = json.loads(base64.b64decode(Envelope.model_validate_json(p.read_bytes()).payload))
-                previous[ch.value] = int(payload.get("sequence", 0))
+                # the previous file came from a mutable release: only its SIGNED sequence may be trusted
+                try:
+                    payload = json.loads(trust.verify(Envelope.model_validate_json(p.read_bytes())))
+                    previous[ch.value] = int(payload.get("sequence", 0))
+                except Exception as exc:                  # unsigned / forged: ignore it, sequence falls back to the clock
+                    print(f"warning: ignoring previous {ch.value}.json ({exc})", file=sys.stderr)
     written = build_all(releases, signers, trust, repository=args.repository, out_dir=Path(args.out),
                         previous=previous, validity_days=args.validity_days)
     for ch, path in written.items():
@@ -145,6 +150,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     b.add_argument("--repository", default="")
     b.add_argument("--previous", help="directory holding the currently published <channel>.json (for sequence)")
     b.add_argument("--rollout", help="JSON {component: {version: percent}}")
+    b.add_argument("--require-tag-dirs", action="store_true",
+                   help="descriptor folders must be named after their release tag and match it (CI signer)")
     b.add_argument("--validity-days", type=int, default=30)
     b.add_argument("--trusted-key", action="append", help="KEYID=PUBLIC_B64 (default: built-in trusted_keys.json)")
     b.set_defaults(fn=cmd_build)

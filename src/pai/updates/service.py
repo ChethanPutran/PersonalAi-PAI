@@ -121,8 +121,13 @@ class UpdateService:
     async def _restart(self, component_id: str, argv) -> None:
         logger.warning("Updates: {} was updated; exiting with code {} so the launcher starts the new version",
                        component_id, EX_RESTART)
-        await asyncio.sleep(1.0)                     # let the HTTP response and the event go out
-        os._exit(EX_RESTART)
+        loop = asyncio.get_running_loop()
+
+        def _go() -> None:                           # after the HTTP response and the event went out
+            logger.warning("Updates: exiting now")
+            os._exit(EX_RESTART)
+
+        loop.call_later(2.0, _go)
 
     async def _emit(self, event: str, payload: Dict[str, Any]) -> None:
         await self._bus.publish(event, dict(payload), source="update")        # unknown event names pass through

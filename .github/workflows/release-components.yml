@@ -19,8 +19,7 @@ on:
       - "service/*/v*"
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 concurrency:
   group: release-components-${{ github.ref_name }}
@@ -37,10 +36,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, persist-credentials: false }
-      - name: The tag must be on main (or a release branch)
+      - name: The tag must be the tip of main
         run: |
           git fetch origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::tag is not on main"; exit 1; }
+          [ "$GITHUB_SHA" = "$(git rev-parse origin/main)" ] || { echo "::error::release tags must point at the current tip of main (an old commit cannot be released under a new version)"; exit 1; }
       - id: p
         name: Parse the tag
         run: |
@@ -150,7 +149,7 @@ jobs:
           python -m build --wheel --outdir wheels "$src"
           pip wheel --wheel-dir wheels "$src" 2>&1 | tail -3
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2020-01-01 00:00Z' \
-            -C wheels -czf "dist/pai-${{ needs.meta.outputs.kind }}-${{ needs.meta.outputs.version }}-wheelhouse.tar.gz" .
+            -czf "dist/pai-${{ needs.meta.outputs.kind }}-${{ needs.meta.outputs.version }}-wheelhouse.tar.gz" wheels
       - uses: actions/upload-artifact@v4
         with: { name: python-bundle, path: dist, retention-days: 7 }
 
@@ -158,6 +157,7 @@ jobs:
     if: needs.meta.outputs.kind == 'backend'
     needs: meta
     runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
     timeout-minutes: 60
     outputs:
       image: ${{ steps.n.outputs.image }}
@@ -179,6 +179,7 @@ jobs:
           tags: ${{ steps.n.outputs.image }}:${{ needs.meta.outputs.version }}
 
   publish:
+    permissions: { contents: write }
     needs: [meta, android, linux-app, python-bundle, image]
     if: always() && needs.meta.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest

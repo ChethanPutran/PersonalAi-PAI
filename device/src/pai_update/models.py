@@ -52,12 +52,12 @@ class Artifact(_Wire):
     @model_validator(mode="after")
     def _check(self) -> "Artifact":
         if self.format == "oci":
-            if not self.image or not self.digest or not OCI_DIGEST.match(self.digest):
+            if not self.image or not self.digest or not OCI_DIGEST.fullmatch(self.digest):
                 raise ValueError("an oci artifact needs `image` and a `digest` like sha256:<64 hex>")
             return self
         if not self.url.startswith("https://"):
             raise ValueError("artifact url must be https://")
-        if not SHA256_HEX.match(self.sha256):
+        if not SHA256_HEX.fullmatch(self.sha256):
             raise ValueError("artifact sha256 must be 64 lowercase hex characters")
         if self.size <= 0:
             raise ValueError("artifact size must be positive")
@@ -94,7 +94,7 @@ class ComponentRelease(_Wire):
     @field_validator("id")
     @classmethod
     def _id(cls, v: str) -> str:
-        if not COMPONENT_ID.match(v):
+        if not COMPONENT_ID.fullmatch(v):
             raise ValueError(f"bad component id: {v!r}")
         return v
 
@@ -108,7 +108,7 @@ class ComponentRelease(_Wire):
     @classmethod
     def _requires(cls, v: Dict[str, str]) -> Dict[str, str]:
         for comp, spec in v.items():
-            if not COMPONENT_ID.match(comp):
+            if not COMPONENT_ID.fullmatch(comp):
                 raise ValueError(f"bad component id in requires: {comp!r}")
             try:
                 SpecifierSet(spec)
