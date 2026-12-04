@@ -33,6 +33,10 @@ async def test_graceful_shutdown_then_restart_recovers_from_database(rig, sessio
     task_id = (await tm1.list(status=TaskStatus.RUNNING))[0].id
     key = (await tm1.get(task_id)).idempotency_key
 
+    async def _first_invoke_delivered():       # RUNNING is set before the frame reaches the device: without this wait a
+        return len(dev.invokes) >= 1           # slow runner shuts down first and the recovered run becomes invoke #1 (hangs)
+    assert await _wait(_first_invoke_delivered)
+
     await tm1.shutdown()                       # "server stops"
     run.cancel(); await asyncio.gather(run, return_exceptions=True)
 
