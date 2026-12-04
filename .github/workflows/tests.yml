@@ -58,8 +58,12 @@ jobs:
         run: |
           pytest tests -q -p no:cacheprovider \
             --ignore=tests/leaks \
+            --ignore=tests/consent \
             --ignore=tests/memory/test_memory.py \
             --ignore=tests/tasks/test_task_fail_undelivered.py
+
+      - name: Consent tests (own process: its conftest clashes with the other conftest.py files in one run)
+        run: pytest tests/consent -q -p no:cacheprovider
 
       - name: Memory-growth tests (own process)
         run: pytest tests/leaks -q -p no:cacheprovider
