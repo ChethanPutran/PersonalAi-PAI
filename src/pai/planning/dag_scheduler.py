@@ -397,6 +397,7 @@ class DAGScheduler(Lifecycle):
             return
         try:
             self._store.append_dag(snap.model_dump(mode="json"))
+            self._stored_cache = {}                   # the cached list no longer includes this run
         except Exception as exc:                      # history must never break a run
             logger.warning("could not persist DAG run {}: {}", snap.request_id, exc)
 

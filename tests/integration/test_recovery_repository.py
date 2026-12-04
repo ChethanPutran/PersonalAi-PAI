@@ -1,12 +1,31 @@
 """Graceful-shutdown / crash recovery against the REAL TaskRepository (sqlite), not the in-memory store."""
 import asyncio
 
+import pytest_asyncio
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from pai.storage.repositories.task import TaskRepository
 from pai.tasks.lifecycle import TaskLifecycle
 from pai.tasks.models import Task, TaskAuthorization, TaskStatus, TaskType
 from rig import device_sends, rig, spec  # noqa: F401
 from test_retry_idempotency_recovery import Device, ctx, ok
 from pai.planning.dag_scheduler import DAGScheduler
+
+
+@pytest_asyncio.fixture
+async def session_factory(tmp_path):
+    """A FILE database with a normal pool, like production. The shared conftest fixture uses an in-memory DB on
+    StaticPool (ONE connection for every session): there a polling read that closes its session issues a ROLLBACK
+    on the connection another session is mid-write on, silently dropping that write (a QUEUED save read back as
+    INITIALIZED, so the recovered run failed `initialized -> running`). This test polls while the manager writes."""
+    from pai.storage.database import Base
+    from pai.storage import models  # noqa: F401 - registers the ORM tables
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'recovery.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    await engine.dispose()
 
 
 async def _wait(predicate, tries=400):      # polls every 50ms; returns as soon as true (20s ceiling for loaded machines)
@@ -32,6 +51,10 @@ async def test_graceful_shutdown_then_restart_recovers_from_database(rig, sessio
     assert await _wait(lambda: _has(tm1, TaskStatus.RUNNING))
     task_id = (await tm1.list(status=TaskStatus.RUNNING))[0].id
     key = (await tm1.get(task_id)).idempotency_key
+
+    async def _first_invoke_delivered():       # RUNNING is set before the frame reaches the device: without this wait a
+        return len(dev.invokes) >= 1           # slow runner shuts down first and the recovered run becomes invoke #1 (hangs)
+    assert await _wait(_first_invoke_delivered)
 
     await tm1.shutdown()                       # "server stops"
     run.cancel(); await asyncio.gather(run, return_exceptions=True)

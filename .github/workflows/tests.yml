@@ -26,6 +26,12 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Tests that start the app need these settings to exist. They are throwaway CI-only values, not real secrets.
+    env:
+      SECURITY__JWT_SECRET: ci-test-only-jwt-secret-not-a-real-secret-0123456789
+      SECURITY__ENCRYPTION_KEY: cGFpLWNpLXRlc3Qtb25seS1lbmNyeXB0aW9uLWtleQ==
+      LLM_PROVIDER__API_KEY: ci-test-only-key
+      PAI_LLM_AIROUTER_KEY: ci-test-only-key
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,14 +51,19 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install ./device                       # pai-device is a local package (uv workspace member), not on PyPI
           pip install -e ".[dev]" pytest-asyncio
 
       - name: Backend tests
         run: |
           pytest tests -q -p no:cacheprovider \
             --ignore=tests/leaks \
+            --ignore=tests/consent \
             --ignore=tests/memory/test_memory.py \
             --ignore=tests/tasks/test_task_fail_undelivered.py
+
+      - name: "Consent tests (own process, its conftest clashes with the others in one run)"
+        run: pytest tests/consent -q -p no:cacheprovider
 
       - name: Memory-growth tests (own process)
         run: pytest tests/leaks -q -p no:cacheprovider

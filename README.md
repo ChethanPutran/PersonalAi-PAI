@@ -3,6 +3,10 @@
 [![tests](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/tests.yml/badge.svg)](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/tests.yml)
 [![versions](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/versions.yml/badge.svg)](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/versions.yml)
 [![plugin-manifests](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/plugin-manifests.yml/badge.svg)](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/plugin-manifests.yml)
+[![update-tests](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/update-tests.yml/badge.svg)](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/update-tests.yml)
+[![update-manifest](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/update-manifest.yml/badge.svg)](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/update-manifest.yml)
+[![release-components](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/release-components.yml/badge.svg)](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/release-components.yml)
+[![release-plugin](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/release-plugin.yml/badge.svg)](https://github.com/ChethanPutran/PersonalAi-PAI/actions/workflows/release-plugin.yml)
 
 **A distributed personal AI runtime: you state a goal in words, PAI plans it as a graph of tasks, and runs them on whichever
 of your devices (phone, desktop, server) can do the job.**
