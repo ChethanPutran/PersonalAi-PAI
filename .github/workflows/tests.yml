@@ -33,17 +33,17 @@ jobs:
       LLM_PROVIDER__API_KEY: ci-test-only-key
       PAI_LLM_AIROUTER_KEY: ci-test-only-key
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - uses: actions/setup-node@v4          # tests/admin/test_js_units.py runs the admin UI's JS tests with node
+      - uses: actions/setup-node@v7          # tests/admin/test_js_units.py runs the admin UI's JS tests with node
         with:
           node-version: "22"
 
