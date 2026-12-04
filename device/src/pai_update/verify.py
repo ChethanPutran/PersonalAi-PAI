@@ -67,6 +67,8 @@ def safe_extract_tar(
                 if not inside(str(target.parent)):
                     raise UnsafeArchiveError(f"{m.name!r} would be written outside the target")
                 if m.isdir():
+                    if os.path.islink(target):
+                        raise UnsafeArchiveError(f"directory member {m.name!r} is a symlink created earlier in the archive")
                     target.mkdir(parents=True, exist_ok=True)
                     os.chmod(target, 0o755)
                     continue
@@ -74,7 +76,7 @@ def safe_extract_tar(
                     link = PurePosixPath(m.linkname)
                     if link.is_absolute():
                         raise UnsafeArchiveError(f"absolute symlink in archive: {m.name!r} -> {m.linkname!r}")
-                    resolved = os.path.normpath(os.path.join(target.parent, *link.parts))
+                    resolved = os.path.realpath(os.path.join(target.parent, *link.parts))   # follows links made earlier
                     if not inside(resolved):
                         raise UnsafeArchiveError(f"symlink escapes the target: {m.name!r} -> {m.linkname!r}")
                     target.parent.mkdir(parents=True, exist_ok=True)

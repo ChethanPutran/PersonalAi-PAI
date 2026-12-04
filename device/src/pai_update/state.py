@@ -102,7 +102,7 @@ class StateStore:
             return UpdateState.model_validate_json(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return UpdateState()
-        except (ValueError, OSError):
+        except ValueError:                 # (an OSError is a transient problem, not corruption: let it surface)
             # A corrupt file must not wedge updates forever; keep it for inspection and start clean.
             with contextlib.suppress(OSError):
                 self.path.replace(self.path.with_name(f"{self.path.name}.corrupt-{int(utcnow().timestamp())}"))

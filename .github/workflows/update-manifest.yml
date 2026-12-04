@@ -58,7 +58,7 @@ jobs:
           ROLLOUT: ${{ github.event.inputs.rollout }}
         run: |
           [ -n "$PAI_UPDATE_SIGNING_KEY" ] || { echo "::error::PAI_UPDATE_SIGNING_KEY is not set"; exit 1; }
-          args=(--descriptors desc --out out --repository "$GITHUB_REPOSITORY" --previous prev)
+          args=(--descriptors desc --out out --repository "$GITHUB_REPOSITORY" --previous prev --require-tag-dirs)
           if [ -n "$ROLLOUT" ]; then echo "$ROLLOUT" > rollout.json; args+=(--rollout rollout.json); fi
           pai-update-tool build "${args[@]}"
           for ch in stable beta dev; do pai-update-tool verify "out/$ch.json" --channel "$ch"; done

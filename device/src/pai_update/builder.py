@@ -21,14 +21,46 @@ DEFAULT_VALIDITY_DAYS = 30        # clients refuse an expired manifest; the sche
 KEEP_PER_COMPONENT = 3            # newest releases kept per component (enables rollback targets and pins)
 
 
-def load_descriptors(root: Path) -> List[ComponentRelease]:
-    """Every ``component.json`` below ``root``; a descriptor may hold one release or a list."""
+def component_for_tag(tag: str) -> tuple[str, str]:
+    """``app/v1.2.0`` -> ("app", "1.2.0"); ``plugin/desktop/v1.0.0`` -> ("plugin:desktop", "1.0.0")."""
+    parts = tag.strip("/").split("/")
+    if not parts[-1].startswith("v"):
+        raise ManifestError(f"not a release tag: {tag!r}")
+    version = parts[-1][1:]
+    if len(parts) == 2 and parts[0] in ("app", "backend", "agent"):
+        return parts[0], version
+    if len(parts) == 3 and parts[0] in ("plugin", "service"):
+        return f"{parts[0]}:{parts[1]}", version
+    raise ManifestError(f"not a release tag: {tag!r}")
+
+
+def load_descriptors(root: Path, *, repository: str = "", require_tag_dirs: bool = False) -> List[ComponentRelease]:
+    """Every ``component.json`` below ``root``; a descriptor may hold one release or a list.
+
+    A descriptor is ATTACKER-CONTROLLED data when it comes from a mutable GitHub release, so the signer insists that
+    (``require_tag_dirs``) it sits in a folder named after its release tag and describes exactly that component and
+    version, and (``repository``) that every artifact URL is one of this repository's own release downloads.
+    """
     out: List[ComponentRelease] = []
+    prefix = f"https://github.com/{repository}/releases/download/" if repository else ""
     for path in sorted(root.rglob("component.json")):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             items = data if isinstance(data, list) else [data]
-            out.extend(ComponentRelease.model_validate(i) for i in items)
+            releases = [ComponentRelease.model_validate(i) for i in items]
+            if require_tag_dirs:
+                cid, ver = component_for_tag(path.parent.relative_to(root).as_posix())
+                for r in releases:
+                    if r.id != cid or str(require_version(r.version)) != str(require_version(ver)):
+                        raise ManifestError(f"descriptor says {r.id} {r.version} but its release tag is {cid} {ver}")
+            if prefix:
+                for r in releases:
+                    for a in r.artifacts:
+                        if a.format != "oci" and not a.url.startswith(prefix):
+                            raise ManifestError(f"{r.id} {r.version}: artifact URL is outside {prefix}")
+            out.extend(releases)
+        except ManifestError:
+            raise
         except Exception as exc:
             raise ManifestError(f"{path}: invalid descriptor: {exc}") from exc
     return out
@@ -71,6 +103,8 @@ def build_manifest(releases: Sequence[ComponentRelease], channel: Channel, *, re
                    previous_sequence: int = 0, now: Optional[datetime] = None,
                    validity_days: int = DEFAULT_VALIDITY_DAYS) -> UpdateManifest:
     now = now or datetime.now(timezone.utc)
+    if previous_sequence > int(now.timestamp()) + 86400:
+        raise ManifestError(f"previous sequence {previous_sequence} is implausibly far in the future; refusing to build on it")
     sequence = max(int(now.timestamp()), previous_sequence + 1)       # strictly increasing, even if the clock is off
     return UpdateManifest(
         schema_version=SCHEMA_VERSION, channel=channel, sequence=sequence, generated_at=now,

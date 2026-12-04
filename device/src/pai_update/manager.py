@@ -455,10 +455,14 @@ class UpdateManager:
         while not stop.is_set():
             pending = {c: cs.pending for c, cs in self.state.read().components.items() if cs.pending}
             if not pending:
-                return
+                await self._wait(stop, 5.0)                 # stay alive: an install may start later
+                continue
             for cid, p in pending.items():
-                if cid not in self.installers:
+                inst = self.installers.get(cid)
+                if inst is None:
                     continue
+                if inst.requires_restart and p.boot_attempts < 1:
+                    continue                                # the NEW version has not started yet: it cannot be confirmed by the old process
                 healthy = False
                 if self._probe:
                     try:

@@ -268,6 +268,31 @@ async def test_health_probe_confirms_or_rolls_back_without_a_restart(env):
     assert env.restarts == []
 
 
+async def _watch_until_resolved(m, env):
+    """The watcher now stays alive (an install may start later); stop it once nothing is pending."""
+    stop = asyncio.Event()
+    task = asyncio.create_task(m.watch_pending(stop))
+    for _ in range(500):
+        await asyncio.sleep(0)
+        if not any(c.pending for c in env.manager.state.read().components.values()):
+            break
+    stop.set()
+    await asyncio.wait_for(task, 5)
+
+
+async def test_watch_does_not_confirm_a_restart_update_before_the_new_version_started(env):
+    env.publish("1.1.0")
+    await env.manager.run_cycle()                        # installed in this (old) process, boot_attempts == 0
+    stop = asyncio.Event()
+    m = env.new_manager()
+    task = asyncio.create_task(m.watch_pending(stop))
+    for _ in range(50):
+        await asyncio.sleep(0)
+    stop.set()
+    await asyncio.wait_for(task, 5)
+    assert env.manager.state.read().components["app"].pending is not None      # still unconfirmed
+
+
 async def test_watch_pending_confirms_after_the_configured_uptime(tmp_path):
     env = Env(tmp_path, confirm_after_seconds=3)
     env.publish("1.1.0")
@@ -278,7 +303,7 @@ async def test_watch_pending_confirms_after_the_configured_uptime(tmp_path):
 
     m = env.new_manager(sleep=tick)
     await m.startup()
-    await asyncio.wait_for(m.watch_pending(asyncio.Event()), 5)
+    await _watch_until_resolved(m, env)
     assert env.manager.state.read().components["app"].installed == "1.1.0"
 
 
@@ -294,7 +319,7 @@ async def test_watch_pending_uses_the_health_probe_and_rolls_back_at_the_deadlin
 
     m = env.new_manager(sleep=tick, health_probe=sick)
     await m.startup()
-    await asyncio.wait_for(m.watch_pending(asyncio.Event()), 5)
+    await _watch_until_resolved(m, env)
     assert await env.installer.current_version() == "1.0.0"
     assert "1.1.0" in env.manager.state.read().components["app"].bad
 
