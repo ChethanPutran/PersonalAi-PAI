@@ -6,6 +6,8 @@ import '../../models/user.dart';
 import '../../profile/account_service.dart';
 import '../../profile/profile_service.dart';
 import '../../profile/settings_service.dart';
+import '../../updates/update_service.dart';
+import '../../updates/updates_screen.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import 'account_sections.dart';
@@ -50,7 +52,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     widget.settings.addListener(_onSettings);
+    UpdateService.instance.start(api: widget.service.api); // app updates: background checks (Android)
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.service != widget.service) UpdateService.instance.attachApi(widget.service.api);
   }
 
   @override
@@ -309,6 +318,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   value: widget.settings.backgroundLocationEnabled,
                   onChanged: widget.settings.setBackgroundLocationEnabled,
                 ),
+                if (UpdateService.supported) ...[
+                  const Divider(),
+                  ListTile(
+                    leading: const Icon(Icons.system_update_outlined),
+                    title: const Text('App updates'),
+                    subtitle: const Text('Check for a new PAI version'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => openUpdatesScreen(context, widget.service.api),
+                  ),
+                ],
               ],
             ),
           ),

@@ -73,6 +73,7 @@ class PAIAppContext:
     voice: Optional[VoiceService] = None
     admin: Optional[AdminService] = None
     agents: Optional[AgentRuntime] = None          # long-running ReAct agents (pai.agent)
+    updates: Optional[object] = None               # pai.updates.UpdateService (automatic updates)
     model_registry: Optional[ModelRegistry] = None  # config/models.yaml (capabilities + prices)
     model_roles: dict = field(default_factory=dict)  # role -> configured model id (default/planner/chat/agent/stt/tts)
     # Settings editor (admin panel): the config this server started with, as plain data, and where edits are saved.
@@ -352,6 +353,12 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     session_manager = SessionManager(session_factory=database.factory)
 
+    from pai.updates.service import UpdateService
+    update_service = UpdateService(
+        config.update, plugin_registry=plugin_manager.registry,
+        event_bus=event_bus, audit_logger=security_manager.audit_logger,
+        plugins_dir=config.plugins.plugin_registry_path)
+
     voice = VoiceService.build(config.voice, OrchestratorTurnRunner(orchestrator, database), cost_tracker=cost_tracker)
     return PAIAppContext(
         orchestrator=orchestrator,
@@ -361,6 +368,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         voice=voice,
         admin=AdminService(orchestrator, config.admin, voice=voice, history=admin_history) if config.admin.enabled else None,
         agents=agent_runtime,
+        updates=update_service,
         model_registry=model_registry,
         running_settings=running_settings,
         model_roles={**model_roles, "stt": air.stt_model or "", "tts": air.tts_model or ""},

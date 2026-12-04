@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import com.pai.agent.bridge.PluginChannel
+import com.example.pai_mobile.update.UpdateInstaller
 import com.pai.agent.permissions.PermissionManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -16,6 +17,7 @@ class MainActivity : FlutterActivity() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var permissionManager: PermissionManager
+    private var updateInstaller: UpdateInstaller? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -29,6 +31,22 @@ class MainActivity : FlutterActivity() {
         channel.setMethodCallHandler(
             PluginChannel(this, scope, permissionManager)
         )
+
+        // App self-update (PackageInstaller): Dart side is lib/updates/update_installer.dart
+        val updateChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            UpdateInstaller.CHANNEL,
+        )
+        updateInstaller?.dispose()
+        updateInstaller = UpdateInstaller(this, scope, updateChannel).also {
+            updateChannel.setMethodCallHandler(it)
+        }
+    }
+
+    override fun onDestroy() {
+        updateInstaller?.dispose()
+        updateInstaller = null
+        super.onDestroy()
     }
 
     override fun onRequestPermissionsResult(

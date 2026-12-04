@@ -98,6 +98,10 @@ def create_lifespan(config: Config, context: PAIAppContext):
 
         context.orchestrator.scheduler_service.start()
 
+        # Automatic updates (signed manifests; plugins, and the backend itself under pai-update-launcher).
+        if getattr(context, "updates", None) is not None:
+            await context.updates.initialize()
+
         # Optional periodic memory/size logging (resource_monitor.enabled; off by default).
         monitor = ResourceMonitor(context, config.resource_monitor)
         await monitor.start()
@@ -145,6 +149,8 @@ def create_lifespan(config: Config, context: PAIAppContext):
         if embedded is not None:
             await run_step(report, "embedded_agent", embedded.stop, timeout=10.0)
         await run_step(report, "scheduler", orch.scheduler_service.stop, timeout=5.0)
+        if getattr(context, "updates", None) is not None:
+            await run_step(report, "updates", context.updates.shutdown, timeout=5.0)
         bridge = getattr(app.state, "status_bridge", None)
         if bridge is not None:
             await run_step(report, "status_bridge", bridge.stop, timeout=2.0)

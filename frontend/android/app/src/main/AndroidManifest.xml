@@ -86,4 +86,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH"/>
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- In-app updates: lets PAI hand a downloaded, signature-verified APK of ITSELF to the system installer. The
+         user still has to allow "Install unknown apps" for PAI in Android settings. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 </manifest>

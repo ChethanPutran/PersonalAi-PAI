@@ -1,0 +1,17 @@
+name: update-tests
+on:
+  pull_request:
+    paths: ["device/src/pai_update/**", "device/tests/update/**", ".github/workflows/*update*", "frontend/test/updates/**"]
+  push:
+    branches: [main]
+    paths: ["device/src/pai_update/**", "device/tests/update/**"]
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install ./device pytest pytest-asyncio
+      - run: python -m pytest device/tests/update -q
