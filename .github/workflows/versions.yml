@@ -12,7 +12,7 @@ name: versions
 
 on:
   push:
-    branches: [main]
+    branches: [main, voice-enabled-features]
     paths:
       - "pyproject.toml"
       - "src/pai/version.py"
@@ -25,7 +25,7 @@ on:
       - ".github/requirements-tools.txt"
       - ".github/workflows/versions.yml"
   pull_request:
-    branches: [main]
+    branches: [main, voice-enabled-features]
     paths:
       - "pyproject.toml"
       - "src/pai/version.py"
