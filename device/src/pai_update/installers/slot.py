@@ -100,12 +100,14 @@ class VenvInstaller(SlotInstaller):
     The entry point to run is ``<current>/venv/bin/<script>``; the launcher resolves ``{current}``.
     """
 
-    def __init__(self, root: Path, component_id: str, *, package: str, python: str = sys.executable,
+    def __init__(self, root: Path, component_id: str, *, package: str, import_name: Optional[str] = None,
+                 python: str = sys.executable,
                  smoke: Optional[Sequence[str]] = None, pip_args: Sequence[str] = (), pip_timeout: float = 1800) -> None:
         super().__init__(root, component_id)
-        self.package = package
+        self.package = package                       # the pip DISTRIBUTION name, e.g. ai_personal_agent
+        self.import_name = import_name or package.replace("-", "_")      # the module to import in the smoke test
         self.python = python
-        self.smoke = list(smoke) if smoke else ["{python}", "-c", f"import {package.replace('-', '_')}"]
+        self.smoke = list(smoke) if smoke else ["{python}", "-c", f"import {self.import_name}"]
         self.pip_args = list(pip_args)
         self.pip_timeout = pip_timeout
 

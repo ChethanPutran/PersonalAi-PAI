@@ -104,7 +104,7 @@ class UpdateService:
     def _base_installers(self, root: Path) -> Dict[str, Any]:
         installers: Dict[str, Any] = {}
         if self.config.backend_mode == "auto" and self.under_launcher:
-            installers["backend"] = VenvInstaller(root / "installs", "backend", package="pai")
+            installers["backend"] = VenvInstaller(root / "installs", "backend", package="ai_personal_agent", import_name="pai")
         return installers
 
     async def _refresh_plugin_installers(self) -> None:
