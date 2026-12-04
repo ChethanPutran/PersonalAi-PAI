@@ -57,6 +57,10 @@ roll back by themselves if unhealthy.
 * **Plugins:** the backend installs new plugin versions into its registry (never overwriting a released version);
   devices pick them up through the normal plugin flow, silently only when the capability set is unchanged.
 * **Linux device agent:** same launcher model; `pai-device update status|check|install|rollback`.
+* **Linux desktop app:** `pai-desktop-update setup --from <unpacked bundle> --version X --desktop-entry` once, then start
+  the app through `pai-desktop-update launch` (the menu entry does). Updates are downloaded and verified while the app
+  runs and applied the next time it starts (a GUI is never restarted under you); a new version that does not stay up
+  is rolled back automatically. Also `status|check|install|rollback`. State lives in `~/.local/share/pai-app`.
 * **Android:** background checks via the app (OS limits: no checks while the app is fully closed, the system may ask
   the user to confirm the install, no downgrades). See `frontend/lib/updates/README.md`.
 
