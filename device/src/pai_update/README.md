@@ -22,15 +22,73 @@ every client            ─►  poll (jitter) → verify signature → choose �
 * Docker: only image **digests** from the signed manifest are pulled.
 * Android: the OS additionally enforces that the APK is signed by the same key as the installed app.
 
-## One-time setup (you do this; the key is never generated for you)
-1. `pip install ./device && pai-update-tool keygen` on your own machine. It prints the private seed once.
-2. GitHub → Settings → Environments → create `update-signing` (optionally require a reviewer) → secret
-   `PAI_UPDATE_SIGNING_KEY` = the seed. Never commit it.
-3. Put the **public** key in `device/src/pai_update/trusted_keys.json` (`{"keys": {"<keyid>": "<public b64>"}, ...}`)
-   and in `frontend/lib/updates/trusted_keys.dart`. Commit those.
-4. Android: create a release keystore once (`keytool -genkeypair ...`) and add secrets `ANDROID_KEYSTORE_B64`,
-   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Losing it means users must reinstall.
-5. Rotate: add the new public key, ship it, then sign with both and later revoke the old id in `revoked`.
+## One-time setup: signing keys
+Do this on your own machine, not in a chat or a cloud session, so the private key never gets pasted or logged anywhere.
+Until steps 1 to 3 are done, every client installs nothing (fail closed).
+
+### 1. Generate the key
+```bash
+cd PersonalAi-PAI
+pip install ./device
+pai-update-tool keygen
+```
+It prints:
+- on stdout: `PAI_UPDATE_SIGNING_KEY=<private seed>`. This is shown once and is the secret.
+- on stderr: the **key id** and the **public key**.
+
+Copy the seed straight into a password manager. Clear your terminal scrollback afterwards.
+
+### 2. Store the private seed in GitHub
+1. Repo → **Settings → Environments → New environment**, named `update-signing`.
+2. In that environment:
+   - **Deployment branches**: restrict to the default branch (`voice-enabled-features`, or `main` if you switch).
+   - **Required reviewers**: add yourself, so every signing run needs your approval.
+3. In the same environment, **Add environment secret**: name `PAI_UPDATE_SIGNING_KEY`, value is the seed, with no
+   spaces or quotes.
+
+The signing workflow reads it only from this environment. Never commit it.
+
+### 3. Put the public key in the clients
+The public key is safe to commit.
+
+`device/src/pai_update/trusted_keys.json` (it starts as `{"keys": {}, "revoked": []}`):
+```json
+{"keys": {"<key id>": "<public key>"}, "revoked": []}
+```
+
+`frontend/lib/updates/trusted_keys.dart`:
+```dart
+const Map<String, String> kTrustedUpdateKeys = {
+  '<key id>': '<public key>',
+};
+```
+
+Commit and merge. Every client built after that trusts the key.
+
+### 4. Android release keystore (a separate key)
+Android needs its own signing key, and it must be the same for every release or phones refuse the update.
+```bash
+keytool -genkeypair -v -keystore pai-release.jks -alias pai -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 pai-release.jks
+```
+Add these repo secrets: `ANDROID_KEYSTORE_B64` (the base64 output), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`
+(`pai` above), `ANDROID_KEY_PASSWORD`. Back up the `.jks` file and its passwords somewhere safe. If you lose it,
+users have to uninstall and reinstall.
+
+### 5. Check it works
+Tag a release such as `agent/v1.0.1`. After the `update-manifest` run finishes, check it locally:
+```bash
+gh release download update-manifests --pattern 'stable.json'
+pai-update-tool verify stable.json --channel stable
+```
+It should print `OK`.
+
+### Rotating the key
+Run `keygen` again and add the new public key to the trusted lists while keeping the old one. Ship that, then sign
+with the new seed. Once clients have updated, put the old key id in `revoked` and remove it from `keys`.
+
+Never paste the seed or keystore passwords into a chat or an issue. If you want someone to check your setup, share the
+key id and public key only.
 
 ## Releasing
 | Tag | Result | Channel from version |
