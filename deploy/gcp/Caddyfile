@@ -1,0 +1,14 @@
+# HTTPS reverse proxy for PAI. {$PAI_DOMAIN} comes from .env (e.g. pai-yourname.duckdns.org).
+# Caddy gets and renews the certificate by itself; WebSockets (/voice/stream, /agents/{id}/ws) pass through.
+{$PAI_DOMAIN} {
+	# Public registration is blocked: the FIRST account registered becomes the admin, so on a public
+	# address anyone could take the server. Create your account locally with ./create-first-account.sh.
+	# To let other people sign up later, delete these two lines and run: docker compose restart caddy
+	@register path /api/v1/auth/register
+	respond @register "Registration is disabled on this server." 403
+
+	reverse_proxy pai:8000 {
+		# do not buffer streamed replies (POST /chat/stream is SSE)
+		flush_interval -1
+	}
+}

@@ -1,0 +1,41 @@
+# PAI backend + Caddy (automatic HTTPS) for a single VM.
+# Run from this folder:  docker compose up -d --build
+# Needs a .env next to this file (see .env.example and init-env.sh).
+#
+# Only Caddy publishes ports (80, 443). The backend is reachable inside the compose network only.
+services:
+  pai:
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile.backend
+    image: pai-backend:local
+    env_file: .env
+    environment:
+      TZ: Asia/Kolkata
+    volumes:
+      - pai-data:/app/data
+      - pai-logs:/app/logs
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    depends_on:
+      - pai
+    environment:
+      PAI_DOMAIN: ${PAI_DOMAIN:?set PAI_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  pai-data:
+  pai-logs:
+  caddy-data:
+  caddy-config:
