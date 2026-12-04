@@ -52,6 +52,11 @@ class AuditEventType(StrEnum):
     SECURITY_CONFIGURATION_CHANGED = "security_configuration_changed"
     ADMIN_ACTION = "admin_action"
 
+    UPDATE_INSTALLED = "update_installed"
+    UPDATE_FAILED = "update_failed"
+    UPDATE_ROLLED_BACK = "update_rolled_back"
+    UPDATE_REQUESTED = "update_requested"        # an admin asked for a check / install / rollback
+
 @dataclass(frozen=True)
 class AuditEvent:
     """A single security audit event."""
