@@ -154,7 +154,7 @@ async def test_observations_are_truncated_filtered_and_bounded():
     told = llm.calls[1][-1].content
     assert "[output truncated]" in told and len(told) < 800
     obs = [e for e in run.log.snapshot() if e.kind is AgentEventKind.OBSERVATION][0]
-    assert obs.data["truncated"] is True and len(obs.data["preview"]) <= 500
+    assert obs.data["truncated"] is True and len(obs.data["preview"]) <= 500 + len("\n[output truncated]")   # the preview is the whole (clipped) body now
 
 
 async def test_what_the_agent_says_goes_through_the_response_filter():
@@ -272,3 +272,8 @@ async def test_empty_text_is_not_sent_to_the_response_filter_or_shown():
     assert not [e for e in run.log.snapshot() if e.kind is AgentEventKind.MESSAGE]
     assert "invalid arguments for say" in llm.calls[2][-1].content
     assert "invalid arguments for finish" in llm.calls[3][-1].content
+
+
+async def test_observation_preview_keeps_a_whole_screen_listing():
+    from pai.agent.loop import OBSERVATION_PREVIEW
+    assert OBSERVATION_PREVIEW >= 4000      # the 500-char preview hid which element the agent acted on

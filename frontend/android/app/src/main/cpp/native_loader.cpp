@@ -98,7 +98,7 @@ Java_com_pai_agent_plugins_CAbiPluginModule_nativeCapabilities(
     }
     auto* loaded = reinterpret_cast<LoadedModule*>(handle);
     size_t n = 0;
-    const char** caps = loaded->mod->capabilities(&n);
+    const char* const* caps = loaded->mod->capabilities(&n);
 
     jclass stringClass = env->FindClass("java/lang/String");
     jobjectArray arr = env->NewObjectArray(static_cast<jsize>(n), stringClass, nullptr);
@@ -119,7 +119,7 @@ Java_com_pai_agent_plugins_CAbiPluginModule_nativePermissions(
     }
     auto* loaded = reinterpret_cast<LoadedModule*>(handle);
     size_t n = 0;
-    const char** ps = loaded->mod->permissions(&n);
+    const char* const* ps = loaded->mod->permissions(&n);
 
     jclass stringClass = env->FindClass("java/lang/String");
     jobjectArray arr = env->NewObjectArray(static_cast<jsize>(n), stringClass, nullptr);
@@ -182,8 +182,23 @@ Java_com_pai_agent_plugins_CAbiPluginModule_nativeInvoke(
     if (capability) env->ReleaseStringUTFChars(capability, ccap);
 
     if (rc != 0) {
+        // A failure: keep everything the plugin put in `out` (message, hint, ...); `err` is the code.
+        std::string code;
+        for (size_t i = 0; i < out.count; ++i) {
+            const char* key = out.items[i].key ? out.items[i].key : "";
+            const char* val = out.items[i].value ? out.items[i].value : "";
+            if (std::strcmp(key, "ok") == 0) continue;
+            if (std::strcmp(key, "error") == 0) code = val;
+            jstring k = env->NewStringUTF(key);
+            jstring v = env->NewStringUTF(val);
+            env->CallObjectMethod(resultMap, put, k, v);
+            env->DeleteLocalRef(k);
+            env->DeleteLocalRef(v);
+        }
+        if (loaded->mod->free_kv_list) loaded->mod->free_kv_list(&out);
+        if (code.empty()) code = err ? err : "unknown_error";
         jstring jok = env->NewStringUTF("false");
-        jstring jerr = env->NewStringUTF(err ? err : "unknown_error");
+        jstring jerr = env->NewStringUTF(code.c_str());
         env->CallObjectMethod(resultMap, put, env->NewStringUTF("ok"), jok);
         env->CallObjectMethod(resultMap, put, env->NewStringUTF("error"), jerr);
         env->DeleteLocalRef(jok);

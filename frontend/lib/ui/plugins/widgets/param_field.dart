@@ -111,7 +111,8 @@ class _ParamFieldState extends State<ParamField> {
           ? widget.value
           : _enums!.first;
       input = DropdownButtonFormField<dynamic>(
-        value: current,
+        key: ValueKey(current),                // a changed selection rebuilds the field (initialValue is read once)
+        initialValue: current,
         items: _enums!
             .map((v) =>
                 DropdownMenuItem(value: v, child: Text(v.toString())))

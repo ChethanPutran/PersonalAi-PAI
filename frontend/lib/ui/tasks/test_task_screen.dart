@@ -147,7 +147,8 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
             )
           else
             DropdownButtonFormField<PluginCapability>(
-              value: selected,
+              key: ValueKey(selected),          // a changed selection rebuilds the field (initialValue is read once)
+              initialValue: selected,
               isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Capability',
@@ -202,7 +203,7 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
   Widget _buildTaskList() {
     return AnimatedBuilder(
       animation: widget.runner,
-      builder: (_, __) {
+      builder: (_, _) {
         final tasks = widget.runner.tasks;
 
         if (tasks.isEmpty) {

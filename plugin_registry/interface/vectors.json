@@ -1,0 +1,19 @@
+{
+  "interface_version": 1,
+  "describe": {"name": "contract", "capabilities": ["contract.echo", "contract.fail"], "permissions": []},
+  "cases": [
+    {"name": "echo ok", "capability": "contract.echo", "params": {"text": "hi"},
+     "expect": {"ok": true, "text": "hi", "length": 2}},
+    {"name": "echo unicode", "capability": "contract.echo", "params": {"text": "héllo ✓"},
+     "expect": {"ok": true, "text": "héllo ✓", "length": 7}},
+    {"name": "wrong type", "typed": true, "capability": "contract.echo", "params": {"text": 5},
+     "expect": {"ok": false, "error": "bad_parameter"}},
+    {"name": "missing param", "capability": "contract.echo", "params": {},
+     "expect": {"ok": false, "error": "bad_parameter"}},
+    {"name": "declared failure", "capability": "contract.fail", "params": {},
+     "expect": {"ok": false, "error": "device_error"}},
+    {"name": "unknown capability", "capability": "contract.nope", "params": {},
+     "expect": {"ok": false, "error": "unknown_capability"}}
+  ],
+  "permissions": {"request": ["camera"], "expect": {"ok": true, "granted": ["camera"]}}
+}

@@ -95,8 +95,11 @@ Planner-facing builtin capabilities (so the *system* can start and steer agents)
 
 ## Known limits (v1)
 
-* **In memory only**: a server restart ends running agents (they are cancelled at shutdown) and
-  history is gone. Persisting transcripts/state is the next step.
+* **Saved, but not mid-step**: runs are saved to the `agent_runs` table (`store.py`) after every step. After a
+  server restart finished runs stay readable and a run that was going comes back PAUSED with
+  `pause_reason: server_restart`; resuming it re-runs the loop seeded from its saved events (the last few
+  hundred), keeping its step count. What it was doing in the one step that was cut short is not replayed; the
+  prompt tells it to observe again. Agents also pause (`device_offline`) when their device disconnects.
 * One process: runs are not distributed across servers.
 * Cancelling an agent stops *waiting* for an in-flight tool; the underlying task may still finish
   on the device.
@@ -104,6 +107,12 @@ Planner-facing builtin capabilities (so the *system* can start and steer agents)
   `tool_timeout_seconds` (default 300 s) the call is cancelled together with its pending
   confirmation, and the agent is told it did not finish.
 * No streaming of the model's tokens (each step is one completion) and no native tool-calling API.
+
+## Choosing tools
+
+`POST /agents` with `tools: []` or `["auto"]` lets the server pick (`AgentRuntime.suggest_tools`, the same ranking
+the planner uses, never `agent.*` / `chat.*`); `GET /agents/tools` lists what can be granted and
+`POST /agents/suggest-tools` previews the pick. The app's Agents screen uses these.
 
 ## Tests
 

@@ -107,6 +107,12 @@ class ConfirmationInfo(BaseModel):
     # Parameters any remembered approval must be tied to (shell: the command). Clients must not offer 'any'.
     required_binding_keys: List[str] = Field(default_factory=list)
     reason: Optional[str] = None
+    # Set when an agent is acting: the OTHER tools of that agent. The dialog may offer to approve them
+    # together for this session (GrantRequest.agent_tools); the server decides which are allowed.
+    agent_tools: List[str] = Field(default_factory=list)
+    # The device the request came from (None: web / schedule / unknown). Only that device's app and
+    # floating panel show this prompt; the device that merely executes it does not ask.
+    requested_by_device: Optional[str] = None
 
 
 class GrantRequest(BaseModel):
@@ -116,6 +122,7 @@ class GrantRequest(BaseModel):
     scope: ConsentScope = ConsentScope.ONCE
     binding: ParamBinding = DEFAULT_BINDING
     days: Optional[int] = None                     # ALWAYS only; default 90, max 365
+    agent_tools: bool = False                      # SESSION only: also approve the acting agent's other tools
 
 
 class PreflightDecision(StrEnum):

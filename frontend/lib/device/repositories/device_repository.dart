@@ -51,6 +51,18 @@ class DeviceRepository extends ChangeNotifier {
     return null;
   }
 
+  /// Applies a live presence push. Returns false when the device isn't known yet (caller should reload).
+  bool setConnected(String deviceId, bool connected) {
+    final i = _devices.indexWhere((d) => d.id == deviceId);
+    if (i < 0) return false;
+    if (_devices[i].connected == connected) return true;
+    final list = [..._devices];
+    list[i] = list[i].copyWith(connected: connected, status: connected ? 'online' : 'offline');
+    _devices = list;
+    notifyListeners();
+    return true;
+  }
+
   void clear() {
     _devices = [];
     notifyListeners();

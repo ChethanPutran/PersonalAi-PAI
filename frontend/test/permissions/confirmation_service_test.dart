@@ -19,6 +19,16 @@ Map<String, dynamic> event({Map<String, dynamic>? confirmation, String key = 'ty
 ConfirmationService make(FakeApi api) => ConfirmationService(api: api, sessionId: 's1');
 
 void main() {
+  test('a request made by ANOTHER device is not shown here; one made by this device (or unknown) is', () {
+    final api = FakeApi()..deviceId = 'phone';
+    final svc = make(api)..handleMessage(jsonEncode({...event(), 'requested_by_device': 'desktop'}));
+    expect(svc.pending, isNull);
+    svc.handleMessage(jsonEncode({...event(), 'requested_by_device': 'phone'}));
+    expect(svc.pending, isNotNull);
+    final other = make(api)..handleMessage(jsonEncode(event()));
+    expect(other.pending, isNotNull);                       // no origin known: ask here, as before
+  });
+
   test('the socket URL is the WebSocket route the backend serves (WS /tasks/{session}/stream)', () {
     final u = confirmationSocketUri(wsBase: 'ws://h:8000', apiPrefix: '/api/v1', sessionId: 's 1', token: 'a+b');
     expect(u.toString(), 'ws://h:8000/api/v1/tasks/s%201/stream?token=a%2Bb');

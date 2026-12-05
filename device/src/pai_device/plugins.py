@@ -191,6 +191,34 @@ class NativePluginAdapter(PluginAdapter):
         logger.debug("Native plugin stopped")
 
 
+# ---- Plugin result contract (plugin_registry/interface/CONTRACT.md) --------------------------------------------
+# {"ok": true, ...} or {"ok": false, "error": "<snake_case_code>", "message": "...", "hint": "..."?}.
+# Kept here (not imported from the backend): the device package imports nothing from `pai`.
+
+def contract_failure(code: str, message: str, hint: Optional[str] = None) -> Dict[str, Any]:
+    out: Dict[str, Any] = {"ok": False, "error": code, "message": message}
+    if hint:
+        out["hint"] = hint
+    return out
+
+
+def contract_result(result: Any) -> Any:
+    """Make a Python plugin's return value follow the contract (dicts only; anything else is passed through)."""
+    if not isinstance(result, dict):
+        return result
+    if "ok" not in result:
+        return {"ok": True, **result}
+    if result["ok"] is False or str(result["ok"]).lower() == "false":
+        fixed = dict(result)
+        fixed["ok"] = False
+        if not fixed.get("error"):
+            fixed["error"] = "failed"
+        if not fixed.get("message"):
+            fixed["message"] = "The action did not succeed"
+        return fixed
+    return result
+
+
 class PythonPluginAdapter(PluginAdapter):
     """
     Loads a Python module and instantiates either:
@@ -381,11 +409,20 @@ class PythonPluginAdapter(PluginAdapter):
         if self._plugin is None:
             raise RuntimeError("Plugin not started")
         async with self._lock:
-            result = self._plugin.invoke(capability, parameters)
-            # Support both sync and async invoke implementations.
-            if hasattr(result, "__await__"):
-                result = await result
-            return result
+            try:
+                result = self._plugin.invoke(capability, parameters)
+                # Support both sync and async invoke implementations.
+                if hasattr(result, "__await__"):
+                    result = await result
+            except asyncio.CancelledError:
+                raise
+            except KeyError as exc:                      # params["url"] on a missing parameter
+                name = exc.args[0] if exc.args else "?"
+                return contract_failure("missing_required_param", f"Missing required parameter: {name}")
+            except Exception as exc:                     # never throw across the plugin boundary
+                logger.exception("python plugin %s failed", capability)
+                return contract_failure("device_error", str(exc) or type(exc).__name__)
+            return contract_result(result)
 
     async def stop(self) -> None:
         """Call ``plugin.shutdown()`` (if defined) and drop references."""

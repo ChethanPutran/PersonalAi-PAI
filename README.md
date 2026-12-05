@@ -244,12 +244,12 @@ src/pai/            backend (api, orchestration, planning, plugins, devices, exe
 prompts/            versioned Jinja2 prompt templates
 config/             config.yaml, models.yaml (and overrides.yaml, written by the admin panel)
 plugin_registry/    plugins (manifests + native sources), shared build tooling, plugin tests
-plugin-api/         Kotlin plugin API for Android
+plugin_registry/interface/kotlin/   Kotlin plugin API for Android (Gradle project :plugin-api)
 frontend/           Flutter app (Android, Linux, macOS, Windows, web)
 tests/              per-area test folders (admin, config, llm, voice, plugins, tasks, security, …)
 scripts/            helper scripts (bump_plugin.py, run_backend.sh, create_admin.sh, …)
 docker/             Dockerfile and docker-compose.yml
-docs/               earlier design notes and status documents
+docs/               capability contracts (computer_control.md)
 ```
 
 ## Documentation

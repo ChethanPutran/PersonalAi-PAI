@@ -17,7 +17,7 @@ List<int>? _parts(String? v) {
   return out;
 }
 
-/// <0 if a<b, 0 if equal, >0 if a>b. Unparseable versions sort lowest.
+/// `<0` if a is older than b, `0` if equal, `>0` if newer. Unparseable versions sort lowest.
 int compareVersions(String? a, String? b) {
   final pa = _parts(a), pb = _parts(b);
   if (pa == null && pb == null) return 0;

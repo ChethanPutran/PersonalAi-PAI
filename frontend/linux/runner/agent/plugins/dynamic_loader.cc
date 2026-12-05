@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "../abi/pai_plugin_abi.h"
+#include "pai_plugin_abi.h"
 
 namespace pai::agent {
 
@@ -27,7 +27,7 @@ class CAbiPluginModule : public PluginModule {
 
   std::vector<std::string> Capabilities() const override {
     size_t n = 0;
-    const char** caps = h_->mod->capabilities(&n);
+    const char* const* caps = h_->mod->capabilities(&n);
     std::vector<std::string> out;
     out.reserve(n);
     for (size_t i = 0; i < n; ++i) {
@@ -38,7 +38,7 @@ class CAbiPluginModule : public PluginModule {
 
   std::vector<std::string> Permissions() const override {
     size_t n = 0;
-    const char** ps = h_->mod->permissions(&n);
+    const char* const* ps = h_->mod->permissions(&n);
     std::vector<std::string> out;
     out.reserve(n);
     for (size_t i = 0; i < n; ++i) {
@@ -63,8 +63,14 @@ class CAbiPluginModule : public PluginModule {
 
     std::map<std::string, std::string> result;
     if (rc != 0) {
+      // A failure: keep everything the plugin put in `out` (message, hint, ...); `err` is the code.
+      for (size_t i = 0; i < out.count; ++i) {
+        const auto& item = out.items[i];
+        result[item.key ? item.key : ""] = item.value ? item.value : "";
+      }
+      if (h_->mod->free_kv_list) h_->mod->free_kv_list(&out);
       result["ok"] = "false";
-      result["error"] = err ? err : "unknown_error";
+      if (result["error"].empty()) result["error"] = err ? err : "unknown_error";
       if (err && h_->mod->free_string) h_->mod->free_string(err);
       return result;
     }

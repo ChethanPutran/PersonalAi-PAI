@@ -32,9 +32,13 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
         limits: Dict[str, Any] = {}
         if params.get("max_steps") is not None:
             limits["max_steps"] = int(params["max_steps"])
+        origin = (getattr(task, "metadata", None) or {}).get("source_device_id")
         try:
             spec = AgentSpec(goal=goal, tools=_tools(params.get("tools")), name=params.get("name") or None,
-                             device_id=params.get("device_id") or None, limits=AgentLimits(**limits))
+                             # a device named in the request wins; else the one the request came from (where the user is)
+                             device_id=params.get("device_id") or origin or None,
+                             origin_device_id=origin or None,
+                             limits=AgentLimits(**limits))
         except Exception as exc:
             raise ValueError(f"invalid agent request: {exc}") from exc
         try:

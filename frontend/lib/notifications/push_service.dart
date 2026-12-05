@@ -192,7 +192,9 @@ class PushService {
   final tok = _currentToken;
   final platform = _platformName();
   if (!_initialized || api == null || dev == null || tok == null
-      || platform == null) return;
+      || platform == null) {
+    return;
+  }
 
   try {
     await api.post('/devices/$dev/push-token', {

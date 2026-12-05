@@ -125,6 +125,8 @@ class ConfirmationRequest {
     this.defaultBinding = ParamBinding.exact,
     this.requiredBindingKeys = const [],
     this.reason,
+    this.agentTools = const [],
+    this.requestedByDevice,
   });
 
   final String capability;
@@ -144,6 +146,17 @@ class ConfirmationRequest {
   /// Parameters a remembered approval must be tied to (shell: the command). 'Any' is never offered.
   final List<String> requiredBindingKeys;
   final String? reason;
+
+  /// The acting agent's OTHER tools. When not empty and the scope is "this session", the dialog may
+  /// offer to approve them together (the server still decides which of them are allowed).
+  final List<String> agentTools;
+
+  /// The device the request came from (null: unknown / web / schedule). Only that device shows the prompt.
+  final String? requestedByDevice;
+
+  /// Should the device `thisDeviceId` ask the user? Yes when this device made the request, or nobody can tell.
+  bool isForDevice(String? thisDeviceId) =>
+      requestedByDevice == null || thisDeviceId == null || requestedByDevice == thisDeviceId;
 
   bool get allowsOnly => allowedScopes.length == 1;
   bool allows(ConfirmationScope s) => allowedScopes.contains(s);
@@ -181,6 +194,10 @@ class ConfirmationRequest {
           k.toString()
       ],
       reason: (reason == null || reason.isEmpty) ? null : reason,
+      agentTools: [
+        for (final t in (json['agent_tools'] is List ? json['agent_tools'] as List : const [])) t.toString()
+      ],
+      requestedByDevice: (json['requested_by_device']?.toString().isEmpty ?? true) ? null : json['requested_by_device'].toString(),
     );
   }
 
@@ -201,6 +218,8 @@ class ConfirmationRequest {
         defaultBinding: defaultBinding,
         requiredBindingKeys: requiredBindingKeys,
         reason: reason,
+        agentTools: agentTools,
+        requestedByDevice: requestedByDevice,
       );
 
   ConfirmationRequest withDeviceName(String? name) => ConfirmationRequest(
@@ -215,6 +234,8 @@ class ConfirmationRequest {
         defaultBinding: defaultBinding,
         requiredBindingKeys: requiredBindingKeys,
         reason: reason,
+        agentTools: agentTools,
+        requestedByDevice: requestedByDevice,
       );
 
   /// Builds a request from a bare parameters map (legacy chat events that carry no
@@ -252,20 +273,25 @@ class ConfirmationDecision {
   const ConfirmationDecision.once()
       : scope = ConfirmationScope.once,
         binding = null,
+        agentTools = false,
         days = null;
 
-  const ConfirmationDecision.session({this.binding = ParamBinding.exact})
+  const ConfirmationDecision.session({this.binding = ParamBinding.exact, this.agentTools = false})
       : scope = ConfirmationScope.session,
         days = null;
 
   const ConfirmationDecision.always({
     this.binding = ParamBinding.exact,
     this.days = kDefaultAlwaysAllowDays,
-  }) : scope = ConfirmationScope.always;
+  })  : scope = ConfirmationScope.always,
+        agentTools = false;
 
   final ConfirmationScope scope;
   final ParamBinding? binding;
   final int? days;
+
+  /// "this session" only: also approve the acting agent's other tools (one question instead of one per tool).
+  final bool agentTools;
 
   /// Body of POST /tasks/{id}/confirm. `binding` only appears for session/always grants
   /// (when the server said parameters can be bound); `days` only for "always".
@@ -273,6 +299,7 @@ class ConfirmationDecision {
         'scope': scope.name,
         if (scope != ConfirmationScope.once && binding != null) 'binding': binding!.toJson(),
         if (scope == ConfirmationScope.always && days != null) 'days': days,
+        if (scope == ConfirmationScope.session && agentTools) 'agent_tools': true,
       };
 
   @override
@@ -280,10 +307,11 @@ class ConfirmationDecision {
       other is ConfirmationDecision &&
       other.scope == scope &&
       other.binding == binding &&
-      other.days == days;
+      other.days == days &&
+      other.agentTools == agentTools;
 
   @override
-  int get hashCode => Object.hash(scope, binding, days);
+  int get hashCode => Object.hash(scope, binding, days, agentTools);
 }
 
 // ---------------------------------------------------------------------------

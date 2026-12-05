@@ -149,9 +149,9 @@ llm_provider:
 
 # Per-role models on the provider above. A role left out uses llm_provider.model.
 llm_routes:
-  planner: anthropic/claude-sonnet-5.5     # goal decomposition: strict JSON plans
+  planner: anthropic/claude-sonnet-5     # goal decomposition: strict JSON plans
   chat: anthropic/claude-haiku-5.5         # replies + voice: latency matters most
-  agent: anthropic/claude-sonnet-5.5       # long-running ReAct agents: JSON actions
+  agent: anthropic/claude-sonnet-5       # long-running ReAct agents: JSON actions
 
 # MODEL REGISTRY: which models exist, what they can do (tool_use, reasoning, vision, context) and what they cost.
 # Token prices (LLM cost) and voice prices (STT per minute / TTS per 1K characters) are read from this file; at
@@ -245,7 +245,7 @@ security:
     #   once     every action asks again (default; nothing typed or clicked can be remembered)
     #   session  "approve for this session" is offered (up to 8h) so an agent does not need a prompt per click
     # Camera control stays once-only regardless. Override per environment in development.yaml.
-    input_grant_scope: once
+    input_grant_scope: session
     roles:
       - role: admin
         permissions:
@@ -465,7 +465,7 @@ voice:
   input_sample_rate: 16000     # PCM16 mono sent by clients
   output_sample_rate: 24000    # PCM16 mono sent back
   barge_in: true
-  barge_in_min_speech_ms: 250
+  barge_in_min_speech_ms: 400
   thinking_filler: ""          # e.g. "One moment." — spoken if a turn needs tools and is slow
   vad:
     end_silence_ms: 700

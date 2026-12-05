@@ -60,6 +60,8 @@ dependencies:
   flutter_markdown_plus: ^1.0.12   # chat markdown (flutter_markdown is discontinued)
   url_launcher: ^6.3.1            # open links after the user confirms the URL
 
+  markdown: any
+  file_picker: ^8.3.7
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -151,6 +151,9 @@ class Config(BaseSettings):
     # Per-role model overrides on the same provider, e.g. {planner: <model>, chat: <model>, agent: <model>}.
     # A role left out uses llm_provider.model.
     llm_routes: Dict[str, str] = Field(default_factory=dict)
+    # Per-role reasoning effort sent as `reasoning_effort`, e.g. {planner: none, chat: none}. A role left out keeps the
+    # model's own default. "none" turns hidden reasoning off (verified on AIRouter); only sent to the airouter provider.
+    llm_reasoning: Dict[str, str] = Field(default_factory=dict)
     # USD per million tokens, per model id: {<model>: {input_per_million: .., output_per_million: ..}}.
     llm_pricing: Dict[str, ModelPrice] = Field(default_factory=dict)      # overrides of the prices in models_file
     # The model registry: which models exist, their capabilities and prices (config/models.yaml).

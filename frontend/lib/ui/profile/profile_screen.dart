@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pai_mobile/device/repositories/device_repository.dart';
 import 'package:pai_mobile/models/device.dart';
 
 import '../../device/remote_access.dart';
@@ -27,6 +28,9 @@ class ProfileScreen extends StatefulWidget {
   /// The "PAI server" editor. Shown even when the profile cannot load (a wrong address is the usual reason).
   final Widget? serverSection;
 
+  /// Live device presence (online/offline pushed by the server). When null the list only changes on load/refresh.
+  final DeviceRepository? deviceRepository;
+
   const ProfileScreen({
     super.key,
     required this.service,
@@ -36,6 +40,7 @@ class ProfileScreen extends StatefulWidget {
     this.remoteAccess,
     this.account,
     this.serverSection,
+    this.deviceRepository,
   });
 
   @override
@@ -52,8 +57,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     widget.settings.addListener(_onSettings);
+    widget.deviceRepository?.addListener(_onPresence);
     UpdateService.instance.start(api: widget.service.api); // app updates: background checks (Android)
     _load();
+  }
+
+  /// A device went online/offline: copy the live status onto our list (names, versions etc. stay as loaded).
+  void _onPresence() {
+    final repo = widget.deviceRepository;
+    if (repo == null || !mounted || _devices.isEmpty) return;
+    var changed = false;
+    final next = [
+      for (final d in _devices)
+        () {
+          final live = repo.getDevice(d.id);
+          if (live == null || live.connected == d.connected) return d;
+          changed = true;
+          return d.copyWith(connected: live.connected, status: live.status);
+        }(),
+    ];
+    if (changed) setState(() => _devices = next);
   }
 
   @override
@@ -65,6 +88,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void dispose() {
     widget.settings.removeListener(_onSettings);
+    widget.deviceRepository?.removeListener(_onPresence);
     super.dispose();
   }
 

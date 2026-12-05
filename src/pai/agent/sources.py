@@ -16,6 +16,13 @@ class OrchestratorCapabilitySource:
 
     def __init__(self, orchestrator: Any) -> None:
         self._o = orchestrator
+        self._tools: Dict[str, List[str]] = {}
+
+    def register_agent(self, agent_id: str, tools: List[str]) -> None:
+        """The runtime tells us each agent's granted tools, so an approval prompt can offer to cover them all."""
+        self._tools[agent_id] = list(tools)
+        if len(self._tools) > 512:                        # bounded: forget the oldest agents
+            self._tools.pop(next(iter(self._tools)))
 
     async def describe(self, user_id: str) -> Dict[str, Dict[str, Any]]:
         caps = await self._o.capability_router.describe_capabilities_with_schema(user_id)
@@ -24,13 +31,15 @@ class OrchestratorCapabilitySource:
                 for cid, info in caps.items()}
 
     async def execute(self, *, user_id: str, capability: str, params: Dict[str, Any], call_id: str,
-                      session_id: Optional[str], agent_id: str, device_id: Optional[str]) -> Dict[str, Any]:
+                      session_id: Optional[str], agent_id: str, device_id: Optional[str],
+                      source_device_id: Optional[str] = None) -> Dict[str, Any]:
         # execute_action authorises (as an autonomous agent: sensitive actions need on-screen
         # approval), selects the device, creates a tracked task and waits for its result.
         # call_id is the request id: unique per call, so identical repeated actions really run.
         out = await self._o.execute_action(
             user_id=user_id, capability=capability, params=params, device_id=device_id,
-            session_id=session_id, request_id=call_id, agent_id=agent_id)
+            session_id=session_id, source_device_id=source_device_id, request_id=call_id, agent_id=agent_id,
+            agent_tools=self._tools.get(agent_id))
         return unwrap_action_result(out)
 
 

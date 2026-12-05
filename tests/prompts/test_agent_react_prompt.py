@@ -19,7 +19,7 @@ def _template():
 def test_declares_and_uses_exactly_its_variables():
     from jinja2 import Environment, meta
     t = _template()
-    assert t.id == "agent.react" and t.version == "v1.1.0"
+    assert t.id == "agent.react" and t.version == "v1.2.0"
     declared = set(_registry()._load_meta("agent.react")["variables"])     # same source GoalDecomposer checks
     used = meta.find_undeclared_variables(Environment().parse(t.source))
     assert declared == used == set(VARS)
@@ -51,3 +51,8 @@ def test_computer_control_rules_are_in_the_prompt():
     out = _template().render(**VARS)
     for rule in ("COMPUTER CONTROL", "computer.observe", "element_id", "observe again", "Verify, do not assume", "ask_user"):
         assert rule in out
+
+
+def test_typing_rule_prefers_focused_field():
+    out = _template().render(**VARS)
+    assert "WITHOUT element_id" in out and "do NOT repeat it" in out

@@ -21,6 +21,7 @@ dependencies = [
     "pydantic[email]>=2.14.3",
     "pyjwt>=2.15.1",
     "sentence-transformers>=6.2.0",
+    "torch>=2.2",                 # pulled by sentence-transformers; named so [tool.uv.sources] can pin the CPU build
     "sqlalchemy[asyncio]==2.1.9",
     "uvicorn==0.27.1",
     "croniter==7.0.0",
@@ -99,11 +100,28 @@ members = [
 
 [tool.uv.sources]
 pai-device = { workspace = true }
+# CPU-only torch on Linux: the default PyPI wheel drags in ~4 GB of CUDA libs (nvidia-*, triton) the server
+# never uses (embeddings run on CPU). macOS/Windows keep the regular wheel.
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-markers = ["integration: full kernel, slow, needs DB + network"]
-addopts = "-m 'not integration'"        # skip integration by default
+testpaths = ["tests"]
+pythonpath = ["."]                                  # tests import each other as `tests.<area>.<module>`
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --strict-markers -m 'not integration'"      # skip integration by default
+markers = [
+    "asyncio: marks tests as asyncio",
+    "slow: marks tests as slow",
+    "integration: full kernel, slow, needs DB + network",
+]
 
 [dependency-groups]
 dev = [

@@ -1,0 +1,66 @@
+# The plugin interface contract (plugin_registry/interface): the language-neutral conformance vectors run against
+# the Python reference plugin, and the C ABI header is checked to have a single definition. Pure Python, seconds.
+# Separate from tests.yml because that one ignores plugin_registry/** and frontend/**.
+
+name: plugin-interface
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "plugin_registry/interface/**"
+      - "plugin_registry/shared/pai_plugin_abi.h"
+      - "plugin_registry/shared/pai_plugin_common.h"
+      - "plugin_registry/tests/test_contract.py"
+      - "plugin_registry/tests/test_cabi_conformance.py"
+      - "plugin_registry/tests/cabi/**"
+      - "plugin_registry/tests/test_abi_single_source.py"
+      - "frontend/linux/runner/**"
+      - "frontend/android/app/src/main/cpp/**"
+      - ".github/workflows/plugin-interface.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "plugin_registry/interface/**"
+      - "plugin_registry/shared/pai_plugin_abi.h"
+      - "plugin_registry/shared/pai_plugin_common.h"
+      - "plugin_registry/tests/test_contract.py"
+      - "plugin_registry/tests/test_cabi_conformance.py"
+      - "plugin_registry/tests/cabi/**"
+      - "plugin_registry/tests/test_abi_single_source.py"
+      - "frontend/linux/runner/**"
+      - "frontend/android/app/src/main/cpp/**"
+      - ".github/workflows/plugin-interface.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: plugin-interface-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest
+      - name: Contract conformance (Python + C++ runtime) + single-source ABI header
+        run: pytest plugin_registry/tests/test_contract.py plugin_registry/tests/test_cabi_conformance.py plugin_registry/tests/test_abi_single_source.py -q -p no:cacheprovider -o addopts=""
+      - name: Hosts still compile against the canonical header (syntax check)
+        run: |
+          sudo apt-get install -y --no-install-recommends g++ default-jdk-headless
+          J=$(dirname "$(find /usr/lib/jvm -name jni.h | head -1)")
+          mkdir -p /tmp/stub/android
+          printf '#define ANDROID_LOG_INFO 4\n#define ANDROID_LOG_ERROR 6\nint __android_log_print(int,const char*,const char*,...);\n' > /tmp/stub/android/log.h
+          g++ -std=c++17 -fsyntax-only -I plugin_registry/interface/c -I frontend/linux/runner -I frontend/linux/runner/agent \
+              frontend/linux/runner/agent/plugins/dynamic_loader.cc
+          g++ -std=c++17 -fsyntax-only -I /tmp/stub -I "$J" -I "$J/linux" -I plugin_registry/interface/c \
+              frontend/android/app/src/main/cpp/native_loader.cpp

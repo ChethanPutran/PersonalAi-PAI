@@ -13,7 +13,7 @@ from typing import Deque, List
 from pydantic import BaseModel
 
 from pai.config.models.voice import VADConfig
-from pai.voice.audio import frame_bytes, rms
+from pai.voice.audio import frame_bytes, rms, speech_band_ratio
 
 
 class VadEventKind(StrEnum):
@@ -82,6 +82,9 @@ class EnergyVAD:
         cfg = self.config
         level = rms(frame)
         voiced = level >= self.threshold
+        if voiced and cfg.speech_band_ratio > 0 and \
+                speech_band_ratio(frame, self.sample_rate) < cfg.speech_band_ratio:
+            voiced = False                  # loud but not voice-like (hum, thump, hiss); the floor still adapts
 
         if not self._speaking:
             if not voiced:

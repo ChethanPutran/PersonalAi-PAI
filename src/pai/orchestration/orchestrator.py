@@ -7,7 +7,7 @@ import hashlib
 import asyncio
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
@@ -1115,6 +1115,7 @@ class TaskOrchestrator(Manager):
         source_device_id: Optional[str] = None,
         request_id: Optional[str] = None,
         agent_id: Optional[str] = None,
+        agent_tools: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
 
         params = params or {}
@@ -1256,6 +1257,9 @@ class TaskOrchestrator(Manager):
                         "session_id": context.session_id,
                         "user_id": context.user_id,
                         "source_device_id": context.source_device_id,
+                        # lets the approval dialog offer "this session" for the agent's other tools too
+                        **({"agent_id": agent_id, "agent_tools": list(agent_tools)}
+                           if agent_id and agent_tools else {}),
                     },
                 )
                 runtime_task.plugin = runtime_task.plugin or plugin_resolution.plugin_id
@@ -1286,6 +1290,18 @@ class TaskOrchestrator(Manager):
                 "executor_id": target.executor_id,
                 "result": result,
             }
+
+    async def grant_agent_tools(self, task: Any, *, user_id: str) -> List[str]:
+        """Session approvals for the other tools of the agent that ran ``task`` (see SecurityManager)."""
+        async def resolve(capability: str):
+            try:
+                res = await self.capability_resolver.resolve(
+                    {"type": capability, "capability": capability, "parameters": {}}, user_id=user_id)
+            except Exception:
+                return None
+            return (res.plugin_id, res.plugin_manifest) if res.plugin_id else None
+
+        return await self.security_manager.grant_agent_tools(task, user_id=user_id, resolve=resolve)
 
     # =============================================================
     # MEMORY

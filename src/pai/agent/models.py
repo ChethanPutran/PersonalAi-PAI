@@ -49,6 +49,13 @@ class AgentEvent(BaseModel):
     def wire(self) -> Dict[str, Any]:
         return {"seq": self.seq, "ts": self.ts.isoformat(), "kind": self.kind.value, **self.data}
 
+    @classmethod
+    def from_wire(cls, w: Dict[str, Any]) -> "AgentEvent":
+        """Inverse of :meth:`wire` (events saved by the store)."""
+        data = {k: v for k, v in w.items() if k not in ("seq", "ts", "kind")}
+        ts = datetime.fromisoformat(w["ts"]) if w.get("ts") else utcnow()
+        return cls(seq=int(w["seq"]), ts=ts, kind=AgentEventKind(w["kind"]), data=data)
+
 
 class AgentLimits(BaseModel):
     """Budgets that bound a run. Every one has a hard ceiling the caller cannot raise."""
@@ -75,7 +82,8 @@ class AgentSpec(BaseModel):
     # user really has at spawn time; the agent can use nothing else.
     tools: List[str] = Field(min_length=1, max_length=64)
     name: Optional[str] = Field(default=None, max_length=80)
-    device_id: Optional[str] = None            # preferred device for tool calls
+    device_id: Optional[str] = None            # device for tool calls: the one asked for, else the one the request came from
+    origin_device_id: Optional[str] = None     # the device the request came from: its app gets the approval prompts
     limits: AgentLimits = Field(default_factory=AgentLimits)
 
 
@@ -95,3 +103,7 @@ class AgentInfo(BaseModel):
     pending_question: Optional[str] = None
     session_id: Optional[str] = None
     last_seq: int = 0
+    device_id: Optional[str] = None            # the device its tool calls prefer (None = any)
+    # Why it is paused when the USER did not pause it: "device_offline" (its device disconnected; the app
+    # offers to continue or stop when the user comes back).
+    pause_reason: Optional[str] = None

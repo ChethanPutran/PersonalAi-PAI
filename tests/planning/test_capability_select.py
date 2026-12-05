@@ -142,3 +142,35 @@ async def test_off_by_default_shows_everything(monkeypatch):
     d.capability_retrieval = False
     await d.decompose("take my photo", {"user_id": "u"})
     assert "flashlight.set" in prompts[0]
+
+
+async def test_followup_keeps_the_capabilities_the_last_plan_used(monkeypatch):
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("flashlight.set")] * 3, prompts)
+    ctx = {"user_id": "u", "session_id": "s1"}
+    await d.decompose("take my photo", ctx)               # the planner reached for something unshown: re-plan, remembered
+    assert d._last_capabilities["s1"] == ["flashlight.set"]
+    prompts.clear()
+    await d.decompose("take my photo now", ctx)
+    assert "flashlight.set" in prompts[0] and "location.get" not in prompts[0]
+    assert "s2" not in d._last_capabilities               # other sessions are unaffected
+
+
+async def test_remembered_capabilities_are_bounded(monkeypatch):
+    d = _decomposer(monkeypatch, [], [])
+    t = [SimpleNamespace(capability="camera.capture")]
+    for i in range(600):
+        d._remember_capabilities(f"s{i}", t)
+    d._remember_capabilities("x", [SimpleNamespace(capability="chat.reply")])   # chat only: nothing to remember
+    assert len(d._last_capabilities) == 500 and "x" not in d._last_capabilities
+
+
+def test_watching_a_job_reaches_the_watch_capabilities():
+    caps = {**CAPS,
+            "watch.create": cap("Watch a long-running job on one of the user's devices and notify the user"),
+            "watch.status": cap("How a watched job is going right now"),
+            "watch.stop": cap("Stop watching a job")}
+    for goal in ("tell me when my LLM training finishes or crashes", "how is my training going",
+                 "keep an eye on the build and let me know if it fails"):
+        s = select_capabilities(goal, caps, min_total=5)
+        assert s.confident and {"watch.create", "watch.status", "watch.stop"} <= set(s.ids), goal

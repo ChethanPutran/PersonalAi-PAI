@@ -72,9 +72,71 @@
   .main { padding: var(--s-4); }
   .poll .lbl { display: none; }
 }
+/* ---- Phone: the sidebar becomes a slide-out drawer; the top bar keeps only what fits ---- */
+.nav-toggle, .nav-scrim { display: none; }
 @media (max-width: 760px) {
-  .env-pill, .conn .txt { display: none; }
-  .topbar { padding: 0 var(--s-3); gap: var(--s-2); }
-  .topbar-title { font-size: 13px; letter-spacing: 0.12em; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: calc(var(--topbar-h) + env(safe-area-inset-top)) minmax(0, 1fr); grid-template-areas: "top" "main"; height: 100vh; height: 100dvh; }
+
+  .sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: min(288px, 84vw); z-index: 40; transform: translateX(-104%); transition: transform var(--dur) var(--ease); box-shadow: none; padding-top: calc(var(--s-4) + env(safe-area-inset-top)); padding-bottom: calc(var(--s-4) + env(safe-area-inset-bottom)); background: linear-gradient(180deg, rgba(11, 18, 32, 0.99), rgba(5, 8, 15, 1)); visibility: hidden; transition: transform var(--dur) var(--ease), visibility 0s linear var(--dur); }
+  .app.nav-open .sidebar { transform: none; box-shadow: var(--shadow-3); visibility: visible; transition: transform var(--dur) var(--ease), visibility 0s; }
+  /* the tablet icon rail is not used here: full labels inside the drawer */
+  .brand { justify-content: flex-start; padding: var(--s-1) var(--s-2) var(--s-3); }
+  .brand-text { display: flex; }
+  .nav-label { display: block; }
+  .nav-item { justify-content: flex-start; padding: 0 var(--s-3); height: 44px; }
+  .nav-item .label { display: block; }
+  .sidebar-foot { display: block; }
+  .nav-badge { position: static; font-size: 11px; padding: 1px 8px; }
+  .nav-scrim { display: block; position: fixed; inset: 0; z-index: 30; background: rgba(3, 6, 12, 0.62); backdrop-filter: blur(2px); opacity: 0; pointer-events: none; transition: opacity var(--dur) var(--ease); }
+  .app.nav-open .nav-scrim { opacity: 1; pointer-events: auto; }
+  .nav-toggle { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; margin-left: calc(var(--s-1) * -1); border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--bg-2); color: var(--accent); }
+  .nav-toggle svg { width: 20px; height: 20px; }
+
+  .topbar { padding: env(safe-area-inset-top) var(--s-3) 0; gap: var(--s-2); }
+  .topbar-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; letter-spacing: 0.1em; }
+  .topbar-spacer, .env-pill, .conn .txt, #admin-email { display: none; }
+  .user-btn { padding: 0 var(--s-2); }
+  .menu { min-width: min(230px, calc(100vw - 24px)); }
+
+  .main { padding: var(--s-3); padding-bottom: calc(var(--s-3) + env(safe-area-inset-bottom)); }
+  .page { gap: var(--s-4); }
+  .page-head { gap: var(--s-2); }
+  .page-head h1 { font-size: 17px; letter-spacing: 0.1em; overflow-wrap: anywhere; }
+  .page-actions { margin-left: 0; width: 100%; }
+  .card-head { padding: var(--s-3) var(--s-4); flex-wrap: wrap; }
+  .card-body { padding: var(--s-4); }
+  .toolbar { padding: var(--s-3) var(--s-4); }
+  .toolbar .input, .toolbar .select { width: 100%; flex: 1 1 140px; }
+  .tabs { padding: 0 var(--s-3); overflow-x: auto; scrollbar-width: none; }
+  .tab { flex: none; }
+  .stat { padding: var(--s-3) var(--s-4); }
+  .login { padding: var(--s-4); }
+  .login-card { padding: var(--s-5); }
+  .toasts { left: var(--s-3); right: var(--s-3); width: auto; bottom: calc(var(--s-3) + env(safe-area-inset-bottom)); }
+}
+/* Phone tables: one card per row, "COLUMN  value" lines (labels come from main.js watchTables) */
+@media (max-width: 760px) {
+  .table-wrap.table-scroll { max-height: none; overflow-x: hidden; }
+  table.data, table.data tbody, table.data tr, table.data td { display: block; width: 100%; }
+  table.data thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }   /* still read by screen readers */
+  table.data tr { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }
+  table.data tbody tr:nth-child(even) td, table.data tbody tr:hover td { background: none; }
+  table.data td { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-4); height: auto; min-height: 30px; padding: 3px 0; border: 0; white-space: normal; text-align: right; overflow-wrap: anywhere; }
+  table.data td[data-label]::before { content: attr(data-label); flex: none; max-width: 40%; text-align: left; color: var(--text-faint); font: 600 11px var(--font-hud); letter-spacing: 0.1em; text-transform: uppercase; }
+  table.data td[colspan] { display: block; text-align: center; }
+  table.data td .actions { justify-content: flex-end; flex-wrap: wrap; }
+  .cell-main { align-items: flex-end; }
+  .cell-main .t, .err-text { max-width: 100%; }
+  .state { padding: var(--s-5) var(--s-4); }
+}
+/* Very narrow: the refresh interval picker moves out of the way (the refresh button stays) */
+@media (max-width: 520px) { .poll select { display: none; } }
+/* Touch screens: comfortable targets, and 16px inputs so iOS does not zoom on focus */
+@media (pointer: coarse) {
+  .btn { height: 44px; } .btn.sm { height: 36px; } .btn.icon { width: 44px; } .btn.icon.sm { width: 36px; }
+  .input, .select, .toolbar .input, .toolbar .select { height: 44px; font-size: 16px; }
+  .textarea { font-size: 16px; }
+  .menu-item { height: 44px; }
+  .tab { height: 48px; }
 }
 .main:focus, .main:focus-visible { box-shadow: none; outline: none; }

@@ -85,6 +85,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [low]   # values the gateway accepted as reasoning_effort (verified live)
       context_length: 400K
       max_output_length: 128K
       input_per_million: 0.05
@@ -107,6 +108,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [none, low]   # values the gateway accepted as reasoning_effort (verified live)
       context_length: 1.1M
       max_output_length: 128K
       input_per_million: 0.2
@@ -118,6 +120,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [none, minimal, low, medium, high]   # values the gateway accepted as reasoning_effort (verified live)
       context_length: 256K
       input_per_million: 0.02
       output_per_million: 0.06
@@ -129,6 +132,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [none, low]   # values the gateway accepted as reasoning_effort (verified live)
       context_length: 991K
       max_output_length: 64K
       input_per_million: 0.03
@@ -140,6 +144,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [none, low]   # values the gateway accepted as reasoning_effort (verified live)
       context_length: 262K
       max_output_length: 262K
       input_per_million: 0.06
@@ -150,6 +155,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [none, low]   # values the gateway accepted as reasoning_effort (verified live)
       context_length: 41K
       max_output_length: 16K
       input_per_million: 0.12
@@ -162,6 +168,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [none, low]   # values the gateway accepted as reasoning_effort (verified live)
       context_length: 41K
       max_output_length: 16K
       input_per_million: 0.12
@@ -186,6 +193,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [none, low]   # values the gateway accepted as reasoning_effort (verified live)
       context_length: 262K
       max_output_length: 131K
       input_per_million: 0.06
@@ -244,6 +252,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [none, low]   # values the gateway accepted as reasoning_effort (verified live)
       vision: "enabled"
       context_length: 1M
       max_output_length: 66K
@@ -256,6 +265,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [none, low]   # values the gateway accepted as reasoning_effort (verified live)
       vision: "enabled"
       context_length: 262K
       max_output_length: 131K
@@ -268,6 +278,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [low]   # values the gateway accepted as reasoning_effort (verified live)
       vision: "enabled"
       context_length: 1M
       max_output_length: 65K
@@ -281,6 +292,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [none, low]   # values the gateway accepted as reasoning_effort (verified live)
       context_length: 1M
       max_output_length: 384K
       input_per_million: 0.13
@@ -293,6 +305,7 @@ llm:
       provider: "airouter"
       tool_use: "enabled"
       reasoning: "enabled"
+      reasoning_efforts: [low]   # values the gateway accepted as reasoning_effort (verified live)
       context_length: 1M
       max_output_length: 524K
       input_per_million: 0.15
