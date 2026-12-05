@@ -26,7 +26,7 @@ class CapabilityConfigScreen extends StatefulWidget {
 }
 
 class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
-  /// capabilityId -> { enabled: bool, params: Map<String, dynamic> }
+  /// capabilityId -> `{ enabled: bool, params: Map<String, dynamic> }`
   final Map<String, Map<String, dynamic>> _caps = {};
 
   /// Parameter controllers, indexed by capabilityId.parameterName.
@@ -361,7 +361,8 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
           : enumValues.first;
 
       field = DropdownButtonFormField<dynamic>(
-        value: selectedValue,
+        key: ValueKey(selectedValue),          // a changed selection rebuilds the field (initialValue is read once)
+        initialValue: selectedValue,
         isExpanded: true,
         items: enumValues.map((item) {
           return DropdownMenuItem<dynamic>(

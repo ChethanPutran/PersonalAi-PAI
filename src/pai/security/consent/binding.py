@@ -79,7 +79,11 @@ DEFAULT_BINDING = ParamBinding(mode=BindingMode.EXACT)
 
 # Capabilities whose remembered approval must name these parameters: approving `ls` for a session
 # must never approve `rm`. Enforced where grants are created AND where they are matched.
-BOUND_PARAMETERS: dict[str, tuple[str, ...]] = {"shell.exec": ("command",)}
+BOUND_PARAMETERS: dict[str, tuple[str, ...]] = {
+    "shell.exec": ("command",),
+    # Approving "send report.pdf to my phone" for a session must never approve "send ~/.bashrc to any device".
+    "transfer.send": ("path", "to_device"),
+}
 
 
 def required_keys(capability: Optional[str]) -> tuple[str, ...]:
@@ -96,9 +100,20 @@ def binding_allowed(capability: Optional[str], binding: "ParamBinding") -> bool:
     return binding.mode == BindingMode.KEYS and set(need) <= set(binding.keys)
 
 
+# Capabilities whose every call has different parameters by nature (a click on another element, text typed
+# into another field). An EXACT grant for one call can never cover the next, so "allow for this session" would
+# keep asking. Their suggested binding is "any parameters"; the user can still narrow it, and the scope/risk
+# limits (session only, never always, camera/shell excluded) are unchanged.
+_ANY_BY_DEFAULT_PREFIXES = ("computer.",)
+
+
 def default_binding_for(capability: Optional[str]) -> "ParamBinding":
     need = required_keys(capability)
-    return ParamBinding(mode=BindingMode.KEYS, keys=list(need)) if need else DEFAULT_BINDING
+    if need:
+        return ParamBinding(mode=BindingMode.KEYS, keys=list(need))
+    if (capability or "").startswith(_ANY_BY_DEFAULT_PREFIXES):
+        return ParamBinding(mode=BindingMode.ANY)
+    return DEFAULT_BINDING
 
 
 _SENSITIVE = re.compile(r"(token|password|passwd|secret|api[_-]?key|authorization|credential|cookie|private[_-]?key)", re.I)

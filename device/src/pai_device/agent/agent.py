@@ -42,6 +42,10 @@ from ..path_policy import PathPolicy, apply_roots_env, has_policy
 from ..plugin_config_store import PluginConfigStore
 from ..indexer import DocumentIndexer, enabled as index_enabled, policy_changed as index_policy_changed
 from ..plugins import DevicePluginManager
+from ..transfer import TransferHandler
+from ..transfer.client import TransferClient
+from ..watch import WatchRunner
+from ..watch.policy import path_refusal as watch_path_refusal
 from ..transport import APIClient, WSClient, sha256_file
 from pai_device.agent.capabilities import BuiltinCapabilities
 
@@ -114,6 +118,14 @@ class DeviceAgent:
         self._background: list[asyncio.Task] = []
         self.updater = None          # DeviceUpdater (automatic updates); exit_code 75 asks the launcher to restart
         self.builtins = BuiltinCapabilities()
+        # Files moving between the user's devices (through the backend): this device applies its own folder rules.
+        self.transfers = TransferHandler(TransferClient(self.api), lambda: self.plugin_configs.get("files"))
+        self._transfer_tasks: set[asyncio.Task] = set()
+        # Watches on long-running jobs (training, builds...): the backend gives us the list, we check locally and
+        # report; the log folder rules are the Files plugin's, when the user set them.
+        self.watches = WatchRunner(
+            send=lambda frame: self.ws.send(frame),
+            path_refusal=lambda p: watch_path_refusal(p, self.plugin_configs.get("files")))
         # Document search (Files plugin "Index documents"): own task, woken by settings changes.
         self._index_wake = asyncio.Event()
         self._index_ok_once = False
@@ -193,6 +205,9 @@ class DeviceAgent:
             except asyncio.CancelledError:
                 pass
 
+        for t in list(self._transfer_tasks):
+            t.cancel()
+        await self.watches.shutdown()
         await self.ws.close()
         await self.plugins.shutdown()
         await self.api.close()
@@ -415,6 +430,16 @@ class DeviceAgent:
                 self._background.append(asyncio.create_task(self._sync_remote_access_from_config()))
             return
 
+        if msg_type in ("transfer.upload", "transfer.download"):
+            task = asyncio.create_task(self.transfers.handle(message), name=f"transfer:{message.get('transfer_id')}")
+            self._transfer_tasks.add(task)
+            task.add_done_callback(self._transfer_tasks.discard)
+            return
+
+        if msg_type == "watch.set":
+            self.watches.set_watches(message.get("watches") or [])
+            return
+
         if msg_type == "device.remote_access":
             self._apply_remote_access(message.get("remote_access"))
             return
@@ -453,7 +478,7 @@ class DeviceAgent:
         # Backend task EVENTS (task.created / started / completed ...) are broadcast to every device of the
         # user. They describe work running ANYWHERE and carry a capability (and sometimes a request_id), so
         # they must never be mistaken for an instruction to run it here.
-        if isinstance(msg_type, str) and msg_type.startswith(("task.", "plan.", "schedule.", "agent.")):
+        if isinstance(msg_type, str) and msg_type.startswith(("task.", "plan.", "schedule.", "agent.", "transfer.progress")):
             logger.debug("Ignoring backend event %s", msg_type)
             return
 

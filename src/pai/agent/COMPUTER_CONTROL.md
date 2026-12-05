@@ -47,7 +47,7 @@ silent no-op. Coordinates are screen pixels of the CURRENT observation (`screen.
   * `id` is stable only within one `observation_id`.
 * `computer.click` `{element_id | x, y; button="left"|"right"|"middle"; count=1|2}` -> `{ok, target: {id?, x, y}}`
 * `computer.long_press` `{element_id | x, y; duration_ms=600}`
-* `computer.type` `{text; element_id?; clear_first=false}` (focuses the element first when given)
+* `computer.type` `{text; element_id?; clear_first=false}` (focuses the element first when given). Prefer omitting `element_id`: click the field, then type into the focused one; ids go stale when the keyboard opens. Android answers `stale_element` / `not_editable` with `how_to_fix`, and the server does not re-send those calls
 * `computer.key` `{keys}` e.g. `"ctrl+l"`, `"Return"`, `"alt+Tab"` (Linux, xdotool-style names); on Android the
   global actions `BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, ENTER, DELETE`
 * `computer.scroll` `{direction: up|down|left|right; amount=3 (pages-ish clicks); element_id | x, y}`

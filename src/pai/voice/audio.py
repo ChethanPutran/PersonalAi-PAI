@@ -52,3 +52,16 @@ def iter_chunks(pcm: bytes, size: int) -> Iterator[bytes]:
 def sine(freq: float, ms: int, rate: int, amplitude: float = 0.3) -> bytes:
     t = np.arange(int(rate * ms / 1000)) / rate
     return float_to_pcm(amplitude * np.sin(2 * np.pi * freq * t).astype(np.float32))
+
+
+def speech_band_ratio(pcm: bytes, sample_rate: int, lo: float = 200.0, hi: float = 3400.0) -> float:
+    """Share of a frame's energy that lies in the speech band (0..1). Silence returns 0."""
+    x = pcm_to_float(pcm)
+    if x.size < 8:
+        return 0.0
+    spec = np.abs(np.fft.rfft(x * np.hanning(x.size))) ** 2
+    total = float(spec.sum())
+    if total <= 1e-12:
+        return 0.0
+    freqs = np.fft.rfftfreq(x.size, 1.0 / sample_rate)
+    return float(spec[(freqs >= lo) & (freqs <= hi)].sum() / total)

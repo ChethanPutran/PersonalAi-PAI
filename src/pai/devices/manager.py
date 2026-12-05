@@ -257,6 +257,17 @@ class DeviceManager(Manager):
                     registration.device_id, user_id)
                 registration = registration.model_copy(update={"device_id": None})
 
+        # ---------- Reinstall: the app lost its id, adopt the stale record of the same device ----------
+        # Uninstalling wipes the app's stored device id, so it registers as "new" and used to leave the old
+        # record behind (two devices with the same name). If exactly ONE of this user's OFFLINE devices has the
+        # same identity (name, platform, type, architecture, hostname) it is that device: reuse it. Online or
+        # ambiguous matches are never merged (two real phones can share a generic hostname like "localhost").
+        if not registration.device_id:
+            stale = await self._find_stale_twin(registration, user_id)
+            if stale is not None:
+                logger.info("Registration without id matches offline device {}; reusing it", stale.id)
+                registration = registration.model_copy(update={"device_id": stale.id})
+
         # ---------- Reuse existing (in-memory) device ----------
         if registration.device_id:
             existing = await self.get(registration.device_id)
@@ -305,6 +316,16 @@ class DeviceManager(Manager):
         return device
 
 
+    async def _find_stale_twin(self, registration: DeviceRegistration, user_id: str) -> Optional[DeviceInfo]:
+        new = registration.device
+        key = lambda d: (d.name, str(d.platform), str(d.device_type), str(d.architecture), d.hostname or "")
+        want = key(new)
+        matches = [
+            d for d in await self.registry.all(user_id)
+            if d.status != DeviceStatus.ONLINE and key(d) == want
+        ]
+        return matches[0] if len(matches) == 1 else None
+
     async def _register_new_device(
             self,
             registration: DeviceRegistration,
@@ -323,7 +344,8 @@ class DeviceManager(Manager):
             if isinstance(registration, DeviceRegistration):
                 data = registration.device.model_dump()
                 device = DeviceInfo(
-                    id=str(uuid4()),
+                    # keep the caller's id when restoring (it was validated as not someone else's above)
+                    id=registration.device_id or str(uuid4()),
                     user_id=user_id,
                     **data,
                 )
@@ -654,6 +676,31 @@ class DeviceManager(Manager):
 
             self._invalidate_router(getattr(device, "user_id", None))
             logger.info("Connection attached to device {}", device_id)
+            await self._push_presence(getattr(device, "user_id", None), device_id, True)
+
+    async def _push_presence(
+        self, user_id: Optional[str], device_id: str, connected: bool,
+    ) -> None:
+        """Tell the owner's other connected devices that `device_id` went online/offline,
+        so their device lists update live. Best effort: never breaks a connect/disconnect."""
+        if not user_id:
+            return
+        frame = {"type": "device.presence", "device_id": device_id, "connected": connected}
+        try:
+            devices = await self.list_devices(user_id)
+        except Exception as exc:
+            logger.debug("presence push: cannot list devices: {}", exc)
+            return
+        for d in devices:
+            if d.id == device_id:
+                continue
+            conn = self._connections.get(d.id)
+            if conn is None or not conn.connected:
+                continue
+            try:
+                await conn.send(frame)
+            except Exception as exc:          # one dead socket must not stop the rest
+                logger.debug("presence push to {} failed: {}", d.id, exc)
 
     async def _resolve_device_or_reload(self, device_id: str, span) -> DeviceInfo:
         """
@@ -758,6 +805,8 @@ class DeviceManager(Manager):
                     "Failed to persist OFFLINE status for {}: {}",
                     device_id, exc,
                 )
+
+            await self._push_presence(user_id, device_id, False)
 
             self._invalidate_router(user_id)
             logger.info("Connection detached from device {}", device_id)

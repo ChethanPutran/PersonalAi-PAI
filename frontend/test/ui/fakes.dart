@@ -28,7 +28,7 @@ class FakeTaskService extends TaskService {
   final Object? fail;
 
   @override
-  Future<List<Task>> getTasks() async {
+  Future<List<Task>> getTasks({String? status}) async {
     if (fail != null) throw fail!;
     return items;
   }
@@ -176,6 +176,11 @@ class FakePluginManager extends ChangeNotifier implements PluginManager {
     plugin('screen', 'Screen', ['screen.capture']),
   ])];
 
+  // The Plugins screen reads these to offer per-plugin settings for this device.
+  @override
+  String get deviceId => 'this-device';
+  @override
+  bool? hasSettingsKnown(String targetDeviceId, String pluginId) => false;     // no per-plugin settings in these tests
   @override
   List<PluginInfo> get thisDevicePlugins => here;
   @override

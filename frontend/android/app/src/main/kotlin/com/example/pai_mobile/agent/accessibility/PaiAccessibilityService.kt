@@ -23,10 +23,29 @@ import kotlin.coroutines.resume
 class PaiAccessibilityService : AccessibilityService(), AccessibilityBridge {
 
     @Volatile private var lastPackage: String? = null
+    private var overlay: PaiOverlay? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         PaiHost.accessibility = this
+        overlay = PaiOverlay(this)
+        OverlayHub.onChanged = { syncOverlay() }
+        syncOverlay()
+        // The system's own accessibility button (navigation bar / gesture) toggles the panel too.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            accessibilityButtonController.registerAccessibilityButtonCallback(
+                object : android.accessibilityservice.AccessibilityButtonController.AccessibilityButtonCallback() {
+                    override fun onClicked(controller: android.accessibilityservice.AccessibilityButtonController) {
+                        if (OverlayHub.isEnabled(this@PaiAccessibilityService)) overlay?.let { it.show(); it.toggle() }
+                    }
+                })
+        }
+    }
+
+    /** Show / hide / redraw the floating button to match the user's setting and the latest state. */
+    private fun syncOverlay() {
+        val o = overlay ?: return
+        if (OverlayHub.isEnabled(this)) { o.show(); o.render() } else o.hide()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -40,11 +59,15 @@ class PaiAccessibilityService : AccessibilityService(), AccessibilityBridge {
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         PaiHost.accessibility = null
+        OverlayHub.onChanged = null
+        overlay?.hide(); overlay = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         PaiHost.accessibility = null
+        OverlayHub.onChanged = null
+        overlay?.hide(); overlay = null
         super.onDestroy()
     }
 
@@ -62,6 +85,12 @@ class PaiAccessibilityService : AccessibilityService(), AccessibilityBridge {
     }
 
     override suspend fun dispatchGesture(strokes: List<GestureStroke>): Boolean = suspendCancellableCoroutine { cont ->
+        // The agent must never be able to press PAI's own Approve / Deny / Stop: refuse any gesture that
+        // touches the floating button or its panel.
+        val o = overlay
+        if (o != null && strokes.any { s -> s.points.any { (x, y) -> o.coversPoint(x, y) } }) {
+            cont.resume(false); return@suspendCancellableCoroutine
+        }
         val builder = GestureDescription.Builder()
         try {
             for (s in strokes) {

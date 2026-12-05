@@ -553,3 +553,54 @@ class PluginOperationModel(Base):
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (Index("ix_plugin_op_target", "device_id", "plugin_id"),)
+
+
+class AgentRunModel(Base):
+    """One long-running agent (pai.agent): what it was asked, where it got to, its recent events.
+
+    Saved as the agent works so a server restart does not lose it: a run that was still going comes back
+    PAUSED (the app asks the user whether to continue), a finished one stays readable.
+    """
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    session_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    state: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    spec: Mapped[dict] = mapped_column(JSON, default=dict)           # AgentSpec.model_dump()
+    tools: Mapped[list] = mapped_column(JSON, default=list)          # the capability ids it was granted
+    steps: Mapped[int] = mapped_column(default=0)
+    result: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    pause_reason: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    events: Mapped[list] = mapped_column(JSON, default=list)         # the last events (wire form), bounded
+    last_seq: Mapped[int] = mapped_column(default=0)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class WatchModel(Base):
+    """A watch on a long-running job (pai.watch): what to look at, the latest sample, the last event."""
+
+    __tablename__ = "watches"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    device_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    spec: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    condition: Mapped[str] = mapped_column(String(16), default="ok")
+    sample: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_event: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    flags: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    last_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

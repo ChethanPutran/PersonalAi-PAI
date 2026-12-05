@@ -38,7 +38,7 @@ class DeviceDescriptor {
   }
 
   /// Best-effort human label. Prefers the name the user assigned the
-  /// device; falls back to "<type> (<platform>/<arch>)".
+  /// device; falls back to `"<type> (<platform>/<arch>)"`.
   String get label {
     if (name != null && name!.isNotEmpty) return name!;
     if (deviceType.isNotEmpty && platform.isNotEmpty) {

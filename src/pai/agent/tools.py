@@ -16,8 +16,9 @@ import jsonschema
 from pai.agent.computer import OBSERVE_CAPABILITY, format_observation
 from pai.agent.errors import AgentSpawnError
 
-#: Never offered to an agent: no agents spawning agents yet, and chat.reply is not an action.
-DENY_PREFIXES = ("agent.", "chat.")
+#: Never offered to an agent: no agents spawning agents yet, chat.reply is not an action, a watch outlives the run that
+#: made it, and moving files between the user's devices is the user's call.
+DENY_PREFIXES = ("agent.", "chat.", "watch.", "transfer.")
 #: Names the loop itself handles; a capability can never shadow them.
 CONTROL_TOOLS = ("finish", "ask_user", "say")
 
@@ -51,6 +52,7 @@ class ToolContext:
     #: so reusing an id would replay an old result instead of acting again.
     call_id: str
     device_id: Optional[str] = None
+    source_device_id: Optional[str] = None     # where the agent was asked for (approval prompts go there)
 
 
 class Tool(Protocol):
@@ -67,7 +69,7 @@ class CapabilitySource(Protocol):
 
     async def execute(self, *, user_id: str, capability: str, params: Dict[str, Any],
                       call_id: str, session_id: Optional[str], agent_id: str,
-                      device_id: Optional[str]) -> Dict[str, Any]: ...
+                      device_id: Optional[str], source_device_id: Optional[str] = None) -> Dict[str, Any]: ...
 
 
 class CapabilityTool:
@@ -82,7 +84,8 @@ class CapabilityTool:
     async def run(self, args: Dict[str, Any], ctx: ToolContext) -> Any:
         out = await self._source.execute(
             user_id=ctx.user_id, capability=self.spec.name, params=args, call_id=ctx.call_id,
-            session_id=ctx.session_id, agent_id=ctx.agent_id, device_id=ctx.device_id)
+            session_id=ctx.session_id, agent_id=ctx.agent_id, device_id=ctx.device_id,
+            source_device_id=ctx.source_device_id)
         if self.spec.name == OBSERVE_CAPABILITY:       # a screen tree: compact text, never raw JSON + base64
             return format_observation(out)
         if isinstance(out, dict) and "result" in out:

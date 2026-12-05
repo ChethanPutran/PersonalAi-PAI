@@ -26,6 +26,10 @@ class BuiltinCapability:
     # them. Plain built-ins (chat, tasks, schedules) stay always available.
     plugin_id: str = "builtin"
     requires_user_enable: bool = False
+    # Ask the user before it runs (the same approval dialog as a plugin capability: once / this session, parameters
+    # shown, risk from the static registry). Built-ins otherwise skip authorization, so this is how one opts in.
+    requires_confirmation: bool = False
+    confirmation_reason: str = ""
 
 
 class BuiltinCapabilityRegistry:

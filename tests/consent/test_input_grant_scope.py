@@ -62,8 +62,9 @@ async def test_default_is_once_and_invalid_values_are_rejected():
 async def test_the_shipped_config_file_agrees_with_the_model():
     cfg = yaml.safe_load(CONFIG_FILE.read_text())
     authz = cfg["security"]["authorization"]
-    assert authz["input_grant_scope"] == "once"                          # the shipped default is the strict one
-    assert SecurityConfig.model_validate(cfg["security"]).authorization.input_grant_scope == "once"
+    # config.yaml ships "session" so an agent is not asked once per click (the MODEL default stays strict: "once")
+    assert authz["input_grant_scope"] == "session"
+    assert SecurityConfig.model_validate(cfg["security"]).authorization.input_grant_scope == "session"
 
 
 async def test_the_derived_set_only_ever_relaxes_input():
@@ -169,3 +170,12 @@ async def test_a_session_grant_for_one_capability_never_covers_another(kit):
     click = await kit.run("mouse.click", {"x": 1, "y": 1}, session="s1")
     assert click.status == TaskStatus.PAUSED                                 # clicking is a separate decision
     await kit.tm.cancel(click.id)
+
+
+def test_computer_control_suggests_any_parameters_for_a_session_grant():
+    """Each click/type has different parameters: an EXACT session grant would never cover the next one."""
+    from pai.security.consent.binding import BindingMode, default_binding_for
+    for cap in ("computer.click", "computer.type", "computer.observe", "computer.apps.launch"):
+        assert default_binding_for(cap).mode == BindingMode.ANY
+    assert default_binding_for("notification.send").mode == BindingMode.EXACT
+    assert default_binding_for("shell.exec").mode == BindingMode.KEYS        # still pinned to the command

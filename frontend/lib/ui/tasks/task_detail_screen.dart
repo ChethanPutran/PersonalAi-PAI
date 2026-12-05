@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../../tasks/task.dart';
+import '../plugins/permissions/confirmation_dialog.dart';
 import '../../../tasks/task_event_stream.dart';
 import '../../../tasks/task_events.dart';
 import '../../../tasks/task_service.dart';
@@ -62,6 +63,20 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     // One fetch for the full record (the list entry may be a slimmer snapshot); after that the
     // feed keeps it current.
     unawaited(_refresh());
+  }
+
+  /// Waiting for approval: the scoped approval dialog (a bare resume approves one run only).
+  Future<void> _approveOrResume() async {
+    final request = _task.confirmation;
+    if (_task.awaitingConfirmation && request != null) {
+      await showConfirmationDialog(context,
+          request: request,
+          onConfirm: (d) => widget.service.confirm(_task.id, d),
+          onDeny: () => widget.service.deny(_task.id));
+      if (mounted) unawaited(_refresh());
+      return;
+    }
+    await _action('Resume', widget.service.resume);
   }
 
   void _onLiveEvent(TaskStreamEvent event) {
@@ -157,12 +172,10 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
             ),
           if (canResume)
             HudIconButton(
-              tooltip: 'Resume',
-              icon: Icons.play_arrow,
+              tooltip: _task.awaitingConfirmation ? 'Review and approve' : 'Resume',
+              icon: _task.awaitingConfirmation ? Icons.verified_user_outlined : Icons.play_arrow,
               active: true,
-              onPressed: _busy
-                  ? null
-                  : () => _action('Resume', widget.service.resume),
+              onPressed: _busy ? null : _approveOrResume,
             ),
           if (canCancel)
             HudIconButton(

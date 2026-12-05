@@ -1,0 +1,28 @@
+# On the SERVER (no source code needed, just this file + .env):
+#   docker login ghcr.io -u <github-user>      # PAT with read:packages (skip if the package is public)
+#   docker compose -f compose.server.yaml up -d
+# Watchtower polls ghcr.io and restarts pai-backend when a new :latest is pushed.
+# Replace OWNER with your lowercase GitHub user/org.
+services:
+  pai-backend:
+    image: ghcr.io/OWNER/pai-backend:latest
+    container_name: pai-backend
+    ports: ["8000:8000"]
+    env_file: .env
+    restart: unless-stopped
+    labels: ["com.centurylinklabs.watchtower.enable=true"]
+    volumes:
+      - pai-data:/app/data
+      - pai-logs:/app/logs
+
+  watchtower:
+    image: containrrr/watchtower
+    restart: unless-stopped
+    command: --label-enable --interval 300 --cleanup
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ~/.docker/config.json:/config.json:ro   # registry login, for a private package
+
+volumes:
+  pai-data:
+  pai-logs:

@@ -28,7 +28,7 @@ from pai.agent.run import AgentRun
 from pai.agent.tools import CONTROL_TOOLS, ToolContext, control_schema, validate_args
 from pai.llm.models import LLMMessage
 
-OBSERVATION_PREVIEW = 500
+OBSERVATION_PREVIEW = 4000   # a full screen listing (default observation_max_chars); 500 cut it off around the 11th element
 HISTORY_CHAR_BUDGET = 150_000
 
 
@@ -66,7 +66,7 @@ class ReactLoop:
         self._sleep = sleep
 
     # ── public ───────────────────────────────────────────────────────────
-    async def run(self, run: AgentRun) -> None:
+    async def run(self, run: AgentRun, *, resume: bool = False) -> None:
         lim = run.spec.limits
         deadline = time.monotonic() + lim.max_runtime_seconds
         system = self._prompt().render(
@@ -74,11 +74,12 @@ class ReactLoop:
             agent_name=escape_boundaries(" ".join(run.name.split()))[:80],
             goal=escape_boundaries(run.spec.goal),
             tools_block=run.tools.render_catalog(), max_steps=lim.max_steps)
-        history: List[_Turn] = []
+        history: List[_Turn] = self._history_from_events(run) if resume else []
         format_errors = 0
         await run.set_state(AgentState.RUNNING)
+        first_step = run.steps + 1 if resume else 1          # a resumed run keeps counting against its budget
 
-        for step in range(1, lim.max_steps + 1):
+        for step in range(first_step, lim.max_steps + 1):
             run.steps = step
             await run.wait_if_paused()
             if time.monotonic() >= deadline:
@@ -121,6 +122,40 @@ class ReactLoop:
             history.append(_Turn(canonical_reply(call), feedback, collapsed))
 
         await run.fail(f"max_steps: used all {lim.max_steps} steps without finishing")
+
+    @staticmethod
+    def _history_from_events(run: AgentRun) -> List[_Turn]:
+        """Rebuild what the model had seen from the saved events (action + observation pairs and the user's
+        messages), so a resumed run carries on instead of starting over. Ends with a note that the world may
+        have moved on while it was stopped."""
+        history: List[_Turn] = []
+        pending: Optional[ToolCall] = None
+        thought = ""
+        for e in run.log.snapshot():
+            d = e.data
+            if e.kind is AgentEventKind.THOUGHT:
+                thought = str(d.get("text") or "")
+            elif e.kind is AgentEventKind.ACTION:
+                tool = str(d.get("tool") or "")
+                pending = None if tool in CONTROL_TOOLS else ToolCall(tool, dict(d.get("args") or {}), thought)
+                thought = ""
+            elif e.kind is AgentEventKind.OBSERVATION and pending is not None:
+                preview = str(d.get("preview") or "")
+                if d.get("ok", True):
+                    history.append(_Turn(canonical_reply(pending), wrap_observation(pending.tool, preview),
+                                         f"[earlier result of {pending.tool}: ok]"))
+                else:
+                    history.append(_Turn(canonical_reply(pending),
+                                         f"ERROR from {pending.tool}: {escape_boundaries(preview)}",
+                                         f"[earlier {pending.tool} call failed]"))
+                pending = None
+            elif e.kind is AgentEventKind.USER:
+                history.append(_Turn("", f"USER MESSAGE (live, from the user — follow it): "
+                                         f"{escape_boundaries(str(d.get('text') or ''))}", "", keep=True))
+        history.append(_Turn("", "SYSTEM NOTE: you were stopped (the server restarted or you were paused) and "
+                                 "have now been resumed. The device or screen may have changed meanwhile: observe "
+                                 "again before acting on anything you saw earlier.", "", keep=True))
+        return history
 
     # ── model I/O ────────────────────────────────────────────────────────
     async def _ask_model(self, run: AgentRun, system: str, history: List[_Turn],
@@ -219,7 +254,8 @@ class ReactLoop:
             return await self._failed(run, call, f"invalid arguments: {err}")
 
         ctx = ToolContext(user_id=run.user_id, agent_id=run.id, session_id=run.session_id, step=step,
-                          call_id=f"{run.id}:{step}:{uuid.uuid4().hex[:8]}", device_id=run.spec.device_id)
+                          call_id=f"{run.id}:{step}:{uuid.uuid4().hex[:8]}", device_id=run.spec.device_id,
+                          source_device_id=run.spec.origin_device_id)
         try:
             result = await asyncio.wait_for(tool.run(call.args, ctx), timeout=lim.tool_timeout_seconds)
         except asyncio.CancelledError:

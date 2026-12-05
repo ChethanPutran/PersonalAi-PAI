@@ -1,3 +1,4 @@
+import 'dart:async';
 // Visual regression ("golden") tests of the HUD redesign. Run
 //   flutter test test/ui --update-goldens
 // to regenerate the images under test/goldens/, then look at them.
@@ -121,6 +122,9 @@ void main() {
       await t.enterText(find.byType(TextField), 'Take a photo with the desktop camera');
       await t.tap(find.byTooltip('Send'));
       await t.pump();
+      // The first message of a NEW chat waits (bounded: 2 s) for the live-status socket before it subscribes to the
+      // reply stream (see ChatScreen._send). No socket exists in this test, so let that wait run out first.
+      await t.pump(const Duration(seconds: 3));
       svc.stream.add(const ChatStreamStatus(stage: 'executing', message: 'Running camera.capture on desk-linux…'));
       await settle(t);
       svc.stream.add(const ChatStreamDelta('Done — I captured a photo on your desktop and '));
@@ -128,7 +132,9 @@ void main() {
       svc.stream.add(const ChatStreamDelta('Would you like me to open it'));
       await settle(t);
       await expectGolden(t, 'chat_streaming');
-      await svc.stream.close();
+      // Not awaited: close() only completes once the screen's subscription has drained, which cannot happen
+      // while the test clock is frozen (awaiting it here hung the whole run).
+      unawaited(svc.stream.close());
       await settle(t);
     });
   });

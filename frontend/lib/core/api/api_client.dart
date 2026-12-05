@@ -50,7 +50,9 @@ class ApiClient {
 
   static String _normalize(String url) {
     var s = url.trim();
-    while (s.endsWith('/')) s = s.substring(0, s.length - 1);
+    while (s.endsWith('/')) {
+      s = s.substring(0, s.length - 1);
+    }
     return s;
   }
   Uri resolveUrl(String url) {
@@ -67,7 +69,9 @@ class ApiClient {
     var s = p.trim();
     if (s.isEmpty) return '';
     if (!s.startsWith('/')) s = '/$s';
-    while (s.endsWith('/')) s = s.substring(0, s.length - 1);
+    while (s.endsWith('/')) {
+      s = s.substring(0, s.length - 1);
+    }
     return s;
   }
 

@@ -1,0 +1,314 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/api/api_client.dart';
+import '../../documents/uploads_api.dart';
+import '../../transfer/transfer_tracker.dart' show formatBytes;
+import '../theme/theme.dart';
+import '../widgets/hud/hud.dart';
+
+/// A file chosen to upload.
+class PickedUpload {
+  const PickedUpload(this.name, this.bytes);
+  final String name;
+  final List<int> bytes;
+}
+
+const kUploadExtensions = ['txt', 'md', 'csv', 'log', 'json', 'rst', 'docx', 'pdf'];
+
+/// Opens the system file browser for a document. Returns null when the user cancels.
+Future<PickedUpload?> browseForDocument() async {
+  final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: kUploadExtensions);
+  final f = r == null || r.files.isEmpty ? null : r.files.first;
+  final path = f?.path;
+  if (f == null || path == null) return null;
+  return PickedUpload(f.name, await File(path).readAsBytes());
+}
+
+/// The files you uploaded to the backend for document search: upload one, start / stop / cancel indexing,
+/// take a file out of the index, or delete it.
+class DocumentsScreen extends StatefulWidget {
+  const DocumentsScreen({
+    super.key,
+    required this.api,
+    this.pickFile = browseForDocument,
+    this.pollEvery = const Duration(seconds: 2),
+  });
+  final DocumentUploadsApi api;
+  final Future<PickedUpload?> Function() pickFile;
+  final Duration pollEvery;
+
+  @override
+  State<DocumentsScreen> createState() => _DocumentsScreenState();
+}
+
+class _DocumentsScreenState extends State<DocumentsScreen> {
+  List<UploadedDoc> _docs = [];
+  bool _loading = true;
+  bool _uploading = false;
+  bool _indexAfter = true;
+  String? _error;
+  final _busy = <String>{};
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(widget.pollEvery, (_) {
+      if (_docs.any((d) => d.active)) _load(quiet: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool quiet = false}) async {
+    try {
+      final docs = await widget.api.list();
+      if (!mounted) return;
+      setState(() {
+        _docs = docs;
+        _loading = false;
+        if (!quiet) _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        if (!quiet) _error = _plain(e, 'Could not load your documents');
+      });
+    }
+  }
+
+  String _plain(Object e, String fallback) {
+    if (e is ApiException) {
+      final b = e.body;
+      final d = b is Map ? b['detail'] : null;
+      return d?.toString() ?? '$fallback (${e.statusCode}).';
+    }
+    return '$fallback.';
+  }
+
+  Future<void> _upload() async {
+    if (_uploading) return;
+    try {
+      final f = await widget.pickFile();
+      if (f == null) return;
+      setState(() {
+        _uploading = true;
+        _error = null;
+      });
+      var doc = await widget.api.upload(f.name, f.bytes);
+      if (_indexAfter) doc = await widget.api.start(doc.id);
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => _error = _plain(e, 'Could not upload that file'));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _run(UploadedDoc d, Future<Object?> Function() action, String failure) async {
+    if (_busy.contains(d.id)) return;
+    setState(() {
+      _busy.add(d.id);
+      _error = null;
+    });
+    try {
+      await action();
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => _error = _plain(e, failure));
+    } finally {
+      if (mounted) setState(() => _busy.remove(d.id));
+    }
+  }
+
+  Future<void> _delete(UploadedDoc d) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete this file?'),
+        content: Text('"${d.filename}" and everything indexed from it will be removed from the server.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep')),
+          FilledButton(key: const Key('confirm-delete'), onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok == true) await _run(d, () => widget.api.delete(d.id), 'Could not delete that file');
+  }
+
+  String _label(UploadedDoc d) => switch (d.status) {
+        'uploaded' => 'Not indexed',
+        'queued' => 'Waiting to index',
+        'indexing' => 'Indexing',
+        'indexed' => 'Indexed',
+        'stopped' => 'Stopped, partly indexed',
+        'failed' => 'Failed',
+        _ => d.status,
+      };
+
+  Color _color(UploadedDoc d, ColorScheme s) => switch (d.status) {
+        'indexed' => Colors.green,
+        'failed' => s.error,
+        'stopped' => Colors.orange,
+        'uploaded' => s.outline,
+        _ => s.primary,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final muted = TextStyle(color: context.pai.muted);
+    return HudScaffold(
+      appBar: HudAppBar(title: 'Documents', actions: [
+        HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load),
+      ]),
+      body: ListView(padding: const EdgeInsets.all(PaiSpacing.md), children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(PaiSpacing.md),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Upload a file', style: text.titleSmall),
+              const SizedBox(height: 2),
+              Text('PDF, Word (.docx), text, Markdown, CSV, JSON. Up to 25 MB. PAI searches indexed files when you ask about them.',
+                  style: text.bodySmall?.copyWith(color: context.pai.muted)),
+              CheckboxListTile(
+                key: const Key('index-after-upload'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _indexAfter,
+                onChanged: _uploading ? null : (v) => setState(() => _indexAfter = v ?? true),
+                title: const Text('Start indexing after upload'),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.icon(
+                  key: const Key('upload-file'),
+                  onPressed: _uploading ? null : _upload,
+                  icon: _uploading
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.upload_file),
+                  label: Text(_uploading ? 'Uploading...' : 'Choose file'),
+                ),
+              ),
+            ]),
+          ),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
+            child: Text(_error!, key: const Key('docs-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ),
+        if (_loading)
+          const Padding(padding: EdgeInsets.all(PaiSpacing.lg), child: Center(child: CircularProgressIndicator()))
+        else if (_docs.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(PaiSpacing.lg),
+            child: Column(children: [
+              Icon(Icons.description_outlined, size: 48, color: context.pai.muted),
+              const SizedBox(height: PaiSpacing.md),
+              Text('No documents yet', style: text.titleMedium),
+              const SizedBox(height: PaiSpacing.xs),
+              Text('Upload a file above to make it searchable.', textAlign: TextAlign.center, style: muted),
+            ]),
+          )
+        else
+          for (final d in _docs) _card(d, text, muted),
+      ]),
+    );
+  }
+
+  Widget _card(UploadedDoc d, TextTheme text, TextStyle muted) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = _color(d, scheme);
+    final busy = _busy.contains(d.id);
+    final detail = <String>[
+      formatBytes(d.size),
+      if (d.status == 'indexed' || d.status == 'stopped') '${d.chunks} passages',
+      if (d.active && d.percent != null) '${d.percent!.toStringAsFixed(0)}%',
+    ].join(' · ');
+    return Card(
+      key: Key('doc-${d.id}'),
+      margin: const EdgeInsets.only(bottom: PaiSpacing.sm),
+      child: Padding(
+        padding: const EdgeInsets.all(PaiSpacing.md),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.description_outlined, size: 20),
+            const SizedBox(width: PaiSpacing.sm),
+            Expanded(child: Text(d.filename, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall)),
+          ]),
+          const SizedBox(height: 2),
+          Row(children: [
+            Icon(Icons.circle, size: 10, color: color),
+            const SizedBox(width: 6),
+            Text(_label(d), style: text.bodySmall?.copyWith(color: color)),
+            const SizedBox(width: PaiSpacing.sm),
+            Expanded(child: Text(detail, style: text.bodySmall?.copyWith(color: context.pai.muted))),
+          ]),
+          if (d.active) ...[
+            const SizedBox(height: PaiSpacing.sm),
+            LinearProgressIndicator(
+              key: Key('progress-${d.id}'),
+              value: d.percent == null || d.percent == 0 ? null : d.percent! / 100,
+              minHeight: 6,
+            ),
+          ],
+          if (d.error != null && d.status != 'indexed')
+            Padding(
+              padding: const EdgeInsets.only(top: PaiSpacing.xs),
+              child: Text(d.error!, style: text.bodySmall?.copyWith(color: scheme.error)),
+            ),
+          const SizedBox(height: PaiSpacing.xs),
+          Wrap(spacing: PaiSpacing.xs, children: [
+            if (d.canStart)
+              TextButton.icon(
+                key: Key('start-${d.id}'),
+                onPressed: busy ? null : () => _run(d, () => widget.api.start(d.id), 'Could not start indexing'),
+                icon: const Icon(Icons.play_arrow, size: 18),
+                label: Text(d.status == 'uploaded' ? 'Index' : 'Index again'),
+              ),
+            if (d.active) ...[
+              TextButton.icon(
+                key: Key('stop-${d.id}'),
+                onPressed: busy ? null : () => _run(d, () => widget.api.stop(d.id), 'Could not stop indexing'),
+                icon: const Icon(Icons.stop, size: 18),
+                label: const Text('Stop'),
+              ),
+              TextButton.icon(
+                key: Key('cancel-${d.id}'),
+                onPressed: busy ? null : () => _run(d, () => widget.api.cancel(d.id), 'Could not cancel indexing'),
+                icon: const Icon(Icons.close, size: 18),
+                label: const Text('Cancel'),
+              ),
+            ],
+            if (d.hasIndex)
+              TextButton.icon(
+                key: Key('unindex-${d.id}'),
+                onPressed: busy ? null : () => _run(d, () => widget.api.unindex(d.id), 'Could not remove it from the index'),
+                icon: const Icon(Icons.layers_clear_outlined, size: 18),
+                label: const Text('Remove from index'),
+              ),
+            TextButton.icon(
+              key: Key('delete-${d.id}'),
+              onPressed: busy ? null : () => _delete(d),
+              style: TextButton.styleFrom(foregroundColor: scheme.error),
+              icon: const Icon(Icons.delete_outline, size: 18),
+              label: const Text('Delete'),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+}

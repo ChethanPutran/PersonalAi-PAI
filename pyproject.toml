@@ -185,6 +185,14 @@ members = [
 [tool.uv.sources]
 
 pai-device = { workspace = true }
+# CPU-only torch on Linux: the default PyPI wheel drags in ~4 GB of CUDA libs (nvidia-*, triton) the server
+# never uses (embeddings run on CPU). macOS/Windows keep the regular wheel.
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 
 # =============================================================================

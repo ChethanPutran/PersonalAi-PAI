@@ -896,7 +896,7 @@ class PluginManager extends ChangeNotifier {
         'version': version ?? '',
         'success': success,
         if (!enabled) 'enabled': false,
-        if (error != null) 'error': error,
+        'error': ?error,
       });
     } catch (e) {
       debugPrint('[PluginManager] report-install failed: $e');
@@ -914,7 +914,7 @@ class PluginManager extends ChangeNotifier {
         'device_id': deviceId,
         'operation_id': operationId,
         'success': success,
-        if (error != null) 'error': error,
+        'error': ?error,
       });
     } catch (e) {
       debugPrint('[PluginManager] report-uninstall failed: $e');

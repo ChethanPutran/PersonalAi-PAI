@@ -1,0 +1,240 @@
+"""Receiving and sending one file on this device: its own folder rules, checksums, resume, no overwrite."""
+import hashlib
+import os
+import stat
+
+import httpx
+import pytest
+
+from pai_device.transfer.handler import TransferHandler, clean_name, unique_target
+
+DATA = bytes(range(256)) * 100            # 25.6 KB
+SHA = hashlib.sha256(DATA).hexdigest()
+
+
+class FakeClient:
+    """Stands in for the backend's /transfers API."""
+    def __init__(self, blob=DATA):
+        self.blob = blob
+        self.uploaded = bytearray()
+        self.begun = None
+        self.finished = False
+        self.completed = None
+        self.failed = None
+        self.fail_chunks = 0
+        self.fail_download_after = None
+        self.downloads = []
+
+    async def begin(self, tid, size, sha256, filename):
+        self.begun = (size, sha256, filename)
+        return {"received": len(self.uploaded)}
+
+    async def get(self, tid):
+        return {"received": len(self.uploaded)}
+
+    async def put_chunk(self, tid, offset, data):
+        if self.fail_chunks:
+            self.fail_chunks -= 1
+            raise httpx.ConnectError("boom")
+        assert offset == len(self.uploaded), (offset, len(self.uploaded))
+        self.uploaded += data
+        return len(self.uploaded)
+
+    async def finish(self, tid):
+        self.finished = True
+
+    async def complete(self, tid, saved_as):
+        self.completed = saved_as
+
+    async def fail(self, tid, reason):
+        self.failed = reason
+
+    async def download(self, tid, offset=0, block=1024 * 1024):
+        self.downloads.append(offset)
+        step = 5000
+        sent = 0
+        for i in range(offset, len(self.blob), step):
+            if self.fail_download_after is not None and sent >= self.fail_download_after:
+                self.fail_download_after = None
+                raise httpx.ReadError("connection dropped")
+            yield self.blob[i:i + step]
+            sent += step
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    return tmp_path
+
+
+async def no_sleep(_):
+    return None
+
+
+def handler(client, values=None, **kw):
+    return TransferHandler(client, lambda: values, sleep=no_sleep, **kw)
+
+
+def recv_msg(**kw):
+    return {"type": "transfer.download", "transfer_id": "xfer_0123456789abcdef", "filename": "model.bin",
+            "size": len(DATA), "sha256": SHA, "dest_path": None, **kw}
+
+
+# ------------------------------------------------------------------ receiving
+
+@pytest.mark.asyncio
+async def test_a_file_lands_in_pai_transfers_with_the_right_content_and_is_not_executable(home):
+    c = FakeClient()
+    await handler(c).handle(recv_msg())
+    final = home / "PAI Transfers" / "model.bin"
+    assert final.read_bytes() == DATA and c.completed == str(final) and c.failed is None
+    assert not (final.stat().st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))
+    assert not list((home / "PAI Transfers").glob(".pai-*"))                  # no partial file left
+
+
+@pytest.mark.asyncio
+async def test_an_existing_file_is_never_overwritten(home):
+    d = home / "PAI Transfers"
+    d.mkdir()
+    (d / "model.bin").write_bytes(b"precious")
+    c = FakeClient()
+    await handler(c).handle(recv_msg())
+    assert (d / "model.bin").read_bytes() == b"precious"
+    assert (d / "model (1).bin").read_bytes() == DATA and c.completed.endswith("model (1).bin")
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_checksum_is_discarded_and_reported(home):
+    c = FakeClient(blob=DATA[:-1] + b"X")
+    await handler(c).handle(recv_msg())
+    assert "checksum" in c.failed and c.completed is None
+    assert not list((home / "PAI Transfers").glob("*"))
+
+
+@pytest.mark.asyncio
+async def test_a_dropped_connection_resumes_from_what_was_already_written(home):
+    c = FakeClient()
+    c.fail_download_after = 10000
+    await handler(c).handle(recv_msg())
+    assert c.completed and (home / "PAI Transfers" / "model.bin").read_bytes() == DATA
+    assert c.downloads[0] == 0 and c.downloads[1] == 10000                    # the second request started at the offset
+
+
+@pytest.mark.asyncio
+async def test_destination_can_be_a_folder_or_a_file_path_inside_allowed_places(home):
+    (home / "Documents").mkdir()
+    c = FakeClient()
+    await handler(c).handle(recv_msg(dest_path=str(home / "Documents") + "/"))
+    assert (home / "Documents" / "model.bin").exists()
+    c2 = FakeClient()
+    await handler(c2).handle(recv_msg(dest_path=str(home / "Documents" / "renamed.bin")))
+    assert (home / "Documents" / "renamed.bin").read_bytes() == DATA
+
+
+@pytest.mark.parametrize("dest", ["/etc/cron.d/", "~/.ssh/", "/proc/"])
+@pytest.mark.asyncio
+async def test_system_and_secret_destinations_are_refused(home, dest):
+    c = FakeClient()
+    await handler(c).handle(recv_msg(dest_path=os.path.expanduser(dest)))
+    assert c.completed is None and "will not save a file there" in c.failed
+
+
+@pytest.mark.asyncio
+async def test_the_files_plugin_folder_rules_apply_including_read_only(home):
+    ok = home / "inbox"
+    ok.mkdir()
+    values = {"allowedPaths": [str(ok)], "deniedPaths": [], "readOnly": False}
+    c = FakeClient()
+    await handler(c, values).handle(recv_msg(dest_path=str(home / "elsewhere") + "/"))
+    assert c.failed and c.completed is None
+    c2 = FakeClient()
+    await handler(c2, values).handle(recv_msg(dest_path=str(ok) + "/"))
+    assert c2.completed
+    ro = {**values, "readOnly": True}
+    c3 = FakeClient()
+    await handler(c3, ro).handle(recv_msg(dest_path=str(ok) + "/"))
+    assert c3.completed is None and c3.failed                                   # read-only means nothing may be written
+
+
+@pytest.mark.asyncio
+async def test_a_too_big_or_invalid_transfer_is_refused_before_anything_is_written(home):
+    c = FakeClient()
+    await handler(c, max_bytes=1000).handle(recv_msg())
+    assert "larger" in c.failed
+    c2 = FakeClient()
+    await handler(c2).handle(recv_msg(sha256="short"))
+    assert "invalid" in c2.failed
+    assert not (home / "PAI Transfers").exists()
+
+
+def test_names_are_plain():
+    assert clean_name("../../etc/passwd") == "passwd" and clean_name("a\x00b<>.txt") == "ab.txt" and clean_name("...") == "file"
+
+
+def test_unique_target_counts_up(tmp_path):
+    (tmp_path / "a.txt").write_text("x")
+    (tmp_path / "a (1).txt").write_text("x")
+    assert unique_target(str(tmp_path), "a.txt").endswith("a (2).txt")
+
+
+# ------------------------------------------------------------------ sending
+
+def upload_msg(path, **kw):
+    return {"type": "transfer.upload", "transfer_id": "xfer_0123456789abcdef", "path": str(path), **kw}
+
+
+@pytest.mark.asyncio
+async def test_a_file_is_announced_with_its_checksum_and_sent_whole(home):
+    f = home / "runs" / "model.bin"
+    f.parent.mkdir()
+    f.write_bytes(DATA)
+    c = FakeClient()
+    await handler(c).handle(upload_msg(f))
+    assert c.begun == (len(DATA), SHA, "model.bin") and bytes(c.uploaded) == DATA and c.finished and c.failed is None
+
+
+@pytest.mark.asyncio
+async def test_an_upload_survives_a_failed_chunk_and_continues_where_the_server_got_to(home):
+    f = home / "m.bin"
+    f.write_bytes(DATA)
+    c = FakeClient()
+    c.fail_chunks = 2
+    await handler(c).handle(upload_msg(f))
+    assert bytes(c.uploaded) == DATA and c.finished
+
+
+@pytest.mark.parametrize("make,why", [
+    (lambda h: h / ".ssh" / "id_rsa", "secrets"),
+    (lambda h: h / "missing.bin", "does not exist"),
+    (lambda h: h, "not a regular file"),
+])
+@pytest.mark.asyncio
+async def test_files_this_device_must_not_send_are_refused(home, make, why):
+    (home / ".ssh").mkdir()
+    (home / ".ssh" / "id_rsa").write_text("KEY")
+    c = FakeClient()
+    await handler(c).handle(upload_msg(make(home)))
+    assert why in c.failed and not c.uploaded and not c.finished
+
+
+@pytest.mark.asyncio
+async def test_system_files_and_oversized_files_are_refused(home):
+    c = FakeClient()
+    await handler(c).handle(upload_msg("/etc/passwd"))
+    assert "not allowed" in c.failed
+    f = home / "big.bin"
+    f.write_bytes(b"x" * 5000)
+    c2 = FakeClient()
+    await handler(c2, max_bytes=1000).handle(upload_msg(f))
+    assert "larger" in c2.failed and not c2.uploaded
+
+
+@pytest.mark.asyncio
+async def test_a_symlink_out_of_the_allowed_place_is_not_followed(home):
+    (home / ".ssh").mkdir()
+    (home / ".ssh" / "id_rsa").write_text("KEY")
+    link = home / "innocent.txt"
+    link.symlink_to(home / ".ssh" / "id_rsa")
+    c = FakeClient()
+    await handler(c).handle(upload_msg(link))
+    assert "secrets" in c.failed and not c.uploaded

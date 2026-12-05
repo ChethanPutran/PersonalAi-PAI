@@ -76,6 +76,8 @@ class TaskManager(Manager):
         self._running_tasks: Dict[str, asyncio.Task] = {}
         self._paused: set[str] = set()      # ids of tasks the user has paused (deadlines stop counting)
         self._pre_approved_ids: set[str] = set()   # tasks the SERVER pre-approved (flag is never persisted)
+        # Built-in capabilities that must be approved by the user before they run: id -> why (shown in the dialog).
+        self.confirming_builtins: Dict[str, str] = {}
         self._pause_events:  Dict[str, asyncio.Event] = {}   
 
     async def _on_initialize(self) -> None:
@@ -634,6 +636,11 @@ class TaskManager(Manager):
                 if authorization is not None:
                     runtime_task.plugin = runtime_task.plugin or resolution.plugin_id
                     await self.apply_authorization(runtime_task, authorization, context)
+                elif resolution.capability in self.confirming_builtins and not context.pre_approved:
+                    # A built-in that opted in to approval: pause behind the same gate as a plugin action.
+                    runtime_task.requires_confirmation = True
+                    runtime_task.confirmation_reason = self.confirming_builtins[resolution.capability]
+                    await self.store.save(runtime_task)
 
             # ---- 5. Submit through TaskManager ----
             async with tracer.span(
@@ -953,6 +960,8 @@ class TaskManager(Manager):
             "capability": task.capability,
             "parameters": task.parameters,
             "reason": reason,
+            # who asked: only that device's app/panel shows the prompt (None = no single device: show anywhere)
+            "requested_by_device": (task.metadata or {}).get("source_device_id"),
             "confirmation": (task.confirmation.model_dump(mode="json")
                              if task.confirmation is not None else None),
         })

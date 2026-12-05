@@ -113,6 +113,7 @@ class Kit:
     """Runs capabilities through the real TaskManager with a fake device that answers INVOKEs."""
     def __init__(self, rig, tm, sec):
         self.rig, self.tm, self.sec = rig, tm, sec
+        self.manifest = MANIFEST            # tests take it from the kit: `import conftest` finds the wrong module in a full run
         self.invokes = []
 
     async def run(self, capability, params=None, *, session="s1", user=USER, pre_approved=False,

@@ -46,6 +46,10 @@ SYNONYMS: Dict[str, str] = {
     "shell": "shell terminal command run script bash exec execute install process xdg viewer",
     "computer": "click tap type swipe scroll screen control ui interface press",
     "agent": "agent background autonomous long running monitor watch keep working",
+    "transfer": "transfer send move copy file files share deliver upload download sync phone laptop desktop server device "
+                "model checkpoint log from to between",
+    "watch": "watch monitor keep eye training train finish finished finishes crash crashed fail failed breaks stuck "
+             "stalled progress status running job build download model notify tell alert inform log process",
     "phone": "phone call dial sms text message ring",
     "desktop": "desktop wallpaper window windows workspace",
 }
