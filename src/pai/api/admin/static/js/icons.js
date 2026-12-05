@@ -10,6 +10,7 @@ const P = {
   activity: ['M3 12h4l3-8 4 16 3-8h4'],
   stop: ['M6 6h12v12H6z'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
+  menu: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
   pause: ['M8 5v14', 'M16 5v14'],
   refresh: ['M21 12a9 9 0 10-3 6.7', 'M21 4v6h-6'],
   retry: ['M3 12a9 9 0 103-6.7', 'M3 4v6h6'],

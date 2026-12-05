@@ -17,6 +17,7 @@
 .dag-canvas { flex: 1; min-height: 0; position: relative; background-color: var(--bg-0); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 24px 24px; cursor: grab; touch-action: none; }
 .dag-canvas.panning { cursor: grabbing; }
 .dag-canvas svg { width: 100%; height: 100%; display: block; }
+.dag-canvas .state svg { width: 40px; height: 40px; }      /* the empty-state icon is not the graph */
 .dag-toolbar { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }
 .dag-toolbar .title { font-weight: 600; display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
 .dag-toolbar .grow { flex: 1; }
@@ -207,3 +208,11 @@
 .pick-row.selected { box-shadow: inset 3px 0 0 var(--accent); }
 .routes { display: flex; flex-direction: column; gap: var(--s-3, 12px); }
 .route-row { display: flex; flex-direction: column; gap: 4px; }
+
+/* ---- Phone: settings sections become one swipeable row of chips instead of a tall list ---- */
+@media (max-width: 760px) {
+  .set-nav { flex-direction: row; position: static; max-height: none; overflow-x: auto; gap: var(--s-2); padding-bottom: var(--s-1); scrollbar-width: none; }
+  .set-nav-item { flex: none; white-space: nowrap; border-color: var(--line); border-radius: var(--r-pill); padding: 8px var(--s-4); }
+  .set-content { padding: var(--s-3); }
+  .set-group { padding-left: var(--s-3); }
+}

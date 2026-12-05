@@ -55,7 +55,7 @@
   --pending: var(--pai-text-low); --pending-soft: rgba(122, 146, 170, 0.14);
   --skipped: #A78BFA;          --skipped-soft: rgba(167, 139, 250, 0.14);   /* DAG-only: not a task status in the app */
   --cancelled: var(--pai-text-mid); --cancelled-soft: rgba(159, 179, 200, 0.12);
-  --llm: #B794FF; --tool: #FF9E57;                      /* trace kinds (LLM purple / tool orange), AA on bg2 */
+  --voice: #2DD4BF; --llm: #B794FF; --tool: #FF9E57;                      /* trace kinds (LLM purple / tool orange), AA on bg2 */
 
   /* ---- type (fonts are bundled in ../fonts, see fonts.css) ---- */
   --font-display: "Orbitron", ui-sans-serif, system-ui, sans-serif;

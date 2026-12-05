@@ -73,13 +73,30 @@ function renderLogin(message = '') {
 const DOT = { live: ['live', 'Live'], connecting: ['warn', 'Connecting…'], retrying: ['warn', 'Reconnecting…'], closed: ['bad', 'Offline'] };
 const INTERVALS = [0, 1000, 2000, 5000, 10000, 30000, 60000];
 
+/** Phones show each table row as a card; the label of a value is its column header. Views build their tables
+ *  in many places, so label whatever appears (cheap, throttled to one pass per frame, attribute-only so no loop). */
+function watchTables(view) {
+  if (!view || typeof MutationObserver === 'undefined') return;
+  let queued = false;
+  const label = () => {
+    queued = false;
+    view.querySelectorAll('table.data').forEach((t) => {
+      const heads = [...(t.tHead?.rows[0]?.cells || [])].map((th) => th.textContent.trim());
+      t.querySelectorAll('tbody tr').forEach((tr) => [...tr.cells].forEach((td, i) => {
+        if (heads[i] && td.getAttribute('data-label') !== heads[i]) td.setAttribute('data-label', heads[i]);
+      }));
+    });
+  };
+  new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(label); } }).observe(view, { childList: true, subtree: true });
+}
+
 function renderShell() {
   clear(root);
   const nav = h('nav', { class: 'nav', 'aria-label': 'Primary' }, ROUTES.map((r) => r.group
     ? h('div', { class: 'nav-label' }, r.group)
     : h('a', { class: 'nav-item', href: `#/${r.id}`, 'data-view': r.id, 'data-route': r.id, title: r.label },
       icon(r.ic), h('span', { class: 'label' }, r.label), r.badge ? h('span', { class: `nav-badge${r.hot ? ' hot' : ''}`, 'data-badge': r.badge, id: `count-${r.id}` }) : null)));
-  const sidebar = h('aside', { class: 'sidebar' },
+  const sidebar = h('aside', { class: 'sidebar', id: 'sidebar' },
     h('div', { class: 'brand' }, reactor(), h('div', { class: 'brand-text' }, h('span', { class: 'brand-name' }, 'PAI'), h('span', { class: 'brand-sub' }, 'Admin console'))),
     nav, h('div', { class: 'sidebar-foot' }, 'Personal AI runtime'));
 
@@ -99,11 +116,25 @@ function renderShell() {
   menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); menuBtn.focus(); } });
   document.addEventListener('click', (e) => { if (!menuBtn.contains(e.target) && !menu.contains(e.target)) closeMenu(); });
 
-  const topbar = h('header', { class: 'topbar' }, h('h1', { class: 'topbar-title', id: 'page-title' }), h('div', { class: 'topbar-spacer' }),
+  // Phones: the sidebar is a slide-out drawer (CSS) opened by this button; tapping the scrim, a link or Esc closes it.
+  const navToggle = h('button', { class: 'nav-toggle', id: 'nav-toggle', type: 'button', 'aria-label': 'Open menu', 'aria-controls': 'sidebar', 'aria-expanded': 'false' }, icon('menu'));
+  const scrim = h('div', { class: 'nav-scrim', 'aria-hidden': 'true' });
+  const setNav = (open) => {
+    document.getElementById('app')?.classList.toggle('nav-open', open);
+    navToggle.setAttribute('aria-expanded', String(open)); navToggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  };
+  navToggle.addEventListener('click', () => setNav(!document.getElementById('app')?.classList.contains('nav-open')));
+  scrim.addEventListener('click', () => setNav(false));
+  sidebar.addEventListener('click', (e) => { if (e.target.closest('.nav-item')) setNav(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setNav(false); });
+  window.addEventListener('hashchange', () => setNav(false));
+
+  const topbar = h('header', { class: 'topbar' }, navToggle, h('h1', { class: 'topbar-title', id: 'page-title' }), h('div', { class: 'topbar-spacer' }),
     h('span', { class: 'env-pill', id: 'env-pill' }, '—'),
     h('label', { class: 'poll', for: 'refresh-interval' }, h('span', { class: 'lbl' }, 'Poll'), interval, refreshNow),
     h('span', { class: 'conn', role: 'status' }, dot, connText), h('div', { class: 'user-menu' }, menuBtn, menu));
-  root.append(h('div', { class: 'app', id: 'app' }, sidebar, topbar, h('main', { class: 'main', id: 'view', tabindex: '-1' })));
+  root.append(h('div', { class: 'app', id: 'app' }, sidebar, topbar, h('main', { class: 'main', id: 'view', tabindex: '-1' }), scrim));
+  watchTables(document.getElementById('view'));
 }
 
 function paintStatus(st) {
