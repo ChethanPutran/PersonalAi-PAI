@@ -1,0 +1,2 @@
+#!/usr/bin/env sh
+exec python3 "$(git rev-parse --show-toplevel)/scripts/check_commit_msg.py" --file "$1"

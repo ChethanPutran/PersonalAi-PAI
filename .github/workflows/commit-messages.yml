@@ -1,0 +1,30 @@
+# Enforces the commit message pattern (Conventional Commits, see CLAUDE.md "Commit messages").
+# Make the jobs below REQUIRED status checks in the branch ruleset so nothing can merge around them.
+name: commit-messages
+
+on:
+  pull_request:
+    branches: [main, voice-enabled-features]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  commits:
+    name: commits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/check_commit_msg.py --range "origin/${{ github.base_ref }}..HEAD"
+
+  pr-title:
+    name: pr-title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: python3 scripts/check_commit_msg.py --title "$TITLE"
