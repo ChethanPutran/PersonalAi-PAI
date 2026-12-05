@@ -1,0 +1,122 @@
+"""What a watch looks at, validated on the server and again on the device.
+
+Deliberately small and declarative: no commands, only "is this process alive" and "what does this log file
+say". A pattern is a regular expression; the limits below keep a user (or a confused planner) from handing the
+device a pattern that burns a CPU core.
+"""
+from __future__ import annotations
+
+import os
+import re
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+MAX_PATTERNS = 10
+MAX_PATTERN_LEN = 200
+MIN_INTERVAL, MAX_INTERVAL = 5, 3600
+
+# Used when a log watch names no error pattern: what a crashed training run usually leaves behind.
+DEFAULT_ERROR_PATTERNS = [
+    r"Traceback \(most recent call last\)",
+    r"CUDA out of memory",
+    r"OutOfMemoryError",
+    r"RuntimeError",
+    r"Segmentation fault",
+]
+
+# Nested quantifiers such as (a+)+ or (.*)* make some regex engines take exponential time.
+_CATASTROPHIC = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\s*[+*{]")
+
+
+def check_pattern(p: str) -> str:
+    if not isinstance(p, str) or not p:
+        raise ValueError("a pattern must be a non-empty string")
+    if len(p) > MAX_PATTERN_LEN:
+        raise ValueError(f"a pattern may be at most {MAX_PATTERN_LEN} characters")
+    if _CATASTROPHIC.search(p):
+        raise ValueError(f"pattern {p!r} can take exponential time (a repeated group inside a repeat); simplify it")
+    try:
+        re.compile(p)
+    except re.error as exc:
+        raise ValueError(f"pattern {p!r} is not a valid regular expression: {exc}") from exc
+    return p
+
+
+class ProcessTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pid: Optional[int] = Field(default=None, ge=1)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)            # the program's name (e.g. python3)
+    cmdline_contains: Optional[str] = Field(default=None, min_length=1, max_length=200)  # matched on the device, never sent back
+
+    @model_validator(mode="after")
+    def _something(self) -> "ProcessTarget":
+        if self.pid is None and not self.name and not self.cmdline_contains:
+            raise ValueError("a process watch needs a pid, a name or a part of the command line")
+        return self
+
+
+class LogTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=1024)
+    done_patterns: List[str] = Field(default_factory=list, max_length=MAX_PATTERNS)
+    error_patterns: List[str] = Field(default_factory=list, max_length=MAX_PATTERNS)
+    # Named groups become the "progress" shown when the user asks: (?P<step>\d+)/(?P<total>\d+).*loss[= ](?P<loss>[\d.]+)
+    progress_pattern: Optional[str] = None
+    stall_seconds: Optional[int] = Field(default=None, ge=30, le=7 * 86400)            # no new log output for this long
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, v: str) -> str:
+        if "\x00" in v or ".." in v.replace("\\", "/").split("/"):
+            raise ValueError("the path must not contain '..'")
+        if not (v.startswith("/") or v.startswith("~")):
+            raise ValueError("the path must be absolute (or start with ~)")
+        return v
+
+    @field_validator("done_patterns", "error_patterns")
+    @classmethod
+    def _patterns(cls, v: List[str]) -> List[str]:
+        return [check_pattern(p) for p in v]
+
+    @field_validator("progress_pattern")
+    @classmethod
+    def _progress(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        check_pattern(v)
+        if not re.compile(v).groupindex:
+            raise ValueError("progress_pattern needs at least one named group, e.g. (?P<step>\\d+)")
+        return v
+
+
+class WatchSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    process: Optional[ProcessTarget] = None
+    log: Optional[LogTarget] = None
+    interval_seconds: int = Field(default=30, ge=MIN_INTERVAL, le=MAX_INTERVAL)
+    notify_stall: bool = True
+    expires_after_hours: int = Field(default=72, ge=1, le=24 * 30)
+
+    @model_validator(mode="after")
+    def _target(self) -> "WatchSpec":
+        if self.process is None and self.log is None:
+            raise ValueError("a watch needs something to look at: a process and/or a log file")
+        if self.log is not None and not self.log.error_patterns:
+            self.log = self.log.model_copy(update={"error_patterns": list(DEFAULT_ERROR_PATTERNS)})
+        return self
+
+    def describe(self) -> str:
+        bits: List[str] = []
+        if self.process:
+            p = self.process
+            bits.append(f"process {p.pid or p.name or p.cmdline_contains!r}")
+        if self.log:
+            bits.append(f"log {os.path.basename(self.log.path)}")
+        return " and ".join(bits)
+
+
+CONDITIONS = ("ok", "stalled", "finished", "error", "not_found")
