@@ -116,8 +116,8 @@ class PickedFile {
 
 /// Opens the system file browser. Returns null when the user cancels.
 Future<PickedFile?> browseForFile() async {
-  final r = await FilePicker.platform.pickFiles();
-  final f = r == null || r.files.isEmpty ? null : r.files.first;
+  final r = await FilePicker.pickFiles();
+  final f = r.isEmpty ? null : r.first;
   final path = f?.path;
   if (f == null || path == null) return null;
   return PickedFile(path, f.name, await File(path).length());
