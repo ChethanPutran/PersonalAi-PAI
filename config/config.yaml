@@ -245,7 +245,7 @@ security:
     #   once     every action asks again (default; nothing typed or clicked can be remembered)
     #   session  "approve for this session" is offered (up to 8h) so an agent does not need a prompt per click
     # Camera control stays once-only regardless. Override per environment in development.yaml.
-    input_grant_scope: once
+    input_grant_scope: session
     roles:
       - role: admin
         permissions:
@@ -465,7 +465,7 @@ voice:
   input_sample_rate: 16000     # PCM16 mono sent by clients
   output_sample_rate: 24000    # PCM16 mono sent back
   barge_in: true
-  barge_in_min_speech_ms: 250
+  barge_in_min_speech_ms: 400
   thinking_filler: ""          # e.g. "One moment." — spoken if a turn needs tools and is slow
   vad:
     end_silence_ms: 700
