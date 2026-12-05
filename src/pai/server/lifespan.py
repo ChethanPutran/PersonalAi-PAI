@@ -24,6 +24,7 @@ def create_lifespan(config: Config, context: PAIAppContext):
         app.state.context = context
 
         # ── 1. Tracing ──
+        previous_tracer = get_tracer()            # put back at shutdown: a stopped store must not keep collecting
         store = TraceStore(persist_dir=config.tracing.persist_dir)
         await store.start()
         set_tracer(Tracer(store=store))
@@ -79,6 +80,10 @@ def create_lifespan(config: Config, context: PAIAppContext):
         await context.orchestrator.initialize()
         if context.agents is not None:
             await context.agents.initialize()
+        if getattr(context, "watches", None) is not None:
+            await context.watches.start()
+        if getattr(context, "transfers", None) is not None:
+            await context.transfers.start()
         if getattr(context, "admin", None) is not None:
             await context.admin.start_history()        # persistent task/DAG event + DAG run history
 
@@ -139,6 +144,13 @@ def create_lifespan(config: Config, context: PAIAppContext):
             await run_step(report, "admin", context.admin.aclose, timeout=5.0)
 
         # Agents act through the orchestrator, so they stop before it does.
+        if getattr(context, "transfers", None) is not None:
+            await run_step(report, "transfers", context.transfers.shutdown, timeout=5.0)
+        uploads = getattr(getattr(context.orchestrator, "documents", None), "uploads", None)
+        if uploads is not None:
+            await run_step(report, "document_uploads", uploads.shutdown, timeout=5.0)
+        if getattr(context, "watches", None) is not None:
+            await run_step(report, "watches", context.watches.shutdown, timeout=5.0)
         if getattr(context, "agents", None) is not None:
             await run_step(report, "agents", context.agents.shutdown, timeout=10.0)
 
@@ -167,6 +179,7 @@ def create_lifespan(config: Config, context: PAIAppContext):
         # 4. Things the managers were using.
         await run_step(report, "app_session", context.session.close, timeout=2.0)
         await run_step(report, "trace_store", store.stop, timeout=3.0)
+        set_tracer(previous_tracer)               # without this every later span in the process piled up in a stopped store
         await run_step(report, "database", context.database.close, timeout=5.0)
         context._task_event_subscription = None
 

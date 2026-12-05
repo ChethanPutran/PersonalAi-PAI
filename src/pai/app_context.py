@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.agent.builtins import build_agent_capabilities
 from pai.agent.runtime import AgentRuntime
+from pai.agent.store import SqlAgentStore
 from pai.agent.sources import OrchestratorCapabilitySource, RouterLLMClient, guard_filters
 from pai.agents.manager import AgentManager
 from pai.config.app import Config
@@ -73,6 +74,8 @@ class PAIAppContext:
     voice: Optional[VoiceService] = None
     admin: Optional[AdminService] = None
     agents: Optional[AgentRuntime] = None          # long-running ReAct agents (pai.agent)
+    transfers: Optional[Any] = None                # TransferService: relay a file between the user's devices (pai.transfer)
+    watches: Optional[Any] = None                  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
     updates: Optional[object] = None               # pai.updates.UpdateService (automatic updates)
     model_registry: Optional[ModelRegistry] = None  # config/models.yaml (capabilities + prices)
     model_roles: dict = field(default_factory=dict)  # role -> configured model id (default/planner/chat/agent/stt/tts)
@@ -170,7 +173,8 @@ def create_app_context(config: Config) -> PAIAppContext:
     if air.tts_cost_per_1k_chars_usd is None:
         air.tts_cost_per_1k_chars_usd = model_registry.tts_price(air.tts_model)
     model_roles = {"default": str(config.llm_provider.model_name), **{r: str(m) for r, m in config.llm_routes.items()}}
-    for note in check_configured(model_registry, model_roles, stt=air.stt_model, tts=air.tts_model):
+    for note in check_configured(model_registry, model_roles, stt=air.stt_model, tts=air.tts_model,
+                               reasoning=config.llm_reasoning):
         logger.warning("models registry: {}", note)
 
     cost_tracker = (CostTracker(ledger_path=config.llm_cost.ledger_path,
@@ -180,6 +184,7 @@ def create_app_context(config: Config) -> PAIAppContext:
                            cost_tracker=cost_tracker)
     for _role, _model in (config.llm_routes or {}).items():
         llm_router.register_route(_role, llm_router.default_route.provider, _model)
+    llm_router.set_reasoning(config.llm_reasoning, model_registry.reasoning_support())
     chat_repo = ChatRepository(session_factory=database.sessionmaker)
 
     prompt_guard = PromptGuard(config.prompts.guard)
@@ -329,6 +334,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         event_bus=event_bus,
         capability_source=OrchestratorCapabilitySource(orchestrator),
         llm=RouterLLMClient(llm_router, route="agent"),
+        store=SqlAgentStore(database.sessionmaker),         # agents survive a restart (come back paused)
         prompt=lambda: prompt_registry.get("agent.react"),
         observation_filter=observation_filter,
         response_filter=response_filter,
@@ -336,17 +342,42 @@ def create_app_context(config: Config) -> PAIAppContext:
     for cap in build_agent_capabilities(agent_runtime):     # lets the planner start/steer agents
         builtin_registry.register(cap)
 
+    # Watchers: "tell me when my training finishes or breaks". The device checks locally; the server keeps the
+    # latest sample, answers "how is it going?" and sends the push notifications.
+    from pai.watch.builtins import build_watch_capabilities
+    from pai.watch.notifier import PushNotifier
+    from pai.watch.service import WatchService
+    from pai.watch.store import SqlWatchStore
+    watch_service = WatchService(
+        store=SqlWatchStore(database.sessionmaker), devices=device_manager,
+        notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager))
+    for cap in build_watch_capabilities(watch_service):
+        builtin_registry.register(cap)
+
+    # File transfer between the user's devices (relayed, resumable, checked on both ends). Asks the user first.
+    from pathlib import Path as _Path
+    from pai.transfer.builtins import build_transfer_capabilities
+    from pai.transfer.service import TransferService
+    transfer_service = TransferService(
+        directory=_Path("data/transfers"), devices=device_manager,
+        notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager))
+    transfer_caps = build_transfer_capabilities(transfer_service)
+    for cap in transfer_caps:
+        builtin_registry.register(cap)
+    task_manager.confirming_builtins.update({c.id: c.confirmation_reason for c in transfer_caps if c.requires_confirmation})
+
     # Document search (RAG over the folders the user allowed in the files plugin): devices upload text chunks,
     # the backend embeds and searches them (own collection; never mixed into memory).
     from pai.documents.builtins import build_document_capabilities
     from pai.documents.index import DocumentIndex
     from pai.documents.service import DocumentService
+    from pai.documents.uploads import DocumentUploads
     from pai.memory.vector_store import VectorStore
     vs_cfg = config.memory.vector_store
-    document_service = DocumentService(
-        DocumentIndex(VectorStore(persistence_path=vs_cfg.persist_directory, collection_name="pai_documents",
-                                  embedding_model=vs_cfg.embeddings.model_name)),
-        plugin_manager, device_manager)
+    document_index = DocumentIndex(VectorStore(persistence_path=vs_cfg.persist_directory, collection_name="pai_documents",
+                                               embedding_model=vs_cfg.embeddings.model_name))
+    document_service = DocumentService(document_index, plugin_manager, device_manager,
+                                       uploads=DocumentUploads(_Path("data/documents"), document_index))
     orchestrator.documents = document_service
     for cap in build_document_capabilities(document_service):
         builtin_registry.register(cap)
@@ -368,6 +399,8 @@ def create_app_context(config: Config) -> PAIAppContext:
         voice=voice,
         admin=AdminService(orchestrator, config.admin, voice=voice, history=admin_history) if config.admin.enabled else None,
         agents=agent_runtime,
+        watches=watch_service,
+        transfers=transfer_service,
         updates=update_service,
         model_registry=model_registry,
         running_settings=running_settings,
