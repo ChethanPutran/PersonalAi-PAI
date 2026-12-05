@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PAI — Your Personal AI</title>
+<meta name="description" content="PAI turns your goals into plans and runs them across your phone, desktop and server.">
+<style>
+  :root{--bg:#0b0d12;--card:#141824;--fg:#e8eaf0;--mut:#9aa3b5;--acc:#6c8cff;--bd:#222839}
+  @media(prefers-color-scheme:light){:root{--bg:#f7f8fb;--card:#fff;--fg:#141824;--mut:#5a6479;--acc:#3556e0;--bd:#e3e6ee}}
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+  a{color:var(--acc);text-decoration:none}
+  .wrap{max-width:960px;margin:0 auto;padding:0 20px}
+  nav{display:flex;justify-content:space-between;align-items:center;padding:18px 0}
+  nav .logo{font-weight:700;font-size:1.25rem;letter-spacing:.5px}
+  nav a{margin-left:18px;color:var(--mut)}
+  nav a:hover{color:var(--fg)}
+  .hero{text-align:center;padding:72px 0 56px}
+  .hero h1{font-size:clamp(2rem,5vw,3.2rem);line-height:1.15;margin:0 0 16px}
+  .hero p{color:var(--mut);max-width:600px;margin:0 auto 28px;font-size:1.1rem}
+  .btn{display:inline-block;padding:11px 22px;border-radius:10px;border:1px solid var(--bd);font-weight:600;margin:4px}
+  .btn.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;padding-bottom:56px}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:22px}
+  .card h3{margin:0 0 6px;font-size:1.05rem}
+  .card p{margin:0;color:var(--mut);font-size:.95rem}
+  h2{text-align:center;margin:0 0 24px}
+  .status{display:inline-flex;align-items:center;gap:8px;color:var(--mut);font-size:.9rem;margin-top:20px}
+  .dot{width:9px;height:9px;border-radius:50%;background:#888}
+  .dot.ok{background:#2fbf71}.dot.bad{background:#e5484d}
+  .auth{max-width:400px;margin:0 auto 64px;scroll-margin-top:20px}
+  .tabs{display:flex;gap:4px;background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:4px;margin-bottom:18px}
+  .tabs button{flex:1;padding:8px;border:0;border-radius:7px;background:none;color:var(--mut);font:inherit;font-weight:600;cursor:pointer}
+  .tabs button[aria-selected=true]{background:var(--acc);color:#fff}
+  label{display:block;font-size:.85rem;color:var(--mut);margin:12px 0 4px}
+  input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);font:inherit}
+  input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+  .auth .btn{width:100%;margin:18px 0 0;cursor:pointer;font:inherit;font-weight:600}
+  .auth .btn[disabled]{opacity:.6;cursor:wait}
+  .err{color:#e5484d;font-size:.9rem;margin-top:12px;min-height:1.2em}
+  .hint{color:var(--mut);font-size:.8rem;margin-top:4px}
+  footer{border-top:1px solid var(--bd);padding:24px 0;color:var(--mut);font-size:.9rem;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <span class="logo">PAI</span>
+    <div>
+      <a href="/chat">Chat</a>
+      <a href="#features">Features</a>
+      <a href="/api/v1/account/help">Help</a>
+      <a href="/docs">API</a>
+      <a href="/api/v1/account/settings">Settings</a>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <h1>Tell it what you want.<br>It gets it done.</h1>
+    <p>PAI is your personal AI. Give it a goal in plain language and it plans the steps and runs them on whichever of your devices is best suited.</p>
+    <a class="btn primary" href="#account">Sign in / Sign up</a>
+    <a class="btn" href="/api/v1/account/help">What can PAI do?</a>
+    <div><span class="status"><span class="dot" id="dot"></span><span id="st">Checking server…</span></span></div>
+  </section>
+
+  <section class="card auth" id="account">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-login" aria-selected="true">Sign in</button>
+      <button type="button" role="tab" id="tab-register" aria-selected="false">Create account</button>
+    </div>
+    <form id="auth-form" novalidate>
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="email" required>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" minlength="8" maxlength="72" required>
+      <div class="hint" id="pw-hint" hidden>8 to 72 characters.</div>
+      <div id="confirm-row" hidden>
+        <label for="confirm">Confirm password</label>
+        <input id="confirm" type="password" autocomplete="new-password" maxlength="72">
+      </div>
+      <button class="btn primary" id="submit" type="submit">Sign in</button>
+      <div class="err" id="err" role="alert"></div>
+    </form>
+  </section>
+
+  <h2 id="features">Features</h2>
+  <section class="grid">
+    <div class="card"><h3>Goals, not commands</h3><p>Describe an outcome. PAI breaks it into a plan of tasks and carries them out.</p></div>
+    <div class="card"><h3>Works across devices</h3><p>Ask on your phone, run on your desktop. The best connected device does the work.</p></div>
+    <div class="card"><h3>You stay in control</h3><p>Risky actions ask for your approval, and remote access is off until you turn it on per device.</p></div>
+    <div class="card"><h3>Voice and chat</h3><p>Talk or type. Replies stream back as they are written.</p></div>
+    <div class="card"><h3>Plugins</h3><p>Add capabilities from the plugin registry and enable only what you need.</p></div>
+    <div class="card"><h3>Agents and schedules</h3><p>Start long-running agents or schedule tasks to run on their own.</p></div>
+  </section>
+
+  <footer>PAI · Personal AI Runtime <span id="ver"></span></footer>
+</div>
+<script src="/web-device.js"></script>
+<script>
+const TOKEN_KEY='pai.settings.token';   // same key the Settings page reads
+let mode='login';
+const $=id=>document.getElementById(id);
+function setMode(m){
+  mode=m;
+  $('tab-login').setAttribute('aria-selected',m==='login');
+  $('tab-register').setAttribute('aria-selected',m==='register');
+  $('confirm-row').hidden=$('pw-hint').hidden=m!=='register';
+  $('submit').textContent=m==='login'?'Sign in':'Create account';
+  $('password').autocomplete=m==='login'?'current-password':'new-password';
+  $('err').textContent='';
+}
+$('tab-login').onclick=()=>setMode('login');
+$('tab-register').onclick=()=>setMode('register');
+if(location.hash==='#register'){setMode('register')}
+function msg(d){
+  const x=d&&d.detail;
+  if(typeof x==='string')return x;
+  if(Array.isArray(x)&&x.length)return x.map(e=>(e.msg||'').replace(/^Value error, /,'')).join('; ');
+  return 'Something went wrong. Please try again.';
+}
+$('auth-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const email=$('email').value.trim(),pw=$('password').value,err=$('err'),btn=$('submit');
+  err.textContent='';
+  if(!email||!pw){err.textContent='Enter your email and password.';return}
+  if(mode==='register'){
+    if(pw.length<8||pw.length>72){err.textContent='Password must be 8 to 72 characters.';return}
+    if(pw!==$('confirm').value){err.textContent='Passwords do not match.';return}
+  }
+  btn.disabled=true;
+  try{
+    const r=await fetch('/api/v1/auth/'+(mode==='login'?'login':'register'),{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password:pw})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(r.status===409?'That email is already registered. Try signing in.':msg(d));
+    try{sessionStorage.setItem(TOKEN_KEY,d.access_token)}catch{}
+    $('password').value=$('confirm').value='';
+    await (window.PAIWebDevice && PAIWebDevice.start(d.access_token));   // show this browser under Devices
+    location.href='/chat';
+  }catch(x){
+    err.textContent=x.message==='Failed to fetch'?"Can't reach the server.":x.message;
+  }finally{btn.disabled=false}
+});
+fetch('/api/v1/system/health').then(r=>r.ok?r.json().catch(()=>({})):Promise.reject()).then(d=>{
+  document.getElementById('dot').className='dot ok';
+  document.getElementById('st').textContent='Server online';
+}).catch(()=>{
+  document.getElementById('dot').className='dot bad';
+  document.getElementById('st').textContent='Server unreachable';
+});
+</script>
+</body>
+</html>
