@@ -15,4 +15,6 @@
 ///   3. Ship a new app build. Rotate by shipping the new key in a release signed with the old one.
 ///
 /// Keep this identical to the keys in `device/src/pai_update/trusted_keys.json` if the same key signs both.
-const Map<String, String> kTrustedUpdateKeys = {};
+const Map<String, String> kTrustedUpdateKeys = {
+  '47e69bc7e6bf6b3f': 'RicdEZgNOn179+RTJzGfiR28hgl4804B7a5VbIjpnUs=',
+};

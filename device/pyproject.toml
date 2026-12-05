@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pai-device"
-version = "1.0.0"
+version = "1.0.1.dev1"
 description = "PAI device agent: install on a device and connect it to a PAI backend"
 readme = "README.md"
 requires-python = ">=3.12"
