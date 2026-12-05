@@ -26,6 +26,7 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "chromadb==0.5.5",
     "neo4j==6.4.1",
+    "torch>=2.2",                 # pulled by sentence-transformers; named so [tool.uv.sources] can pin the CPU build
     "sqlalchemy[asyncio]==2.1.9",
 
     # Backend and networking
@@ -262,6 +263,10 @@ pretty = true
 
 # Automatically handle asynchronous tests.
 asyncio_mode = "auto"
+
+# Run from the repo root; tests import each other as `tests.<area>.<module>`.
+testpaths = ["tests"]
+pythonpath = ["."]
 
 # Available test markers.
 markers = [
