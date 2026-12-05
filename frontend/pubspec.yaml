@@ -61,7 +61,7 @@ dependencies:
   url_launcher: ^6.3.1            # open links after the user confirms the URL
 
   markdown: any
-  file_picker: ^8.3.7
+  file_picker: ^13.4.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -21,8 +21,8 @@ const kUploadExtensions = ['txt', 'md', 'csv', 'log', 'json', 'rst', 'docx', 'pd
 
 /// Opens the system file browser for a document. Returns null when the user cancels.
 Future<PickedUpload?> browseForDocument() async {
-  final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: kUploadExtensions);
-  final f = r == null || r.files.isEmpty ? null : r.files.first;
+  final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: kUploadExtensions);
+  final f = r.isEmpty ? null : r.first;
   final path = f?.path;
   if (f == null || path == null) return null;
   return PickedUpload(f.name, await File(path).readAsBytes());
