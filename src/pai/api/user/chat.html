@@ -85,6 +85,11 @@ button,textarea{font:inherit;color:inherit}
 .box:focus-within{border-color:var(--acc)}
 textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;padding:6px 0;line-height:1.5}
 .send{border-radius:11px;min-width:44px;height:40px}
+.cmds{max-width:780px;margin:0 auto 6px;background:var(--card);border:1px solid var(--bd);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.15);overflow:hidden}
+.cmds button{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left;border:0;background:none;padding:9px 14px;cursor:pointer}
+.cmds button[aria-selected=true],.cmds button:hover{background:var(--bg)}
+.cmds code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;color:var(--acc);white-space:nowrap}
+.cmds span{color:var(--mut);font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fine{max-width:780px;margin:6px auto 0;text-align:center;color:var(--mut);font-size:.78rem}
 .banner{max-width:780px;margin:10px auto 0;padding:10px 14px;border-radius:10px;background:var(--card);border:1px solid var(--bd);color:var(--bad);font-size:.9rem}
 /* mobile */
@@ -127,8 +132,9 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
     <div class="scroll" id="scroll"><div class="thread" id="thread"></div></div>
     <div class="composer">
       <div class="banner" id="banner" hidden role="alert"></div>
+      <div class="cmds" id="cmds" role="listbox" aria-label="Slash commands" hidden></div>
       <form class="box" id="form">
-        <textarea id="input" rows="1" placeholder="Ask PAI to do something…" aria-label="Message" maxlength="8000"></textarea>
+        <textarea id="input" rows="1" placeholder="Ask PAI to do something, or type / for commands" aria-label="Message" maxlength="8000"></textarea>
         <button class="btn primary send" id="send" type="submit" aria-label="Send">Send</button>
       </form>
       <div class="fine">PAI can run actions on your devices. Risky ones ask for approval.</div>
@@ -200,7 +206,7 @@ let stick = true;
 scroller.addEventListener("scroll", () => { stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80; });
 function toBottom(force){ if (force || stick) scroller.scrollTop = scroller.scrollHeight; }
 
-const SUGGEST = ["What can you do?", "What devices do I have connected?", "Remind me to stretch in 30 minutes", "Take a note: buy milk"];
+const SUGGEST = ["/devices", "/help", "What can you do?", "Remind me to stretch in 30 minutes", "Take a note: buy milk"];
 function hello(){
   thread.replaceChildren();
   const w = el("div", "hello"); w.append(el("h1", "", "How can I help?"), el("p", "", "Tell me what you want done. I will plan it and run it on the right device."));
@@ -332,11 +338,41 @@ async function send(text){
   loadSessions();
 }
 
+
+/* ---------- slash commands: a "/" menu; the server answers them without calling the model ---------- */
+let cmdList = [{ name: "new", usage: "/new", summary: "Start a new chat" }], cmdSel = 0, cmdShown = [];
+async function loadCommands(){ try { const { commands } = await api("/chat/commands"); cmdList = [...commands, cmdList[0]]; } catch {} }
+function cmdMenu(){
+  const v = $("input").value, box = $("cmds");
+  const m = /^\/([A-Za-z0-9_-]*)$/.exec(v);                 // only while typing the command name itself
+  cmdShown = m ? cmdList.filter(c => c.name.startsWith(m[1].toLowerCase())) : [];
+  if (!cmdShown.length || busy) { box.hidden = true; return; }
+  cmdSel = Math.min(cmdSel, cmdShown.length - 1);
+  box.replaceChildren(...cmdShown.map((c, i) => {
+    const b = el("button"); b.type = "button"; b.setAttribute("role", "option"); b.setAttribute("aria-selected", String(i === cmdSel));
+    b.append(el("code", "", c.usage), el("span", "", c.summary));
+    b.onmousedown = e => { e.preventDefault(); pickCmd(c); };   // mousedown: keep focus in the textarea
+    return b; }));
+  box.hidden = false;
+}
+function pickCmd(c){
+  const t = $("input"); t.value = "/" + c.name + (c.usage.includes("[") ? " " : ""); autosize(); cmdMenu(); t.focus();
+  if (!c.usage.includes("[")) { $("cmds").hidden = true; }
+}
+function runUi(text){ if (text.trim().toLowerCase() === "/new") { $("input").value = ""; autosize(); cmdMenu(); newChat(); return true; } return false; }
+
 /* ---------- UI wiring ---------- */
 function autosize(){ const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 200) + "px"; }
-$("input").addEventListener("input", autosize);
-$("input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) send($("input").value); } });
-$("form").addEventListener("submit", e => { e.preventDefault(); if (busy) { abort && abort.abort(); } else send($("input").value); });
+$("input").addEventListener("input", () => { autosize(); cmdSel = 0; cmdMenu(); });
+$("input").addEventListener("keydown", e => {
+  if (!$("cmds").hidden && cmdShown.length) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); cmdSel = (cmdSel + (e.key === "ArrowDown" ? 1 : cmdShown.length - 1)) % cmdShown.length; cmdMenu(); return; }
+    if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && $("input").value.trim() !== "/" + cmdShown[cmdSel].name)) { e.preventDefault(); pickCmd(cmdShown[cmdSel]); return; }
+    if (e.key === "Escape") { $("cmds").hidden = true; return; }
+  }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy && !runUi($("input").value)) send($("input").value); }
+});
+$("form").addEventListener("submit", e => { e.preventDefault(); if (busy) { abort && abort.abort(); } else if (!runUi($("input").value)) send($("input").value); });
 $("new").onclick = newChat; $("signout").onclick = signOut;
 const openSide = () => document.body.classList.add("open"), closeSide = () => document.body.classList.remove("open");
 $("menu").onclick = openSide; $("scrim").onclick = closeSide;
@@ -350,7 +386,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeSide();
     $("who-name").textContent = nm; $("who-email").textContent = p.display_name ? p.email : ""; $("avatar").textContent = (nm[0] || "?");
   } catch { return; }
   deviceId = window.PAIWebDevice ? await PAIWebDevice.start(token) : null;   // this browser is the source device; stays online while the page is open
-  await Promise.all([loadSessions(), loadDevices()]);
+  await Promise.all([loadSessions(), loadDevices(), loadCommands()]);
   const s = new URLSearchParams(location.search).get("s");
   if (s) openSession(s); else $("input").focus();
 })();

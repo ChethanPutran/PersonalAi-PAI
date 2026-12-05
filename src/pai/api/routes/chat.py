@@ -31,6 +31,7 @@ from pai.orchestration.orchestrator import (
 )
 from pai.orchestration.idempotency import IdempotencyKey, IdempotentRunAborted
 from pai.orchestration.streaming import ReplySink
+from pai.orchestration import slash_commands
 from pai.storage.repositories.chat import ChatRepository
 
 
@@ -231,6 +232,21 @@ async def _run_chat(
 
     await repo.append_message(session_id, "user", request.message)
     await db_session.commit()
+
+    # 1b. Slash command (text chat only): answered directly, no routing/planning/LLM call.
+    parsed = slash_commands.parse(request.message) if request.mode == "text" else None
+    if parsed is not None:
+        reply, status = await slash_commands.run(
+            parsed, execute_action=orchestrator.execute_action, user_id=user_id, session_id=session_id,
+            source_device_id=request.device_id, request_id=request_id or uuid.uuid4().hex)
+        if reply_sink is not None:
+            await reply_sink.on_delta(reply)
+            await reply_sink.on_done(reply)
+        await repo.append_message(session_id, "assistant", reply, status=status,
+                                  metadata={"command": parsed.name, "tasks": []})
+        await db_session.commit()
+        return ChatResponse(message=reply, status=status, session_id=session_id,
+                            request_id=request_id, tasks=[])
 
     # 2. Run orchestrator (unchanged), but always pass the concrete session_id
     try:
@@ -622,6 +638,12 @@ def _session_summary(s) -> ChatSessionSummary:
         last_message_at=s.last_message_at,
         created_at=s.created_at, updated_at=s.updated_at,
     )
+
+
+@router.get("/commands")
+async def list_commands(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Slash commands for the clients' "/" menu."""
+    return {"commands": slash_commands.describe()}
 
 
 @router.get("/sessions", response_model=List[ChatSessionSummary])
