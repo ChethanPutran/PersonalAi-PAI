@@ -163,6 +163,92 @@ void main() {
     await _settle(tester);
     expect(find.text('Laptop does not allow remote use'), findsOneWidget);
   });
+
+  group('Send a file: where to save it on the other device', () {
+    final laptop = DeviceInfo(id: 'lap', name: 'Laptop', appVersion: '1', runtimeVersion: '1', platform: 'linux',
+        osVersion: '1', architecture: 'x64', deviceType: 'desktop', status: 'online', connected: true);
+
+    Future<List<Map<String, dynamic>>> pumpCard(WidgetTester tester, {List<String> folders = const ['~/Documents', '/data/pai']}) async {
+      final bodies = <Map<String, dynamic>>[];
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SendFileCard(
+              api: _PostingApi(bodies),
+              devices: () => [laptop],
+              thisDeviceId: 'me',
+              pickFile: () async => const PickedFile('/x/a.txt', 'a.txt', 1),
+              loadFolders: (_) async => folders,
+            ),
+          ),
+        ),
+      ));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('send-browse')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('send-to-lap')));
+      await _settle(tester);
+      return bodies;
+    }
+
+    Future<void> chooseFolder(WidgetTester tester, String label) async {
+      await tester.tap(find.byKey(const Key('send-folder')));
+      await _settle(tester);
+      await tester.tap(find.text(label).last);
+      await _settle(tester);
+    }
+
+    testWidgets('the default folder sends no dest_path', (tester) async {
+      final bodies = await pumpCard(tester);
+      expect(find.text('Default folder (PAI Transfers)'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('send-go')));
+      await _settle(tester);
+      expect(bodies, [{'to_device': 'lap', 'path': '/x/a.txt'}]);
+    });
+
+    testWidgets('an allowed folder of the destination can be chosen and is sent as dest_path', (tester) async {
+      final bodies = await pumpCard(tester);
+      await chooseFolder(tester, '~/Documents');
+      await tester.tap(find.byKey(const Key('send-go')));
+      await _settle(tester);
+      expect(bodies, [{'to_device': 'lap', 'path': '/x/a.txt', 'dest_path': '~/Documents'}]);
+    });
+
+    testWidgets('another location: typed path is sent, a bad one blocks Send with a reason', (tester) async {
+      final bodies = await pumpCard(tester, folders: const []);
+      await chooseFolder(tester, 'Another location...');
+      FilledButton go() => tester.widget<FilledButton>(find.byKey(const Key('send-go')));
+      expect(go().onPressed, isNull);                                   // empty
+
+      await tester.enterText(find.byKey(const Key('send-folder-other')), 'Documents');
+      await _settle(tester);
+      expect(find.textContaining('Use a full path'), findsOneWidget);
+      expect(go().onPressed, isNull);
+
+      await tester.enterText(find.byKey(const Key('send-folder-other')), '/home/me/../etc');
+      await _settle(tester);
+      expect(find.textContaining("must not contain '..'"), findsOneWidget);
+      expect(go().onPressed, isNull);
+
+      await tester.enterText(find.byKey(const Key('send-folder-other')), '/home/me/Projects/');
+      await _settle(tester);
+      expect(go().onPressed, isNotNull);
+      await tester.tap(find.byKey(const Key('send-go')));
+      await _settle(tester);
+      expect(bodies, [{'to_device': 'lap', 'path': '/x/a.txt', 'dest_path': '/home/me/Projects/'}]);
+    });
+
+    test('destinationProblem accepts absolute and ~ paths only, never ..', () {
+      expect(destinationProblem('/home/me'), isNull);
+      expect(destinationProblem('~'), isNull);
+      expect(destinationProblem('~/Documents/a.txt'), isNull);
+      expect(destinationProblem(''), isNotNull);
+      expect(destinationProblem('relative/dir'), isNotNull);
+      expect(destinationProblem('~other/x'), isNotNull);
+      expect(destinationProblem('/a/../b'), isNotNull);
+    });
+  });
 }
 
 class _PostingApi extends _Api {

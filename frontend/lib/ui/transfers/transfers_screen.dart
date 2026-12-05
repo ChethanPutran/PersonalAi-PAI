@@ -133,6 +133,7 @@ class SendFileCard extends StatefulWidget {
     required this.thisDeviceId,
     required this.pickFile,
     this.onStarted,
+    this.loadFolders,
   });
   final ApiClient api;
   final List<DeviceInfo> Function() devices;
@@ -140,8 +141,39 @@ class SendFileCard extends StatefulWidget {
   final Future<PickedFile?> Function() pickFile;
   final Future<void> Function()? onStarted;
 
+  /// The folders the destination device allows (its Files plugin settings). Defaults to asking the backend.
+  final Future<List<String>> Function(DeviceInfo device)? loadFolders;
+
   @override
   State<SendFileCard> createState() => _SendFileCardState();
+}
+
+/// What the user chose for "Save in" on the destination.
+const String _kDefaultFolder = '';
+const String _kOtherFolder = '\u0000other';
+
+/// null when [path] is a usable destination (an absolute folder or file path, or `~/...`), else why not.
+/// The destination device still applies its own folder rules and refuses what it may not use.
+String? destinationProblem(String path) {
+  final p = path.trim();
+  if (p.isEmpty) return 'Type a folder on the other device.';
+  if (!p.startsWith('/') && p != '~' && !p.startsWith('~/')) return 'Use a full path, like /home/me/Documents or ~/Documents.';
+  if (p.split('/').contains('..')) return "The path must not contain '..'.";
+  return null;
+}
+
+/// The folders [device] allows, from its Files plugin (`files`, or `files_android` on a phone). Empty when unknown.
+Future<List<String>> fetchAllowedFolders(ApiClient api, DeviceInfo device) async {
+  final id = device.platform == 'android' ? 'files_android' : 'files';
+  try {
+    final r = await api.get('/plugins/device/${device.id}/$id/config');
+    final eff = r is Map ? r['effective'] : null;
+    final allowed = eff is Map ? eff['allowedPaths'] : null;
+    if (eff is Map && eff['readOnly'] == true) return const [];
+    return allowed is List ? [for (final e in allowed) e.toString()] : const [];
+  } catch (_) {
+    return const [];
+  }
 }
 
 class _SendFileCardState extends State<SendFileCard> {
@@ -149,6 +181,38 @@ class _SendFileCardState extends State<SendFileCard> {
   String? _target;
   bool _sending = false;
   String? _error;
+  String _folder = _kDefaultFolder;
+  List<String> _folders = const [];
+  final _otherCtl = TextEditingController();
+
+  @override
+  void dispose() {
+    _otherCtl.dispose();
+    super.dispose();
+  }
+
+  /// Picks the destination device and loads the folders it allows (the "Save in" choices).
+  Future<void> _chooseTarget(String id) async {
+    final device = [for (final d in widget.devices()) if (d.id == id) d].firstOrNull;
+    setState(() {
+      _target = id;
+      _folder = _kDefaultFolder;
+      _folders = const [];
+      _otherCtl.clear();
+    });
+    if (device == null) return;
+    final folders = await (widget.loadFolders ?? (d) => fetchAllowedFolders(widget.api, d))(device);
+    if (mounted && _target == id) setState(() => _folders = folders);
+  }
+
+  /// The `dest_path` to send, or null for the destination's default folder.
+  String? get _destPath => switch (_folder) {
+        _kDefaultFolder => null,
+        _kOtherFolder => _otherCtl.text.trim(),
+        final f => f,
+      };
+
+  String? get _destProblem => _folder == _kOtherFolder ? destinationProblem(_otherCtl.text) : null;
 
   Future<void> _browse() async {
     try {
@@ -166,17 +230,21 @@ class _SendFileCardState extends State<SendFileCard> {
 
   Future<void> _send() async {
     final file = _file, target = _target;
-    if (file == null || target == null || _sending) return;
+    if (file == null || target == null || _sending || _destProblem != null) return;
     setState(() {
       _sending = true;
       _error = null;
     });
     try {
-      await widget.api.post('/transfers', {'to_device': target, 'path': file.path});
+      final dest = _destPath;
+      await widget.api.post('/transfers', {'to_device': target, 'path': file.path, 'dest_path': ?dest});
       if (!mounted) return;
       setState(() {
         _file = null;
         _target = null;
+        _folder = _kDefaultFolder;
+        _folders = const [];
+        _otherCtl.clear();
       });
       await widget.onStarted?.call();
     } on ApiException catch (e) {
@@ -201,7 +269,7 @@ class _SendFileCardState extends State<SendFileCard> {
     final text = Theme.of(context).textTheme;
     final muted = TextStyle(color: context.pai.muted);
     final others = [for (final d in widget.devices()) if (d.id != widget.thisDeviceId) d];
-    final ready = _file != null && _target != null && !_sending;
+    final ready = _file != null && _target != null && !_sending && _destProblem == null;
     return Card(
       margin: const EdgeInsets.only(bottom: PaiSpacing.md),
       child: Padding(
@@ -228,7 +296,9 @@ class _SendFileCardState extends State<SendFileCard> {
           else
             RadioGroup<String>(
               groupValue: _target,
-              onChanged: (v) => setState(() => _target = v),
+              onChanged: (v) {
+                if (v != null) _chooseTarget(v);
+              },
               child: Column(children: [
                 for (final d in others)
                   RadioListTile<String>(
@@ -242,6 +312,35 @@ class _SendFileCardState extends State<SendFileCard> {
                   ),
               ]),
             ),
+          if (_target != null) ...[
+            const Divider(height: 1),
+            const SizedBox(height: PaiSpacing.xs),
+            Text('Save in', style: text.bodySmall?.copyWith(color: context.pai.muted)),
+            DropdownButton<String>(
+              key: const Key('send-folder'),
+              isExpanded: true,
+              value: _folder,
+              onChanged: _sending ? null : (v) => setState(() => _folder = v ?? _kDefaultFolder),
+              items: [
+                const DropdownMenuItem(value: _kDefaultFolder, child: Text('Default folder (PAI Transfers)')),
+                for (final f in _folders) DropdownMenuItem(value: f, child: Text(f)),
+                const DropdownMenuItem(value: _kOtherFolder, child: Text('Another location...')),
+              ],
+            ),
+            if (_folder == _kOtherFolder)
+              TextField(
+                key: const Key('send-folder-other'),
+                controller: _otherCtl,
+                enabled: !_sending,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: '/home/me/Documents or ~/Documents',
+                  helperText: 'A folder, or a full file path, on the other device. It refuses places it may not use.',
+                  helperMaxLines: 2,
+                  errorText: _otherCtl.text.isEmpty ? null : _destProblem,
+                ),
+              ),
+          ],
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: PaiSpacing.xs),
