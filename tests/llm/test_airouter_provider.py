@@ -166,6 +166,12 @@ def test_shipped_config_uses_airouter_with_planner_sonnet_and_chat_haiku():
     from pathlib import Path
     cfg = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "config.yaml").read_text())
     assert cfg["llm_provider"]["provider"] == "airouter"
-    assert cfg["llm_routes"]["planner"] == "anthropic/claude-sonnet-5.5"
-    assert cfg["llm_routes"]["chat"] == "anthropic/claude-haiku-5.5"
+    # The point is the SHAPE (a Sonnet plans, a Haiku chats), not one version string that changes with every model
+    # release; and both must exist in the model registry (the startup check refuses a model it does not know).
+    planner, chat = cfg["llm_routes"]["planner"], cfg["llm_routes"]["chat"]
+    assert planner.startswith("anthropic/claude-sonnet"), planner
+    assert chat.startswith("anthropic/claude-haiku"), chat
+    registry = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "models.yaml").read_text())
+    known = {m["name"] for m in registry["llm"]}
+    assert {planner, chat} <= known, f"not in config/models.yaml: {sorted({planner, chat} - known)}"
     LLMProviderConfig(**{**cfg["llm_provider"], "api_key": "k"})            # the section validates

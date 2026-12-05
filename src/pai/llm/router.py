@@ -128,6 +128,29 @@ class LLMRouter:
             self.default_route.provider: self._create(default_config)
         }
         self._routes: Dict[str, ModelRoute] = {}
+        self._reasoning: Dict[str, str] = {}
+        self._reasoning_support: Dict[str, tuple] = {}
+
+    # ------------------------------------------------------------------
+    # Reasoning effort (per role)
+    # ------------------------------------------------------------------
+    # Only providers known to take `reasoning_effort` on /chat/completions get it, and only for models whose
+    # models.yaml entry lists the value (the gateway answers HTTP 400 to a value a model does not take).
+    _REASONING_PROVIDERS = frozenset({"airouter"})
+
+    def set_reasoning(self, effort_by_role: Optional[Dict[str, str]],
+                      supported: Optional[Dict[str, tuple]] = None) -> None:
+        self._reasoning = {str(r): str(e) for r, e in (effort_by_role or {}).items() if e}
+        self._reasoning_support = {str(m): tuple(v) for m, v in (supported or {}).items()}
+
+    def _apply_reasoning(self, request: LLMRequest, route: Optional[str], provider: str) -> None:
+        """Add the role's reasoning effort unless the caller already chose one or the model can't take it."""
+        effort = self._reasoning.get(route or "")
+        if not effort or provider not in self._REASONING_PROVIDERS or "reasoning_effort" in (request.extra or {}):
+            return
+        model = str(getattr(request.model, "value", request.model) or "")
+        if effort in self._reasoning_support.get(model, ()):
+            request.extra = {**(request.extra or {}), "reasoning_effort": effort}
 
     # ------------------------------------------------------------------
     # Provider management
@@ -156,7 +179,9 @@ class LLMRouter:
         return provider
 
     def reconfigure(self, default_config: LLMProviderConfig, *, routes: Optional[Dict[str, str]] = None,
-                    pricing: Optional[Dict[str, ModelPrice]] = None, close_after_seconds: float = 60.0) -> None:
+                    pricing: Optional[Dict[str, ModelPrice]] = None, close_after_seconds: float = 60.0,
+                    reasoning: Optional[Dict[str, str]] = None,
+                    reasoning_support: Optional[Dict[str, tuple]] = None) -> None:
         """Apply a new provider/model/routes/prices to the RUNNING router (settings reload).
 
         Everything that can fail (building the provider needs its API key) happens before anything is swapped, so a bad
@@ -172,6 +197,7 @@ class LLMRouter:
         self._routes = {}
         for role, model in (routes or {}).items():
             self.register_route(role, default_config.provider, model)
+        self.set_reasoning(reasoning, reasoning_support)
         logger.info("LLMRouter reconfigured: provider '{}' model '{}', routes {}", default_config.provider, default_model,
                     sorted(self._routes))
         if old:
@@ -235,6 +261,7 @@ class LLMRouter:
         provider = self.get_provider(selected_route.provider)
         if not request.model:
             request.model = selected_route.model
+        self._apply_reasoning(request, route, selected_route.provider)
         # aclosing: if the consumer stops early (barge-in, client gone) the upstream
         # connection is closed immediately instead of waiting for garbage collection.
         async with contextlib.aclosing(provider.stream(request)) as chunks:
@@ -272,6 +299,7 @@ class LLMRouter:
         # route-level default doesn't clobber an explicit per-request choice.
         if not request.model:
             request.model = selected_route.model
+        self._apply_reasoning(request, route, selected_route.provider)
 
         async with tracer.span(
             "router.generate_request",
@@ -336,6 +364,7 @@ class LLMRouter:
                 provider=selected_route.provider,
                 extra=extra,
             )
+            self._apply_reasoning(request, route, selected_route.provider)
 
             t0 = time.perf_counter()
             try:
