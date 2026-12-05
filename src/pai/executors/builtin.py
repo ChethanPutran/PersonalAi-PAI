@@ -122,7 +122,8 @@ class BuiltinExecutor(BaseExecutor):
                 "capability": cap_id,
                 "error": f"{type(exc).__name__}: {exc}",
                 # Bad input fails identically every time: do not back off and retry it.
-                "retryable": not isinstance(exc, (ValueError, TypeError, KeyError)),
+                # A denial is final too: retrying a PermissionError only makes the user wait out the backoff.
+                "retryable": not isinstance(exc, (ValueError, TypeError, KeyError, PermissionError)),
             }
 
         finally:
