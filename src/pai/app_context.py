@@ -21,6 +21,7 @@ from pai.notifications.push_service import PushService
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.orchestration.builtins.schedule import build_schedule_capabilities
 from pai.orchestration.builtins.tasks import build_task_capabilities
+from pai.orchestration.builtins.devices import build_device_capabilities
 from pai.scheduler.validation import ScheduleValidator
 from pai.orchestration.builtins.schedule import build_schedule_capabilities
 from pai.orchestration.execution_context import ContextManager
@@ -275,6 +276,9 @@ def create_app_context(config: Config) -> PAIAppContext:
         builtin_registry.register(cap)
 
     for cap in build_task_capabilities(task_manager):
+        builtin_registry.register(cap)
+
+    for cap in build_device_capabilities(device_manager):
         builtin_registry.register(cap)
 
     # Device-free admin.test.* capabilities (sleep/echo/fail/stream) — dev/test environments only.

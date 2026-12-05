@@ -34,6 +34,7 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "chat.reply": RiskLevel.LOW,
     "task.create": RiskLevel.LOW,
     "task.list": RiskLevel.LOW,
+    "device.list": RiskLevel.LOW,
     "task.update": RiskLevel.LOW,
     "task.cancel": RiskLevel.LOW,
     "schedule.create": RiskLevel.LOW,

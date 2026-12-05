@@ -1,0 +1,47 @@
+"""Built-in capability: list the user's own devices (so "what devices do I have connected?" has an answer)."""
+from __future__ import annotations
+
+from typing import Any, Dict
+
+from pai.orchestration.builtin_capabilities import BuiltinCapability
+
+
+def build_device_capabilities(device_manager) -> list[BuiltinCapability]:
+    async def _list(params: Dict[str, Any], *, user_id: str, **_):
+        if not user_id:
+            raise ValueError("device.list needs a signed-in user")
+        only_online = bool(params.get("online_only", False))
+        out = []
+        for d in await device_manager.list_devices(user_id):       # the caller's devices only
+            # A phone/desktop has a live socket; a browser has none and counts as online while its heartbeats are fresh.
+            online = bool(await device_manager.is_connected(d.id)) or str(getattr(d.status, "value", d.status)) == "online"
+            if only_online and not online:
+                continue
+            out.append({
+                "id": d.id,
+                "name": d.name,
+                "online": online,
+                "platform": str(getattr(d.platform, "value", d.platform)),
+                "device_type": str(getattr(d.device_type, "value", d.device_type)),
+                "os_version": d.os_version or None,
+                "app_version": d.app_version or None,
+                "last_seen": d.last_seen.isoformat() if d.last_seen else None,
+                "capability_count": len(d.capabilities or []),
+            })
+        out.sort(key=lambda x: (not x["online"], (x["name"] or "").lower()))
+        return {"devices": out, "total": len(out), "online": sum(1 for x in out if x["online"])}
+
+    return [
+        BuiltinCapability(
+            id="device.list",
+            description=("List the devices signed in to the user's PAI account (phones, computers, browsers) with "
+                         "whether each is online now, its platform, OS and last seen. Use for 'what devices do I "
+                         "have connected / online'. Not for battery or storage (use device.info)."),
+            parameters={
+                "type": "object",
+                "properties": {"online_only": {"type": "boolean", "default": False,
+                                               "description": "Only devices that are online right now."}},
+            },
+            handler=_list,
+        ),
+    ]

@@ -38,7 +38,7 @@ SYNONYMS: Dict[str, str] = {
     "clipboard": "clipboard copy paste copied",
     "contacts": "contact contacts person phone number call email friend name",
     "location": "location where gps place coordinates map address nearby",
-    "device": "device battery info system status storage memory cpu specs",
+    "device": "device devices connected online offline signed account battery info system status storage memory cpu specs",
     "flashlight": "flashlight torch light lamp",
     "keyboard": "keyboard type typing key press keystroke",
     "mouse": "mouse cursor click move scroll pointer",
