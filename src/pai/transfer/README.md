@@ -1,0 +1,65 @@
+# pai.transfer — send a file from one of my devices to another
+
+```
+"send the trained model from my GPU server to my laptop"
+  -> planner: transfer.send {path, from_device, to_device}      asks the user first (approval dialog: high risk,
+                                                                 "this session" only for that exact file + destination)
+  -> TransferService.create: both devices mine, online, remote-use allowed on each (or the request comes from one)
+  -> {"type": "transfer.upload"}   -> source pai-device: its folder rules, regular file, size cap, sha256,
+        begin -> PUT chunks (4 MB, resumable: the server says where it got to) -> finish
+  -> server: size + sha256 verified -> {"type": "transfer.download"} -> destination pai-device:
+        its folder rules (Files plugin; default ~/PAI Transfers), free space, Range download (resumable), sha256,
+        hard-link into place (never overwrites: "name (1).ext"), mode 0644 -> complete
+  -> push "arrived" / "was not sent"; the relay copy is deleted on done / failed / cancelled / expired
+```
+
+## Time and live status
+Every transfer view has `percent` (each leg is half), `speed_bps` (rolling 2 s window of the current leg),
+`eta_seconds`, `elapsed_seconds`, `uploaded` / `downloaded` bytes and start/finish times, plus a one-line `summary`:
+*"model.bin: uploading from GPU server · 42% · 3.1 MB/s · about 40 s left (GPU server → Laptop; 12 s so far)"*,
+and when done *"model.bin (1.0 GB) arrived on Laptop in 5 min 12 s, 3.3 MB/s on average as /home/me/PAI Transfers/model.bin"*.
+The same view is pushed live to ALL of the owner's connected devices as `{"type": "transfer.progress", "transfer": {...}}`
+(at most one a second per transfer, every status change at once; never to another user's devices). `GET /transfers`,
+`GET /transfers/{id}` and the `transfer.status` capability ("how is the transfer going?") return it too.
+
+## Safety
+* Approval: `transfer.send` is a built-in that opts in (`BuiltinCapability.requires_confirmation`,
+  `TaskManager.confirming_builtins`); HIGH risk in `risk/registry.py`; a remembered approval must pin `path` and
+  `to_device` (`consent.binding.BOUND_PARAMETERS`). Server pre-approval (admin tester) skips it, nothing else.
+* Each device decides for itself what it reads/writes (`pai_device.watch.policy.path_refusal`, shared with watches):
+  Files plugin folders incl. read-only; otherwise home, /tmp, /var/log, /mnt, /srv, /data and never ~/.ssh, ~/.aws,
+  /etc, /proc ...; symlinks are resolved first. Only regular files, one at a time.
+* Integrity: sha256 computed on the source, verified by the server after upload AND by the destination after download.
+* Limits: 1 GiB per file, 16 MiB per chunk, 5 transfers in flight per user, idle 15 min fails, un-collected 30 min expires.
+* Only the transfer's source device may upload and only its destination may download (`X-PAI-Device-Id`), always as
+  the owner; another user's transfer is a plain "not found"; ids are `xfer_<16 hex>` so they can never be paths.
+* `transfer.*` can never be an agent tool.
+* The relay copy is a private (0600) temp file under `data/transfers/`, deleted when the transfer ends; leftovers
+  from a restart are removed at start. It is NOT encrypted at rest (use disk encryption on the server) and travels
+  over whatever the API runs on (use HTTPS).
+
+## Manual send (no chat)
+The app's Transfers screen has a **Send a file** section: Browse (system file picker), choose one of your other
+online devices, Send -> `POST /transfers {to_device, path}` (from = the calling device, `X-PAI-Device-Id`). The user's
+own choices are the approval, so no dialog; everything else is unchanged (both devices yours + online, remote-use
+switches, each device's folder rules and plain-words refusals). On a phone the picked file sits in the app's cache
+folder, which is allowed as a send root for that reason.
+
+## Which devices
+* `pai-device` (Linux / server): `device/src/pai_device/transfer/`.
+* The PAI app (Android phone and Linux desktop): `frontend/lib/transfer/` (same frames, same rules): a Dart
+  `TransferHandler` (send / receive, resumable, sha256 both ends, never overwrites), `TransferPolicy` (the Files plugin's
+  allowed / denied folders + read-only; default on a phone: only PAI's own folders, on a desktop: home, /tmp, ...), and a
+  **Transfers screen** (Agents tab > swap icon, with a badge for running ones) fed by the live `transfer.progress` frames.
+  Received files go to the app's folder on a phone (`Android/data/<app>/files/PAI Transfers`) or `~/PAI Transfers` on a
+  desktop unless the sender names a folder the Files plugin allows. To send FROM a phone's shared storage (Downloads,
+  DCIM...) allow that folder in the Files plugin settings and turn on "All files access".
+
+## Not yet
+* One file at a time (zip a folder first), 1 GiB cap, state is in memory (a server restart cancels what was in flight).
+* A phone has no free-space pre-check (a full disk fails the transfer with a plain message); a transfer longer than the
+  sign-in token's lifetime can fail on the phone (the Python device re-logs in; the app does not yet).
+
+Tests: `tests/transfer/` (service, HTTP, and the real device sender/receiver round trip), `device/tests/test_transfer.py`,
+`frontend/test/transfer/` (Dart handler, policy, tracker, screen),
+`tests/consent/test_builtin_confirmation.py`.
