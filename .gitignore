@@ -1,7 +1,6 @@
 .env
 example2.env
 .idea/*
-docs/*
 data/*
 *.log
 .venv/*
