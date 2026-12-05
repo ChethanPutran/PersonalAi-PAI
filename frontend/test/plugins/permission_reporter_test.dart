@@ -103,7 +103,7 @@ void main() {
 
     test('a platform that cannot answer reports nothing at all (unknown is not granted/denied)', () async {
       final api = FakeApi();
-      final r = PermissionReporter(api: api, deviceId: 'dev-1', status: (_, __) async => null);
+      final r = PermissionReporter(api: api, deviceId: 'dev-1', status: (_, _) async => null);
       expect(await r.report({'input': ['input']}), isFalse);
       expect(api.paths, isEmpty);
     });
@@ -111,7 +111,7 @@ void main() {
     test('permissions the device did not answer, or answered oddly, are left out', () async {
       final api = FakeApi();
       final r = PermissionReporter(
-          api: api, deviceId: 'dev-1', status: (_, __) async => {'input': 'maybe', 'screen': 'denied'});
+          api: api, deviceId: 'dev-1', status: (_, _) async => {'input': 'maybe', 'screen': 'denied'});
       await r.report({'a': ['input'], 'b': ['screen', 'camera']});
       expect(api.sent.single, {'plugins': {'b': {'screen': 'denied'}}});
     });
@@ -119,7 +119,7 @@ void main() {
     test('unchanged reports are not re-sent; a change, force and reset are', () async {
       final api = FakeApi();
       var state = 'denied';
-      final r = PermissionReporter(api: api, deviceId: 'dev-1', status: (_, __) async => {'input': state});
+      final r = PermissionReporter(api: api, deviceId: 'dev-1', status: (_, _) async => {'input': state});
       final d = {'input': ['input']};
       expect(await r.report(d), isTrue);
       expect(await r.report(d), isFalse);
@@ -133,7 +133,7 @@ void main() {
 
     test('a failed send is not remembered as sent (retried next time) and never throws', () async {
       final api = FakeApi()..failPermissions = true;
-      final r = PermissionReporter(api: api, deviceId: 'dev-1', status: (_, __) async => {'input': 'denied'});
+      final r = PermissionReporter(api: api, deviceId: 'dev-1', status: (_, _) async => {'input': 'denied'});
       expect(await r.report({'input': ['input']}), isFalse);
       api.failPermissions = false;
       expect(await r.report({'input': ['input']}), isTrue);
@@ -165,7 +165,7 @@ void main() {
 
     test('plugins declaring no permissions cause no call', () async {
       final api = FakeApi();
-      final r = PermissionReporter(api: api, deviceId: 'dev-1', status: (_, __) async => {});
+      final r = PermissionReporter(api: api, deviceId: 'dev-1', status: (_, _) async => {});
       expect(await r.report({'notes': []}), isFalse);
       expect(api.paths, isEmpty);
     });
@@ -181,7 +181,7 @@ void main() {
         dispatcher: FakeDispatcher(),
         permissionReporter: withReporter
             ? PermissionReporter(
-                api: api, deviceId: 'dev-1', status: (_, __) async => answers ?? {'input': 'denied'})
+                api: api, deviceId: 'dev-1', status: (_, _) async => answers ?? {'input': 'denied'})
             : null,
       );
       await m.loadCatalog();

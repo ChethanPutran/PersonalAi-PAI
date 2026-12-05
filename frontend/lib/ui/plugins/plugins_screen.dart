@@ -32,12 +32,17 @@ class PluginsScreen extends StatefulWidget {
   /// Built-in plugins (the agent). Null = no such section (tests, or the feature is not wired).
   final BuiltinPluginsController? builtinPlugins;
 
+  /// Reloads the device list (online/offline of the other devices). The repository is otherwise only
+  /// loaded when THIS device connects, so a device that came online later would show as offline here.
+  final Future<void> Function()? onRefreshDevices;
+
   const PluginsScreen({
     super.key,
     required this.manager,
     required this.deviceRepository,
     required this.thisDevice,
     this.builtinPlugins,
+    this.onRefreshDevices,
   });
 
   @override
@@ -130,10 +135,21 @@ class _PluginsScreenState extends State<PluginsScreen> {
   void initState() {
     super.initState();
     widget.builtinPlugins?.load();
+    _refreshDevices();
+  }
+
+  Future<void> _refreshDevices() async {
+    try {
+      await widget.onRefreshDevices?.call();
+    } catch (_) {/* keep the last known list */}
   }
 
   Future<void> _refresh() async {
-    await Future.wait([widget.manager.loadCatalog(), widget.builtinPlugins?.load() ?? Future<void>.value()]);
+    await Future.wait([
+      widget.manager.loadCatalog(),
+      widget.builtinPlugins?.load() ?? Future<void>.value(),
+      _refreshDevices(),
+    ]);
   }
 
   Widget _builtinSection() => widget.builtinPlugins == null
@@ -316,7 +332,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
         ],
       ),
       body: ListenableBuilder(
-        listenable: widget.manager,
+        listenable: Listenable.merge([widget.manager, widget.deviceRepository]),
         builder: (context, _) {
           final thisDevicePlugins = widget.manager.thisDevicePlugins;
           final otherGroups = widget.manager.otherDeviceGroups;
@@ -653,11 +669,39 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
         : null;
 
     if (remoteInstalled) {
+      final version = 'v${remoteUpdate?.installedVersion ?? plugin.version}';
+      // An offline device cannot run anything: show what was last known, dimmed, and offer nothing that needs it.
+      if (!device.connected) {
+        return Opacity(
+          key: Key('plugin-offline-${device.id}-${plugin.id}'),
+          opacity: 0.6,
+          child: _PluginRow(
+            leading: const Icon(Icons.devices_other_outlined),
+            title: Text(plugin.name),
+            subtitle: Text(
+              'Offline · last known: installed $version${remoteEnabled ? ", was enabled" : ", was disabled"}',
+              style: TextStyle(fontSize: 12, color: context.pai.muted),
+            ),
+            trailing: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const StatusChip(status: HudStatus.offline, compact: true),
+                IconButton(
+                  icon: const Icon(Icons.settings),
+                  tooltip: 'Configure capabilities',
+                  onPressed: () => _openConfig(plugin),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       return _PluginRow(
         leading: const Icon(Icons.devices_other_outlined),
         title: Text(plugin.name),
         subtitle: Text(
-          'Installed · v${remoteUpdate?.installedVersion ?? plugin.version}'
+          'Installed · $version'
           '${remoteUpdate?.updateAvailable == true ? " → v${remoteUpdate!.latestVersion}" : ""}'
           '${remoteEnabled ? " · enabled" : " · disabled"}',
           style: const TextStyle(fontSize: 12),
@@ -668,44 +712,30 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
           children: [
             if (remoteUpdate?.updateAvailable == true)
               FilledButton.tonal(
-                onPressed: device.connected
-                    ? () => _showUpdate(plugin, deviceId: device.id, deviceName: device.name)
-                    : null,
+                onPressed: () => _showUpdate(plugin, deviceId: device.id, deviceName: device.name),
                 child: const Text('Update'),
               ),
             Switch(
               value: remoteEnabled,
-              onChanged: device.connected
-                  ? (value) async {
-                      try {
-                        if (value) {
-                          await widget.manager.enableOnDevice(
-                            plugin.id,
-                            device.id,
-                          );
-                        } else {
-                          await widget.manager.disableOnDevice(
-                            plugin.id,
-                            device.id,
-                          );
-                        }
-                      } catch (e) {
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Toggle failed: $e')),
-                        );
-                      }
-                    }
-                  : null,
+              onChanged: (value) async {
+                try {
+                  if (value) {
+                    await widget.manager.enableOnDevice(plugin.id, device.id);
+                  } else {
+                    await widget.manager.disableOnDevice(plugin.id, device.id);
+                  }
+                } catch (e) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Toggle failed: $e')),
+                  );
+                }
+              },
             ),
             IconButton(
               icon: const Icon(Icons.science_outlined),
-              tooltip: device.connected
-                  ? 'Test capabilities on ${device.name}'
-                  : 'Device offline',
-              onPressed: device.connected
-                  ? () => _openRemoteTest(plugin, device)
-                  : null,
+              tooltip: 'Test capabilities on ${device.name}',
+              onPressed: () => _openRemoteTest(plugin, device),
             ),
             if (widget.manager.hasSettingsKnown(device.id, plugin.id) != false)
               IconButton(

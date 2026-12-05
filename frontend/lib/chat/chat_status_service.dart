@@ -120,26 +120,25 @@ static const _maxFailures = 5;
       );
       debugPrint('[ChatStatus] connecting to ${redactUrl(url)}');
 
-      _ws = WebSocketChannel.connect(url);
+      final ws = WebSocketChannel.connect(url);
+      _ws = ws;
       
       // Swallow the .ready future so a rejected upgrade goes through
     // _handleDisconnect instead of surfacing as an unhandled error.
-    unawaited(_ws!.ready.catchError((Object e) {
-      _handleDisconnect(error: e);
+    unawaited(ws.ready.catchError((Object e) {
+      // Ignore a late failure from a socket we've already replaced.
+      if (identical(ws, _ws)) _handleDisconnect(error: e);
     }));
       
-      _sub = _ws!.stream.listen(
+      _sub = ws.stream.listen(
         _handleFrame,
         onError: (Object e) => _handleDisconnect(error: e),
         onDone: () => _handleDisconnect(),
         cancelOnError: true,
       );
 
-      // Reset backoff on a successful handshake. Handshake failures
-      // surface via onError/onDone above, which is why this reset is
-      // optimistic — the next `_handleDisconnect` will restore backoff
-      // if it turns out the connection didn't actually establish.
-      _backoff = const Duration(seconds: 1);
+      // Backoff is reset only when the server's 'connected' frame
+      // arrives (see _handleFrame), never optimistically here.
     } catch (e) {
       debugPrint('[ChatStatus] connect failed: $e');
       _scheduleReconnect();
@@ -159,6 +158,7 @@ static const _maxFailures = 5;
       if (type == 'connected') {
   debugPrint('[ChatStatus] stream connected for $sessionId');
   _consecutiveFailures = 0;
+  _backoff = const Duration(seconds: 1);
   _isConnected = true;
   if (!_connectedSignal.isCompleted) _connectedSignal.complete();
   return;
@@ -207,9 +207,14 @@ static const _maxFailures = 5;
 
 void _handleDisconnect({Object? error}) {
   if (_disposed) return;
+  // ready.catchError, onError and onDone can all fire for one dead
+  // socket; handle only the first or failures count and retries double up.
+  final ws = _ws;
+  if (ws == null) return;
+  _ws = null;
   _isConnected = false;
 
-  final code = _ws?.closeCode;
+  final code = ws.closeCode;
   if (code == 4401 || code == 4403) {
     debugPrint('[ChatStatus] auth rejected (code $code); not reconnecting');
     _current = null;
