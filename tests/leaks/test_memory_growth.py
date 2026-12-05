@@ -109,7 +109,8 @@ async def test_event_bus_subscribe_unsubscribe_churn_does_not_leak():
     async def step():
         sid = await bus.subscribe("churn.*", handler)
         await bus.publish("churn.x", {"a": 1})
-        await bus.unsubscribe(sid)
+        await bus._event_queue.join()     # dispatch it before the next step: queueing never yields, so without this the
+        await bus.unsubscribe(sid)        # loop measures a growing BACKLOG of unprocessed events, not a leak
     try:
         assert await growth_kb(step) < TOL_KB
         await asyncio.sleep(0.05)
@@ -217,6 +218,7 @@ async def test_sse_connect_disconnect_leaves_no_subscriptions():
     async def step():
         async with SessionEventStream(bus, "s1"):
             await bus.publish("task.started", {"session_id": "s1"})
+            await bus._event_queue.join()   # dispatch it before the next step (see the bus churn test)
     try:
         assert await growth_kb(step) < TOL_KB
         assert sum(len(v) for v in bus._subscriptions.values()) == 0

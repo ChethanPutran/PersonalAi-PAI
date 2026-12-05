@@ -429,7 +429,7 @@ class MemoryManager(Manager):
         """
 
         if self.config.vector_store.enabled is False:
-            logger.warning("Vector store is not enabled.")
+            # Nothing to sweep, and a disabled store is a normal config.
             return 0
 
         # Search is the right primitive here because stale detection
