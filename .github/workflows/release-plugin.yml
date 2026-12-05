@@ -3,7 +3,7 @@
 #   git tag plugin/desktop/v1.2.0 && git push origin plugin/desktop/v1.2.0
 #
 # The tag format comes from pyproject.toml ([tool.pai.plugins] tag_format). The workflow refuses a tag that does not
-# match an existing plugin version folder and manifest, a commit that is not on main, or versions that drifted. It
+# match an existing plugin version folder and manifest, a commit that is not on the default branch, or versions that drifted. It
 # attaches the same deterministic package the server serves (<id>-<version>-<platform>.tar.gz), SHA256SUMS, and release
 # notes built from the manifest's changelog.
 
@@ -31,11 +31,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: The tag must be on main
+      - name: The tag must be on the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          git fetch origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::tag ${GITHUB_REF_NAME} points at a commit that is not on main: merge first, then tag"
+          git fetch origin "$DEFAULT_BRANCH"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"; then
+            echo "::error::tag ${GITHUB_REF_NAME} points at a commit that is not on $DEFAULT_BRANCH: merge first, then tag"
             exit 1
           fi
 
