@@ -3,6 +3,9 @@ package com.example.pai_mobile
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import com.pai.agent.accessibility.OverlayApproval
+import com.pai.agent.accessibility.OverlayHub
+import com.pai.agent.accessibility.OverlayState
 import com.pai.agent.bridge.PluginChannel
 import com.example.pai_mobile.update.UpdateInstaller
 import com.pai.agent.permissions.PermissionManager
@@ -32,6 +35,40 @@ class MainActivity : FlutterActivity() {
             PluginChannel(this, scope, permissionManager)
         )
 
+        // Floating-button bridge: Flutter pushes what to show; the service sends the user's taps back.
+        val overlay = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, OverlayHub.CHANNEL)
+        overlay.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setState" -> {
+                    val a = call.argument<Map<String, Any?>>("approval")
+                    OverlayHub.update(
+                        OverlayState(
+                            agentId = call.argument<String>("agentId"),
+                            status = call.argument<String>("status") ?: "",
+                            agentActive = call.argument<Boolean>("agentActive") ?: false,
+                            approval = a?.let {
+                                OverlayApproval(
+                                    taskId = it["taskId"] as? String ?: return@let null,
+                                    title = it["title"] as? String ?: "",
+                                    detail = it["detail"] as? String ?: "",
+                                    risk = it["risk"] as? String ?: "high",
+                                    scopes = (it["scopes"] as? String)?.split(",")?.filter { x -> x.isNotBlank() } ?: listOf("once"),
+                                    agentTools = (it["agentTools"] as? String) == "true",
+                                )
+                            },
+                        )
+                    )
+                    result.success(null)
+                }
+                "setEnabled" -> {
+                    OverlayHub.setEnabled(this, call.argument<Boolean>("enabled") ?: true)
+                    result.success(null)
+                }
+                "isEnabled" -> result.success(OverlayHub.isEnabled(this))
+                else -> result.notImplemented()
+            }
+        }
+        OverlayHub.channel = overlay
         // App self-update (PackageInstaller): Dart side is lib/updates/update_installer.dart
         val updateChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -41,6 +78,11 @@ class MainActivity : FlutterActivity() {
         updateInstaller = UpdateInstaller(this, scope, updateChannel).also {
             updateChannel.setMethodCallHandler(it)
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        OverlayHub.channel = null          // the engine is going away: the panel falls back to "Open PAI"
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onDestroy() {

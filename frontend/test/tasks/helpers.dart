@@ -92,7 +92,7 @@ class CountingTaskService extends TaskService {
   Object? controlError; // thrown by pause/resume/cancel
 
   @override
-  Future<List<Task>> getTasks() async {
+  Future<List<Task>> getTasks({String? status}) async {
     listCalls++;
     if (gate != null) return gate!.future;
     return List.of(items);

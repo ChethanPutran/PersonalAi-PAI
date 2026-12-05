@@ -52,6 +52,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
   final Set<String> _keys = {};
   int _days = kDefaultAlwaysAllowDays;
   bool _busy = false;
+  bool _agentTools = false;
   String? _error;
 
   ConfirmationRequest get _r => widget.request;
@@ -86,7 +87,8 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
   ConfirmationDecision get _decision => switch (_scope) {
         ConfirmationScope.once => const ConfirmationDecision.once(),
         ConfirmationScope.session =>
-          ConfirmationDecision.session(binding: _r.canBindParams ? _binding : null),
+          ConfirmationDecision.session(
+            binding: _r.canBindParams ? _binding : null, agentTools: _agentTools && _r.agentTools.isNotEmpty),
         ConfirmationScope.always => ConfirmationDecision.always(
             binding: _r.canBindParams ? _binding : null,
             days: _days,
@@ -232,6 +234,22 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: tiles);
   }
 
+  /// One question for the whole agent: approve its other tools for this session too.
+  Widget _agentToolsChoice() {
+    return CheckboxListTile(
+      key: const Key('agent-tools'),
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      title: const Text('Also allow the agent\'s other tools for this session'),
+      subtitle: Text(_r.agentTools.join(', '),
+          maxLines: 3, overflow: TextOverflow.ellipsis,
+          style: PaiText.mono(size: 11, color: context.pai.muted)),
+      value: _agentTools,
+      onChanged: _busy ? null : (v) => setState(() => _agentTools = v == true),
+    );
+  }
+
   Widget _bindingChoices() {
     final text = Theme.of(context).textTheme;
     return Column(
@@ -358,6 +376,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
               Text('How long?', style: text.labelLarge),
               const SizedBox(height: PaiSpacing.xs),
               _scopeChoices(),
+              if (_scope == ConfirmationScope.session && _r.agentTools.isNotEmpty) _agentToolsChoice(),
               if (_showBinding) _bindingChoices(),
               if (_scope == ConfirmationScope.always) _expiryChoice(),
               if (_error != null)
