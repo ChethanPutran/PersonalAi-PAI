@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 from loguru import logger
 
@@ -37,7 +37,8 @@ from .policies.repository import PolicyRepository
 from .policies.evaluator import PolicyEvaluator
 from .policies.combining import PolicyCombiner
 from .consent.manager import ConsentManager
-from .consent.binding import DEFAULT_BINDING, default_binding_for, preview_parameters, required_keys
+from .consent.binding import (DEFAULT_BINDING, BindingMode, ParamBinding, binding_allowed, default_binding_for,
+                              preview_parameters, required_keys)
 from .consent import limits
 from .consent.models import (
     ConfirmationInfo, ConsentError, ConsentGrant, GrantRequest, PreflightDecision, PreflightResult,
@@ -53,6 +54,8 @@ from .audit.logger import AuditLogger
 from .audit.repository import InMemoryAuditRepository
 from .tokens.issuer import TokenIssuer
 from .tokens.validator import TokenValidator
+
+_ANY_BINDING = ParamBinding(mode=BindingMode.ANY)
 
 
 def always_approve_from_config(authz_config: Any = None) -> frozenset:
@@ -526,10 +529,54 @@ class SecurityManager(Manager):
         )
 
     async def confirmation_info(self, task: Any) -> ConfirmationInfo:
-        return await self.confirmation_info_for(
+        info = await self.confirmation_info_for(
             user_id=task.user_id, plugin_id=task.plugin, capability=task.capability,
             device_id=task.device_id or "", parameters=task.parameters,
             reason=task.confirmation_reason or None, session_id=task.session_id)
+        others = [c for c in (getattr(task, "metadata", None) or {}).get("agent_tools") or []
+                  if c != task.capability]
+        if others and ConsentScope.SESSION in info.allowed_scopes:
+            info = info.model_copy(update={"agent_tools": others})
+        origin = (getattr(task, "metadata", None) or {}).get("source_device_id")
+        if origin:
+            info = info.model_copy(update={"requested_by_device": origin})
+        return info
+
+    async def grant_agent_tools(self, task: Any, *, user_id: str, resolve: Any) -> List[str]:
+        """Approve, for this session, the OTHER tools of the agent that ran ``task`` (one question, not one
+        per tool). Every limit is the usual one: a tool is skipped unless a session approval is allowed for it
+        (risk, manifest, always-approve actions such as camera) and may be granted for any parameters (shell
+        must pin its command, so it is skipped). ``resolve(capability)`` -> (plugin_id, manifest) or None.
+        Returns the capabilities that were granted."""
+        granted: List[str] = []
+        for cap in (task.metadata or {}).get("agent_tools") or []:
+            if cap == task.capability or not binding_allowed(cap, _ANY_BINDING):
+                continue
+            try:
+                found = await resolve(cap)
+                if found is None:
+                    continue
+                plugin_id, manifest = found
+                info = await self.confirmation_info_for(
+                    user_id=user_id, plugin_id=plugin_id, capability=cap, device_id=task.device_id or "",
+                    parameters={}, plugin_manifest=manifest, session_id=task.session_id)
+                if ConsentScope.SESSION not in info.allowed_scopes:
+                    continue
+                grant = await self.consents.create_grant(
+                    user_id=user_id, plugin_id=info.plugin_id, capability=cap, device_id=task.device_id,
+                    scope=ConsentScope.SESSION, session_id=task.session_id, binding=_ANY_BINDING,
+                    parameters={}, risk=info.risk, days=None, granted_by=user_id,
+                    allowed_scopes=info.allowed_scopes)
+            except Exception as exc:                      # one tool that cannot be granted never blocks the rest
+                logger.debug("agent tool {} not granted: {}", cap, exc)
+                continue
+            self.audit_logger.consent_event(
+                AuditEventType.CONSENT_GRANTED, user_id=user_id, plugin_id=info.plugin_id, capability=cap,
+                device_id=task.device_id, task_id=task.id, reason=f"grant {grant.id} (session, with agent tools)",
+                metadata={"grant_id": grant.id, "scope": "session", "agent_id": task.metadata.get("agent_id"),
+                          "session_id": grant.session_id})
+            granted.append(cap)
+        return granted
 
     async def find_grant_for_task(self, task: Any) -> Optional[ConsentGrant]:
         return await self.consents.find_grant(

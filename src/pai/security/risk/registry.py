@@ -7,6 +7,10 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     # only for that exact command (consent.binding.BOUND_PARAMETERS). Not CRITICAL: that is a hard deny.
     "shell.exec": RiskLevel.HIGH,
 
+    # Copying a file between the user's devices: reads on one, writes on another. Asks every time unless the user
+    # remembers it for this session for exactly that file and destination (see consent.binding.BOUND_PARAMETERS).
+    "transfer.send": RiskLevel.HIGH,
+
     # Files
     "files.delete": RiskLevel.HIGH,
     "files.write": RiskLevel.HIGH,
