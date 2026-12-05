@@ -19,12 +19,17 @@ from pai.api.routes import admin as admin_routes
 from pai.api.routes import updates as updates_routes
 from pai.api.admin.static_app import AdminStaticFiles, ADMIN_STATIC_DIR
 from pai.app_context import PAIAppContext
+from pai.security.tokens.auth import configure_jwt_secret
 from pai.config.app import Config
 
 from pai.server.lifespan import create_lifespan
 
 
 def create_app(config: Config, context: PAIAppContext) -> FastAPI:
+    # Login tokens are signed with SECURITY__JWT_SECRET. Refuse to start with a missing, placeholder or short one:
+    # a guessable secret lets anyone forge a login.
+    configure_jwt_secret(config.secrets.jwt_secret)
+
     app = FastAPI(
         title=config.app.name,
         description=config.app.description,

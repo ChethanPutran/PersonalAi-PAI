@@ -108,11 +108,15 @@ class SecretSettings(BaseSettings):
         repr=False,
     )
 
+    # Signs login tokens (HS256). Must be at least 32 characters and not a placeholder: `openssl rand -hex 32`.
+    # Checked at startup by pai.security.tokens.auth.configure_jwt_secret.
     jwt_secret: str = Field(
         validation_alias="SECURITY__JWT_SECRET",
         repr=False,
     )
 
+    # Reserved for encrypting data at rest. Nothing reads it yet; it is required so a deployment already has one
+    # when that lands. Generate with `openssl rand -base64 32` and never rotate it once data has been encrypted.
     encryption_key: str = Field(
         validation_alias="SECURITY__ENCRYPTION_KEY",
         repr=False,

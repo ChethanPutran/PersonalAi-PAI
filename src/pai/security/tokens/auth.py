@@ -39,7 +39,6 @@ from pai.observability.tracer import get_tracer
 # Configuration
 # ---------------------------------------------------------------------------
 
-JWT_SECRET = os.environ.get("PAI_JWT_SECRET", "change-me-in-production")
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRES_MINUTES = int(
     os.environ.get("PAI_JWT_EXPIRES_MINUTES", "10080")     # 7 days
@@ -50,12 +49,50 @@ JWT_EXPIRES_MINUTES = int(
 # Consistent truncation on both hash and verify paths makes this safe.
 _BCRYPT_MAX_BYTES = 72
 
-# Warn once at import time if the JWT secret is still the default.
-if JWT_SECRET == "change-me-in-production":
-    logger.warning(
-        "PAI_JWT_SECRET is the default value. "
-        "Set it in .env before deploying."
-    )
+# ---------------------------------------------------------------------------
+# Signing secret
+# ---------------------------------------------------------------------------
+#
+# The secret is SECURITY__JWT_SECRET (config.secrets.jwt_secret, from .env). There is NO default: tokens signed with
+# a value that is public in the source code can be forged by anyone. The server hands the secret over once at
+# startup (`configure_jwt_secret`); code that runs without a server (scripts, unit tests) falls back to reading
+# the same environment variable the first time a token is made or checked.
+
+MIN_JWT_SECRET_LENGTH = 32          # HS256 wants a key at least as long as its 256-bit output
+_PLACEHOLDER_SECRETS = frozenset({
+    "change-me-in-production", "changeme", "change-me", "replace-me", "secret", "test", "password",
+    "validate-only-placeholder",
+})
+
+_jwt_secret: Optional[str] = None
+
+
+def validate_jwt_secret(secret: Optional[str]) -> str:
+    """Return the secret if it is usable for signing, else raise ValueError saying how to fix it."""
+    value = (secret or "").strip()
+    if not value:
+        raise ValueError("SECURITY__JWT_SECRET is not set. Generate one with: openssl rand -hex 32")
+    if value.lower() in _PLACEHOLDER_SECRETS:
+        raise ValueError(
+            "SECURITY__JWT_SECRET is a placeholder value. Generate a real one with: openssl rand -hex 32")
+    if len(value) < MIN_JWT_SECRET_LENGTH:
+        raise ValueError(
+            f"SECURITY__JWT_SECRET is too short ({len(value)} characters, need at least "
+            f"{MIN_JWT_SECRET_LENGTH}). Generate one with: openssl rand -hex 32")
+    return value
+
+
+def configure_jwt_secret(secret: Optional[str]) -> None:
+    """Set the signing secret (the server calls this at startup). Raises ValueError if it is unusable."""
+    global _jwt_secret
+    _jwt_secret = validate_jwt_secret(secret)
+
+
+def _signing_secret() -> str:
+    if _jwt_secret is None:
+        configure_jwt_secret(os.environ.get("SECURITY__JWT_SECRET"))
+    assert _jwt_secret is not None
+    return _jwt_secret
 
 
 # ---------------------------------------------------------------------------
@@ -177,7 +214,7 @@ async def averify_password(plain: str, hashed: Optional[str]) -> bool:
 
 def create_access_token(user_id: str) -> str:
     """
-    Create an HS256 JWT signed with JWT_SECRET.
+    Create an HS256 JWT signed with SECURITY__JWT_SECRET.
 
     Claims:
       - sub: user_id
@@ -197,7 +234,7 @@ def create_access_token(user_id: str) -> str:
             "iat": int(now.timestamp()),
             "exp": int(exp.timestamp()),
         }
-        token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+        token = jwt.encode(payload, _signing_secret(), algorithm=JWT_ALGORITHM)
 
         span.set_attribute("user_id", user_id)
         span.set_attribute("expires_minutes", JWT_EXPIRES_MINUTES)
@@ -222,7 +259,7 @@ def decode_access_token(token: str) -> Optional[str]:
 
         try:
             payload = jwt.decode(
-                token, JWT_SECRET, algorithms=[JWT_ALGORITHM],
+                token, _signing_secret(), algorithms=[JWT_ALGORITHM],
             )
         except jwt.ExpiredSignatureError:
             span.set_attribute("valid", False)
