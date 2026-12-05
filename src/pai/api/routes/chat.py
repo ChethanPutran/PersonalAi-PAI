@@ -31,7 +31,6 @@ from pai.orchestration.orchestrator import (
 )
 from pai.orchestration.idempotency import IdempotencyKey, IdempotentRunAborted
 from pai.orchestration.streaming import ReplySink
-from pai.orchestration import slash_commands
 from pai.storage.repositories.chat import ChatRepository
 
 
@@ -233,21 +232,6 @@ async def _run_chat(
     await repo.append_message(session_id, "user", request.message)
     await db_session.commit()
 
-    # 1b. Slash command (text chat only): answered directly, no routing/planning/LLM call.
-    parsed = slash_commands.parse(request.message) if request.mode == "text" else None
-    if parsed is not None:
-        reply, status = await slash_commands.run(
-            parsed, execute_action=orchestrator.execute_action, user_id=user_id, session_id=session_id,
-            source_device_id=request.device_id, request_id=request_id or uuid.uuid4().hex)
-        if reply_sink is not None:
-            await reply_sink.on_delta(reply)
-            await reply_sink.on_done(reply)
-        await repo.append_message(session_id, "assistant", reply, status=status,
-                                  metadata={"command": parsed.name, "tasks": []})
-        await db_session.commit()
-        return ChatResponse(message=reply, status=status, session_id=session_id,
-                            request_id=request_id, tasks=[])
-
     # 2. Run orchestrator (unchanged), but always pass the concrete session_id
     try:
         result = await asyncio.wait_for(
@@ -315,10 +299,13 @@ async def _run_chat(
     failed = list(result.get("failed") or [])
     tasks = _extract_tasks(results_raw)
     primary_task_id = tasks[0].task_id if tasks else None
-    message = _format_chat_message(
-        goal=request.message, status=status,
-        results=results_raw, failed=failed,
-    )
+    if results_raw and str(results_raw[0].get("capability") or "").startswith("command.") and result.get("message"):
+        message = str(result["message"])             # a slash command wrote its own reply: show it as is
+    else:
+        message = _format_chat_message(
+            goal=request.message, status=status,
+            results=results_raw, failed=failed,
+        )
 
     await repo.append_message(
         session_id, "assistant", message,
@@ -641,9 +628,11 @@ def _session_summary(s) -> ChatSessionSummary:
 
 
 @router.get("/commands")
-async def list_commands(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Slash commands for the clients' "/" menu."""
-    return {"commands": slash_commands.describe()}
+async def list_commands(context: PAIAppContext = Depends(get_app_context),
+                        user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Slash commands for the clients' "/" menu (the orchestrator's registry: one system for all of them)."""
+    return {"commands": [{"name": c.name, "usage": c.usage or f"/{c.name}", "summary": c.description}
+                         for c in context.orchestrator.command_registry.list_commands()]}
 
 
 @router.get("/sessions", response_model=List[ChatSessionSummary])

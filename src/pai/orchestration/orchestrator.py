@@ -163,6 +163,8 @@ class TaskOrchestrator(Manager):
         self.command_registry = (                               
             command_registry or default_command_registry()
         )
+        from pai.orchestration.slash_commands import register_all   # /devices /tasks /plugins /calc ...
+        register_all(self.command_registry)
         self._initialized = False
         self.goal_tokens_trace_size = orchestrator_config.goal_tokens_trace_size
         self.memory_recall_limit = orchestrator_config.memory_recall_limit

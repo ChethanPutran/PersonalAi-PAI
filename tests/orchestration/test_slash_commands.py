@@ -1,5 +1,6 @@
 """Slash commands: parsing, routing, formatting, and that nothing here can reach the LLM or a risky capability."""
 from datetime import datetime, timezone
+from types import SimpleNamespace as NS
 
 import pytest
 
@@ -15,7 +16,6 @@ def test_parse_known_alias_args_and_case():
     p = sc.parse("  /Devices   online ")
     assert p.command.name == "devices" and p.args == "online"
     assert sc.parse("/reminders").command.name == "schedules"
-    assert sc.parse("/help").command.name == "help"
 
 
 def test_unknown_command_is_recognised_not_guessed():
@@ -74,17 +74,76 @@ async def test_failures_and_bad_usage_answer_instead_of_raising():
     assert s == "failed" and "no `/nope` command" in r
 
 
-@pytest.mark.asyncio
-async def test_help_and_time_are_local():
-    async def never(**kw):
-        raise AssertionError("local commands must not call a capability")
+async def _run(msg, result=None, *, raises=None):
+    seen = []
 
-    r, s = await sc.run(sc.parse("/help"), execute_action=never, user_id="u", session_id="s", source_device_id=None, request_id="r")
-    assert s == "completed" and "/devices" in r and "/time" in r
-    r, s = await sc.run(sc.parse("/time Asia/Tokyo"), execute_action=never, user_id="u", session_id="s", source_device_id=None, request_id="r")
-    assert s == "completed" and "Asia/Tokyo" in r
-    r, s = await sc.run(sc.parse("/time Mars/Base"), execute_action=never, user_id="u", session_id="s", source_device_id=None, request_id="r")
-    assert s == "failed" and "Unknown time zone" in r
+    async def execute_action(**kw):
+        seen.append(kw)
+        if raises:
+            raise raises
+        return {"result": result}
+
+    reply, status = await sc.run(sc.parse(msg), execute_action=execute_action, user_id="u", session_id="s",
+                                 source_device_id="d", request_id="r")
+    return reply, status, seen
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("msg,capability,params", [
+    ("/plugins", "plugin.list", {}),
+    ("/plugins cam", "plugin.list", {"plugin": "cam"}),
+    ("/plugins device My Phone", "plugin.list", {"device": "My Phone"}),
+    ("/capabilities photo", "capability.list", {"query": "photo"}),
+    ("/can", "capability.list", {}),
+    ("/activity 5", "account.activity", {"limit": 5}),
+    ("/usage", "usage.get", {}),
+    ("/memory my trip", "memory.search", {"query": "my trip"}),
+    ("/docs flood cover", "files.search", {"query": "flood cover"}),
+    ("/calc 5 km to miles", "calc.eval", {"expression": "5 km to miles"}),
+    ("/time", "time.now", {}),
+    ("/time Asia/Tokyo", "time.now", {"timezone": "Asia/Tokyo"}),
+    ("/time 3:00 pm Europe/London to Asia/Tokyo", "time.convert",
+     {"time": "3:00 pm", "from_timezone": "Europe/London", "to_timezone": "Asia/Tokyo"}),
+])
+async def test_each_command_calls_the_right_capability(msg, capability, params):
+    _, status, seen = await _run(msg, {})
+    assert status == "completed"
+    assert [(c["capability"], c["params"]) for c in seen] == [(capability, params)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("msg", ["/memory", "/docs", "/calc", "/activity x", "/activity 999", "/time a b c"])
+async def test_missing_or_bad_arguments_never_reach_a_capability(msg):
+    reply, status, seen = await _run(msg, {})
+    assert status == "failed" and reply.startswith("Usage") and seen == []
+
+
+@pytest.mark.asyncio
+async def test_executor_errors_are_shown_plainly():
+    r, s, _ = await _run("/calc 1/0", {"status": "failed", "capability": "calc.eval", "error": "ValueError: division by zero"},
+                         raises=RuntimeError("ValueError: division by zero"))
+    assert s == "failed" and r == "`/calc` failed: division by zero"
+    r, s, _ = await _run("/usage", raises=RuntimeError("PermissionError: usage is server-wide, so only an admin can see it"))
+    assert s == "failed" and r == "Not allowed: usage is server-wide, so only an admin can see it"
+
+
+def test_formatters():
+    assert "1 online of 1" in sc.format_devices({"devices": [{"name": "A", "online": True}], "online": 1, "total": 1})
+    p = sc.format_plugins({"plugins": [{"id": "camera", "name": "Camera", "version": "1.0.0", "enabled": True,
+                                        "installed_on": [{"device": "Pixel", "enabled_on_device": False}]},
+                                       {"id": "files", "name": "Files", "version": "1", "enabled": False, "installed_on": []}]})
+    assert "Camera** v1\\.0\\.0" not in p and "installed on Pixel (off)" in p and "not installed on any device" in p
+    many = {"capabilities": [{"id": f"x.{i}", "description": "d"} for i in range(70)]}
+    assert "and 10 more" in sc.format_capabilities(many)
+    assert "p.3" in sc.format_docs({"results": [{"file": "a.pdf", "page": 3, "excerpt": "flood  cover\nyes"}]})
+    assert "flood cover yes" in sc.format_docs({"results": [{"file": "a.pdf", "page": 3, "excerpt": "flood  cover\nyes"}]})
+    assert sc.format_calc({"expression": "5 km to miles", "result": 3.1, "unit": "miles"}) == "`5 km to miles` = **3.1** miles"
+    assert "**$4.2000**" not in sc.format_usage({"total": {"calls": 1}, "credits": {"remaining_usd": 4.2}}) and "$4.2000" in sc.format_usage(
+        {"total": {"calls": 1}, "credits": {"remaining_usd": 4.2}})
+    assert "don't have anything saved" in sc.format_memory({"query": "x", "results": []})
+    conv = sc.format_time({"from": {"display": "Thursday 01 January 2026, 15:00", "timezone": "Europe/London"},
+                           "to": {"display": "Friday 02 January 2026, 00:00", "timezone": "Asia/Tokyo"}})
+    assert "15:00" in conv and "00:00" in conv
 
 
 def test_ago():
@@ -101,3 +160,56 @@ def test_tasks_hides_its_own_running_task_and_tidies_titles():
     text = sc.format_tasks(out)
     assert "Tasks** (2)" in text and "task.list" not in text
     assert "device.list" in text and "Water plants" in text and "execute_" not in text
+
+
+# ---------------------------------------------------------------- one registry, no shadowing
+
+from pai.orchestration.commands import default_command_registry  # noqa: E402
+
+
+def _registry():
+    reg = default_command_registry()
+    sc.register_all(reg)
+    return reg
+
+
+def test_existing_commands_survive_and_ours_are_added():
+    reg = _registry()
+    names = {c.name for c in reg.list_commands()}
+    assert {"help", "new", "clear", "status", "sessions", "exit"} <= names          # the ones that were there before
+    assert {c.name for c in sc.COMMANDS} <= names
+    for text in ("/clear", "/status", "/sessions", "/exit", "/new foo", "/help", "/devices online", "/can"):
+        assert reg.resolve(text) is not None, text
+
+
+def test_no_name_or_alias_is_claimed_twice():
+    seen = {}
+    for cmd in [*default_command_registry().list_commands(), *(sc.CapabilityCommand(c) for c in sc.COMMANDS)]:
+        for key in (cmd.name, *cmd.aliases):
+            assert key not in seen, f"/{key} is claimed by both {seen[key]} and {cmd.name}"
+            seen[key] = cmd.name
+
+
+def test_apostrophes_do_not_turn_a_command_into_a_model_request():
+    reg = _registry()
+    assert reg.is_command("/memory what's my plan") is True
+    cmd, args = reg.resolve("/memory what's my plan")
+    assert cmd.name == "memory" and " ".join(args) == "what's my plan"
+    assert reg.is_command("/home/me/file.txt") is False or reg.resolve("/home/me/file.txt") is None
+
+
+@pytest.mark.asyncio
+async def test_registry_command_runs_through_execute_action():
+    reg = _registry()
+    seen = []
+
+    async def execute_action(**kw):
+        seen.append(kw)
+        return {"result": {"devices": [], "online": 0, "total": 0}}
+
+    orch = NS(execute_action=execute_action)
+    ctx = NS(user_id="u1", session_id="s1", source_device_id="d1", request_id="r1")
+    cmd, args = reg.resolve("/devices online")
+    res = await cmd.execute(args, context=ctx, orchestrator=orch)
+    assert res.status == "completed" and "No devices" in res.message
+    assert seen[0]["capability"] == "device.list" and seen[0]["params"] == {"online_only": True} and seen[0]["user_id"] == "u1"

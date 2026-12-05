@@ -89,7 +89,10 @@ class CommandRegistry:
             return False
         try:
             first = shlex.split(s[1:])[0]
-        except (ValueError, IndexError):
+        except ValueError:                      # unbalanced quote ("/memory what's my plan"): split on spaces
+            parts = s[1:].split()
+            first = parts[0] if parts else ""
+        except IndexError:
             return False
         return bool(_NAME_RE.match(first))
 

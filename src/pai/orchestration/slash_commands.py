@@ -1,5 +1,7 @@
-"""Slash commands: ``/devices``, ``/tasks``, ``/schedules``, ``/time``, ``/help``.
+"""Slash commands that show the user their own data: ``/devices``, ``/tasks``, ``/plugins``, ``/calc`` ...
 
+They are registered in the orchestrator's command registry (``pai.orchestration.commands``, next to
+``/help`` ``/new`` ``/clear`` ``/status`` ``/sessions`` ``/exit``), so there is ONE slash-command system.
 A message that starts with ``/<name>`` is answered directly: no fast-route classifier, no planner, no LLM call.
 Each command maps to ONE built-in capability and runs through ``orchestrator.execute_action``, so authorization,
 risk, consent and audit are exactly what they are for a planned action. The reply is formatted here, by code,
@@ -7,8 +9,8 @@ so it is instant, free and cannot be steered by anything the capability returned
 
 Rules:
 * Text chat only. Voice never reaches this (a spoken "slash" is not a command).
-* A command can only call a capability from ``ALLOWED`` (read-only, LOW risk); adding a command that
-  writes needs a conscious edit here and a consent review.
+* A command can only call a capability from ``ALLOWED`` (read-only: it shows the user their own data);
+  adding a command that writes needs a conscious edit here and a consent review.
 * An unknown ``/name`` gets a "no such command" answer, not a guess by the model.
 * Paths such as ``/home/me/file`` are not commands (the name must be followed by a space or end the message).
 """
@@ -18,12 +20,16 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pai.orchestration.commands import ChatCommand, CommandRegistry, CommandResult
 
 _COMMAND_RE = re.compile(r"^/(?P<name>[A-Za-z][A-Za-z0-9_-]{0,31})(?:\s+(?P<args>.*))?$", re.S)
 
 # The only capabilities a slash command may invoke.
-ALLOWED = frozenset({"device.list", "task.list", "schedule.list"})
+ALLOWED = frozenset({
+    "device.list", "task.list", "schedule.list", "plugin.list", "capability.list", "account.activity", "usage.get",
+    "memory.search", "files.search", "calc.eval", "time.now", "time.convert",
+})
 
 
 class CommandError(Exception):
@@ -35,10 +41,11 @@ class SlashCommand:
     name: str
     summary: str
     usage: str
-    capability: Optional[str] = None            # None: answered locally (no capability call)
+    capability: Optional[str] = None            # None: answered locally, or chosen per call by ``route``
     build_params: Callable[[str], Dict[str, Any]] = lambda args: {}
     format: Callable[[Dict[str, Any]], str] = lambda out: ""
     aliases: Tuple[str, ...] = ()
+    route: Optional[Callable[[str], Tuple[str, Dict[str, Any]]]] = None      # args -> (capability, params)
 
     def __post_init__(self) -> None:
         if self.capability is not None and self.capability not in ALLOWED:
@@ -112,6 +119,90 @@ def format_schedules(out: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def format_plugins(out: Dict[str, Any]) -> str:
+    plugins = out.get("plugins") or []
+    if not plugins:
+        return "No plugins match."
+    lines = [f"**Plugins** ({len(plugins)})", ""]
+    for p in plugins:
+        where = ", ".join(f"{_md(i['device'])}{'' if i.get('enabled_on_device') else ' (off)'}" for i in p.get("installed_on") or [])
+        state = "on" if p.get("enabled") else "off"
+        lines.append(f"- **{_md(p.get('name') or p.get('id'))}** v{_md(p.get('version'))}: {state}"
+                     + (f" · installed on {where}" if where else " · not installed on any device"))
+    return "\n".join(lines)
+
+
+_CAP_LINES = 60
+
+
+def format_capabilities(out: Dict[str, Any]) -> str:
+    rows = out.get("capabilities") or []
+    if not rows:
+        return "Nothing matches. Try `/capabilities` without a word."
+    lines = [f"**What I can do** ({len(rows)} actions)", ""]
+    lines += [f"- `{r['id']}`: {_md(r.get('description'))}" for r in rows[:_CAP_LINES]]
+    if len(rows) > _CAP_LINES:
+        lines.append(f"- …and {len(rows) - _CAP_LINES} more. Use `/capabilities <word>` to narrow it down.")
+    return "\n".join(lines)
+
+
+def format_activity(out: Dict[str, Any]) -> str:
+    ops = out.get("operations") or []
+    if not ops:
+        return "No recent plugin installs or removals."
+    lines = [f"**Recent activity** ({len(ops)})", ""]
+    for o in ops:
+        tail = f" · {_md((o.get('error') or {}).get('message'))}" if o.get("error") else ""
+        lines.append(f"- `{o.get('status')}` {o.get('kind')} **{_md(o.get('plugin_id'))}** on "
+                     f"{_md(o.get('device') or 'a device')} · {_ago(o.get('created_at'))}{tail}")
+    return "\n".join(lines)
+
+
+def format_usage(out: Dict[str, Any]) -> str:
+    t, cr = out.get("total") or {}, out.get("credits") or {}
+    money = lambda v: "unknown" if v is None else f"${float(v):.4f}"      # noqa: E731
+    lines = ["**LLM usage** (whole server)", "",
+             f"- Calls: {t.get('calls', 0)} · tokens: {t.get('total_tokens', 0)} · cost: {money(t.get('cost_usd'))}"]
+    if cr.get("remaining_usd") is not None:
+        lines.append(f"- Credits left: {money(cr.get('remaining_usd'))}")
+    for route, r in sorted((out.get("by_route") or {}).items()):
+        lines.append(f"- {_md(route)}: {r.get('calls', 0)} calls · {money(r.get('cost_usd'))}")
+    return "\n".join(lines)
+
+
+def format_memory(out: Dict[str, Any]) -> str:
+    rows = out.get("results") or []
+    if not rows:
+        return f"I don't have anything saved about **{_md(out.get('query'))}**."
+    lines = [f"**Memory** matching *{_md(out.get('query'))}* ({len(rows)})", ""]
+    lines += [f"- {r.get('kind')}: {_md(str(r.get('text'))[:300])}" for r in rows]
+    return "\n".join(lines)
+
+
+def format_docs(out: Dict[str, Any]) -> str:
+    rows = out.get("results") or []
+    if not rows:
+        return out.get("message") or "Nothing found in your indexed documents."
+    lines = [f"**Documents** ({len(rows)})", ""]
+    for r in rows:
+        page = f" p.{r['page']}" if r.get("page") else ""
+        lines.append(f"- **{_md(r.get('file'))}**{page}: {_md(' '.join(str(r.get('excerpt', '')).split())[:240])}")
+    return "\n".join(lines)
+
+
+def format_calc(out: Dict[str, Any]) -> str:
+    unit = f" {_md(out['unit'])}" if out.get("unit") else ""
+    return f"`{out.get('expression')}` = **{out.get('result')}**{unit}"
+
+
+def format_time(out: Dict[str, Any]) -> str:
+    if "from" in out:                               # time.convert
+        a, b = out["from"], out["to"]
+        return (f"**{a['display'][-5:]}** in {_md(a['timezone'])} is **{b['display'][-5:]}** in {_md(b['timezone'])} "
+                f"({b['display'][:-7]}).")
+    return f"It is **{out.get('display')}** ({_md(out.get('abbreviation'))}, {_md(out.get('timezone'))})."
+
+
 # ---------------------------------------------------------------- params
 
 def _devices_params(args: str) -> Dict[str, Any]:
@@ -134,18 +225,47 @@ def _tasks_params(args: str) -> Dict[str, Any]:
     raise CommandError("Usage: `/tasks`, `/tasks 25` or `/tasks failed`")
 
 
-# ---------------------------------------------------------------- local commands
+def _text_param(key: str, usage: str) -> Callable[[str], Dict[str, Any]]:
+    def build(args: str) -> Dict[str, Any]:
+        if not args.strip():
+            raise CommandError(f"Usage: `{usage}`")
+        return {key: args.strip()}
+    return build
 
-def local_time(args: str, now: Optional[datetime] = None) -> str:
-    zone = args.strip()
-    if not zone:
-        t = (now or datetime.now().astimezone())
-        return f"It is **{t.strftime('%A %d %B %Y, %H:%M')}** ({t.tzname()})."
-    try:
-        t = datetime.now(ZoneInfo(zone)) if now is None else now.astimezone(ZoneInfo(zone))
-    except (ZoneInfoNotFoundError, ValueError):
-        raise CommandError("Unknown time zone. Use a name such as `/time Asia/Tokyo` or `/time Europe/Paris`.")
-    return f"In **{_md(zone)}** it is **{t.strftime('%A %d %B %Y, %H:%M')}** ({t.tzname()})."
+
+def _plugins_params(args: str) -> Dict[str, Any]:
+    m = re.match(r"(?i)^device\s+(.+)$", args.strip())
+    if m:
+        return {"device": m.group(1).strip()}
+    return {"plugin": args.strip()} if args.strip() else {}
+
+
+def _activity_params(args: str) -> Dict[str, Any]:
+    a = args.strip()
+    if not a:
+        return {"limit": 10}
+    if a.isdigit() and 0 < int(a) <= 50:
+        return {"limit": int(a)}
+    raise CommandError("Usage: `/activity` or `/activity 25`")
+
+
+def _capabilities_params(args: str) -> Dict[str, Any]:
+    return {"query": args.strip()} if args.strip() else {}
+
+
+_CONVERT_TIME = re.compile(r"^(\d{1,2}:\d{2}(?:\s*[ap]m)?)\s+(\S+)\s+(?:to|in)\s+(\S+)$", re.I)
+
+
+def _time_route(args: str) -> Tuple[str, Dict[str, Any]]:
+    a = args.strip()
+    m = _CONVERT_TIME.match(a)
+    if m:
+        return "time.convert", {"time": m.group(1), "from_timezone": m.group(2), "to_timezone": m.group(3)}
+    if not a:
+        return "time.now", {}
+    if " " in a:
+        raise CommandError("Usage: `/time`, `/time Asia/Tokyo` or `/time 15:00 Europe/London to Asia/Tokyo`")
+    return "time.now", {"timezone": a}
 
 
 COMMANDS: List[SlashCommand] = [
@@ -155,18 +275,26 @@ COMMANDS: List[SlashCommand] = [
                  _tasks_params, format_tasks, aliases=("task",)),
     SlashCommand("schedules", "Your reminders and schedules", "/schedules", "schedule.list",
                  lambda a: {}, format_schedules, aliases=("schedule", "reminders")),
-    SlashCommand("time", "Current time, optionally in another zone", "/time [Area/City]"),
-    SlashCommand("help", "List the slash commands", "/help"),
+    SlashCommand("plugins", "Plugins and where they are installed", "/plugins [name | device <name>]", "plugin.list",
+                 _plugins_params, format_plugins, aliases=("plugin",)),
+    SlashCommand("capabilities", "Everything PAI can do for you", "/capabilities [word]", "capability.list",
+                 _capabilities_params, format_capabilities, aliases=("can", "abilities")),
+    SlashCommand("activity", "Recent plugin installs and removals", "/activity [count]", "account.activity",
+                 _activity_params, format_activity),
+    SlashCommand("usage", "LLM usage and credits (admin only)", "/usage", "usage.get", lambda a: {}, format_usage),
+    SlashCommand("memory", "Search what PAI remembers about you", "/memory <what>", "memory.search",
+                 _text_param("query", "/memory <what>"), format_memory, aliases=("recall",)),
+    SlashCommand("docs", "Search your indexed documents", "/docs <what>", "files.search",
+                 _text_param("query", "/docs <what>"), format_docs, aliases=("files",)),
+    SlashCommand("calc", "Calculate or convert units", "/calc <expression>", "calc.eval",
+                 _text_param("expression", "/calc 12*7  or  /calc 5 km to miles"), format_calc, aliases=("math",)),
+    SlashCommand("time", "Current time, or convert between zones", "/time [zone | 15:00 A to B]",
+                 route=_time_route, format=format_time),
 ]
 _BY_NAME: Dict[str, SlashCommand] = {}
 for _c in COMMANDS:
     for _n in (_c.name, *_c.aliases):
         _BY_NAME[_n] = _c
-
-
-def describe() -> List[Dict[str, str]]:
-    """What the clients show in their ``/`` menu."""
-    return [{"name": c.name, "usage": c.usage, "summary": c.summary} for c in COMMANDS]
 
 
 def parse(message: str) -> Optional[Parsed]:
@@ -176,13 +304,6 @@ def parse(message: str) -> Optional[Parsed]:
         return None
     name = m.group("name").lower()
     return Parsed(command=_BY_NAME.get(name), name=name, args=(m.group("args") or "").strip())
-
-
-def help_text() -> str:
-    lines = ["**Slash commands** (instant, no AI call)", ""]
-    lines += [f"- `{c.usage}`: {c.summary}" for c in COMMANDS]
-    lines += ["", "Anything else you type is sent to PAI as a request."]
-    return "\n".join(lines)
 
 
 def _unknown(name: str) -> str:
@@ -210,6 +331,15 @@ def _unwrap(out: Dict[str, Any]) -> Dict[str, Any]:
     return res if isinstance(res, dict) else {}
 
 
+def _failure(name: str, text: str) -> str:
+    """The executor reports errors as 'ValueError: message'; show the message, and denials as denials."""
+    m = re.match(r"^(\w+(?:Error|Exception)):\s*(.*)$", text, re.S)
+    kind, msg = (m.group(1), m.group(2)) if m else ("", text)
+    if kind == "PermissionError":
+        return f"Not allowed: {msg}"
+    return f"`/{name}` failed: {msg or text}"
+
+
 async def run(parsed: Parsed, *, execute_action: Executor, user_id: str, session_id: str,
               source_device_id: Optional[str], request_id: str) -> Tuple[str, str]:
     """Return ``(reply_markdown, status)`` with status ``completed`` or ``failed``. Never raises for user errors."""
@@ -217,12 +347,13 @@ async def run(parsed: Parsed, *, execute_action: Executor, user_id: str, session
     if cmd is None:
         return _unknown(parsed.name), "failed"
     try:
-        if cmd.name == "help":
-            return help_text(), "completed"
-        if cmd.name == "time":
-            return local_time(parsed.args), "completed"
-        params = cmd.build_params(parsed.args)
-        out = await execute_action(user_id=user_id, capability=cmd.capability, params=params,
+        if cmd.route is not None:
+            capability, params = cmd.route(parsed.args)
+        else:
+            capability, params = cmd.capability, cmd.build_params(parsed.args)
+        if capability not in ALLOWED:                     # a route can pick a capability at run time: re-check
+            raise CommandError("That command is not available.")
+        out = await execute_action(user_id=user_id, capability=capability, params=params,
                                    session_id=session_id, source_device_id=source_device_id,
                                    request_id=request_id)
         return cmd.format(_unwrap(out)), "completed"
@@ -231,4 +362,30 @@ async def run(parsed: Parsed, *, execute_action: Executor, user_id: str, session
     except PermissionError as exc:
         return f"Not allowed: {exc}", "failed"
     except Exception as exc:  # noqa: BLE001 - a command must answer, not 500
-        return f"`/{cmd.name}` failed: {exc}", "failed"
+        return _failure(cmd.name, str(exc)), "failed"
+
+
+# ---------------------------------------------------------------- registry adapter
+
+class CapabilityCommand(ChatCommand):
+    """Puts one :class:`SlashCommand` into the orchestrator's registry."""
+
+    def __init__(self, spec: SlashCommand) -> None:
+        self._spec = spec
+        self.name = spec.name
+        self.aliases = list(spec.aliases)
+        self.description = spec.summary
+        self.usage = spec.usage
+
+    async def execute(self, args: List[str], *, context: Any, orchestrator: Any) -> CommandResult:
+        parsed = parse(f"/{self.name} {' '.join(args)}")
+        reply, status = await run(
+            parsed, execute_action=orchestrator.execute_action, user_id=context.user_id,
+            session_id=context.session_id, source_device_id=getattr(context, "source_device_id", None),
+            request_id=context.request_id)
+        return CommandResult(status=status, message=reply)
+
+
+def register_all(registry: CommandRegistry) -> None:
+    for spec in COMMANDS:
+        registry.register(CapabilityCommand(spec))

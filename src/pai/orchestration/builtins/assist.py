@@ -68,7 +68,8 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
     # ------------------------------------------------------------------ account.activity
     async def _activity(params: Dict[str, Any], *, user_id: str, **_):
         ops = await plugin_manager.operations.list(user_id=user_id, limit=_int(params, "limit", 10, 1, 50))
-        return {"operations": ops}
+        names = {d.id: d.name for d in await device_manager.list_devices(user_id)}      # the caller's devices only
+        return {"operations": [{**o, "device": names.get(o.get("device_id"))} for o in ops]}
 
     # ------------------------------------------------------------------ usage.get (admin only: the tracker is server-wide)
     async def _usage(params: Dict[str, Any], *, user_id: str, **_):
