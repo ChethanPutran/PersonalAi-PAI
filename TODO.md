@@ -32,3 +32,30 @@ Not started. Items are grouped by area; nothing here is a known regression.
 - [ ] Stop any leftover Gradle daemon (`pkill -f GradleDaemon`).
 - [ ] Rotate the exposed Docker Hub token.
 - [ ] Known failing tests, unrelated to recent work: `tests/memory/test_memory.py` (stale), `tests/llm/test_airouter_provider.py`, flaky `tests/admin/test_admin_history.py`, consent `conftest` clash when directories run together, Flutter chat golden test hangs.
+
+## Roadmap: major features
+Three larger pieces of work. Ideas 1 and 3 share the event log: every memory/fact change is an event.
+
+### 1. Local-first distributed PAI
+- [ ] **Daemon per device** (phone, laptop, home server): local store plus an append-only event log; no central server.
+- [ ] **Sync**: devices exchange logs directly (Tailscale or libp2p). Each event carries a device ID and a Lamport or hybrid logical clock, so merging is deterministic.
+- [ ] **CRDTs** (Automerge or Yjs) only for fields edited concurrently (notes, preferences).
+- [ ] **Router** per request: local model (small Qwen/Llama via llama.cpp or Ollama) vs cloud model, using task difficulty, a confidence score and a privacy tag. Data tagged private never leaves the user's devices.
+- [ ] **Tools over MCP** with per-tool permissions (allow / ask / deny), an audit log, and per-device scoping (the laptop has files the phone does not).
+- [ ] **Hard parts**: offline and reconnect, conflicting memory edits, key management (E2E encryption between devices).
+- [ ] **Demo**: ask on the phone, the agent uses memory written on the laptop, and it works with Wi-Fi off.
+
+### 2. Eval and replay harness
+- [ ] **Record**: wrap model and tool calls to capture a full trace (prompts, responses, tool inputs/outputs, latencies, token counts).
+- [ ] **Replay** with recorded tool outputs for deterministic runs; change only the prompt or the model and see what shifts.
+- [ ] **Checks**: assertions (right tool called, output matches a schema), LLM-as-judge for fuzzy quality, trajectory metrics (steps, cost, loops).
+- [ ] **Regression gate**: a CLI that runs the suite and fails in CI if success rate or cost worsens beyond a threshold; simple old-vs-new trace diff view.
+- [ ] **Test cases from real PAI sessions**: a "promote this trace to a test" command.
+- [ ] **Deliverable**: small open-source package whose README shows a real regression it caught in PAI.
+
+### 3. Temporal-graph memory and RAG benchmark
+- [ ] **Memory model**: facts as nodes and edges with `valid_from`, `valid_to`, source and confidence. A changed fact closes the old edge instead of overwriting it.
+- [ ] **Hybrid retrieval**: vector search + graph traversal + time filter (e.g. "where did I live last year?" resolves via the time filter).
+- [ ] **Baselines**: vector-only RAG, vector + recency weighting, optionally Mem0 or Zep (Graphiti).
+- [ ] **Benchmark**: LongMemEval and LoCoMo, plus a small own set on knowledge updates, contradictions and temporal questions; report accuracy by question type, not just overall.
+- [ ] **Link to PAI**: this is PAI's memory layer; map the idea 1 event log onto it (every fact change is an event).

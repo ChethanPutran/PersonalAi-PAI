@@ -343,3 +343,18 @@ When editing a prompt template:
 4. Update any test assertions in `tests/prompts/` that check for specific strings
 
 The registry warns (but does not fail) if the file on disk changes without a version bump. In production (`frozen=True`) the cache is locked at startup.
+
+## Commit messages
+
+Conventional Commits, enforced by `scripts/check_commit_msg.py` (types, scopes and length limit live in that file):
+
+```
+<type>(<scope>): <imperative description, lower case, no period, <=100 chars>
+
+<optional body: what and why>
+```
+
+- Types: feat, fix, docs, refactor, perf, test, build, ci, chore, revert, style. Scope is optional but must be one of the listed ones.
+- Local (fast feedback, bypassable): `git config core.hooksPath .githooks && git config commit.template .gitmessage`.
+- Real enforcement is server-side: `.github/workflows/commit-messages.yml` (`commits` and `pr-title` jobs) are required status checks; merge is squash-only with the PR title as the commit message.
+- Commits to make here must follow it, ending with the attribution trailer after the body.
