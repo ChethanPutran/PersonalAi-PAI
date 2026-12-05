@@ -29,8 +29,13 @@ class VADConfig(BaseModel):
     # ...and ends after this much trailing silence (the turn is then sent to the assistant).
     end_silence_ms: int = Field(default=700, ge=200)
     pre_roll_ms: int = Field(default=300, ge=0)          # audio kept from just before speech start
-    energy_threshold: float = Field(default=0.015, gt=0)  # RMS (0..1) floor; adapts upward to noise
-    noise_margin: float = Field(default=3.0, gt=1.0)      # speech must be this many × the noise floor
+    energy_threshold: float = Field(default=0.025, gt=0)  # RMS (0..1) floor; adapts upward to noise
+    noise_margin: float = Field(default=4.0, gt=1.0)      # speech must be this many × the noise floor
+    # A loud frame only counts as voice when this share of its energy is in the speech band (about
+    # 200-3400 Hz): rejects low hum, fans, desk thumps and hiss. 0 turns the check off.
+    speech_band_ratio: float = Field(default=0.5, ge=0.0, le=1.0)
+    # An utterance with less VOICED time than this is noise (a click, a cough) and is never sent to STT.
+    min_utterance_ms: int = Field(default=300, ge=0)
 
 
 class VoiceLimits(BaseModel):
@@ -92,7 +97,7 @@ class VoiceConfig(BaseModel):
 
     # Barge-in: speech this long while the assistant is talking interrupts it.
     barge_in: bool = True
-    barge_in_min_speech_ms: int = Field(default=250, ge=60)
+    barge_in_min_speech_ms: int = Field(default=400, ge=60)
     # Spoken filler when a turn needs tools and takes long ("One moment…"); empty = none.
     thinking_filler: str = ""
     thinking_filler_after_seconds: float = 2.5

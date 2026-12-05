@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import time
 import uuid
+from collections import deque
 from typing import Awaitable, Callable, List, Optional, Protocol
 
 from loguru import logger
@@ -158,6 +160,7 @@ class VoiceSession:
         self._started_at = time.monotonic()
         self._last_audio_at = time.monotonic()
         self._watchdog: Optional[asyncio.Task] = None
+        self._recent_spoken: "deque[tuple[float, str]]" = deque(maxlen=40)   # (time, text) the assistant said
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -207,7 +210,10 @@ class VoiceSession:
             if ev.kind == VadEventKind.SPEECH_START:
                 await self._begin_utterance(ev.pre_roll)
             elif ev.kind == VadEventKind.SPEECH_END:
-                await self._end_utterance()
+                if ev.speech_ms < self.config.vad.min_utterance_ms:
+                    await self._discard_noise()          # a click or cough, not speech
+                else:
+                    await self._end_utterance()
 
         utt = self._utt
         if utt is not None and self.vad.is_speaking:
@@ -299,6 +305,9 @@ class VoiceSession:
         # Speech picked up while the assistant was talking that never grew into a real
         # barge-in is almost always the assistant's own voice leaking in: ignore it.
         echo = utt.started_in == VoiceState.SPEAKING and not utt.barged
+        if not echo and text and self._is_assistant_echo(text):
+            logger.debug("voice: dropped transcript that repeats the assistant's own speech: {!r}", text[:80])
+            echo = True
         if self._closed or not text or len(text) < 2 or echo:
             if self.state == VoiceState.LISTENING:
                 await self._set_state(VoiceState.IDLE)
@@ -311,6 +320,33 @@ class VoiceSession:
         await self._emit(TranscriptFinal(turn_id=utt.turn_id, text=text))
         await self._start_turn(text, reason=InterruptReason.NEW_INPUT, turn_id=utt.turn_id,
                                speech_ended_at=utt.ended_at, stt_ms=stt_ms)
+
+    _ECHO_WINDOW_S = 25.0
+
+    def _is_assistant_echo(self, text: str) -> bool:
+        """True when `text` is (mostly) words the assistant itself just spoke: its voice leaking
+        back into the microphone. Also catches the tail of the playback after the state went idle."""
+        def words(t: str) -> list[str]:
+            return re.findall(r"[a-z0-9']+", t.lower())
+
+        heard = words(text)
+        if len(heard) < 2:
+            return False
+        now = time.monotonic()
+        said = {w for ts, t in self._recent_spoken if now - ts <= self._ECHO_WINDOW_S for w in words(t)}
+        if not said:
+            return False
+        return sum(1 for w in heard if w in said) / len(heard) >= 0.8
+
+    async def _discard_noise(self) -> None:
+        """The VAD fired on something too short to be speech: close it without transcribing or answering."""
+        utt = self._utt
+        if utt is None:
+            return
+        await self._drop_utterance()
+        await self._emit(SpeechStopped(turn_id=utt.turn_id))
+        if self.state == VoiceState.LISTENING:
+            await self._set_state(VoiceState.IDLE)
 
     async def _drop_utterance(self) -> None:
         utt, self._utt = self._utt, None
@@ -463,6 +499,7 @@ class VoiceSession:
                                              first_audio_after_speech_end_ms=round((time.time() - turn.speech_ended_at) * 1000))
                     if item.text not in turn.spoken:
                         turn.spoken.append(item.text)
+                        self._recent_spoken.append((time.monotonic(), item.text))
                     await self._send_audio(pcm)
                 if item.failed:
                     await self._emit(ErrorEvent(code="tts_failed", message="could not speak part of the reply"))
