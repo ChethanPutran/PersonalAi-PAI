@@ -125,7 +125,7 @@ pai::plugin::ResultMap AudioPlay(
     std::string source;
     if (params.count("url") && !params.at("url").empty()) source = params.at("url");
     else if (params.count("path") && !params.at("path").empty()) source = params.at("path");
-    else { error = "missing_required_param: url or path"; return {}; }
+    else { error = "missing url or path"; return {}; }
 
     std::pair<std::string, std::string> tool = {"", ""};
     if      (pai::sys::CommandExists("mpv"))    tool = {"mpv", "--no-video --really-quiet"};
@@ -326,7 +326,7 @@ pai::plugin::ResultMap AppLaunch(
         }
         return {{"ok", "true"}, {"app", app}, {"tool", "direct"}};
     }
-    error = "missing_required_param: app or url";
+    error = "missing app or url";
     return {};
 }
 

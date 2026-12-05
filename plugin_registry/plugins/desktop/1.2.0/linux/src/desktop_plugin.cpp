@@ -203,7 +203,7 @@ pai::plugin::ResultMap AudioPlay(
     std::string source;
     if (params.count("url") && !params.at("url").empty()) source = params.at("url");
     else if (params.count("path") && !params.at("path").empty()) source = params.at("path");
-    else { error = "missing_required_param: url or path"; return {}; }
+    else { error = "missing url or path"; return {}; }
 
     // The player takes this as a positional argument; a value starting with '-' would be parsed
     // as an OPTION instead (mpv --script=... runs arbitrary code). Never let it through.
@@ -598,7 +598,7 @@ pai::plugin::ResultMap AppLaunch(
         }
         return {{"ok", "true"}, {"app", app}, {"tool", "direct"}, {"closable", "false"}};
     }
-    error = "missing_required_param: app or url";
+    error = "missing app or url";
     return {};
 }
 
@@ -1079,7 +1079,7 @@ constexpr size_t kMaxOpenApps = 32;
 pai::plugin::ResultMap AppOpen(const pai::plugin::ResultMap& params, std::string& error) {
     const std::string app = params.count("app") ? params.at("app") : "";
     const std::string url = params.count("url") ? params.at("url") : "";
-    if (app.empty() && url.empty()) { error = "missing_required_param: app or url"; return {}; }
+    if (app.empty() && url.empty()) { error = "missing app or url"; return {}; }
     if (!app.empty() && app[0] == '-') {
         error = "invalid_app";
         return {{"ok", "false"}, {"error", "invalid_app"}};

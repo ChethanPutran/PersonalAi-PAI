@@ -16,9 +16,20 @@ HOST_CMAKE = [
 ]
 
 
+def _superseded_release(p: Path) -> bool:
+    """A header inside an older, released plugin version: those folders never change (immutable), so they keep the copy
+    they shipped with. Only the newest version of each plugin has to use the shared header."""
+    parts = p.relative_to(ROOT).parts
+    if parts[:2] != ("plugin_registry", "plugins"):
+        return False
+    versions = [d.name for d in (ROOT / "plugin_registry/plugins" / parts[2]).iterdir() if d.is_dir()]
+    newest = max(versions, key=lambda v: tuple(int(x) for x in v.split(".")))
+    return parts[3] != newest
+
+
 def _all_headers():
     for p in ROOT.rglob("pai_plugin_abi.h"):
-        if not SKIP_DIRS.intersection(p.relative_to(ROOT).parts):
+        if not SKIP_DIRS.intersection(p.relative_to(ROOT).parts) and not _superseded_release(p):
             yield p
 
 

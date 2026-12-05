@@ -55,7 +55,7 @@ class FilesPlugin : PluginModule {
             failure("permission_denied", "Android has not allowed PAI to do that")
         } catch (t: Throwable) {
             Log.e(TAG, "invoke($capability) failed", t)
-            failure("device_error", t.message ?: "That did not work")
+            failure("files_error", t.message ?: "That did not work")
         }
     }
 

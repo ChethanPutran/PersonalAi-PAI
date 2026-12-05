@@ -198,7 +198,7 @@ def test_capture_needs_the_screen_consent(desk):
 def test_output_path_must_be_inside_the_allowed_roots(desk, bad):
     desk.portal_up()
     r = desk.plugin().call("screen.capture", {"outputPath": bad})
-    assert r["error"] == "output_path_outside_allowed_roots"
+    assert r["error"] == "outputPath_outside_allowed_roots"
     assert desk.portal.calls("Screenshot") == []
 
 

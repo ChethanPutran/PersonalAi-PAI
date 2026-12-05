@@ -21,5 +21,5 @@ dependencyResolutionManagement {
 rootProject.name = "contacts-kotlin"
 
 include(":plugin-api")
-// plugin-api lives in plugin_registry/interface/kotlin: plugin_registry/plugins/<id>/<version>/android -> 4 levels up to plugin_registry.
-project(":plugin-api").projectDir = file("../../../../interface/kotlin")
+// plugin-api lives at the repo root: plugin_registry/plugins/<id>/<version>/android -> 5 levels up.
+project(":plugin-api").projectDir = file("../../../../../plugin-api")

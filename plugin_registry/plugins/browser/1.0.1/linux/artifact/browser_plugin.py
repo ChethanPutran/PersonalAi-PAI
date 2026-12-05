@@ -49,7 +49,7 @@ class BrowserPlugin:
             return await self._fill_form(parameters)
         if capability == "browser.book":
             return await self._book(parameters)
-        return {"ok": False, "error": "unknown_capability", "message": f"Unknown capability: {capability}"}
+        raise ValueError(f"unknown capability: {capability}")
 
     # ----- internal -----
 
