@@ -355,6 +355,13 @@ def create_app_context(config: Config) -> PAIAppContext:
     for cap in build_document_capabilities(document_service):
         builtin_registry.register(cap)
 
+    from pai.orchestration.builtins.assist import build_assist_capabilities
+    for cap in build_assist_capabilities(
+            plugin_manager=plugin_manager, capability_router=capability_router, device_manager=device_manager,
+            memory_manager=memory_manager, session_factory=database.sessionmaker,
+            get_cost_tracker=lambda: getattr(orchestrator.planner.llm, "cost_tracker", None)):
+        builtin_registry.register(cap)
+
     session_manager = SessionManager(session_factory=database.factory)
 
     from pai.updates.service import UpdateService
