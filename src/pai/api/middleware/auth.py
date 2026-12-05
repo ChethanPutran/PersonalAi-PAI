@@ -22,6 +22,7 @@ _PUBLIC_PATHS: set[str] = {
     "/openapi.json",
     "/favicon.ico",
     f"{API_PREFIX}/health",
+    f"{API_PREFIX}/system/health",
     f"{API_PREFIX}/auth/register",
     f"{API_PREFIX}/auth/login",
     f"{API_PREFIX}/auth/refresh",

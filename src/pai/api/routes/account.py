@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user, get_db
 from pai.app_context import PAIAppContext, get_app_context
+from pai.devices.models import DeviceStatus
 from pai.security.tokens.auth import ahash_password, averify_password
 from pai.storage.models import UserModel
 from pai.storage.repositories.plugin import UserPluginRepository
@@ -198,7 +199,12 @@ async def my_devices(context: PAIAppContext = Depends(get_app_context),
             "device_type": str(getattr(d.device_type, "value", d.device_type)),
             "architecture": str(getattr(d.architecture, "value", d.architecture)),
             "os_version": d.os_version, "app_version": d.app_version,
-            "connected": bool(await dm.is_connected(d.id)),
+            "platform_version": d.platform_version, "runtime_version": d.runtime_version,
+            "hostname": d.hostname,
+            "registered_at": d.registered_at.isoformat() if d.registered_at else None,
+            "capability_count": len(d.capabilities or []),
+            # Live socket, or (a browser has none) heartbeats recent enough that the manager still says online.
+            "connected": bool(await dm.is_connected(d.id)) or d.status == DeviceStatus.ONLINE,
             "last_seen": d.last_seen.isoformat() if d.last_seen else None,
             "allow_remote_install": bool(d.allow_remote_install),
             "allow_remote_invoke": bool(d.allow_remote_invoke),

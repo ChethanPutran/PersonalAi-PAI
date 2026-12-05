@@ -33,10 +33,10 @@
     "runtime": { "$ref": "#/$defs/runtime" },
     "platforms": {
       "type": "object",
-      "propertyNames": { "enum": ["android", "ios", "linux", "macos", "windows"] },
+      "propertyNames": { "enum": ["android", "ios", "linux", "macos", "windows", "web"] },
       "additionalProperties": { "$ref": "#/$defs/platformSpec" }
     },
-    "architectures": { "type": "array", "items": { "enum": ["arm64", "x86_64", "x86"] } },
+    "architectures": { "type": "array", "items": { "enum": ["arm64", "x86_64", "x86", "unknown"] } },
     "deviceTypes":   { "type": "array", "items": { "enum": ["phone", "tablet", "laptop", "desktop", "server", "unknown"] } },
     "permissions":   { "type": "array", "items": { "$ref": "#/$defs/permissionResource" } },
     "dependencies":  { "type": "array", "items": { "type": "string" } },

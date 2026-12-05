@@ -17,6 +17,7 @@ class DevicePlatform(StrEnum):
     LINUX = "linux"
     MACOS = "macos"
     WINDOWS = "windows"
+    WEB = "web"             # a browser signed in to the web pages (no plugins; presence via HTTP heartbeat)
 
 class DeviceArchitecture(StrEnum):
     """The `architecture` field on a device registration frame."""
@@ -24,6 +25,7 @@ class DeviceArchitecture(StrEnum):
     ARM64 = "arm64"
     X86_64 = "x86_64"
     X86 = "x86"
+    UNKNOWN = "unknown"     # a browser cannot tell
 
     @classmethod
     def _missing_(cls, value):
