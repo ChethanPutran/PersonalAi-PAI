@@ -40,6 +40,7 @@ from pai.orchestration.execution_context import (
     ContextManager,
     ExecutionContext,
 )
+from pai.llm.cost import current_user
 from pai.orchestration.commands import (
     CommandRegistry,
     CommandResult,
@@ -363,7 +364,16 @@ class TaskOrchestrator(Manager):
     # PUBLIC API
     # =============================================================
 
-    async def run(
+    async def run(self, *, user_id: str, **kwargs: Any) -> Dict[str, Any]:
+        """Run a goal for ``user_id`` (arguments: see :meth:`_run`). Every LLM call made while it runs is
+        attributed to that user (per-account usage and limit); the attribution ends with the run."""
+        token = current_user.set(user_id)
+        try:
+            return await self._run(user_id=user_id, **kwargs)
+        finally:
+            current_user.reset(token)
+
+    async def _run(
         self,
         *,
         user_id: str,

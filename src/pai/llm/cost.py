@@ -17,9 +17,10 @@ import json
 import threading
 import time
 from collections import deque
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Deque, Dict, Iterator, Mapping, Optional
+from typing import Any, Deque, Dict, Iterator, Mapping, Optional, Tuple
 
 from loguru import logger
 
@@ -27,6 +28,9 @@ from pai.config.models.llm import ModelPrice
 
 # Which role (route) the current call belongs to; set by LLMRouter, read when the usage is recorded.
 current_route: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("llm_route", default=None)
+# WHO caused the call: set where a user's request enters the system (chat, agents, actions), read when the usage is
+# recorded and when the per-account limit is checked. None = system work (no user): counted globally, never limited.
+current_user: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("llm_user", default=None)
 
 COST_CONFIGURED = "configured"      # tokens x the price per million set in config
 COST_PROVIDER = "provider"          # the cost the gateway reported for the call
@@ -74,6 +78,7 @@ class UsageRecord:
     trace_id: Optional[str] = None                                # the goal/request this call belonged to
     units: Optional[float] = None                                 # metered quantity for non-token usage (voice)
     unit: Optional[str] = None                                    # "seconds" of audio / "characters" of text
+    user_id: Optional[str] = None                                 # whose request caused the call (per-account usage and limit)
 
     def to_dict(self) -> Dict[str, Any]:
         return self.__dict__.copy()
@@ -104,6 +109,19 @@ class _Totals:
         return d
 
 
+def month_key(ts: float) -> str:
+    """Usage is limited per calendar month, UTC."""
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m")
+
+
+def month_bounds(ts: float) -> Tuple[float, float]:
+    """(start, end) epoch seconds of the UTC month containing ``ts``."""
+    d = datetime.fromtimestamp(ts, tz=timezone.utc)
+    start = datetime(d.year, d.month, 1, tzinfo=timezone.utc)
+    end = datetime(d.year + (d.month == 12), d.month % 12 + 1, 1, tzinfo=timezone.utc)
+    return start.timestamp(), end.timestamp()
+
+
 @dataclass
 class CostTracker:
     """Running token/cost totals. Safe to call from any thread (a lock guards the counters).
@@ -130,6 +148,8 @@ class CostTracker:
     # route -> {unit, units, calls} for metered (non-token) usage such as voice
     _units: Dict[str, Dict[str, Any]] = field(default_factory=dict, repr=False)
     _recent: Deque[UsageRecord] = field(default_factory=deque, repr=False)
+    # user_id -> "YYYY-MM" -> totals (the source of the per-account usage and limit)
+    _users: Dict[str, Dict[str, _Totals]] = field(default_factory=dict, repr=False)
     _since: float = field(default_factory=time.time)
     _ledger_failed: bool = False
     # the active credit baseline: {source, balance_usd, as_of} or None; spend since it was set
@@ -150,7 +170,8 @@ class CostTracker:
                total_tokens: int, cost_usd: Optional[float], cost_source: Optional[str],
                route: Optional[str] = None, breakdown: Optional[Dict[str, int]] = None,
                trace_id: Optional[str] = None, ts: Optional[float] = None,
-               units: Optional[float] = None, unit: Optional[str] = None) -> UsageRecord:
+               units: Optional[float] = None, unit: Optional[str] = None,
+               user_id: Optional[str] = None) -> UsageRecord:
         r = UsageRecord(
             ts=ts if ts is not None else time.time(), provider=str(getattr(provider, "value", provider)),
             model=str(getattr(model, "value", model)), route=route or current_route.get() or "default",
@@ -159,7 +180,7 @@ class CostTracker:
             total_tokens=int(total_tokens) if int(total_tokens) > 0 else int(prompt_tokens) + int(completion_tokens),
             cost_usd=cost_usd, cost_source=cost_source,
             breakdown={str(k): int(v) for k, v in (breakdown or {}).items() if v}, trace_id=trace_id,
-            units=None if units is None else float(units), unit=unit)
+            units=None if units is None else float(units), unit=unit, user_id=user_id or current_user.get())
         with self._lock:
             self._add(r)
             self._recent.append(r)
@@ -176,6 +197,8 @@ class CostTracker:
         for dim, key in (("provider", r.provider), ("model", r.model), ("route", r.route)):
             self._by[dim].setdefault(key, _Totals()).add(r)
         self._minutes.setdefault((int(r.ts // 60) * 60, r.route, r.model), _Totals()).add(r)
+        if r.user_id:
+            self._users.setdefault(r.user_id, {}).setdefault(month_key(r.ts), _Totals()).add(r)
         if r.unit:
             u = self._units.setdefault(r.route, {"unit": r.unit, "units": 0.0, "calls": 0})
             u["units"] += r.units or 0.0
@@ -184,6 +207,25 @@ class CostTracker:
             sec = self._sections.setdefault(name, {"tokens": 0, "calls": 0})
             sec["tokens"] += tokens
             sec["calls"] += 1
+
+    # ------------------------------------------------------------------ per user
+
+    def user_usage(self, user_id: str, *, now: Optional[float] = None) -> Dict[str, Any]:
+        """This user's usage in the current calendar month (UTC). Calls with an unknown price add tokens
+        but no cost (``unpriced_calls``), the same rule as the credits."""
+        now = time.time() if now is None else now
+        start, end = month_bounds(now)
+        with self._lock:
+            t = (self._users.get(user_id) or {}).get(month_key(now)) or _Totals()
+            d = t.to_dict()
+        return {"period_start": start, "period_end": end, "calls": d["calls"], "tokens": d["total_tokens"],
+                "prompt_tokens": d["prompt_tokens"], "completion_tokens": d["completion_tokens"],
+                "cost_usd": d["cost_usd"], "unpriced_calls": d["unpriced_calls"]}
+
+    def users_usage(self, *, now: Optional[float] = None) -> Dict[str, Dict[str, Any]]:
+        with self._lock:
+            ids = list(self._users)
+        return {uid: self.user_usage(uid, now=now) for uid in ids}
 
     # ----------------------------------------------------------------- credits
 
@@ -408,10 +450,10 @@ class CostTracker:
         for line in lines:
             try:
                 d = json.loads(line)
-                optional = ("breakdown", "trace_id", "units", "unit")
+                optional = ("breakdown", "trace_id", "units", "unit", "user_id")
                 r = UsageRecord(**{k: d[k] for k in UsageRecord.__dataclass_fields__ if k not in optional},
                                 breakdown=d.get("breakdown") or {}, trace_id=d.get("trace_id"),
-                                units=d.get("units"), unit=d.get("unit"))
+                                units=d.get("units"), unit=d.get("unit"), user_id=d.get("user_id"))
             except (ValueError, KeyError, TypeError):
                 continue
             self._add(r)

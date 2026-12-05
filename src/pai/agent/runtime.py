@@ -19,6 +19,7 @@ from pai.agent.events import EventLog
 from pai.agent.loop import Filter, LLMClient, PromptTemplate, ReactLoop
 from pai.agent.models import AgentEvent, AgentEventKind, AgentInfo, AgentSpec, AgentState
 from pai.agent.run import AgentRun
+from pai.llm.cost import current_user
 from pai.agent.tools import CapabilitySource, CapabilityTool, ToolRegistry, resolve_tool_patterns
 from pai.common.manager import Manager
 
@@ -91,6 +92,7 @@ class AgentRuntime(Manager):
         return run.info()
 
     async def _supervise(self, run: AgentRun) -> None:
+        current_user.set(run.user_id)        # this task is the agent's own context: its LLM calls are the user's usage
         try:
             await self._loop.run(run)
         except asyncio.CancelledError:
