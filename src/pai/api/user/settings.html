@@ -345,6 +345,16 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
             <button type="button" class="btn ghost" id="p-reset" hidden>Discard</button></div>
         </form>
       </div>
+    
+      <div class="card pad" id="usage-card" style="margin-top:16px" hidden>
+        <div class="row" style="margin-bottom:10px"><div class="grow" style="font-weight:650">Your AI usage this month</div>
+          <span class="chip" id="u-chip"></span></div>
+        <div id="u-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Usage of your monthly limit"
+          style="height:10px;border-radius:99px;background:var(--line,#2a2f3a);overflow:hidden">
+          <div id="u-fill" style="height:100%;width:0;background:var(--accent,#6aa6ff);transition:width .3s"></div></div>
+        <div class="meta" id="u-text" style="margin-top:8px"></div>
+        <div class="meta" id="u-reset"></div>
+      </div>
     </section>
 
     <!-- Personalization -->
@@ -570,6 +580,25 @@ function buildNav() {
 
 /* ---- profile ---- */
 let profile = null;
+async function loadUsage() {
+  const card = $("#usage-card");
+  try {
+    const u = await api("/account/usage");
+    if (!u.tracked) { card.hidden = true; return; }
+    const money = v => "$" + Number(v).toFixed(v < 1 ? 4 : 2);
+    const fill = $("#u-fill"), chip = $("#u-chip");
+    const pct = u.unlimited ? 0 : Math.min(100, u.percent || 0);
+    fill.style.width = pct + "%";
+    fill.style.background = u.exceeded ? "var(--danger,#ef5350)" : pct >= 80 ? "var(--warn,#f5a623)" : "var(--accent,#6aa6ff)";
+    $("#u-bar").setAttribute("aria-valuenow", String(Math.round(pct)));
+    chip.textContent = u.exceeded ? "Limit reached" : u.unlimited ? "No limit" : Math.round(pct) + "% used";
+    $("#u-text").textContent = u.unlimited ? `${money(u.used_usd)} used. Your account has no monthly limit.`
+      : `${money(u.used_usd)} of ${money(u.limit_usd)} used, ${money(u.remaining_usd)} left` + (u.limit_source === "default" ? " (the server default limit)." : ".");
+    $("#u-reset").textContent = (u.calls || 0) + " model calls" + (u.period_end ? " · resets " + new Date(u.period_end).toLocaleDateString(undefined, { month: "long", day: "numeric" }) : "");
+    card.hidden = false;
+  } catch { card.hidden = true; }
+}
+
 const LANGS = [["", "Default"], ["en", "English"], ["en-IN", "English (India)"], ["hi", "हिन्दी"], ["kn", "ಕನ್ನಡ"], ["ta", "தமிழ்"], ["te", "తెలుగు"],
   ["es", "Español"], ["fr", "Français"], ["de", "Deutsch"], ["pt", "Português"], ["ja", "日本語"], ["zh", "中文"]];
 function fillSelects() {
@@ -948,7 +977,7 @@ function signOut(expired) { if (window.PAIWebDevice) PAIWebDevice.stop(); store.
 async function start() {
   $("#auth").hidden = true; $("#app").hidden = false;
   try {
-    renderProfile(await api("/account/profile"));
+    renderProfile(await api("/account/profile")); loadUsage();
   } catch (e) { if (e.status !== 401) { $("#global-error").textContent = e.message; $("#global-error").hidden = false; } return; }
   if (window.PAIWebDevice) await PAIWebDevice.start(store.get(TOKEN_KEY));   // this browser appears under Devices, kept online by heartbeats
   await loadDevices(); loadPersonal(); loadPlugins(); loadActivity();
