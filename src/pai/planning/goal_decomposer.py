@@ -19,6 +19,8 @@ from pydantic import BaseModel, Field
 from pai.common.enums.task import TaskType
 from pai.memory.manager import MemoryManager, _looks_like_retry
 from pai.observability.tracer import get_tracer
+from collections import OrderedDict
+
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.capability_select import missing_from, restrict, select_capabilities
 from pai.planning.models import TaskSpec
@@ -141,6 +143,9 @@ class GoalDecomposer(Lifecycle):
         # Set by the orchestrator from config (orchestration.capability_retrieval); see planning/capability_select.py.
         self.capability_retrieval = False
         self.capability_retrieval_families = 4
+        # Capabilities each session's last plan used (bounded, in memory): the planner keeps showing them on a
+        # follow-up ("do that again"), whose words say nothing about what to use.
+        self._last_capabilities: "OrderedDict[str, List[str]]" = OrderedDict()
 
     async def initialize(self) -> None:
         logger.info("GoalDecomposer initialized")
@@ -291,12 +296,14 @@ class GoalDecomposer(Lifecycle):
             # the FULL set, so a plan that names a capability we did not show is detected and re-planned.
             shown = capabilities
             if self.capability_retrieval and not _show_all and not is_retry:
+                sticky = list(context.get("last_capabilities") or self._last_capabilities.get(session_id or "", ()))
                 selection = select_capabilities(
-                    goal or "", capabilities, top_families=self.capability_retrieval_families,
-                    sticky=context.get("last_capabilities") or (),
+                    goal or "", capabilities, top_families=self.capability_retrieval_families, sticky=sticky,
                 )
-                # A short follow-up ("and another one") means what the history says, not what it spells.
-                if selection.confident and history_block and len(goal.split()) < 4:
+                span.set_attribute("retrieval_sticky", sticky)
+                # A short follow-up ("and another one") means what the history says, not what it spells. With the
+                # last plan's capabilities kept, that is covered; without them, show everything.
+                if selection.confident and history_block and not sticky and len(goal.split()) < 4:
                     selection = type(selection)(sorted(capabilities), False, "short_followup")
                 shown = restrict(capabilities, selection)
                 span.set_attribute("retrieval", selection.reason)
@@ -430,6 +437,7 @@ class GoalDecomposer(Lifecycle):
                     ),
                 )
                 if tasks:
+                    self._remember_capabilities(session_id, tasks)
                     return tasks
                 logger.warning(
                     "LLM returned an empty plan for goal={!r}; using fallback",
@@ -451,6 +459,15 @@ class GoalDecomposer(Lifecycle):
             )
             span.set_attribute("fallback_task_count", len(fallback_tasks))
             return fallback_tasks
+
+    def _remember_capabilities(self, session_id: Optional[str], tasks: List[TaskSpec]) -> None:
+        used = sorted({t.capability for t in tasks if t.capability and t.capability != CHAT_CAPABILITY_ID})
+        if not session_id or not used:
+            return
+        self._last_capabilities[session_id] = used
+        self._last_capabilities.move_to_end(session_id)
+        while len(self._last_capabilities) > 500:
+            self._last_capabilities.popitem(last=False)
 
     # ------------------------------------------------------------------
     # Prompt building
