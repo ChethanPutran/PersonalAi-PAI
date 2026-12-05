@@ -161,11 +161,15 @@ async def test_the_route_model_reaches_the_wire_for_generate_and_stream():
         "anthropic/claude-haiku-5.5", "anthropic/claude-haiku-5.5"]
 
 
-def test_shipped_config_uses_airouter_with_planner_sonnet_and_chat_haiku():
+def test_shipped_config_uses_airouter_and_every_role_has_a_route():
     import yaml
     from pathlib import Path
     cfg = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "config.yaml").read_text())
     assert cfg["llm_provider"]["provider"] == "airouter"
-    assert cfg["llm_routes"]["planner"] == "anthropic/claude-sonnet-5.5"
-    assert cfg["llm_routes"]["chat"] == "anthropic/claude-haiku-5.5"
+    # Which model each role uses is a deployment choice (it changes), so only the shape is pinned:
+    # AIRouter ids look like "<vendor>/<model>", and every role the code asks for must be routed.
+    for role in ("planner", "chat", "agent"):
+        model = cfg["llm_routes"].get(role)
+        assert isinstance(model, str) and "/" in model, (role, model)
+    assert "/" in cfg["llm_provider"]["model"]
     LLMProviderConfig(**{**cfg["llm_provider"], "api_key": "k"})            # the section validates

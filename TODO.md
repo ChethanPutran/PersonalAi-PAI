@@ -31,7 +31,7 @@ Not started. Items are grouped by area; nothing here is a known regression.
 - [ ] Run everything on a real phone and a live backend: restart backend, rebuild/reinstall the Android app, reinstall files 1.1.0, grant All files access, switch on "Index documents", restart the Linux agent.
 - [ ] Stop any leftover Gradle daemon (`pkill -f GradleDaemon`).
 - [ ] Rotate the exposed Docker Hub token.
-- [ ] Known failing tests, unrelated to recent work: `tests/memory/test_memory.py` (stale), `tests/llm/test_airouter_provider.py`, flaky `tests/admin/test_admin_history.py`, consent `conftest` clash when directories run together, Flutter chat golden test hangs.
+- [ ] Known failing tests, unrelated to recent work: `tests/memory/test_memory.py` (stale), flaky `tests/admin/test_admin_history.py`, consent `conftest` clash when directories run together, Flutter chat golden test hangs.
 
 ## Roadmap: major features
 Three larger pieces of work. Ideas 1 and 3 share the event log: every memory/fact change is an event.
