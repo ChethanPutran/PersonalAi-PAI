@@ -22,6 +22,7 @@ from pai.notifications.push_service import PushService
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.orchestration.builtins.schedule import build_schedule_capabilities
 from pai.orchestration.builtins.tasks import build_task_capabilities
+from pai.orchestration.builtins.devices import build_device_capabilities
 from pai.scheduler.validation import ScheduleValidator
 from pai.orchestration.builtins.schedule import build_schedule_capabilities
 from pai.orchestration.execution_context import ContextManager
@@ -184,6 +185,12 @@ def create_app_context(config: Config) -> PAIAppContext:
                            cost_tracker=cost_tracker)
     for _role, _model in (config.llm_routes or {}).items():
         llm_router.register_route(_role, llm_router.default_route.provider, _model)
+    # Per-account monthly usage limit (set by an admin; see pai.llm.limits). Enforced in the router, so chat, voice
+    # and agents are all covered; the orchestrator and the account routes read the same guard.
+    from pai.llm.limits import UsageGuard
+    usage_guard = UsageGuard(cost_tracker, database.sessionmaker,
+                             default_limit_usd=config.llm_cost.default_user_limit_usd)
+    llm_router.usage_guard = usage_guard
     llm_router.set_reasoning(config.llm_reasoning, model_registry.reasoning_support())
     chat_repo = ChatRepository(session_factory=database.sessionmaker)
 
@@ -280,6 +287,9 @@ def create_app_context(config: Config) -> PAIAppContext:
         builtin_registry.register(cap)
 
     for cap in build_task_capabilities(task_manager):
+        builtin_registry.register(cap)
+
+    for cap in build_device_capabilities(device_manager):
         builtin_registry.register(cap)
 
     # Device-free admin.test.* capabilities (sleep/echo/fail/stream) — dev/test environments only.
@@ -379,7 +389,16 @@ def create_app_context(config: Config) -> PAIAppContext:
     document_service = DocumentService(document_index, plugin_manager, device_manager,
                                        uploads=DocumentUploads(_Path("data/documents"), document_index))
     orchestrator.documents = document_service
+    orchestrator.usage_guard = usage_guard
     for cap in build_document_capabilities(document_service):
+        builtin_registry.register(cap)
+
+    from pai.orchestration.builtins.assist import build_assist_capabilities
+    for cap in build_assist_capabilities(
+            plugin_manager=plugin_manager, capability_router=capability_router, device_manager=device_manager,
+            memory_manager=memory_manager, session_factory=database.sessionmaker,
+            get_cost_tracker=lambda: getattr(orchestrator.planner.llm, "cost_tracker", None),
+            get_usage_guard=lambda: usage_guard):
         builtin_registry.register(cap)
 
     session_manager = SessionManager(session_factory=database.factory)

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>PAI Settings</title>
 <style>
@@ -74,6 +74,7 @@ button, input, select { font: inherit; color: inherit; }
 .avatar.lg { width: 64px; height: 64px; font-size: 22px; }
 
 .main { padding: 36px clamp(16px, 4vw, 48px) 80px; max-width: 920px; width: 100%; }
+.back-chat { text-decoration: none; margin-bottom: 18px; }
 .page-title { margin: 0 0 4px; font-size: 26px; letter-spacing: -.025em; }
 .page-sub { margin: 0 0 26px; color: var(--muted); max-width: 62ch; }
 section.panel { scroll-margin-top: 20px; margin-bottom: 42px; }
@@ -145,6 +146,9 @@ section.panel { scroll-margin-top: 20px; margin-bottom: 42px; }
 .callout { display: flex; gap: 12px; padding: 14px 16px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--text);
   border: 1px solid transparent; margin-bottom: 16px; font-size: 14px; }
 .callout svg { width: 20px; height: 20px; color: var(--accent); flex: none; margin-top: 1px; }
+.dgrid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 8px 0 14px; font-size: 13.5px; }
+.dgrid dt { color: var(--muted); } .dgrid dd { margin: 0; overflow-wrap: anywhere; }
+.dsummary { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; color: var(--muted); font-size: 14px; }
 .installed { margin: 8px 0 14px; display: grid; gap: 6px; }
 .installed .it { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-size: 13.5px; }
 
@@ -207,17 +211,63 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
 .pcfg-head .grow { min-width: 0; }
 /* ---------- mobile ---------- */
 @media (max-width: 860px) {
-  .shell { grid-template-columns: 1fr; }
-  .side { position: static; height: auto; flex-direction: row; align-items: center; gap: 8px; padding: 10px 12px; border-right: none; border-bottom: 1px solid var(--line); overflow-x: auto; }
-  .side .brand span, .side-foot .who { display: none; }
+  /* block layout: a sticky grid item can't leave its own row, so the bar would scroll away */
+  .shell { display: block; }
+  /* sticky top bar: brand, scrollable section tabs, help, avatar + sign out */
+  .side { position: sticky; top: 0; z-index: 20; height: auto; flex-direction: row; align-items: center; gap: 6px;
+    padding: 8px 12px; border-right: none; border-bottom: 1px solid var(--line); overflow: hidden; }
+  .side > * { flex: none; }
   .side .brand { padding: 0; }
-  .nav { flex-direction: row; }
-  .nav a { padding: 8px 12px; white-space: nowrap; }
-  .nav a span, .side-help span { display: none; }
-  .side-help { margin-top: 0; padding: 8px 12px; }
-  .side-foot { margin: 0 0 0 auto; padding: 4px; background: transparent; }
-  .two { grid-template-columns: 1fr; }
-  .main { padding-top: 24px; }
+  .side .brand span, .side-foot .who { display: none; }
+  .nav { flex: 1 1 auto; min-width: 0; flex-direction: row; gap: 4px; overflow-x: auto; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; padding: 2px 0; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { flex: none; padding: 8px 12px; gap: 7px; white-space: nowrap; font-size: 14px; }
+  .nav svg { width: 16px; height: 16px; }
+  .side-help { margin-top: 0; padding: 8px; }
+  .side-help span { display: none; }
+  .side-foot { margin: 0; padding: 0; background: transparent; gap: 4px; }
+  .avatar { width: 32px; height: 32px; font-size: 13px; }
+  section.panel { scroll-margin-top: 64px; }
+  .two { grid-template-columns: 1fr; gap: 0; }
+}
+@media (max-width: 560px) {
+  body { font-size: 15px; }
+  .main { padding: 18px 14px 64px; }
+  .page-title { font-size: 22px; }
+  .page-sub { margin-bottom: 20px; }
+  section.panel { margin-bottom: 30px; }
+  .pad { padding: 16px; }
+  .device-head { padding: 14px 16px; flex-wrap: wrap; }
+  .device-body { padding: 4px 16px 6px; }
+  .device-foot { padding: 12px 16px 14px; }
+  .list-item { padding: 12px 16px; flex-wrap: wrap; gap: 10px; }
+  .setting { gap: 12px; }
+  .setting .d { max-width: none; }
+  .row.between { flex-wrap: wrap; }
+  /* 16px stops iOS Safari zooming into a field on focus */
+  .input, select.input, .chips input, textarea.input { font-size: 16px; }
+  .btn { min-height: 42px; }
+  .btn.sm { min-height: 36px; }
+  .search { max-width: none; }
+  /* primary form buttons go full width; the secondary ones share the row */
+  .actions { flex-wrap: wrap; }
+  .actions .btn.primary { flex: 1 1 100%; }
+  .actions .grow { display: none; }
+  .seg { display: flex; flex-wrap: wrap; width: 100%; }
+  .seg button { flex: 1 1 auto; padding: 8px 10px; }
+  .rename { flex-wrap: wrap; }
+  .rename .input { width: 100%; flex: 1 1 100%; }
+  .pcfg-head { flex-wrap: wrap; }
+  .pcfg-add { flex-wrap: wrap; }
+  .pcfg-add .input { flex: 1 1 100%; }
+  .callout { padding: 12px; }
+  #toasts { left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); }
+  .toast { max-width: none; }
+  dialog { padding: 18px; max-height: calc(100dvh - 24px); overflow-y: auto; }
+  dialog .actions { flex-direction: column-reverse; align-items: stretch; }
+  dialog .actions .btn { width: 100%; }
+  .auth-card { padding: 26px 20px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -242,9 +292,10 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
 <!-- ============ app ============ -->
 <div class="shell" id="app" hidden>
   <aside class="side">
-    <div class="brand"><div class="logo">P</div><span>Settings</span></div>
+    <a class="brand" href="/chat" title="Back to chat" style="color:inherit;text-decoration:none"><div class="logo">P</div><span>Settings</span></a>
     <nav class="nav" id="nav" aria-label="Settings sections"></nav>
-    <a class="side-help" id="help-link" href="help" target="_blank" rel="noopener" title="What you can ask PAI">
+    <a class="side-help" href="/chat" title="Back to chat"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Chat</span></a>
+    <a class="side-help" id="help-link" style="margin-top:0" href="help" target="_blank" rel="noopener" title="What you can ask PAI">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/></svg>
       <span>Help</span>
     </a>
@@ -258,6 +309,7 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
   </aside>
 
   <main class="main">
+    <a class="btn primary back-chat" href="/chat">← Back to chat</a>
     <h1 class="page-title">Settings</h1>
     <p class="page-sub">Your profile, the devices connected to your assistant, and what is allowed to run on them.</p>
     <div id="global-error" class="banner bad" role="alert" hidden></div>
@@ -292,6 +344,16 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
           <div class="actions"><button class="btn primary" id="p-save" disabled>Save changes</button>
             <button type="button" class="btn ghost" id="p-reset" hidden>Discard</button></div>
         </form>
+      </div>
+    
+      <div class="card pad" id="usage-card" style="margin-top:16px" hidden>
+        <div class="row" style="margin-bottom:10px"><div class="grow" style="font-weight:650">Your AI usage this month</div>
+          <span class="chip" id="u-chip"></span></div>
+        <div id="u-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Usage of your monthly limit"
+          style="height:10px;border-radius:99px;background:var(--line,#2a2f3a);overflow:hidden">
+          <div id="u-fill" style="height:100%;width:0;background:var(--accent,#6aa6ff);transition:width .3s"></div></div>
+        <div class="meta" id="u-text" style="margin-top:8px"></div>
+        <div class="meta" id="u-reset"></div>
       </div>
     </section>
 
@@ -398,6 +460,7 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
   <div id="pcfg-form"></div><div id="pcfg-error" class="pcfg-err" role="alert" hidden></div>
   <div class="actions" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn" id="pcfg-cancel">Cancel</button><button type="button" class="btn primary" id="pcfg-save">Save</button></div></dialog>
 
+<script src="/web-device.js"></script>
 <script>
 "use strict";
 const API = "/api/v1";
@@ -517,6 +580,25 @@ function buildNav() {
 
 /* ---- profile ---- */
 let profile = null;
+async function loadUsage() {
+  const card = $("#usage-card");
+  try {
+    const u = await api("/account/usage");
+    if (!u.tracked) { card.hidden = true; return; }
+    const money = v => "$" + Number(v).toFixed(v < 1 ? 4 : 2);
+    const fill = $("#u-fill"), chip = $("#u-chip");
+    const pct = u.unlimited ? 0 : Math.min(100, u.percent || 0);
+    fill.style.width = pct + "%";
+    fill.style.background = u.exceeded ? "var(--danger,#ef5350)" : pct >= 80 ? "var(--warn,#f5a623)" : "var(--accent,#6aa6ff)";
+    $("#u-bar").setAttribute("aria-valuenow", String(Math.round(pct)));
+    chip.textContent = u.exceeded ? "Limit reached" : u.unlimited ? "No limit" : Math.round(pct) + "% used";
+    $("#u-text").textContent = u.unlimited ? `${money(u.used_usd)} used. Your account has no monthly limit.`
+      : `${money(u.used_usd)} of ${money(u.limit_usd)} used, ${money(u.remaining_usd)} left` + (u.limit_source === "default" ? " (the server default limit)." : ".");
+    $("#u-reset").textContent = (u.calls || 0) + " model calls" + (u.period_end ? " · resets " + new Date(u.period_end).toLocaleDateString(undefined, { month: "long", day: "numeric" }) : "");
+    card.hidden = false;
+  } catch { card.hidden = true; }
+}
+
 const LANGS = [["", "Default"], ["en", "English"], ["en-IN", "English (India)"], ["hi", "हिन्दी"], ["kn", "ಕನ್ನಡ"], ["ta", "தமிழ்"], ["te", "తెలుగు"],
   ["es", "Español"], ["fr", "Français"], ["de", "Deutsch"], ["pt", "Português"], ["ja", "日本語"], ["zh", "中文"]];
 function fillSelects() {
@@ -621,7 +703,9 @@ async function loadDevices() {
     const { devices } = await api("/account/devices");
     deviceNames = Object.fromEntries(devices.map(d => [d.id, d.name || "Unnamed device"]));
     if (!devices.length) { box.replaceChildren(h("div", { class: "card" }, empty("No devices yet", "Sign in from the PAI app or run the device agent to add one."))); return; }
-    box.replaceChildren(...devices.map(deviceCard));
+    const online = devices.filter(d => d.connected).length;
+    box.replaceChildren(h("div", { class: "dsummary" }, h("span", { class: "chip " + (online ? "ok" : "") }, h("span", { class: "dot " + (online ? "on" : "") }), online + " online"),
+      h("span", {}, `${devices.length} device${devices.length === 1 ? "" : "s"} signed in to your account`)), ...devices.map(deviceCard));
   } catch (e) { box.replaceChildren(h("div", { class: "banner bad" }, e.message)); }
 }
 function nameEditor(d) {
@@ -672,14 +756,31 @@ function deviceCard(d) {
       }) : [h("div", { class: "meta" }, "Nothing installed on this device.")]));
     } catch (e) { installedBox.replaceChildren(h("div", { class: "meta" }, e.message)); }
   });
+  const detailsBox = h("dl", { class: "dgrid", hidden: true });
+  const toggleDetails = h("button", { class: "btn sm", type: "button" }, "Device info");
+  toggleDetails.addEventListener("click", () => {
+    if (!detailsBox.hidden) { detailsBox.hidden = true; return; }
+    const rows = [
+      ["Status", d.connected ? "Online (logged in)" : "Offline"],
+      ["Last seen", d.last_seen ? new Date(d.last_seen).toLocaleString() + " (" + ago(d.last_seen) + ")" : "Never"],
+      ["Registered", d.registered_at && new Date(d.registered_at).toLocaleString()],
+      ["Platform", PLATFORM[d.platform] || d.platform], ["Device type", d.device_type],
+      ["OS version", d.os_version], ["Platform version", d.platform_version],
+      ["Architecture", d.architecture], ["Hostname", d.hostname],
+      ["App version", d.app_version], ["Runtime version", d.runtime_version],
+      ["Capabilities", d.capability_count != null && String(d.capability_count)], ["Device ID", d.id],
+    ].filter(([, v]) => v && v !== "unknown");
+    detailsBox.replaceChildren(...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]));
+    detailsBox.hidden = false;
+  });
   const remove = h("button", { class: "btn sm danger", type: "button" }, "Remove device");
   remove.addEventListener("click", async () => {
     if (!await confirmDialog(`Remove ${d.name}?`, "It will be disconnected and forgotten. You can add it again by signing in from it.", "Remove")) return;
     try { await api(`/devices/${encodeURIComponent(d.id)}`, { method: "DELETE" }); toast("Device removed"); loadDevices(); loadActivity(); }
     catch (e) { toast(e.message, true); }
   });
-  const foot = [toggleInstalled];
-  if (d.connected) {
+  const foot = [toggleDetails, toggleInstalled];
+  if (d.connected && d.platform !== "web") {      // a browser has no socket to close; it goes offline when it stops sending heartbeats
     const dc = h("button", { class: "btn sm", type: "button" }, "Disconnect");
     dc.addEventListener("click", async () => { try { await api(`/devices/${encodeURIComponent(d.id)}/disconnect`, { method: "POST" }); toast("Disconnected"); loadDevices(); } catch (e) { toast(e.message, true); } });
     foot.push(dc);
@@ -696,7 +797,7 @@ function deviceCard(d) {
       setting("allow_remote_install", "Allow remote plugin install", "Let your other devices (and the web) install, update and remove plugins on this device."),
       setting("allow_remote_invoke", "Allow remote plugin use", "Let your other devices, schedules and agents run plugins on this device, like taking a photo or opening a file.")),
     h("div", { class: "device-foot" }, ...foot),
-    h("div", { style: "padding:0 22px" }, installedBox));
+    h("div", { style: "padding:0 22px" }, detailsBox, installedBox));
 }
 
 /* ---- plugin settings (generated from the plugin's configSchema; the server validates and enforces) ---- */
@@ -872,12 +973,13 @@ function showAuth(msg) {
   $("#app").hidden = true; $("#auth").hidden = false;
   const e = $("#login-error"); e.hidden = !msg; e.textContent = msg || "";
 }
-function signOut(expired) { store.del(TOKEN_KEY); profile = null; showAuth(expired ? "Your session ended. Please sign in again." : ""); }
+function signOut(expired) { if (window.PAIWebDevice) PAIWebDevice.stop(); store.del(TOKEN_KEY); profile = null; showAuth(expired ? "Your session ended. Please sign in again." : ""); }
 async function start() {
   $("#auth").hidden = true; $("#app").hidden = false;
   try {
-    renderProfile(await api("/account/profile"));
+    renderProfile(await api("/account/profile")); loadUsage();
   } catch (e) { if (e.status !== 401) { $("#global-error").textContent = e.message; $("#global-error").hidden = false; } return; }
+  if (window.PAIWebDevice) await PAIWebDevice.start(store.get(TOKEN_KEY));   // this browser appears under Devices, kept online by heartbeats
   await loadDevices(); loadPersonal(); loadPlugins(); loadActivity();
 }
 $("#login-form").addEventListener("submit", async e => {

@@ -16,9 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pai.api.dependencies import get_current_admin, get_db
 from pai.app_context import PAIAppContext, get_app_context
 from pai.plugins.manifest_info import PluginInfo
+from pai.security.audit.models import AuditEventType
 from pai.security.tokens.auth import ahash_password
 from pai.storage.models import (
     DevicePluginModel,
+    UserModel,
     UserPluginModel,
 )
 from pai.storage.repositories import (
@@ -251,6 +253,45 @@ def _cost_tracker(context: PAIAppContext):
     if tracker is None:
         raise HTTPException(status_code=404, detail="LLM cost tracking is disabled (llm_cost.track: false).")
     return tracker
+
+
+class UsageLimitBody(BaseModel):
+    """``limit_usd`` is the account's monthly LLM spend limit in USD; null removes it (the server default applies)."""
+    limit_usd: Optional[float] = Field(default=None, ge=0, le=1_000_000)
+
+
+@router.get("/users/usage")
+async def users_usage(context: PAIAppContext = Depends(get_app_context),
+                      session: AsyncSession = Depends(get_db),
+                      admin_id: str = Depends(get_current_admin)) -> Dict[str, Any]:
+    """Every account's usage this month and its limit (admin only)."""
+    guard = getattr(context.orchestrator, "usage_guard", None)
+    if guard is None:
+        raise HTTPException(status_code=503, detail="Usage tracking is not available")
+    users = (await session.execute(select(UserModel).order_by(UserModel.email))).scalars().all()
+    return {"users": [{"id": u.id, "email": u.email, "display_name": u.display_name, "is_admin": bool(u.is_admin),
+                       **await guard.status(u.id)} for u in users]}
+
+
+@router.put("/users/{user_id}/usage-limit")
+async def set_user_usage_limit(user_id: str, body: UsageLimitBody,
+                               context: PAIAppContext = Depends(get_app_context),
+                               session: AsyncSession = Depends(get_db),
+                               admin_id: str = Depends(get_current_admin)) -> Dict[str, Any]:
+    """Set (or, with null, clear) an account's monthly LLM limit. Takes effect on the user's next LLM call."""
+    guard = getattr(context.orchestrator, "usage_guard", None)
+    if guard is None:
+        raise HTTPException(status_code=503, detail="Usage tracking is not available")
+    user = (await session.execute(select(UserModel).where(UserModel.id == user_id))).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    before, user.usage_limit_usd = user.usage_limit_usd, body.limit_usd
+    await session.commit()                     # the guard reads through its own session: it must see the new value
+    guard.invalidate(user_id)
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.USAGE_LIMIT_CHANGED, user_id=admin_id, capability="usage.limit", allowed=True,
+        reason=f"account {user_id}: {before} -> {body.limit_usd}", metadata={"target_user": user_id})
+    return {"user_id": user_id, "email": user.email, **await guard.status(user_id)}
 
 
 @router.put("/llm/credits", dependencies=[Depends(get_current_admin)])

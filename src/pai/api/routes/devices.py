@@ -256,14 +256,17 @@ async def set_remote_access(
 async def device_heartbeat(
     device_id: str,
     payload: Dict[str, Any],
+    user_id: str = Depends(get_current_user),
     context: PAIAppContext = Depends(get_app_context),
 ):
-    logger.info("Heartbeat from device %s: %s", device_id, payload)
-    result = await context.orchestrator.device_manager.update_status(
-        device_id, status=DeviceStatus.ONLINE,
-    )
-    if not result:
+    logger.debug("Heartbeat from device %s", device_id)
+    dm = context.orchestrator.device_manager
+    device = await dm.get(device_id)
+    # Someone else's device is "not found" (also stops a user keeping another user's device online).
+    if device is None or getattr(device, "user_id", None) != user_id:
         raise HTTPException(status_code=404, detail="device not found")
+    await dm.registry.heartbeat(device_id)           # refreshes last_seen: presence is judged on it
+    await dm.update_status(device_id, status=DeviceStatus.ONLINE)
     return {"status": "ok"}
 
 

@@ -16,6 +16,7 @@ class AuditEventType(StrEnum):
     EXECUTION_FAILED = "execution_failed"
 
     DEVICE_REMOTE_ACCESS_CHANGED = "device_remote_access_changed"
+    USAGE_LIMIT_CHANGED = "usage_limit_changed"          # an admin set or cleared an account's monthly LLM limit
     REMOTE_INSTALL_REQUESTED = "remote_install_requested"
     REMOTE_INSTALL_DENIED = "remote_install_denied"
 

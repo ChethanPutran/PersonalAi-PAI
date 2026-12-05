@@ -22,6 +22,9 @@ class LLMCostConfig(BaseModel):
     # The admin panel can set a balance at runtime, which replaces this until cleared.
     initial_credits_usd: Optional[float] = Field(default=None, ge=0)
     credits_path: Optional[str] = "./data/llm_credits.json"
+    # Monthly LLM spend limit in USD for an account that has no limit of its own (an admin sets those per account).
+    # null = unlimited. At the limit, new LLM calls for that user are refused until next month or a higher limit.
+    default_user_limit_usd: Optional[float] = Field(default=None, ge=0)
 
 
 class LLMProviderConfig(BaseModel):

@@ -1,104 +1,190 @@
+# =============================================================================
+# BUILD SYSTEM
+# =============================================================================
+
 [build-system]
 requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
+
+# =============================================================================
+# PROJECT METADATA
+# =============================================================================
+
 [project]
 name = "ai_personal_agent"
 version = "1.0.0"
-description = "Personal AI agent"
+description = "Cross-platform Personal AI Agent"
 readme = "README.md"
 requires-python = ">=3.12"
+
+# Core runtime dependencies.
+# These are installed whenever the PAI package is installed.
+
 dependencies = [
+    # Database and storage
     "aiosqlite>=0.22.1",
     "chromadb==0.5.5",
-    "fastapi==0.110.3",
-    "google-genai>=1.2.0",
-    "loguru>=0.7.3",
-    "nats-py==2.8.0",
     "neo4j==6.4.1",
-    "numpy>=1.26.4",
-    "openai>=3.49.0",
-    "pydantic[email]>=2.14.3",
-    "pyjwt>=2.15.1",
-    "sentence-transformers>=6.2.0",
     "torch>=2.2",                 # pulled by sentence-transformers; named so [tool.uv.sources] can pin the CPU build
     "sqlalchemy[asyncio]==2.1.9",
+
+    # Backend and networking
+    "fastapi==0.110.3",
     "uvicorn==0.27.1",
-    "croniter==7.0.0",
-    "firebase-admin==6.5.0",
-    "argcomplete>=3.7.2",
     "httpx>=0.27.0",
-    "jsonschema>=4.26.0",
+    "nats-py==2.8.0",
+
+    # AI and machine learning
+    "google-genai>=1.2.0",
+    "openai>=3.49.0",
+    "sentence-transformers>=6.2.0",
+    "numpy>=1.26.4",
+
+    # Data validation and configuration
+    "pydantic[email]>=2.14.3",
     "pydantic-settings>=2.15.0",
-    "packaging>=24.0",            # version parsing (pai.version, plugin versioning)
-    "pai-device",                 # the device agent, for the optional embedded agent (PAI_EMBED_AGENT)
+    "jsonschema>=4.26.0",
+    "packaging>=24.0",
+
+    # Authentication and integrations
+    "pyjwt>=2.15.1",
+    "firebase-admin==6.5.0",
+
+    # Utilities
+    "loguru>=0.7.3",
+    "croniter==7.0.0",
+    "argcomplete>=3.7.2",
+
+    # Optional embedded device agent
+    "pai-device",
 ]
+
+
+# =============================================================================
+# OPTIONAL RUNTIME FEATURES
+# =============================================================================
+
 [project.optional-dependencies]
-# Free, offline voice (no API key): Vosk speech-to-text + Piper text-to-speech.
+
+# Offline voice processing.
+# Install using: uv sync --extra voice-local
+
 voice-local = [
     "vosk>=0.3.45",
     "piper-tts>=1.3",
 ]
-dev = [
-    "black==24.4.2",
-    "httpx==0.29.0",
-    "pytest==8.3.2",
-    "pytest-asyncio==0.23.8",
-    "pytest-cov==5.0.0",
-]
 
-# ───────────────────────────────────────────────────────────────────────────────
-# VERSION CONTROL — the single source of truth. Edit here, then run
-#     pai-sync-versions --write
-# to update every copy (pai/version.py, [project].version above, the manifest JSON schema,
-# frontend/pubspec.yaml, frontend/lib/core/app_version.dart). CI (.github/workflows/versions.yml)
-# fails if any copy drifts. Three independent axes:
-#   runtime   the backend / plugin runtime. A manifest's runtime.minPaiVersion is compared with it.
-#   manifest  the manifest `schemaVersion` range the server parses.
-#   app       the Flutter client. A manifest's runtime.minAppVersion is compared with the device's app.
-# ───────────────────────────────────────────────────────────────────────────────
-[tool.pai.versions]
-runtime = "1.0.0"
-manifest_schema_min = 1
-manifest_schema_max = 2
-min_supported_app = "1.0.0"      # older apps are told to upgrade
-app = "1.0.0"                    # frontend/pubspec.yaml carries `+build` after it
 
-# Plugin release rules, enforced by `pai-check-plugin-versions` (CI: versions.yml) and the
-# release workflow (.github/workflows/release-plugin.yml).
-[tool.pai.plugins]
-registry = "plugin_registry/plugins"           # <registry>/<id>/<X.Y.Z>/<platform>/manifest.json
-manifest_name = "manifest.json"
-tag_format = "plugin/{id}/v{version}"          # git tag that publishes a plugin version
-immutable_released_versions = true             # a version that exists on base_ref never changes: bump instead
-require_changelog_on_update = true             # a new version of an existing plugin needs changelog.summary
-base_ref = "origin/main"                       # what "released" means
-
-[tool.mypy]
-python_version = "3.12"
-strict = true
-warn_unreachable = true
-warn_return_any = true
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
-
-[tool.setuptools.packages.find]
-where = ["src"]
+# =============================================================================
+# CLI ENTRY POINTS
+# =============================================================================
 
 [project.scripts]
+
 pai = "pai.main:main"
+
+# Plugin management
 bump-plugin = "scripts.bump_plugin:main"
 pai-validate-manifests = "pai.plugins.manifest_install:main"
+pai-package-plugin = "pai.plugins.release:main"
+
+# Version management
 pai-sync-versions = "pai.plugins.versioning:sync_main"
 pai-check-plugin-versions = "pai.plugins.versioning:check_main"
-pai-package-plugin = "pai.plugins.release:main"
+
+# Configuration management
 pai-validate-config = "pai.config.strict:main"
+
+
+# =============================================================================
+# PAI VERSION MANAGEMENT
+# =============================================================================
+#
+# Single source of truth for PAI version information.
+#
+# Update versions here, then execute:
+#
+#     pai-sync-versions --write
+#
+# CI validates that all generated version references remain synchronized.
+#
+# Independent version axes:
+#
+#   runtime:
+#       PAI backend and plugin runtime compatibility.
+#
+#   manifest_schema:
+#       Supported plugin manifest formats.
+#
+#   app:
+#       Flutter application compatibility.
+#
+# =============================================================================
+
+[tool.pai.versions]
+
+runtime = "1.0.0"
+
+manifest_schema_min = 1
+manifest_schema_max = 2
+
+min_supported_app = "1.0.0"
+app = "1.0.0"
+
+
+# =============================================================================
+# PLUGIN REGISTRY AND RELEASE MANAGEMENT
+# =============================================================================
+
+[tool.pai.plugins]
+
+# Registry structure:
+# <registry>/<plugin_id>/<version>/<platform>/manifest.json
+
+registry = "plugin_registry/plugins"
+manifest_name = "manifest.json"
+
+# Example: plugin/browser/v1.0.0
+tag_format = "plugin/{id}/v{version}"
+
+# Released plugin versions must never be modified.
+immutable_released_versions = true
+
+# Require changelog.summary when updating existing plugins.
+require_changelog_on_update = true
+
+# Reference used to identify previously released versions.
+base_ref = "origin/main"
+
+
+# =============================================================================
+# PYTHON PACKAGE DISCOVERY
+# =============================================================================
+
+[tool.setuptools.packages.find]
+
+# Source layout:
+# src/
+#   pai/
+#   scripts/
+
+where = ["src"]
+
+
+# =============================================================================
+# UV WORKSPACE
+# =============================================================================
+
 [tool.uv.workspace]
+
 members = [
     "device",
 ]
 
+# Resolve the device agent from the local workspace rather than PyPI.
 [tool.uv.sources]
+
 pai-device = { workspace = true }
 # CPU-only torch on Linux: the default PyPI wheel drags in ~4 GB of CUDA libs (nvidia-*, triton) the server
 # never uses (embeddings run on CPU). macOS/Windows keep the regular wheel.
@@ -109,22 +195,85 @@ name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
-testpaths = ["tests"]
-pythonpath = ["."]                                  # tests import each other as `tests.<area>.<module>`
-python_files = ["test_*.py"]
-python_classes = ["Test*"]
-python_functions = ["test_*"]
-addopts = "-v --strict-markers -m 'not integration'"      # skip integration by default
-markers = [
-    "asyncio: marks tests as asyncio",
-    "slow: marks tests as slow",
-    "integration: full kernel, slow, needs DB + network",
-]
+
+# =============================================================================
+# DEPENDENCY GROUPS
+# =============================================================================
+
+# Development dependencies are not required by production installations.
+#
+# Install using:
+#     uv sync --group dev
 
 [dependency-groups]
+
 dev = [
-    "pytest>=8.3.2",
-    "pytest-asyncio>=0.23.8",
+    # Formatting
+    "black==24.4.2",
+
+    # Testing
+    "pytest==8.3.2",
+    "pytest-asyncio==0.23.8",
+    "pytest-cov==5.0.0",
+
+    # Development HTTP testing
+    "httpx==0.29.0",
 ]
+
+
+# =============================================================================
+# CODE FORMATTING
+# =============================================================================
+
+[tool.black]
+
+line-length = 100
+target-version = ["py312"]
+
+
+# =============================================================================
+# STATIC TYPE CHECKING
+# =============================================================================
+
+[tool.mypy]
+
+python_version = "3.12"
+
+# Strict type checking.
+strict = true
+
+# Additional correctness checks.
+warn_unreachable = true
+warn_return_any = true
+
+# Require complete function annotations.
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
+# Improve diagnostic output.
+show_error_codes = true
+pretty = true
+
+
+# =============================================================================
+# TESTING
+# =============================================================================
+
+[tool.pytest.ini_options]
+
+# Automatically handle asynchronous tests.
+asyncio_mode = "auto"
+
+# Run from the repo root; tests import each other as `tests.<area>.<module>`.
+testpaths = ["tests"]
+pythonpath = ["."]
+
+# Available test markers.
+markers = [
+    "integration: full kernel tests requiring database and network access",
+]
+
+# Keep regular test runs fast.
+# Integration tests must be explicitly requested.
+
+addopts = "-ra -m 'not integration'"

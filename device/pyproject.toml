@@ -1,6 +1,14 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = [
+    "setuptools>=61.0",
+    "wheel",
+]
 build-backend = "setuptools.build_meta"
+
+
+# ============================================================
+# Project metadata
+# ============================================================
 
 [project]
 name = "pai-device"
@@ -8,38 +16,94 @@ version = "1.0.1.dev1"
 description = "PAI device agent: install on a device and connect it to a PAI backend"
 readme = "README.md"
 requires-python = ">=3.12"
-# Deliberately tiny: nothing from the backend (no pai package, FastAPI, SQLAlchemy, LLM SDKs ...).
+
+# Keep the device agent lightweight and independent of the backend.
+# Do not add backend dependencies such as FastAPI, SQLAlchemy, or LLM SDKs.
+
 dependencies = [
+    # Networking and communication
     "httpx>=0.27.0",
     "websockets>=12.0",
+
+    # Data validation and configuration
     "pydantic>=2.0",
-    "argcomplete>=3.0",
     "pyyaml>=6.0",
-    "packaging>=24.0",            # pai_update: version and channel rules
-    "cryptography>=42.0",         # pai_update: Ed25519 verification of signed update manifests
+    "packaging>=24.0",
+
+    # CLI
+    "argcomplete>=3.0",
+
+    # Security and signed updates
+    "cryptography>=42.0",
 ]
 
+
+# ============================================================
+# Optional dependencies
+# ============================================================
+
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
-# Microphone + speaker for `pai-device voice` (needs the PortAudio library, e.g. apt install libportaudio2)
-voice = ["sounddevice>=0.4"]
-# PDF text for the document index (Files plugin "Index documents"); without it PDFs are skipped
-documents = ["pypdf>=4.0"]
+
+# Development and testing
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+]
+
+# Microphone and speaker support for `pai-device voice`.
+# Requires the system PortAudio library (e.g. libportaudio2).
+voice = [
+    "sounddevice>=0.4",
+]
+
+# PDF text extraction for the document indexing plugin.
+# Without this extra, PDF files are skipped.
+documents = [
+    "pypdf>=4.0",
+]
+
+
+# ============================================================
+# Command-line entry points
+# ============================================================
 
 [project.scripts]
-pai-server = "pai_device._entry:main"      # the device agent (kept name; not the API server)
-pai-device = "pai_device.cli:entry"       # the CLI; no arguments / `run` starts the agent
-pai-update-launcher = "pai_update.launcher:main"   # runs the current version, restarts for updates, rolls back
-pai-updater = "pai_update.sidecar:main"             # Docker sidecar: updates the backend container by image digest
-pai-desktop-update = "pai_update.desktop:main"      # Linux desktop app: stage updates, apply at next launch, roll back
-pai-update-tool = "pai_update.tool:main"           # release side: keygen, describe, build + sign manifests, verify
+
+# Device agent
+pai-server = "pai_device._entry:main"
+pai-device = "pai_device.cli:entry"
+
+# Update management
+pai-update-launcher = "pai_update.launcher:main"
+pai-updater = "pai_update.sidecar:main"
+pai-desktop-update = "pai_update.desktop:main"
+pai-update-tool = "pai_update.tool:main"
+
+
+# ============================================================
+# Package discovery
+# ============================================================
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
+
+# ============================================================
+# Package data
+# ============================================================
+
 [tool.setuptools.package-data]
-pai_update = ["trusted_keys.json"]
+pai_update = [
+    "trusted_keys.json",
+]
+
+
+# ============================================================
+# Pytest configuration
+# ============================================================
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests"]
+testpaths = [
+    "tests",
+]

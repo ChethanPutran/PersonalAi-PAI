@@ -19,6 +19,7 @@ from pai.api.routes import observability as observability_routes
 from pai.api.routes import voice as voice_routes
 from pai.api.routes import admin as admin_routes
 from pai.api.routes import updates as updates_routes
+from pai.api.routes import home as home_routes
 from pai.api.admin.static_app import AdminStaticFiles, ADMIN_STATIC_DIR
 from pai.app_context import PAIAppContext
 from pai.security.tokens.auth import configure_jwt_secret
@@ -65,6 +66,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     app.add_exception_handler(RequestValidationError, request_validation_handler)
 
     # Routers
+    app.include_router(home_routes.router)  # public landing page at "/"
     app.include_router(auth.router, prefix=config.api.prefix)
     app.include_router(account_routes.router, prefix=config.api.prefix)
     app.include_router(devices.router, prefix=config.api.prefix)

@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -25,6 +25,7 @@ from pai.storage.models import ChatSessionModel
 from pai.api.dependencies import get_current_user
 from pai.app_context import get_app_context, get_orchestrator, get_db_session
 from pai.app_context import PAIAppContext
+from pai.llm.limits import UsageLimitExceeded
 from pai.orchestration.orchestrator import (
     OrchestrationError,
     TaskOrchestrator,
@@ -232,6 +233,20 @@ async def _run_chat(
     await repo.append_message(session_id, "user", request.message)
     await db_session.commit()
 
+    # 1b. Over the account's usage limit: say so plainly instead of failing a plan. Slash commands call no
+    # model, so they still run (/usage shows why).
+    guard = getattr(orchestrator, "usage_guard", None)
+    if guard is not None and not orchestrator.command_registry.is_command(request.message):
+        try:
+            await guard.check(user_id)
+        except UsageLimitExceeded as exc:
+            message = str(exc)
+            await repo.append_message(session_id, "assistant", message, status="failed",
+                                      metadata={"error": "usage_limit_exceeded"})
+            await db_session.commit()
+            return ChatResponse(message=message, status="failed", session_id=session_id,
+                                request_id=request_id, tasks=[])
+
     # 2. Run orchestrator (unchanged), but always pass the concrete session_id
     try:
         result = await asyncio.wait_for(
@@ -267,6 +282,12 @@ async def _run_chat(
             tasks=[],
         )
     
+    except UsageLimitExceeded as exc:          # the limit was reached while the request was running
+        message = str(exc)
+        await repo.append_message(session_id, "assistant", message, status="failed",
+                                  metadata={"error": "usage_limit_exceeded"})
+        await db_session.commit()
+        return ChatResponse(message=message, status="failed", session_id=session_id, tasks=[])
     except OrchestrationError as exc:
         logger.error("chat: orchestration error: {}", exc)
         message = f"Orchestration error: {exc}"
@@ -299,10 +320,13 @@ async def _run_chat(
     failed = list(result.get("failed") or [])
     tasks = _extract_tasks(results_raw)
     primary_task_id = tasks[0].task_id if tasks else None
-    message = _format_chat_message(
-        goal=request.message, status=status,
-        results=results_raw, failed=failed,
-    )
+    if results_raw and str(results_raw[0].get("capability") or "").startswith("command.") and result.get("message"):
+        message = str(result["message"])             # a slash command wrote its own reply: show it as is
+    else:
+        message = _format_chat_message(
+            goal=request.message, status=status,
+            results=results_raw, failed=failed,
+        )
 
     await repo.append_message(
         session_id, "assistant", message,
@@ -606,6 +630,15 @@ class ChatMessageOut(BaseModel):
     tasks: List[ChatTaskResult] = []
 
 
+class ChatSearchHit(BaseModel):
+    session: ChatSessionSummary
+    title_match: bool
+    matches: int = Field(description="Messages in this conversation that contain the text")
+    snippet: Optional[str] = None
+    message_id: Optional[str] = None
+    role: Optional[str] = None
+
+
 class ChatSessionDetail(BaseModel):
     session: ChatSessionSummary
     messages: List[ChatMessageOut]
@@ -622,6 +655,30 @@ def _session_summary(s) -> ChatSessionSummary:
         last_message_at=s.last_message_at,
         created_at=s.created_at, updated_at=s.updated_at,
     )
+
+
+@router.get("/commands")
+async def list_commands(context: PAIAppContext = Depends(get_app_context),
+                        user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Slash commands for the clients' "/" menu (the orchestrator's registry: one system for all of them)."""
+    return {"commands": [{"name": c.name, "usage": c.usage or f"/{c.name}", "summary": c.description}
+                         for c in context.orchestrator.command_registry.list_commands()]}
+
+
+@router.get("/search", response_model=List[ChatSearchHit])
+async def search_chats(
+    q: str = Query(..., min_length=1, max_length=200, description="Text to find in titles and messages"),
+    limit: int = Query(30, ge=1, le=100),
+    user_id: str = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+):
+    """Search your own conversations (title and message text) across every session."""
+    if not q.strip():
+        raise HTTPException(status_code=422, detail="Type something to search for")
+    hits = await ChatRepository(db_session).search(user_id, q, limit=limit)
+    return [ChatSearchHit(session=_session_summary(h["session"]), title_match=h["title_match"],
+                          matches=h["matches"], snippet=h["snippet"], message_id=h["message_id"], role=h["role"])
+            for h in hits]
 
 
 @router.get("/sessions", response_model=List[ChatSessionSummary])

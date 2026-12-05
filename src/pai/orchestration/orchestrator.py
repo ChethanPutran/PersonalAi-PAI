@@ -40,6 +40,7 @@ from pai.orchestration.execution_context import (
     ContextManager,
     ExecutionContext,
 )
+from pai.llm.cost import current_user
 from pai.orchestration.commands import (
     CommandRegistry,
     CommandResult,
@@ -160,9 +161,12 @@ class TaskOrchestrator(Manager):
         self.push_service = push_service
         self.prompts = prompt_registry
         self.prompt_tracker = prompt_tracker
+        self.usage_guard = None          # pai.llm.limits.UsageGuard, set by the app context
         self.command_registry = (                               
             command_registry or default_command_registry()
         )
+        from pai.orchestration.slash_commands import register_all   # /devices /tasks /plugins /calc ...
+        register_all(self.command_registry)
         self._initialized = False
         self.goal_tokens_trace_size = orchestrator_config.goal_tokens_trace_size
         self.memory_recall_limit = orchestrator_config.memory_recall_limit
@@ -361,7 +365,16 @@ class TaskOrchestrator(Manager):
     # PUBLIC API
     # =============================================================
 
-    async def run(
+    async def run(self, *, user_id: str, **kwargs: Any) -> Dict[str, Any]:
+        """Run a goal for ``user_id`` (arguments: see :meth:`_run`). Every LLM call made while it runs is
+        attributed to that user (per-account usage and limit); the attribution ends with the run."""
+        token = current_user.set(user_id)
+        try:
+            return await self._run(user_id=user_id, **kwargs)
+        finally:
+            current_user.reset(token)
+
+    async def _run(
         self,
         *,
         user_id: str,

@@ -21,8 +21,10 @@ _PUBLIC_PATHS: set[str] = {
     "/redoc",
     "/openapi.json",
     "/favicon.ico",
+    "/chat",                                      # the web chat shell (no data; its API calls need a token)
+    "/web-device.js",                             # static helper script of the web pages (no data)
     f"{API_PREFIX}/health",
-    f"{API_PREFIX}/system/health",                # the container health check (compose.yaml) calls this one
+    f"{API_PREFIX}/system/health",
     f"{API_PREFIX}/auth/register",
     f"{API_PREFIX}/auth/login",
     f"{API_PREFIX}/auth/refresh",
