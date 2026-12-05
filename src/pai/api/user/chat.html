@@ -44,6 +44,27 @@ button,textarea{font:inherit;color:inherit}
 .who{min-width:0;display:flex;flex-direction:column;line-height:1.25}
 .who b{font-size:.92rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .who small{color:var(--mut);font-size:.78rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* search */
+.sbox{margin:0 14px 10px;position:relative}
+.sbox input{width:100%;box-sizing:border-box;padding:8px 32px 8px 10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;font-size:.92rem}
+.sbox input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.sbox .clr{position:absolute;right:2px;top:2px;border:0;background:none;color:var(--mut);cursor:pointer;padding:6px 9px;border-radius:7px}
+.sbox .clr:hover{color:var(--fg)}
+.res{display:block;width:100%;text-align:left;border:0;background:none;color:var(--fg);cursor:pointer;border-radius:9px;padding:8px 10px;font:inherit}
+.res:hover,.res.on{background:var(--bg)}
+.res .rt{font-weight:600;font-size:.92rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.res .rs{color:var(--mut);font-size:.82rem;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.res .rm{color:var(--mut);font-size:.74rem;margin-top:2px}
+mark.hit{background:rgba(255,200,0,.35);color:inherit;border-radius:3px;padding:0 1px}
+mark.hit.cur{background:rgba(255,150,0,.65);outline:1px solid rgba(255,150,0,.9)}
+.main{position:relative}
+.fbtn{position:absolute;top:8px;right:14px;z-index:5;width:34px;height:34px;display:grid;place-items:center;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--mut);cursor:pointer}
+.fbtn:hover{color:var(--fg);border-color:var(--acc)}
+.find{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--bd);background:var(--side)}
+.find[hidden]{display:none}
+.find input{flex:1;min-width:0;padding:7px 10px;border:1px solid var(--bd);border-radius:9px;background:var(--bg);color:var(--fg);font:inherit;font-size:.92rem}
+.find .cnt{color:var(--mut);font-size:.82rem;min-width:62px;text-align:center}
+.find .btn{padding:5px 10px}
 /* main */
 .main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .bar{display:none;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--bd);background:var(--side)}
@@ -96,6 +117,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 .scrim{display:none}
 @media(max-width:820px){
   .app{grid-template-columns:1fr}
+  .fbtn{top:58px}
   .side{position:fixed;inset:0 auto 0 0;width:min(86vw,320px);z-index:40;transform:translateX(-102%);transition:transform .2s;box-shadow:0 0 40px rgba(0,0,0,.3)}
   body.open .side{transform:none}
   body.open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30}
@@ -111,6 +133,10 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
   <aside class="side" id="side">
     <div class="top"><a class="brand" href="/">PAI</a></div>
     <button class="btn primary" id="new">+ New chat</button>
+    <div class="sbox" role="search">
+      <input id="q" type="search" placeholder="Search chats" aria-label="Search your conversations" autocomplete="off" maxlength="200">
+      <button class="clr" id="qclr" type="button" aria-label="Clear search" hidden>✕</button>
+    </div>
     <div class="list" id="list" aria-label="Conversations"></div>
     <div class="foot">
       <a class="profile" href="/api/v1/account/settings" title="Your profile and settings">
@@ -129,6 +155,14 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 
   <div class="main">
     <div class="bar"><button class="btn ghost" id="menu" aria-label="Open menu">☰</button><div class="title" id="title">New chat</div><a class="btn ghost" href="/api/v1/account/settings" aria-label="Profile and settings" title="Profile and settings">⚙</a></div>
+    <button class="fbtn" id="findbtn" type="button" title="Find in this chat" aria-label="Find in this chat">🔎</button>
+    <div class="find" id="find" hidden role="search">
+      <input id="fq" type="search" placeholder="Find in this chat" aria-label="Find in this conversation" autocomplete="off" maxlength="200">
+      <span class="cnt" id="fcnt" aria-live="polite"></span>
+      <button class="btn ghost" id="fprev" type="button" aria-label="Previous match" title="Previous (Shift+Enter)">↑</button>
+      <button class="btn ghost" id="fnext" type="button" aria-label="Next match" title="Next (Enter)">↓</button>
+      <button class="btn ghost" id="fclose" type="button" aria-label="Close find" title="Close (Esc)">✕</button>
+    </div>
     <div class="scroll" id="scroll"><div class="thread" id="thread"></div></div>
     <div class="composer">
       <div class="banner" id="banner" hidden role="alert"></div>
@@ -242,6 +276,7 @@ let deviceNames = {};
 async function loadDevices(){ try { const { devices } = await api("/account/devices"); deviceNames = Object.fromEntries(devices.map(d => [d.id, d.name || "device"])); } catch {} }
 function setTitle(t){ $("title").textContent = t || "New chat"; document.title = (t ? t + " — " : "") + "PAI Chat"; }
 function renderList(){
+  if (searchTerm) return;
   const list = $("list"); list.replaceChildren();
   if (!sessions.length) { list.append(el("div", "empty-list", "No conversations yet.")); return; }
   for (const s of sessions) {
@@ -252,8 +287,9 @@ function renderList(){
     row.append(t, r, d); list.append(row);
   }
 }
+function refreshList(){ if (searchTerm) runSearch(); else renderList(); }
 async function loadSessions(){ try { sessions = await api("/chat/sessions?limit=100"); renderList(); } catch (e) { showBanner(e.message); } }
-async function openSession(id){
+async function openSession(id, term){
   if (busy) return;
   closeSide(); showBanner("");
   try {
@@ -261,24 +297,106 @@ async function openSession(id){
     sessionId = id; thread.replaceChildren();
     for (const m of d.messages) m.role === "user" ? addUser(m.content) : addHistoryBot(m);
     setTitle(d.session.title); history.replaceState(null, "", "?s=" + encodeURIComponent(id));
-    renderList(); stick = true; toBottom(true);
+    renderList();
+    stick = true; toBottom(true);
+    if (term) openFind(term); else if (!$("find").hidden) highlightThread($("fq").value.trim());
   } catch (e) { showBanner(e.message); }
 }
 function newChat(){
   if (busy) return;
-  sessionId = null; setTitle(""); history.replaceState(null, "", location.pathname);
+  closeFind(); sessionId = null; setTitle(""); history.replaceState(null, "", location.pathname);
   hello(); renderList(); closeSide(); showBanner(""); $("input").focus();
 }
 async function renameSession(s){
   const t = prompt("Rename conversation", s.title || ""); if (t == null || !t.trim() || t.trim() === s.title) return;
   try { await api("/chat/sessions/" + encodeURIComponent(s.id), { method: "PATCH", body: { title: t.trim().slice(0, 256) } });
-    s.title = t.trim(); if (s.id === sessionId) setTitle(s.title); renderList(); } catch (e) { showBanner(e.message); }
+    s.title = t.trim(); if (s.id === sessionId) setTitle(s.title); refreshList(); } catch (e) { showBanner(e.message); }
 }
 async function deleteSession(s){
   if (!confirm("Delete “" + (s.title || "Untitled") + "”? This can't be undone.")) return;
   try { await api("/chat/sessions/" + encodeURIComponent(s.id), { method: "DELETE" });
-    sessions = sessions.filter(x => x.id !== s.id); if (s.id === sessionId) { busy = false; newChat(); } else renderList(); } catch (e) { showBanner(e.message); }
+    sessions = sessions.filter(x => x.id !== s.id); if (s.id === sessionId) { busy = false; newChat(); } refreshList(); } catch (e) { showBanner(e.message); }
 }
+
+
+/* ---------- search: across conversations (sidebar) and inside this one ---------- */
+let searchTerm = "", searchSeq = 0, searchTimer = null;
+function markText(text, term){            // DOM nodes (never innerHTML): the text with the term highlighted
+  const frag = document.createDocumentFragment(), lo = text.toLowerCase(), t = term.toLowerCase();
+  let at = 0, i;
+  while (t && (i = lo.indexOf(t, at)) >= 0) {
+    if (i > at) frag.append(text.slice(at, i));
+    const m = el("mark", "hit", text.slice(i, i + t.length)); frag.append(m); at = i + t.length;
+  }
+  frag.append(text.slice(at)); return frag;
+}
+function renderResults(hits, term){
+  const list = $("list"); list.replaceChildren();
+  if (!hits.length) { list.append(el("div", "empty-list", "No chats match “" + term + "”.")); return; }
+  for (const h of hits) {
+    const b = el("button", "res" + (h.session.id === sessionId ? " on" : "")); b.type = "button";
+    const t = el("div", "rt"); t.append(markText(h.session.title || "Untitled", term));
+    b.append(t);
+    if (h.snippet) { const sn = el("div", "rs"); sn.append(h.role === "user" ? "You: " : "PAI: ", markText(h.snippet, term)); b.append(sn); }
+    const n = h.matches ? h.matches + (h.matches === 1 ? " message" : " messages") + " match" + (h.matches === 1 ? "es" : "") : "Title match";
+    b.append(el("div", "rm", n));
+    b.onclick = () => openSession(h.session.id, term);
+    list.append(b);
+  }
+}
+async function runSearch(){
+  const term = $("q").value.trim().replace(/\s+/g, " "); searchTerm = term;
+  $("qclr").hidden = !$("q").value;
+  if (!term) { renderList(); return; }
+  const seq = ++searchSeq;
+  try {
+    const hits = await api("/chat/search?q=" + encodeURIComponent(term) + "&limit=30");
+    if (seq === searchSeq && term === searchTerm) renderResults(hits, term);       // ignore answers to older keystrokes
+  } catch (e) { if (seq === searchSeq) showBanner(e.message); }
+}
+$("q").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); $("qclr").hidden = !$("q").value; });
+$("q").addEventListener("keydown", e => { if (e.key === "Escape") clearSearch(); });
+$("qclr").onclick = () => { clearSearch(); $("q").focus(); };
+function clearSearch(){ $("q").value = ""; searchTerm = ""; searchSeq++; $("qclr").hidden = true; renderList(); }
+
+/* find in the open conversation: wrap matches in <mark> (text nodes only, so message HTML stays intact) */
+let finds = [], findAt = -1;
+function unmark(){
+  for (const m of thread.querySelectorAll("mark.hit")) m.replaceWith(document.createTextNode(m.textContent));
+  thread.normalize(); finds = []; findAt = -1;
+}
+function highlightThread(term){
+  unmark(); if (!term) { $("fcnt").textContent = ""; return; }
+  const t = term.toLowerCase(), nodes = [], walk = document.createTreeWalker(thread, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) if (n.nodeValue.toLowerCase().includes(t)) nodes.push(n);
+  for (const n of nodes) { const f = markText(n.nodeValue, term); n.replaceWith(f); }
+  finds = [...thread.querySelectorAll("mark.hit")];
+  $("fcnt").textContent = finds.length ? "" : "No matches";
+  if (finds.length) gotoFind(0);
+}
+function gotoFind(i){
+  if (!finds.length) return;
+  if (findAt >= 0 && finds[findAt]) finds[findAt].classList.remove("cur");
+  findAt = (i + finds.length) % finds.length;
+  const m = finds[findAt]; m.classList.add("cur"); stick = false;
+  m.scrollIntoView({ block: "center", behavior: "smooth" });
+  $("fcnt").textContent = (findAt + 1) + " of " + finds.length;
+}
+function openFind(term){
+  $("find").hidden = false; const f = $("fq");
+  if (term != null) f.value = term;
+  f.focus(); f.select(); if (f.value.trim()) highlightThread(f.value.trim());
+}
+function closeFind(){ $("find").hidden = true; unmark(); $("fcnt").textContent = ""; $("fq").value = ""; }
+$("findbtn").onclick = () => $("find").hidden ? openFind() : closeFind();
+$("fclose").onclick = closeFind;
+$("fnext").onclick = () => gotoFind(findAt + 1);
+$("fprev").onclick = () => gotoFind(findAt - 1);
+$("fq").addEventListener("input", () => highlightThread($("fq").value.trim()));
+$("fq").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); if (!finds.length) highlightThread($("fq").value.trim()); else gotoFind(findAt + (e.shiftKey ? -1 : 1)); }
+  else if (e.key === "Escape") closeFind();
+});
 
 /* ---------- sending (SSE over fetch so the Authorization header works) ---------- */
 function setBusy(b){ busy = b; const s = $("send"); s.textContent = b ? "Stop" : "Send"; s.setAttribute("aria-label", b ? "Stop" : "Send"); }
@@ -305,7 +423,7 @@ async function send(text){
   addUser(text); const { m, b } = addBot();
   const status = el("div", "status"); const dots = el("span", "dots"); dots.append(el("i"), el("i"), el("i"));
   const stText = el("span", "", "Thinking"); status.append(dots, stText); b.append(status);
-  $("input").value = ""; autosize(); stick = true; toBottom(true); setBusy(true);
+  $("input").value = ""; autosize(); if (!$("find").hidden) closeFind(); stick = true; toBottom(true); setBusy(true);
   abort = new AbortController();
   let reply = "", final = null, failed = null;
   try {

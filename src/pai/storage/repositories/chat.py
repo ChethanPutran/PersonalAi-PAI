@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Callable, Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -42,6 +42,17 @@ def _json_safe(value):
     if isinstance(value, (list, tuple)):
         return [_json_safe(v) for v in value]
     return value
+
+def _snippet(text: str, query: str, width: int) -> str:
+    """A short, single-line excerpt of ``text`` around the first occurrence of ``query``."""
+    flat = " ".join((text or "").split())
+    at = flat.lower().find(query.lower())
+    if at < 0:
+        return flat[:width]
+    start = max(0, at - width // 3)
+    end = min(len(flat), start + width)
+    return ("…" if start else "") + flat[start:end] + ("…" if end < len(flat) else "")
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -144,6 +155,53 @@ class ChatRepository:
                 .offset(offset)
             )
             return list(result.scalars().all())
+
+    async def search(
+        self, user_id: str, query: str, *, limit: int = 30, snippet_chars: int = 140,
+    ) -> list[dict[str, Any]]:
+        """Find the user's conversations by title or message text (case-insensitive, never another user's).
+
+        One entry per conversation: ``session``, ``title_match``, ``matches`` (messages containing the text),
+        and ``snippet``/``message_id``/``role`` of the most recent matching message. Newest conversations first.
+        """
+        q = " ".join((query or "").split())
+        if not q:
+            return []
+        pattern = "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        async with self._session() as session:
+            titled = (await session.execute(
+                select(ChatSessionModel).where(
+                    ChatSessionModel.user_id == user_id,
+                    func.lower(ChatSessionModel.title).like(pattern, escape="\\"),
+                ))).scalars().all()
+            rows = (await session.execute(
+                select(ChatMessageModel, ChatSessionModel)
+                .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
+                .where(
+                    ChatSessionModel.user_id == user_id,                  # the ownership check is in the query itself
+                    ChatMessageModel.role.in_(("user", "assistant")),
+                    func.lower(ChatMessageModel.content).like(pattern, escape="\\"),
+                )
+                .order_by(ChatMessageModel.created_at.desc())
+                .limit(2000)
+            )).all()
+
+        found: dict[str, dict[str, Any]] = {}
+        for sess in titled:
+            found[sess.id] = {"session": sess, "title_match": True, "matches": 0,
+                              "snippet": None, "message_id": None, "role": None}
+        for msg, sess in rows:
+            e = found.setdefault(sess.id, {"session": sess, "title_match": False, "matches": 0,
+                                           "snippet": None, "message_id": None, "role": None})
+            e["matches"] += 1
+            if e["snippet"] is None:                                     # rows are newest first
+                e["snippet"], e["message_id"], e["role"] = _snippet(msg.content, q, snippet_chars), msg.id, msg.role
+
+        def recency(e):
+            s = e["session"]
+            return (s.last_message_at or s.created_at).timestamp()
+
+        return sorted(found.values(), key=recency, reverse=True)[:limit]
 
     async def get_session_with_messages(
         self, session_id: str, user_id: str,

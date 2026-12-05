@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -630,6 +630,15 @@ class ChatMessageOut(BaseModel):
     tasks: List[ChatTaskResult] = []
 
 
+class ChatSearchHit(BaseModel):
+    session: ChatSessionSummary
+    title_match: bool
+    matches: int = Field(description="Messages in this conversation that contain the text")
+    snippet: Optional[str] = None
+    message_id: Optional[str] = None
+    role: Optional[str] = None
+
+
 class ChatSessionDetail(BaseModel):
     session: ChatSessionSummary
     messages: List[ChatMessageOut]
@@ -654,6 +663,22 @@ async def list_commands(context: PAIAppContext = Depends(get_app_context),
     """Slash commands for the clients' "/" menu (the orchestrator's registry: one system for all of them)."""
     return {"commands": [{"name": c.name, "usage": c.usage or f"/{c.name}", "summary": c.description}
                          for c in context.orchestrator.command_registry.list_commands()]}
+
+
+@router.get("/search", response_model=List[ChatSearchHit])
+async def search_chats(
+    q: str = Query(..., min_length=1, max_length=200, description="Text to find in titles and messages"),
+    limit: int = Query(30, ge=1, le=100),
+    user_id: str = Depends(get_current_user),
+    db_session: AsyncSession = Depends(get_db_session),
+):
+    """Search your own conversations (title and message text) across every session."""
+    if not q.strip():
+        raise HTTPException(status_code=422, detail="Type something to search for")
+    hits = await ChatRepository(db_session).search(user_id, q, limit=limit)
+    return [ChatSearchHit(session=_session_summary(h["session"]), title_match=h["title_match"],
+                          matches=h["matches"], snippet=h["snippet"], message_id=h["message_id"], role=h["role"])
+            for h in hits]
 
 
 @router.get("/sessions", response_model=List[ChatSessionSummary])
