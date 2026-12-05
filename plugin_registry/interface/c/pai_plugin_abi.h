@@ -1,4 +1,3 @@
-// android/app/src/main/cpp/pai_plugin_abi.h
 #ifndef PAI_PLUGIN_ABI_H
 #define PAI_PLUGIN_ABI_H
 
@@ -24,8 +23,8 @@ typedef struct pai_plugin_module {
     int abi_version;
 
     const char* (*name)(void);
-    const char** (*capabilities)(size_t* out_count);
-    const char** (*permissions)(size_t* out_count);
+    const char* const* (*capabilities)(size_t* out_count);
+    const char* const* (*permissions)(size_t* out_count);
 
     int (*invoke)(
         const char* capability,

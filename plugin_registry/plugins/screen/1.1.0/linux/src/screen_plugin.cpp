@@ -154,7 +154,7 @@ pai::plugin::ResultMap DispatchScreen(
 
         std::string resolved;
         if (!pai::sys::PathInRoots(params.at("outputPath"), roots, resolved)) {
-            return Failure(error, "outputPath_outside_allowed_roots",
+            return Failure(error, "output_path_outside_allowed_roots",
                            {{"outputPath", params.at("outputPath")},
                             {"hint", "Set PAI_SCREEN_OUTPUT_ROOTS to allow additional directories."}});
         }

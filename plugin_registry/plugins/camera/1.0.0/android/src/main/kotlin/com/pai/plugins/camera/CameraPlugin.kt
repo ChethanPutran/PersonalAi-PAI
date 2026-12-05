@@ -54,7 +54,7 @@ class CameraPlugin : PluginModule {
             failure(e.code, e.message ?: e.code)
         } catch (t: Throwable) {
             Log.e(TAG, "invoke($capability) failed", t)
-            failure("camera_error", t.message ?: "The camera failed")
+            failure("device_error", t.message ?: "The camera failed")
         } finally {
             busy.unlock()
         }

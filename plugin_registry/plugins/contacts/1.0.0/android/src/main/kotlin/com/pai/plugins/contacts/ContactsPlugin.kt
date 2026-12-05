@@ -48,7 +48,7 @@ class ContactsPlugin : PluginModule {
             failure("permission_denied", "Contacts access has not been granted to PAI")
         } catch (t: Throwable) {
             Log.e(TAG, "invoke($capability) failed", t)
-            failure("contacts_error", t.message ?: "Contacts failed")
+            failure("device_error", t.message ?: "Contacts failed")
         }
     }
 

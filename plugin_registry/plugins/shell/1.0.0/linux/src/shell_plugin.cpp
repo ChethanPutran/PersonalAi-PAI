@@ -135,7 +135,17 @@ namespace
             {"stderr", result.stderr_data},
         };
         if (result.timed_out)
+        {
             out["timed_out"] = "true";
+            out["ok"] = "false";
+            out["error"] = "timeout";
+            out["message"] = "The command took too long and was stopped";
+        }
+        else if (result.exit_code != 0)
+        {
+            out["error"] = "command_failed";
+            out["message"] = "The command exited with code " + std::to_string(result.exit_code);
+        }
         return out;
     }
 

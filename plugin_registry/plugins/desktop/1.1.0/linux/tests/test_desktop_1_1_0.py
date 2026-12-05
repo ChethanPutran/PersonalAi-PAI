@@ -146,7 +146,7 @@ def test_clipboard_roundtrip_unicode_and_private_tempfile(make):
 
 
 def test_clipboard_write_requires_content(make):
-    assert make("xclip").call("clipboard.write")["error"] == "missing_required_param: content"
+    assert make("xclip").call("clipboard.write")["error"] == "missing_required_param"
 
 
 def test_clipboard_write_tool_failure(make):
@@ -198,7 +198,7 @@ def test_audio_play_rejects_option_injection(make, src):
 
 def test_audio_play_missing_file_and_params_and_tool(make, tmp_path):
     assert make("mpv").call("audio.play", {"path": str(tmp_path / "no.mp3")})["error"] == "file_not_found"
-    assert make("mpv").call("audio.play")["error"] == "missing url or path"
+    assert make("mpv").call("audio.play")["error"] == "missing_required_param"
     f = tmp_path / "a.wav"; f.write_bytes(b"x")
     assert make().call("audio.play", {"path": str(f)})["error"] == "no_audio_tool"
 
@@ -213,7 +213,7 @@ def test_audio_speak(make):
 
 
 def test_audio_speak_validation_and_failure(make):
-    assert make("spd-say").call("audio.speak")["error"] == "missing_required_param: text"
+    assert make("spd-say").call("audio.speak")["error"] == "missing_required_param"
     assert make("spd-say").call("audio.speak", {"text": "x" * 40000})["error"] == "text_too_long"
     assert make().call("audio.speak", {"text": "x"})["error"] == "no_tts_tool"
     r = make("spd-say").call("audio.speak", {"text": "x"}, env={"STUB_RC_SPD_SAY": "2"})
@@ -314,7 +314,7 @@ def test_notification_title_that_looks_like_a_flag_is_text(make):
 
 
 @pytest.mark.parametrize("params,err", [
-    ({}, "missing_required_param: title or message"),
+    ({}, "missing_required_param"),
     ({"title": "x", "urgency": "loud"}, "invalid_urgency"),
     ({"title": "x", "timeout_ms": "abc"}, "invalid_timeout_ms"),
     ({"title": "x", "timeout_ms": -1}, "invalid_timeout_ms"),
@@ -413,7 +413,7 @@ def test_launch_app_direct_exec_and_not_found(make):
 
 
 def test_launch_requires_app_or_url(make):
-    assert make().call("app.launch")["error"] == "missing app or url"
+    assert make().call("app.launch")["error"] == "missing_required_param"
 
 
 # ── app.launch across file types ────────────────────────────────────────────

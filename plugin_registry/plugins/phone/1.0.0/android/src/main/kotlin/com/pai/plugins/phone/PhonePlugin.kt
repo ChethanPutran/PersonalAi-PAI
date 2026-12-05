@@ -65,7 +65,7 @@ class PhonePlugin : PluginModule {
             failure("permission_denied", "Android has not allowed PAI to do that (${e.message ?: "permission"})")
         } catch (t: Throwable) {
             Log.e(TAG, "invoke($capability) failed", t)
-            failure("phone_error", t.message ?: "That did not work")
+            failure("device_error", t.message ?: "That did not work")
         }
     }
 

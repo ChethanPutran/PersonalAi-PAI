@@ -83,7 +83,7 @@ class ComputerControlPlugin : PluginModule {
             failure(ControlError("permission_denied", "Android refused that (${e.message ?: "security"})"))
         } catch (t: Throwable) {
             Log.e(TAG, "invoke($capability) failed", t)
-            failure(ControlError("control_error", t.message ?: "That did not work"))
+            failure(ControlError("device_error", t.message ?: "That did not work"))
         }
     }
 
@@ -154,10 +154,10 @@ class ComputerControlPlugin : PluginModule {
             val obs = last
             val wanted = p["observation_id"] as? String
             if (obs == null || (wanted != null && wanted != obs.id) || obs.nodes[id] == null) {
-                throw ControlError("stale_element", "That element is from an earlier screen. Call computer.observe again and use the new ids")
+                throw ControlError("stale_element", "That element is from an earlier screen. Call computer.observe again and use the new ids", STALE_FIX)
             }
             val node = obs.nodes[id] as AccessNode
-            if (!node.refresh()) throw ControlError("stale_element", "That element is no longer on screen. Call computer.observe again")
+            if (!node.refresh()) throw ControlError("stale_element", "That element is no longer on screen. Call computer.observe again", STALE_FIX)
             val (x, y) = TreeBuilder.center(node)
             return Target(node, id, x, y)
         }
@@ -220,7 +220,7 @@ class ComputerControlPlugin : PluginModule {
             bridge.activeRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let(::AccessNode)
                 ?: throw ControlError("no_text_field", "No text field is focused. Tap one first (computer.click) or pass element_id")
         }
-        if (!node.editable) throw ControlError("not_editable", "That element is not a text field")
+        if (!node.editable) throw ControlError("not_editable", "That element is not a text field", NOT_EDITABLE_FIX)
         if (node.password) throw ControlError("password_field", "PAI does not type into password fields. Type it yourself on the phone")
         Log.i(TAG, "type into ${node.viewId ?: node.className} (${text.length} characters)")      // never the text itself
         if (!node.focused) { node.info.performAction(AccessibilityNodeInfo.ACTION_FOCUS); node.info.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
@@ -339,7 +339,7 @@ class ComputerControlPlugin : PluginModule {
     private fun bool(v: Any?, default: Boolean) = when (v) { null -> default; is Boolean -> v; is String -> v.equals("true", true); else -> default }
 
     private fun failure(e: ControlError): Map<String, Any?> =
-        linkedMapOf<String, Any?>("ok" to false, "error" to e.code, "message" to (e.message ?: e.code)).also { if (e.howToFix != null) it["how_to_fix"] = e.howToFix }
+        linkedMapOf<String, Any?>("ok" to false, "error" to e.code, "message" to (e.message ?: e.code)).also { if (e.howToFix != null) { it["how_to_fix"] = e.howToFix; it["hint"] = e.howToFix } }
 
     override fun destroy() { ctx = null; last = null }
 
@@ -347,6 +347,8 @@ class ComputerControlPlugin : PluginModule {
         const val TAG = "PaiComputerKt"
         const val MAX_SHOT_SIDE = 1280
         const val SCROLL_SETTLE_MS = 250L
+        const val STALE_FIX = "Call computer.observe, then use the element ids from that new result. Do not repeat the same call."
+        const val NOT_EDITABLE_FIX = "Do not retry with this element_id. It is a container or button, not the input. Click it (computer.click) to focus the field, call computer.observe, then computer.type with the element whose role is \"input\" (or omit element_id to type into the focused field)."
         const val HOW_TO_FIX = "Open Android Settings > Accessibility > PAI computer control (it may be under Installed or Downloaded apps) and turn it on. You can turn it off the same way at any time."
     }
 }

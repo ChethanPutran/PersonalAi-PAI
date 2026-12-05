@@ -48,7 +48,7 @@ class LocationPlugin : PluginModule {
             failure("permission_denied", "Location access has not been granted to PAI")
         } catch (t: Throwable) {
             Log.e(TAG, "location.get failed", t)
-            failure("location_error", t.message ?: "Location failed")
+            failure("device_error", t.message ?: "Location failed")
         }
     }
 

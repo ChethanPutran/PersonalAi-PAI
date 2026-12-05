@@ -12,8 +12,10 @@ add_executable(${BINARY_NAME}
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 
+# The plugin C ABI header has ONE copy: plugin_registry/interface/c (repo root, two levels above frontend/linux).
 target_include_directories(${BINARY_NAME} PRIVATE
   "${FLUTTER_MANAGED_DIR}/cpp_client_wrapper/include"
+  "${CMAKE_SOURCE_DIR}/../../plugin_registry/interface/c"
 )
 
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
