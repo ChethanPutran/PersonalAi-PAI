@@ -16,6 +16,13 @@ from pai.tasks.models import Task, TaskResult, get_task_timeout, get_task_timeou
 
 
 
+# Plugin error codes that depend on the request or the screen, not on luck.
+NON_RETRYABLE_DEVICE_ERRORS = frozenset({
+    "stale_element", "not_editable", "no_text_field", "password_field",
+    "invalid_parameter", "unsupported", "accessibility_not_enabled", "permission_denied",
+})
+
+
 class DeviceExecutor(BaseExecutor):
     """
     Executes capabilities that live on a connected device.
@@ -287,6 +294,20 @@ class DeviceExecutor(BaseExecutor):
                     task_result.success = False
                     task_result.error = frame.error or "Device reported failure"
                     task_result.output = frame.result
+                elif isinstance(frame.result, dict) and frame.result.get("ok") is False:
+                    # The device answered, but the plugin says the action did not happen (e.g. Android
+                    # refused a gesture: {"ok": false, "error": "gesture_failed", "message": ...}).
+                    res = frame.result
+                    span.set_error("action_failed")
+                    task_result.success = False
+                    task_result.error = str(res.get("message") or res.get("error") or "Device action failed")
+                    task_result.output = res
+                    # Re-sending the identical call cannot fix these: the caller must change the
+                    # request (observe again, pick another element). The plugin may also say so itself.
+                    if "retryable" in res:
+                        task_result.retryable = bool(res["retryable"])
+                    elif res.get("error") in NON_RETRYABLE_DEVICE_ERRORS:
+                        task_result.retryable = False
                 else:
                     span.set_attribute("status", "completed")
                     task_result.success = True
