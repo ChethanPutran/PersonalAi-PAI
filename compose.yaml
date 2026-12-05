@@ -12,6 +12,9 @@ services:
     ports: ["8000:8000"]
     env_file: .env
     restart: unless-stopped
+    logging:               # cap Docker's console log (json-file is unlimited by default)
+      driver: json-file
+      options: { max-size: "50m", max-file: "3" }
     volumes:
       - pai-data:/app/data
       - pai-logs:/app/logs
