@@ -231,6 +231,13 @@ a startup check that configured models exist and that the planner/agent models s
 "Models & prices" table (`GET /system/models`). A model missing from the file still works: its cost is whatever the
 provider reports, else unknown.
 
+### Per-user LLM usage and limits
+
+- Every LLM call is attributed to the user who caused it (`CostTracker.current_user`, set by `TaskOrchestrator.run` and the agent supervisor). Totals are per calendar month (UTC) and survive restarts through the JSONL ledger.
+- An admin sets an account's monthly limit in USD (`PUT /system/users/{id}/usage-limit`, null = clear; stored in `users.usage_limit_usd`). `llm_cost.default_user_limit_usd` is the fallback for accounts without one (null = unlimited). Account limit beats the default.
+- Enforced in `LLMRouter` (`UsageGuard.check`, `pai/llm/limits.py`): a call is refused once used >= limit, so chat, voice and agents are all covered. `/chat` checks first and answers with a plain failed message. Slash commands call no model and keep working (`/usage` shows why). Calls with no user (system work) are never limited. Unpriced calls cost nothing, so they cannot be limited.
+- Users read their own figures at `GET /account/usage` (profile page); `GET /system/users/usage` lists every account (admin).
+
 ## Adding Things
 
 ### New API endpoint

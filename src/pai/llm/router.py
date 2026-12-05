@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import time
 from dataclasses import dataclass
-from typing import AsyncIterator, Dict, Optional
+from typing import Any, AsyncIterator, Dict, Optional
 
 from loguru import logger
 
@@ -19,7 +19,7 @@ from .models import (
     LLMStreamChunk,
 )
 from .breakdown import current_breakdown, role_breakdown
-from .cost import CostTracker, PriceBook, current_route
+from .cost import CostTracker, PriceBook, current_route, current_user
 from .provider import LLMProvider, create_provider
 
 
@@ -99,6 +99,8 @@ class LLMRouter:
         # Token/cost accounting shared by every provider this router creates (see pai.llm.cost).
         self.pricing: Dict[str, ModelPrice] = dict(pricing or {})
         self.cost_tracker = cost_tracker
+        # Per-account usage limit (pai.llm.limits.UsageGuard); set by the app. None = no limits enforced.
+        self.usage_guard: Optional[Any] = None
         default_provider = (
             default_config.provider if default_config else "openai"
         )
@@ -224,6 +226,12 @@ class LLMRouter:
     # ------------------------------------------------------------------
     # Streaming
     # ------------------------------------------------------------------
+    async def _enforce_usage_limit(self) -> None:
+        """Refuse the call if the user it is for has used up their limit (system work has no user: not limited)."""
+        user = current_user.get()
+        if user and self.usage_guard is not None:
+            await self.usage_guard.check(user)
+
     async def stream_request(
         self,
         request: LLMRequest,
@@ -231,6 +239,7 @@ class LLMRouter:
         route: Optional[str] = None,
     ) -> AsyncIterator[LLMStreamChunk]:
         """Stream a pre-built LLMRequest (same routing rules as ``generate_request``)."""
+        await self._enforce_usage_limit()
         selected_route = self.resolve_route(route)
         provider = self.get_provider(selected_route.provider)
         if not request.model:
@@ -265,6 +274,7 @@ class LLMRouter:
         assembled an LLMRequest and doesn't want the router's defaults
         applied on top.
         """
+        await self._enforce_usage_limit()
         tracer = get_tracer()
         selected_route = self.resolve_route(route)
         provider = self.get_provider(selected_route.provider)
@@ -305,6 +315,7 @@ class LLMRouter:
         max_tokens: Optional[int] = 1000,
         **extra,
     ) -> LLMResponse:
+        await self._enforce_usage_limit()
         tracer = get_tracer()
 
         selected_route = self.resolve_route(route)

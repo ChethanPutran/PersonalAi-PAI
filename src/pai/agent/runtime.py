@@ -20,6 +20,7 @@ from pai.agent.loop import Filter, LLMClient, PromptTemplate, ReactLoop
 from pai.agent.models import AgentEvent, AgentEventKind, AgentInfo, AgentSpec, AgentState
 from pai.agent.run import AgentRun
 from pai.llm.cost import current_user
+from pai.llm.limits import UsageLimitExceeded
 from pai.agent.tools import CapabilitySource, CapabilityTool, ToolRegistry, resolve_tool_patterns
 from pai.common.manager import Manager
 
@@ -97,6 +98,8 @@ class AgentRuntime(Manager):
             await self._loop.run(run)
         except asyncio.CancelledError:
             await run.mark_cancelled()
+        except UsageLimitExceeded:
+            await run.fail("usage_limit_reached")           # the owner's monthly limit: not a crash
         except Exception as exc:
             logger.exception("agent {} crashed", run.id)
             await run.fail(f"internal_error: {type(exc).__name__}")

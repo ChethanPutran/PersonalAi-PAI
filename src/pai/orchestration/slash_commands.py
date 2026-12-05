@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from pai.orchestration.commands import ChatCommand, CommandRegistry, CommandResult
@@ -158,15 +158,34 @@ def format_activity(out: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _money(v: Any) -> str:
+    return "unknown" if v is None else f"${float(v):.4f}"
+
+
 def format_usage(out: Dict[str, Any]) -> str:
-    t, cr = out.get("total") or {}, out.get("credits") or {}
-    money = lambda v: "unknown" if v is None else f"${float(v):.4f}"      # noqa: E731
-    lines = ["**LLM usage** (whole server)", "",
-             f"- Calls: {t.get('calls', 0)} · tokens: {t.get('total_tokens', 0)} · cost: {money(t.get('cost_usd'))}"]
-    if cr.get("remaining_usd") is not None:
-        lines.append(f"- Credits left: {money(cr.get('remaining_usd'))}")
-    for route, r in sorted((out.get("by_route") or {}).items()):
-        lines.append(f"- {_md(route)}: {r.get('calls', 0)} calls · {money(r.get('cost_usd'))}")
+    if out.get("scope") == "server":
+        t, cr = out.get("total") or {}, out.get("credits") or {}
+        lines = ["**LLM usage** (whole server)", "",
+                 f"- Calls: {t.get('calls', 0)} · tokens: {t.get('total_tokens', 0)} · cost: {_money(t.get('cost_usd'))}"]
+        if cr.get("remaining_usd") is not None:
+            lines.append(f"- Credits left: {_money(cr.get('remaining_usd'))}")
+        for route, r in sorted((out.get("by_route") or {}).items()):
+            lines.append(f"- {_md(route)}: {r.get('calls', 0)} calls · {_money(r.get('cost_usd'))}")
+        return "\n".join(lines)
+    if not out.get("tracked", True):
+        return "Usage tracking is switched off on this server."
+    lines = ["**Your usage this month**", ""]
+    if out.get("limit_usd") is None:
+        lines.append(f"- Spent: {_money(out.get('used_usd'))} · no limit is set")
+    else:
+        lines.append(f"- Spent: {_money(out.get('used_usd'))} of {_money(out.get('limit_usd'))} "
+                     f"({out.get('percent', 0)}%) · {_money(out.get('remaining_usd'))} left")
+    lines.append(f"- {out.get('calls', 0)} calls · {out.get('tokens', 0)} tokens")
+    if out.get("period_end"):
+        lines.append(f"- Resets on {datetime.fromtimestamp(out['period_end'], tz=timezone.utc):%d %B %Y} (UTC)")
+    if out.get("exceeded"):
+        lines += ["", "**You have reached your limit.** Questions to PAI are paused until it resets or an admin raises it; "
+                      "slash commands like this one still work."]
     return "\n".join(lines)
 
 
@@ -240,6 +259,15 @@ def _plugins_params(args: str) -> Dict[str, Any]:
     return {"plugin": args.strip()} if args.strip() else {}
 
 
+def _usage_params(args: str) -> Dict[str, Any]:
+    a = args.strip().lower()
+    if a in ("", "me", "my"):
+        return {}
+    if a == "server":
+        return {"scope": "server"}
+    raise CommandError("Usage: `/usage` or `/usage server` (admins)")
+
+
 def _activity_params(args: str) -> Dict[str, Any]:
     a = args.strip()
     if not a:
@@ -281,7 +309,8 @@ COMMANDS: List[SlashCommand] = [
                  _capabilities_params, format_capabilities, aliases=("can", "abilities")),
     SlashCommand("activity", "Recent plugin installs and removals", "/activity [count]", "account.activity",
                  _activity_params, format_activity),
-    SlashCommand("usage", "LLM usage and credits (admin only)", "/usage", "usage.get", lambda a: {}, format_usage),
+    SlashCommand("usage", "Your usage this month and limit (admins: /usage server)", "/usage [server]", "usage.get",
+                 _usage_params, format_usage),
     SlashCommand("memory", "Search what PAI remembers about you", "/memory <what>", "memory.search",
                  _text_param("query", "/memory <what>"), format_memory, aliases=("recall",)),
     SlashCommand("docs", "Search your indexed documents", "/docs <what>", "files.search",

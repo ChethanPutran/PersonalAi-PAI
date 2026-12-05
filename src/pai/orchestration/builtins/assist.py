@@ -29,7 +29,8 @@ def _int(params: Dict[str, Any], key: str, default: int, lo: int, hi: int) -> in
 
 
 def build_assist_capabilities(*, plugin_manager, capability_router, device_manager, memory_manager,
-                              session_factory, get_cost_tracker: Callable[[], Any]) -> List[BuiltinCapability]:
+                              session_factory, get_cost_tracker: Callable[[], Any],
+                              get_usage_guard: Callable[[], Any] = lambda: None) -> List[BuiltinCapability]:
 
     # ------------------------------------------------------------------ plugin.list
     async def _plugin_list(params: Dict[str, Any], *, user_id: str, **_):
@@ -71,18 +72,24 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
         names = {d.id: d.name for d in await device_manager.list_devices(user_id)}      # the caller's devices only
         return {"operations": [{**o, "device": names.get(o.get("device_id"))} for o in ops]}
 
-    # ------------------------------------------------------------------ usage.get (admin only: the tracker is server-wide)
+    # ------------------------------------------------------------------ usage.get
     async def _usage(params: Dict[str, Any], *, user_id: str, **_):
+        if str(params.get("scope") or "").lower() != "server":
+            guard = get_usage_guard()                                    # the caller's OWN usage and limit
+            if guard is None:
+                raise ValueError("usage tracking is switched off on this server")
+            return {"scope": "you", **await guard.status(user_id)}
+        # server-wide: the tracker has every account's calls in it, so only an admin may see the totals
         from pai.api.dependencies import user_is_admin
         async with session_factory() as session:
             if not await user_is_admin(session, user_id):
-                raise PermissionError("usage is server-wide, so only an admin can see it")
+                raise PermissionError("server-wide usage can only be seen by an admin")
         tracker = get_cost_tracker()
         if tracker is None:
             raise ValueError("LLM cost tracking is switched off on this server")
         s = tracker.summary(recent=0)
         keep = ("calls", "prompt_tokens", "completion_tokens", "total_tokens", "cost_usd", "unpriced_calls")
-        return {"since": s.get("since"), "credits": s.get("credits"),
+        return {"scope": "server", "since": s.get("since"), "credits": s.get("credits"),
                 "total": {k: v for k, v in (s.get("total") or {}).items() if k in keep},
                 "by_route": {r: {k: v for k, v in t.items() if k in keep} for r, t in (s.get("by_route") or {}).items()}}
 
@@ -145,8 +152,10 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
             handler=_activity),
         BuiltinCapability(
             id="usage.get",
-            description="Server-wide LLM token and cost usage and remaining credits. Admin only.",
-            parameters=obj({}), handler=_usage),
+            description=("The user's own LLM usage this month and their usage limit (how much is left). "
+                         "scope='server' shows the whole server's usage and credits instead (admin only)."),
+            parameters=obj({"scope": {"type": "string", "enum": ["you", "server"], "default": "you"}}),
+            handler=_usage),
         BuiltinCapability(
             id="memory.search",
             description=("Search what PAI remembers about the user (saved facts and past conversations). Use for 'what did "

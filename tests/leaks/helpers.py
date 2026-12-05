@@ -77,6 +77,8 @@ def isolated_config(tmp_path):
     c.memory.vector_store.persist_directory = str(tmp_path / "chroma")
     c.memory.procedural.path = str(tmp_path / "proc.json")
     c.tracing.persist_dir = str(tmp_path / "traces")
+    c.llm_cost.ledger_path = str(tmp_path / "llm_usage.jsonl")        # usage records must never reach the real ledger
+    c.llm_cost.credits_path = str(tmp_path / "llm_credits.json")
     c.logging.log_dir = tmp_path / "logs"
     # No model downloads / real engines in tests: voice uses the fakes unless a test replaces it.
     from pai.config.models.voice import STTProviderName, TTSProviderName

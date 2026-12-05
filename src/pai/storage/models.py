@@ -6,6 +6,7 @@ from typing import Any, Optional
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -120,6 +121,8 @@ class UserModel(Base):
     locale: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)      # e.g. "en", "hi-IN"
     # What the user told us about themselves (likes, interests, style ...): pai.users.profile.Personalization
     personalization: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    # Monthly LLM spend limit in USD, set by an admin. NULL = the server default (llm_cost.default_user_limit_usd).
+    usage_limit_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False,

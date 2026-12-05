@@ -25,6 +25,7 @@ from pai.storage.models import ChatSessionModel
 from pai.api.dependencies import get_current_user
 from pai.app_context import get_app_context, get_orchestrator, get_db_session
 from pai.app_context import PAIAppContext
+from pai.llm.limits import UsageLimitExceeded
 from pai.orchestration.orchestrator import (
     OrchestrationError,
     TaskOrchestrator,
@@ -232,6 +233,20 @@ async def _run_chat(
     await repo.append_message(session_id, "user", request.message)
     await db_session.commit()
 
+    # 1b. Over the account's usage limit: say so plainly instead of failing a plan. Slash commands call no
+    # model, so they still run (/usage shows why).
+    guard = getattr(orchestrator, "usage_guard", None)
+    if guard is not None and not orchestrator.command_registry.is_command(request.message):
+        try:
+            await guard.check(user_id)
+        except UsageLimitExceeded as exc:
+            message = str(exc)
+            await repo.append_message(session_id, "assistant", message, status="failed",
+                                      metadata={"error": "usage_limit_exceeded"})
+            await db_session.commit()
+            return ChatResponse(message=message, status="failed", session_id=session_id,
+                                request_id=request_id, tasks=[])
+
     # 2. Run orchestrator (unchanged), but always pass the concrete session_id
     try:
         result = await asyncio.wait_for(
@@ -267,6 +282,12 @@ async def _run_chat(
             tasks=[],
         )
     
+    except UsageLimitExceeded as exc:          # the limit was reached while the request was running
+        message = str(exc)
+        await repo.append_message(session_id, "assistant", message, status="failed",
+                                  metadata={"error": "usage_limit_exceeded"})
+        await db_session.commit()
+        return ChatResponse(message=message, status="failed", session_id=session_id, tasks=[])
     except OrchestrationError as exc:
         logger.error("chat: orchestration error: {}", exc)
         message = f"Orchestration error: {exc}"

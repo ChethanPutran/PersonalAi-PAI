@@ -97,6 +97,7 @@ async def _run(msg, result=None, *, raises=None):
     ("/can", "capability.list", {}),
     ("/activity 5", "account.activity", {"limit": 5}),
     ("/usage", "usage.get", {}),
+    ("/usage server", "usage.get", {"scope": "server"}),
     ("/memory my trip", "memory.search", {"query": "my trip"}),
     ("/docs flood cover", "files.search", {"query": "flood cover"}),
     ("/calc 5 km to miles", "calc.eval", {"expression": "5 km to miles"}),
@@ -138,8 +139,15 @@ def test_formatters():
     assert "p.3" in sc.format_docs({"results": [{"file": "a.pdf", "page": 3, "excerpt": "flood  cover\nyes"}]})
     assert "flood cover yes" in sc.format_docs({"results": [{"file": "a.pdf", "page": 3, "excerpt": "flood  cover\nyes"}]})
     assert sc.format_calc({"expression": "5 km to miles", "result": 3.1, "unit": "miles"}) == "`5 km to miles` = **3.1** miles"
-    assert "**$4.2000**" not in sc.format_usage({"total": {"calls": 1}, "credits": {"remaining_usd": 4.2}}) and "$4.2000" in sc.format_usage(
-        {"total": {"calls": 1}, "credits": {"remaining_usd": 4.2}})
+    server = sc.format_usage({"scope": "server", "total": {"calls": 1}, "credits": {"remaining_usd": 4.2}})
+    assert "whole server" in server and "$4.2000" in server
+    mine = sc.format_usage({"scope": "you", "used_usd": 1.0, "limit_usd": 4.0, "percent": 25.0, "remaining_usd": 3.0,
+                            "calls": 3, "tokens": 900, "period_end": 1767225600, "exceeded": False})
+    assert "$1.0000 of $4.0000 (25.0%)" in mine and "$3.0000 left" in mine and "Resets on 01 January 2026" in mine
+    assert "reached your limit" not in mine
+    assert "no limit is set" in sc.format_usage({"scope": "you", "used_usd": 0.5, "limit_usd": None, "calls": 1, "tokens": 1})
+    assert "reached your limit" in sc.format_usage({"scope": "you", "used_usd": 4.0, "limit_usd": 4.0, "percent": 100.0,
+                                                    "remaining_usd": 0.0, "exceeded": True, "calls": 1, "tokens": 1})
     assert "don't have anything saved" in sc.format_memory({"query": "x", "results": []})
     conv = sc.format_time({"from": {"display": "Thursday 01 January 2026, 15:00", "timezone": "Europe/London"},
                            "to": {"display": "Friday 02 January 2026, 00:00", "timezone": "Asia/Tokyo"}})

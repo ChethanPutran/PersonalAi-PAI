@@ -52,10 +52,10 @@ class FakeMemory:
             episodic=[RecalledMemory(layer=MemoryLayer.EPISODIC, text="We planned a trip to Goa")])
 
 
-def caps(session_factory, tracker=None, memory=None, pm=None, dm=None):
+def caps(session_factory, tracker=None, memory=None, pm=None, dm=None, guard=None):
     built = build_assist_capabilities(plugin_manager=pm or FakePM(), capability_router=FakeRouter(), device_manager=dm or FakeDM(),
                                       memory_manager=memory or FakeMemory(), session_factory=session_factory,
-                                      get_cost_tracker=lambda: tracker)
+                                      get_cost_tracker=lambda: tracker, get_usage_guard=lambda: guard)
     return {c.id: c for c in built}
 
 
@@ -112,21 +112,41 @@ class Tracker:
 
 
 @pytest.mark.asyncio
-async def test_usage_is_admin_only(session_factory):
+async def test_server_wide_usage_is_admin_only(session_factory):
     async with session_factory() as s:
         s.add(UserModel(id="adm", email="adm@x.io", hashed_password="x", is_admin=True))
         s.add(UserModel(id="usr", email="usr@x.io", hashed_password="x", is_admin=False))
         await s.commit()
     c = caps(session_factory, tracker=Tracker())["usage.get"]
-    with pytest.raises(PermissionError):
-        await c.handler({}, user_id="usr")
-    with pytest.raises(PermissionError):
-        await c.handler({}, user_id="nobody")
-    out = await c.handler({}, user_id="adm")
-    assert out["credits"] == {"remaining_usd": 4.2} and out["total"] == {"calls": 3, "cost_usd": 0.5}
-    assert "recent" not in out and out["by_route"]["chat"]["calls"] == 2
+    for who in ("usr", "nobody"):
+        with pytest.raises(PermissionError):
+            await c.handler({"scope": "server"}, user_id=who)
+    out = await c.handler({"scope": "server"}, user_id="adm")
+    assert out["scope"] == "server" and out["credits"] == {"remaining_usd": 4.2}
+    assert out["total"] == {"calls": 3, "cost_usd": 0.5} and "recent" not in out and out["by_route"]["chat"]["calls"] == 2
     with pytest.raises(ValueError):
-        await caps(session_factory, tracker=None)["usage.get"].handler({}, user_id="adm")
+        await caps(session_factory, tracker=None)["usage.get"].handler({"scope": "server"}, user_id="adm")
+
+
+class FakeGuard:
+    def __init__(self):
+        self.asked = []
+
+    async def status(self, user_id):
+        self.asked.append(user_id)
+        return {"used_usd": 1.0, "limit_usd": 4.0, "exceeded": False}
+
+
+@pytest.mark.asyncio
+async def test_usage_defaults_to_the_callers_own_numbers_for_everyone():
+    guard = FakeGuard()
+    c = caps(None, guard=guard)["usage.get"]
+    out = await c.handler({}, user_id="usr")                    # no admin check, no tracker: only their own status
+    assert out == {"scope": "you", "used_usd": 1.0, "limit_usd": 4.0, "exceeded": False} and guard.asked == ["usr"]
+    await c.handler({"scope": "you"}, user_id="other")
+    assert guard.asked == ["usr", "other"]
+    with pytest.raises(ValueError):
+        await caps(None, guard=None)["usage.get"].handler({}, user_id="usr")
 
 
 @pytest.mark.asyncio

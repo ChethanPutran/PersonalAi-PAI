@@ -161,6 +161,7 @@ class TaskOrchestrator(Manager):
         self.push_service = push_service
         self.prompts = prompt_registry
         self.prompt_tracker = prompt_tracker
+        self.usage_guard = None          # pai.llm.limits.UsageGuard, set by the app context
         self.command_registry = (                               
             command_registry or default_command_registry()
         )

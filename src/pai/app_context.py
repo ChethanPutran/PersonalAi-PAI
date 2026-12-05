@@ -181,6 +181,12 @@ def create_app_context(config: Config) -> PAIAppContext:
                            cost_tracker=cost_tracker)
     for _role, _model in (config.llm_routes or {}).items():
         llm_router.register_route(_role, llm_router.default_route.provider, _model)
+    # Per-account monthly usage limit (set by an admin; see pai.llm.limits). Enforced in the router, so chat, voice
+    # and agents are all covered; the orchestrator and the account routes read the same guard.
+    from pai.llm.limits import UsageGuard
+    usage_guard = UsageGuard(cost_tracker, database.sessionmaker,
+                             default_limit_usd=config.llm_cost.default_user_limit_usd)
+    llm_router.usage_guard = usage_guard
     chat_repo = ChatRepository(session_factory=database.sessionmaker)
 
     prompt_guard = PromptGuard(config.prompts.guard)
@@ -352,6 +358,7 @@ def create_app_context(config: Config) -> PAIAppContext:
                                   embedding_model=vs_cfg.embeddings.model_name)),
         plugin_manager, device_manager)
     orchestrator.documents = document_service
+    orchestrator.usage_guard = usage_guard
     for cap in build_document_capabilities(document_service):
         builtin_registry.register(cap)
 
@@ -359,7 +366,8 @@ def create_app_context(config: Config) -> PAIAppContext:
     for cap in build_assist_capabilities(
             plugin_manager=plugin_manager, capability_router=capability_router, device_manager=device_manager,
             memory_manager=memory_manager, session_factory=database.sessionmaker,
-            get_cost_tracker=lambda: getattr(orchestrator.planner.llm, "cost_tracker", None)):
+            get_cost_tracker=lambda: getattr(orchestrator.planner.llm, "cost_tracker", None),
+            get_usage_guard=lambda: usage_guard):
         builtin_registry.register(cap)
 
     session_manager = SessionManager(session_factory=database.factory)

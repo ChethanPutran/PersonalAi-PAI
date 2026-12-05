@@ -185,6 +185,21 @@ async def change_password(payload: PasswordChange, user_id: str = Depends(get_cu
 
 
 # ============================================================
+# Usage (the user's own LLM usage this month and the limit an admin set)
+# ============================================================
+
+@router.get("/usage")
+async def my_usage(context: PAIAppContext = Depends(get_app_context),
+                   user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """This month's LLM usage for the signed-in user, and the monthly limit that applies (``limit_usd`` is null when
+    there is none). Only ever the caller's own numbers."""
+    guard = getattr(context.orchestrator, "usage_guard", None)
+    if guard is None:
+        raise HTTPException(status_code=503, detail="Usage tracking is not available")
+    return await guard.status(user_id)
+
+
+# ============================================================
 # Devices (with the remote-access switches)
 # ============================================================
 
