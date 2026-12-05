@@ -1,5 +1,7 @@
 {
   "_comment": "Public keys (never private ones) that may sign update manifests. Add yours with: pai-update-tool keygen. An empty list means NO update is ever installed.",
-  "keys": {},
+  "keys": {
+    "47e69bc7e6bf6b3f": "RicdEZgNOn179+RTJzGfiR28hgl4804B7a5VbIjpnUs="
+  },
   "revoked": []
 }
