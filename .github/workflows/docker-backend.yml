@@ -1,0 +1,55 @@
+# Build the backend image and push it to GitHub Container Registry after tests pass on main.
+#   ghcr.io/<owner>/pai-backend:latest      moving tag (what the server / Watchtower follows)
+#   ghcr.io/<owner>/pai-backend:sha-<commit> immutable, for rollbacks
+# No secrets to set up: GITHUB_TOKEN can push to ghcr.io for this repo.
+
+name: docker-backend
+
+on:
+  # Only after the `tests` workflow (see tests.yml) has passed on a push to main.
+  # workflow_run has no `paths:` filter: doc-only commits never reach here because tests.yml skips them.
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: docker-backend
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}   # the commit that was tested
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/pai-backend
+          tags: |
+            type=raw,value=latest
+            type=raw,value=sha-${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.backend
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

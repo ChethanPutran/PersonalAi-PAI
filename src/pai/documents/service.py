@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pai.documents.index import FILES_PLUGIN_IDS, DocumentIndex, policy_from_effective
+from pai.documents.index import FILES_PLUGIN_IDS, SERVER_DEVICE_ID, DocumentIndex, policy_from_effective
 from pai.security.remote_access import remote_access_denial
 
 
 class DocumentService:
-    def __init__(self, index: DocumentIndex, plugin_manager: Any, device_manager: Any) -> None:
+    def __init__(self, index: DocumentIndex, plugin_manager: Any, device_manager: Any, uploads: Any = None) -> None:
         self.index = index
+        self.uploads = uploads                  # DocumentUploads: files the user uploaded to the backend
         self.plugins = plugin_manager
         self.devices = device_manager
 
@@ -38,6 +39,8 @@ class DocumentService:
             policy = await self.policy_for(did)
             if policy is not None:
                 out[did] = policy
+        if self.uploads is not None and device_id in (None, SERVER_DEVICE_ID):
+            out[SERVER_DEVICE_ID] = {}          # the user's own uploads: no device, no folder boundary, always theirs
         return out
 
     async def search(self, user_id: str, query: str, *, source_device_id: Optional[str], limit: int = 5,

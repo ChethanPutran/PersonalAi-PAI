@@ -38,7 +38,9 @@ class AuthService extends ChangeNotifier {
 
   static String _normalizeHostOnly(String url) {
     var s = url.trim();
-    while (s.endsWith('/')) s = s.substring(0, s.length - 1);
+    while (s.endsWith('/')) {
+      s = s.substring(0, s.length - 1);
+    }
     final match = RegExp(r'/api/v\d+$').firstMatch(s);
     if (match != null) {
       debugPrint(

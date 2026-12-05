@@ -1,0 +1,113 @@
+"""Capabilities the planner (and agents are NOT given these: ``watch.*`` is not an agent tool) uses to watch a job."""
+from __future__ import annotations
+
+from typing import Any, Dict, Optional
+
+from pydantic import ValidationError
+
+from pai.orchestration.builtin_capabilities import BuiltinCapability
+from pai.watch.models import LogTarget, ProcessTarget, WatchSpec
+from pai.watch.service import WatchService
+
+
+async def _resolve_device(service: WatchService, user_id: str, wanted: Optional[str], source: Optional[str]) -> str:
+    """A device id, or a device NAME the user said ("my server"), or the one the request came from."""
+    devices = await service._devices.list_devices(user_id)
+    if wanted:
+        w = wanted.strip().lower()
+        hit = next((d for d in devices if d.id == wanted), None) or \
+            next((d for d in devices if (d.name or "").lower() == w), None) or \
+            next((d for d in devices if w in (d.name or "").lower()), None)
+        if hit:
+            return hit.id
+    elif source and any(d.id == source for d in devices):
+        return source
+    names = ", ".join(f"{d.name} ({d.type})" for d in devices) or "none"
+    raise ValueError(("Which device should I watch it on? " if not wanted else f"I do not know a device called {wanted!r}. ")
+                     + f"Your devices: {names}.")
+
+
+def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
+    async def _create(params: Dict[str, Any], *, user_id: str, task: Any = None, **_):
+        source = (getattr(task, "metadata", None) or {}).get("source_device_id")
+        device_id = await _resolve_device(service, user_id, params.get("device") or params.get("device_id"), source)
+        try:
+            process = ProcessTarget(**params["process"]) if params.get("process") else None
+            log = LogTarget(**params["log"]) if params.get("log") else None
+            spec = WatchSpec(process=process, log=log, interval_seconds=int(params.get("interval_seconds") or 30),
+                             notify_stall=bool(params.get("notify_stall", True)),
+                             expires_after_hours=int(params.get("expires_after_hours") or 72))
+        except (ValidationError, TypeError, ValueError) as exc:
+            raise ValueError(f"invalid watch: {exc}") from exc
+        try:
+            view = await service.create(user_id, device_id=device_id, name=str(params.get("name") or ""),
+                                        spec=spec, source_device_id=source)
+        except PermissionError as exc:
+            raise ValueError(str(exc)) from exc
+        return {**view, "hint": "I will notify you when it finishes, fails or looks stuck. Ask me how it is going any time."}
+
+    async def _list(params: Dict[str, Any], *, user_id: str, **_):
+        return {"watches": service.list(user_id, active_only=bool(params.get("active_only", False)))}
+
+    async def _status(params: Dict[str, Any], *, user_id: str, **_):
+        wid = params.get("watch_id")
+        if wid:
+            try:
+                return service.get(user_id, str(wid))
+            except KeyError as exc:
+                raise ValueError(str(exc)) from exc
+        rows = service.list(user_id, active_only=True) or service.list(user_id)[:3]
+        if not rows:
+            return {"watches": [], "summary": "You are not watching anything."}
+        return {"watches": rows, "summary": " | ".join(r["summary"] for r in rows)}
+
+    async def _stop(params: Dict[str, Any], *, user_id: str, **_):
+        try:
+            return await service.stop(user_id, str(params["watch_id"]))
+        except KeyError as exc:
+            raise ValueError(str(exc)) from exc
+
+    watch_id = {"watch_id": {"type": "string"}}
+    return [
+        BuiltinCapability(
+            id="watch.create",
+            description=(
+                "Watch a long-running job on one of the user's devices (a model training run, a build, a download, "
+                "a server process) and notify the user when it finishes, fails or gets stuck. Look at a `process` "
+                "(pid, program name, or part of its command line) and/or a `log` file (patterns that mean done or "
+                "failed, and an optional progress pattern with named groups like (?P<step>\\d+)/(?P<total>\\d+) "
+                "so the user can ask how far it is). The device checks it locally every `interval_seconds` "
+                "(default 30); nothing is polled from here. Use this for 'tell me when X finishes/crashes' and "
+                "'keep an eye on X'. `device` is the device's name (or id); leave it out for the device the request "
+                "came from."),
+            parameters={"type": "object", "properties": {
+                "name": {"type": "string", "description": "Short label, e.g. 'LLM training'."},
+                "device": {"type": "string", "description": "Device name or id where the job runs."},
+                "process": {"type": "object", "properties": {
+                    "pid": {"type": "integer"}, "name": {"type": "string"},
+                    "cmdline_contains": {"type": "string", "description": "e.g. 'train.py'"}}},
+                "log": {"type": "object", "properties": {
+                    "path": {"type": "string", "description": "Absolute path of the log file."},
+                    "done_patterns": {"type": "array", "items": {"type": "string"}, "description": "Regexes meaning it finished."},
+                    "error_patterns": {"type": "array", "items": {"type": "string"},
+                                       "description": "Regexes meaning it failed. Default: Traceback, CUDA out of memory..."},
+                    "progress_pattern": {"type": "string", "description": "Regex with named groups, for status."},
+                    "stall_seconds": {"type": "integer", "description": "Alert if the log is silent this long."}},
+                    "required": ["path"]},
+                "interval_seconds": {"type": "integer", "default": 30},
+                "notify_stall": {"type": "boolean", "default": True},
+                "expires_after_hours": {"type": "integer", "default": 72},
+            }}, handler=_create),
+        BuiltinCapability(
+            id="watch.status",
+            description=("How a watched job is going right now (running or not, progress such as step and loss, when "
+                         "the log was last written, any failure). Use it for 'how is my training going?'. With no "
+                         "watch_id it reports all active watches."),
+            parameters={"type": "object", "properties": watch_id}, handler=_status),
+        BuiltinCapability(
+            id="watch.list", description="List the user's watches (active and recently finished).",
+            parameters={"type": "object", "properties": {"active_only": {"type": "boolean"}}}, handler=_list),
+        BuiltinCapability(
+            id="watch.stop", description="Stop watching a job.",
+            parameters={"type": "object", "properties": watch_id, "required": ["watch_id"]}, handler=_stop),
+    ]

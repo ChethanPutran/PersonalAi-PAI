@@ -1,0 +1,258 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pai_mobile/transfer/transfer_api.dart';
+import 'package:pai_mobile/transfer/transfer_handler.dart';
+import 'package:pai_mobile/transfer/transfer_policy.dart';
+
+final Uint8List data = Uint8List.fromList(List.generate(25600, (i) => i % 251));
+final String sha = sha256.convert(data).toString();
+const tid = 'xfer_0123456789abcdef';
+
+class FakeApi implements TransferApi {
+  FakeApi({Uint8List? blob}) : blob = blob ?? data;
+  final Uint8List blob;
+  final uploaded = BytesBuilder();
+  List<dynamic>? begun;
+  bool finished = false;
+  String? completed;
+  String? failed;
+  int failChunks = 0;
+  int? dropDownloadAfter;
+  final downloads = <int>[];
+
+  @override
+  Future<Map<String, dynamic>> begin(String t, int size, String sha256, String filename) async {
+    begun = [size, sha256, filename];
+    return {'received': uploaded.length};
+  }
+
+  @override
+  Future<Map<String, dynamic>> get(String t) async => {'received': uploaded.length};
+
+  @override
+  Future<int> putChunk(String t, int offset, List<int> d) async {
+    if (failChunks > 0) {
+      failChunks--;
+      throw const SocketException('boom');
+    }
+    expect(offset, uploaded.length);
+    uploaded.add(d);
+    return uploaded.length;
+  }
+
+  @override
+  Future<void> finish(String t) async => finished = true;
+  @override
+  Future<void> complete(String t, String? savedAs) async => completed = savedAs;
+  @override
+  Future<void> fail(String t, String reason) async => failed = reason;
+
+  @override
+  Stream<List<int>> download(String t, {int offset = 0}) async* {
+    downloads.add(offset);
+    var sent = 0;
+    for (var i = offset; i < blob.length; i += 5000) {
+      if (dropDownloadAfter != null && sent >= dropDownloadAfter!) {
+        dropDownloadAfter = null;
+        throw const SocketException('connection dropped');
+      }
+      yield blob.sublist(i, i + 5000 > blob.length ? blob.length : i + 5000);
+      sent += 5000;
+    }
+  }
+}
+
+late Directory home;
+
+TransferHandler makeHandler(FakeApi api, {Map<String, dynamic>? config, int maxBytes = kTransferMaxBytes, bool android = false, List<String>? appRoots}) {
+  return TransferHandler(
+    api: api,
+    policy: TransferPolicy(
+      config: () async => config,
+      isAndroid: android,
+      home: home.path,
+      appRoots: () async => appRoots ?? [home.path],
+    ),
+    defaultDir: () async => '${home.path}/PAI Transfers',
+    home: home.path,
+    maxBytes: maxBytes,
+    isAndroid: android,
+    sleep: (_) async {},
+  );
+}
+
+Map<String, dynamic> recv({String? dest, int? size, String? sha256v, Object? max}) => {
+      'type': 'transfer.download',
+      'transfer_id': tid,
+      'filename': 'model.bin',
+      'size': size ?? data.length,
+      'sha256': sha256v ?? sha,
+      'dest_path': dest,
+      'max_bytes': max,
+    };
+
+Map<String, dynamic> send(String path) => {'type': 'transfer.upload', 'transfer_id': tid, 'path': path};
+
+void main() {
+  setUp(() => home = Directory.systemTemp.createTempSync('pai_transfer_'));
+  tearDown(() => home.deleteSync(recursive: true));
+
+  group('receiving', () {
+    test('a file lands in PAI Transfers with the right content and no partial file is left', () async {
+      final api = FakeApi();
+      await makeHandler(api).handle(recv());
+      final f = File('${home.path}/PAI Transfers/model.bin');
+      expect(f.readAsBytesSync(), data);
+      expect(api.completed, f.path);
+      expect(api.failed, isNull);
+      expect(Directory('${home.path}/PAI Transfers').listSync().where((e) => e.path.contains('.pai-')), isEmpty);
+    });
+
+    test('an existing file is never overwritten', () async {
+      Directory('${home.path}/PAI Transfers').createSync();
+      File('${home.path}/PAI Transfers/model.bin').writeAsStringSync('precious');
+      final api = FakeApi();
+      await makeHandler(api).handle(recv());
+      expect(File('${home.path}/PAI Transfers/model.bin').readAsStringSync(), 'precious');
+      expect(File('${home.path}/PAI Transfers/model (1).bin').readAsBytesSync(), data);
+      expect(api.completed, endsWith('model (1).bin'));
+    });
+
+    test('a wrong checksum is discarded and reported', () async {
+      final api = FakeApi(blob: Uint8List.fromList([...data.sublist(0, data.length - 1), 9]));
+      await makeHandler(api).handle(recv());
+      expect(api.failed, contains('checksum'));
+      expect(api.completed, isNull);
+      expect(Directory('${home.path}/PAI Transfers').listSync(), isEmpty);
+    });
+
+    test('a dropped connection resumes from what was already written', () async {
+      final api = FakeApi()..dropDownloadAfter = 10000;
+      await makeHandler(api).handle(recv());
+      expect(File('${home.path}/PAI Transfers/model.bin').readAsBytesSync(), data);
+      expect(api.downloads.first, 0);
+      expect(api.downloads[1], 10000);
+    });
+
+    test('destinations: a folder or a file path inside allowed places; system and secret ones are refused', () async {
+      Directory('${home.path}/Documents').createSync();
+      final a = FakeApi();
+      await makeHandler(a).handle(recv(dest: '${home.path}/Documents/'));
+      expect(File('${home.path}/Documents/model.bin').existsSync(), isTrue);
+      final b = FakeApi();
+      await makeHandler(b).handle(recv(dest: '${home.path}/Documents/renamed.bin'));
+      expect(File('${home.path}/Documents/renamed.bin').readAsBytesSync(), data);
+      for (final bad in ['/etc/cron.d/', '${home.path}/.ssh/', '/proc/']) {
+        final c = FakeApi();
+        await makeHandler(c).handle(recv(dest: bad));
+        expect(c.completed, isNull, reason: bad);
+        expect(c.failed, contains('will not save a file there'), reason: bad);
+      }
+    });
+
+    test('the Files plugin rules apply: allowed folders, and read-only means nothing is written', () async {
+      final ok = Directory('${home.path}/inbox')..createSync();
+      final cfg = {'allowedPaths': [ok.path], 'deniedPaths': <String>[], 'readOnly': false};
+      final a = FakeApi();
+      await makeHandler(a, config: cfg).handle(recv(dest: '${home.path}/elsewhere/'));
+      expect(a.completed, isNull);
+      expect(a.failed, isNotNull);
+      final b = FakeApi();
+      await makeHandler(b, config: cfg).handle(recv(dest: '${ok.path}/'));
+      expect(b.completed, isNotNull);
+      final c = FakeApi();
+      await makeHandler(c, config: {...cfg, 'readOnly': true}).handle(recv(dest: '${ok.path}/'));
+      expect(c.completed, isNull);
+      expect(c.failed, contains('read-only'));
+    });
+
+    test('too big or invalid transfers are refused before anything is written', () async {
+      final a = FakeApi();
+      await makeHandler(a, maxBytes: 1000).handle(recv());
+      expect(a.failed, contains('larger'));
+      final b = FakeApi();
+      await makeHandler(b).handle(recv(sha256v: 'short'));
+      expect(b.failed, contains('invalid'));
+      expect(Directory('${home.path}/PAI Transfers').existsSync(), isFalse);
+    });
+
+    test('a phone only receives into the PAI app folders unless more were allowed', () async {
+      final api = FakeApi();
+      await makeHandler(api, android: true, appRoots: ['${home.path}/appfiles']).handle(recv(dest: '${home.path}/Download/'));
+      expect(api.failed, contains('only shares'));
+      final ok = FakeApi();
+      Directory('${home.path}/appfiles').createSync();
+      await makeHandler(ok, android: true, appRoots: ['${home.path}/appfiles']).handle(recv(dest: '${home.path}/appfiles/PAI/'));
+      expect(ok.completed, isNotNull);
+    });
+  });
+
+  group('sending', () {
+    test('a file is announced with its checksum and sent whole', () async {
+      final f = File('${home.path}/runs/model.bin')..createSync(recursive: true)..writeAsBytesSync(data);
+      final api = FakeApi();
+      await makeHandler(api).handle(send(f.path));
+      expect(api.begun, [data.length, sha, 'model.bin']);
+      expect(api.uploaded.takeBytes(), data);
+      expect(api.finished, isTrue);
+      expect(api.failed, isNull);
+    });
+
+    test('an upload survives failed chunks and continues where the server got to', () async {
+      final f = File('${home.path}/m.bin')..writeAsBytesSync(data);
+      final api = FakeApi()..failChunks = 2;
+      await makeHandler(api).handle(send(f.path));
+      expect(api.uploaded.takeBytes(), data);
+      expect(api.finished, isTrue);
+    });
+
+    test('files this device must not send are refused', () async {
+      Directory('${home.path}/.ssh').createSync();
+      File('${home.path}/.ssh/id_rsa').writeAsStringSync('KEY');
+      for (final entry in {
+        '${home.path}/.ssh/id_rsa': 'secrets',
+        '${home.path}/missing.bin': 'does not exist',
+        home.path: 'not a regular file',
+        '/etc/passwd': 'not allowed',
+      }.entries) {
+        final api = FakeApi();
+        await makeHandler(api).handle(send(entry.key));
+        expect(api.failed, contains(entry.value), reason: entry.key);
+        expect(api.uploaded.length, 0);
+        expect(api.finished, isFalse);
+      }
+    });
+
+    test('a symlink out of an allowed place is not followed', () async {
+      Directory('${home.path}/.ssh').createSync();
+      File('${home.path}/.ssh/id_rsa').writeAsStringSync('KEY');
+      Link('${home.path}/innocent.txt').createSync('${home.path}/.ssh/id_rsa');
+      final api = FakeApi();
+      await makeHandler(api).handle(send('${home.path}/innocent.txt'));
+      expect(api.failed, contains('secrets'));
+      expect(api.uploaded.length, 0);
+    });
+
+    test('an oversized file is refused before it is read or sent', () async {
+      final f = File('${home.path}/big.bin')..writeAsBytesSync(List.filled(5000, 1));
+      final api = FakeApi();
+      await makeHandler(api, maxBytes: 1000).handle(send(f.path));
+      expect(api.failed, contains('larger'));
+      expect(api.begun, isNull);
+    });
+  });
+
+  test('names are plain and unique targets count up', () {
+    expect(cleanName('../../etc/passwd'), 'passwd');
+    expect(cleanName('a\u0000b<>.txt'), 'ab.txt');
+    expect(cleanName('...'), 'file');
+    File('${home.path}/a.txt').writeAsStringSync('x');
+    File('${home.path}/a (1).txt').writeAsStringSync('x');
+    expect(uniqueTarget(home.path, 'a.txt'), endsWith('a (2).txt'));
+    expect(utf8.encode('x'), isNotEmpty);
+  });
+}

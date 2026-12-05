@@ -116,14 +116,19 @@ class ConfirmationService extends ChangeNotifier {
         final capability = data['capability'] as String? ?? 'Unknown Capability';
         final parameters = Map<String, dynamic>.from(data['parameters'] ?? {});
         final reason = data['reason'] as String? ?? '';
+        final request = data['confirmation'] is Map
+            ? ConfirmationRequest.fromJson(data['confirmation'], fallbackCapability: capability)
+            : null;
+        // Asked for by ANOTHER of the user's devices (e.g. the desktop started an agent that acts on this
+        // phone): that device's user answers it, not this one.
+        final by = (data['requested_by_device'] ?? request?.requestedByDevice)?.toString();
+        if (by != null && by.isNotEmpty && api.deviceId != null && by != api.deviceId) return;
         _pending = PendingConfirmation(
           taskId: (data['task_id'] ?? data['id']) as String,
           capability: capability,
           parameters: parameters,
           reason: reason,
-          request: data['confirmation'] is Map
-              ? ConfirmationRequest.fromJson(data['confirmation'], fallbackCapability: capability)
-              : null,
+          request: request,
         );
         notifyListeners();
       }

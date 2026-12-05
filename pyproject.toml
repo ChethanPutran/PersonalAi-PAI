@@ -26,6 +26,7 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "chromadb==0.5.5",
     "neo4j==6.4.1",
+    "torch>=2.2",                 # pulled by sentence-transformers; named so [tool.uv.sources] can pin the CPU build
     "sqlalchemy[asyncio]==2.1.9",
 
     # Backend and networking
@@ -185,6 +186,14 @@ members = [
 [tool.uv.sources]
 
 pai-device = { workspace = true }
+# CPU-only torch on Linux: the default PyPI wheel drags in ~4 GB of CUDA libs (nvidia-*, triton) the server
+# never uses (embeddings run on CPU). macOS/Windows keep the regular wheel.
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 
 # =============================================================================
@@ -254,6 +263,10 @@ pretty = true
 
 # Automatically handle asynchronous tests.
 asyncio_mode = "auto"
+
+# Run from the repo root; tests import each other as `tests.<area>.<module>`.
+testpaths = ["tests"]
+pythonpath = ["."]
 
 # Available test markers.
 markers = [

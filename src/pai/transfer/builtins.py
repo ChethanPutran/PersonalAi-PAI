@@ -1,0 +1,73 @@
+"""Capabilities the planner uses to move a file between the user's devices (``transfer.*``; never an agent tool)."""
+from __future__ import annotations
+
+from typing import Any, Dict, Optional
+
+from pai.orchestration.builtin_capabilities import BuiltinCapability
+from pai.transfer.service import TransferError, TransferService
+from pai.watch.builtins import _resolve_device
+
+
+async def _device_id(service: TransferService, user_id: str, wanted: Optional[str], source: Optional[str], what: str) -> str:
+    try:
+        return await _resolve_device(service, user_id, wanted, source)
+    except ValueError as exc:
+        raise ValueError(str(exc).replace("watch it on", f"use as the {what}")) from exc
+
+
+def build_transfer_capabilities(service: TransferService) -> list[BuiltinCapability]:
+    async def _send(params: Dict[str, Any], *, user_id: str, task: Any = None, **_):
+        source = (getattr(task, "metadata", None) or {}).get("source_device_id")
+        to_device = await _device_id(service, user_id, params.get("to_device"), None, "destination")
+        from_device = await _device_id(service, user_id, params.get("from_device"), source, "source")
+        try:
+            view = await service.create(user_id, from_device=from_device, to_device=to_device,
+                                        path=str(params.get("path") or ""), dest_path=params.get("dest_path") or None,
+                                        source_device_id=source)
+        except TransferError as exc:
+            raise ValueError(str(exc)) from exc
+        return {**view, "hint": "It is being copied now; I will notify you when it arrives. Ask me for the status any time."}
+
+    async def _status(params: Dict[str, Any], *, user_id: str, **_):
+        tid = params.get("transfer_id")
+        try:
+            if tid:
+                return service.get(user_id, str(tid))
+        except TransferError as exc:
+            raise ValueError(str(exc)) from exc
+        rows = service.list(user_id)[:5]
+        return {"transfers": rows, "summary": " | ".join(r["summary"] for r in rows) or "No transfers yet."}
+
+    async def _cancel(params: Dict[str, Any], *, user_id: str, **_):
+        try:
+            return await service.cancel(user_id, str(params["transfer_id"]))
+        except TransferError as exc:
+            raise ValueError(str(exc)) from exc
+
+    tid = {"transfer_id": {"type": "string"}}
+    return [
+        BuiltinCapability(
+            id="transfer.send",
+            description=(
+                "Copy a file from one of the user's devices to another (e.g. a trained model or a log from the server to "
+                "the phone or the desktop). `path` is the file on the source device; `from_device` is the device that "
+                "has it (name or id; leave out for the device the request came from) and `to_device` where it should "
+                "arrive. The file is saved on the destination in 'PAI Transfers' unless `dest_path` (a folder or file "
+                "path there) is given, and never overwrites an existing file. Both devices must be online. Not for "
+                "folders: one file at a time."),
+            parameters={"type": "object", "properties": {
+                "path": {"type": "string", "description": "Absolute path of the file on the source device."},
+                "to_device": {"type": "string", "description": "Destination device name or id."},
+                "from_device": {"type": "string", "description": "Source device name or id (default: this request's device)."},
+                "dest_path": {"type": "string", "description": "Folder or file path on the destination (optional)."},
+            }, "required": ["path", "to_device"]},
+            handler=_send, requires_confirmation=True,
+            confirmation_reason="Copy a file from one of your devices to another"),
+        BuiltinCapability(
+            id="transfer.status",
+            description="How a file transfer between devices is going (uploading, waiting, arrived, failed). With no id: the latest ones.",
+            parameters={"type": "object", "properties": tid}, handler=_status),
+        BuiltinCapability(
+            id="transfer.cancel", description="Cancel a file transfer that is still in progress.",
+            parameters={"type": "object", "properties": tid, "required": ["transfer_id"]}, handler=_cancel),
+    ]

@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 
 import 'plugin_update.dart';
 

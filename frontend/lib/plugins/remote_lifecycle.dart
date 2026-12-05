@@ -67,8 +67,8 @@ class RemoteLifecycle {
         'type': 'plugin.progress',
         'operation_id': operationId,
         'status': status,
-        if (error != null) 'error': error,
-        if (errorCode != null) 'error_code': errorCode,
+        'error': ?error,
+        'error_code': ?errorCode,
       });
     } catch (e) {
       debugPrint('[RemoteLifecycle] progress "$status" not sent: $e');

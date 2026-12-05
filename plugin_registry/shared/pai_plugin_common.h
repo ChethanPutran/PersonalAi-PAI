@@ -1,6 +1,7 @@
 #pragma once
 #include "pai_plugin_abi.h"
 
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -123,6 +124,103 @@ namespace pai::plugin
             return d->permissions.data();
         }
 
+        // ---- Result contract (interface/CONTRACT.md) -------------------------------------------------
+        // Every result carries "ok" ("true"/"false"); every failure carries a snake_case "error" code and a
+        // human "message". Plugins only have to set `error` (e.g. "missing_required_param: content") and may
+        // return a richer map; this makes the shape uniform for all of them in ONE place.
+
+        // "outputPath outside" / "Not Found!" / "missing url" -> snake_case code. Valid codes pass unchanged.
+        inline std::string ToCode(const std::string &in)
+        {
+            std::string s;
+            for (unsigned char c : in)
+            {
+                if (std::isupper(c))
+                {
+                    if (!s.empty() && s.back() != '_')
+                        s.push_back('_');
+                    s.push_back(static_cast<char>(std::tolower(c)));
+                }
+                else if (std::isalnum(c))
+                    s.push_back(static_cast<char>(c));
+                else if (!s.empty() && s.back() != '_')
+                    s.push_back('_');
+            }
+            while (!s.empty() && s.back() == '_')
+                s.pop_back();
+            return s.empty() ? "device_error" : s;
+        }
+
+        inline std::string Humanize(const std::string &code)
+        {
+            std::string s = code;
+            for (auto &c : s)
+                if (c == '_')
+                    c = ' ';
+            if (!s.empty())
+                s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
+            return s;
+        }
+
+        // `raw` is what the plugin put in `error`: "code" or "code: detail".
+        inline void NormalizeFailure(ResultMap &r, const std::string &raw, const std::string &capability)
+        {
+            std::string code_raw = raw, detail;
+            auto p = raw.find(": ");
+            if (p != std::string::npos)
+            {
+                code_raw = raw.substr(0, p);
+                detail = raw.substr(p + 2);
+            }
+            const std::string code = ToCode(code_raw);
+            r["ok"] = "false";
+            auto it = r.find("error");
+            if (it == r.end() || it->second.empty())
+                r["error"] = code;
+            else
+                it->second = ToCode(it->second);
+            auto m = r.find("message");
+            if (m == r.end() || m->second.empty())
+            {
+                std::string msg;
+                if (code == "unknown_capability")
+                    msg = "Unknown capability: " + capability;
+                else if (code == "missing_required_param")
+                    msg = "Missing required parameter" + (detail.empty() ? "" : ": " + detail);
+                else
+                {
+                    msg = Humanize(code);
+                    if (!detail.empty())
+                        msg += ": " + detail;
+                }
+                r["message"] = msg;
+            }
+        }
+
+        inline ResultMap Failure(const std::string &code, const std::string &message)
+        {
+            return {{"ok", "false"}, {"error", ToCode(code)}, {"message", message}};
+        }
+
+        // A result with no error: make sure it says "ok". ok=false without an error code gets a generic one.
+        inline void NormalizeSuccess(ResultMap &r)
+        {
+            auto ok = r.find("ok");
+            if (ok == r.end())
+            {
+                r["ok"] = "true";
+                return;
+            }
+            if (ok->second == "false" && (!r.count("error") || r["error"].empty()))
+            {
+                r["error"] = "failed";
+                if (!r.count("message") || r["message"].empty())
+                    r["message"] = "The action did not succeed";
+            }
+            else if (ok->second == "false")
+                r["error"] = ToCode(r["error"]);
+        }
+
         inline int Invoke(
             const char* capability,
             const pai_kv_list_t* params,
@@ -130,37 +228,37 @@ namespace pai::plugin
             char** err) {
             out->items = nullptr;
             out->count = 0;
+            const std::string cap = capability ? capability : "";
 
             auto* d = desc_ref();
             if (!d || !d->dispatch) {
+                ResultToAbi(Failure("plugin_not_initialized", "The plugin is not ready"), out);
                 if (err) *err = Dup("plugin_not_initialized");
                 return 1;
             }
             try {
                 std::string error;
-                auto result = d->dispatch(
-                    capability ? capability : "",
-                    ParamsFromAbi(params),
-                    error);
-
-                // Deliver the structured result regardless of error state.
-                // Plugins build rich failure maps ({ok,error,hint,exit_code,stderr}).
-                if (!result.empty()) {
-                    ResultToAbi(result, out);
-                }
+                auto result = d->dispatch(cap, ParamsFromAbi(params), error);
 
                 if (!error.empty()) {
-                    if (err) *err = Dup(error);
+                    // Failure: rc=1 + the code in `err`, and the full normalized map in `out`
+                    // ({ok:false, error, message, ...whatever the plugin added: hint, exit_code, ...}).
+                    NormalizeFailure(result, error, cap);
+                    ResultToAbi(result, out);
+                    if (err) *err = Dup(result["error"]);
                     return 1;
                 }
+                NormalizeSuccess(result);
+                ResultToAbi(result, out);
                 return 0;
             } catch (const std::exception& e) {
-                if (err) *err = Dup(e.what());
-                // FreeKvList is null-safe, so a partially-populated out is fine.
+                FreeKvList(out);
+                ResultToAbi(Failure("device_error", e.what()), out);
+                if (err) *err = Dup("device_error");
                 return 1;
             }
         }
-        
+
         inline int RequestPermissions(
             const char **, size_t, pai_kv_list_t *out, char **)
         {

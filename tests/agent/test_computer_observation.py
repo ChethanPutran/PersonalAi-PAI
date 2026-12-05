@@ -77,3 +77,21 @@ def test_a_native_plugins_json_string_fields_are_decoded():
             "tree": json.dumps(OBS["tree"]), "truncated": "false", "screenshot": ""}
     out = format_observation({"status": "completed", "result": flat})
     assert "APP Settings" in out and "[4] switch 'Bluetooth' (off, clickable)" in out and "obs9" in out
+
+
+async def test_tool_call_carries_the_requesting_device_to_the_orchestrator():
+    """An agent started from the desktop acts on the desktop (device_id) and its approval prompts go back
+    to the desktop (source_device_id), not to whichever other device could also run the capability."""
+    from pai.agent.tools import CapabilityTool
+    seen = {}
+
+    class Src:
+        async def execute(self, **kw):
+            seen.update(kw)
+            return {"status": "completed", "result": {"ok": True}}
+
+    tool = CapabilityTool(Src(), "computer.click", "click")
+    ctx = ToolContext(user_id="u", agent_id="a", session_id="s", step=1, call_id="c",
+                      device_id="desktop", source_device_id="desktop")
+    await tool.run({"element_id": "n1"}, ctx)
+    assert seen["device_id"] == "desktop" and seen["source_device_id"] == "desktop"

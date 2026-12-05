@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import yaml
 from pydantic import BaseModel, Field, ValidationError
@@ -65,6 +65,9 @@ class _Base(BaseModel):
 class LLMModelInfo(_Base):
     tool_use: Optional[bool] = None
     reasoning: Optional[bool] = None
+    # reasoning_effort values the gateway accepts for this model ("none" = reasoning off). Empty = the model's
+    # reasoning cannot be controlled, so `llm_reasoning` is never sent to it.
+    reasoning_efforts: List[str] = Field(default_factory=list)
     vision: Optional[bool] = None
     context_length: Optional[int] = None
     max_output_length: Optional[int] = None
@@ -114,6 +117,10 @@ class ModelRegistry(BaseModel):
     def tts_price(self, name: Optional[str]) -> Optional[float]:
         m = self.tts.get(name or "")
         return m.per_1k_chars_cost if m else None
+
+    def reasoning_support(self) -> Dict[str, Tuple[str, ...]]:
+        """model -> the reasoning_effort values it accepts (only models that declare any)."""
+        return {n: tuple(m.reasoning_efforts) for n, m in self.llm.items() if m.reasoning_efforts}
 
     def find_llm(self, name: Optional[str]) -> Optional[LLMModelInfo]:
         return self.llm.get(name or "") or self.embeddings.get(name or "") or self.decision.get(name or "")
@@ -218,7 +225,7 @@ NEEDS_TOOLS = ("planner", "agent")
 
 
 def check_configured(registry: ModelRegistry, roles: Mapping[str, str], *, stt: Optional[str] = None,
-                     tts: Optional[str] = None) -> List[str]:
+                     tts: Optional[str] = None, reasoning: Optional[Mapping[str, str]] = None) -> List[str]:
     """Human-readable problems with the models the config selects. Empty list = all good."""
     out: List[str] = []
     if not registry.llm and not registry.stt and not registry.tts:
@@ -232,6 +239,13 @@ def check_configured(registry: ModelRegistry, roles: Mapping[str, str], *, stt: 
             out.append(f"{role}: model {model!r} has tool_use disabled in models.yaml, but the {role} role needs tool/JSON action support")
         if info.price is None:
             out.append(f"{role}: model {model!r} has no price in models.yaml")
+    default_model = roles.get("default", "")
+    for role, effort in (reasoning or {}).items():
+        model = roles.get(role) or default_model
+        info = registry.find_llm(model)
+        if info is not None and effort not in info.reasoning_efforts:
+            allowed = ", ".join(info.reasoning_efforts) or "none: its reasoning cannot be controlled"
+            out.append(f"llm_reasoning.{role}: {effort!r} is ignored, model {model!r} accepts [{allowed}] (models.yaml reasoning_efforts)")
     for kind, name, getter in (("stt", stt, registry.stt_price), ("tts", tts, registry.tts_price)):
         if name and getter(name) is None:
             out.append(f"{kind}: model {name!r} has no price in models.yaml")
@@ -245,7 +259,7 @@ def registry_report(registry: ModelRegistry, roles: Mapping[str, str]) -> Dict[s
     them, every model that can be chosen (cheapest first), and the problems found."""
     def llm_row(m: LLMModelInfo) -> Dict[str, Any]:
         return {"name": m.name, "provider": m.provider, "tool_use": m.tool_use, "reasoning": m.reasoning, "vision": m.vision,
-                "context_length": m.context_length, "max_output_length": m.max_output_length,
+                "reasoning_efforts": list(m.reasoning_efforts), "context_length": m.context_length, "max_output_length": m.max_output_length,
                 "input_per_million": m.input_per_million, "output_per_million": m.output_per_million,
                 "cache_read_per_million": m.cache_read_per_million}
 

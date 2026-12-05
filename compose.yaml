@@ -1,0 +1,30 @@
+# PRODUCTION: built image, no source mounts, restarts on failure/reboot.
+#   docker compose up -d --build        # build + (re)create the container
+#   docker compose logs -f pai-backend
+# Secrets come from .env (SECURITY__JWT_SECRET, SECURITY__ENCRYPTION_KEY, LLM_PROVIDER__API_KEY, ...).
+services:
+  pai-backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    image: pai-backend:latest
+    container_name: pai-backend
+    ports: ["8000:8000"]
+    env_file: .env
+    restart: unless-stopped
+    logging:               # cap Docker's console log (json-file is unlimited by default)
+      driver: json-file
+      options: { max-size: "50m", max-file: "3" }
+    volumes:
+      - pai-data:/app/data
+      - pai-logs:/app/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/v1/system/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s      # first start takes about a minute
+
+volumes:
+  pai-data:
+  pai-logs:

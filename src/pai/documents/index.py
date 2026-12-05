@@ -22,6 +22,7 @@ MAX_CHUNKS_PER_FILE = 2000
 MAX_CHUNKS_PER_REQUEST = 500
 MAX_CHUNKS_PER_USER = 200_000
 FILES_PLUGIN_IDS = ("files", "files_android")      # Linux and Android ids of the files plugin
+SERVER_DEVICE_ID = "server"                        # files the user uploaded to the backend itself (no device, no folders)
 
 
 class IndexError_(ValueError):
@@ -117,6 +118,23 @@ class DocumentIndex:
             stored += len(texts)
         return {"chunks_stored": stored, "files_skipped": skipped}
 
+    async def append_chunks(self, user_id: str, device_id: str, path: str, start: int, chunks: Sequence[Chunk],
+                            *, mtime: float = 0.0, size: int = 0) -> int:
+        """Add chunks number ``start``... of one file WITHOUT touching the ones already there (long files are
+        indexed in batches so they can be stopped part way). Call ``remove`` first to re-index a file."""
+        await self.ready()
+        path = _norm(path)
+        texts, metas, ids = [], [], []
+        for i, c in enumerate(chunks, start):
+            text = c.text.replace("\x00", " ").strip()[:MAX_CHUNK_CHARS]
+            if not text:
+                continue
+            texts.append(text)
+            metas.append({"user_id": user_id, "device_id": device_id, "path": path, "ordinal": i,
+                          "page": c.page if c.page is not None else -1, "mtime": float(mtime), "size": int(size)})
+            ids.append(chunk_id(user_id, device_id, path, i))
+        return await self.store.add_documents(texts, metas, ids)
+
     async def remove(self, user_id: str, device_id: str, *, paths: Sequence[str] = (),
                      prefix: Optional[str] = None) -> int:
         """Remove files' chunks (exact paths, a folder prefix, or everything of that device)."""
@@ -171,7 +189,8 @@ class DocumentIndex:
         for r in raw:
             m = r.get("metadata") or {}
             pol = policies.get(m.get("device_id"))
-            if pol is None or not allowed_by_policy(str(m.get("path", "")), pol):
+            if pol is None or (m.get("device_id") != SERVER_DEVICE_ID
+                               and not allowed_by_policy(str(m.get("path", "")), pol)):
                 continue                                    # stale chunk of a folder that is no longer allowed
             out.append({"text": r["text"], "path": m.get("path"), "device_id": m.get("device_id"),
                         "page": None if m.get("page", -1) in (-1, None) else m["page"],

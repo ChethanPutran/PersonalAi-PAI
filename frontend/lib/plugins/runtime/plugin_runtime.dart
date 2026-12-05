@@ -73,7 +73,7 @@ class PluginRuntime {
         'permissions': permissions,
         'type': wireLanguage(type),
         // The plugin's settings (effective values); a plugin without settings ignores them.
-        if (config != null) 'config': config,
+        'config': ?config,
       },
     );
 

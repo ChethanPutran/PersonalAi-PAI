@@ -252,6 +252,13 @@ def shutdown_logging() -> None:
     """
     logger.remove()
     logger.add(sys.stderr, level="INFO", format="{time:HH:mm:ss} | {level: <7} | {message}")
+    # Undo what _configure_stdlib_logging did to the process-wide root logger. It was left at level NOTSET with our
+    # handler, so after the app had stopped, every DEBUG record of every library kept flowing to whatever handler
+    # the host process had (pytest's log capture retained them all: the "memory leak" in later tests).
+    root = logging.getLogger()
+    for h in [h for h in root.handlers if isinstance(h, InterceptHandler)]:
+        root.removeHandler(h)
+    root.setLevel(logging.WARNING)
 
 
 def configure_logging(config: LoggingConfig) -> None:

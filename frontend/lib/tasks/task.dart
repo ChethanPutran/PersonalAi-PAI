@@ -5,6 +5,8 @@
 // so a partial payload (e.g. the slim `/tasks` list response) still
 // produces a usable object.
 
+import '../plugins/permissions/permission_models.dart';
+
 // ---------------------------------------------------------------------------
 // Enums — one per backend enum, values match the wire strings exactly
 // ---------------------------------------------------------------------------
@@ -359,6 +361,9 @@ class Task {
 
   final Map<String, dynamic> metadata;
 
+  /// While the task waits for the user: what they approve and the scopes the server allows.
+  final ConfirmationRequest? confirmation;
+
   final String? parentTaskId;
   final List<String> childTaskIds;
 
@@ -401,6 +406,7 @@ class Task {
     this.error,
     this.errorInfo,
     this.metadata = const {},
+    this.confirmation,
     this.parentTaskId,
     this.childTaskIds = const [],
     this.controls,
@@ -420,6 +426,9 @@ class Task {
   // ------------------------------------------------------------------
 
   bool get isTerminal => status.isTerminal;
+
+  /// Paused only because it needs the user's approval (approve with the scoped dialog, not a bare resume).
+  bool get awaitingConfirmation => status == TaskStatus.paused && confirmation != null;
 
   /// Whether the UI should offer Pause. The server decides (a plugin may not support it); an
   /// older server that sends no flags gets the old status-based rule.
@@ -507,6 +516,9 @@ class Task {
       errorInfo: TaskErrorInfo.fromJson(json['error_info']),
       metadata:
           (json['metadata'] as Map?)?.cast<String, dynamic>() ?? const {},
+      confirmation: json['confirmation'] is Map
+          ? ConfirmationRequest.fromJson(json['confirmation'], fallbackCapability: _strOrNull(json['capability']))
+          : null,
       parentTaskId: _strOrNull(json['parent_task_id']),
       childTaskIds: children,
       controls: TaskControls.fromJson(json['controls']),
@@ -633,6 +645,7 @@ class Task {
       error: error ?? this.error,
       errorInfo: errorInfo ?? this.errorInfo,
       metadata: metadata ?? this.metadata,
+      confirmation: confirmation,
       parentTaskId: parentTaskId ?? this.parentTaskId,
       childTaskIds: childTaskIds ?? this.childTaskIds,
       controls: controls ?? this.controls,

@@ -26,6 +26,7 @@ from pai.api.routes.system import _serialize_task
 from pai.app_context import PAIAppContext, get_app_context, get_orchestrator
 from pai.orchestration.orchestrator import TaskOrchestrator
 from pai.storage.models import ChatSessionModel
+from pai.common.enums.permission import ConsentScope
 from pai.security.consent.models import ConsentError, GrantRequest
 from pai.api.routes.consents import GrantOut
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError
@@ -348,12 +349,18 @@ async def confirm_task(
             code="invalid_state",
             message=f"Task is {task.status.value} and is not waiting for confirmation.").model_dump())
 
+    req = body or GrantRequest()
     try:
+        if req.agent_tools and req.scope != ConsentScope.SESSION:
+            raise ConsentError("agent_tools_need_session", "approving an agent's tools together is for this session only")
         grant = await context.orchestrator.security_manager.grant_from_confirmation(
-            task, user_id=user_id, request=body or GrantRequest())
+            task, user_id=user_id, request=req)
     except ConsentError as exc:
         raise HTTPException(exc.status, detail=ControlErrorBody(
             code=exc.code, message=exc.message).model_dump()) from exc
+    agent_granted: List[str] = []
+    if req.agent_tools and grant is not None:
+        agent_granted = await context.orchestrator.grant_agent_tools(task, user_id=user_id)
     try:
         task = await tm.resume(task_id)
     except TaskControlError as exc:
@@ -362,7 +369,7 @@ async def confirm_task(
         task=_serialize_task(task), grant=GrantOut.from_grant(grant) if grant else None,
     ).model_dump(mode="json"),
         # kept for older clients that read these two fields
-        "task_id": task_id, "status": "confirmed"}
+        "task_id": task_id, "status": "confirmed", "agent_tools_granted": agent_granted}
 
 
 @router.post("/{task_id}/deny")

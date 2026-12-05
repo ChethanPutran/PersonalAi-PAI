@@ -48,7 +48,7 @@ python3 tools/pai_test.py "$FILES" --capability files.read \
 PAI_SCREEN_CONSENT=1 python3 tools/pai_test.py "$SCREEN" \
   --capability screen.capture \
   --params '{"outputPath":"/etc/cron.d/evil"}'
-# → err="outputPath_outside_allowed_roots", result has hint
+# → err="output_path_outside_allowed_roots", result has hint
 
 # 8. Desktop — notifications.read is honest now
 python3 tools/pai_test.py "$DESKTOP" --capability notifications.read
@@ -59,7 +59,7 @@ python3 tools/pai_test.py "$CAMERA" --capability camera.stream
 # → err="stream_not_implemented", result has {ok:false,error}
 
 # Now outputPath validation is reachable.
-# Expect: err="outputPath_outside_allowed_roots", result has hint
+# Expect: err="output_path_outside_allowed_roots", result has hint
 PATH="/tmp/fakebin:$PATH" PAI_SCREEN_CONSENT=1 \
   python3 tools/pai_test.py "$SCREEN" \
   --capability screen.capture \

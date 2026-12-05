@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../core/api/api_client.dart';
+import '../plugins/permissions/permission_models.dart';
 import 'task.dart';
 
 /// A pause / resume / cancel the server refused (HTTP 409):
@@ -36,8 +37,9 @@ class TaskService {
 
   TaskService(this.api);
 
-  Future<List<Task>> getTasks() async {
-    final result = await api.get('/tasks');
+  /// [status] filters on the server (a TaskStatus wire value, e.g. `paused`).
+  Future<List<Task>> getTasks({String? status}) async {
+    final result = await api.get('/tasks', query: status == null ? null : {'status': status});
 
     // Backend may return any of:
     //   {"tasks": [...]}         ← current route shape
@@ -111,6 +113,22 @@ class TaskService {
   Future<void> resume(String id) => _control(id, 'resume');
 
   Future<void> cancel(String id) => _control(id, 'cancel');
+
+  /// Approves a task that is waiting for confirmation with the user's chosen scope (once / this session /
+  /// always). A bare [resume] only ever approves ONE run, so the same action would ask again.
+  /// Server refusals (409/422...) surface as [ConfirmationException] so the dialog can show them.
+  Future<void> confirm(String id, ConfirmationDecision decision) async {
+    try {
+      await api.post('/tasks/$id/confirm', decision.toBody());
+    } on ApiException catch (e) {
+      if (const {400, 403, 409, 422}.contains(e.statusCode)) {
+        throw ConfirmationException.fromBody(e.statusCode, e.body);
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> deny(String id) async => api.post('/tasks/$id/deny', {});
 
   /// POSTs a control. The UI never assumes it worked: the confirming task event updates it.
   /// A 409 means the server refused (e.g. the plugin cannot be paused) → [TaskControlException].

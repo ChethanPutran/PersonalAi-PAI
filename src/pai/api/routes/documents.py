@@ -5,14 +5,16 @@ turned "index documents" on in the files plugin settings. Search follows the rem
 """
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from pai.api.dependencies import get_current_user, get_source_device_id
 from pai.app_context import PAIAppContext, get_app_context
 from pai.documents.index import Chunk, IndexedFile, IndexError_
+from pai.documents.uploads import MAX_FILE_BYTES, DocumentUploads, UploadError
+from pai.documents.uploads import MAX_FILE_BYTES, DocumentUploads, UploadError
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -118,3 +120,70 @@ async def search(payload: SearchRequest, user_id: str = Depends(get_current_user
     results = await svc.search(user_id, payload.query, source_device_id=source_device_id,
                                limit=payload.limit, device_id=payload.device_id)
     return {"query": payload.query, "results": results}
+
+
+# ============================================================
+# Files uploaded to the backend (list, upload, index / stop / cancel, remove from index, delete)
+# ============================================================
+
+def _uploads(context: PAIAppContext) -> DocumentUploads:
+    svc = getattr(context.orchestrator, "documents", None)
+    uploads = getattr(svc, "uploads", None)
+    if uploads is None:
+        raise HTTPException(503, "Document uploads are not available on this server")
+    return uploads
+
+
+def _up_err(exc: UploadError) -> HTTPException:
+    return HTTPException(exc.status, str(exc))
+
+
+@router.get("/uploads")
+async def list_uploads(user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    return {"files": _uploads(context).list(user_id), "max_file_bytes": MAX_FILE_BYTES}
+
+
+@router.post("/uploads")
+async def upload_file(request: Request, filename: str = Query(min_length=1, max_length=300),
+                      user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)):
+    """The raw file bytes are the body (``?filename=report.pdf``). Nothing is indexed until you start it."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_FILE_BYTES:
+        raise HTTPException(413, f"the file is larger than the {MAX_FILE_BYTES // (1024 * 1024)} MB limit")
+    data = await request.body()
+    try:
+        return await _uploads(context).upload(user_id, filename, data)
+    except UploadError as exc:
+        raise _up_err(exc) from None
+
+
+@router.get("/uploads/{doc_id}")
+async def get_upload(doc_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)):
+    try:
+        return _uploads(context).get(user_id, doc_id)
+    except UploadError as exc:
+        raise _up_err(exc) from None
+
+
+def _action(name: str):
+    async def handler(doc_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)):
+        try:
+            return await getattr(_uploads(context), name)(user_id, doc_id)
+        except UploadError as exc:
+            raise _up_err(exc) from None
+    handler.__name__ = f"upload_{name}"
+    return handler
+
+
+router.add_api_route("/uploads/{doc_id}/index", _action("start"), methods=["POST"])
+router.add_api_route("/uploads/{doc_id}/stop", _action("stop"), methods=["POST"])
+router.add_api_route("/uploads/{doc_id}/cancel", _action("cancel"), methods=["POST"])
+router.add_api_route("/uploads/{doc_id}/unindex", _action("unindex"), methods=["POST"])
+
+
+@router.delete("/uploads/{doc_id}", status_code=204)
+async def delete_upload(doc_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)):
+    try:
+        await _uploads(context).delete(user_id, doc_id)
+    except UploadError as exc:
+        raise _up_err(exc) from None

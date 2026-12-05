@@ -43,6 +43,9 @@ class AgentRun:
         self.task: Optional[asyncio.Task] = None
         self._inbox: asyncio.Queue[str] = asyncio.Queue(maxsize=MAX_UNREAD_MESSAGES)
         self._paused = False
+        self.pause_reason: Optional[str] = None
+        self.saved_tool_names: List[str] = []       # set for a run restored from the store (its registry is rebuilt on resume)
+        self.restored = False
         self._resume = asyncio.Event()
         self._resume.set()
         self._hook = hook
@@ -50,11 +53,24 @@ class AgentRun:
     # ── snapshots ────────────────────────────────────────────────────────
     def info(self) -> AgentInfo:
         return AgentInfo(
-            id=self.id, name=self.name, goal=self.spec.goal, state=self.state, tools=self.tools.names(),
+            id=self.id, name=self.name, goal=self.spec.goal, state=self.state, tools=self.tools.names() or self.saved_tool_names,
             steps=self.steps, created_at=self.created_at, started_at=self.started_at,
             finished_at=self.finished_at, result=self.result, error=self.error,
             pending_question=self.pending_question, session_id=self.session_id,
-            last_seq=self.log.last_seq)
+            last_seq=self.log.last_seq, device_id=self.spec.device_id, pause_reason=self.pause_reason)
+
+    def record(self, max_events: int = 300) -> Dict[str, Any]:
+        """Everything the store needs to show this run later and to seed the loop when it is resumed."""
+        iso = lambda d: d.isoformat() if d else None          # noqa: E731
+        return {
+            "id": self.id, "user_id": self.user_id, "session_id": self.session_id, "name": self.name,
+            "state": self.state.value, "spec": self.spec.model_dump(mode="json"),
+            "tools": self.tools.names() or self.saved_tool_names, "steps": self.steps, "result": self.result,
+            "error": self.error, "pause_reason": self.pause_reason, "last_seq": self.log.last_seq,
+            "events": [e.wire() for e in self.log.snapshot(limit=max_events)],
+            "created_at": iso(self.created_at), "started_at": iso(self.started_at),
+            "finished_at": iso(self.finished_at),
+        }
 
     # ── events / state ───────────────────────────────────────────────────
     async def emit(self, kind: AgentEventKind, **data: Any) -> AgentEvent:
@@ -145,12 +161,13 @@ class AgentRun:
     def paused(self) -> bool:
         return self._paused
 
-    async def pause(self) -> None:
+    async def pause(self, reason: Optional[str] = None) -> None:
         if self.state.terminal:
             raise AgentStateError(f"agent is {self.state.value}")
         if self._paused:
             return
         self._paused = True
+        self.pause_reason = reason
         self._resume.clear()
         if self.state is AgentState.RUNNING:
             await self.set_state(AgentState.PAUSED)
@@ -161,6 +178,7 @@ class AgentRun:
         if not self._paused:
             return
         self._paused = False
+        self.pause_reason = None
         self._resume.set()
         if self.state is AgentState.PAUSED:
             await self.set_state(AgentState.RUNNING)

@@ -482,7 +482,7 @@ The native host differs per platform only in *how* it loads code. Everything abo
 ```
 agent/
 ├── abi/
-│   └── pai_plugin_abi.h            The stable C ABI
+│   └── (pai_plugin_abi.h lives in plugin_registry/interface/c)
 ├── bridge/
 │   └── plugin_channel.{h,cc,kt}    MethodChannel handler
 ├── plugins/

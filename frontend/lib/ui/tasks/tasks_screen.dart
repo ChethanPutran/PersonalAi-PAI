@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:pai_mobile/ui/tasks/task_detail_screen.dart';
 
 import '../../../tasks/task.dart';
+import '../plugins/permissions/confirmation_dialog.dart';
 import '../../../tasks/task_event_stream.dart';
 import '../../../tasks/task_events.dart';
 import '../../../tasks/task_service.dart';
@@ -167,7 +168,20 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Future<void> _pauseTask(Task task) => _control('Pause', widget.service.pause, task);
 
-  Future<void> _resumeTask(Task task) => _control('Resume', widget.service.resume, task);
+  /// A task waiting for approval opens the approval dialog (scopes, "also the agent's tools"); a bare
+  /// resume would approve this one run only and the agent would ask again for the next step.
+  Future<void> _resumeTask(Task task) async {
+    final request = task.confirmation;
+    if (task.awaitingConfirmation && request != null) {
+      await showConfirmationDialog(context,
+          request: request,
+          onConfirm: (d) => widget.service.confirm(task.id, d),
+          onDeny: () => widget.service.deny(task.id));
+      if (_needsManualRefresh && mounted) await load();
+      return;
+    }
+    await _control('Resume', widget.service.resume, task);
+  }
 
   Future<void> _cancelTask(Task task) => _control('Cancel', widget.service.cancel, task);
 
@@ -415,7 +429,11 @@ class TaskCard extends StatelessWidget {
                 if (task.canPause)
                   HudIconButton(tooltip: 'Pause', icon: Icons.pause, onPressed: onPause),
                 if (task.canResume)
-                  HudIconButton(tooltip: 'Resume', icon: Icons.play_arrow, active: true, onPressed: onResume),
+                  HudIconButton(
+                    tooltip: task.awaitingConfirmation ? 'Review and approve' : 'Resume',
+                    icon: task.awaitingConfirmation ? Icons.verified_user_outlined : Icons.play_arrow,
+                    active: true,
+                    onPressed: onResume),
                 if (task.canCancel) ...[
                   const SizedBox(width: PaiSpacing.sm),
                   HudIconButton(tooltip: 'Cancel', icon: Icons.stop, color: scheme.error, onPressed: onCancel),

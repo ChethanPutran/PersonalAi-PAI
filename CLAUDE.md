@@ -268,16 +268,18 @@ provider reports, else unknown.
 
 ---
 
-## Known Issues / Stale Tests
+## Tests
 
-The legacy test files whose imports no longer existed (`test_agents`, `test_event_bus`, `test_executors`,
-`test_integration`, `test_integration_e2e`, `test_kernel`, `test_planning`, `test_plugins`, `llm/test_llm_providers`,
-`performance/test_load`)
-were deleted; every remaining file collects. One file still fails because it calls APIs whose signatures changed:
-`tests/memory/test_memory.py` (old store constructors). Running several test directories in ONE pytest process can
-also trip `tests/consent` on a `conftest` module-name clash (it passes alone); run areas separately.
+Everything passes in ONE process: `.venv/bin/python -m pytest tests device/tests -q` (about 1660 tests, 2 to 3 minutes; run it with nothing else using the machine, the leak tests measure memory) and, in `frontend/`, `flutter test` (about 770) and `flutter analyze` (clean). The old stale files were rewritten or deleted.
 
-**Always-runnable tests** (no broken imports, no external services):
+Things that bit before, so they do not come back:
+- Tests that measure memory growth (`tests/leaks`) must not depend on what ran before them. The app used to leave the process-wide stdlib logger at level NOTSET after shutdown (fixed in `shutdown_logging`), which made pytest retain every debug record. Hot-loop tests must wait for the event bus queue (`await bus._event_queue.join()`) each step or they measure a backlog.
+- Never `import conftest` / `__import__("conftest")` in a test: with several test directories in one process it returns another directory's module. Expose what you need through a fixture (the consent `kit` has `kit.manifest`).
+- A widget test that awaits a stream's `close()` can hang if the screen never subscribed; pump past the screen's bounded waits instead (see `test/ui/screens_golden_test.dart`, "streaming assistant reply"). The HUD backdrop animates forever, so use a few fixed `pump`s, not `pumpAndSettle`.
+- Goldens (`test/goldens`) are regenerated on purpose: `flutter test test/ui --update-goldens --plain-name "<name>"`, then look at the images. `test/ui/failures/` holds committed failure images; leave them.
+- A test double that `implements PluginManager` (test/ui/fakes.dart) needs every member the screens read (`deviceId`, `hasSettingsKnown`...).
+
+**Always-runnable subset** (no broken imports, no external services):
 ```bash
 .venv/bin/python -m pytest tests/prompts/ tests/security/ tests/utils/test_timezone.py tests/tasks/test_task_repository.py -q
 ```
@@ -332,6 +334,15 @@ also trip `tests/consent` on a `conftest` module-name clash (it passes alone); r
 - Tool output is untrusted DATA: sanitised by `PromptGuard`, size-bounded, boundary-wrapped. Never put it in the instruction part of a prompt. Never send empty text to `sanitize_response` (it returns a canned reply).
 - Prompt: `prompts/agent/react` (versioned like any other; see Prompt Versioning).
 - Tests: `.venv/bin/python -m pytest tests/agent tests/prompts/test_agent_react_prompt.py -q`.
+
+## Watchers (long-running jobs)
+
+- "Tell me when my training finishes or fails" is `watch.create` (builtin, `src/pai/watch/`, see its README): the DEVICE (`pai-device`, `device/src/pai_device/watch/`) checks a process and/or a log tail locally and sends `watch.report` events; the server (`WatchService`) keeps the latest sample (`watch.status` answers "how is it going?"), and pushes finished / failed / stuck / lost notifications. No LLM runs while nothing happens.
+- Safety: remote creation needs the device's remote-use switch; the device re-validates specs and applies the Files folder rules; `watch.*` is never an agent tool. Tests: `.venv/bin/python -m pytest tests/watch device/tests/test_watch.py -q`.
+
+## File transfer between devices
+
+- `transfer.send` (builtin, `src/pai/transfer/`, see its README) relays one file source device -> server -> destination device in resumable, checksummed chunks; the user is asked first (a built-in opts in with `requires_confirmation`; remembered approvals must pin `path` + `to_device`). Each `pai-device` enforces its own folder rules; received files never overwrite or become executable. Every transfer carries percent / speed / ETA / elapsed and is pushed live as `transfer.progress` frames. Tests: `.venv/bin/python -m pytest tests/transfer tests/consent/test_builtin_confirmation.py device/tests/test_transfer.py -q`.
 
 ## Versioning (runtime, manifest schema, app, plugins)
 

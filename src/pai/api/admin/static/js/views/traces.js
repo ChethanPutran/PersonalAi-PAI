@@ -13,6 +13,11 @@ import { llmCallsFromEvents, speechStepsFromEvents, callLabel, cumulative, total
 import { buildFlatTree, kindFamily, visibleRows, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther } from '../trace_tree.js';
 
 const KIND_ICON = { trace: 'play', span: 'bolt', llm: 'chat', tool: 'wrench', error: 'xcircle', log: 'dot' };
+// Spans with their own icon (by span name), so speech-to-text / text-to-speech stand out from generic spans.
+const NAME_ICON = { 'voice.stt': 'mic', 'voice.tts': 'speaker' };
+const iconFor = (node, fam) => NAME_ICON[node.name] || KIND_ICON[fam];
+// Same spans also get their own colour family (k-voice / bar-voice).
+const famOf = (node) => (NAME_ICON[node.name] ? 'voice' : kindFamily(node.kind === 'span.start' ? 'span.start' : node.kind));
 const LS_ASIDE = 'pai_admin_traces_aside_w';
 const LS_DETAIL = 'pai_admin_traces_detail_w';
 
@@ -238,7 +243,7 @@ export async function mount(container, ctx) {
     const { start, totalMs } = traceBounds(events);
     const toggle = (n) => { if (!n.children.length) return; expanded.has(n.id) ? expanded.delete(n.id) : expanded.add(n.id); renderTree(); };
     for (const { node, depth } of rows) {
-      const fam = kindFamily(node.kind === 'span.start' ? 'span.start' : node.kind);
+      const fam = famOf(node);
       const has = node.children.length > 0;
       const g = barGeometry(node, start, totalMs);
       const fill = h('div', { class: `bar-fill bar-${fam}` }); fill.style.left = `${g.left}%`; fill.style.width = `${g.width}%`;
@@ -253,7 +258,7 @@ export async function mount(container, ctx) {
           else if (e.key === 'ArrowDown') { e.preventDefault(); row.nextElementSibling?.focus(); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); row.previousElementSibling?.focus(); }
         } },
-        chev, indent, h('span', { class: `tico k-${fam}` }, icon(KIND_ICON[fam])), h('span', { class: 'name', title: node.name }, node.name),
+        chev, indent, h('span', { class: `tico k-${fam}` }, icon(iconFor(node, fam))), h('span', { class: 'name', title: node.name }, node.name),
         node.incomplete ? statusChip('failed', 'incomplete') : null, h('div', { class: 'bar-track' }, fill), h('span', { class: 'dur' }, fmtMs(node.duration_ms)));
       tree.append(row);
     }
@@ -270,9 +275,9 @@ export async function mount(container, ctx) {
     clear(detail);
     const entry = flat.find((t) => t.node.id === id);
     if (!entry) { detail.append(h('div', { class: 'placeholder' }, 'Node not found')); return; }
-    const n = entry.node; const fam = kindFamily(n.kind === 'span.start' ? 'span.start' : n.kind);
+    const n = entry.node; const fam = famOf(n);
     put(detail, h('div', { class: 'detail-section' },
-      h('div', { class: 'detail-title' }, h('span', { class: `tico k-${fam}` }, icon(KIND_ICON[fam])), n.name),
+      h('div', { class: 'detail-title' }, h('span', { class: `tico k-${fam}` }, icon(iconFor(n, fam))), n.name),
       kvs([['Kind', n.kind], ['Started', fmtEpoch(n.startTs)], ['Duration', fmtMs(n.duration_ms)], ['Node ID', h('code', {}, n.id)], n.parentId ? ['Parent', h('code', {}, n.parentId)] : null].filter(Boolean))));
     detail.querySelectorAll('.tico svg').forEach((s) => { s.style.width = '16px'; s.style.height = '16px'; });
     if (n.error) detail.append(section('✖ Error', n.error, { cls: 'err' }));

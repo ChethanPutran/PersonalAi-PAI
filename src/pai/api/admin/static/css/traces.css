@@ -38,11 +38,11 @@
 .tree-row .chev.leaf { opacity: 0.4; }
 .tree-row .tico { width: 20px; flex: none; display: grid; place-items: center; }
 .tree-row .tico svg { width: 15px; height: 15px; }
-.k-trace { color: var(--warn); } .k-span { color: var(--info); } .k-llm { color: var(--llm); } .k-tool { color: var(--tool); } .k-error { color: var(--danger); } .k-log { color: var(--text-faint); }
+.k-trace { color: var(--warn); } .k-span { color: var(--info); } .k-llm { color: var(--llm); } .k-tool { color: var(--tool); } .k-error { color: var(--danger); } .k-log { color: var(--text-faint); } .k-voice { color: var(--voice); }
 .tree-row .name { flex: 0 1 auto; min-width: 60px; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 12.5px; }
 .tree-row .bar-track { flex: 1; height: 8px; min-width: 40px; background: rgba(255, 255, 255, 0.04); border-radius: 4px; position: relative; overflow: hidden; }
 .tree-row .bar-fill { position: absolute; top: 0; bottom: 0; border-radius: 4px; min-width: 2px; }
-.bar-trace { background: var(--warn); } .bar-span { background: var(--info); } .bar-llm { background: var(--llm); } .bar-tool { background: var(--tool); } .bar-error { background: var(--danger); } .bar-log { background: var(--text-faint); }
+.bar-trace { background: var(--warn); } .bar-span { background: var(--info); } .bar-llm { background: var(--llm); } .bar-tool { background: var(--tool); } .bar-error { background: var(--danger); } .bar-log { background: var(--text-faint); } .bar-voice { background: var(--voice); }
 .tree-row .dur { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); width: 64px; text-align: right; flex: none; }
 .detail-pane { width: 420px; min-width: 260px; flex: none; overflow: auto; border-left: 1px solid var(--line); padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-4); }
 .detail-pane .placeholder { color: var(--text-faint); text-align: center; margin-top: var(--s-6); font-family: var(--font-hud); letter-spacing: 0.14em; text-transform: uppercase; }
@@ -79,3 +79,13 @@ pre.code.prompt { border-left: 2px solid var(--llm); } pre.code.response { borde
 #btn-trace-usage.active { border-color: var(--accent); color: var(--accent); }
 .goal-usage.hidden { display: none; }
 .goal-charts { margin-top: var(--s-2); }
+
+/* ---- Phone: the span tree and its detail stack (side by side leaves each ~130px wide) ---- */
+@media (max-width: 760px) {
+  .traces-detail { min-height: 0; }
+  .trace-body { flex-direction: column; min-height: 0; }
+  .tree-scroll { max-height: 320px; }
+  .detail-pane { width: 100%; min-width: 0; border-left: 0; border-top: 1px solid var(--line); padding: var(--s-3); }
+  .trace-head, .trace-stats { padding-left: var(--s-4); padding-right: var(--s-4); }
+  .trace-head h2 { font-size: 16px; }
+}

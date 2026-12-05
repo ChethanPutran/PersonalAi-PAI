@@ -74,7 +74,7 @@ def test_start_runs_to_completion_and_reports_the_result():
     ({"goal": "x", "tools": ["camera.capture"]}, 422),
     ({"goal": "x", "tools": ["agent.start"]}, 422),
     ({"goal": "", "tools": ["browser.*"]}, 422),
-    ({"goal": "x", "tools": []}, 422),
+    ({"goal": "x", "tools": []}, 201),                           # empty = let the server choose
     ({"goal": "x", "tools": ["browser.*"], "max_steps": 1000}, 422),
     ({"goal": "x", "tools": ["browser.*"], "bogus": 1}, 201),   # unknown fields are ignored
 ])
@@ -232,3 +232,27 @@ def test_starting_an_agent_needs_the_agent_plugin_enabled():
     with TestClient(app) as client:
         r = client.post("/api/v1/agents", json={"goal": "x", "tools": ["browser.*"]}, headers=H())
     assert r.status_code == 403 and r.json()["detail"]["code"] == "agent_plugin_disabled"
+
+
+def test_auto_tools_are_chosen_by_the_server_and_never_include_agent_or_chat():
+    app, _ = build(ScriptedLLM(fin()))
+    with TestClient(app) as c:
+        r = c.post("/api/v1/agents", json={"goal": "read the page", "tools": ["auto"]}, headers=H())
+        assert r.status_code == 201
+        tools = r.json()["tools"]
+        assert tools and not any(t.startswith(("agent.", "chat.")) for t in tools)
+        s = c.post("/api/v1/agents/suggest-tools", json={"goal": "read the page"}, headers=H()).json()["tools"]
+        assert s == tools
+        listing = c.get("/api/v1/agents/tools", headers=H()).json()["tools"]
+        assert [t["id"] for t in listing] == ["browser.open", "browser.read", "files.read"]
+
+
+def test_log_endpoint_returns_events_after_a_cursor():
+    app, _ = build(ScriptedLLM(act("browser.read"), fin("ok")))
+    with TestClient(app) as c:
+        aid = c.post("/api/v1/agents", json=START, headers=H()).json()["id"]
+        wait_for(c, aid, {"completed"})
+        first = c.get(f"/api/v1/agents/{aid}/log", headers=H()).json()
+        assert first["events"] and first["last_seq"] == first["events"][-1]["seq"]
+        assert c.get(f"/api/v1/agents/{aid}/log?after={first['last_seq']}", headers=H()).json()["events"] == []
+        assert c.get(f"/api/v1/agents/{aid}/log", headers=H("bob")).status_code == 404

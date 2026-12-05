@@ -64,9 +64,10 @@ class FakeSource:
     async def describe(self, user_id: str) -> Dict[str, Dict[str, Any]]:
         return self.caps
 
-    async def execute(self, *, user_id, capability, params, call_id, session_id, agent_id, device_id):
+    async def execute(self, *, user_id, capability, params, call_id, session_id, agent_id, device_id, source_device_id=None):
         self.calls.append(dict(user_id=user_id, capability=capability, params=params, call_id=call_id,
-                               session_id=session_id, agent_id=agent_id, device_id=device_id))
+                               session_id=session_id, agent_id=agent_id, device_id=device_id,
+                               source_device_id=source_device_id))
         out = self.handler(capability, params)
         if inspect.isawaitable(out):
             out = await out

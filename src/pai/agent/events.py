@@ -35,6 +35,12 @@ class EventLog:
             self._cond.notify_all()
             return event
 
+    def load(self, events: List[AgentEvent]) -> None:
+        """Put back events saved earlier (before the log is used), so sequence numbers carry on."""
+        for e in events:
+            self._events.append(e)
+            self._seq = max(self._seq, e.seq)
+
     async def close(self) -> None:
         async with self._cond:
             self._closed = True

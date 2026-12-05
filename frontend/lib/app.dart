@@ -1,6 +1,19 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'agents/agent_recovery.dart';
+import 'agents/agent_service.dart';
+import 'transfer/transfer_api.dart';
+import 'transfer/transfer_handler.dart';
+import 'transfer/transfer_policy.dart';
+import 'transfer/transfer_tracker.dart';
+import 'ui/transfers/transfers_screen.dart';
+import 'ui/documents/documents_screen.dart';
+import 'documents/uploads_api.dart';
+import 'overlay/overlay_controller.dart';
+import 'ui/agents/agents_screen.dart';
+import 'ui/voice/voice_screen.dart';
+
 import 'package:path_provider/path_provider.dart';
 
 import 'plugins/permissions/permission_labels.dart';
@@ -69,7 +82,7 @@ class PaiApp extends StatefulWidget {
   State<PaiApp> createState() => _PaiAppState();
 }
 
-class _PaiAppState extends State<PaiApp> {
+class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   // Not final: changing the server in Profile builds fresh clients for the new address (see _applyServer).
   late AuthService auth;
   late ApiClient api;
@@ -90,6 +103,10 @@ class _PaiAppState extends State<PaiApp> {
   LocalTaskRunner? _testTaskRunner;
 
   ChatService? _chatService;
+  AgentRecovery? _agentRecovery;
+  TransferHandler? _transfers;            // sends / receives files for the backend (see lib/transfer)
+  TransferTracker? _transferTracker;      // live progress shown in the Transfers screen
+  OverlayController? _overlay;
   TaskService? _taskService;
   ScheduleService? _scheduleService;
   DeviceConnectionService? _connectionService;
@@ -124,13 +141,14 @@ class _PaiAppState extends State<PaiApp> {
   bool _booting = true;
   bool _initializing = false;
   String? _initError;
-  static const int _remindersTabIndex = 3;
+  static const int _remindersTabIndex = 4;      // Chat, Tasks, Agents, Plugins, Reminders, Profile
 
   int page = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     auth = AuthService(baseUrl: AppConfig.baseUrl);
     api = ApiClient(baseUrl: AppConfig.baseUrl, auth: auth);
     _builtinPlugins = BuiltinPluginsController(api: api);
@@ -152,6 +170,55 @@ class _PaiAppState extends State<PaiApp> {
     };
 
     _bootstrap();
+  }
+
+  /// Where a received file goes when the sender named no folder: a phone's app folder (no storage permission needed),
+  /// a desktop's ~/PAI Transfers.
+  Future<String> _transferInbox() async {
+    if (Platform.isAndroid) {
+      try {
+        final d = await getExternalStorageDirectory();
+        if (d != null) return '${d.path}/PAI Transfers';
+      } catch (_) {}
+      return '${(await getApplicationDocumentsDirectory()).path}/PAI Transfers';
+    }
+    final home = Platform.environment['HOME'];
+    return home != null && home.isNotEmpty ? '$home/PAI Transfers' : '${(await getApplicationDocumentsDirectory()).path}/PAI Transfers';
+  }
+
+  void _openDocuments() {
+    final context = _navigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(api: HttpDocumentUploadsApi(api))));
+  }
+
+  void _openTransfers() {
+    final tracker = _transferTracker;
+    final context = _navigatorKey.currentContext;
+    if (tracker == null || context == null || !context.mounted) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => TransfersScreen(
+              tracker: tracker,
+              devices: () => _deviceRepository?.devices ?? const [],
+              thisDeviceId: deviceId,
+            )));
+  }
+
+  /// "Talk" on the floating button: the microphone needs the app in the foreground (the native side already
+  /// brought it forward), so open the same voice screen as in chat.
+  Future<void> _openVoiceFromOverlay() async {
+    final context = _navigatorKey.currentContext;
+    final chat = _chatService;
+    final id = deviceId;
+    if (context == null || !context.mounted || chat == null || id == null) return;
+    await VoiceScreen.open(context, chat: chat, deviceId: id);
+  }
+
+  /// Back in the foreground: an agent may have been paused or finished while the app was away.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _overlay?.appLifecycleChanged();            // the floating panel asks only while the app is NOT in front
+    if (state == AppLifecycleState.resumed) unawaited(_agentRecovery?.check() ?? Future<void>.value());
   }
 
   Future<bool> _requestPluginPermissionConsent({
@@ -438,6 +505,32 @@ if (context == null || !mounted) {
       });
 
       await connection.connect();
+      // Files moving between the user's devices: the backend tells THIS device to send or receive one; it applies
+      // its own folder rules (Files plugin settings) and reports progress; the tracker feeds the Transfers screen.
+      _transferTracker = TransferTracker(api: api)..refresh();
+      _transfers = TransferHandler(
+        api: HttpTransferApi(api),
+        policy: TransferPolicy(
+          config: () async =>
+              await pluginService.configStore.get(kFilesAndroidPluginId) ?? await pluginService.configStore.get('files'),
+          isAndroid: Platform.isAndroid,
+          home: Platform.environment['HOME'],
+          appRoots: _transferRoots,
+        ),
+        defaultDir: _transferInbox,
+        home: Platform.environment['HOME'],
+        isAndroid: Platform.isAndroid,
+      );
+      _agentRecovery = AgentRecovery(service: AgentService(api: api), navigatorKey: _navigatorKey);
+      if (Platform.isAndroid) {                   // the floating PAI button (Accessibility Service overlay)
+        _overlay = OverlayController(
+          agents: AgentService(api: api),
+          tasks: taskService,
+          openVoice: _openVoiceFromOverlay,
+          thisDeviceId: () => deviceId,
+        )..start();
+      }
+      unawaited(_agentRecovery!.check());          // an agent left running / paused while the app was closed
 
 // Ensure the initial device card reflects ONLINE the moment WS is up.
 unawaited(_refreshDevicesAfterConnect());
@@ -571,8 +664,31 @@ unawaited(_refreshDevicesAfterConnect());
         _pluginManager?.handleOperationFrame(message);
         return;
 
+      case 'transfer.upload':
+      case 'transfer.download':
+        // The backend asks THIS device to send / receive one file (it checked the owner's rules; the handler
+        // applies this device's own). Runs in the background and reports back; never blocks the socket.
+        unawaited(_transfers?.handle(message) ?? Future<void>.value());
+        return;
+
+      case 'transfer.progress':
+        _transferTracker?.apply(message['transfer']);          // live speed / ETA for the Transfers screen
+        return;
+
       case 'device.remote_access':
         // Applied by the connection service itself (it enforces it); nothing else to do.
+        return;
+
+      case 'device.presence':
+        // Another of the user's devices went online/offline: update the lists live.
+        final presenceId = message['device_id']?.toString();
+        final repo = _deviceRepository;
+        if (presenceId != null && repo != null) {
+          final online = message['connected'] == true;
+          if (!repo.setConnected(presenceId, online)) {
+            unawaited(_refreshDevicesAfterConnect());     // a device we haven't seen yet
+          }
+        }
         return;
 
       case 'device.removed':
@@ -923,6 +1039,16 @@ Future<void> _refreshDevicesAfterConnect() async {
     DocumentIndexHub.instance = null;
   }
 
+  /// The folders a phone may send from / receive into by default: the app's own, plus its cache, where the
+  /// system file browser puts the file the user picked in "Send a file".
+  Future<List<String>> _transferRoots() async {
+    final out = await _appStorageRoots();
+    try {
+      out.add((await getTemporaryDirectory()).path);
+    } catch (_) {}
+    return out;
+  }
+
   Future<List<String>> _appStorageRoots() async {
     final out = <String>[];
     for (final f in [getApplicationDocumentsDirectory, getApplicationSupportDirectory, getExternalStorageDirectory]) {
@@ -988,6 +1114,12 @@ Future<void> _refreshDevicesAfterConnect() async {
     _taskEventStream = null;
 
     _connectionService = null;
+    _agentRecovery = null;
+    _transfers = null;
+    _transferTracker?.dispose();
+    _transferTracker = null;
+    _overlay?.stop();
+    _overlay = null;
     _remoteLifecycle = null;
     _remoteAccess?.dispose();
     _remoteAccess = null;
@@ -1059,6 +1191,8 @@ Future<void> _refreshDevicesAfterConnect() async {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _overlay?.stop();
     _stopDocumentIndexing();
     unawaited(_taskEventStream?.dispose() ?? Future<void>.value());
     _taskEventsController.close();
@@ -1179,11 +1313,13 @@ Future<void> _refreshDevicesAfterConnect() async {
         service: _taskService!,
         live: _taskEventStream,
       ),
+      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments),
       PluginsScreen(
         manager: _pluginManager!,
         deviceRepository: _deviceRepository!,
         thisDevice: _device,
         builtinPlugins: _builtinPlugins,
+        onRefreshDevices: _refreshDevicesAfterConnect,
       ),
       SchedulesScreen(
         service: _scheduleService!,
@@ -1200,6 +1336,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         account: _accountService,
         onLogout: _logout,
         serverSection: _serverSection(signedIn: true),
+        deviceRepository: _deviceRepository,
       ),
       if (kDebugMode)
         TestTaskScreen(
@@ -1228,6 +1365,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         destinations: [
           const PaiDestination(icon: Icons.forum_outlined, selectedIcon: Icons.forum, label: 'Chat'),
           const PaiDestination(icon: Icons.checklist_rtl_outlined, selectedIcon: Icons.checklist_rtl, label: 'Tasks'),
+          const PaiDestination(icon: Icons.smart_toy_outlined, selectedIcon: Icons.smart_toy, label: 'Agents'),
           const PaiDestination(icon: Icons.extension_outlined, selectedIcon: Icons.extension, label: 'Plugins'),
           const PaiDestination(icon: Icons.alarm_outlined, selectedIcon: Icons.alarm, label: 'Reminders'),
           const PaiDestination(icon: Icons.person_outline, selectedIcon: Icons.person, label: 'Profile'),

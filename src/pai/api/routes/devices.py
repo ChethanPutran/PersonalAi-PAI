@@ -470,7 +470,11 @@ async def dispatch_device_frame(
             logger.debug("plugin.progress without an operation id from %s", device_id)
 
     elif ftype == DeviceMessageType.EVENT.value:
-        logger.info("Event from %s: %s", device_id, frame.model_dump_json())
+        extra = frame.model_extra or {}
+        if extra.get("event") == "watch.report" and getattr(context, "watches", None) is not None:
+            await context.watches.on_report(device_id, extra)        # a watched job's latest state (not logged: frequent)
+        else:
+            logger.info("Event from %s: %s", device_id, frame.model_dump_json())
 
     else:
         logger.warning("Unknown device message type [%s]: %s", device_id, ftype)
@@ -606,6 +610,9 @@ async def device_websocket(websocket: WebSocket, device_id: str):
                 "invoke": bool(getattr(me, "allow_remote_invoke", False)),
             },
         })
+        # Hand the device the watches it should be running (it replaces whatever it had).
+        if getattr(context, "watches", None) is not None:
+            await context.watches.sync_device(device_id)
 
         HEARTBEAT_TIMEOUT_SECONDS = 90.0   # 3× client heartbeat interval
 

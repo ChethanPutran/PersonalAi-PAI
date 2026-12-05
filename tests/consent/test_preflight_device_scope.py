@@ -56,6 +56,6 @@ async def test_only_the_device_being_tested_is_allowlisted(sec):
 
 async def test_a_capability_without_a_device_scope_is_unaffected(kit):
     r = await kit.sec.preflight(
-        user_id=USER, plugin_id="p1", plugin_manifest=__import__("conftest").MANIFEST, capability="act.low",
+        user_id=USER, plugin_id="p1", plugin_manifest=kit.manifest, capability="act.low",
         device_id=DEVICE, parameters={}, session_id="s", is_admin=False, device_online=True)
     assert r.decision == PreflightDecision.CONFIRM

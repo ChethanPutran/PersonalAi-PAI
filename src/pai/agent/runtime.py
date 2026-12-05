@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from datetime import datetime
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
@@ -19,9 +20,11 @@ from pai.agent.events import EventLog
 from pai.agent.loop import Filter, LLMClient, PromptTemplate, ReactLoop
 from pai.agent.models import AgentEvent, AgentEventKind, AgentInfo, AgentSpec, AgentState
 from pai.agent.run import AgentRun
+from pai.agent.store import AgentStore
 from pai.llm.cost import current_user
 from pai.llm.limits import UsageLimitExceeded
-from pai.agent.tools import CapabilitySource, CapabilityTool, ToolRegistry, resolve_tool_patterns
+from pai.agent.tools import (DENY_PREFIXES, CapabilitySource, CapabilityTool, ToolRegistry,
+                            resolve_tool_patterns)
 from pai.common.manager import Manager
 
 
@@ -34,6 +37,10 @@ class RuntimeLimits:
     shutdown_grace_seconds: float = 5.0
 
 
+#: Event kinds after which the run is saved (low volume: one per step at most).
+_SAVE_KINDS = {AgentEventKind.STATE, AgentEventKind.OBSERVATION, AgentEventKind.QUESTION,
+               AgentEventKind.USER, AgentEventKind.FINAL}
+
 #: Event kinds that are also published on the event bus (low volume, no tool arguments/results).
 _BUS_KINDS = {AgentEventKind.STATE, AgentEventKind.MESSAGE, AgentEventKind.QUESTION, AgentEventKind.FINAL}
 
@@ -45,8 +52,9 @@ class AgentRuntime(Manager):
                  prompt: Callable[[], PromptTemplate], event_bus: Any = None,
                  limits: RuntimeLimits = RuntimeLimits(),
                  observation_filter: Optional[Filter] = None, response_filter: Optional[Filter] = None,
-                 sleep: Callable[[float], Any] = asyncio.sleep) -> None:
+                 sleep: Callable[[float], Any] = asyncio.sleep, store: Optional[AgentStore] = None) -> None:
         super().__init__(event_bus=event_bus)
+        self._store = store
         self._source = capability_source
         self._limits = limits
         extra: Dict[str, Any] = {}
@@ -58,7 +66,104 @@ class AgentRuntime(Manager):
         self._runs: Dict[str, AgentRun] = {}
 
     # ── lifecycle ────────────────────────────────────────────────────────
+    async def _on_initialize(self) -> None:
+        await self._restore_saved()
+        self._device_sub: Optional[str] = None
+        bus = self._event_bus
+        if bus is not None:
+            try:
+                self._device_sub = await bus.subscribe("device.disconnected", self._on_device_disconnected)
+            except Exception as exc:                      # presence is best-effort; agents still run without it
+                logger.warning("agent runtime: could not watch device presence: {}", exc)
+
+    # ── saving / restoring ───────────────────────────────────────────────
+    async def _persist(self, run: AgentRun) -> None:
+        if self._store is None:
+            return
+        try:
+            await self._store.save(run.record())
+        except Exception as exc:                         # never let saving break a run
+            logger.warning("agent {} not saved: {}", run.id, exc)
+
+    async def _restore_saved(self) -> None:
+        """Bring back what was saved. A run that was still going when the server stopped comes back PAUSED
+        (reason ``server_restart``): the app asks the user whether to continue. Finished runs stay readable."""
+        if self._store is None:
+            return
+        try:
+            records = await self._store.load_all()
+        except Exception as exc:
+            logger.warning("agent runtime: could not load saved agents: {}", exc)
+            return
+        restored = 0
+        for rec in records:
+            try:
+                run = self._restore(rec)
+            except Exception as exc:
+                logger.warning("agent runtime: skipping unreadable saved agent {}: {}", rec.get("id"), exc)
+                continue
+            self._runs[run.id] = run
+            restored += 1
+            if run.state is AgentState.PAUSED:
+                await self._persist(run)
+        if restored:
+            logger.info("agent runtime: restored {} saved agent(s)", restored)
+
+    def _restore(self, rec: Dict[str, Any]) -> AgentRun:
+        spec = AgentSpec.model_validate(rec["spec"])
+        run = AgentRun(id=rec["id"], user_id=rec["user_id"], session_id=rec.get("session_id"), spec=spec,
+                       tools=ToolRegistry(), hook=self._on_event)
+        run.name = rec.get("name") or run.name
+        run.saved_tool_names = list(rec.get("tools") or [])
+        run.restored = True
+        run.steps = int(rec.get("steps") or 0)
+        run.result, run.error = rec.get("result"), rec.get("error")
+        run.log.load([AgentEvent.from_wire(w) for w in rec.get("events") or []])
+        for attr in ("created_at", "started_at", "finished_at"):
+            v = rec.get(attr)
+            if v:
+                setattr(run, attr, v if isinstance(v, datetime) else datetime.fromisoformat(str(v)))
+        state = AgentState(rec.get("state") or "failed")
+        if state.terminal:
+            run.state = state
+            run.log._closed = True
+        else:
+            run.state = AgentState.PAUSED
+            run._paused = True
+            run._resume.clear()
+            run.pause_reason = "server_restart"
+        return run
+
+    async def _on_device_disconnected(self, event: Any) -> None:
+        data = getattr(event, "data", None) or {}
+        await self.pause_for_offline_device(str(data.get("user_id") or ""), str(data.get("device_id") or ""))
+
+    async def pause_for_offline_device(self, user_id: str, device_id: str) -> List[str]:
+        """The user's device went away (e.g. the app was closed): stop its agents at the next step instead of
+        letting them keep acting unattended. They are only PAUSED (reason ``device_offline``): the app asks the
+        user, on return, whether to continue or stop. Returns the ids paused."""
+        if not user_id or not device_id:
+            return []
+        paused: List[str] = []
+        for run in list(self._runs.values()):
+            if run.user_id != user_id or run.state.terminal or run.spec.device_id != device_id:
+                continue
+            try:
+                await run.pause(reason="device_offline")
+                paused.append(run.id)
+            except Exception as exc:
+                logger.debug("agent {} not paused on device loss: {}", run.id, exc)
+        if paused:
+            logger.info("agent runtime: paused {} agent(s) of {} (device {} went offline)",
+                        len(paused), user_id, device_id)
+        return paused
+
     async def _on_shutdown(self) -> None:
+        if getattr(self, "_device_sub", None) and self._event_bus is not None:
+            try:
+                await self._event_bus.unsubscribe(self._device_sub)
+            except Exception:
+                pass
         tasks = [r.task for r in self._runs.values() if r.task and not r.task.done()]
         for t in tasks:
             t.cancel()
@@ -88,14 +193,18 @@ class AgentRuntime(Manager):
         run = AgentRun(id=f"agt_{uuid.uuid4().hex[:12]}", user_id=user_id, session_id=session_id,
                        spec=spec, tools=registry, hook=self._on_event)
         self._runs[run.id] = run
+        await self._persist(run)
+        register = getattr(self._source, "register_agent", None)
+        if register is not None:
+            register(run.id, resolved)
         run.task = asyncio.create_task(self._supervise(run), name=f"agent:{run.id}")
         logger.info("agent {} spawned for user {} with tools {}", run.id, user_id, resolved)
         return run.info()
 
-    async def _supervise(self, run: AgentRun) -> None:
+    async def _supervise(self, run: AgentRun, *, resume: bool = False) -> None:
         current_user.set(run.user_id)        # this task is the agent's own context: its LLM calls are the user's usage
         try:
-            await self._loop.run(run)
+            await self._loop.run(run, resume=resume)
         except asyncio.CancelledError:
             await run.mark_cancelled()
         except UsageLimitExceeded:
@@ -108,6 +217,8 @@ class AgentRuntime(Manager):
                 await run.fail("ended unexpectedly")
 
     async def _on_event(self, run: AgentRun, event: AgentEvent) -> None:
+        if event.kind in _SAVE_KINDS:
+            await self._persist(run)
         if event.kind in _BUS_KINDS:
             self._emit(f"agent.{event.kind.value}", {
                 "agent_id": run.id, "user_id": run.user_id, "session_id": run.session_id,
@@ -152,8 +263,47 @@ class AgentRuntime(Manager):
 
     async def resume(self, user_id: str, agent_id: str) -> AgentInfo:
         run = self._own(user_id, agent_id)
+        if run.restored and run.task is None and not run.state.terminal:
+            await self._restart_restored(run)
+            return run.info()
         await run.resume()
         return run.info()
+
+    async def _restart_restored(self, run: AgentRun) -> None:
+        """Resume a run that survived a server restart: rebuild its tools from what the user has NOW (a tool
+        that is gone is dropped; none left = it cannot continue), then run the loop again, seeded from its
+        saved events."""
+        available = await self._source.describe(run.user_id)
+        names = [n for n in run.saved_tool_names if n in available]
+        if not names:
+            await run.fail("cannot resume: none of its tools are available any more")
+            return
+        for cap in names:
+            run.tools.add(CapabilityTool(self._source, cap, available[cap].get("description", ""),
+                                         available[cap].get("parameters")))
+        register = getattr(self._source, "register_agent", None)
+        if register is not None:
+            register(run.id, names)
+        run.restored = False
+        run._paused = False
+        run.pause_reason = None
+        run._resume.set()
+        run.task = asyncio.create_task(self._supervise(run, resume=True), name=f"agent:{run.id}:resumed")
+
+    async def suggest_tools(self, user_id: str, goal: str) -> List[str]:
+        """Which of the user's capabilities fit this goal (same ranking the planner uses); everything the
+        agent may use when the goal gives too little to go on. Never includes what agents cannot be given."""
+        from pai.planning.capability_select import select_capabilities
+        available = await self._source.describe(user_id)
+        grantable = {c: v for c, v in available.items() if not c.startswith(DENY_PREFIXES)}
+        sel = select_capabilities(goal, grantable, sticky=())
+        return [c for c in sorted(sel.ids) if c in grantable][:64]
+
+    async def available_tools(self, user_id: str) -> List[Dict[str, Any]]:
+        """What an agent could be given, for a picker: id + description, grantable ones only."""
+        available = await self._source.describe(user_id)
+        return [{"id": c, "description": (v.get("description") or "")[:200]}
+                for c, v in sorted(available.items()) if not c.startswith(DENY_PREFIXES)]
 
     async def cancel(self, user_id: str, agent_id: str) -> AgentInfo:
         run = self._own(user_id, agent_id)
