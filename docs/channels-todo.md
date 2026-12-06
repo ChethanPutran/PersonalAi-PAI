@@ -29,8 +29,8 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
 ## Phase 1: server control plane (no device, no app)
 - [x] `src/pai/channels/models.py`: `Channel`, `ChannelState`, frame models (`ChannelOpen`, `ChannelData`, `ChannelEvent`, subscriber frames). (PR 1)
 - [x] One canonical protocol schema: JSON Schema for every frame and the kind descriptor (`src/pai/channels/schema/`); Python, the device and Dart tests all validate shared fixture frames against it (no three hand-written copies). (PR 1: schema, fixtures and Python tests; the device and Dart conformance tests come with their own PRs)
-- [ ] `src/pai/channels/ring.py`: bounded ring buffer by items AND bytes, server-assigned `seq`, `read_from(seq)` returning data + gap.
-  - Tests: bounds hold under load, item-level sequence numbers (`first_seq + i`), `from_seq` inclusive, gap range inclusive and exact, `from_seq > latest_seq + 1` is an error, duplicates ignored by a reconnecting reader.
+- [x] `src/pai/channels/ring.py`: bounded ring buffer by items AND bytes, server-assigned `seq`, `read_from(seq)` returning data + gap. (PR 2, plus `replay_frames`: gap first, then data frames cut by item count and bytes)
+  - Tests (done in PR 2): bounds hold under load, item-level sequence numbers (`first_seq + i`), `from_seq` inclusive, gap range inclusive and exact, `from_seq > latest_seq + 1` is an error, duplicates ignored by a reconnecting reader.
 - [x] `src/pai/channels/kinds/__init__.py`: `ChannelKind` protocol + registry (`validate`, `authorize`, `limits`, `backlog`). (PR 1: `validate_params`, `validate_item`, `path_of`; `authorize` arrives with the service)
 - [x] Kind descriptor model (design 4.2): `name`, `version`, `content_type`, `params_schema`, `item_schema`, `delivery`, `transport`, `requires`; `log.tail/1` descriptor; validate params against it. (PR 1)
 - [ ] Validate device frames against the descriptor's `item_schema` and size limits before they enter the ring buffer; count and drop mismatches.
