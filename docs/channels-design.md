@@ -29,7 +29,9 @@ A **channel** is the missing third thing: a live, subscriber-driven flow of data
    optional extra patterns per channel. A client can never remove a built-in or per-device pattern (section 9, item 5).
 8. **Only a person can start a channel**, from the Devices screen or a watch card (or the API with their own
    credentials); chat can at most *propose* one with an Open card (later). See 4.3.
-9. **Channels live in memory** (a server restart ends them; the app offers a one-tap "start again"). The persisted
+9. **Views are declarative and bounded** (a fixed operator list, no user code); they run in the app by default, with
+   opt-in device pushdown, and the model may only write a view spec that the user opens with a tap (section 4.4).
+10. **Channels live in memory** (a server restart ends them; the app offers a one-tap "start again"). The persisted
    alternative is documented in 7.1 but **not implemented**.
 
 Defaults assumed where the discussion did not settle a point (easy to change): one source device can have several
@@ -38,6 +40,7 @@ subscribers (fan-out is natural); a new subscriber first gets the last 200 lines
 ## 3. Non-goals
 
 * No video, audio or screen sharing (needs WebRTC, a different transport and OS capture permissions).
+* No user scripts and no write-back (views are declarative and read-only; section 4.4).
 * No log search, storage or history. The server keeps a bounded in-memory ring buffer for catch-up and reconnect only.
 * No commands are run. A channel only reads a file that the user's Files plugin allows.
 * No agent access. `channel.*` is never an agent tool (like `watch.*` and `transfer.*`; see `agent.tools.DENY_PREFIXES`).
@@ -158,6 +161,79 @@ means choosing a file whose contents will leave the device, which needs a person
 chat text can reach the model. The chat proposal card keeps that rule intact: the card is data, and the tap is the
 user's action.
 
+### 4.4 Views: manipulating a stream live
+
+A sink does more than display. A **view** applies a short pipeline of operators to a channel's items and shows the
+result live: filter and search, extract named values from lines, compute over a window, render a chart or a table.
+Editing the pipeline changes the picture immediately.
+
+**What a view is not:** it is not code (no user scripts), and it does not write back to the source. Controlling the
+source (changing a setting, sending input) is two-way and is a different design (the command runner, section 3).
+
+**A view is a declarative spec**, validated against a schema:
+
+```json
+{"channel": "chn_ab12",
+ "ops": [{"op": "filter", "regex": "ERROR|WARN"},
+         {"op": "extract", "pattern": "step (?P<step>\\d+).*loss=(?P<loss>[\\d.]+)"},
+         {"op": "window", "field": "loss", "fn": "avg", "size": 50, "as": "loss_avg"},
+         {"op": "chart", "x": "step", "y": ["loss", "loss_avg"]}]}
+```
+
+* **Operators (a fixed list):** `filter`, `extract`, `map`, `window` (`avg`, `min`, `max`, `sum`, `count`, `rate`),
+  `downsample`, `chart`, `table`. New operators are added to the schema, never evaluated from free text.
+* **Typed by content type.** Each operator takes one content type and gives another (kind descriptor, 4.2):
+  `filter`: `text/line` -> `text/line`; `extract`: `text/line` -> `record/fields`; `window`: `record/fields` ->
+  `record/fields`; `chart` / `table`: `record/fields` -> a rendering. The app's renderer registry picks the widget by
+  the final content type, and a pipeline that does not type-check is rejected before it runs.
+* **Bounds:** patterns obey the watch pattern rules (count, length, no nested quantifiers); at most 8 operators per
+  view; a CPU budget per item and per view; a cap on the output rows kept for a chart (older points are downsampled).
+
+**Where a view runs: three tiers**
+
+| Tier | Where | Good for | Trade-off |
+|---|---|---|---|
+| **A. Client** (default, built first) | in the app, over the items it received (its local buffer plus new items) | search, filter, highlight, extract, window math, charts | Instant when the expression changes. Nothing new leaves the device. Limited to the client's buffer. |
+| **B. Device pushdown** (opt-in) | on the device, before items are sent | "only ERROR lines", "only the numbers" | Less data and bandwidth, and *less exposure* (numbers instead of raw lines). Filtered-out lines cannot be recovered later, and an edit takes a round trip. |
+| **C. Server derived channel** (later) | a view shared by several subscribers, or aggregates beyond one client's buffer | shared dashboards | Needs a derived-channel concept and server CPU budgets. Not planned now. |
+
+Default: the device sends the raw lines (already redacted and limited) and the client computes. Pushdown is chosen
+per channel and is the privacy-friendly option for "I only want the loss curve".
+
+**Pushdown protocol (tier B).** A new server -> device frame changes the running source without reopening it:
+
+```json
+{"type": "channel.update", "channel_id": "chn_...", "patch": {"filter": {"regex": "ERROR|WARN"}, "extract": {"pattern": "..."}}}
+```
+
+Only the fields the kind lists as updatable (`filter`, `extract`, `backlog_lines`) can change; never `path`, never
+redaction, never limits. The device re-validates every pattern with the same bounds, applies it from the next batch,
+and answers with a `channel.event {kind: "updated"}` (or a plain-words refusal). The server trusts nothing from the
+device and nothing from the client's spec.
+
+**Safety rules for views**
+1. Redaction runs on the device **before** any view, so a view can never un-redact or reveal a line the channel would
+   not have sent.
+2. A view only sees data the user could already see in that channel; it adds no source, no path and no permission.
+3. Operators are data: bounded regex, bounded windows, no code, no network, no files. Cost is budgeted per item and per
+   view; a view that exceeds its budget is stopped with a plain message, not left to stall the app.
+4. View output is untrusted data like the channel itself: never in a prompt, never in memory.
+5. Views are client-side state in v1 (kept as saved presets in the app, per user). The server does not store them.
+
+**Natural language.** The user says "show only errors and plot loss smoothed over 50 steps". The model writes a
+**view spec**, never code. It is validated against the schema and returned to chat as a card ("View: errors + smoothed
+loss. [Open]"); the user's tap is the start, as in 4.3. The model cannot start a channel or apply a view by itself.
+
+**Relation to plots and watches.** A plot needs a series of numbers, not raw lines. Two routes, independent of each
+other: (1) a live chart through a view of a raw channel (tier A, above); (2) a bounded **history in the watch**
+(the last ~500 parsed points, numbers only, opt-in), which can feed a chart card with no channel and no raw lines
+leaving the device. A later `log.metrics` kind can stream the parsed numbers only; its descriptor is `record/fields`
+and `sink_supports` ensures only clients with a chart renderer open it.
+
+**Build order:** (1) log window tools in the app (search, filter, highlight, pause); (2) extract + window + chart in the
+app; (3) the shared view spec and its schema (used by the UI and by natural language); (4) device pushdown with
+`channel.update`; (5) server derived channels only if shared views are needed.
+
 ## 5. Architecture
 
 ```
@@ -215,6 +291,7 @@ with a plain message on either side, never silently.
  "limits": {"max_line_bytes": 4096, "max_lines_per_s": 200, "max_bytes_per_s": 262144, "batch_ms": 200},
  "from_seq": 0}
 {"type": "channel.close", "channel_id": "chn_...", "reason": "no_subscribers|user_closed|expired|server_stopping"}
+{"type": "channel.update", "channel_id": "chn_...", "patch": {"filter": {...}, "extract": {...}}}   // pushdown, see 4.4
 ```
 
 ### Device -> server
@@ -509,4 +586,7 @@ Not designed in detail here, only kept possible:
 
 ### Still open
 
-None. New questions go here as they come up during implementation.
+8. Which operators matter first: search and filter, extract and chart, or windowed math? The build order in 4.4
+   assumes that order; say so if it should change.
+9. Is the 8-operator limit and the per-item CPU budget right, or should they be measured first and then fixed?
+10. Should saved view presets stay local to the app, or sync across the user's devices (server storage)?

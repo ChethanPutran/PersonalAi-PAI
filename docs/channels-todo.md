@@ -97,6 +97,17 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Tests: context captured and redacted, caps enforced, retention expiry, off by default, another user's watch = not found, path policy refusal.
 - [ ] Document the "not covered" cases in the UI text (no watch and rotated log, terminal-only output, unknown exit code).
 
+## Phase 5c: views (design 4.4)
+- [ ] Shared view spec and JSON schema (operators `filter`, `extract`, `map`, `window`, `downsample`, `chart`, `table`; at most 8 per view); typed by content type with a type check before running. One schema for the UI, natural language and tests.
+- [ ] Tier A in the app: log window tools first (search, filter, highlight by level, pause, copy), then `extract` + `window` + `chart` over the local buffer; re-run over the buffer on every edit; downsample old chart points.
+- [ ] Operator evaluator with bounds: watch-pattern rules (count, length, no nested quantifiers), CPU budget per item and per view, output cap; a view over budget stops with a plain message.
+- [ ] Chart and table renderers registered by final content type in the renderer registry.
+- [ ] Saved view presets, local to the app (per user).
+- [ ] Natural language: the model writes a view spec, validated against the schema and returned as a card ("View: ... [Open]"); a test that no model output can start a channel or apply a view without the user's tap. Output is never fed back to a prompt.
+- [ ] Tier B (device pushdown): `channel.update` frame (server -> device), updatable fields only (`filter`, `extract`, `backlog_lines`); never `path`, redaction or limits; device re-validates with the same bounds and answers `channel.event {kind: "updated"}` or a plain refusal. Tests: refused fields, bad pattern, redaction still applied before any view.
+- [ ] Safety tests: a view cannot reveal a redacted line, cannot add a source or path, and cannot exceed its budget.
+- [ ] Optional: bounded numeric history in the watch (last ~500 parsed points, opt-in, numbers only) feeding a chart card without a channel.
+
 ## Phase 6: docs and release
 - [ ] `src/pai/channels/README.md` (wire protocol, limits, safety, "Sources and sinks" and the kind descriptor), like `src/pai/watch/README.md`.
 - [ ] `CLAUDE.md`: a "Channels" section (what it is, the safety rules, the test command).
@@ -106,6 +117,10 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Run end to end on a real server device and a phone; record the result in the PR.
 
 ## Later (not part of this work)
+- [ ] Tier C: server-side derived channels (a view shared by several subscribers, aggregates beyond one client's buffer). Needs a derived-channel concept and server CPU budgets.
+- [ ] `log.metrics` kind: the device parses lines and streams `record/fields` (numbers only), for a live plot without raw lines leaving the device.
+- [ ] Sync saved view presets across the user's devices (needs server storage).
+- [ ] User-written operators or scripts: only with a sandbox (restricted expression language or WASM, time and memory caps), never on the device.
 - [ ] Chat proposal card (design 4.3): PAI replies with "Live log of <path> on <device>. [Open]" when the file is known (for example from a watch); the card only opens the start screen with fields prefilled, the user's tap is the start. Chat never starts a channel. Needs a card type in the chat renderer and a test that no model output can trigger the start without a tap.
 - [ ] `/tail` slash command (client side, no model call): opens the start screen prefilled.
 - [ ] `capability.stream` kind (design 10.1): the source is a running plugin `taskType: stream` capability, started through the normal orchestrator path (authorization, risk, approval unchanged); descriptor from the capability's declared output.
