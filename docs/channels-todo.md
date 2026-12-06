@@ -6,7 +6,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 
 ## Phase 0: settle the design (before any code)
 - [x] Decided (design section 14): two consent gates (explicit start + per-device `allow_log_streaming`), layered additive redaction (built-in + per-device + per-channel), in-memory channels (persisted record documented, not built).
-- [ ] Answer the still-open questions in section 14 of the design (web viewer, failure-context defaults, snapshot read bound, helper package).
+- [x] Decided (design section 14): web viewer after the app, failure context 20 lines and a server-wide 48 h retention, snapshot read bound 256 KiB (live 64 KiB), shared helpers in `pai.flows` later.
 - [x] PR #38 (Files plugin required for transfers) is merged into `voice-enabled-features`; phase 3 reuses its path rules.
 - [ ] Decide the limits table (design section 7) and the failure-context defaults (design 8.2); defaults are fine to start.
 - [ ] Optional: a one-line link from `docs/` index / root README to the design (phase 6 does the final linking).
@@ -31,17 +31,18 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 
 ## Phase 2: API
 - [ ] `src/pai/api/routes/channels.py`: `POST /channels`, `GET /channels`, `GET /channels/{id}`, `DELETE /channels/{id}`, `GET /devices/{id}/channels`.
-- [ ] `WS /channels/{id}/stream?from_seq=`: authenticate like other WebSockets, re-check ownership on connect, `hello` then replay then live.
+- [ ] `POST /channels/{id}/ticket`: single-use 60 s ticket bound to the channel and user (owner only; never log it).
+- [ ] `WS /channels/{id}/stream?ticket=&from_seq=`: accept only a valid unused ticket (no JWT in the URL), re-check ownership on connect, `hello` then replay then live.
 - [ ] Device frame dispatch: route `channel.data` / `channel.event` from the device WebSocket to `ChannelService` (same place as `watch.report`).
 - [ ] `channel.state` pushes to the owner's connected devices (like `transfer.progress`).
 - [ ] Device switch `allow_log_streaming` (off by default): storage next to the other device switches (column + migration in `src/pai/storage/migrations.py`),
       owner-only `GET/PUT` (audited), included in the `connected` frame and pushed on change; turning it off closes that device's channels (`streaming_disabled`).
 - [ ] Wire `ChannelService` into `app_context.py` and its lifecycle (`initialize` / `shutdown`: close all channels with `server_stopping`).
 - [ ] Never expose `channel.*` as agent tools: add to `agent.tools.DENY_PREFIXES`; test it.
-- [ ] Tests: routes (401, 404 for another user, 409s with plain messages), WebSocket replay and resume, restart closes channels.
+- [ ] Tests: routes (401, 404 for another user, 409s with plain messages), WebSocket replay and resume, restart closes channels, ticket is single-use / expires / is bound to its channel and user.
 
 ## Phase 3: device reader (`pai-device`)
-- [ ] `device/src/pai_device/channels/log_tail.py`: pure bounded reader (backlog from the last 64 KiB, follow by `stat` polling at 250 ms,
+- [ ] `device/src/pai_device/channels/log_tail.py`: pure bounded reader (backlog from the last 64 KiB live / 256 KiB snapshot, follow by `stat` polling at 250 ms,
       partial-line handling, line cap, UTF-8 replace, ANSI strip, redaction, rotation / truncation / missing-file events, rate limiter with `dropped`).
 - [ ] Layered redaction in `device/src/pai_device/channels/redact.py`: built-in defaults + Files plugin `redactPatterns` + `redact_extra` from the open frame;
       the merged list only grows (a request can never remove a built-in or per-device pattern); pattern bounds as in `pai.watch`. Reused by the watch failure context (phase 5b).
@@ -83,6 +84,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] `src/pai/watch/models.py`: `context_on_failure` (bool, default false), `context_lines` (default 20, max 50); mirror on the device (`device/.../watch/checks.py`).
 - [ ] Device: on `error` or process exit, capture the last `context_lines` of the watched log through the same path policy and redaction as a channel;
       caps 4 KiB per line, 16 KiB total; send once with the final report (repeat like the final report does until acknowledged).
+- [ ] Config `watch.failure_context_retention_hours` (default 48) in `src/pai/config/` + `config/config.yaml` (`pai-validate-config`).
 - [ ] Server: store the context with the sample (`src/pai/watch/store.py` + migration), delete after `retention_hours` (default 48);
       `watch.status` shows it; confirmation text of `watch.create` states that log lines will be kept.
 - [ ] Never give the context to an LLM prompt or memory (untrusted data): `PromptGuard` / `MemoryGuard` tests.
@@ -99,11 +101,11 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Run end to end on a real server device and a phone; record the result in the PR.
 
 ## Later (not part of this work)
-- [ ] Web log viewer (same subscriber WebSocket).
+- [ ] Web log viewer, its own PR (same subscriber WebSocket and ticket flow; no server change expected).
 - [ ] `process.status` kind: push the existing watch samples to subscribers (no new device code).
 - [ ] inotify instead of polling on Linux; `journalctl -u` as a second `log.tail` source (needs an explicit, bounded design: it runs a command).
 - [ ] Persistence option B (design 7.1): persist the channel record so a stream can resume after a server restart. Documented, **not implemented**; revisit only if restarts during long jobs are common.
-- [ ] Extract the helpers shared with transfers (ownership, remote-access gate, plugin requirement, limits, state pushes) into one place.
+- [ ] Extract the helpers shared with transfers (ownership, remote-access gate, plugin requirement, limits, state pushes) into a new package `pai.flows` (not `pai.sessions`: `pai/session/` exists; not `pai.common`).
 - [ ] Transfer abstraction ("kinds" for file / folder), its own design and branch.
 - [ ] Media channels over WebRTC (video, screen sharing): signalling slot is reserved; needs capture plugins, consent model, TURN (design section 11).
 - [ ] Direct device-to-device transport.

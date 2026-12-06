@@ -21,7 +21,8 @@ A **channel** is the missing third thing: a live, subscriber-driven flow of data
 3. Data goes **through the server** over WebSocket (relay). Direct device-to-device is not a goal now.
 4. The data transport is an **interface** and the protocol reserves a signalling slot, so media (WebRTC) can come later
    without changing the control plane. Live video and screen sharing are **out of scope** (section 11).
-5. Consumer first: the **Flutter app**. The web page can follow because the subscriber endpoint is plain WebSocket.
+5. Consumer first: the **Flutter app**. A **web log viewer is a separate follow-up** (own PR, after the app); the
+   subscriber endpoint is plain WebSocket with one-time-ticket auth, so a browser can use it unchanged (section 5).
 6. **Two gates for consent**: an explicit start in the app for every session, **and** a per-device switch
    `allow_log_streaming` (off by default) on the machine being read (section 9, item 3).
 7. **Redaction is layered and additive**: built-in defaults + per-device patterns (Files plugin settings) +
@@ -83,6 +84,14 @@ Layers (each replaceable on its own):
 3. **Transport.** `ws-relay`: JSON frames over the existing device WebSocket (device -> server) and a
    per-channel subscriber WebSocket (server -> app). The interface is `Transport.open_source(...)` /
    `Transport.attach_subscriber(...)`; a `webrtc` transport would add a signalling exchange (section 11).
+
+### Subscriber authentication: a one-time ticket, not the login token in the URL
+
+Other WebSockets here pass the login token as `?token=` (`WS /agents/{id}/ws`). A URL ends up in proxy and access
+logs, and a channel carries sensitive lines, so `WS /channels/{id}/stream` does **not** take the long-lived JWT.
+The client calls `POST /channels/{id}/ticket` (normal bearer auth, owner only) and gets a single-use ticket valid for
+60 s, bound to that channel and user; the WebSocket URL carries `?ticket=...`. An unused or reused ticket is
+rejected. The app and a future web page use the same flow, and ownership is re-checked on connect.
 
 ### Why a dedicated subscriber WebSocket
 
@@ -193,7 +202,8 @@ and per-device ones, bounded count and length, no nested quantifiers, same check
 **Device reader** (`device/src/pai_device/channels/log_tail.py`, pure and bounded like `watch/checks.py`):
 
 1. Resolve the path (symlinks followed), apply the path policy (section 9), open read-only.
-2. Backlog: read at most 64 KiB from the end and keep the last `backlog_lines` complete lines.
+2. Backlog: read at most **64 KiB** from the end (live mode) or **256 KiB** (snapshot mode, 8.1) and keep the last
+   `backlog_lines` complete lines (never more than 1000).
 3. Follow: poll `stat` every 250 ms (inotify is an optional later optimisation). Read new bytes in bounded
    slices, split on `\n`, hold an unfinished last line until its newline arrives or 1 s passes with the line over
    the cap.
@@ -210,7 +220,8 @@ resumes from its `from_seq`.
 
 ### 8.1 Snapshot mode (`follow: false`)
 
-The device sends the backlog (the last `backlog_lines` lines, read as in step 2 above) and the channel closes with
+The device sends the backlog (the last `backlog_lines` lines, read as in step 2 above, with the larger 256 KiB read
+bound because a snapshot is one request for a finished job, where a long traceback matters more than latency) and the channel closes with
 reason `snapshot_done`. No follow loop, no polling, no grace timers: one bounded read. It is the right tool for a
 **finished or dead job** ("show me the last 200 lines of that log"), and cheaper than a live session. The same
 rules apply (Files plugin, allowed folders, remote-use switch, consent, redaction, audit); a snapshot counts as a
@@ -230,8 +241,9 @@ with the channel). A failure that happens in that window is still recoverable, i
 3. **Opt-in failure context in the watch report** (new, small change to `pai.watch`). With
    `context_on_failure: true` on the watch, when the device detects `error` or process exit it also captures the last
    `context_lines` (default 20, max 50) of the watched log, redacted and size-capped (4 KiB per line, 16 KiB total),
-   and sends them once, with the final report. The server stores them with the watch sample for `retention_hours`
-   (default 48, then they are deleted) and `watch.status` shows them. This **widens what leaves the device** (today
+   and sends them once, with the final report. The server stores them with the watch sample for the **server-wide**
+   `watch.failure_context_retention_hours` (default 48, then they are deleted; one value the admin controls, not
+   per watch, so a user cannot extend how long lines are kept) and `watch.status` shows them. This **widens what leaves the device** (today
    only the one matched line does), so it is off by default, set per watch, shown in the watch's confirmation text,
    passes through the same path policy and redaction as a channel, and is never given to an LLM or to memory
    (untrusted data, like channel lines).
@@ -315,7 +327,10 @@ match a field in `src/pai/config/` (`pai-validate-config`).
 
 Both need ownership, the remote-access gate, the Files plugin requirement, per-user limits, pushed state and a state
 machine. We build channels with a small core of its own and **extract shared helpers only after both exist**
-(a separate, later change; tracked in the TODO). That keeps this work from destabilising transfers.
+(a separate, later change; tracked in the TODO). The shared code will live in a new package **`pai.flows`**
+("device-to-client flows: transfers and channels"): ownership, remote-access gate, plugin requirement, per-user
+limits and state pushes. It is not named `pai.sessions` because `pai/session/` (AsyncSession management) already
+exists, and not `pai.common`, which holds enums, constants and the base `Manager` and should not grow device logic. That keeps this work from destabilising transfers.
 
 ## 11. Future: media channels (video, screen sharing)
 
@@ -363,12 +378,15 @@ Not designed in detail here, only kept possible:
 3. **Persistence:** in memory, with a one-tap restart; the persisted-record option stays documented (7.1) but is not
    implemented.
 
+4. **Web viewer:** after the app, in its own PR. The subscriber endpoint authenticates with a one-time ticket
+   (section 5), so the web page needs no server change.
+5. **Failure context (8.2):** `context_lines` default 20 (max 50) per watch; retention is one server-wide value,
+   `watch.failure_context_retention_hours`, default 48.
+6. **Snapshot read bound:** 64 KiB for live backlog, 256 KiB for snapshots, both still capped by `backlog_lines`
+   (max 1000), 4 KiB per line, and the ring buffer size.
+7. **Shared helpers:** a new package `pai.flows` (not `pai.sessions`, not `pai.common`), extracted only after
+   channels exist; see section 10.
+
 ### Still open
 
-4. Should the web page (admin or user) get a log viewer in the same release, or after the app?
-5. Failure context (8.2): are 20 lines / 48 h retention the right defaults, and should the retention be a server
-   config value (`watch.failure_context_retention_hours`) or per watch?
-6. Snapshot of a very large log: is the 64 KiB read bound enough for typical tracebacks (it covers the last few
-   hundred lines), or should the snapshot allow up to 256 KiB when `backlog_lines` is large?
-7. When the shared transfer/channel helpers are extracted, which package owns them (`pai.common`, or a new
-   `pai.sessions`)?
+None. New questions go here as they come up during implementation.
