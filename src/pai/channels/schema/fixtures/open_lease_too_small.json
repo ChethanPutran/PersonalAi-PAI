@@ -1,0 +1,1 @@
+{"family":"server_to_device","valid":false,"frame":{"type":"channel.open","channel_id":"chn_0123456789abcdef","kind":"log.tail","lease_s":1}}

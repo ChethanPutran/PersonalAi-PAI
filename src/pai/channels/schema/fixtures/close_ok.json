@@ -1,0 +1,1 @@
+{"family":"server_to_device","valid":true,"frame":{"type":"channel.close","channel_id":"chn_0123456789abcdef","reason":"no_subscribers"}}

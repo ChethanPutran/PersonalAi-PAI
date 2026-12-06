@@ -1,0 +1,1 @@
+{"family":"subscriber","valid":true,"frame":{"type":"hello","channel":{"id":"chn_0123456789abcdef","state":"live"},"kind":{"name":"log.tail","version":1},"oldest_seq":842,"latest_seq":1042}}

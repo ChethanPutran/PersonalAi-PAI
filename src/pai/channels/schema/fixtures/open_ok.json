@@ -1,0 +1,1 @@
+{"family":"server_to_device","valid":true,"frame":{"type":"channel.open","channel_id":"chn_0123456789abcdef","kind":"log.tail","version":1,"params":{"path":"/home/me/train.log","backlog_lines":200,"follow":true},"limits":{"max_line_bytes":4096,"max_lines_per_s":200,"max_bytes_per_s":262144,"batch_ms":200},"lease_s":45,"from_seq":0}}

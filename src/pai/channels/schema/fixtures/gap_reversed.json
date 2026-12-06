@@ -1,0 +1,1 @@
+{"family":"subscriber","valid":false,"schema_cannot_express":true,"why":"to_seq >= from_seq is a cross-field rule JSON Schema cannot state; every implementation must check it in code","frame":{"type":"gap","from_seq":9,"to_seq":3}}
