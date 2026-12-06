@@ -16,6 +16,9 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] `src/pai/channels/ring.py`: bounded ring buffer by items AND bytes, server-assigned `seq`, `read_from(seq)` returning data + gap.
   - Tests: bounds hold under load, gap reported when `from_seq` is too old, `from_seq` in the future is an error.
 - [ ] `src/pai/channels/kinds/__init__.py`: `ChannelKind` protocol + registry (`validate`, `authorize`, `limits`, `backlog`).
+- [ ] Kind descriptor model (design 4.2): `name`, `version`, `content_type`, `params_schema`, `item_schema`, `delivery`, `transport`, `requires`; `log.tail/1` descriptor; validate params against it.
+- [ ] Validate device frames against the descriptor's `item_schema` and size limits before they enter the ring buffer; count and drop mismatches.
+- [ ] `sink_supports` on `POST /channels`: 409 with a plain message when no listed kind/version matches; the `hello` frame carries the descriptor.
 - [ ] `src/pai/channels/kinds/log_tail.py`: param validation (absolute path, no `..`, no NUL, `backlog_lines` 0..1000, `follow` bool, redaction pattern checks reused from `pai.watch.models`).
 - [ ] `src/pai/channels/service.py`: create / get / list / attach / detach / close; state machine; per-user and per-channel limits;
       30 s reconnect grace, 60 s unattached expiry, 12 h lifetime, `source_lost` grace; injectable clock.
@@ -54,7 +57,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Snapshot mode in the reader: one bounded backlog read, then `snapshot_done`; `file_missing` ends it with a plain message.
 - [ ] `device/src/pai_device/channels/runner.py`: handle `channel.open` / `channel.close`, one task per channel, bounded batching (200 ms),
       stop reading when closed or the WebSocket drops, re-validate every spec, enforce the device's own remote-use switch.
-- [ ] Advertise `"channels": ["log.tail"]` in the capability report / `connected` handling; bump the agent version via `[tool.pai.versions]` + `pai-sync-versions --write`.
+- [ ] Advertise the versioned kinds the device can produce, `"channels": ["log.tail/1"]`, in the capability report / `connected` handling; bump the agent version via `[tool.pai.versions]` + `pai-sync-versions --write`.
 - [ ] Log "log tail of <path> started by <device>" and "stopped" lines.
 - [ ] Tests (`device/tests/test_channels.py`): rotation, truncation, partial and over-long lines, binary garbage, ANSI, redaction (default set, per-device patterns, per-channel extras; extras cannot weaken the others),
       rate limiting and `dropped`, snapshot mode (backlog only, then done), file missing then back, symlink out of the allowed folder, no Files plugin, no allowed folder, secret folder.
@@ -73,6 +76,8 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Device settings: the **Allow log streaming** toggle (off by default) with a plain explanation, and the Files plugin `redactPatterns` field.
 - [ ] Start dialog: optional extra redaction patterns for this session; explain that redaction reduces accidents and is not a guarantee.
 - [ ] "Stream ended (server restarted)" state with a **Start again** button that re-creates the channel with the same parameters.
+- [ ] Renderer registry keyed by `name/version` (the log viewer registers `log.tail/1`); send `sink_supports` when creating a channel.
+- [ ] Unknown kind or newer version at attach: show "update the app to view this stream" and detach; never render by guessing; drop and count items that break the schema.
 - [ ] Snapshot vs live choice in the start dialog ("last N lines" / "follow").
 - [ ] Entry points: Devices screen (pick a device, then a file from the Files plugin's allowed folders or typed path), and from a watch card.
 - [ ] Explain refusals in plain words (no Files plugin, remote use off, device offline, agent too old to support it).
@@ -93,7 +98,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Document the "not covered" cases in the UI text (no watch and rotated log, terminal-only output, unknown exit code).
 
 ## Phase 6: docs and release
-- [ ] `src/pai/channels/README.md` (wire protocol, limits, safety), like `src/pai/watch/README.md`.
+- [ ] `src/pai/channels/README.md` (wire protocol, limits, safety, "Sources and sinks" and the kind descriptor), like `src/pai/watch/README.md`.
 - [ ] `CLAUDE.md`: a "Channels" section (what it is, the safety rules, the test command).
 - [ ] Root `README.md` docs table: link the design and the channel README.
 - [ ] Update `src/pai/watch/README.md`: failure context (opt-in, retention, privacy) and the Show log link.
@@ -101,6 +106,8 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Run end to end on a real server device and a phone; record the result in the PR.
 
 ## Later (not part of this work)
+- [ ] `capability.stream` kind (design 10.1): the source is a running plugin `taskType: stream` capability, started through the normal orchestrator path (authorization, risk, approval unchanged); descriptor from the capability's declared output.
+- [ ] Command runner UI (pick a plugin capability, fill parameters, approve, watch its output). A true `shell.session` is not planned (design section 3).
 - [ ] Web log viewer, its own PR (same subscriber WebSocket and ticket flow; no server change expected).
 - [ ] `process.status` kind: push the existing watch samples to subscribers (no new device code).
 - [ ] inotify instead of polling on Linux; `journalctl -u` as a second `log.tail` source (needs an explicit, bounded design: it runs a command).

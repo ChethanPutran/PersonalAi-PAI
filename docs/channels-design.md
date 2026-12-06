@@ -47,6 +47,11 @@ subscribers (fan-out is natural); a new subscriber first gets the last 200 lines
   want. The one place a broker could fit later is **under** the transport interface: the project's event bus already
   has an optional NATS transport, which could carry `channel.data` frames between several backend instances. That is a
   scaling concern, not a first step.
+* **Not a live shell.** A shell needs input as well as output, and `shell.exec` is high risk with per-command approval
+  (whitelist, asked every time or once per session for that exact command, never "always"). An interactive terminal
+  would bypass that, and a command filter in front of a PTY cannot be made reliable. What fits those rules is a
+  *command runner*: pick a plugin capability, fill its parameters, approve it, and its output streams back (see 10.1,
+  `capability.stream`). A real `shell.session` kind is not planned; it would need its own design and risk class.
 
 ## 4. Vocabulary
 
@@ -57,6 +62,68 @@ subscribers (fan-out is natural); a new subscriber first gets the last 200 lines
 * **Subscriber**: a client (the app) that receives the data. A channel runs only while it has at least one.
 * **Ring buffer**: the last N items per channel, in server memory, numbered by a monotonic `seq`.
 * **Transport**: how frames travel (`ws-relay` now; `webrtc` reserved).
+
+### 4.1 Sources and sinks: the model in one place
+
+1. **Source: something that produces data on a device.** It is code on the device, implemented by a *kind*
+   (`log.tail`: a bounded file reader). It is created when the device is told to open a channel: the device re-checks
+   its rules, starts the kind's reader with the channel's parameters, and stops it when the channel closes. A source
+   never exists on its own, and nothing creates one separately.
+2. **Sink: something that consumes data.** It is a **subscriber**: the app's log window, later a web page. It is
+   created when a client attaches to the channel's WebSocket (with a ticket). The sink's code is the client screen
+   that renders that kind. A sink produces nothing; it can leave and come back with `from_seq`, and has its own
+   bounded queue.
+3. **Channel: the session that connects one source to its sinks.** A user creates it with
+   `POST /channels {kind, device, params, sink_supports}`. The server checks ownership, remote-access, the device
+   supports the kind, `allow_log_streaming`, the Files plugin and path, the limits, and that a sink can render the
+   kind; then it records the channel and waits for the first subscriber, which makes it open the source. The channel
+   holds no knowledge of what the data means: it numbers items, keeps the ring buffer, routes frames and enforces
+   limits and consent.
+4. **How each side knows what the data is: the kind is the contract**, written down as a *kind descriptor* (4.2).
+   The device says which kinds it can **produce**; each client says which kinds it can **display**; the channel
+   carries the descriptor in its `hello` frame so a sink picks the renderer for that exact kind and version.
+
+Where it applies:
+
+| Situation | Kind | Status |
+|---|---|---|
+| Watch a training run or a build print its output | `log.tail` | first kind |
+| See what a crashed job printed last | `log.tail`, snapshot mode (8.1) | first kind |
+| Your own script reports progress | `log.tail` on the log file it writes (an allowed folder) | first kind, no new code |
+| Live status of a running program (step, loss, CPU) | `process.status` (the existing watch samples) | later |
+| Output of a plugin action that runs for a while; a sensor or camera preview from a plugin | `capability.stream` (10.1) | later |
+| Screen sharing, live video | media channel over WebRTC (section 11) | much later |
+| An interactive shell | not planned (section 3) | no |
+| Moving one finished file | a transfer, not a channel | separate family |
+
+### 4.2 Kind descriptor and sink capabilities
+
+Every kind is described once, in a small versioned descriptor that both the server and the clients know:
+
+```json
+{"name": "log.tail", "version": 1,
+ "content_type": "text/line",
+ "params_schema": {"path": "string, absolute", "backlog_lines": "int 0..1000", "follow": "bool", ...},
+ "item_schema": {"text": "string, max 4096 bytes", "ts": "number, epoch seconds"},
+ "delivery": "live",
+ "transport": "ws-relay",
+ "requires": {"source_plugin": "files", "device_switch": "allow_log_streaming"}}
+```
+
+* The descriptor is the contract. A change to the item shape or the params is a **new version** (`log.tail/2`); old
+  and new may exist side by side.
+* **Producers:** a device reports the kinds it can produce, versioned: `"channels": ["log.tail/1"]` (in its
+  `connected` frame / capability report). Creating a channel on a device that lacks the kind fails with a plain
+  message ("that device's agent does not support log tail yet; update it").
+* **Displayers (sink capabilities):** a client lists what it can render in `sink_supports: ["log.tail/1"]` when it
+  creates a channel (the app has a renderer registry keyed by `name/version`). If no listed kind matches, creation
+  fails with 409 ("no screen in this app can show that kind of stream; update the app") instead of failing silently
+  on the client.
+* **At attach:** the `hello` frame carries the descriptor. A sink that meets an unknown kind or a newer version shows
+  that message and detaches; it never guesses. Items that do not match the item schema are dropped and counted, never
+  rendered.
+* The server validates params against `params_schema` and trusts nothing from the device: device frames are checked
+  against `item_schema` and size limits before they enter the ring buffer.
 
 ## 5. Architecture
 
@@ -79,7 +146,7 @@ Layers (each replaceable on its own):
 
 1. **Control plane (generic, no knowledge of logs).** `ChannelService`: records, state machine, ownership,
    limits, subscriber tracking, ring buffer, audit, state pushes. Same for every future kind.
-2. **Kind.** Server side: `ChannelKind` (validate params, authorize, limits, backlog policy). Device side: the
+2. **Kind.** Described by a versioned descriptor (4.2). Server side: `ChannelKind` (validate params, authorize, limits, backlog policy). Device side: the
    reader that turns the source into items. Mirrored in Dart only for the subscriber (rendering).
 3. **Transport.** `ws-relay`: JSON frames over the existing device WebSocket (device -> server) and a
    per-channel subscriber WebSocket (server -> app). The interface is `Transport.open_source(...)` /
@@ -103,9 +170,9 @@ carries **state changes only** (`channel.state`: opening, live, source_lost, clo
 
 ## 6. Protocol
 
-Versioned by capability: a device lists `"channels": ["log.tail"]` in its `connected` frame / capability report.
-Creating a channel on a device that does not list the kind fails with a plain message ("that device's agent does not
-support log tail yet; update it"), never silently.
+Versioned by kind descriptor (4.2): a device lists the kinds it can produce, e.g. `"channels": ["log.tail/1"]`, in
+its `connected` frame / capability report; a client lists what it can display in `sink_supports`. A mismatch fails
+with a plain message on either side, never silently.
 
 ### Server -> device
 
@@ -132,7 +199,7 @@ sends batches in order. `dropped` is how many items the device discarded in this
 ### Server -> subscriber (`WS /channels/{id}/stream?from_seq=N`)
 
 ```json
-{"type": "hello", "channel": {...}, "oldest_seq": 842, "latest_seq": 1042}
+{"type": "hello", "channel": {...}, "kind": {"name": "log.tail", "version": 1, "...": "descriptor, 4.2"}, "oldest_seq": 842, "latest_seq": 1042}
 {"type": "data", "seq": 1043, "items": [{"text": "...", "ts": 1765012345.3}], "dropped": 0}
 {"type": "gap", "from_seq": 700, "to_seq": 841}          // N asked for is older than the ring buffer
 {"type": "event", "kind": "rotated", "detail": "..."}
@@ -330,7 +397,27 @@ machine. We build channels with a small core of its own and **extract shared hel
 (a separate, later change; tracked in the TODO). The shared code will live in a new package **`pai.flows`**
 ("device-to-client flows: transfers and channels"): ownership, remote-access gate, plugin requirement, per-user
 limits and state pushes. It is not named `pai.sessions` because `pai/session/` (AsyncSession management) already
-exists, and not `pai.common`, which holds enums, constants and the base `Manager` and should not grow device logic. That keeps this work from destabilising transfers.
+exists, and not `pai.common`, which holds enums, constants and the base `Manager` and should not grow device logic. Doing it later keeps this work from destabilising transfers.
+
+### 10.1 Relationship to plugin stream capabilities (`taskType: stream`)
+
+A plugin capability can already be declared `taskType: stream` in its manifest ("emits frames until stopped";
+`camera.stream` uses it, and `task.stream` events exist). It is a different mechanism from a channel:
+
+| | Plugin stream task (exists) | Channel (this design) |
+|---|---|---|
+| Started by | a task run (chat, agent, orchestrator) | the user opening a subscription |
+| Frames go to | the task event stream of a chat session | a per-channel subscriber WebSocket |
+| Replay / resume | no (high-frequency frames are not recorded) | ring buffer, `from_seq`, `gap` frames |
+| Produces while nobody listens | runs until stopped | no: the source runs only while subscribed |
+| Approval | the normal per-capability path (risk, confirmation, audit) | explicit start + `allow_log_streaming` |
+
+The two are not merged now. The extension point is a later kind, **`capability.stream`**: its source is a running
+plugin `stream` capability, started through the **normal orchestrator path** (so authorization, risk and approval are
+unchanged and `channel.*` still cannot be an agent tool), and the channel adds subscriptions, replay, back-pressure
+and limits on top. Its descriptor takes `content_type` and `item_schema` from the capability's declared output.
+That gives one answer to "how do sources get created": a built-in device kind (`log.tail`) or a plugin author's
+`stream` capability. The kind interface (4.2) is shaped so this fits without changing the control plane.
 
 ## 11. Future: media channels (video, screen sharing)
 
