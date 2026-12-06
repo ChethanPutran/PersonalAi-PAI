@@ -4,6 +4,21 @@ Design: [`channels-design.md`](channels-design.md). Work on its own branch from 
 phase (pushes to `voice-enabled-features` go through a PR; titles follow `scripts/check_commit_msg.py`).
 Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutter test` green.
 
+## PR plan (keep each PR small and reviewable; each carries its own tests and docs)
+
+| PR | Scope | Phases |
+|---|---|---|
+| 1 | Channel models, kind descriptor and registry, protocol schema, state machine (control plane core) | 1 |
+| 2 | Ring buffer and replay semantics | 1 |
+| 3 | Device-side `log.tail` reader, path policy, redaction, lease | 3 |
+| 4 | Channel API, one-time tickets, WebSocket relay, round-trip and benchmark | 2, 4 |
+| 5 | Flutter session and log viewer (follow, pause, stop, reconnect, gaps) | 5 |
+| 6 | Watch integration: Show log, snapshot mode, optional failure context | 5b |
+| 7 | Client-side views | 5c |
+| 8 | On-demand analysis | 5d |
+
+Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts or anything about media.
+
 ## Phase 0: settle the design (before any code)
 - [x] Decided (design section 14): two consent gates (explicit start + per-device `allow_log_streaming`), layered additive redaction (built-in + per-device + per-channel), in-memory channels (persisted record documented, not built).
 - [x] Decided (design section 14): web viewer after the app, failure context 20 lines and a server-wide 48 h retention, snapshot read bound 256 KiB (live 64 KiB), shared helpers in `pai.flows` later.
@@ -13,19 +28,23 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 
 ## Phase 1: server control plane (no device, no app)
 - [ ] `src/pai/channels/models.py`: `Channel`, `ChannelState`, frame models (`ChannelOpen`, `ChannelData`, `ChannelEvent`, subscriber frames).
+- [ ] One canonical protocol schema: JSON Schema for every frame and the kind descriptor (`src/pai/channels/schema/`); Python, the device and Dart tests all validate shared fixture frames against it (no three hand-written copies).
 - [ ] `src/pai/channels/ring.py`: bounded ring buffer by items AND bytes, server-assigned `seq`, `read_from(seq)` returning data + gap.
-  - Tests: bounds hold under load, gap reported when `from_seq` is too old, `from_seq` in the future is an error.
+  - Tests: bounds hold under load, item-level sequence numbers (`first_seq + i`), `from_seq` inclusive, gap range inclusive and exact, `from_seq > latest_seq + 1` is an error, duplicates ignored by a reconnecting reader.
 - [ ] `src/pai/channels/kinds/__init__.py`: `ChannelKind` protocol + registry (`validate`, `authorize`, `limits`, `backlog`).
 - [ ] Kind descriptor model (design 4.2): `name`, `version`, `content_type`, `params_schema`, `item_schema`, `delivery`, `transport`, `requires`; `log.tail/1` descriptor; validate params against it.
 - [ ] Validate device frames against the descriptor's `item_schema` and size limits before they enter the ring buffer; count and drop mismatches.
 - [ ] `sink_supports` on `POST /channels`: 409 with a plain message when no listed kind/version matches; the `hello` frame carries the descriptor.
 - [ ] `src/pai/channels/kinds/log_tail.py`: param validation (absolute path, no `..`, no NUL, `backlog_lines` 0..1000, `follow` bool, redaction pattern checks reused from `pai.watch.models`).
+- [ ] State machine as data (the transition table in design section 7): every valid transition tested, every invalid one rejected; one per-channel lock serialises transitions; `requested -> opening` happens once (concurrent attaches join it); independent timers (unattached 60 s, open 10 s, subscriber grace 30 s, source grace 30 s, lease 45 s, ticket 60 s, lifetime 12 h) all configurable.
+- [ ] Source lease: `lease_s` in `channel.open`, `channel.keepalive` every `lease_s / 3`.
+- [ ] Reject device batches that are out of order or repeated (`batch` counter); assign sequence numbers on the server only.
 - [ ] `src/pai/channels/service.py`: create / get / list / attach / detach / close; state machine; per-user and per-channel limits;
       30 s reconnect grace, 60 s unattached expiry, 12 h lifetime, `source_lost` grace; injectable clock.
   - Checks on create, in this order: device is the user's (else "not found"), `remote_access_denial(kind="invoke")`, device online,
     device lists the kind, **`allow_log_streaming` is on for that device (409 naming it)**, Files plugin on the source (409 naming the device), limits.
   - Audit: open / close with user, device, path; never content.
-- [ ] `src/pai/channels/transport.py`: `Transport` protocol and `WsRelay`; subscriber send queue with drop-oldest + `gap` frame.
+- [ ] `src/pai/channels/transport.py`: `Transport` protocol and `WsRelay`; subscriber send queue with drop-oldest + `gap` frame; a subscriber that overflows 5 times in 30 s is closed with `too_slow`.
 - [ ] `ChannelStore` protocol with an in-memory implementation behind `ChannelService` (keeps persistence option B a drop-in; do NOT implement a database store).
 - [ ] On restart / shutdown: close every channel with `server_restarted` / `server_stopping` so subscribers can offer "Start again".
 - [ ] Snapshot sessions (`follow: false`): close with `snapshot_done` after the backlog, no grace timers, count toward the per-user limit only while running.
@@ -34,7 +53,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 
 ## Phase 2: API
 - [ ] `src/pai/api/routes/channels.py`: `POST /channels`, `GET /channels`, `GET /channels/{id}`, `DELETE /channels/{id}`, `GET /devices/{id}/channels`.
-- [ ] `POST /channels/{id}/ticket`: single-use 60 s ticket bound to the channel and user (owner only; never log it).
+- [ ] `POST /channels/{id}/ticket`: single-use 60 s ticket (random, 128 bits at least), stored only as a hash, bound to user + channel + subscriber slot, consumed atomically (compare-and-delete under a lock); owner only; never in logs, traces or error messages.
 - [ ] `WS /channels/{id}/stream?ticket=&from_seq=`: accept only a valid unused ticket (no JWT in the URL), re-check ownership on connect, `hello` then replay then live.
 - [ ] Device frame dispatch: route `channel.data` / `channel.event` from the device WebSocket to `ChannelService` (same place as `watch.report`).
 - [ ] `channel.state` pushes to the owner's connected devices (like `transfer.progress`).
@@ -42,7 +61,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
       owner-only `GET/PUT` (audited), included in the `connected` frame and pushed on change; turning it off closes that device's channels (`streaming_disabled`).
 - [ ] Wire `ChannelService` into `app_context.py` and its lifecycle (`initialize` / `shutdown`: close all channels with `server_stopping`).
 - [ ] Never expose `channel.*` as agent tools: add to `agent.tools.DENY_PREFIXES`; test it. Also keep it out of the planner's capability vocabulary (design 4.3) and test that a plan, a schedule and an agent cannot start one.
-- [ ] Tests: routes (401, 404 for another user, 409s with plain messages), WebSocket replay and resume, restart closes channels, ticket is single-use / expires / is bound to its channel and user.
+- [ ] Tests: routes (401, 404 for another user, 409s with plain messages), WebSocket replay and resume, restart closes channels, ticket is single-use / expires / is bound to its channel and user, and two concurrent connections with one ticket: exactly one wins.
 
 ## Phase 3: device reader (`pai-device`)
 - [ ] `device/src/pai_device/channels/log_tail.py`: pure bounded reader (backlog from the last 64 KiB live / 256 KiB snapshot, follow by `stat` polling at 250 ms,
@@ -58,6 +77,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] `device/src/pai_device/channels/runner.py`: handle `channel.open` / `channel.close`, one task per channel, bounded batching (200 ms),
       stop reading when closed or the WebSocket drops, re-validate every spec, enforce the device's own remote-use switch.
 - [ ] Advertise the versioned kinds the device can produce, `"channels": ["log.tail/1"]`, in the capability report / `connected` handling; bump the agent version via `[tool.pai.versions]` + `pai-sync-versions --write`.
+- [ ] Source lease on the device: stop the reader and forget the channel when no server frame arrives for `lease_s` or the WebSocket drops. Test: simulate a backend crash (no keepalive) and assert the reader stops and the file is closed.
 - [ ] Log "log tail of <path> started by <device>" and "stopped" lines.
 - [ ] Tests (`device/tests/test_channels.py`): rotation, truncation, partial and over-long lines, binary garbage, ANSI, redaction (default set, per-device patterns, per-channel extras; extras cannot weaken the others),
       rate limiting and `dropped`, snapshot mode (backlog only, then done), file missing then back, symlink out of the allowed folder, no Files plugin, no allowed folder, secret folder.
@@ -65,6 +85,9 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 ## Phase 4: round trip and hardening (server + real device runner)
 - [ ] `tests/channels/test_channel_roundtrip.py` like `tests/watch`: create -> attach -> device emits -> subscriber receives -> close.
 - [ ] Reconnect with `from_seq`, `gap` when the ring buffer moved on, device offline -> `source_lost` -> back, device offline too long -> closed.
+- [ ] Benchmark before tuning: a realistic producer (training-style output, bursts, long lines) against the limits table (200 lines/s, 256 KiB/s, 200 ms batch, 256-frame queue); record the numbers in the PR and adjust the defaults.
+- [ ] Concurrency tests: simultaneous attaches to one new channel start exactly one reader; simultaneous creates respect the per-user limit; attach during `opening`, during `source_lost`, and while closing.
+- [ ] No-content test: push a marker line through every failure path (bad frame, overflow, exception, disconnect) and grep audit, traces, metrics, logs and error text for it.
 - [ ] `tests/leaks/`: a hot loop of lines keeps memory flat (await the event bus queue each step).
 - [ ] Security tests, one per rule in design section 9, each asserting the plain-words message (including: streaming switch off = refused, switch turned off = channels closed, extras cannot remove default redaction).
 - [ ] Rate and size abuse: device sends oversized frames / wrong channel id / another user's channel id -> ignored and logged, never crashes the service.
@@ -81,7 +104,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Snapshot vs live choice in the start dialog ("last N lines" / "follow").
 - [ ] Entry points (design 4.3): the Devices screen **Live log** flow and the watch card **Show log**; no other route starts a channel. Devices screen (pick a device, then a file from the Files plugin's allowed folders or typed path), and from a watch card.
 - [ ] Explain refusals in plain words (no Files plugin, remote use off, device offline, agent too old to support it).
-- [ ] Virtualised list (the screen can hold thousands of lines; see the frontend TODO on lazy loading).
+- [ ] Virtualised list (the screen can hold thousands of lines; see the frontend TODO on lazy loading), with UI updates coalesced (rebuild at most every ~100 ms regardless of incoming frames) and duplicates ignored by sequence number.
 - [ ] Tests: `ChannelSession` with a fake WebSocket, screen behaviour, goldens only if the layout is stable (`flutter test test/ui --update-goldens --plain-name ...`).
 - [ ] `flutter analyze` clean.
 
@@ -119,6 +142,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] App: **Analyze** button and question field in the log window and the chart view, an analysis panel with a consent line naming the model route; disabled with a plain reason when `allow_log_analysis` is off.
 
 ## Phase 6: docs and release
+- [ ] Deploy docs and `src/pai/channels/README.md` state the **single backend instance** limitation (design 10.2) and how multi-instance could work later.
 - [ ] `src/pai/channels/README.md` (wire protocol, limits, safety, "Sources and sinks" and the kind descriptor), like `src/pai/watch/README.md`.
 - [ ] `CLAUDE.md`: a "Channels" section (what it is, the safety rules, the test command).
 - [ ] Root `README.md` docs table: link the design and the channel README.

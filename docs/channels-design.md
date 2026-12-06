@@ -1,6 +1,6 @@
 # Channels: live streams from a device (design)
 
-Status: **proposal, nothing implemented.** First kind: `log.tail`. Branch base: `voice-enabled-features`.
+Status: **proposal, nothing implemented.** Words like "decided" or "chosen" mean chosen for implementation, not built. First kind: `log.tail`. Branch base: `voice-enabled-features`.
 Work items are in [`channels-todo.md`](channels-todo.md).
 
 ## 1. Why
@@ -36,6 +36,11 @@ A **channel** is the missing third thing: a live, subscriber-driven flow of data
    planned (section 4.5).
 11. **Channels live in memory** (a server restart ends them; the app offers a one-tap "start again"). The persisted
    alternative is documented in 7.1 but **not implemented**.
+
+**v1 scope: one reliable workflow.** Open PAI, select a remote Linux device, select an allowed log file, explicitly start
+streaming, see live logs, pause, reconnect or stop. If that is reliable, secure and memory-bounded, everything else
+(snapshot, watch link, views, analysis, plugin streams, web) builds on it. Anything that does not serve that workflow
+waits for its own PR (see the PR plan in the TODO).
 
 Defaults assumed where the discussion did not settle a point (easy to change): one source device can have several
 subscribers (fan-out is natural); a new subscriber first gets the last 200 lines, then live.
@@ -339,37 +344,58 @@ with a plain message on either side, never silently.
 ```json
 {"type": "channel.open", "channel_id": "chn_...", "kind": "log.tail",
  "params": {"path": "/home/me/train.log", "backlog_lines": 200, "strip_ansi": true, "redact_extra": ["..."]},
- "limits": {"max_line_bytes": 4096, "max_lines_per_s": 200, "max_bytes_per_s": 262144, "batch_ms": 200},
+ "lease_s": 45, "limits": {"max_line_bytes": 4096, "max_lines_per_s": 200, "max_bytes_per_s": 262144, "batch_ms": 200},
  "from_seq": 0}
 {"type": "channel.close", "channel_id": "chn_...", "reason": "no_subscribers|user_closed|expired|server_stopping"}
 {"type": "channel.update", "channel_id": "chn_...", "patch": {"filter": {...}, "extract": {...}}}   // pushdown, see 4.4
+{"type": "channel.keepalive", "channel_id": "chn_..."}   // renews the source lease, see section 7
 ```
 
 ### Device -> server
 
 ```json
-{"type": "channel.data", "channel_id": "chn_...", "seq": 1042,
+{"type": "channel.data", "channel_id": "chn_...", "batch": 17,
  "items": [{"text": "step 4200 loss 1.83", "ts": 1765012345.12}], "dropped": 0}
 {"type": "channel.event", "channel_id": "chn_...", "kind": "rotated|truncated|file_missing|source_error",
  "detail": "plain words"}
 ```
 
-`seq` is assigned **by the server** when it appends to the ring buffer, not trusted from the device; the device only
-sends batches in order. `dropped` is how many items the device discarded in this batch to respect its rate limits.
+The device sends only a per-channel `batch` counter (starting at 1, strictly increasing). The server rejects a
+batch that is out of order or repeated, and assigns the sequence numbers itself when it appends to the ring buffer;
+it never trusts sequence numbers or sizes from the device. `dropped` is how many items the device discarded in this batch to respect its rate limits.
 
 ### Server -> subscriber (`WS /channels/{id}/stream?from_seq=N`)
 
 ```json
 {"type": "hello", "channel": {...}, "kind": {"name": "log.tail", "version": 1, "...": "descriptor, 4.2"}, "oldest_seq": 842, "latest_seq": 1042}
-{"type": "data", "seq": 1043, "items": [{"text": "...", "ts": 1765012345.3}], "dropped": 0}
+{"type": "data", "first_seq": 1043, "items": [{"text": "...", "ts": 1765012345.3}], "dropped": 0}
 {"type": "gap", "from_seq": 700, "to_seq": 841}          // N asked for is older than the ring buffer
 {"type": "event", "kind": "rotated", "detail": "..."}
 {"type": "state", "state": "source_lost", "detail": "the device went offline"}
 {"type": "closed", "reason": "...", "message": "plain words"}
 ```
 
+**Sequence semantics (precise).**
+* Numbering is **per item**, not per batch: a `data` frame carries `first_seq`, and item *i* of the frame has sequence
+  `first_seq + i`. Sequences start at 1 per channel and increase by 1 with no holes inside the ring buffer.
+* `from_seq` on attach is **inclusive**: the first sequence the client wants. A client that has seen up to `N`
+  reconnects with `from_seq = N + 1`; `from_seq = 0` means "the backlog, then live".
+* `hello` gives `oldest_seq` and `latest_seq` (both inclusive, `oldest_seq` is the first still in the ring buffer).
+  If `from_seq < oldest_seq`, a `gap {from_seq, to_seq}` frame (both inclusive: exactly the missed sequences)
+  precedes the replay. `from_seq > latest_seq + 1` is an error.
+* Order is guaranteed **per channel and per subscriber**. A client ignores any frame whose items are all `<=` the last
+  sequence it has seen (duplicates after a reconnect).
+* Device-side drops are not gaps: they are reported in `dropped` on the batch they happened in.
+
+**Taxonomy.** States: `requested`, `opening`, `live`, `source_lost`, `closed`, `failed`. `channel.event` kinds:
+`rotated`, `truncated`, `file_missing`, `source_error`, `updated`. `closed` reasons: `no_subscribers`, `user_closed`,
+`expired`, `server_stopping`, `server_restarted`, `streaming_disabled`, `snapshot_done`, `too_slow`, `lease_expired`,
+`source_error`. Every one has a plain-words message for the user.
+
 A subscriber that cannot keep up is not allowed to stall the channel: each subscriber has a bounded send queue;
-on overflow the oldest queued frames are replaced by one `gap` frame (drop-oldest), and the counter is reported.
+on overflow the oldest queued frames are replaced by one `gap` frame (drop-oldest), and the counter is reported. A
+subscriber that overflows repeatedly (default: 5 times within 30 s) is disconnected with `closed: too_slow`, so one
+stuck client cannot cost the server memory and CPU indefinitely.
 
 ## 7. Session model
 
@@ -381,6 +407,32 @@ requested -> opening -> live <-> source_lost -> closed
                 +------ failed ---------------------+
 ```
 
+**Transitions (all others are invalid and rejected, and tested):**
+
+| From | Event | To |
+|---|---|---|
+| `requested` | first subscriber attaches | `opening` |
+| `requested` | no subscriber within 60 s, or `DELETE` | `closed` (`expired` / `user_closed`) |
+| `opening` | device's first frame or event | `live` |
+| `opening` | device refuses (`failed` reason) or no answer in 10 s | `failed` |
+| `live` | device disconnects or lease cannot be renewed | `source_lost` |
+| `live` | last subscriber leaves, and 30 s pass without one | `closed` (`no_subscribers`) |
+| `live` | `DELETE`, lifetime, switch off, server stopping | `closed` (matching reason) |
+| `source_lost` | device returns within `source_grace_s` | `opening` (re-open from latest) |
+| `source_lost` | grace expires | `closed` (`source_error`) |
+| `failed` | (terminal) | `closed` after the message is delivered |
+
+**Ownership.** `ChannelService` owns the lifecycle and every transition (one per-channel lock serialises them); the
+device's `ChannelRunner` owns only the local reader task, and stops it on `channel.close`, on a lost WebSocket, or when
+its lease lapses. **Source creation is atomic:** `requested -> opening` happens exactly once, by the first attach under
+that lock; concurrent attaches simply join the same channel and wait for `live`, so two readers can never be started
+for one channel. A re-open after `source_lost` is the same single transition.
+
+**Source lease (device stops reading if the backend dies).** `channel.open` carries `lease_s` (default 45). The server
+sends `channel.keepalive` every `lease_s / 3`; any server frame for that channel also renews it. If the device sees
+neither for `lease_s`, or its WebSocket drops, it stops the reader and drops the channel locally (it does not wait for
+a `channel.close` that will never come). A backend crash therefore leaves no device reading a file for nobody.
+
 * `requested`: created, waiting for the first subscriber to attach (an unattached channel expires after 60 s).
 * `opening`: `channel.open` sent, waiting for the device's first frame or event.
 * `live`: data flowing. `source_lost`: the device disconnected; the channel waits `source_grace_s` (30 s) and, if
@@ -391,7 +443,20 @@ requested -> opening -> live <-> source_lost -> closed
 * Channels are in memory only (decision, see 7.1). On server restart every channel is gone; the app is told and
   offers "start again".
 
-Limits (initial values, configurable under `channels:` in `config.yaml`, tune after measuring):
+**Independent timers** (a lost source and an empty audience are different conditions with different clocks):
+
+| Timer | Default | Meaning |
+|---|---|---|
+| unattached expiry | 60 s | `requested` with no first subscriber |
+| open timeout | 10 s | `opening` with no answer from the device |
+| subscriber grace | 30 s | no subscribers left: wait for a quick reconnect, then close the source |
+| source grace (`source_grace_s`) | 30 s | device disconnected: wait for it to return, then close |
+| source lease (`lease_s`) | 45 s | device stops reading when it hears nothing from the server |
+| ticket lifetime | 60 s | one-time subscriber ticket |
+| max lifetime | 12 h | channel total, renewable by the user |
+
+Limits (initial values, configurable under `channels:` in `config.yaml`; **they are starting points: a benchmark with a
+realistic producer (phase 4) must confirm or change them before they are treated as final**):
 
 | Limit | Default |
 |---|---|
@@ -403,12 +468,20 @@ Limits (initial values, configurable under `channels:` in `config.yaml`, tune af
 | batch window | 200 ms (several lines per frame) |
 | subscriber queue | 256 frames |
 
-### 7.1 Persistence: two options (only A is implemented)
+**Three different backlogs (not to be confused):**
+
+| Backlog | What it is | Bound |
+|---|---|---|
+| *Initial read* | what the device reads from the end of the file when a channel opens | `backlog_lines` (default 200, max 1000), within a 64 KiB read (256 KiB for a snapshot) |
+| *Ring buffer* | what the server keeps for catch-up and reconnect | last 1000 items or 512 KiB, whichever is smaller |
+| *Replay on attach* | what a (re)connecting subscriber receives from the ring buffer | from its `from_seq` (or the last `backlog_lines` for a new one), never more than the ring holds; older is a `gap` |
+
+### 7.1 Persistence: two options (only A will be implemented)
 
 The ring buffer is in memory by design under both options: log lines are never written to disk (section 9). The
 only thing that could be persisted is the **channel record** (device, path, options), never the lines.
 
-* **Option A, in memory (decided, implemented).** Nothing is stored. A server restart ends every channel; each
+* **Option A, in memory (decided; the one to build).** Nothing is stored. A server restart ends every channel; each
   subscriber receives `closed: server_restarted` and the app shows "stream ended (server restarted)" with a
   **Start again** button that re-creates the channel with the same parameters. Because the log file is the durable
   record, the backlog read on re-open brings the recent lines back, so the loss is only the short live catch-up.
@@ -531,7 +604,13 @@ A live tail is more sensitive than a watch: **every line leaves the device**, an
 7. **Ownership.** Another user's channel is a plain "not found". Channel ids are `chn_<16 hex>`, never paths.
    The subscriber WebSocket authenticates like every other WebSocket and re-checks ownership on connect.
 8. **Bounded everything.** Line, batch, rate, queue, ring and lifetime limits (section 7) apply on both ends; the
-   server never trusts the device's `seq` or sizes.
+   server never trusts sequence numbers, batch contents or sizes from the device.
+9. **Tickets.** A ticket is random (at least 128 bits), stored only as its hash, bound to one user, one channel and
+   one subscriber slot, valid for 60 s, and **consumed atomically** (compare-and-delete under a lock, so two
+   concurrent connections can never both use it). It never appears in logs, traces or error messages.
+10. **No content outside the ring buffer.** Line content is never in audit entries, traces, metrics, exception
+   messages, diagnostic output or crash reports; errors carry ids, counts and plain-words reasons only. A test feeds a
+   marker line through every failure path and greps all outputs for it.
 
 ## 10. Code layout
 
@@ -586,6 +665,18 @@ unchanged and `channel.*` still cannot be an agent tool), and the channel adds s
 and limits on top. Its descriptor takes `content_type` and `item_schema` from the capability's declared output.
 That gives one answer to "how do sources get created": a built-in device kind (`log.tail`) or a plugin author's
 `stream` capability. The kind interface (4.2) is shaped so this fits without changing the control plane.
+
+### 10.2 Single backend instance (a v1 limitation)
+
+Channel state (records, subscribers, the ring buffer, tickets) is **process-local memory**, as is the device connection
+it depends on. v1 therefore supports **one backend instance**; the deploy docs say so. With several instances, a
+channel created on instance A could not be served to a subscriber that reached instance B.
+
+The way out, kept possible but not built: the instance that holds the device's WebSocket is the natural **owner** of
+its channels; other instances proxy subscriber traffic to it, either by sticky routing on the channel id or by relaying
+`channel.data` frames through the optional NATS transport of the event bus (`src/pai/event_bus/`). Ownership stays
+central (one instance decides each channel's transitions) so two instances never both believe they own one channel. The
+`Transport` interface and the `ChannelStore` protocol (7.1) are the seams for this. No broker is introduced in v1.
 
 ## 11. Future: media channels (video, screen sharing)
 
