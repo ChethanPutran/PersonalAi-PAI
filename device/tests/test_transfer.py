@@ -72,6 +72,9 @@ async def no_sleep(_):
 
 
 def handler(client, values=None, **kw):
+    # A device that has the Files plugin with the home folder allowed (transfers have no default-folder fallback).
+    if values is None:
+        values = {"allowedPaths": [os.environ["HOME"]], "deniedPaths": [], "readOnly": False}
     return TransferHandler(client, lambda: values, sleep=no_sleep, **kw)
 
 
@@ -238,3 +241,35 @@ async def test_a_symlink_out_of_the_allowed_place_is_not_followed(home):
     c = FakeClient()
     await handler(c).handle(upload_msg(link))
     assert "secrets" in c.failed and not c.uploaded
+
+
+# ---- the Files plugin is required, and there is no default-folder fallback -------------------------------------
+
+@pytest.mark.asyncio
+async def test_without_the_files_plugin_nothing_is_sent_or_received(home):
+    (home / "a.txt").write_bytes(DATA)
+    c = FakeClient()
+    await handler(c, files_installed=lambda: False).handle(recv_msg())
+    assert c.completed is None and "needs the Files plugin" in c.failed
+    c2 = FakeClient()
+    await handler(c2, files_installed=lambda: False).handle(upload_msg(str(home / "a.txt")))
+    assert "needs the Files plugin" in c2.failed
+
+
+@pytest.mark.asyncio
+async def test_plugin_without_allowed_folders_sends_nothing_but_still_receives_into_the_inbox(home):
+    (home / "a.txt").write_bytes(DATA)
+    empty = {"allowedPaths": [], "deniedPaths": [], "readOnly": False}
+    c = FakeClient()
+    await handler(c, empty).handle(upload_msg(str(home / "a.txt")))          # home is NOT a default any more
+    assert "no folder is allowed" in c.failed
+    c2 = FakeClient()
+    await handler(c2, empty).handle(recv_msg(dest_path=str(home / "elsewhere") + "/"))
+    assert c2.completed is None and "no folder is allowed" not in (c2.failed or "") and c2.failed
+    c3 = FakeClient()
+    await handler(c3, empty).handle(recv_msg())                               # PAI's own inbox
+    assert c3.completed
+    ro = {**empty, "readOnly": True}
+    c4 = FakeClient()
+    await handler(c4, ro).handle(recv_msg())
+    assert c4.completed is None and c4.failed                                 # read-only still wins

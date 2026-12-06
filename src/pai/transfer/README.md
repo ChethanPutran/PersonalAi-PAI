@@ -26,9 +26,13 @@ The same view is pushed live to ALL of the owner's connected devices as `{"type"
 * Approval: `transfer.send` is a built-in that opts in (`BuiltinCapability.requires_confirmation`,
   `TaskManager.confirming_builtins`); HIGH risk in `risk/registry.py`; a remembered approval must pin `path` and
   `to_device` (`consent.binding.BOUND_PARAMETERS`). Server pre-approval (admin tester) skips it, nothing else.
-* Each device decides for itself what it reads/writes (`pai_device.watch.policy.path_refusal`, shared with watches):
-  Files plugin folders incl. read-only; otherwise home, /tmp, /var/log, /mnt, /srv, /data and never ~/.ssh, ~/.aws,
-  /etc, /proc ...; symlinks are resolved first. Only regular files, one at a time.
+* **The Files plugin must be installed and enabled on BOTH devices.** The server checks this when the transfer is
+  created (`TransferService(has_files_plugin=...)`, 409 naming the device) and each device checks again
+  (`pai_device.transfer.handler.transfer_refusal`, `TransferPolicy` in the app).
+* Each device decides for itself what it reads/writes: ONLY the folders allowed in its Files plugin (minus denied
+  folders, nothing written when read-only), never ~/.ssh, ~/.aws, /etc, /proc ...; symlinks are resolved first.
+  There is no default-folder fallback (watches still have one). The only exception is PAI's own storage: the inbox
+  (`~/PAI Transfers`) for received files, and on a phone the app folders / cache. Only regular files, one at a time.
 * Integrity: sha256 computed on the source, verified by the server after upload AND by the destination after download.
 * Limits: 1 GiB per file, 16 MiB per chunk, 5 transfers in flight per user, idle 15 min fails, un-collected 30 min expires.
 * Only the transfer's source device may upload and only its destination may download (`X-PAI-Device-Id`), always as
@@ -49,7 +53,7 @@ folder, which is allowed as a send root for that reason.
 * `pai-device` (Linux / server): `device/src/pai_device/transfer/`.
 * The PAI app (Android phone and Linux desktop): `frontend/lib/transfer/` (same frames, same rules): a Dart
   `TransferHandler` (send / receive, resumable, sha256 both ends, never overwrites), `TransferPolicy` (the Files plugin's
-  allowed / denied folders + read-only; default on a phone: only PAI's own folders, on a desktop: home, /tmp, ...), and a
+  allowed / denied folders + read-only, plus PAI's own folders; no default folders), and a
   **Transfers screen** (Agents tab > swap icon, with a badge for running ones) fed by the live `transfer.progress` frames.
   Received files go to the app's folder on a phone (`Android/data/<app>/files/PAI Transfers`) or `~/PAI Transfers` on a
   desktop unless the sender names a folder the Files plugin allows. To send FROM a phone's shared storage (Downloads,

@@ -119,7 +119,8 @@ class DeviceAgent:
         self.updater = None          # DeviceUpdater (automatic updates); exit_code 75 asks the launcher to restart
         self.builtins = BuiltinCapabilities()
         # Files moving between the user's devices (through the backend): this device applies its own folder rules.
-        self.transfers = TransferHandler(TransferClient(self.api), lambda: self.plugin_configs.get("files"))
+        self.transfers = TransferHandler(TransferClient(self.api), lambda: self.plugin_configs.get("files"),
+                                      files_installed=lambda: self.plugins.has("files"))
         self._transfer_tasks: set[asyncio.Task] = set()
         # Watches on long-running jobs (training, builds...): the backend gives us the list, we check locally and
         # report; the log folder rules are the Files plugin's, when the user set them.

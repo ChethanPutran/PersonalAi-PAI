@@ -513,6 +513,8 @@ if (context == null || !mounted) {
         policy: TransferPolicy(
           config: () async =>
               await pluginService.configStore.get(kFilesAndroidPluginId) ?? await pluginService.configStore.get('files'),
+          filesInstalled: () =>
+              pluginService.registry.byId(kFilesAndroidPluginId) != null || pluginService.registry.byId('files') != null,
           isAndroid: Platform.isAndroid,
           home: Platform.environment['HOME'],
           appRoots: _transferRoots,
@@ -1043,6 +1045,7 @@ Future<void> _refreshDevicesAfterConnect() async {
   /// system file browser puts the file the user picked in "Send a file".
   Future<List<String>> _transferRoots() async {
     final out = await _appStorageRoots();
+    out.add(await _transferInbox());               // received files go here when the sender names no folder
     try {
       out.add((await getTemporaryDirectory()).path);
     } catch (_) {}

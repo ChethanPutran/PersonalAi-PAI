@@ -68,14 +68,16 @@ class FakeApi implements TransferApi {
 
 late Directory home;
 
-TransferHandler makeHandler(FakeApi api, {Map<String, dynamic>? config, int maxBytes = kTransferMaxBytes, bool android = false, List<String>? appRoots}) {
+TransferHandler makeHandler(FakeApi api, {Map<String, dynamic>? config, int maxBytes = kTransferMaxBytes, bool android = false, List<String>? appRoots, bool filesInstalled = true}) {
   return TransferHandler(
     api: api,
     policy: TransferPolicy(
-      config: () async => config,
+      // A device with the Files plugin and the home folder allowed (transfers have no default-folder fallback).
+      config: () async => config ?? (android ? null : {'allowedPaths': [home.path]}),
+      filesInstalled: () => filesInstalled,
       isAndroid: android,
       home: home.path,
-      appRoots: () async => appRoots ?? [home.path],
+      appRoots: () async => appRoots ?? ['${home.path}/PAI Transfers'],
     ),
     defaultDir: () async => '${home.path}/PAI Transfers',
     home: home.path,
@@ -183,7 +185,7 @@ void main() {
     test('a phone only receives into the PAI app folders unless more were allowed', () async {
       final api = FakeApi();
       await makeHandler(api, android: true, appRoots: ['${home.path}/appfiles']).handle(recv(dest: '${home.path}/Download/'));
-      expect(api.failed, contains('only shares'));
+      expect(api.failed, contains('no folder is allowed'));
       final ok = FakeApi();
       Directory('${home.path}/appfiles').createSync();
       await makeHandler(ok, android: true, appRoots: ['${home.path}/appfiles']).handle(recv(dest: '${home.path}/appfiles/PAI/'));
@@ -254,5 +256,36 @@ void main() {
     File('${home.path}/a (1).txt').writeAsStringSync('x');
     expect(uniqueTarget(home.path, 'a.txt'), endsWith('a (2).txt'));
     expect(utf8.encode('x'), isNotEmpty);
+  });
+
+  group('the Files plugin is required, no default folders', () {
+    test('without the plugin nothing is received or sent', () async {
+      final a = FakeApi();
+      await makeHandler(a, filesInstalled: false).handle(recv());
+      expect(a.completed, isNull);
+      expect(a.failed, contains('needs the Files plugin'));
+      final f = File('${home.path}/a.txt')..writeAsBytesSync(data);
+      final b = FakeApi();
+      await makeHandler(b, filesInstalled: false).handle(send(f.path));
+      expect(b.failed, contains('needs the Files plugin'));
+    });
+
+    test('plugin with no allowed folder sends nothing, receives only into PAI\'s inbox', () async {
+      final empty = {'allowedPaths': <String>[], 'deniedPaths': <String>[], 'readOnly': false};
+      final f = File('${home.path}/a.txt')..writeAsBytesSync(data);
+      final a = FakeApi();
+      await makeHandler(a, config: empty).handle(send(f.path));
+      expect(a.failed, contains('no folder is allowed'));
+      final b = FakeApi();
+      await makeHandler(b, config: empty).handle(recv(dest: '${home.path}/elsewhere/'));
+      expect(b.completed, isNull);
+      expect(b.failed, contains('no folder is allowed'));
+      final c = FakeApi();
+      await makeHandler(c, config: empty).handle(recv());
+      expect(c.completed, '${home.path}/PAI Transfers/model.bin');
+      final d = FakeApi();
+      await makeHandler(d, config: {...empty, 'readOnly': true}).handle(recv());
+      expect(d.completed, isNull);
+    });
   });
 }
