@@ -147,6 +147,8 @@ class DeviceInfo(BaseModel):
     # install plugins on, or invoke plugins on, this device? See DeviceManager.set_remote_access.
     allow_remote_install: bool = False
     allow_remote_invoke: bool = False
+    # Live log channels (Gate B): lines of files on this device may leave it. Off by default; owner only.
+    allow_log_streaming: bool = False
 
     def has_capability(self, capability: str) -> bool:
         """Return whether the device exposes a capability."""

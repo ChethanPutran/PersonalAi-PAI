@@ -33,36 +33,36 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
   - Tests (done in PR 2): bounds hold under load, item-level sequence numbers (`first_seq + i`), `from_seq` inclusive, gap range inclusive and exact, `from_seq > latest_seq + 1` is an error, duplicates ignored by a reconnecting reader.
 - [x] `src/pai/channels/kinds/__init__.py`: `ChannelKind` protocol + registry (`validate`, `authorize`, `limits`, `backlog`). (PR 1: `validate_params`, `validate_item`, `path_of`; `authorize` arrives with the service)
 - [x] Kind descriptor model (design 4.2): `name`, `version`, `content_type`, `params_schema`, `item_schema`, `delivery`, `transport`, `requires`; `log.tail/1` descriptor; validate params against it. (PR 1)
-- [ ] Validate device frames against the descriptor's `item_schema` and size limits before they enter the ring buffer; count and drop mismatches.
-- [ ] `sink_supports` on `POST /channels`: 409 with a plain message when no listed kind/version matches; the `hello` frame carries the descriptor.
+- [x] Validate device frames against the descriptor's `item_schema` and size limits before they enter the ring buffer; count and drop mismatches.
+- [x] `sink_supports` on `POST /channels`: 409 with a plain message when no listed kind/version matches; the `hello` frame carries the descriptor.
 - [x] `src/pai/channels/kinds/log_tail.py`: param validation (absolute path, no `..`, no NUL, `backlog_lines` 0..1000, `follow` bool, redaction pattern checks reused from `pai.watch.models`). (PR 1: params and items; the path and Files-plugin pre-checks arrive with the service)
 - [x] State machine as data (the transition table in design section 7): every valid transition tested, every invalid one rejected (PR 1, `src/pai/channels/state.py`).
-- [ ] Service side of the state machine: one per-channel lock serialises transitions; `requested -> opening` happens once (concurrent attaches join it); independent timers (unattached 60 s, open 10 s, subscriber grace 30 s, source grace 30 s, lease 45 s, ticket 60 s, lifetime 12 h) all configurable.
-- [ ] Source lease: `lease_s` in `channel.open`, `channel.keepalive` every `lease_s / 3`.
-- [ ] Reject device batches that are out of order or repeated (`batch` counter); assign sequence numbers on the server only.
-- [ ] `src/pai/channels/service.py`: create / get / list / attach / detach / close; state machine; per-user and per-channel limits;
+- [x] Service side of the state machine: one per-channel lock serialises transitions; `requested -> opening` happens once (concurrent attaches join it); independent timers (unattached 60 s, open 10 s, subscriber grace 30 s, source grace 30 s, lease 45 s, ticket 60 s, lifetime 12 h) all configurable.
+- [x] Source lease: `lease_s` in `channel.open`, `channel.keepalive` every `lease_s / 3`.
+- [x] Reject device batches that are out of order or repeated (`batch` counter); assign sequence numbers on the server only.
+- [x] `src/pai/channels/service.py`: create / get / list / attach / detach / close; state machine; per-user and per-channel limits;
       30 s reconnect grace, 60 s unattached expiry, 12 h lifetime, `source_lost` grace; injectable clock.
   - Checks on create, in this order: device is the user's (else "not found"), `remote_access_denial(kind="invoke")`, device online,
     device lists the kind, **`allow_log_streaming` is on for that device (409 naming it)**, Files plugin on the source (409 naming the device), limits.
   - Audit: open / close with user, device, path; never content.
-- [ ] `src/pai/channels/transport.py`: `Transport` protocol and `WsRelay`; subscriber send queue with drop-oldest + `gap` frame; a subscriber that overflows 5 times in 30 s is closed with `too_slow`.
-- [ ] `ChannelStore` protocol with an in-memory implementation behind `ChannelService` (keeps persistence option B a drop-in; do NOT implement a database store).
-- [ ] On restart / shutdown: close every channel with `server_restarted` / `server_stopping` so subscribers can offer "Start again".
-- [ ] Snapshot sessions (`follow: false`): close with `snapshot_done` after the backlog, no grace timers, count toward the per-user limit only while running.
-- [ ] Config: `channels:` group in `src/pai/config/` + `config/config.yaml`; `pai-validate-config` passes.
-- [ ] Tests (`tests/channels/`): state machine with fake clock, limits, ownership = not found, grace timers, slow subscriber cannot stall others, audit has no content.
+- [x] `src/pai/channels/transport.py`: `Transport` protocol and `WsRelay`; subscriber send queue with drop-oldest + `gap` frame; a subscriber that overflows 5 times in 30 s is closed with `too_slow`.
+- [x] `ChannelStore` protocol with an in-memory implementation behind `ChannelService` (keeps persistence option B a drop-in; do NOT implement a database store).
+- [x] On restart / shutdown: close every channel with `server_restarted` / `server_stopping` so subscribers can offer "Start again".
+- [x] Snapshot sessions (`follow: false`): close with `snapshot_done` after the backlog, no grace timers, count toward the per-user limit only while running.
+- [x] Config: `channels:` group in `src/pai/config/` + `config/config.yaml`; `pai-validate-config` passes.
+- [x] Tests (`tests/channels/`): state machine with fake clock, limits, ownership = not found, grace timers, slow subscriber cannot stall others, audit has no content.
 
 ## Phase 2: API
-- [ ] `src/pai/api/routes/channels.py`: `POST /channels`, `GET /channels`, `GET /channels/{id}`, `DELETE /channels/{id}`, `GET /devices/{id}/channels`.
-- [ ] `POST /channels/{id}/ticket`: single-use 60 s ticket (random, 128 bits at least), stored only as a hash, bound to user + channel + subscriber slot, consumed atomically (compare-and-delete under a lock); owner only; never in logs, traces or error messages.
-- [ ] `WS /channels/{id}/stream?ticket=&from_seq=`: accept only a valid unused ticket (no JWT in the URL), re-check ownership on connect, `hello` then replay then live.
-- [ ] Device frame dispatch: route `channel.data` / `channel.event` from the device WebSocket to `ChannelService` (same place as `watch.report`).
-- [ ] `channel.state` pushes to the owner's connected devices (like `transfer.progress`).
-- [ ] Device switch `allow_log_streaming` (off by default): storage next to the other device switches (column + migration in `src/pai/storage/migrations.py`),
+- [x] `src/pai/api/routes/channels.py`: `POST /channels`, `GET /channels`, `GET /channels/{id}`, `DELETE /channels/{id}`, `GET /devices/{id}/channels`.
+- [x] `POST /channels/{id}/ticket`: single-use 60 s ticket (random, 128 bits at least), stored only as a hash, bound to user + channel + subscriber slot, consumed atomically (compare-and-delete under a lock); owner only; never in logs, traces or error messages.
+- [x] `WS /channels/{id}/stream?ticket=&from_seq=`: accept only a valid unused ticket (no JWT in the URL), re-check ownership on connect, `hello` then replay then live.
+- [x] Device frame dispatch: route `channel.data` / `channel.event` from the device WebSocket to `ChannelService` (same place as `watch.report`).
+- [x] `channel.state` pushes to the owner's connected devices (like `transfer.progress`).
+- [x] Device switch `allow_log_streaming` (off by default): storage next to the other device switches (column + migration in `src/pai/storage/migrations.py`),
       owner-only `GET/PUT` (audited), included in the `connected` frame and pushed on change; turning it off closes that device's channels (`streaming_disabled`).
-- [ ] Wire `ChannelService` into `app_context.py` and its lifecycle (`initialize` / `shutdown`: close all channels with `server_stopping`).
-- [ ] Never expose `channel.*` as agent tools: add to `agent.tools.DENY_PREFIXES`; test it. Also keep it out of the planner's capability vocabulary (design 4.3) and test that a plan, a schedule and an agent cannot start one.
-- [ ] Tests: routes (401, 404 for another user, 409s with plain messages), WebSocket replay and resume, restart closes channels, ticket is single-use / expires / is bound to its channel and user, and two concurrent connections with one ticket: exactly one wins.
+- [x] Wire `ChannelService` into `app_context.py` and its lifecycle (`initialize` / `shutdown`: close all channels with `server_stopping`).
+- [x] Never expose `channel.*` as agent tools: add to `agent.tools.DENY_PREFIXES`; test it. Also keep it out of the planner's capability vocabulary (design 4.3) and test that a plan, a schedule and an agent cannot start one.
+- [x] Tests: routes (401, 404 for another user, 409s with plain messages), WebSocket replay and resume, restart closes channels, ticket is single-use / expires / is bound to its channel and user, and two concurrent connections with one ticket: exactly one wins.
 
 ## Phase 3: device reader (`pai-device`)
 - [x] `device/src/pai_device/channels/log_tail.py`: pure bounded reader (backlog from the last 64 KiB live / 256 KiB snapshot, follow by `stat` polling at 250 ms,
@@ -86,14 +86,14 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
       rate limiting and `dropped`, snapshot mode (backlog only, then done), file missing then back, symlink out of the allowed folder, no Files plugin, no allowed folder, secret folder.
 
 ## Phase 4: round trip and hardening (server + real device runner)
-- [ ] `tests/channels/test_channel_roundtrip.py` like `tests/watch`: create -> attach -> device emits -> subscriber receives -> close.
-- [ ] Reconnect with `from_seq`, `gap` when the ring buffer moved on, device offline -> `source_lost` -> back, device offline too long -> closed.
-- [ ] Benchmark before tuning: a realistic producer (training-style output, bursts, long lines) against the limits table (200 lines/s, 256 KiB/s, 200 ms batch, 256-frame queue); record the numbers in the PR and adjust the defaults.
-- [ ] Concurrency tests: simultaneous attaches to one new channel start exactly one reader; simultaneous creates respect the per-user limit; attach during `opening`, during `source_lost`, and while closing.
-- [ ] No-content test: push a marker line through every failure path (bad frame, overflow, exception, disconnect) and grep audit, traces, metrics, logs and error text for it.
-- [ ] `tests/leaks/`: a hot loop of lines keeps memory flat (await the event bus queue each step).
-- [ ] Security tests, one per rule in design section 9, each asserting the plain-words message (including: streaming switch off = refused, switch turned off = channels closed, extras cannot remove default redaction).
-- [ ] Rate and size abuse: device sends oversized frames / wrong channel id / another user's channel id -> ignored and logged, never crashes the service.
+- [x] `tests/channels/test_channel_roundtrip.py` like `tests/watch`: create -> attach -> device emits -> subscriber receives -> close.
+- [x] Reconnect with `from_seq`, `gap` when the ring buffer moved on, device offline -> `source_lost` -> back, device offline too long -> closed.
+- [x] Benchmark before tuning: a realistic producer (training-style output, bursts, long lines) against the limits table (200 lines/s, 256 KiB/s, 200 ms batch, 256-frame queue); record the numbers in the PR and adjust the defaults. Numbers (PR 4): steady 60 lines/s p95 194 ms, no loss; 240 lines/s 17% dropped, all counted; a 5000-line burst delivers 40 (newest within one 200 ms window); 20 KB lines cut to 4096 B; wide lines ~244 KiB/s delivered. Defaults kept; a burst allowance is a possible later tuning.
+- [x] Concurrency tests: simultaneous attaches to one new channel start exactly one reader; simultaneous creates respect the per-user limit; attach during `opening`, during `source_lost`, and while closing.
+- [x] No-content test: push a marker line through every failure path (bad frame, overflow, exception, disconnect) and grep audit, traces, metrics, logs and error text for it.
+- [x] `tests/leaks/`: a hot loop of lines keeps memory flat (await the event bus queue each step).
+- [x] Security tests, one per rule in design section 9, each asserting the plain-words message (including: streaming switch off = refused, switch turned off = channels closed, extras cannot remove default redaction).
+- [x] Rate and size abuse: device sends oversized frames / wrong channel id / another user's channel id -> ignored and logged, never crashes the service.
 - [ ] Tracing spans and counters (`channel.open`, `channel.attach`, `channel.close`; active, frames, dropped, gaps, overflows).
 
 ## Phase 5: Flutter app

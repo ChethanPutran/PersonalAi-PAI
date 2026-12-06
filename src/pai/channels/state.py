@@ -23,6 +23,7 @@ class Trigger(StrEnum):
     SOURCE_GRACE_EXPIRED = "source_grace_expired"
     NO_SUBSCRIBERS_TIMEOUT = "no_subscribers_timeout"   # the subscriber grace ran out
     SNAPSHOT_DONE = "snapshot_done"            # a snapshot sent its backlog
+    SOURCE_ENDED = "source_ended"              # the device ended a live channel itself (its policy changed, the file is gone for good)
     FAILURE_DELIVERED = "failure_delivered"    # the user was told why it failed
     # "terminating" triggers: valid from every non-terminal state
     DELETE = "delete"
@@ -45,6 +46,7 @@ TRANSITIONS: Dict[Tuple[S, Trigger], Transition] = {
     (S.LIVE, Trigger.SOURCE_LOST): Transition(S.SOURCE_LOST, None),
     (S.LIVE, Trigger.NO_SUBSCRIBERS_TIMEOUT): Transition(S.CLOSED, R.NO_SUBSCRIBERS),
     (S.LIVE, Trigger.SNAPSHOT_DONE): Transition(S.CLOSED, R.SNAPSHOT_DONE),
+    (S.LIVE, Trigger.SOURCE_ENDED): Transition(S.CLOSED, R.SOURCE_ERROR),
     (S.SOURCE_LOST, Trigger.SOURCE_RETURNED): Transition(S.OPENING, None),
     (S.SOURCE_LOST, Trigger.SOURCE_GRACE_EXPIRED): Transition(S.CLOSED, R.SOURCE_ERROR),
     (S.FAILED, Trigger.FAILURE_DELIVERED): Transition(S.CLOSED, R.SOURCE_ERROR),

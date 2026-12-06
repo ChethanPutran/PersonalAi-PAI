@@ -372,6 +372,9 @@ it never trusts sequence numbers or sizes from the device. `dropped` is how many
 - `agent_ready` carries `"channels": ["log.tail/1"]`.
 - A refusal is a first `channel.event` of kind `source_error` with plain words; no `channel.data` follows.
 - `channel.update` accepts only the fields the kind lists (`backlog_lines`); a refused change is answered with an `updated` event and never kills the channel.
+- The server ignores a `batch` that repeats, goes backwards, or jumps more than 10,000 ahead (a leap would lock out every honest batch after it). A re-open resets the counter: a new reader on the device counts from 1.
+- `source_error` on a live channel ends it (`live -> closed`, reason `source_error`, trigger `source_ended`) with the device's own words as the message.
+- `POST /channels` refuses in this order: not found, remote use, offline, kind support, Gate B (`PUT /devices/{id}/log-streaming`, owner only, audited), Files plugin, limits.
 
 ### Server -> subscriber (`WS /channels/{id}/stream?from_seq=N`)
 

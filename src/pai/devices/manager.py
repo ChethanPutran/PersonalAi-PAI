@@ -167,6 +167,7 @@ class DeviceManager(Manager):
                         capabilities=r.capabilities or [],
                         allow_remote_install=bool(r.allow_remote_install),
                         allow_remote_invoke=bool(r.allow_remote_invoke),
+                        allow_log_streaming=bool(r.allow_log_streaming),
                     )
                     await self.registry.register(info)
                     loaded.append({
@@ -460,6 +461,33 @@ class DeviceManager(Manager):
                 })
         except Exception as exc:
             logger.debug("remote-access push to {} failed: {}", device_id, exc)
+        return device
+
+    @staticmethod
+    def device_switches(device: Any) -> Dict[str, bool]:
+        """The per-device switches the device itself enforces (``connected`` / ``device.switches`` frames)."""
+        return {"allow_log_streaming": bool(getattr(device, "allow_log_streaming", False))}
+
+    async def set_log_streaming(self, device_id: str, allow: bool) -> Optional[DeviceInfo]:
+        """Gate B for live log channels. Persisted first, mirrored in memory, pushed to the device right away.
+        The caller (the API route) has already checked ownership."""
+        async def _do(session: AsyncSession):
+            return await DeviceRepository(session).set_log_streaming(device_id, allow)
+
+        record = await self._with_session(_do)
+        if record is None:
+            return None
+        device = await self.registry.get(device_id)
+        if device is not None:
+            device.allow_log_streaming = bool(record.allow_log_streaming)
+        await self._publish(EventType.DEVICE_LOG_STREAMING_CHANGED, {
+            "device_id": device_id, "user_id": record.user_id, "allow_log_streaming": bool(record.allow_log_streaming)})
+        try:
+            if await self.is_connected(device_id):
+                await self.send(device_id, {"type": "device.switches",
+                                            "device_switches": {"allow_log_streaming": bool(record.allow_log_streaming)}})
+        except Exception as exc:
+            logger.debug("switch push to {} failed: {}", device_id, exc)
         return device
 
     async def unregister(self, device_id: str) -> bool:

@@ -179,6 +179,51 @@ def _remote_access_view(device: Any) -> Dict[str, Any]:
     }
 
 
+# ============================================================
+# Live log streaming (Gate B of channels): may lines of files on THIS device leave it?
+# ============================================================
+
+class LogStreamingUpdate(BaseModel):
+    allow_log_streaming: bool
+
+
+async def _owned_device(context: PAIAppContext, device_id: str, user_id: str) -> Any:
+    device = await context.orchestrator.device_manager.get(device_id)
+    if device is None or getattr(device, "user_id", None) != user_id:
+        raise HTTPException(404, "Device not found")
+    return device
+
+
+@router.get("/{device_id}/log-streaming")
+async def get_log_streaming(
+    device_id: str, context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    device = await _owned_device(context, device_id, user_id)
+    return {"device_id": device.id, "name": device.name, "allow_log_streaming": bool(device.allow_log_streaming)}
+
+
+@router.put("/{device_id}/log-streaming")
+async def set_log_streaming(
+    device_id: str, payload: LogStreamingUpdate,
+    context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Turn live log streaming on or off for ONE of your devices (off by default; owner only; audited).
+    Turning it off closes that device's open channels right away."""
+    dm = context.orchestrator.device_manager
+    before = bool((await _owned_device(context, device_id, user_id)).allow_log_streaming)
+    updated = await dm.set_log_streaming(device_id, payload.allow_log_streaming)
+    if updated is None:
+        raise HTTPException(404, "Device not found")
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.DEVICE_LOG_STREAMING_CHANGED, user_id=user_id, device_id=device_id, allowed=True,
+        reason="log streaming switch changed",
+        metadata={"before": before, "after": bool(updated.allow_log_streaming)})
+    channels = getattr(context, "channels", None)
+    if channels is not None and not updated.allow_log_streaming:
+        await channels.streaming_disabled(device_id)
+    return {"device_id": updated.id, "name": updated.name, "allow_log_streaming": bool(updated.allow_log_streaming)}
+
+
 class DeviceRename(BaseModel):
     name: str
 
@@ -469,9 +514,17 @@ async def dispatch_device_frame(
         else:
             logger.debug("plugin.progress without an operation id from %s", device_id)
 
+    elif ftype in ("channel.data", "channel.event"):
+        # Lines of a live channel. Hot path: not logged; the service ignores anything not for one of THIS device's channels.
+        if getattr(context, "channels", None) is not None:
+            await context.channels.on_device_frame(device_id, frame.model_dump(exclude_none=True))
+
     elif ftype == DeviceMessageType.EVENT.value:
         extra = frame.model_extra or {}
-        if extra.get("event") == "watch.report" and getattr(context, "watches", None) is not None:
+        if extra.get("event") == "agent_ready" and getattr(context, "channels", None) is not None:
+            context.channels.note_device_kinds(device_id, extra.get("channels"))
+            logger.info("Event from %s: agent_ready", device_id)
+        elif extra.get("event") == "watch.report" and getattr(context, "watches", None) is not None:
             await context.watches.on_report(device_id, extra)        # a watched job's latest state (not logged: frequent)
         else:
             logger.info("Event from %s: %s", device_id, frame.model_dump_json())
@@ -609,10 +662,14 @@ async def device_websocket(websocket: WebSocket, device_id: str):
                 "install": bool(getattr(me, "allow_remote_install", False)),
                 "invoke": bool(getattr(me, "allow_remote_invoke", False)),
             },
+            # Owner switches the device enforces itself (it fails closed until told).
+            "device_switches": device_manager.device_switches(me),
         })
         # Hand the device the watches it should be running (it replaces whatever it had).
         if getattr(context, "watches", None) is not None:
             await context.watches.sync_device(device_id)
+        if getattr(context, "channels", None) is not None:
+            await context.channels.device_connected(device_id)       # a channel waiting for this device re-opens
 
         HEARTBEAT_TIMEOUT_SECONDS = 90.0   # 3× client heartbeat interval
 
@@ -654,6 +711,12 @@ async def device_websocket(websocket: WebSocket, device_id: str):
             await device_manager.detach_connection(device_id, connection)
         except Exception:
             logger.exception("Failed to detach device connection: %s", device_id)
+        if getattr(context, "channels", None) is not None:
+            try:
+                if not await device_manager.is_connected(device_id):    # not when a newer socket already replaced this one
+                    await context.channels.device_disconnected(device_id)
+            except Exception:
+                logger.exception("Failed to tell channels the device left: %s", device_id)
 
         logger.info("Device WebSocket cleanup complete: %s", device_id)
 

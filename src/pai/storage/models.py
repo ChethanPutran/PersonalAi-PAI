@@ -193,6 +193,9 @@ class DeviceModel(Base):
         Boolean, default=False, server_default="0", nullable=False)
     allow_remote_invoke: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0", nullable=False)
+    # Gate B of live log channels: may lines of files on THIS device leave it? Off by default; owner only.
+    allow_log_streaming: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False,

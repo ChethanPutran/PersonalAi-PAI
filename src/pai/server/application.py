@@ -9,6 +9,7 @@ from pai.api.routes import account as account_routes
 from pai.api.routes import agents as agents_routes
 from pai.api.routes import watches as watches_routes
 from pai.api.routes import transfers as transfers_routes
+from pai.api.routes import channels as channels_routes
 from pai.api.routes import documents as documents_routes
 from pai.api.routes import auth, chat, devices, plugins, system, tasks
 from pai.api.routes import consents as consents_routes
@@ -78,6 +79,8 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     app.include_router(agents_routes.router, prefix=config.api.prefix)
     app.include_router(watches_routes.router, prefix=config.api.prefix)
     app.include_router(transfers_routes.router, prefix=config.api.prefix)
+    app.include_router(channels_routes.router, prefix=config.api.prefix)
+    app.include_router(channels_routes.device_router, prefix=config.api.prefix)
     app.include_router(updates_routes.router, prefix=config.api.prefix)
     if config.admin.enabled:
         app.include_router(admin_routes.router, prefix=config.api.prefix)

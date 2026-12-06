@@ -49,6 +49,8 @@ MIGRATIONS: List[AddColumn] = [
     # per-device switches for remote plugin install / invocation (off by default)
     AddColumn("devices", "allow_remote_install", "BOOLEAN NOT NULL DEFAULT 0"),
     AddColumn("devices", "allow_remote_invoke", "BOOLEAN NOT NULL DEFAULT 0"),
+    # live log channels: lines of files on this device may leave it (off by default)
+    AddColumn("devices", "allow_log_streaming", "BOOLEAN NOT NULL DEFAULT 0"),
 ]
 
 
