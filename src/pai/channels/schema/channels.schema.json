@@ -1,0 +1,637 @@
+{
+  "$defs": {
+    "ChannelClose": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "pattern": "^chn_[0-9a-f]{16}$",
+          "title": "Channel Id",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/CloseReason"
+        },
+        "type": {
+          "const": "channel.close",
+          "default": "channel.close",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "reason"
+      ],
+      "title": "ChannelClose",
+      "type": "object"
+    },
+    "ChannelData": {
+      "additionalProperties": false,
+      "properties": {
+        "batch": {
+          "minimum": 1,
+          "title": "Batch",
+          "type": "integer"
+        },
+        "channel_id": {
+          "pattern": "^chn_[0-9a-f]{16}$",
+          "title": "Channel Id",
+          "type": "string"
+        },
+        "dropped": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Dropped",
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "maxItems": 1000,
+          "title": "Items",
+          "type": "array"
+        },
+        "type": {
+          "const": "channel.data",
+          "default": "channel.data",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "batch",
+        "items"
+      ],
+      "title": "ChannelData",
+      "type": "object"
+    },
+    "ChannelEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "pattern": "^chn_[0-9a-f]{16}$",
+          "title": "Channel Id",
+          "type": "string"
+        },
+        "detail": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Detail",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/EventKind"
+        },
+        "type": {
+          "const": "channel.event",
+          "default": "channel.event",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "kind"
+      ],
+      "title": "ChannelEvent",
+      "type": "object"
+    },
+    "ChannelKeepalive": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "pattern": "^chn_[0-9a-f]{16}$",
+          "title": "Channel Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "channel.keepalive",
+          "default": "channel.keepalive",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id"
+      ],
+      "title": "ChannelKeepalive",
+      "type": "object"
+    },
+    "ChannelLimits": {
+      "additionalProperties": false,
+      "description": "Per-channel limits the device applies before anything leaves it (design section 7, initial values).",
+      "properties": {
+        "batch_ms": {
+          "default": 200,
+          "maximum": 5000,
+          "minimum": 20,
+          "title": "Batch Ms",
+          "type": "integer"
+        },
+        "max_bytes_per_s": {
+          "default": 262144,
+          "maximum": 16777216,
+          "minimum": 1024,
+          "title": "Max Bytes Per S",
+          "type": "integer"
+        },
+        "max_line_bytes": {
+          "default": 4096,
+          "maximum": 65536,
+          "minimum": 64,
+          "title": "Max Line Bytes",
+          "type": "integer"
+        },
+        "max_lines_per_s": {
+          "default": 200,
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Max Lines Per S",
+          "type": "integer"
+        }
+      },
+      "title": "ChannelLimits",
+      "type": "object"
+    },
+    "ChannelOpen": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "pattern": "^chn_[0-9a-f]{16}$",
+          "title": "Channel Id",
+          "type": "string"
+        },
+        "from_seq": {
+          "default": 0,
+          "minimum": 0,
+          "title": "From Seq",
+          "type": "integer"
+        },
+        "kind": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Kind",
+          "type": "string"
+        },
+        "lease_s": {
+          "default": 45,
+          "maximum": 600,
+          "minimum": 5,
+          "title": "Lease S",
+          "type": "integer"
+        },
+        "limits": {
+          "$ref": "#/$defs/ChannelLimits"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "type": {
+          "const": "channel.open",
+          "default": "channel.open",
+          "title": "Type",
+          "type": "string"
+        },
+        "version": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "channel_id",
+        "kind"
+      ],
+      "title": "ChannelOpen",
+      "type": "object"
+    },
+    "ChannelState": {
+      "enum": [
+        "requested",
+        "opening",
+        "live",
+        "source_lost",
+        "closed",
+        "failed"
+      ],
+      "title": "ChannelState",
+      "type": "string"
+    },
+    "ChannelUpdate": {
+      "additionalProperties": false,
+      "description": "Pushdown (design 4.4): change updatable fields of a running source. The kind says which fields may change.",
+      "properties": {
+        "channel_id": {
+          "pattern": "^chn_[0-9a-f]{16}$",
+          "title": "Channel Id",
+          "type": "string"
+        },
+        "patch": {
+          "additionalProperties": true,
+          "minProperties": 1,
+          "title": "Patch",
+          "type": "object"
+        },
+        "type": {
+          "const": "channel.update",
+          "default": "channel.update",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "patch"
+      ],
+      "title": "ChannelUpdate",
+      "type": "object"
+    },
+    "CloseReason": {
+      "enum": [
+        "no_subscribers",
+        "user_closed",
+        "expired",
+        "server_stopping",
+        "server_restarted",
+        "streaming_disabled",
+        "snapshot_done",
+        "too_slow",
+        "lease_expired",
+        "source_error"
+      ],
+      "title": "CloseReason",
+      "type": "string"
+    },
+    "Closed": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "maxLength": 500,
+          "title": "Message",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/CloseReason"
+        },
+        "type": {
+          "const": "closed",
+          "default": "closed",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason",
+        "message"
+      ],
+      "title": "Closed",
+      "type": "object"
+    },
+    "DataOut": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Dropped",
+          "type": "integer"
+        },
+        "first_seq": {
+          "minimum": 1,
+          "title": "First Seq",
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "maxItems": 1000,
+          "title": "Items",
+          "type": "array"
+        },
+        "type": {
+          "const": "data",
+          "default": "data",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "first_seq",
+        "items"
+      ],
+      "title": "DataOut",
+      "type": "object"
+    },
+    "EventKind": {
+      "enum": [
+        "rotated",
+        "truncated",
+        "file_missing",
+        "source_error",
+        "updated"
+      ],
+      "title": "EventKind",
+      "type": "string"
+    },
+    "EventOut": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Detail",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/EventKind"
+        },
+        "type": {
+          "const": "event",
+          "default": "event",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "EventOut",
+      "type": "object"
+    },
+    "Gap": {
+      "additionalProperties": false,
+      "properties": {
+        "from_seq": {
+          "minimum": 1,
+          "title": "From Seq",
+          "type": "integer"
+        },
+        "to_seq": {
+          "minimum": 1,
+          "title": "To Seq",
+          "type": "integer"
+        },
+        "type": {
+          "const": "gap",
+          "default": "gap",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from_seq",
+        "to_seq"
+      ],
+      "title": "Gap",
+      "type": "object"
+    },
+    "Hello": {
+      "additionalProperties": false,
+      "properties": {
+        "channel": {
+          "additionalProperties": true,
+          "title": "Channel",
+          "type": "object"
+        },
+        "kind": {
+          "additionalProperties": true,
+          "title": "Kind",
+          "type": "object"
+        },
+        "latest_seq": {
+          "minimum": 0,
+          "title": "Latest Seq",
+          "type": "integer"
+        },
+        "oldest_seq": {
+          "minimum": 0,
+          "title": "Oldest Seq",
+          "type": "integer"
+        },
+        "type": {
+          "const": "hello",
+          "default": "hello",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel",
+        "kind",
+        "oldest_seq",
+        "latest_seq"
+      ],
+      "title": "Hello",
+      "type": "object"
+    },
+    "KindDescriptor": {
+      "additionalProperties": false,
+      "properties": {
+        "content_type": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Content Type",
+          "type": "string"
+        },
+        "delivery": {
+          "default": "live",
+          "enum": [
+            "live",
+            "buffered"
+          ],
+          "title": "Delivery",
+          "type": "string"
+        },
+        "item_schema": {
+          "additionalProperties": true,
+          "title": "Item Schema",
+          "type": "object"
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "params_schema": {
+          "additionalProperties": true,
+          "title": "Params Schema",
+          "type": "object"
+        },
+        "requires": {
+          "$ref": "#/$defs/KindRequires"
+        },
+        "transport": {
+          "default": "ws-relay",
+          "enum": [
+            "ws-relay",
+            "webrtc"
+          ],
+          "title": "Transport",
+          "type": "string"
+        },
+        "updatable": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Updatable",
+          "type": "array"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "content_type",
+        "params_schema",
+        "item_schema"
+      ],
+      "title": "KindDescriptor",
+      "type": "object"
+    },
+    "KindRequires": {
+      "additionalProperties": false,
+      "properties": {
+        "device_switches": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Device Switches",
+          "type": "array"
+        },
+        "source_plugin": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Plugin"
+        }
+      },
+      "title": "KindRequires",
+      "type": "object"
+    },
+    "StateOut": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Detail",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ChannelState"
+        },
+        "type": {
+          "const": "state",
+          "default": "state",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "StateOut",
+      "type": "object"
+    }
+  },
+  "$id": "https://pai.local/schemas/channels.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "families": {
+    "device": {
+      "discriminator": {
+        "mapping": {
+          "channel.data": "#/$defs/ChannelData",
+          "channel.event": "#/$defs/ChannelEvent"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ChannelData"
+        },
+        {
+          "$ref": "#/$defs/ChannelEvent"
+        }
+      ]
+    },
+    "server_to_device": {
+      "discriminator": {
+        "mapping": {
+          "channel.close": "#/$defs/ChannelClose",
+          "channel.keepalive": "#/$defs/ChannelKeepalive",
+          "channel.open": "#/$defs/ChannelOpen",
+          "channel.update": "#/$defs/ChannelUpdate"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ChannelOpen"
+        },
+        {
+          "$ref": "#/$defs/ChannelClose"
+        },
+        {
+          "$ref": "#/$defs/ChannelUpdate"
+        },
+        {
+          "$ref": "#/$defs/ChannelKeepalive"
+        }
+      ]
+    },
+    "subscriber": {
+      "discriminator": {
+        "mapping": {
+          "closed": "#/$defs/Closed",
+          "data": "#/$defs/DataOut",
+          "event": "#/$defs/EventOut",
+          "gap": "#/$defs/Gap",
+          "hello": "#/$defs/Hello",
+          "state": "#/$defs/StateOut"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Hello"
+        },
+        {
+          "$ref": "#/$defs/DataOut"
+        },
+        {
+          "$ref": "#/$defs/Gap"
+        },
+        {
+          "$ref": "#/$defs/EventOut"
+        },
+        {
+          "$ref": "#/$defs/StateOut"
+        },
+        {
+          "$ref": "#/$defs/Closed"
+        }
+      ]
+    }
+  },
+  "title": "PAI channels wire protocol",
+  "x-protocol-version": 1
+}

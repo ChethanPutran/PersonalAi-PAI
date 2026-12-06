@@ -417,7 +417,7 @@ requested -> opening -> live <-> source_lost -> closed
 | `opening` | device refuses (`failed` reason) or no answer in 10 s | `failed` |
 | `live` | device disconnects or lease cannot be renewed | `source_lost` |
 | `live` | last subscriber leaves, and 30 s pass without one | `closed` (`no_subscribers`) |
-| `live` | `DELETE`, lifetime, switch off, server stopping | `closed` (matching reason) |
+| any non-terminal state | `DELETE`, lifetime, switch off, server stopping | `closed` (matching reason); a channel stuck in `opening` or `source_lost` must always be closable |
 | `source_lost` | device returns within `source_grace_s` | `opening` (re-open from latest) |
 | `source_lost` | grace expires | `closed` (`source_error`) |
 | `failed` | (terminal) | `closed` after the message is delivered |

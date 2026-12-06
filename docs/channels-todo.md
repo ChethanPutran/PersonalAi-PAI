@@ -27,16 +27,17 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
 - [ ] Optional: a one-line link from `docs/` index / root README to the design (phase 6 does the final linking).
 
 ## Phase 1: server control plane (no device, no app)
-- [ ] `src/pai/channels/models.py`: `Channel`, `ChannelState`, frame models (`ChannelOpen`, `ChannelData`, `ChannelEvent`, subscriber frames).
-- [ ] One canonical protocol schema: JSON Schema for every frame and the kind descriptor (`src/pai/channels/schema/`); Python, the device and Dart tests all validate shared fixture frames against it (no three hand-written copies).
+- [x] `src/pai/channels/models.py`: `Channel`, `ChannelState`, frame models (`ChannelOpen`, `ChannelData`, `ChannelEvent`, subscriber frames). (PR 1)
+- [x] One canonical protocol schema: JSON Schema for every frame and the kind descriptor (`src/pai/channels/schema/`); Python, the device and Dart tests all validate shared fixture frames against it (no three hand-written copies). (PR 1: schema, fixtures and Python tests; the device and Dart conformance tests come with their own PRs)
 - [ ] `src/pai/channels/ring.py`: bounded ring buffer by items AND bytes, server-assigned `seq`, `read_from(seq)` returning data + gap.
   - Tests: bounds hold under load, item-level sequence numbers (`first_seq + i`), `from_seq` inclusive, gap range inclusive and exact, `from_seq > latest_seq + 1` is an error, duplicates ignored by a reconnecting reader.
-- [ ] `src/pai/channels/kinds/__init__.py`: `ChannelKind` protocol + registry (`validate`, `authorize`, `limits`, `backlog`).
-- [ ] Kind descriptor model (design 4.2): `name`, `version`, `content_type`, `params_schema`, `item_schema`, `delivery`, `transport`, `requires`; `log.tail/1` descriptor; validate params against it.
+- [x] `src/pai/channels/kinds/__init__.py`: `ChannelKind` protocol + registry (`validate`, `authorize`, `limits`, `backlog`). (PR 1: `validate_params`, `validate_item`, `path_of`; `authorize` arrives with the service)
+- [x] Kind descriptor model (design 4.2): `name`, `version`, `content_type`, `params_schema`, `item_schema`, `delivery`, `transport`, `requires`; `log.tail/1` descriptor; validate params against it. (PR 1)
 - [ ] Validate device frames against the descriptor's `item_schema` and size limits before they enter the ring buffer; count and drop mismatches.
 - [ ] `sink_supports` on `POST /channels`: 409 with a plain message when no listed kind/version matches; the `hello` frame carries the descriptor.
-- [ ] `src/pai/channels/kinds/log_tail.py`: param validation (absolute path, no `..`, no NUL, `backlog_lines` 0..1000, `follow` bool, redaction pattern checks reused from `pai.watch.models`).
-- [ ] State machine as data (the transition table in design section 7): every valid transition tested, every invalid one rejected; one per-channel lock serialises transitions; `requested -> opening` happens once (concurrent attaches join it); independent timers (unattached 60 s, open 10 s, subscriber grace 30 s, source grace 30 s, lease 45 s, ticket 60 s, lifetime 12 h) all configurable.
+- [x] `src/pai/channels/kinds/log_tail.py`: param validation (absolute path, no `..`, no NUL, `backlog_lines` 0..1000, `follow` bool, redaction pattern checks reused from `pai.watch.models`). (PR 1: params and items; the path and Files-plugin pre-checks arrive with the service)
+- [x] State machine as data (the transition table in design section 7): every valid transition tested, every invalid one rejected (PR 1, `src/pai/channels/state.py`).
+- [ ] Service side of the state machine: one per-channel lock serialises transitions; `requested -> opening` happens once (concurrent attaches join it); independent timers (unattached 60 s, open 10 s, subscriber grace 30 s, source grace 30 s, lease 45 s, ticket 60 s, lifetime 12 h) all configurable.
 - [ ] Source lease: `lease_s` in `channel.open`, `channel.keepalive` every `lease_s / 3`.
 - [ ] Reject device batches that are out of order or repeated (`batch` counter); assign sequence numbers on the server only.
 - [ ] `src/pai/channels/service.py`: create / get / list / attach / detach / close; state machine; per-user and per-channel limits;

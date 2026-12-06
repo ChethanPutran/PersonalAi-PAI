@@ -1,0 +1,1 @@
+{"family":"device","valid":true,"frame":{"type":"channel.event","channel_id":"chn_0123456789abcdef","kind":"rotated","detail":"the log was rotated"}}
