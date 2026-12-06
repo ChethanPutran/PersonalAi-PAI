@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:pai_mobile/device/repositories/device_repository.dart';
 import 'package:pai_mobile/models/device.dart';
 
+import '../../channels/log_streaming.dart';
 import '../../device/remote_access.dart';
 import '../../models/user.dart';
 import '../../profile/account_service.dart';
@@ -22,6 +23,9 @@ class ProfileScreen extends StatefulWidget {
   /// This device's remote-access switches. When null the "Remote access" section is hidden.
   final RemoteAccessController? remoteAccess;
 
+  /// This device's "Allow log streaming" switch (live logs). When null the switch is hidden.
+  final LogStreamingController? logStreaming;
+
   /// Editable "About you", "This device" name and "Personalization" sections. When null they are hidden.
   final AccountService? account;
 
@@ -38,6 +42,7 @@ class ProfileScreen extends StatefulWidget {
     required this.onLogout,
     this.currentDeviceId,
     this.remoteAccess,
+    this.logStreaming,
     this.account,
     this.serverSection,
     this.deviceRepository,
@@ -364,7 +369,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: HudPanel(
               brackets: false,
               padding: const EdgeInsets.symmetric(vertical: PaiSpacing.xs),
-              child: _RemoteAccessSwitches(controller: widget.remoteAccess!),
+              child: _RemoteAccessSwitches(controller: widget.remoteAccess!, logStreaming: widget.logStreaming),
             ),
           ),
         ],
@@ -696,7 +701,8 @@ class _DeviceTileState extends State<_DeviceTile> {
 /// THIS device. Both are off until you turn them on here; the device enforces them itself.
 class _RemoteAccessSwitches extends StatelessWidget {
   final RemoteAccessController controller;
-  const _RemoteAccessSwitches({required this.controller});
+  final LogStreamingController? logStreaming;
+  const _RemoteAccessSwitches({required this.controller, this.logStreaming});
 
   @override
   Widget build(BuildContext context) {
@@ -723,6 +729,30 @@ class _RemoteAccessSwitches extends StatelessWidget {
               value: controller.value.invoke,
               onChanged: enabled ? controller.setInvoke : null,
             ),
+            if (logStreaming != null) ...[
+              const Divider(),
+              ListenableBuilder(
+                listenable: logStreaming!,
+                builder: (context, _) => Column(children: [
+                  SwitchListTile(
+                    key: const ValueKey('log-streaming-switch'),
+                    secondary: const Icon(Icons.stream),
+                    title: const Text('Allow log streaming'),
+                    subtitle: const Text(
+                        'Let you watch lines of files on this device live from your other devices. Lines leave this device (common secrets are masked first). Only folders you allowed in the Files plugin can be read.'),
+                    value: logStreaming!.allowed,
+                    onChanged: logStreaming!.saving ? null : logStreaming!.set,
+                  ),
+                  if (logStreaming!.error != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, 0, PaiSpacing.lg, PaiSpacing.sm),
+                      child: Text(logStreaming!.error!,
+                          key: const ValueKey('log-streaming-error'),
+                          style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
+                    ),
+                ]),
+              ),
+            ],
             if (controller.error != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.xs, PaiSpacing.lg, PaiSpacing.sm),

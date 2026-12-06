@@ -97,19 +97,19 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
 - [ ] Tracing spans and counters (`channel.open`, `channel.attach`, `channel.close`; active, frames, dropped, gaps, overflows).
 
 ## Phase 5: Flutter app
-- [ ] `frontend/lib/channels/`: `ChannelApi`, `ChannelSession` (subscriber WebSocket, bounded buffer in the UI, reconnect with `from_seq`, gap handling).
-- [ ] `frontend/lib/ui/channels/log_tail_screen.dart`: follow / pause, wrap toggle, copy, dropped-lines and rotated banners, "live" indicator, Stop.
-- [ ] Device settings: the **Allow log streaming** toggle (off by default) with a plain explanation, and the Files plugin `redactPatterns` field.
-- [ ] Start dialog: optional extra redaction patterns for this session; explain that redaction reduces accidents and is not a guarantee.
-- [ ] "Stream ended (server restarted)" state with a **Start again** button that re-creates the channel with the same parameters.
-- [ ] Renderer registry keyed by `name/version` (the log viewer registers `log.tail/1`); send `sink_supports` when creating a channel.
-- [ ] Unknown kind or newer version at attach: show "update the app to view this stream" and detach; never render by guessing; drop and count items that break the schema.
-- [ ] Snapshot vs live choice in the start dialog ("last N lines" / "follow").
-- [ ] Entry points (design 4.3): the Devices screen **Live log** flow and the watch card **Show log**; no other route starts a channel. Devices screen (pick a device, then a file from the Files plugin's allowed folders or typed path), and from a watch card.
-- [ ] Explain refusals in plain words (no Files plugin, remote use off, device offline, agent too old to support it).
-- [ ] Virtualised list (the screen can hold thousands of lines; see the frontend TODO on lazy loading), with UI updates coalesced (rebuild at most every ~100 ms regardless of incoming frames) and duplicates ignored by sequence number.
-- [ ] Tests: `ChannelSession` with a fake WebSocket, screen behaviour, goldens only if the layout is stable (`flutter test test/ui --update-goldens --plain-name ...`).
-- [ ] `flutter analyze` clean.
+- [x] `frontend/lib/channels/`: `ChannelApi`, `ChannelSession` (subscriber WebSocket, bounded buffer in the UI, reconnect with `from_seq`, gap handling). (`channel_api.dart`, `channel_frames.dart`, `channel_session.dart`, `log_streaming.dart`)
+- [x] `frontend/lib/ui/channels/log_tail_screen.dart`: follow / pause, wrap toggle, copy, dropped-lines and rotated banners, "live" indicator, Stop.
+- [~] Device settings: the **Allow log streaming** toggle (off by default) with a plain explanation, and the Files plugin `redactPatterns` field. (the switch is in Profile > Remote access; the Files plugin `redactPatterns` field is still to do, with the manifest change)
+- [x] Start dialog: optional extra redaction patterns for this session; explain that redaction reduces accidents and is not a guarantee.
+- [x] "Stream ended (server restarted)" state with a **Start again** button that re-creates the channel with the same parameters.
+- [x] Renderer registry keyed by `name/version` (the log viewer registers `log.tail/1`); send `sink_supports` when creating a channel.
+- [x] Unknown kind or newer version at attach: show "update the app to view this stream" and detach; never render by guessing; drop and count items that break the schema.
+- [x] Snapshot vs live choice in the start dialog ("last N lines" / "follow").
+- [x] Entry points (design 4.3): the Devices screen **Live log** flow and the watch card **Show log**; no other route starts a channel. Devices screen (pick a device, then a file from the Files plugin's allowed folders or typed path), and from a watch card. (the **Live log** button on the Agents screen opens the dialog; the watch card **Show log** is PR 6)
+- [x] Explain refusals in plain words (no Files plugin, remote use off, device offline, agent too old to support it). (the server's plain message is shown in the dialog, with a **Turn on log streaming** shortcut when that is the reason)
+- [x] Virtualised list (the screen can hold thousands of lines; see the frontend TODO on lazy loading), with UI updates coalesced (rebuild at most every ~100 ms regardless of incoming frames) and duplicates ignored by sequence number.
+- [x] Tests: `ChannelSession` with a fake WebSocket, screen behaviour, goldens only if the layout is stable (`flutter test test/ui --update-goldens --plain-name ...`).
+- [x] `flutter analyze` clean. (no new findings; the repo's existing infos from the newer SDK are unchanged)
 
 ## Phase 5b: post-mortem for failed jobs (watch integration, design 8.2)
 - [ ] `src/pai/watch/models.py`: `context_on_failure` (bool, default false), `context_lines` (default 20, max 50); mirror on the device (`device/.../watch/checks.py`).
