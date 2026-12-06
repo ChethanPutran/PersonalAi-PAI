@@ -5,7 +5,8 @@ phase (pushes to `voice-enabled-features` go through a PR; titles follow `script
 Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutter test` green.
 
 ## Phase 0: settle the design (before any code)
-- [ ] Answer the open questions in section 14 of the design (consent gate, redaction scope, persistence, web, helper package).
+- [x] Decided (design section 14): two consent gates (explicit start + per-device `allow_log_streaming`), layered additive redaction (built-in + per-device + per-channel), in-memory channels (persisted record documented, not built).
+- [ ] Answer the still-open questions in section 14 of the design (web viewer, failure-context defaults, snapshot read bound, helper package).
 - [x] PR #38 (Files plugin required for transfers) is merged into `voice-enabled-features`; phase 3 reuses its path rules.
 - [ ] Decide the limits table (design section 7) and the failure-context defaults (design 8.2); defaults are fine to start.
 - [ ] Optional: a one-line link from `docs/` index / root README to the design (phase 6 does the final linking).
@@ -19,9 +20,11 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] `src/pai/channels/service.py`: create / get / list / attach / detach / close; state machine; per-user and per-channel limits;
       30 s reconnect grace, 60 s unattached expiry, 12 h lifetime, `source_lost` grace; injectable clock.
   - Checks on create, in this order: device is the user's (else "not found"), `remote_access_denial(kind="invoke")`, device online,
-    device lists the kind, Files plugin on the source (409 naming the device), limits.
+    device lists the kind, **`allow_log_streaming` is on for that device (409 naming it)**, Files plugin on the source (409 naming the device), limits.
   - Audit: open / close with user, device, path; never content.
 - [ ] `src/pai/channels/transport.py`: `Transport` protocol and `WsRelay`; subscriber send queue with drop-oldest + `gap` frame.
+- [ ] `ChannelStore` protocol with an in-memory implementation behind `ChannelService` (keeps persistence option B a drop-in; do NOT implement a database store).
+- [ ] On restart / shutdown: close every channel with `server_restarted` / `server_stopping` so subscribers can offer "Start again".
 - [ ] Snapshot sessions (`follow: false`): close with `snapshot_done` after the backlog, no grace timers, count toward the per-user limit only while running.
 - [ ] Config: `channels:` group in `src/pai/config/` + `config/config.yaml`; `pai-validate-config` passes.
 - [ ] Tests (`tests/channels/`): state machine with fake clock, limits, ownership = not found, grace timers, slow subscriber cannot stall others, audit has no content.
@@ -31,6 +34,8 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] `WS /channels/{id}/stream?from_seq=`: authenticate like other WebSockets, re-check ownership on connect, `hello` then replay then live.
 - [ ] Device frame dispatch: route `channel.data` / `channel.event` from the device WebSocket to `ChannelService` (same place as `watch.report`).
 - [ ] `channel.state` pushes to the owner's connected devices (like `transfer.progress`).
+- [ ] Device switch `allow_log_streaming` (off by default): storage next to the other device switches (column + migration in `src/pai/storage/migrations.py`),
+      owner-only `GET/PUT` (audited), included in the `connected` frame and pushed on change; turning it off closes that device's channels (`streaming_disabled`).
 - [ ] Wire `ChannelService` into `app_context.py` and its lifecycle (`initialize` / `shutdown`: close all channels with `server_stopping`).
 - [ ] Never expose `channel.*` as agent tools: add to `agent.tools.DENY_PREFIXES`; test it.
 - [ ] Tests: routes (401, 404 for another user, 409s with plain messages), WebSocket replay and resume, restart closes channels.
@@ -38,6 +43,11 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 ## Phase 3: device reader (`pai-device`)
 - [ ] `device/src/pai_device/channels/log_tail.py`: pure bounded reader (backlog from the last 64 KiB, follow by `stat` polling at 250 ms,
       partial-line handling, line cap, UTF-8 replace, ANSI strip, redaction, rotation / truncation / missing-file events, rate limiter with `dropped`).
+- [ ] Layered redaction in `device/src/pai_device/channels/redact.py`: built-in defaults + Files plugin `redactPatterns` + `redact_extra` from the open frame;
+      the merged list only grows (a request can never remove a built-in or per-device pattern); pattern bounds as in `pai.watch`. Reused by the watch failure context (phase 5b).
+- [ ] Files plugin setting `redactPatterns` (list of regexes): manifest + `manifest.schema.json` + `manifest_models.py` together (`tests/plugins/test_manifest_schema.py`),
+      `pai-validate-manifests plugin_registry/plugins`, settings UI field; follow the repo's plugin version convention.
+- [ ] Device: keep the `allow_log_streaming` value (fail closed until the backend reports it), re-check before opening, close open channels when it turns off.
 - [ ] `channel_path_refusal`: Files plugin installed and enabled, only allowed folders, no default fallback, never secrets/system folders;
       share code with `transfer_refusal` (move the common part to `pai_device/path_policy.py`).
 - [ ] Snapshot mode in the reader: one bounded backlog read, then `snapshot_done`; `file_missing` ends it with a plain message.
@@ -45,20 +55,23 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
       stop reading when closed or the WebSocket drops, re-validate every spec, enforce the device's own remote-use switch.
 - [ ] Advertise `"channels": ["log.tail"]` in the capability report / `connected` handling; bump the agent version via `[tool.pai.versions]` + `pai-sync-versions --write`.
 - [ ] Log "log tail of <path> started by <device>" and "stopped" lines.
-- [ ] Tests (`device/tests/test_channels.py`): rotation, truncation, partial and over-long lines, binary garbage, ANSI, redaction (default set + custom),
+- [ ] Tests (`device/tests/test_channels.py`): rotation, truncation, partial and over-long lines, binary garbage, ANSI, redaction (default set, per-device patterns, per-channel extras; extras cannot weaken the others),
       rate limiting and `dropped`, snapshot mode (backlog only, then done), file missing then back, symlink out of the allowed folder, no Files plugin, no allowed folder, secret folder.
 
 ## Phase 4: round trip and hardening (server + real device runner)
 - [ ] `tests/channels/test_channel_roundtrip.py` like `tests/watch`: create -> attach -> device emits -> subscriber receives -> close.
 - [ ] Reconnect with `from_seq`, `gap` when the ring buffer moved on, device offline -> `source_lost` -> back, device offline too long -> closed.
 - [ ] `tests/leaks/`: a hot loop of lines keeps memory flat (await the event bus queue each step).
-- [ ] Security tests, one per rule in design section 9, each asserting the plain-words message.
+- [ ] Security tests, one per rule in design section 9, each asserting the plain-words message (including: streaming switch off = refused, switch turned off = channels closed, extras cannot remove default redaction).
 - [ ] Rate and size abuse: device sends oversized frames / wrong channel id / another user's channel id -> ignored and logged, never crashes the service.
 - [ ] Tracing spans and counters (`channel.open`, `channel.attach`, `channel.close`; active, frames, dropped, gaps, overflows).
 
 ## Phase 5: Flutter app
 - [ ] `frontend/lib/channels/`: `ChannelApi`, `ChannelSession` (subscriber WebSocket, bounded buffer in the UI, reconnect with `from_seq`, gap handling).
 - [ ] `frontend/lib/ui/channels/log_tail_screen.dart`: follow / pause, wrap toggle, copy, dropped-lines and rotated banners, "live" indicator, Stop.
+- [ ] Device settings: the **Allow log streaming** toggle (off by default) with a plain explanation, and the Files plugin `redactPatterns` field.
+- [ ] Start dialog: optional extra redaction patterns for this session; explain that redaction reduces accidents and is not a guarantee.
+- [ ] "Stream ended (server restarted)" state with a **Start again** button that re-creates the channel with the same parameters.
 - [ ] Snapshot vs live choice in the start dialog ("last N lines" / "follow").
 - [ ] Entry points: Devices screen (pick a device, then a file from the Files plugin's allowed folders or typed path), and from a watch card.
 - [ ] Explain refusals in plain words (no Files plugin, remote use off, device offline, agent too old to support it).
@@ -89,7 +102,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Web log viewer (same subscriber WebSocket).
 - [ ] `process.status` kind: push the existing watch samples to subscribers (no new device code).
 - [ ] inotify instead of polling on Linux; `journalctl -u` as a second `log.tail` source (needs an explicit, bounded design: it runs a command).
-- [ ] Persist channel records so the app can restart a stream after a server restart.
+- [ ] Persistence option B (design 7.1): persist the channel record so a stream can resume after a server restart. Documented, **not implemented**; revisit only if restarts during long jobs are common.
 - [ ] Extract the helpers shared with transfers (ownership, remote-access gate, plugin requirement, limits, state pushes) into one place.
 - [ ] Transfer abstraction ("kinds" for file / folder), its own design and branch.
 - [ ] Media channels over WebRTC (video, screen sharing): signalling slot is reserved; needs capture plugins, consent model, TURN (design section 11).

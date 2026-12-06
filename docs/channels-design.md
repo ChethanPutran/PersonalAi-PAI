@@ -22,9 +22,14 @@ A **channel** is the missing third thing: a live, subscriber-driven flow of data
 4. The data transport is an **interface** and the protocol reserves a signalling slot, so media (WebRTC) can come later
    without changing the control plane. Live video and screen sharing are **out of scope** (section 11).
 5. Consumer first: the **Flutter app**. The web page can follow because the subscriber endpoint is plain WebSocket.
+6. **Two gates for consent**: an explicit start in the app for every session, **and** a per-device switch
+   `allow_log_streaming` (off by default) on the machine being read (section 9, item 3).
+7. **Redaction is layered and additive**: built-in defaults + per-device patterns (Files plugin settings) +
+   optional extra patterns per channel. A client can never remove a built-in or per-device pattern (section 9, item 5).
+8. **Channels live in memory** (a server restart ends them; the app offers a one-tap "start again"). The persisted
+   alternative is documented in 7.1 but **not implemented**.
 
-Defaults assumed where the discussion did not settle a point (flagged `[default]`, easy to change):
-channels live **in memory** (a server restart ends them, subscribers are told); one source device can have several
+Defaults assumed where the discussion did not settle a point (easy to change): one source device can have several
 subscribers (fan-out is natural); a new subscriber first gets the last 200 lines, then live.
 
 ## 3. Non-goals
@@ -97,7 +102,7 @@ support log tail yet; update it"), never silently.
 
 ```json
 {"type": "channel.open", "channel_id": "chn_...", "kind": "log.tail",
- "params": {"path": "/home/me/train.log", "backlog_lines": 200, "strip_ansi": true, "redact": ["..."]},
+ "params": {"path": "/home/me/train.log", "backlog_lines": 200, "strip_ansi": true, "redact_extra": ["..."]},
  "limits": {"max_line_bytes": 4096, "max_lines_per_s": 200, "max_bytes_per_s": 262144, "batch_ms": 200},
  "from_seq": 0}
 {"type": "channel.close", "channel_id": "chn_...", "reason": "no_subscribers|user_closed|expired|server_stopping"}
@@ -146,8 +151,8 @@ requested -> opening -> live <-> source_lost -> closed
 * `closed`: reason recorded (a snapshot ends with `snapshot_done`). `failed`: the device refused (plain reason, e.g. "needs the Files plugin").
 * The device reads only while the channel is open. After the last subscriber leaves, the server waits 30 s
   (reconnect grace), then sends `channel.close`.
-* `[default]` Channels are in memory only. On server restart every channel is gone; the app is told and offers
-  "start again".
+* Channels are in memory only (decision, see 7.1). On server restart every channel is gone; the app is told and
+  offers "start again".
 
 Limits (initial values, configurable under `channels:` in `config.yaml`, tune after measuring):
 
@@ -161,11 +166,29 @@ Limits (initial values, configurable under `channels:` in `config.yaml`, tune af
 | batch window | 200 ms (several lines per frame) |
 | subscriber queue | 256 frames |
 
+### 7.1 Persistence: two options (only A is implemented)
+
+The ring buffer is in memory by design under both options: log lines are never written to disk (section 9). The
+only thing that could be persisted is the **channel record** (device, path, options), never the lines.
+
+* **Option A, in memory (decided, implemented).** Nothing is stored. A server restart ends every channel; each
+  subscriber receives `closed: server_restarted` and the app shows "stream ended (server restarted)" with a
+  **Start again** button that re-creates the channel with the same parameters. Because the log file is the durable
+  record, the backlog read on re-open brings the recent lines back, so the loss is only the short live catch-up.
+  No table, no migration, no stored paths.
+* **Option B, persisted record (documented, NOT implemented).** The record is saved (new `channels` table, migration)
+  and, after a restart, the app could resume it automatically. It would need: which channels resume (only those with
+  a subscriber still connected), a rule that nothing is read while nobody is subscribed (no auto-resume with no one
+  watching), expiry of stale records, and a decision on whether stored paths are sensitive. It is the right choice
+  only if restarts during long jobs turn out to be common. Switching later does not change the wire protocol: it adds
+  a store behind `ChannelService`, so the code keeps the service free of storage details (a small `ChannelStore`
+  protocol with an in-memory implementation now makes B a drop-in).
+
 ## 8. The `log.tail` kind
 
 **Params**: `path` (absolute, required), `backlog_lines` (0 to 1000, default 200), `follow` (default true; `false` =
-snapshot, see 8.1), `strip_ansi` (default true), `redact` (optional extra regexes, bounded count and length, no
-nested quantifiers, same checks as watch patterns).
+snapshot, see 8.1), `strip_ansi` (default true), `redact_extra` (optional extra regexes **added** to the built-in
+and per-device ones, bounded count and length, no nested quantifiers, same checks as watch patterns).
 
 **Device reader** (`device/src/pai_device/channels/log_tail.py`, pure and bounded like `watch/checks.py`):
 
@@ -236,12 +259,25 @@ A live tail is more sensitive than a watch: **every line leaves the device**, an
 2. **Remote use switch.** Opening a channel on a device from outside it needs that device's
    `allow_remote_invoke` (`remote_access_denial(..., kind="invoke")`). From the device itself it does not. The
    device re-checks.
-3. **Explicit per-session consent.** The user starts a channel in the app (an explicit action with the device and
-   file shown). It is not startable from chat or a schedule, and not by an agent.
+3. **Two gates.**
+   * **Gate A: explicit start.** The user starts every session in the app (an explicit action with the device and
+     file shown). It is not startable from chat or a schedule, and not by an agent.
+   * **Gate B: per-device switch `allow_log_streaming`, off by default**, controlled on the machine being read. It
+     applies to every channel on that device, because the lines leave the device whoever asks (unlike the remote-use
+     switch, being "from the device itself" does not exempt it). It is stored with the device's other switches,
+     owner-only, audited, delivered to the device in the `connected` frame and in later updates (the device fails
+     closed until told), and re-checked by the device before opening. Turning it off closes that device's open
+     channels with reason `streaming_disabled`. Creating a channel while it is off returns 409: "log streaming is
+     turned off on <device>; turn it on in that device's settings".
 4. **Visible on the device.** `pai-device` logs "log tail of <path> started by <device>" and
    `GET /devices/{id}/channels` lists active channels, so a user can always see and stop what is being read.
-5. **Redaction before leaving the device.** A default set (bearer tokens, `sk-...`, `password=`, `api_key=`,
-   private-key blocks) plus the user's patterns. It reduces accidents; it is not a guarantee (say so in the UI).
+5. **Redaction before leaving the device, in three additive layers.** (1) Built-in defaults: bearer tokens,
+   `sk-...`, `password=`, `api_key=`, private-key blocks. (2) **Per-device patterns**: a `redactPatterns` setting of
+   the Files plugin on that device, applied to every channel and to the watch failure context (8.2), enforced on the
+   device so no client can switch it off. (3) Optional **per-channel extras** (`redact_extra`) for one session. The
+   merged list only ever grows: a request can add patterns, never remove or weaken layers 1 and 2. All patterns pass
+   the same bounds as watch patterns (count, length, no nested quantifiers). Redaction reduces accidents; it is not a
+   guarantee (say so in the UI).
 6. **Content handling.** Lines live only in the server's bounded in-memory ring buffer. They are never written to
    disk, never given to an LLM, never stored in memory (`MemoryGuard`), never put in a prompt: they are untrusted
    data. The audit log records open / close / who / which device and path, **not content**.
@@ -316,14 +352,19 @@ Not designed in detail here, only kept possible:
 * `tests/leaks`: a hot loop of lines keeps memory flat (wait for the event queue each step, as the other leak tests do).
 * Security tests: every refusal in section 9 has a test that asserts the plain-words message.
 
-## 14. Open questions
+## 14. Decisions and open questions
 
-1. `[default]` Per-session consent is the explicit start in the app. Is a one-time "allow log streaming from this
-   device" switch on the device (like the remote switches) also wanted, as a second gate?
-2. `[default]` Redaction runs on the device with a built-in pattern set. Should it be user-editable per device in
-   the Files plugin settings, or per channel only?
-3. `[default]` In-memory sessions. If a server restart during a long training run is common, do we want the channel
-   record persisted so the app can offer a one-tap restart with the same parameters?
+### Decided
+
+1. **Consent:** two gates, the explicit start in the app plus the per-device `allow_log_streaming` switch, off by
+   default (section 9, item 3).
+2. **Redaction:** built-in defaults, per-device patterns in the Files plugin settings, optional per-channel extras;
+   additive only (section 9, item 5).
+3. **Persistence:** in memory, with a one-tap restart; the persisted-record option stays documented (7.1) but is not
+   implemented.
+
+### Still open
+
 4. Should the web page (admin or user) get a log viewer in the same release, or after the app?
 5. Failure context (8.2): are 20 lines / 48 h retention the right defaults, and should the retention be a server
    config value (`watch.failure_context_retention_hours`) or per watch?
