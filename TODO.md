@@ -24,8 +24,7 @@ Not started. Items are grouped by area; nothing here is a known regression.
 ## Scheduling
 - [ ] The planner can create duplicate schedules for one request (seen with two "Call mom" schedules). Dedupe in the planner or in `schedule.create`.
 
-## App
-- [ ] Flutter Help screen (the web Help page exists and is linked from Settings).
+
 
 ## Auto-update after a code fix (deferred: "step 4")
 Goal: push a fix to git and have the server and every device pick it up without logging in to each one.
@@ -50,6 +49,41 @@ Goal: push a fix to git and have the server and every device pick it up without 
 - [ ] Stop any leftover Gradle daemon (`pkill -f GradleDaemon`).
 - [ ] Rotate the exposed Docker Hub token.
 - [ ] Known failing tests, unrelated to recent work: `tests/memory/test_memory.py` (stale), flaky `tests/admin/test_admin_history.py`, consent `conftest` clash when directories run together, Flutter chat golden test hangs.
+
+
+### Frontend
+- [ ] Flutter Help screen (the web Help page exists and is linked from Settings).
+- [ ] Remote installation and plugin configuration is not working properly
+- [ ] Add slash command preview in the Flutter client (like website)
+- [ ] Add destination folder selector in the Flutter client for file transfers and downloads.
+- [ ] File transfer can be done both sides (eg. from device to server and from server to device). Add a file transfer history section in the Flutter client to view past transfers and their status.
+- [ ] Check security of file transfers in the Flutter client. Ensure that files are not accessible to unauthorized users and that proper authentication is in place.
+- [ ] Match theme across all platforms (Android, iOS, web, desktop).
+- [ ] Add Virtual Scrolling or Lazy Loading to the Flutter client for better performance with large lists (e.g., chat history, document lists).
+- [ ] Implement a dark mode toggle in the Flutter client and ensure it persists across sessions.
+- [ ] Ensure that the Flutter client is responsive and works well on different screen sizes, including tablets and desktops.
+- [ ] Profile section: make sure that the section can be closed/opend on click when the height of the form is too large for the screen, especially on mobile devices.
+- [ ] Currently the profile section is large scoll tab. Make sure to tab based on the top of the profile section to switch between different sections (e.g., Personal Info, Security Settings, Preferences, Devices). 
+- [ ] Add a "Back to Top" button for long pages in the Flutter client.
+- [ ] Add voice input support in the Flutter client for chat and commands, using the device's native speech recognition capabilities.
+- [ ] User should be able to add files in the chat input area (drag and drop or file picker) to send files directly in the chat (e.g., images, documents).
+- [ ] Test connection is not working in the Flutter client.
+- [ ] Add confirmation dialogs for destructive actions (e.g., deleting a document, removing a device) in the Flutter client.
+- [ ] Add images to assets folder and update the README with screenshots of the Flutter client and admin panel and website.
+- [ ] Replace emoji icons with proper icons in the Flutter client/ web interface for better visual consistency.
+- [ ] Now when we navigate between tabs it not smoothly transitions. Add smooth transitions between tabs in the Flutter client for better user experience.
+- [ ] Takes too time to transition between tabs in the Flutter client. Optimize the performance of tab transitions for a smoother experience.
+
+
+## Documentation and onboarding (found while rewriting the README)
+- [ ] Add real screenshots or a short demo recording of the admin panel and the Flutter client, then link them from the README "Screenshots" section.
+- [ ] `frontend/README.md` is out of date (mentions `lib/.env`, which does not exist; the app reads `API_BASE_URL` via `--dart-define`) and contains pasted verification notes. Rewrite it.
+- [ ] `scripts/run_frontend.sh` hard-codes a LAN IP; take it from an argument or env var. `scripts/run_tests.sh` does not match the CI test commands.
+- [ ] `CLAUDE.md` says all tests pass in one process, but CI runs `tests/consent` and `tests/leaks` separately and ignores two stale files. Reconcile them.
+- [ ] Add a one-command first-run helper (generate `.env` secrets, create the first admin) so the "Quick start" needs fewer manual steps.
+- [ ] Document the `main` vs `voice-enabled-features` branch roles in one place (`docs/contribution.md` says the latter is the integration branch; workflows trigger on both).
+- [ ] Run the signed-update flow end to end on a real device and document the result; the key setup is still a manual one-time step.
+- [ ] `src/pai/security/README.md` calls the base package "not a production security boundary yet": list what is needed to change that.
 
 ## Roadmap: major features
 Three larger pieces of work. Ideas 1 and 3 share the event log: every memory/fact change is an event.
