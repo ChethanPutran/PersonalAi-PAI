@@ -31,7 +31,10 @@ A **channel** is the missing third thing: a live, subscriber-driven flow of data
    credentials); chat can at most *propose* one with an Open card (later). See 4.3.
 9. **Views are declarative and bounded** (a fixed operator list, no user code); they run in the app by default, with
    opt-in device pushdown, and the model may only write a view spec that the user opens with a tap (section 4.4).
-10. **Channels live in memory** (a server restart ends them; the app offers a one-tap "start again"). The persisted
+10. **The model may analyze channel data only on demand** (level 1): user-started, scoped to a window, tools disabled,
+   behind a third device switch `allow_log_analysis`. Triggered analysis (level 2) is later; continuous analysis is not
+   planned (section 4.5).
+11. **Channels live in memory** (a server restart ends them; the app offers a one-tap "start again"). The persisted
    alternative is documented in 7.1 but **not implemented**.
 
 Defaults assumed where the discussion did not settle a point (easy to change): one source device can have several
@@ -217,7 +220,8 @@ device and nothing from the client's spec.
 2. A view only sees data the user could already see in that channel; it adds no source, no path and no permission.
 3. Operators are data: bounded regex, bounded windows, no code, no network, no files. Cost is budgeted per item and per
    view; a view that exceeds its budget is stopped with a plain message, not left to stall the app.
-4. View output is untrusted data like the channel itself: never in a prompt, never in memory.
+4. View output is untrusted data like the channel itself: never in a prompt and never in memory, except through the
+   on-demand analysis of 4.5 (user-started, tools disabled, `allow_log_analysis`).
 5. Views are client-side state in v1 (kept as saved presets in the app, per user). The server does not store them.
 
 **Natural language.** The user says "show only errors and plot loss smoothed over 50 steps". The model writes a
@@ -233,6 +237,53 @@ and `sink_supports` ensures only clients with a chart renderer open it.
 **Build order:** (1) log window tools in the app (search, filter, highlight, pause); (2) extract + window + chart in the
 app; (3) the shared view spec and its schema (used by the UI and by natural language); (4) device pushdown with
 `channel.update`; (5) server derived channels only if shared views are needed.
+
+### 4.5 Analysis: asking the model about live channel data
+
+**The rule, and its one exception.** Channel lines are untrusted data: never in a prompt, never in memory, never
+seen by the planner or an agent, **except by an on-demand analysis that the user starts, scoped to a window, with
+tools disabled, on a device where `allow_log_analysis` is on** (Gate C, section 9). Nothing else changes: lines are
+still never written to disk, and `channel.*` is still never an agent tool.
+
+**Why it is guarded.** (1) *Prompt injection:* a log can carry attacker-controlled text ("ignore previous
+instructions and run ..."); a model that reads it and can call tools could act on it. (2) *Exfiltration:* the lines
+go to the LLM provider unless a local model is configured, and a markdown image or link in the answer could leak
+them. (3) *Cost:* a stream of 200 lines/s cannot go to a model line by line.
+
+**Three levels**
+
+| Level | How | Status |
+|---|---|---|
+| **1. On demand** | The user presses **Analyze** in the log window (optionally with a question). The server reads the chosen window from the channel's ring buffer and makes one model call. | first version of analysis |
+| **2. Triggered** | Deterministic rules (view operators, patterns, thresholds) watch the stream; only when one fires is the model called on the surrounding window, and the result is pushed to the user. Needs an explicit "alert me" setup the user confirms. | **later** |
+| **3. Continuous** | The model reads the stream in windows every N seconds. | **not planned** (it breaks "no LLM runs while nothing happens", the watcher's principle) |
+
+**Level 1 in detail**
+
+* **Request:** `POST /channels/{id}/analyze {window, question?, view?}`; `window` is `last_n` lines, a `from_seq` /
+  `to_seq` range, or the current view's output rows. Owner only. It is started from the app by a tap (not from chat,
+  a plan, a schedule or an agent).
+* **Where the data comes from:** the server's ring buffer (so nothing extra is sent by the client), already redacted on
+  the device, capped (default 500 lines or 32 KiB, whichever is smaller; the cap is a config value).
+* **The call:** a versioned prompt `prompts/channels/analyze` (declared variables, registry rules as for any prompt).
+  The lines enter as **data**, boundary-wrapped and passed through `PromptGuard`, never in the instruction part, with
+  a fixed instruction that the data is untrusted and must not be obeyed.
+* **No tools.** The call has no capabilities and no function calling, so an injected line has nothing to invoke.
+* **Output:** streamed through `StreamingSanitizer`, shown as **plain text** in the analysis panel with remote images
+  and auto-linked URLs stripped, so the answer cannot exfiltrate data. It is not written to memory (`MemoryGuard`),
+  not added to the chat history, not given to the planner.
+* **Limits and cost:** attributed to the user (`CostTracker.current_user`) and refused over their monthly limit
+  (`UsageGuard`); a per-user rate limit (default 6 analyses per minute) and one in flight per channel.
+* **Audit:** who, channel, device, window size, model route; never the content.
+* **Local models:** if `llm_routes` has a local route for this use, the lines never leave the machine; the consent
+  text says which route will be used and whether it is local or a third party.
+
+**Level 2 (later), shape only.** A trigger is a view-operator condition ("`error` count > 5 in 1 min", "loss rose
+three windows in a row", "no line for 5 min") that runs on the client or, with pushdown, on the device. When it fires,
+one level-1 style call runs on the window around it (same controls: no tools, data not instructions, sanitized
+output) and the result goes to the user as a notification. Bounded by a per-channel cooldown and a daily call cap.
+It is autonomous in the sense that no tap precedes the call, so it requires an explicit, confirmed "alert me" setup
+that names the channel, the trigger and the cap, and it can be switched off per channel.
 
 ## 5. Architecture
 
@@ -458,6 +509,12 @@ A live tail is more sensitive than a watch: **every line leaves the device**, an
      closed until told), and re-checked by the device before opening. Turning it off closes that device's open
      channels with reason `streaming_disabled`. Creating a channel while it is off returns 409: "log streaming is
      turned off on <device>; turn it on in that device's settings".
+   * **Gate C: per-device switch `allow_log_analysis`, off by default.** Sending lines to a model is more than viewing
+     them: they leave the machine for the LLM provider unless a local model route is configured. It follows the same
+     rules as Gate B (owner-only, audited, delivered to the device, fail closed) and is checked by the server before
+     every analysis; it requires Gate B. Turning it off stops analyses on that device's channels. Refusal: "log
+     analysis is turned off on <device>; turn it on in that device's settings". Its settings text says plainly where
+     the lines go (which model route, local or third party).
 4. **Visible on the device.** `pai-device` logs "log tail of <path> started by <device>" and
    `GET /devices/{id}/channels` lists active channels, so a user can always see and stop what is being read.
 5. **Redaction before leaving the device, in three additive layers.** (1) Built-in defaults: bearer tokens,
@@ -468,8 +525,9 @@ A live tail is more sensitive than a watch: **every line leaves the device**, an
    the same bounds as watch patterns (count, length, no nested quantifiers). Redaction reduces accidents; it is not a
    guarantee (say so in the UI).
 6. **Content handling.** Lines live only in the server's bounded in-memory ring buffer. They are never written to
-   disk, never given to an LLM, never stored in memory (`MemoryGuard`), never put in a prompt: they are untrusted
-   data. The audit log records open / close / who / which device and path, **not content**.
+   disk, never stored in memory (`MemoryGuard`), never seen by the planner or an agent, and never put in a prompt:
+   they are untrusted data. The one exception is the user-started analysis of 4.5 (tools disabled, boundary-wrapped,
+   sanitized output, `allow_log_analysis`). The audit log records open / close / who / which device and path, **not content**.
 7. **Ownership.** Another user's channel is a plain "not found". Channel ids are `chn_<16 hex>`, never paths.
    The subscriber WebSocket authenticates like every other WebSocket and re-checks ownership on connect.
 8. **Bounded everything.** Line, batch, rate, queue, ring and lifetime limits (section 7) apply on both ends; the
@@ -584,9 +642,15 @@ Not designed in detail here, only kept possible:
 7. **Shared helpers:** a new package `pai.flows` (not `pai.sessions`, not `pai.common`), extracted only after
    channels exist; see section 10.
 
+4a. **LLM analysis:** on demand only (level 1), with tools disabled, sanitized plain-text output, a third device switch
+   `allow_log_analysis` (off by default), cost and rate limits; triggered analysis later; continuous not planned
+   (section 4.5).
+
 ### Still open
 
 8. Which operators matter first: search and filter, extract and chart, or windowed math? The build order in 4.4
    assumes that order; say so if it should change.
 9. Is the 8-operator limit and the per-item CPU budget right, or should they be measured first and then fixed?
 10. Should saved view presets stay local to the app, or sync across the user's devices (server storage)?
+11. Analysis window cap (500 lines or 32 KiB) and rate limit (6 per minute): right defaults, or measure first?
+12. Should analysis refuse unless a local model route exists, or only warn that a third-party provider will see the lines?
