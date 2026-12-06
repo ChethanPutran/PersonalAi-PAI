@@ -1,0 +1,1 @@
+{"family":"device","valid":false,"why":"final must be a boolean","frame":{"type":"channel.data","channel_id":"chn_0123456789abcdef","batch":3,"items":[],"final":"yes"}}

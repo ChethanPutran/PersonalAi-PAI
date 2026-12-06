@@ -179,6 +179,9 @@ def _read(path: str, start: int, end: int) -> List[str]:
     return [p[:MAX_LINE] for p in parts[-MAX_LINES:] if p]
 
 
+compile_patterns = _patterns        # public name: the same bounds are used for channel redaction patterns
+
+
 def evaluate(spec: Compiled, st: WatchState, *, now: float, procs: Optional[ProcessLister] = None,
              path_refusal: Optional[Callable[[str], Optional[str]]] = None) -> Dict[str, Any]:
     """Run one check. Returns the report body (condition, process, log, progress, detail, matched)."""
