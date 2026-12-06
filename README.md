@@ -262,6 +262,12 @@ docs/               capability contracts (computer_control.md)
 | Security model | [`src/pai/security/README.md`](src/pai/security/README.md) |
 | Device agent | [`device/README.md`](device/README.md) |
 | Flutter client | [`frontend/README.md`](frontend/README.md) |
+| Run everything from source (server, agent, desktop, Android) | [`docs/local-development.md`](docs/local-development.md) |
+| Configuration and secrets (what each setting and `.env` variable does) | [`docs/configuration-and-secrets.md`](docs/configuration-and-secrets.md) |
+| Testing, known flaky areas and CI lessons | [`docs/testing.md`](docs/testing.md) |
+| CI workflows (what each does, secrets, reading a failure) | [`docs/ci-workflows.md`](docs/ci-workflows.md) |
+| Set up and test automatic updates | [`docs/update-setup.md`](docs/update-setup.md) |
+| Deploy on a Google Cloud VM | [`docs/deploy-gcp.md`](docs/deploy-gcp.md) |
 | Architecture and conventions | [`CLAUDE.md`](CLAUDE.md), [`docs/`](docs/) |
 
 ## License
