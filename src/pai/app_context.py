@@ -368,8 +368,14 @@ def create_app_context(config: Config) -> PAIAppContext:
     from pathlib import Path as _Path
     from pai.transfer.builtins import build_transfer_capabilities
     from pai.transfer.service import TransferService
+    from pai.documents.index import FILES_PLUGIN_IDS
+
+    async def _has_files_plugin(device_id: str) -> bool:
+        installed = {p["plugin_id"] for p in await plugin_manager.list_device_plugins(device_id) if p.get("is_installed")}
+        return any(pid in installed for pid in FILES_PLUGIN_IDS)
+
     transfer_service = TransferService(
-        directory=_Path("data/transfers"), devices=device_manager,
+        directory=_Path("data/transfers"), devices=device_manager, has_files_plugin=_has_files_plugin,
         notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager))
     transfer_caps = build_transfer_capabilities(transfer_service)
     for cap in transfer_caps:

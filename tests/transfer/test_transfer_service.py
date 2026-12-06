@@ -402,3 +402,23 @@ def test_http_manual_send_from_this_device(env):
         devs.online["phone"] = False
         assert c.post("/api/v1/transfers", json={"to_device": "phone", "path": "/y"}, headers=H(device="srv")).status_code == 409
         assert c.post("/api/v1/transfers", json={"to_device": "phone", "path": "../etc"}, headers=H(device="srv")).status_code == 400
+
+
+# ------------------------------------------------------------------ the Files plugin is needed on both devices
+@pytest.mark.asyncio
+async def test_both_devices_need_the_files_plugin_before_a_transfer_starts(env, tmp_path):
+    _, devs, note, clock, _ = env
+    have = {"srv": False, "phone": True}
+
+    async def has(device_id): return have[device_id]
+    svc = TransferService(directory=tmp_path / "xfer", devices=devs, notifier=note, clock=clock, max_bytes=50_000,
+                          has_files_plugin=has)
+    with pytest.raises(TransferError) as e:
+        await start(svc)
+    assert "Files plugin" in str(e.value) and e.value.status == 409 and not devs.sent
+    have.update(srv=True, phone=False)
+    with pytest.raises(TransferError) as e:
+        await start(svc)
+    assert "Files plugin" in str(e.value) and not devs.sent
+    have["phone"] = True
+    assert (await start(svc))["status"] == "requested"

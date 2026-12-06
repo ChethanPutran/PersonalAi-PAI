@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol, Tuple
 
 from loguru import logger
 
@@ -82,8 +82,11 @@ def _sha256_file(path: Path) -> str:
 
 class TransferService:
     def __init__(self, *, directory: Path, devices: Any, notifier: Optional[Notifier] = None,
-                 clock: Callable[[], datetime] = utcnow, max_bytes: int = MAX_BYTES) -> None:
+                 clock: Callable[[], datetime] = utcnow, max_bytes: int = MAX_BYTES,
+                 has_files_plugin: Optional[Callable[[str], Awaitable[bool]]] = None) -> None:
         self._dir = Path(directory)
+        # device id -> is the Files plugin installed there? None = not checked here (the devices still check).
+        self._has_files_plugin = has_files_plugin
         self._devices = devices            # DeviceManager: get, is_connected, send, list_devices
         self._notifier = notifier
         self._clock = clock
@@ -258,6 +261,12 @@ class TransferService:
         for dev, role in ((src, "source"), (dst, "destination")):
             if not await self._devices.is_connected(dev.id):
                 raise TransferError(f"{getattr(dev, 'name', role)} is offline: both devices must be online to transfer", 409)
+        if self._has_files_plugin is not None:
+            for dev, role in ((src, "source"), (dst, "destination")):
+                if not await self._has_files_plugin(dev.id):
+                    raise TransferError(
+                        f"{getattr(dev, 'name', role)} does not have the Files plugin: file sharing needs it on both "
+                        "devices. Install and enable it there first (Plugins > Files).", 409)
         async with self._lock:
             if sum(1 for r in self._t.values() if r["user_id"] == user_id and r["status"] in ACTIVE) >= MAX_ACTIVE_PER_USER:
                 raise TransferError(f"you already have {MAX_ACTIVE_PER_USER} transfers in progress; wait for one to finish")
