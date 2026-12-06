@@ -41,7 +41,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Device switch `allow_log_streaming` (off by default): storage next to the other device switches (column + migration in `src/pai/storage/migrations.py`),
       owner-only `GET/PUT` (audited), included in the `connected` frame and pushed on change; turning it off closes that device's channels (`streaming_disabled`).
 - [ ] Wire `ChannelService` into `app_context.py` and its lifecycle (`initialize` / `shutdown`: close all channels with `server_stopping`).
-- [ ] Never expose `channel.*` as agent tools: add to `agent.tools.DENY_PREFIXES`; test it.
+- [ ] Never expose `channel.*` as agent tools: add to `agent.tools.DENY_PREFIXES`; test it. Also keep it out of the planner's capability vocabulary (design 4.3) and test that a plan, a schedule and an agent cannot start one.
 - [ ] Tests: routes (401, 404 for another user, 409s with plain messages), WebSocket replay and resume, restart closes channels, ticket is single-use / expires / is bound to its channel and user.
 
 ## Phase 3: device reader (`pai-device`)
@@ -79,7 +79,7 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Renderer registry keyed by `name/version` (the log viewer registers `log.tail/1`); send `sink_supports` when creating a channel.
 - [ ] Unknown kind or newer version at attach: show "update the app to view this stream" and detach; never render by guessing; drop and count items that break the schema.
 - [ ] Snapshot vs live choice in the start dialog ("last N lines" / "follow").
-- [ ] Entry points: Devices screen (pick a device, then a file from the Files plugin's allowed folders or typed path), and from a watch card.
+- [ ] Entry points (design 4.3): the Devices screen **Live log** flow and the watch card **Show log**; no other route starts a channel. Devices screen (pick a device, then a file from the Files plugin's allowed folders or typed path), and from a watch card.
 - [ ] Explain refusals in plain words (no Files plugin, remote use off, device offline, agent too old to support it).
 - [ ] Virtualised list (the screen can hold thousands of lines; see the frontend TODO on lazy loading).
 - [ ] Tests: `ChannelSession` with a fake WebSocket, screen behaviour, goldens only if the layout is stable (`flutter test test/ui --update-goldens --plain-name ...`).
@@ -106,6 +106,8 @@ Every phase leaves `.venv/bin/python -m pytest tests device/tests -q` and `flutt
 - [ ] Run end to end on a real server device and a phone; record the result in the PR.
 
 ## Later (not part of this work)
+- [ ] Chat proposal card (design 4.3): PAI replies with "Live log of <path> on <device>. [Open]" when the file is known (for example from a watch); the card only opens the start screen with fields prefilled, the user's tap is the start. Chat never starts a channel. Needs a card type in the chat renderer and a test that no model output can trigger the start without a tap.
+- [ ] `/tail` slash command (client side, no model call): opens the start screen prefilled.
 - [ ] `capability.stream` kind (design 10.1): the source is a running plugin `taskType: stream` capability, started through the normal orchestrator path (authorization, risk, approval unchanged); descriptor from the capability's declared output.
 - [ ] Command runner UI (pick a plugin capability, fill parameters, approve, watch its output). A true `shell.session` is not planned (design section 3).
 - [ ] Web log viewer, its own PR (same subscriber WebSocket and ticket flow; no server change expected).

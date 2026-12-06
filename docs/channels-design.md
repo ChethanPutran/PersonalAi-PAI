@@ -27,7 +27,9 @@ A **channel** is the missing third thing: a live, subscriber-driven flow of data
    `allow_log_streaming` (off by default) on the machine being read (section 9, item 3).
 7. **Redaction is layered and additive**: built-in defaults + per-device patterns (Files plugin settings) +
    optional extra patterns per channel. A client can never remove a built-in or per-device pattern (section 9, item 5).
-8. **Channels live in memory** (a server restart ends them; the app offers a one-tap "start again"). The persisted
+8. **Only a person can start a channel**, from the Devices screen or a watch card (or the API with their own
+   credentials); chat can at most *propose* one with an Open card (later). See 4.3.
+9. **Channels live in memory** (a server restart ends them; the app offers a one-tap "start again"). The persisted
    alternative is documented in 7.1 but **not implemented**.
 
 Defaults assumed where the discussion did not settle a point (easy to change): one source device can have several
@@ -124,6 +126,37 @@ Every kind is described once, in a small versioned descriptor that both the serv
   rendered.
 * The server validates params against `params_schema` and trusts nothing from the device: device frames are checked
   against `item_schema` and size limits before they enter the ring buffer.
+
+### 4.3 How a channel is requested
+
+**Only a person, through an explicit action in the app, can start a channel** (consent Gate A, section 9). Every
+route below ends in the same call, `POST /channels`, and faces the same checks.
+
+| Route | What the user does | Status |
+|---|---|---|
+| **Devices screen** (main) | Open a device, tap **Live log**, pick a file (the Files plugin's allowed folders, or a typed path), choose **Follow** or **Last N lines**, optionally add extra redaction patterns, press Start. | first version |
+| **Watch card** | **Show log** on a watch opens a snapshot (finished or failed watch) or a live view (running watch) on the watch's own log path. | first version |
+| **API** | `POST /channels` with the same body, authenticated like any call. Not a way around the gates: the device switch, the Files plugin and the path rules still apply. | first version |
+| **Chat proposal card** | The user asks "show me the training log on my server"; PAI replies with a card ("Live log of /home/me/train.log on <server>. [Open]"). Tapping **Open** is the explicit start. Chat only **proposes**; it never starts a channel. Only when the file is already known (for example from a watch). | later |
+| **`/tail` slash command** | A client-side command that opens the start screen with the fields prefilled. It calls no model. | later |
+
+What happens on Start:
+
+1. The app sends `POST /channels {kind, device, params, sink_supports}`.
+2. The server checks, in order: the device is the user's (else "not found"), the remote-use switch, the device is
+   online, it supports the kind, `allow_log_streaming` is on, the Files plugin is installed and the path is allowed,
+   the limits, and that a sink can display the kind (4.2). The first failure ends the request with a message that
+   names the missing piece, for example "log streaming is turned off on <device>; turn it on in that device's
+   settings".
+3. On success the app receives the channel id, asks for a ticket, attaches, and the first subscriber makes the server
+   open the source on the device (4.1).
+
+What can **not** start a channel: a plan produced by the planner, a schedule, an agent, a watch by itself, or any
+background job. `channel.*` is never an agent tool and is not offered to the planner as a capability (add it to
+`agent.tools.DENY_PREFIXES` and keep it out of the capability router's plan vocabulary). The reason: starting one
+means choosing a file whose contents will leave the device, which needs a person looking at the device and path, and
+chat text can reach the model. The chat proposal card keeps that rule intact: the card is data, and the tap is the
+user's action.
 
 ## 5. Architecture
 
