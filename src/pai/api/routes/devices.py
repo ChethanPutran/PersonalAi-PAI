@@ -651,7 +651,7 @@ async def device_websocket(websocket: WebSocket, device_id: str):
 
     finally:
         try:
-            await device_manager.detach_connection(device_id)
+            await device_manager.detach_connection(device_id, connection)
         except Exception:
             logger.exception("Failed to detach device connection: %s", device_id)
 

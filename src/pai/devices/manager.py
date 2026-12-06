@@ -756,7 +756,19 @@ class DeviceManager(Manager):
         span.set_attribute("restored_from_db", True)
         return info
 
-    async def detach_connection(self, device_id: str) -> None:
+    async def detach_connection(
+        self, device_id: str, connection: Optional[DeviceConnection] = None,
+    ) -> None:
+        """Drop a device's connection and mark it offline.
+
+        Pass the `connection` that just closed: when the device has meanwhile reconnected (the
+        stored connection is a newer one) this is a stale cleanup and must change nothing,
+        otherwise the old socket's `finally` would evict the live one and show the device offline.
+        """
+        current = self._connections.get(device_id)
+        if connection is not None and current is not None and current is not connection:
+            logger.info("Ignoring stale detach for device {}: it has reconnected", device_id)
+            return
         tracer = get_tracer()
         async with tracer.span(
             "device_manager.detach_connection", device_id=device_id,
