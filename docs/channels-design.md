@@ -1,0 +1,333 @@
+# Channels: live streams from a device (design)
+
+Status: **proposal, nothing implemented.** First kind: `log.tail`. Branch base: `voice-enabled-features`.
+Work items are in [`channels-todo.md`](channels-todo.md).
+
+## 1. Why
+
+"I started a job on my server. Show me what it is printing right now." Today PAI can do two nearby things:
+
+| Existing piece | What it does | Why it is not enough |
+|---|---|---|
+| **Watch** (`src/pai/watch/`, `device/.../watch/`) | The device checks a process and a log locally and sends a *sample* every interval; the server keeps the latest and pushes finished / failed / stuck. | Only counters, progress values and the one matched line leave the device. It is "report on a timer", not "send the lines to whoever is looking". |
+| **Transfer** (`src/pai/transfer/`) | Moves one finished file device -> server -> device, checksummed and resumable. | One file with a known size and a final sha256. A log never ends. |
+
+A **channel** is the missing third thing: a live, subscriber-driven flow of data from a device to the user's client.
+
+## 2. Decisions taken (from the design discussion)
+
+1. Channels are a **separate family** from transfers. We do **not** stretch `TransferService` to cover streams.
+2. **Log tail only** in the first version. Process status as a live stream (`process.status`) is a later kind.
+3. Data goes **through the server** over WebSocket (relay). Direct device-to-device is not a goal now.
+4. The data transport is an **interface** and the protocol reserves a signalling slot, so media (WebRTC) can come later
+   without changing the control plane. Live video and screen sharing are **out of scope** (section 11).
+5. Consumer first: the **Flutter app**. The web page can follow because the subscriber endpoint is plain WebSocket.
+
+Defaults assumed where the discussion did not settle a point (flagged `[default]`, easy to change):
+channels live **in memory** (a server restart ends them, subscribers are told); one source device can have several
+subscribers (fan-out is natural); a new subscriber first gets the last 200 lines, then live.
+
+## 3. Non-goals
+
+* No video, audio or screen sharing (needs WebRTC, a different transport and OS capture permissions).
+* No log search, storage or history. The server keeps a bounded in-memory ring buffer for catch-up and reconnect only.
+* No commands are run. A channel only reads a file that the user's Files plugin allows.
+* No agent access. `channel.*` is never an agent tool (like `watch.*` and `transfer.*`; see `agent.tools.DENY_PREFIXES`).
+* Not a replacement for watches: alerts when a job ends or fails stay with the watcher.
+* **Not a message broker (Kafka, NATS, a queue) and not built on one.** A channel is a *session with consent, demand
+  and policy*: the subscriber starts the flow, the device reads only while someone listens, lines are never stored,
+  and the device applies path rules, redaction and rate limits before anything leaves it. A broker is a transport and
+  durable storage layer: it gives none of that, and persisting logs that may print secrets is the opposite of what we
+  want. The one place a broker could fit later is **under** the transport interface: the project's event bus already
+  has an optional NATS transport, which could carry `channel.data` frames between several backend instances. That is a
+  scaling concern, not a first step.
+
+## 4. Vocabulary
+
+* **Channel**: one live flow of one *kind* from one *source device*, identified by `chn_<16 hex>`.
+* **Kind**: what flows and how it is read. `log.tail` first. A kind owns its parameters, its source reader, its
+  safety rules and its backlog policy.
+* **Source**: the device that produces the data (`pai-device` on Linux / server first).
+* **Subscriber**: a client (the app) that receives the data. A channel runs only while it has at least one.
+* **Ring buffer**: the last N items per channel, in server memory, numbered by a monotonic `seq`.
+* **Transport**: how frames travel (`ws-relay` now; `webrtc` reserved).
+
+## 5. Architecture
+
+```
+ Flutter app (subscriber)                      Backend                           pai-device (source)
+ ------------------------                      -------                           -------------------
+ POST /channels {kind, device, params}  ---->  ChannelService.create
+                                                 checks: ownership, remote-access, Files plugin on source,
+                                                         kind supported by the device, limits
+                                        <----  {channel}
+ WS /channels/{id}/stream?from_seq=N    ---->  attach subscriber, replay from ring buffer
+                                                 first subscriber  ----------->  {"type":"channel.open", ...}
+                                                                                  ChannelRunner -> kind reader
+                                                 ring buffer  <----------------  {"type":"channel.data", seq, lines}
+                                        <----  frames (data / state / gap / closed)
+ last subscriber leaves (+30 s grace)           ----------->  {"type":"channel.close", ...}   (device stops reading)
+```
+
+Layers (each replaceable on its own):
+
+1. **Control plane (generic, no knowledge of logs).** `ChannelService`: records, state machine, ownership,
+   limits, subscriber tracking, ring buffer, audit, state pushes. Same for every future kind.
+2. **Kind.** Server side: `ChannelKind` (validate params, authorize, limits, backlog policy). Device side: the
+   reader that turns the source into items. Mirrored in Dart only for the subscriber (rendering).
+3. **Transport.** `ws-relay`: JSON frames over the existing device WebSocket (device -> server) and a
+   per-channel subscriber WebSocket (server -> app). The interface is `Transport.open_source(...)` /
+   `Transport.attach_subscriber(...)`; a `webrtc` transport would add a signalling exchange (section 11).
+
+### Why a dedicated subscriber WebSocket
+
+Transfer progress is pushed on the shared device WebSocket because it is tiny and rare. Log lines are neither.
+`WS /channels/{id}/stream` keeps high-volume data off the shared socket, gives each subscriber its own
+back-pressure and its own `from_seq` resume, and works unchanged for a browser. The shared device WebSocket still
+carries **state changes only** (`channel.state`: opening, live, source_lost, closed), the same way as
+`transfer.progress`, so the Channels screen stays live without opening a data socket.
+
+## 6. Protocol
+
+Versioned by capability: a device lists `"channels": ["log.tail"]` in its `connected` frame / capability report.
+Creating a channel on a device that does not list the kind fails with a plain message ("that device's agent does not
+support log tail yet; update it"), never silently.
+
+### Server -> device
+
+```json
+{"type": "channel.open", "channel_id": "chn_...", "kind": "log.tail",
+ "params": {"path": "/home/me/train.log", "backlog_lines": 200, "strip_ansi": true, "redact": ["..."]},
+ "limits": {"max_line_bytes": 4096, "max_lines_per_s": 200, "max_bytes_per_s": 262144, "batch_ms": 200},
+ "from_seq": 0}
+{"type": "channel.close", "channel_id": "chn_...", "reason": "no_subscribers|user_closed|expired|server_stopping"}
+```
+
+### Device -> server
+
+```json
+{"type": "channel.data", "channel_id": "chn_...", "seq": 1042,
+ "items": [{"text": "step 4200 loss 1.83", "ts": 1765012345.12}], "dropped": 0}
+{"type": "channel.event", "channel_id": "chn_...", "kind": "rotated|truncated|file_missing|source_error",
+ "detail": "plain words"}
+```
+
+`seq` is assigned **by the server** when it appends to the ring buffer, not trusted from the device; the device only
+sends batches in order. `dropped` is how many items the device discarded in this batch to respect its rate limits.
+
+### Server -> subscriber (`WS /channels/{id}/stream?from_seq=N`)
+
+```json
+{"type": "hello", "channel": {...}, "oldest_seq": 842, "latest_seq": 1042}
+{"type": "data", "seq": 1043, "items": [{"text": "...", "ts": 1765012345.3}], "dropped": 0}
+{"type": "gap", "from_seq": 700, "to_seq": 841}          // N asked for is older than the ring buffer
+{"type": "event", "kind": "rotated", "detail": "..."}
+{"type": "state", "state": "source_lost", "detail": "the device went offline"}
+{"type": "closed", "reason": "...", "message": "plain words"}
+```
+
+A subscriber that cannot keep up is not allowed to stall the channel: each subscriber has a bounded send queue;
+on overflow the oldest queued frames are replaced by one `gap` frame (drop-oldest), and the counter is reported.
+
+## 7. Session model
+
+State machine (server):
+
+```
+requested -> opening -> live <-> source_lost -> closed
+                |                                  ^
+                +------ failed ---------------------+
+```
+
+* `requested`: created, waiting for the first subscriber to attach (an unattached channel expires after 60 s).
+* `opening`: `channel.open` sent, waiting for the device's first frame or event.
+* `live`: data flowing. `source_lost`: the device disconnected; the channel waits `source_grace_s` (30 s) and, if
+  the device returns, re-sends `channel.open` with `from_seq` = latest, otherwise closes.
+* `closed`: reason recorded (a snapshot ends with `snapshot_done`). `failed`: the device refused (plain reason, e.g. "needs the Files plugin").
+* The device reads only while the channel is open. After the last subscriber leaves, the server waits 30 s
+  (reconnect grace), then sends `channel.close`.
+* `[default]` Channels are in memory only. On server restart every channel is gone; the app is told and offers
+  "start again".
+
+Limits (initial values, configurable under `channels:` in `config.yaml`, tune after measuring):
+
+| Limit | Default |
+|---|---|
+| active channels per user | 3 |
+| subscribers per channel | 3 |
+| max channel lifetime | 12 h (renewable by the user) |
+| ring buffer | last 1000 items or 512 KiB per channel, whichever is smaller |
+| device rate | 200 lines/s, 256 KiB/s, 4 KiB per line (longer lines are truncated with a marker) |
+| batch window | 200 ms (several lines per frame) |
+| subscriber queue | 256 frames |
+
+## 8. The `log.tail` kind
+
+**Params**: `path` (absolute, required), `backlog_lines` (0 to 1000, default 200), `follow` (default true; `false` =
+snapshot, see 8.1), `strip_ansi` (default true), `redact` (optional extra regexes, bounded count and length, no
+nested quantifiers, same checks as watch patterns).
+
+**Device reader** (`device/src/pai_device/channels/log_tail.py`, pure and bounded like `watch/checks.py`):
+
+1. Resolve the path (symlinks followed), apply the path policy (section 9), open read-only.
+2. Backlog: read at most 64 KiB from the end and keep the last `backlog_lines` complete lines.
+3. Follow: poll `stat` every 250 ms (inotify is an optional later optimisation). Read new bytes in bounded
+   slices, split on `\n`, hold an unfinished last line until its newline arrives or 1 s passes with the line over
+   the cap.
+4. Rotation and truncation are visible, not silent: a changed inode or a smaller size sends a `rotated` /
+   `truncated` event and continues from the start of the new file. A missing file sends `file_missing` and retries
+   for 30 s before reporting `source_error`.
+5. Decode UTF-8 with `errors="replace"`; strip ANSI escape sequences when asked; truncate lines at the cap; apply
+   redaction **on the device, before the line is sent**.
+6. Rate limiting: when over the line or byte budget the device drops the *oldest unsent* lines of the window and
+   reports the count in `dropped` (a tail is for "what is happening now", not for lossless capture).
+
+**Backlog policy on the server**: ring buffer, drop-oldest; a new subscriber gets the last `backlog_lines` of it, or
+resumes from its `from_seq`.
+
+### 8.1 Snapshot mode (`follow: false`)
+
+The device sends the backlog (the last `backlog_lines` lines, read as in step 2 above) and the channel closes with
+reason `snapshot_done`. No follow loop, no polling, no grace timers: one bounded read. It is the right tool for a
+**finished or dead job** ("show me the last 200 lines of that log"), and cheaper than a live session. The same
+rules apply (Files plugin, allowed folders, remote-use switch, consent, redaction, audit); a snapshot counts as a
+channel for the per-user limit only while it runs. If the file is missing the channel ends with `file_missing` and a
+plain message.
+
+### 8.2 Post-mortem: the job failed while nobody was subscribed
+
+A channel never records anything while nobody listens (no subscriber = nothing is read, and the ring buffer ends
+with the channel). A failure that happens in that window is still recoverable, in three layers:
+
+1. **A watch recorded the failure** (set before or at job start). The device sees the process exit or an error line
+   (`Traceback`, `CUDA out of memory`, ...); the server stores the final sample and pushes a notification;
+   `watch.status` answers later with "failed", the matched line and the counters. No subscription is needed.
+2. **The log file is the durable record.** Opening a channel afterwards (a snapshot, or live) reads the backlog from
+   the end of the file, so the traceback is visible if the program wrote it there.
+3. **Opt-in failure context in the watch report** (new, small change to `pai.watch`). With
+   `context_on_failure: true` on the watch, when the device detects `error` or process exit it also captures the last
+   `context_lines` (default 20, max 50) of the watched log, redacted and size-capped (4 KiB per line, 16 KiB total),
+   and sends them once, with the final report. The server stores them with the watch sample for `retention_hours`
+   (default 48, then they are deleted) and `watch.status` shows them. This **widens what leaves the device** (today
+   only the one matched line does), so it is off by default, set per watch, shown in the watch's confirmation text,
+   passes through the same path policy and redaction as a channel, and is never given to an LLM or to memory
+   (untrusted data, like channel lines).
+
+Not covered, and said plainly in the UI: no watch was set and the log rotated; the program writes only to a
+terminal (no file to read); the exit code when the program does not log it (the watch knows the process exited, not
+always how).
+
+**App link**: a watch card gets a **Show log** action that opens a snapshot (finished or failed watch) or a live
+channel (running watch) on the watch's own log path, so "I got the notification" leads straight to "let me see what
+happened".
+
+**App** (`frontend/lib/channels/`, `frontend/lib/ui/channels/`): a log viewer screen with follow/pause, an indicator
+when lines were dropped or the file rotated, copy, a clear "stop" and a banner while the stream is live. Opened from
+the Devices screen and from a watch card.
+
+## 9. Security and privacy
+
+A live tail is more sensitive than a watch: **every line leaves the device**, and programs print secrets.
+
+1. **Files plugin required on the source device and only its allowed folders are readable.** Same rule as transfers
+   (PR #38): plugin installed and enabled, no default-folder fallback, secret folders (`~/.ssh`, `~/.aws`, ...) and
+   system folders (`/etc`, `/proc`, ...) never. Implemented as `channel_path_refusal`, sharing the path code with
+   `transfer_refusal`. The server checks up front (409 naming the device), the device checks again.
+2. **Remote use switch.** Opening a channel on a device from outside it needs that device's
+   `allow_remote_invoke` (`remote_access_denial(..., kind="invoke")`). From the device itself it does not. The
+   device re-checks.
+3. **Explicit per-session consent.** The user starts a channel in the app (an explicit action with the device and
+   file shown). It is not startable from chat or a schedule, and not by an agent.
+4. **Visible on the device.** `pai-device` logs "log tail of <path> started by <device>" and
+   `GET /devices/{id}/channels` lists active channels, so a user can always see and stop what is being read.
+5. **Redaction before leaving the device.** A default set (bearer tokens, `sk-...`, `password=`, `api_key=`,
+   private-key blocks) plus the user's patterns. It reduces accidents; it is not a guarantee (say so in the UI).
+6. **Content handling.** Lines live only in the server's bounded in-memory ring buffer. They are never written to
+   disk, never given to an LLM, never stored in memory (`MemoryGuard`), never put in a prompt: they are untrusted
+   data. The audit log records open / close / who / which device and path, **not content**.
+7. **Ownership.** Another user's channel is a plain "not found". Channel ids are `chn_<16 hex>`, never paths.
+   The subscriber WebSocket authenticates like every other WebSocket and re-checks ownership on connect.
+8. **Bounded everything.** Line, batch, rate, queue, ring and lifetime limits (section 7) apply on both ends; the
+   server never trusts the device's `seq` or sizes.
+
+## 10. Code layout
+
+```
+src/pai/channels/
+  models.py        Channel, ChannelState, frames (Pydantic)
+  service.py       ChannelService (control plane): create/attach/detach/close, limits, state machine, audit
+  ring.py          RingBuffer (bounded by items and bytes, seq numbers, gap detection)
+  kinds/__init__.py  ChannelKind protocol + registry
+  kinds/log_tail.py  server side of log.tail: validate params, path pre-checks, limits
+  transport.py     Transport protocol + WsRelay
+  README.md
+src/pai/api/routes/channels.py     POST/GET/DELETE /channels, GET /devices/{id}/channels, WS /channels/{id}/stream
+device/src/pai_device/channels/
+  runner.py        ChannelRunner: handles channel.open/close, one task per channel, emits channel.data/event
+  log_tail.py      the pure bounded reader
+(also touched: src/pai/watch/models.py + service.py + store.py, device/.../watch/checks.py: opt-in failure context, 8.2)
+frontend/lib/channels/             ChannelApi, ChannelSession (WebSocket, reconnect with from_seq), models
+frontend/lib/ui/channels/          LogTailScreen, channel list on the device screen
+docs/channels-design.md, docs/channels-todo.md
+```
+
+Wiring: `app_context.py` builds `ChannelService` next to `TransferService`; frames reach it through the same device
+message dispatch that handles `watch.report` and the transfer frames. Config group `channels:` (limits above) must
+match a field in `src/pai/config/` (`pai-validate-config`).
+
+### Relation to transfers (no refactor yet)
+
+Both need ownership, the remote-access gate, the Files plugin requirement, per-user limits, pushed state and a state
+machine. We build channels with a small core of its own and **extract shared helpers only after both exist**
+(a separate, later change; tracked in the TODO). That keeps this work from destabilising transfers.
+
+## 11. Future: media channels (video, screen sharing)
+
+Not designed in detail here, only kept possible:
+
+* Media needs **WebRTC**: the server does signalling only (offer / answer / ICE over the device WebSocket), media
+  flows device to device or through a TURN relay; encoding (H.264 / VP8 / AV1), keyframes for late joiners, and
+  dropping frames instead of queueing (latency over completeness).
+* Needs per-platform capture behind the existing `screen` / `input` permissions (Linux portal, Android
+  MediaProjection), a stronger consent model than a log tail (always-visible indicator, per-session approval),
+  `aiortc` on pai-device, `flutter_webrtc` in the app and a STUN/TURN server in `deploy/`.
+* What this design reserves now: the `Transport` interface, a `signal` frame type in the protocol, and a kind
+  declaring `transport: "ws-relay" | "webrtc"`. Nothing else is built for it.
+
+## 12. Observability and failure behaviour
+
+* Tracing spans `channel.open`, `channel.attach`, `channel.close` (ids, kind, device; never content). Counters:
+  active channels, frames, dropped items, gaps, subscriber overflows.
+* Device offline mid-stream: subscribers get `state: source_lost`, then `closed` after the grace period.
+* Subscriber offline: the channel keeps reading for the 30 s grace, then closes; a quick reconnect with `from_seq`
+  loses nothing still in the ring buffer, otherwise a `gap` frame says exactly what was missed.
+* Server restart: all channels end; the app shows "stream ended (server restarted)" with a restart button.
+* The ring buffer is bounded and covered by a leak test (`tests/leaks`).
+
+## 13. Testing
+
+* `tests/channels/`: service (limits, state machine, grace timers with a fake clock), ring buffer (bounds, gaps),
+  protocol frames, routes (ownership = not found, other user's subscriber rejected), and a **round trip** with the
+  real device runner (like `tests/watch`).
+* `device/tests/test_channels.py`: rotation, truncation, partial lines, long lines, binary garbage, ANSI, redaction,
+  rate limiting, `file_missing`, the path policy (no Files plugin, no allowed folder, secrets, symlink out).
+* Flutter: `ChannelSession` with a fake WebSocket (reconnect with `from_seq`, gap rendering), the log screen
+  (follow / pause / dropped banner), the device-screen entry point.
+* `tests/leaks`: a hot loop of lines keeps memory flat (wait for the event queue each step, as the other leak tests do).
+* Security tests: every refusal in section 9 has a test that asserts the plain-words message.
+
+## 14. Open questions
+
+1. `[default]` Per-session consent is the explicit start in the app. Is a one-time "allow log streaming from this
+   device" switch on the device (like the remote switches) also wanted, as a second gate?
+2. `[default]` Redaction runs on the device with a built-in pattern set. Should it be user-editable per device in
+   the Files plugin settings, or per channel only?
+3. `[default]` In-memory sessions. If a server restart during a long training run is common, do we want the channel
+   record persisted so the app can offer a one-tap restart with the same parameters?
+4. Should the web page (admin or user) get a log viewer in the same release, or after the app?
+5. Failure context (8.2): are 20 lines / 48 h retention the right defaults, and should the retention be a server
+   config value (`watch.failure_context_retention_hours`) or per watch?
+6. Snapshot of a very large log: is the 64 KiB read bound enough for typical tracebacks (it covers the last few
+   hundred lines), or should the snapshot allow up to 256 KiB when `backlog_lines` is large?
+7. When the shared transfer/channel helpers are extracted, which package owns them (`pai.common`, or a new
+   `pai.sessions`)?
