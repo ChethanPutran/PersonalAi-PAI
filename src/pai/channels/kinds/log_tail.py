@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
 from pai.watch.models import MAX_PATTERNS, check_pattern
 
@@ -25,9 +25,9 @@ class LogTailParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     path: str = Field(min_length=1, max_length=1024)
-    backlog_lines: int = Field(default=DEFAULT_BACKLOG_LINES, ge=0, le=MAX_BACKLOG_LINES)
-    follow: bool = True                                    # false = snapshot: the backlog, then done
-    strip_ansi: bool = True
+    backlog_lines: StrictInt = Field(default=DEFAULT_BACKLOG_LINES, ge=0, le=MAX_BACKLOG_LINES)
+    follow: StrictBool = True                                    # false = snapshot: the backlog, then done
+    strip_ansi: StrictBool = True
     # Added to the built-in and per-device redaction; a request can never remove those (design section 9).
     redact_extra: List[str] = Field(default_factory=list, max_length=MAX_PATTERNS)
 

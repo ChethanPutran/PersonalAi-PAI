@@ -364,6 +364,15 @@ The device sends only a per-channel `batch` counter (starting at 1, strictly inc
 batch that is out of order or repeated, and assigns the sequence numbers itself when it appends to the ring buffer;
 it never trusts sequence numbers or sizes from the device. `dropped` is how many items the device discarded in this batch to respect its rate limits.
 
+### Additions made while building the device side
+
+- `channel.data` may carry `"final": true` (strict bool, default false): the last batch of a snapshot.
+- `channel.open` may carry `requested_by_device` so the device can apply its own remote-use switch.
+- The backend tells each device its switches with `device_switches` in `connected` and later `device.switches` frames; until then `allow_log_streaming` is off (fail closed).
+- `agent_ready` carries `"channels": ["log.tail/1"]`.
+- A refusal is a first `channel.event` of kind `source_error` with plain words; no `channel.data` follows.
+- `channel.update` accepts only the fields the kind lists (`backlog_lines`); a refused change is answered with an `updated` event and never kills the channel.
+
 ### Server -> subscriber (`WS /channels/{id}/stream?from_seq=N`)
 
 ```json
