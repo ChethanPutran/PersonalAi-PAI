@@ -209,6 +209,14 @@ class DeviceRepository(BaseRepository[DeviceModel]):
         await self.session.flush()
         return record
 
+    async def set_terminal_access(self, device_id: str, allow: bool) -> Optional[DeviceModel]:
+        record = await self.get(device_id)
+        if record is None:
+            return None
+        record.allow_terminal = bool(allow)
+        await self.session.flush()
+        return record
+
     async def mark_offline_except(self, connected_ids: list[str]) -> int:
         """Set every stored device that is not in ``connected_ids`` offline (presence is not durable:
         after a restart nothing is online until it connects). Returns how many rows changed."""

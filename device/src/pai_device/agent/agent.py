@@ -51,6 +51,7 @@ from ..watch.policy import path_refusal as watch_path_refusal
 from ..transport import APIClient, WSClient, sha256_file
 from pai_device.agent.capabilities import BuiltinCapabilities
 from pai_device.channels import ChannelRunner
+from pai_device.terminal import TerminalRunner
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +128,10 @@ class DeviceAgent:
         self._transfer_tasks: set[asyncio.Task] = set()
         # Live log channels (design: docs/channels-design.md). Fail closed: nothing streams until the backend reports the
         # owner's ``allow_log_streaming`` switch for THIS device (``connected`` / ``device.switches`` frames).
-        self.device_switches: Dict[str, bool] = {"allow_log_streaming": False}
+        self.device_switches: Dict[str, bool] = {"allow_log_streaming": False, "allow_terminal": False}
+        # Live terminal for the owner (the backend opens it; fail closed until the owner's switch is reported).
+        self.terminal = TerminalRunner(send=lambda frame: self.ws.send(frame),
+                                       allowed=lambda: self.device_switches["allow_terminal"])
         self.channels = ChannelRunner(
             send=lambda frame: self.ws.send(frame),
             files_values=self._files_values,
@@ -346,6 +350,7 @@ class DeviceAgent:
                     await self._ws_message_loop()
                 finally:
                     await self.channels.stop_all("the connection to the backend ended")
+                    await self.terminal.stop_all("the connection to the backend ended")
 
             except ConnectionClosed as exc:
                 code = exc.rcvd.code if exc.rcvd else None
@@ -467,6 +472,10 @@ class DeviceAgent:
 
         if msg_type == "device.switches":
             await self._apply_device_switches(message.get("device_switches"))
+            return
+
+        if isinstance(msg_type, str) and msg_type.startswith("terminal."):
+            await self.terminal.handle(message)
             return
 
         if isinstance(msg_type, str) and msg_type.startswith("channel."):
@@ -688,13 +697,22 @@ class DeviceAgent:
         """The owner's per-device switches (today ``allow_log_streaming``). Turning streaming off stops every reader now."""
         if not isinstance(raw, dict):
             return
-        allow = raw.get("allow_log_streaming") is True
-        was = self.device_switches["allow_log_streaming"]
-        self.device_switches["allow_log_streaming"] = allow
-        if allow != was:
-            logger.info("Log streaming on this device: %s", "on" if allow else "off")
-        if was and not allow:
-            await self.channels.stop_all("streaming turned off")
+        if "allow_log_streaming" in raw:
+            allow = raw.get("allow_log_streaming") is True
+            was = self.device_switches["allow_log_streaming"]
+            self.device_switches["allow_log_streaming"] = allow
+            if allow != was:
+                logger.info("Log streaming on this device: %s", "on" if allow else "off")
+            if was and not allow:
+                await self.channels.stop_all("streaming turned off")
+        if "allow_terminal" in raw:
+            allow_t = raw.get("allow_terminal") is True
+            was_t = self.device_switches["allow_terminal"]
+            self.device_switches["allow_terminal"] = allow_t
+            if allow_t != was_t:
+                logger.info("Terminal on this device: %s", "on" if allow_t else "off")
+            if was_t and not allow_t:
+                await self.terminal.stop_all("terminal turned off")
 
     def _is_remote(self, source_device_id: Optional[str]) -> bool:
         """Anything not asked by this device itself is remote."""

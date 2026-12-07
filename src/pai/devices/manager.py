@@ -168,6 +168,7 @@ class DeviceManager(Manager):
                         allow_remote_install=bool(r.allow_remote_install),
                         allow_remote_invoke=bool(r.allow_remote_invoke),
                         allow_log_streaming=bool(r.allow_log_streaming),
+                        allow_terminal=bool(r.allow_terminal),
                     )
                     await self.registry.register(info)
                     loaded.append({
@@ -466,7 +467,8 @@ class DeviceManager(Manager):
     @staticmethod
     def device_switches(device: Any) -> Dict[str, bool]:
         """The per-device switches the device itself enforces (``connected`` / ``device.switches`` frames)."""
-        return {"allow_log_streaming": bool(getattr(device, "allow_log_streaming", False))}
+        return {"allow_log_streaming": bool(getattr(device, "allow_log_streaming", False)),
+                "allow_terminal": bool(getattr(device, "allow_terminal", False))}
 
     async def set_log_streaming(self, device_id: str, allow: bool) -> Optional[DeviceInfo]:
         """Gate B for live log channels. Persisted first, mirrored in memory, pushed to the device right away.
@@ -486,6 +488,26 @@ class DeviceManager(Manager):
             if await self.is_connected(device_id):
                 await self.send(device_id, {"type": "device.switches",
                                             "device_switches": {"allow_log_streaming": bool(record.allow_log_streaming)}})
+        except Exception as exc:
+            logger.debug("switch push to {} failed: {}", device_id, exc)
+        return device
+
+    async def set_terminal_access(self, device_id: str, allow: bool) -> Optional[DeviceInfo]:
+        """The owner's switch for the live terminal. Persisted first, mirrored in memory, pushed to the device right
+        away (it fails closed until told). The caller (the API route) has already checked ownership."""
+        async def _do(session: AsyncSession):
+            return await DeviceRepository(session).set_terminal_access(device_id, allow)
+
+        record = await self._with_session(_do)
+        if record is None:
+            return None
+        device = await self.registry.get(device_id)
+        if device is not None:
+            device.allow_terminal = bool(record.allow_terminal)
+        try:
+            if await self.is_connected(device_id):
+                await self.send(device_id, {"type": "device.switches",
+                                            "device_switches": {"allow_terminal": bool(record.allow_terminal)}})
         except Exception as exc:
             logger.debug("switch push to {} failed: {}", device_id, exc)
         return device

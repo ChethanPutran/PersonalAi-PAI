@@ -19,6 +19,7 @@ class AgentsScreen extends StatefulWidget {
     this.pollEvery = const Duration(seconds: 4),
     this.onOpenTransfers,
     this.onOpenLiveLog,
+    this.onOpenTerminal,
     this.onOpenWatches,
     this.transfers,
     this.onOpenDocuments,
@@ -35,6 +36,9 @@ class AgentsScreen extends StatefulWidget {
 
   /// Opens the "Live log" dialog (watch a file on one of your devices). Null hides the button.
   final VoidCallback? onOpenLiveLog;
+
+  /// Opens the "Terminal" dialog (a shell on one of your devices). Null hides the button.
+  final VoidCallback? onOpenTerminal;
 
   /// Opens the Watches screen (jobs PAI is watching for you). Null hides the button.
   final VoidCallback? onOpenWatches;
@@ -126,6 +130,8 @@ class _AgentsScreenState extends State<AgentsScreen> {
           HudIconButton(key: const Key('open-watches'), tooltip: 'Watches', icon: Icons.visibility_outlined, onPressed: widget.onOpenWatches),
         if (widget.onOpenLiveLog != null)
           HudIconButton(key: const Key('open-live-log'), tooltip: 'Live log', icon: Icons.terminal, onPressed: widget.onOpenLiveLog),
+        if (widget.onOpenTerminal != null)
+          HudIconButton(key: const Key('open-terminal'), tooltip: 'Terminal', icon: Icons.dvr_outlined, onPressed: widget.onOpenTerminal),
         if (widget.onOpenTransfers != null)
           ListenableBuilder(
             listenable: widget.transfers ?? ValueNotifier<int>(0),

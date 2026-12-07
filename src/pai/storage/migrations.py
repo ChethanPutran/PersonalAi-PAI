@@ -51,6 +51,8 @@ MIGRATIONS: List[AddColumn] = [
     AddColumn("devices", "allow_remote_invoke", "BOOLEAN NOT NULL DEFAULT 0"),
     # live log channels: lines of files on this device may leave it (off by default)
     AddColumn("devices", "allow_log_streaming", "BOOLEAN NOT NULL DEFAULT 0"),
+    # live terminal: the owner may open a shell on this device (off by default)
+    AddColumn("devices", "allow_terminal", "BOOLEAN NOT NULL DEFAULT 0"),
 ]
 
 

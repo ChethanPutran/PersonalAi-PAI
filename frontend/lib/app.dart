@@ -9,6 +9,8 @@ import 'transfer/transfer_policy.dart';
 import 'transfer/transfer_tracker.dart';
 import 'channels/channel_api.dart';
 import 'channels/log_streaming.dart';
+import 'terminal/terminal_api.dart';
+import 'ui/terminal/open_terminal.dart';
 import 'ui/channels/start_log_sheet.dart';
 import 'ui/watches/watches_screen.dart';
 import 'watch/watch_api.dart';
@@ -121,6 +123,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   RemoteAccessController? _remoteAccess;
   HttpChannelApi? _channelApi;             // live logs (lib/channels): started only by the user, from the Agents screen
   LogStreamingController? _logStreaming;   // this device's "Allow log streaming" switch
+  HttpTerminalApi? _terminalApi;           // live terminal (lib/terminal): opened only by the user, with their password
   RemoteLifecycle? _remoteLifecycle;
 
   ProfileService? _profileService;
@@ -205,6 +208,14 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     final context = _navigatorKey.currentContext;
     if (channelApi == null || context == null || !context.mounted) return;
     openLiveLog(context, api: channelApi, devices: () => _deviceRepository?.devices ?? const [], thisDeviceId: deviceId);
+  }
+
+  /// "Terminal": the user picks a connected device and types their password; nothing else opens a shell.
+  void _openTerminal() {
+    final terminalApi = _terminalApi;
+    final context = _navigatorKey.currentContext;
+    if (terminalApi == null || context == null || !context.mounted) return;
+    openTerminal(context, api: terminalApi, devices: () => _deviceRepository?.devices ?? const [], thisDeviceId: deviceId);
   }
 
   /// The jobs PAI is watching, each with a Show log (live while it runs, the end of the file once it is over).
@@ -373,6 +384,7 @@ if (context == null || !mounted) {
       final remoteAccess = RemoteAccessController(api: api, deviceId: id);
       _logStreaming?.dispose();
       final channelApi = HttpChannelApi(api);
+      final terminalApi = HttpTerminalApi(api);
       final logStreaming = LogStreamingController(api: channelApi, deviceId: id);
       unawaited(logStreaming.refresh());
 
@@ -523,6 +535,7 @@ if (context == null || !mounted) {
         _connectionService = connection;
         _remoteAccess = remoteAccess;
         _channelApi = channelApi;
+        _terminalApi = terminalApi;
         _logStreaming = logStreaming;
         _remoteLifecycle = remoteLifecycle;
         _dispatcher = dispatcher;
@@ -1160,6 +1173,7 @@ Future<void> _refreshDevicesAfterConnect() async {
     _logStreaming?.dispose();
     _logStreaming = null;
     _channelApi = null;
+    _terminalApi = null;
     api.deviceId = null;
     _testTaskRunner = null;
     _pluginManager = null;
@@ -1350,7 +1364,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         service: _taskService!,
         live: _taskEventStream,
       ),
-      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments, onOpenLiveLog: _openLiveLog, onOpenWatches: _openWatches),
+      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments, onOpenLiveLog: _openLiveLog, onOpenTerminal: _openTerminal, onOpenWatches: _openWatches),
       PluginsScreen(
         manager: _pluginManager!,
         deviceRepository: _deviceRepository!,

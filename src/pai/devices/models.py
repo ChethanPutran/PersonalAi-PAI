@@ -149,6 +149,8 @@ class DeviceInfo(BaseModel):
     allow_remote_invoke: bool = False
     # Live log channels (Gate B): lines of files on this device may leave it. Off by default; owner only.
     allow_log_streaming: bool = False
+    # Live terminal: the owner may open a shell on this device. Off by default; owner only.
+    allow_terminal: bool = False
 
     def has_capability(self, capability: str) -> bool:
         """Return whether the device exposes a capability."""

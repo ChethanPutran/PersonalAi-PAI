@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Terminal</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/admin/static/css/fonts.css">
+  <link rel="stylesheet" href="/admin/static/css/tokens.css">
+  <link rel="stylesheet" href="/admin/static/css/base.css">
+  <link rel="stylesheet" href="/admin/static/vendor/xterm.css">
+  <link rel="stylesheet" href="/admin/static/css/terminal.css">
+</head>
+<body class="term-body">
+  <header class="term-bar">
+    <strong>Terminal</strong><span class="faint"> · </span><span id="device-name"></span>
+    <span id="status" class="chip">Not connected</span>
+    <span class="spacer"></span>
+    <button id="close-btn" class="btn hidden" type="button">Close session</button>
+    <button id="reopen-btn" class="btn hidden" type="button">Open a new session</button>
+  </header>
+  <main class="term-main">
+    <form id="gate" class="term-gate">
+      <p>This opens a shell inside the device, as the user the PAI device agent runs as. Everything you type is sent to that device. Enter your password to continue.</p>
+      <label for="password">Your account password</label>
+      <input id="password" class="input" type="password" autocomplete="current-password" required>
+      <div id="gate-error" class="callout danger hidden" role="alert"></div>
+      <div class="term-actions">
+        <button class="btn primary" type="submit">Open terminal</button>
+        <button id="enable-btn" class="btn hidden" type="button">Turn terminal on for this device</button>
+      </div>
+    </form>
+    <div id="screen" class="term-screen hidden"></div>
+  </main>
+  <noscript>The terminal needs JavaScript.</noscript>
+  <script src="/admin/static/vendor/xterm.js"></script>
+  <script src="/admin/static/vendor/addon-fit.js"></script>
+  <script type="module" src="/admin/static/js/terminal_page.js"></script>
+</body>
+</html>

@@ -196,6 +196,9 @@ class DeviceModel(Base):
     # Gate B of live log channels: may lines of files on THIS device leave it? Off by default; owner only.
     allow_log_streaming: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0", nullable=False)
+    # Live terminal: may the owner open a shell on THIS device from the app / admin panel? Off by default; owner only.
+    allow_terminal: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False,

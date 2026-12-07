@@ -4,6 +4,12 @@ import { btn, statusChip, confirmDialog, errorState, pageHead } from '../ui.js';
 import { api } from '../api.js';
 import { fmtDateTime } from '../format.js';
 
+// The terminal opens in its own tab (its own page: xterm.js needs a slightly different CSP than the panel).
+function openTerminal(d) {
+  const url = `/admin/static/terminal.html?device=${encodeURIComponent(d.id)}&name=${encodeURIComponent(d.name || '')}`;
+  window.open(url, `pai-terminal-${d.id}`, 'noopener');
+}
+
 export async function mount(container, ctx) {
   const body = h('div', { class: 'card' });
   container.append(h('div', { class: 'page' }, pageHead('Devices', 'Phones, desktops and servers registered with this backend.', btn('Refresh', { ic: 'refresh', onclick: () => ctx.adminData.refresh() })), body));
@@ -30,6 +36,7 @@ export async function mount(container, ctx) {
         h('td', {}, d.connected ? statusChip('online') : h('span', { class: 'faint' }, '—')),
         h('td', { title: d.last_seen || '' }, fmtDateTime(d.last_seen)),
         h('td', {}, h('div', { class: 'row-actions' },
+          d.connected ? btn('Open terminal', { size: 'sm', ic: 'code', onclick: () => openTerminal(d) }) : null,
           d.connected ? btn('Disconnect', { size: 'sm', variant: 'warn', ic: 'power', onclick: () => act(() => api('POST', `/system/devices/${d.id}/disconnect`), 'Device disconnected') }) : null,
           btn('Delete', { size: 'sm', variant: 'danger', ic: 'trash', onclick: () => del(d) })))))))));
   }
