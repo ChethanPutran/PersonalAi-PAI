@@ -1,4 +1,4 @@
-# Backend tests + the admin UI's JavaScript unit tests.
+# Backend tests + the admin UI's JavaScript unit tests + the Flutter app's analyzer and tests.
 #
 # Two files are skipped because they call APIs that changed (see "Known Issues" in CLAUDE.md):
 #   tests/memory/test_memory.py, tests/tasks/test_task_fail_undelivered.py
@@ -20,6 +20,7 @@ on:
       - "pytest.ini"
       - "scripts/**"
       - "!scripts/check_commit_msg.py"
+      - "frontend/**"
       - ".github/workflows/tests.yml"
   pull_request:
     branches: [main, voice-enabled-features]
@@ -34,6 +35,7 @@ on:
       - "pytest.ini"
       - "scripts/**"
       - "!scripts/check_commit_msg.py"
+      - "frontend/**"
       - ".github/workflows/tests.yml"
   workflow_dispatch:
 
@@ -89,3 +91,33 @@ jobs:
 
       - name: Memory-growth tests (own process)
         run: pytest tests/leaks -q -p no:cacheprovider
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+
+      - name: Create the empty .env asset (gitignored, but pubspec.yaml lists it, so the asset bundle needs the file)
+        run: touch .env
+
+      - run: flutter pub get
+
+      - name: Analyze (errors and warnings fail the build; infos such as SDK deprecations do not)
+        run: flutter analyze --no-fatal-infos
+
+      # Golden images are not compared yet (PAI_SKIP_GOLDENS, see frontend/test/flutter_test_config.dart): they differ by a
+      # few pixels between Flutter versions and must be regenerated with the version CI uses. Screens are still built
+      # and rendered, so layout errors and exceptions still fail. Remove the variable once the goldens are regenerated.
+      - name: Flutter tests
+        env:
+          PAI_SKIP_GOLDENS: "1"
+        run: flutter test

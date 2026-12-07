@@ -61,6 +61,10 @@ void main() {
       ),
       mode: ThemeMode.light,
     );
+    // The font load tells the framework "system fonts changed" a moment later, in real time, and that schedules a frame.
+    // Let it arrive and run now, or it fires after the widget tree is disposed and fails the test.
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await t.pump(const Duration(milliseconds: 50));
     final decorated = t.widgetList<DecoratedBox>(find.byType(DecoratedBox)).where((d) {
       final dec = d.decoration;
       return dec is BoxDecoration && dec.color == PaiColors.lightSurface;

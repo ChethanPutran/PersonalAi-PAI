@@ -346,6 +346,15 @@ Things that bit before, so they do not come back:
 - Failure context (opt-in per watch, owner's switch in the app, NOT a `watch.create` parameter): the device saves the redacted last lines of the log when the job fails; the server keeps them `watch.failure_context_retention_hours` (48) and serves them only at `GET /watches/{id}/failure-context`, never in a view, summary, notification or capability result.
 - Safety: remote creation needs the device's remote-use switch; the device re-validates specs and applies the Files folder rules; `watch.*` is never an agent tool. Tests: `.venv/bin/python -m pytest tests/watch device/tests/test_watch.py -q`.
 
+## Live terminal (remote shell on a device)
+
+- Open a shell on one of your devices from the app (Agents screen -> Terminal) or the admin panel (Devices -> Open terminal, its own tab at `/admin/static/terminal.html`). `src/pai/terminal/` (see its README), `device/src/pai_device/terminal.py`, `frontend/lib/terminal/`.
+- Transport is WebSocket, never SSH: the device already holds an outbound WS to the backend; the viewer opens a second WS (`WS /terminal/{id}/stream`, single-use 60 s ticket, the login token never goes in a URL) and the backend only relays frames. Nothing typed or printed is stored or logged. It works only while the device is connected.
+- Gates, all required: the owner's per-device switch `allow_terminal` (off by default, `PUT /devices/{id}/terminal-access`, audited, pushed in `device_switches`; the device re-checks it on every open and every input batch and kills its shells when it goes off), the caller OWNS the device (admins included: someone else's device = "not found"), the account password re-entered for every session (5 wrong tries per 5 minutes locks it), device connected.
+- Not a capability: chat, schedules and agents cannot reach it. Sessions end when the viewer leaves, the device disconnects, the switch goes off, 15 min without input, or 8 h. The shell runs on a real pty as the user running `pai-device` (not sandboxed on purpose); the device kills and reaps the whole process group.
+- The terminal page is the ONE admin page with `style-src 'unsafe-inline'` (xterm.js injects `<style>` at run time); scripts stay `'self'`. xterm.js is vendored in `src/pai/api/admin/static/vendor/` (no CDN).
+- Tests: `.venv/bin/python -m pytest tests/server/test_terminal_api.py device/tests/test_terminal.py -q`; `node --test tests/admin/js/terminal_client.test.mjs`; `flutter test test/terminal`.
+
 ## File transfer between devices
 
 - `transfer.send` (builtin, `src/pai/transfer/`, see its README) relays one file source device -> server -> destination device in resumable, checksummed chunks; the user is asked first (a built-in opts in with `requires_confirmation`; remembered approvals must pin `path` + `to_device`). Each `pai-device` enforces its own folder rules; received files never overwrite or become executable. Every transfer carries percent / speed / ETA / elapsed and is pushed live as `transfer.progress` frames. Tests: `.venv/bin/python -m pytest tests/transfer tests/consent/test_builtin_confirmation.py device/tests/test_transfer.py -q`.

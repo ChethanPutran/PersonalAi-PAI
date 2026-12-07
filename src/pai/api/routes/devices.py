@@ -224,6 +224,43 @@ async def set_log_streaming(
     return {"device_id": updated.id, "name": updated.name, "allow_log_streaming": bool(updated.allow_log_streaming)}
 
 
+# ============================================================
+# Live terminal: may the owner open a shell on THIS device? (see pai.terminal)
+# ============================================================
+
+class TerminalAccessUpdate(BaseModel):
+    allow_terminal: bool
+
+
+@router.get("/{device_id}/terminal-access")
+async def get_terminal_access(
+    device_id: str, context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    device = await _owned_device(context, device_id, user_id)
+    return {"device_id": device.id, "name": device.name, "allow_terminal": bool(device.allow_terminal)}
+
+
+@router.put("/{device_id}/terminal-access")
+async def set_terminal_access(
+    device_id: str, payload: TerminalAccessUpdate,
+    context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Turn the live terminal on or off for ONE of your devices (off by default; owner only; audited).
+    Turning it off ends that device's open terminals right away."""
+    dm = context.orchestrator.device_manager
+    before = bool((await _owned_device(context, device_id, user_id)).allow_terminal)
+    updated = await dm.set_terminal_access(device_id, payload.allow_terminal)
+    if updated is None:
+        raise HTTPException(404, "Device not found")
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.DEVICE_TERMINAL_CHANGED, user_id=user_id, device_id=device_id, allowed=True,
+        reason="terminal switch changed", metadata={"before": before, "after": bool(updated.allow_terminal)})
+    terminal = getattr(context, "terminal", None)
+    if terminal is not None and not updated.allow_terminal:
+        await terminal.switch_disabled(device_id)
+    return {"device_id": updated.id, "name": updated.name, "allow_terminal": bool(updated.allow_terminal)}
+
+
 class DeviceRename(BaseModel):
     name: str
 
@@ -519,6 +556,11 @@ async def dispatch_device_frame(
         if getattr(context, "channels", None) is not None:
             await context.channels.on_device_frame(device_id, frame.model_dump(exclude_none=True))
 
+    elif ftype in ("terminal.output", "terminal.ready", "terminal.exit"):
+        # Hot path and private: never logged. The service only accepts frames for THIS device's own sessions.
+        if getattr(context, "terminal", None) is not None:
+            await context.terminal.on_device_frame(device_id, frame.model_dump(exclude_none=True))
+
     elif ftype == DeviceMessageType.EVENT.value:
         extra = frame.model_extra or {}
         if extra.get("event") == "agent_ready" and getattr(context, "channels", None) is not None:
@@ -717,6 +759,13 @@ async def device_websocket(websocket: WebSocket, device_id: str):
                     await context.channels.device_disconnected(device_id)
             except Exception:
                 logger.exception("Failed to tell channels the device left: %s", device_id)
+
+        if getattr(context, "terminal", None) is not None:
+            try:
+                if not await device_manager.is_connected(device_id):
+                    await context.terminal.device_disconnected(device_id)
+            except Exception:
+                logger.exception("Failed to tell terminal the device left: %s", device_id)
 
         logger.info("Device WebSocket cleanup complete: %s", device_id)
 

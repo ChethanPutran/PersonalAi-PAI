@@ -14,6 +14,10 @@ CSP = (
     "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
+# The terminal tab is the one page that needs inline styles: xterm.js creates <style> elements at run time (dimensions,
+# theme). Scripts stay 'self' only, so this cannot run injected code.
+TERMINAL_CSP = CSP.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
+
 SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"}
 
 
@@ -22,7 +26,7 @@ class AdminStaticFiles(StaticFiles):
 
     async def get_response(self, path: str, scope: Scope):
         response = await super().get_response(path, scope)
-        response.headers["Content-Security-Policy"] = CSP
+        response.headers["Content-Security-Policy"] = TERMINAL_CSP if path == "terminal.html" else CSP
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"

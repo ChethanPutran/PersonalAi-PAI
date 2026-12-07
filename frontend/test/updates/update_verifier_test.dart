@@ -22,12 +22,24 @@ void main() {
   final a = TestSigner.fromSeed(testSeed);
   final b = TestSigner.fromSeed(otherSeed);
 
-  test('the shipped key list is empty on purpose: every update is refused with no_trusted_keys', () {
-    expect(kTrustedUpdateKeys, isEmpty);
+  test('the shipped key list is a valid trust store (every key id matches its key)', () {
+    expect(kTrustedUpdateKeys, isNotEmpty);
+    expect(() => TrustStore(kTrustedUpdateKeys), returnsNormally);
+  });
+
+  test('with no trusted keys every update is refused with no_trusted_keys', () {
+    final raw = signedEnvelope(manifestJson(), [a]);
+    expect(
+      () => verifyManifest(raw, TrustStore(const {}), expectedChannel: ReleaseChannel.stable, now: now),
+      failsWith(UpdateException.noTrustedKeys),
+    );
+  });
+
+  test('a manifest signed by a key that is not shipped is refused', () {
     final raw = signedEnvelope(manifestJson(), [a]);
     expect(
       () => verifyManifest(raw, TrustStore(kTrustedUpdateKeys), expectedChannel: ReleaseChannel.stable, now: now),
-      failsWith(UpdateException.noTrustedKeys),
+      throwsA(isA<UpdateException>()),
     );
   });
 

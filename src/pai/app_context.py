@@ -76,6 +76,7 @@ class PAIAppContext:
     admin: Optional[AdminService] = None
     agents: Optional[AgentRuntime] = None          # long-running ReAct agents (pai.agent)
     transfers: Optional[Any] = None                # TransferService: relay a file between the user's devices (pai.transfer)
+    terminal: Optional[Any] = None                 # TerminalService: live shell on a device, opened by the owner (pai.terminal)
     channels: Optional[Any] = None                 # ChannelService: live log channels, started by the user in the app (pai.channels)
     watches: Optional[Any] = None                  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
     updates: Optional[object] = None               # pai.updates.UpdateService (automatic updates)
@@ -386,6 +387,17 @@ def create_app_context(config: Config) -> PAIAppContext:
         devices=device_manager, config=config.channels, has_files_plugin=_has_files_plugin,
         audit=lambda *a, **kw: orchestrator.security_manager.audit_logger.record(*a, **kw))
 
+    # Live terminal. NOT a capability either: only the owner's explicit, password-confirmed action in the app / admin panel.
+    from pai.terminal.service import TerminalService
+    from pai.security.audit.models import AuditEventType as _AE
+
+    def _terminal_audit(kind: str, *, user_id: str, device_id: str, session_id: str, reason: str = "", seconds: int = 0) -> None:
+        orchestrator.security_manager.audit_logger.record(
+            _AE.TERMINAL_OPENED if kind == "opened" else _AE.TERMINAL_CLOSED, user_id=user_id, device_id=device_id,
+            allowed=True, reason=reason or "terminal " + kind, metadata={"session_id": session_id, "seconds": seconds})
+
+    terminal_service = TerminalService(send_to_device=device_manager.send, audit=_terminal_audit)
+
     transfer_caps = build_transfer_capabilities(transfer_service)
     for cap in transfer_caps:
         builtin_registry.register(cap)
@@ -436,6 +448,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         watches=watch_service,
         transfers=transfer_service,
         channels=channel_service,
+        terminal=terminal_service,
         updates=update_service,
         model_registry=model_registry,
         running_settings=running_settings,

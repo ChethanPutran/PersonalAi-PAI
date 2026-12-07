@@ -52,6 +52,12 @@ def test_static_modules_are_served_at_admin_static_with_security_headers(server)
             rel = f.relative_to(STATIC).as_posix()
             resp = anon.get(f"/admin/static/{rel}")
             assert resp.status_code == 200, rel
+            if rel == "terminal.html":
+                # The one exception: xterm.js makes <style> elements at run time. Only styles are relaxed; scripts stay 'self'.
+                tcsp = resp.headers["content-security-policy"]
+                assert "style-src 'self' 'unsafe-inline'" in tcsp and "script-src 'self';" in tcsp and "'unsafe-eval'" not in tcsp
+                assert "default-src 'none'" in tcsp and "connect-src 'self'" in tcsp
+                continue
             csp = csp or resp.headers["content-security-policy"]
             assert resp.headers["content-security-policy"] == csp and resp.headers["x-content-type-options"] == "nosniff"
             if rel.endswith(".js"):

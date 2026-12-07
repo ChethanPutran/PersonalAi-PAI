@@ -18,6 +18,10 @@ class AuditEventType(StrEnum):
     DEVICE_REMOTE_ACCESS_CHANGED = "device_remote_access_changed"
     DEVICE_LOG_STREAMING_CHANGED = "device_log_streaming_changed"
     WATCH_FAILURE_CONTEXT_CHANGED = "watch_failure_context_changed"
+    DEVICE_TERMINAL_CHANGED = "device_terminal_changed"
+    TERMINAL_OPENED = "terminal_opened"                  # a live terminal was opened (who, which device; never what was typed)
+    TERMINAL_CLOSED = "terminal_closed"
+    TERMINAL_DENIED = "terminal_denied"
     CHANNEL_OPENED = "channel_opened"                    # a live channel was started (who, which device and path; never content)
     CHANNEL_CLOSED = "channel_closed"
     CHANNEL_DENIED = "channel_denied"

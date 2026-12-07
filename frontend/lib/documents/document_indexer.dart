@@ -279,7 +279,7 @@ class DocumentIndexer {
       final jail = PathJail(allowed: s.allowed, denied: s.denied, canonicalize: canonicalize);
       if (jail.roots.isEmpty) {
         await _removeAll(device, state);
-        return _finish(state, const IndexRunResult(IndexOutcome.noFolders,
+        return await _finish(state, const IndexRunResult(IndexOutcome.noFolders,
             message: 'No folder is allowed yet. Add one in the Files settings.'));
       }
 
@@ -345,7 +345,7 @@ class DocumentIndexer {
       final msg = needAccess.isNotEmpty
           ? 'Some folders were not read: turn on "All files access" for PAI in Android Settings.'
           : (stopped ? 'Paused (will continue later).' : '');
-      return _finish(
+      return await _finish(
         state,
         IndexRunResult(
           IndexOutcome.done,
