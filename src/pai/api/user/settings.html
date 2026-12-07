@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/theme/css/tokens.css">
 <link rel="stylesheet" href="/theme/css/fonts.css">
 <link rel="stylesheet" href="/site.css">
+<script>try{var t=localStorage.getItem("pai.settings.theme")||"dark";if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -938,7 +939,7 @@ function applyTheme(t) {
   for (const b of $("#theme-seg").children) b.setAttribute("aria-pressed", String(b.dataset.theme === (t || "system")));
 }
 function wireTheme() {
-  const saved = (() => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } })() || "system";
+  const saved = (() => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } })() || "dark";
   applyTheme(saved);
   for (const b of $("#theme-seg").children) b.addEventListener("click", () => { try { localStorage.setItem(THEME_KEY, b.dataset.theme); } catch {} applyTheme(b.dataset.theme); });
 }

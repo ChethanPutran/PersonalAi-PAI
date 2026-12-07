@@ -8,10 +8,11 @@
 <link rel="stylesheet" href="/theme/css/tokens.css">
 <link rel="stylesheet" href="/theme/css/fonts.css">
 <link rel="stylesheet" href="/site.css">
+<script>try{var t=localStorage.getItem("pai.settings.theme")||"dark";if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 *{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+body{margin:0;font:16px/1.55 var(--font);background:var(--bg);color:var(--fg)}
 button,textarea{font:inherit;color:inherit}
 [hidden]{display:none!important}
 .app{display:grid;grid-template-columns:280px minmax(0,1fr);height:100dvh}
