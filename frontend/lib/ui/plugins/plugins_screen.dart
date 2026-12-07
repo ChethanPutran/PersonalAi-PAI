@@ -4,6 +4,7 @@ import 'package:pai_mobile/models/device.dart';
 import 'package:pai_mobile/plugins/plugin_repository.dart';
 import 'package:pai_mobile/plugins/plugin_service.dart';
 import '../../core/app_version.dart';
+import '../../plugins/models/plugin_capability.dart';
 import '../../plugins/models/plugin_info.dart';
 import '../../plugins/models/plugin_update.dart';
 import '../../plugins/builtin_plugins.dart';
@@ -687,11 +688,6 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 const StatusChip(status: HudStatus.offline, compact: true),
-                IconButton(
-                  icon: const Icon(Icons.settings),
-                  tooltip: 'Configure capabilities',
-                  onPressed: () => _openConfig(plugin),
-                ),
               ],
             ),
           ),
@@ -744,11 +740,6 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
                 tooltip: 'Plugin settings on ${device.name}',
                 onPressed: () => _openSettings(plugin, targetId: device.id, targetName: device.name, isThisDevice: false),
               ),
-            IconButton(
-              icon: const Icon(Icons.settings),
-              tooltip: 'Configure capabilities',
-              onPressed: () => _openConfig(plugin),
-            ),
           ],
         ),
       );
@@ -863,19 +854,20 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
     );
   }
 
-  Future<void> _openConfig(PluginInfo plugin) async {
-    final changed = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) =>
-            CapabilityConfigScreen(manager: widget.manager, plugin: plugin),
-      ),
-    );
-    if (changed == true) {
-      debugPrint('[PluginsScreen] config changed for ${plugin.id}');
-    }
-  }
-
   Future<void> _openRemoteTest(PluginInfo plugin, DeviceInfo device) async {
+    // The catalog only has capability ids: the parameters to test with come from the manifest of the version
+    // installed on that device.
+    List<PluginCapability> capabilities;
+    try {
+      capabilities = await widget.manager.remoteCapabilities(device.id, plugin.id);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load ${plugin.name} capabilities from the backend: $e')),
+      );
+      return;
+    }
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PluginTestScreen(
@@ -884,6 +876,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
           plugin: plugin,
           device: device,
           thisDeviceId: widget.thisDevice!.id,
+          remoteCapabilities: capabilities,
         ),
       ),
     );

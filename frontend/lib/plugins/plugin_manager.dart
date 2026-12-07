@@ -9,6 +9,7 @@ import '../core/api/api_client.dart';
 import '../core/app_version.dart';
 import 'models/catalog_response.dart';
 import 'models/plugin_update.dart';
+import 'models/plugin_capability.dart';
 import 'models/plugin_info.dart';
 import 'models/plugin_operation.dart';
 import 'models/plugin_state.dart';
@@ -233,6 +234,24 @@ class PluginManager extends ChangeNotifier {
 
   /// Version installed on this device, or null.
   String? installedVersion(String pluginId) => _localVersions[pluginId];
+
+  /// Full capability definitions (parameters, risk, confirmation) of [pluginId] as installed on another device.
+  /// The catalog only carries capability ids and the local registry only knows what is installed HERE, so read the
+  /// backend's manifest of the version that device has (falling back to the newest when it is not known).
+  /// Throws when the manifest cannot be loaded.
+  Future<List<PluginCapability>> remoteCapabilities(String targetDeviceId, String pluginId) async {
+    final version = updateFor(pluginId, deviceId: targetDeviceId)?.installedVersion;
+    final r = await api.get(
+      '/plugins/$pluginId/manifest.json',
+      query: version == null || version.isEmpty ? null : {'version': version},
+    );
+    final caps = r is Map ? r['capabilities'] : null;
+    if (caps is! List) return const [];
+    return [
+      for (final c in caps)
+        if (c is Map) PluginCapability.fromJson(Map<String, dynamic>.from(c)),
+    ];
+  }
 
   /// Update status of an installed plugin (this device unless [deviceId] is given).
   PluginUpdate? updateFor(String pluginId, {String? deviceId}) =>
