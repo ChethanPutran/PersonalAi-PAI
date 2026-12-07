@@ -10,6 +10,8 @@ import 'transfer/transfer_tracker.dart';
 import 'channels/channel_api.dart';
 import 'channels/log_streaming.dart';
 import 'ui/channels/start_log_sheet.dart';
+import 'ui/watches/watches_screen.dart';
+import 'watch/watch_api.dart';
 import 'ui/transfers/transfers_screen.dart';
 import 'ui/documents/documents_screen.dart';
 import 'documents/uploads_api.dart';
@@ -203,6 +205,16 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     final context = _navigatorKey.currentContext;
     if (channelApi == null || context == null || !context.mounted) return;
     openLiveLog(context, api: channelApi, devices: () => _deviceRepository?.devices ?? const [], thisDeviceId: deviceId);
+  }
+
+  /// The jobs PAI is watching, each with a Show log (live while it runs, the end of the file once it is over).
+  void _openWatches() {
+    final channelApi = _channelApi;
+    final context = _navigatorKey.currentContext;
+    if (channelApi == null || context == null || !context.mounted) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => WatchesScreen(
+            api: HttpWatchApi(api), channels: channelApi, devices: () => _deviceRepository?.devices ?? const [])));
   }
 
   void _openTransfers() {
@@ -1338,7 +1350,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         service: _taskService!,
         live: _taskEventStream,
       ),
-      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments, onOpenLiveLog: _openLiveLog),
+      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments, onOpenLiveLog: _openLiveLog, onOpenWatches: _openWatches),
       PluginsScreen(
         manager: _pluginManager!,
         deviceRepository: _deviceRepository!,
