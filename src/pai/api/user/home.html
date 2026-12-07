@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PAI — Your Personal AI</title>
 <meta name="description" content="PAI turns your goals into plans and runs them across your phone, desktop and server.">
+<link rel="stylesheet" href="/theme/css/tokens.css">
+<link rel="stylesheet" href="/theme/css/fonts.css">
+<link rel="stylesheet" href="/site.css">
 <style>
-  :root{--bg:#0b0d12;--card:#141824;--fg:#e8eaf0;--mut:#9aa3b5;--acc:#6c8cff;--bd:#222839}
-  @media(prefers-color-scheme:light){:root{--bg:#f7f8fb;--card:#fff;--fg:#141824;--mut:#5a6479;--acc:#3556e0;--bd:#e3e6ee}}
   *{box-sizing:border-box}
   body{margin:0;font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
   a{color:var(--acc);text-decoration:none}
@@ -20,7 +21,7 @@
   .hero h1{font-size:clamp(2rem,5vw,3.2rem);line-height:1.15;margin:0 0 16px}
   .hero p{color:var(--mut);max-width:600px;margin:0 auto 28px;font-size:1.1rem}
   .btn{display:inline-block;padding:11px 22px;border-radius:10px;border:1px solid var(--bd);font-weight:600;margin:4px}
-  .btn.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
+  .btn.primary{background:var(--acc);color:var(--on);border-color:var(--acc)}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;padding-bottom:56px}
   .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:22px}
   .card h3{margin:0 0 6px;font-size:1.05rem}
@@ -28,17 +29,17 @@
   h2{text-align:center;margin:0 0 24px}
   .status{display:inline-flex;align-items:center;gap:8px;color:var(--mut);font-size:.9rem;margin-top:20px}
   .dot{width:9px;height:9px;border-radius:50%;background:#888}
-  .dot.ok{background:#2fbf71}.dot.bad{background:#e5484d}
+  .dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
   .auth{max-width:400px;margin:0 auto 64px;scroll-margin-top:20px}
   .tabs{display:flex;gap:4px;background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:4px;margin-bottom:18px}
   .tabs button{flex:1;padding:8px;border:0;border-radius:7px;background:none;color:var(--mut);font:inherit;font-weight:600;cursor:pointer}
-  .tabs button[aria-selected=true]{background:var(--acc);color:#fff}
+  .tabs button[aria-selected=true]{background:var(--acc);color:var(--on)}
   label{display:block;font-size:.85rem;color:var(--mut);margin:12px 0 4px}
   input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);font:inherit}
   input:focus{outline:2px solid var(--acc);outline-offset:-1px}
   .auth .btn{width:100%;margin:18px 0 0;cursor:pointer;font:inherit;font-weight:600}
   .auth .btn[disabled]{opacity:.6;cursor:wait}
-  .err{color:#e5484d;font-size:.9rem;margin-top:12px;min-height:1.2em}
+  .err{color:var(--bad);font-size:.9rem;margin-top:12px;min-height:1.2em}
   .hint{color:var(--mut);font-size:.8rem;margin-top:4px}
   footer{border-top:1px solid var(--bd);padding:24px 0;color:var(--mut);font-size:.9rem;text-align:center}
 </style>

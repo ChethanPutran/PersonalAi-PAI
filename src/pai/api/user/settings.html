@@ -5,35 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>PAI Settings</title>
+<link rel="stylesheet" href="/theme/css/tokens.css">
+<link rel="stylesheet" href="/theme/css/fonts.css">
+<link rel="stylesheet" href="/site.css">
 <style>
-:root {
-  --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f0f2f5; --line: #e3e6ec;
-  --text: #171a21; --muted: #5f6877; --faint: #8a93a3;
-  --accent: #4f46e5; --accent-hover: #4338ca; --accent-soft: #eceafd; --on-accent: #ffffff;
-  --ok: #138a4b; --ok-soft: #e3f6ec; --warn: #a15c00; --warn-soft: #fff2dc;
-  --bad: #c2362b; --bad-soft: #fde8e6; --off: #c5cad4;
-  --shadow: 0 1px 2px rgba(16,24,40,.05), 0 4px 16px rgba(16,24,40,.04);
-  --radius: 14px; --radius-sm: 9px;
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0f1115; --surface: #171a21; --surface-2: #1e222b; --line: #2a2f3a;
-    --text: #eceef3; --muted: #a4acbb; --faint: #7b8394;
-    --accent: #8b85ff; --accent-hover: #a29dff; --accent-soft: #232246; --on-accent: #14122e;
-    --ok: #4cc88a; --ok-soft: #12291f; --warn: #f0b04c; --warn-soft: #2d2412;
-    --bad: #ff7d72; --bad-soft: #321a18; --off: #444b5a;
-    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.25);
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #0f1115; --surface: #171a21; --surface-2: #1e222b; --line: #2a2f3a;
-  --text: #eceef3; --muted: #a4acbb; --faint: #7b8394;
-  --accent: #8b85ff; --accent-hover: #a29dff; --accent-soft: #232246; --on-accent: #14122e;
-  --ok: #4cc88a; --ok-soft: #12291f; --warn: #f0b04c; --warn-soft: #2d2412;
-  --bad: #ff7d72; --bad-soft: #321a18; --off: #444b5a;
-  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.25);
-}
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--font); }
@@ -47,7 +22,7 @@ button, input, select { font: inherit; color: inherit; }
   border-radius: 18px; padding: 32px 28px; box-shadow: var(--shadow); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 17px; letter-spacing: -.01em; }
 .logo { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
-  background: linear-gradient(135deg, var(--accent), #7c5cff); color: #fff; font-weight: 700; font-size: 15px; }
+  background: linear-gradient(135deg, var(--accent), var(--pai-azure)); color: var(--on-accent); font-weight: 700; font-size: 15px; }
 .auth h1 { margin: 22px 0 4px; font-size: 22px; letter-spacing: -.02em; }
 .auth p.sub { margin: 0 0 22px; color: var(--muted); }
 
@@ -186,7 +161,7 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.45; }
 #toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 10px; z-index: 50; }
 .toast { background: var(--text); color: var(--bg); padding: 11px 16px; border-radius: 11px; box-shadow: 0 8px 30px rgba(0,0,0,.25);
   max-width: 340px; font-size: 14px; animation: pop .18s ease-out; }
-.toast.bad { background: var(--bad); color: #fff; }
+.toast.bad { background: var(--bad); color: var(--on-accent); }
 @keyframes pop { from { opacity: 0; transform: translateY(8px); } }
 dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--text); padding: 24px; max-width: 420px; width: calc(100% - 32px); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
 dialog::backdrop { background: rgba(10,12,18,.55); }
