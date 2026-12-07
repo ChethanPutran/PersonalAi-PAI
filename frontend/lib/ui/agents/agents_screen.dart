@@ -18,6 +18,7 @@ class AgentsScreen extends StatefulWidget {
     this.deviceId,
     this.pollEvery = const Duration(seconds: 4),
     this.onOpenTransfers,
+    this.onOpenLiveLog,
     this.transfers,
     this.onOpenDocuments,
   });
@@ -30,6 +31,9 @@ class AgentsScreen extends StatefulWidget {
 
   /// Opens the Transfers screen (files between the user's devices); null hides the button.
   final VoidCallback? onOpenTransfers;
+
+  /// Opens the "Live log" dialog (watch a file on one of your devices). Null hides the button.
+  final VoidCallback? onOpenLiveLog;
 
   /// Live transfer progress, for the badge on the Transfers button.
   final TransferTracker? transfers;
@@ -114,6 +118,8 @@ class _AgentsScreenState extends State<AgentsScreen> {
       appBar: HudAppBar(title: 'Agents', actions: [
         if (widget.onOpenDocuments != null)
           HudIconButton(tooltip: 'Documents', icon: Icons.description_outlined, onPressed: widget.onOpenDocuments),
+        if (widget.onOpenLiveLog != null)
+          HudIconButton(key: const Key('open-live-log'), tooltip: 'Live log', icon: Icons.terminal, onPressed: widget.onOpenLiveLog),
         if (widget.onOpenTransfers != null)
           ListenableBuilder(
             listenable: widget.transfers ?? ValueNotifier<int>(0),
