@@ -172,6 +172,27 @@ void main() {
       expect(c.failed, contains('read-only'));
     });
 
+    test('the Files plugin defaults are written with ~: allowed and denied folders are expanded against home', () async {
+      Directory('${home.path}/Documents').createSync();
+      Directory('${home.path}/.config').createSync();
+      final cfg = {
+        'allowedPaths': ['~/Documents', '~/.config'],
+        'deniedPaths': ['~/.config'],
+        'readOnly': false,
+      };
+      final a = FakeApi();
+      await makeHandler(a, config: cfg).handle(recv(dest: '${home.path}/Documents/'));
+      expect(a.completed, isNotNull, reason: a.failed);
+      expect(File('${home.path}/Documents/model.bin').existsSync(), isTrue);
+      // a denied "~" folder still shuts a path out, and a folder that is not listed stays refused
+      for (final bad in ['${home.path}/.config/', '${home.path}/Downloads/']) {
+        final b = FakeApi();
+        await makeHandler(b, config: cfg).handle(recv(dest: bad));
+        expect(b.completed, isNull, reason: bad);
+        expect(b.failed, isNotNull, reason: bad);
+      }
+    });
+
     test('too big or invalid transfers are refused before anything is written', () async {
       final a = FakeApi();
       await makeHandler(a, maxBytes: 1000).handle(recv());
