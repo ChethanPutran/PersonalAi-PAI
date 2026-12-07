@@ -5,6 +5,7 @@ import '../../channels/channel_session.dart';
 import '../../models/device.dart';
 import '../theme/theme.dart';
 import 'log_tail_screen.dart';
+import 'open_log.dart';
 
 /// The only way to start a live log (design 4.3): the user picks the device and the file and presses Start. Not
 /// reachable from chat, a schedule or an agent.
@@ -97,11 +98,6 @@ class _StartLogDialogState extends State<StartLogDialog> {
     };
   }
 
-  Future<ChannelSession> _make(String deviceId, Map<String, dynamic> params) async {
-    final ch = await widget.api.create(deviceId: deviceId, params: params);
-    return ChannelSession(api: widget.api, channelId: ch['id'].toString(), connect: widget.connect);
-  }
-
   Future<void> _start() async {
     setState(() {
       _error = null;
@@ -119,14 +115,14 @@ class _StartLogDialogState extends State<StartLogDialog> {
     }
     setState(() => _busy = true);
     try {
-      final session = await _make(id, params);
+      final session = await createLogSession(widget.api, id, params, connect: widget.connect);
       if (!mounted) return;
       final navigator = Navigator.of(context);
       final name = (params['path'] as String).split('/').last;
       navigator.pop();
       await navigator.push(MaterialPageRoute<void>(
           builder: (_) => LogTailScreen(
-              api: widget.api, session: session, title: name.isEmpty ? 'Log' : name, restart: () => _make(id, params), connect: widget.connect)));
+              api: widget.api, session: session, title: name.isEmpty ? 'Log' : name, restart: () => createLogSession(widget.api, id, params, connect: widget.connect), connect: widget.connect)));
     } catch (e) {
       final r = refusalFrom(e);
       if (mounted) {

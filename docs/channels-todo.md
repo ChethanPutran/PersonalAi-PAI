@@ -119,7 +119,7 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
 - [ ] Server: store the context with the sample (`src/pai/watch/store.py` + migration), delete after `retention_hours` (default 48);
       `watch.status` shows it; confirmation text of `watch.create` states that log lines will be kept.
 - [ ] Never give the context to an LLM prompt or memory (untrusted data): `PromptGuard` / `MemoryGuard` tests.
-- [ ] App: **Show log** on a watch card opens a snapshot (finished/failed) or a live channel (running) on the watch's log path.
+- [x] App: **Show log** on a watch card opens a snapshot (finished/failed) or a live channel (running) on the watch's log path. (PR 6a: Watches screen, opened from the Agents screen. PR 6b is the opt-in failure context below.)
 - [ ] Tests: context captured and redacted, caps enforced, retention expiry, off by default, another user's watch = not found, path policy refusal.
 - [ ] Document the "not covered" cases in the UI text (no watch and rotated log, terminal-only output, unknown exit code).
 
