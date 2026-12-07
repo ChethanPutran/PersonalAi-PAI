@@ -48,6 +48,7 @@ from ..watch import WatchRunner
 from ..watch.policy import path_refusal as watch_path_refusal
 from ..transport import APIClient, WSClient, sha256_file
 from pai_device.agent.capabilities import BuiltinCapabilities
+from pai_device.channels import ChannelRunner
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +123,15 @@ class DeviceAgent:
         self.transfers = TransferHandler(TransferClient(self.api), lambda: self.plugin_configs.get("files"),
                                       files_installed=lambda: self.plugins.has("files"))
         self._transfer_tasks: set[asyncio.Task] = set()
+        # Live log channels (design: docs/channels-design.md). Fail closed: nothing streams until the backend reports the
+        # owner's ``allow_log_streaming`` switch for THIS device (``connected`` / ``device.switches`` frames).
+        self.device_switches: Dict[str, bool] = {"allow_log_streaming": False}
+        self.channels = ChannelRunner(
+            send=lambda frame: self.ws.send(frame),
+            files_values=lambda: self.plugin_configs.get("files"),
+            files_installed=lambda: self.plugins.has("files"),
+            streaming_allowed=lambda: self.device_switches["allow_log_streaming"],
+            remote_invoke_allowed=lambda requested_by: not self._is_remote(requested_by) or self.remote_access["invoke"])
         # Watches on long-running jobs (training, builds...): the backend gives us the list, we check locally and
         # report; the log folder rules are the Files plugin's, when the user set them.
         self.watches = WatchRunner(
@@ -324,9 +334,13 @@ class DeviceAgent:
                     "type": "event",
                     "event": "agent_ready",
                     "agent_version": self.config.app_version,
+                    "channels": self.channels.kinds(),        # the kinds of live stream this device can produce
                 })
 
-                await self._ws_message_loop()
+                try:
+                    await self._ws_message_loop()
+                finally:
+                    await self.channels.stop_all("the connection to the backend ended")
 
             except ConnectionClosed as exc:
                 code = exc.rcvd.code if exc.rcvd else None
@@ -423,6 +437,7 @@ class DeviceAgent:
         if msg_type == "connected":
             logger.info("WS handshake complete for %s", self.device_id)
             self._apply_remote_access(message.get("remote_access"))
+            await self._apply_device_switches(message.get("device_switches"))
             self._background.append(asyncio.create_task(self._sync_plugin_configs()))
             if not self._index_ok_once:
                 self._index_wake.set()
@@ -443,6 +458,14 @@ class DeviceAgent:
 
         if msg_type == "device.remote_access":
             self._apply_remote_access(message.get("remote_access"))
+            return
+
+        if msg_type == "device.switches":
+            await self._apply_device_switches(message.get("device_switches"))
+            return
+
+        if isinstance(msg_type, str) and msg_type.startswith("channel."):
+            await self.channels.handle(message)
             return
 
         # The backend pushes install/uninstall progress to every device of the user (so apps can show it
@@ -647,6 +670,18 @@ class DeviceAgent:
         self.remote_access = {"install": bool(raw.get("install")), "invoke": bool(raw.get("invoke"))}
         logger.info("Remote access on this device: install=%s invoke=%s",
                     self.remote_access["install"], self.remote_access["invoke"])
+
+    async def _apply_device_switches(self, raw: Optional[Dict[str, Any]]) -> None:
+        """The owner's per-device switches (today ``allow_log_streaming``). Turning streaming off stops every reader now."""
+        if not isinstance(raw, dict):
+            return
+        allow = raw.get("allow_log_streaming") is True
+        was = self.device_switches["allow_log_streaming"]
+        self.device_switches["allow_log_streaming"] = allow
+        if allow != was:
+            logger.info("Log streaming on this device: %s", "on" if allow else "off")
+        if was and not allow:
+            await self.channels.stop_all("streaming turned off")
 
     def _is_remote(self, source_device_id: Optional[str]) -> bool:
         """Anything not asked by this device itself is remote."""

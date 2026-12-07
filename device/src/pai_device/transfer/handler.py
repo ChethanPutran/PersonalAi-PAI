@@ -11,8 +11,8 @@ from typing import Any, Awaitable, Callable, Dict, Optional
 
 import httpx
 
-from ..path_policy import PathPolicy, resolve
-from ..watch.policy import path_refusal
+from ..files_policy import NO_FOLDERS, needs_files_plugin, strict_refusal  # noqa: F401  (re-exported for callers)
+from ..path_policy import resolve
 from .client import TransferClient
 
 logger = logging.getLogger(__name__)
@@ -23,31 +23,16 @@ RETRIES = 5
 DEFAULT_DIR = "~/PAI Transfers"
 
 
-NEEDS_FILES_PLUGIN = ("file sharing needs the Files plugin: install and enable it on this device first "
-                      "(Plugins > Files)")
-NO_FOLDERS = ("no folder is allowed in the Files plugin on this device yet: add one in the Files plugin "
-              "settings first")
+NEEDS_FILES_PLUGIN = needs_files_plugin("file sharing")
 
 
 def transfer_refusal(path: str, values: Optional[Dict[str, Any]], capability: str, installed: bool) -> Optional[str]:
     """Why this device may not read (``files.read``) or write (``files.write``) ``path`` for a transfer, else None.
 
-    Stricter than a watch: the Files plugin must be installed, and only the folders the user allowed in it are
-    used. There is no default-folder fallback. The one exception is PAI's own inbox (``~/PAI Transfers``), where
-    received files go when the sender names no folder; denied folders and read-only still apply to it."""
-    if not installed:
-        return NEEDS_FILES_PLUGIN
-    policy = PathPolicy.from_values(values or {})
-    allowed = list(policy.allowed)
-    if capability == "files.write":
-        allowed.append(DEFAULT_DIR)
-    if not allowed:
-        return NO_FOLDERS
-    effective = {"allowedPaths": allowed, "deniedPaths": list(policy.denied), "readOnly": policy.read_only}
-    refusal = path_refusal(path, effective, capability)
-    if refusal and not policy.allowed and capability == "files.read":
-        return NO_FOLDERS
-    return refusal
+    The strict rule of ``files_policy`` (Files plugin required, only its allowed folders, no default fallback), plus
+    PAI's own inbox (``~/PAI Transfers``) for received files when the sender names no folder."""
+    return strict_refusal(path, values, capability, installed, what="file sharing",
+                          own_roots=[DEFAULT_DIR] if capability == "files.write" else ())
 
 
 def sha256_file(path: str, upto: Optional[int] = None) -> str:

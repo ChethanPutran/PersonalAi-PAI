@@ -17,7 +17,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
 PROTOCOL_VERSION = 1
 CHANNEL_ID_RE = re.compile(r"^chn_[0-9a-f]{16}$")
@@ -65,13 +65,14 @@ class ChannelLimits(BaseModel):
     """Per-channel limits the device applies before anything leaves it (design section 7, initial values)."""
     model_config = ConfigDict(extra="forbid")
 
-    max_line_bytes: int = Field(default=4096, ge=64, le=65536)
-    max_lines_per_s: int = Field(default=200, ge=1, le=10000)
-    max_bytes_per_s: int = Field(default=262144, ge=1024, le=16 * 1024 * 1024)
-    batch_ms: int = Field(default=200, ge=20, le=5000)
+    max_line_bytes: StrictInt = Field(default=4096, ge=64, le=65536)
+    max_lines_per_s: StrictInt = Field(default=200, ge=1, le=10000)
+    max_bytes_per_s: StrictInt = Field(default=262144, ge=1024, le=16 * 1024 * 1024)
+    batch_ms: StrictInt = Field(default=200, ge=20, le=5000)
 
 
 class _Frame(BaseModel):
+    """Wire frames never coerce: a number is a number and a flag is a boolean (the JSON Schema says so too)."""
     model_config = ConfigDict(extra="forbid")
 
 
@@ -89,9 +90,10 @@ Item = Dict[str, Any]
 class ChannelData(_Frame):
     type: Literal["channel.data"] = "channel.data"
     channel_id: ChannelId
-    batch: int = Field(ge=1)                      # per channel, strictly increasing; the server assigns seq numbers
+    batch: StrictInt = Field(ge=1)                      # per channel, strictly increasing; the server assigns seq numbers
     items: List[Item] = Field(max_length=MAX_ITEMS_PER_FRAME)
-    dropped: int = Field(default=0, ge=0)         # items the device discarded in this batch to respect its limits
+    dropped: StrictInt = Field(default=0, ge=0)         # items the device discarded in this batch to respect its limits
+    final: StrictBool = False                           # last batch of a snapshot (follow=false): the source is done
 
 
 class ChannelEvent(_Frame):
@@ -109,11 +111,14 @@ class ChannelOpen(_Frame):
     type: Literal["channel.open"] = "channel.open"
     channel_id: ChannelId
     kind: str = Field(min_length=1, max_length=64)
-    version: int = Field(default=1, ge=1)
+    version: StrictInt = Field(default=1, ge=1)
     params: Dict[str, Any] = Field(default_factory=dict)
     limits: ChannelLimits = Field(default_factory=ChannelLimits)
-    lease_s: int = Field(default=DEFAULT_LEASE_S, ge=5, le=600)
-    from_seq: int = Field(default=0, ge=0)
+    lease_s: StrictInt = Field(default=DEFAULT_LEASE_S, ge=5, le=600)
+    from_seq: StrictInt = Field(default=0, ge=0)
+    # The device that asked (None = the web, a schedule, ...). The device enforces its own remote-use switch with it:
+    # anything not requested by this very device is remote.
+    requested_by_device: Optional[StrictStr] = Field(default=None, max_length=128)
 
 
 class ChannelClose(_Frame):
@@ -143,21 +148,21 @@ class Hello(_Frame):
     type: Literal["hello"] = "hello"
     channel: Dict[str, Any]
     kind: Dict[str, Any]                          # the kind descriptor (design 4.2)
-    oldest_seq: int = Field(ge=0)                 # first sequence still in the ring buffer (0 = nothing yet)
-    latest_seq: int = Field(ge=0)
+    oldest_seq: StrictInt = Field(ge=0)                 # first sequence still in the ring buffer (0 = nothing yet)
+    latest_seq: StrictInt = Field(ge=0)
 
 
 class DataOut(_Frame):
     type: Literal["data"] = "data"
-    first_seq: int = Field(ge=1)                  # item i of the frame has sequence first_seq + i
+    first_seq: StrictInt = Field(ge=1)                  # item i of the frame has sequence first_seq + i
     items: List[Item] = Field(max_length=MAX_ITEMS_PER_FRAME)
-    dropped: int = Field(default=0, ge=0)
+    dropped: StrictInt = Field(default=0, ge=0)
 
 
 class Gap(_Frame):
     type: Literal["gap"] = "gap"
-    from_seq: int = Field(ge=1)                   # both inclusive: exactly the missed sequences
-    to_seq: int = Field(ge=1)
+    from_seq: StrictInt = Field(ge=1)                   # both inclusive: exactly the missed sequences
+    to_seq: StrictInt = Field(ge=1)
 
     @model_validator(mode="after")
     def _ordered(self) -> "Gap":

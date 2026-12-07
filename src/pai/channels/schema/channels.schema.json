@@ -44,6 +44,11 @@
           "title": "Dropped",
           "type": "integer"
         },
+        "final": {
+          "default": false,
+          "title": "Final",
+          "type": "boolean"
+        },
         "items": {
           "items": {
             "additionalProperties": true,
@@ -190,6 +195,19 @@
           "additionalProperties": true,
           "title": "Params",
           "type": "object"
+        },
+        "requested_by_device": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Requested By Device"
         },
         "type": {
           "const": "channel.open",

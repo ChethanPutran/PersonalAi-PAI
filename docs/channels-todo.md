@@ -29,8 +29,8 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
 ## Phase 1: server control plane (no device, no app)
 - [x] `src/pai/channels/models.py`: `Channel`, `ChannelState`, frame models (`ChannelOpen`, `ChannelData`, `ChannelEvent`, subscriber frames). (PR 1)
 - [x] One canonical protocol schema: JSON Schema for every frame and the kind descriptor (`src/pai/channels/schema/`); Python, the device and Dart tests all validate shared fixture frames against it (no three hand-written copies). (PR 1: schema, fixtures and Python tests; the device and Dart conformance tests come with their own PRs)
-- [ ] `src/pai/channels/ring.py`: bounded ring buffer by items AND bytes, server-assigned `seq`, `read_from(seq)` returning data + gap.
-  - Tests: bounds hold under load, item-level sequence numbers (`first_seq + i`), `from_seq` inclusive, gap range inclusive and exact, `from_seq > latest_seq + 1` is an error, duplicates ignored by a reconnecting reader.
+- [x] `src/pai/channels/ring.py`: bounded ring buffer by items AND bytes, server-assigned `seq`, `read_from(seq)` returning data + gap. (PR 2, plus `replay_frames`: gap first, then data frames cut by item count and bytes)
+  - Tests (done in PR 2): bounds hold under load, item-level sequence numbers (`first_seq + i`), `from_seq` inclusive, gap range inclusive and exact, `from_seq > latest_seq + 1` is an error, duplicates ignored by a reconnecting reader.
 - [x] `src/pai/channels/kinds/__init__.py`: `ChannelKind` protocol + registry (`validate`, `authorize`, `limits`, `backlog`). (PR 1: `validate_params`, `validate_item`, `path_of`; `authorize` arrives with the service)
 - [x] Kind descriptor model (design 4.2): `name`, `version`, `content_type`, `params_schema`, `item_schema`, `delivery`, `transport`, `requires`; `log.tail/1` descriptor; validate params against it. (PR 1)
 - [ ] Validate device frames against the descriptor's `item_schema` and size limits before they enter the ring buffer; count and drop mismatches.
@@ -65,22 +65,24 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
 - [ ] Tests: routes (401, 404 for another user, 409s with plain messages), WebSocket replay and resume, restart closes channels, ticket is single-use / expires / is bound to its channel and user, and two concurrent connections with one ticket: exactly one wins.
 
 ## Phase 3: device reader (`pai-device`)
-- [ ] `device/src/pai_device/channels/log_tail.py`: pure bounded reader (backlog from the last 64 KiB live / 256 KiB snapshot, follow by `stat` polling at 250 ms,
+- [x] `device/src/pai_device/channels/log_tail.py`: pure bounded reader (backlog from the last 64 KiB live / 256 KiB snapshot, follow by `stat` polling at 250 ms,
       partial-line handling, line cap, UTF-8 replace, ANSI strip, redaction, rotation / truncation / missing-file events, rate limiter with `dropped`).
-- [ ] Layered redaction in `device/src/pai_device/channels/redact.py`: built-in defaults + Files plugin `redactPatterns` + `redact_extra` from the open frame;
+- [x] Layered redaction in `device/src/pai_device/channels/redact.py`: built-in defaults + Files plugin `redactPatterns` + `redact_extra` from the open frame;
       the merged list only grows (a request can never remove a built-in or per-device pattern); pattern bounds as in `pai.watch`. Reused by the watch failure context (phase 5b).
 - [ ] Files plugin setting `redactPatterns` (list of regexes): manifest + `manifest.schema.json` + `manifest_models.py` together (`tests/plugins/test_manifest_schema.py`),
+      (the device already reads `redactPatterns` from the Files values; the manifest/schema/settings change is still to do)
       `pai-validate-manifests plugin_registry/plugins`, settings UI field; follow the repo's plugin version convention.
-- [ ] Device: keep the `allow_log_streaming` value (fail closed until the backend reports it), re-check before opening, close open channels when it turns off.
-- [ ] `channel_path_refusal`: Files plugin installed and enabled, only allowed folders, no default fallback, never secrets/system folders;
+- [x] Device: keep the `allow_log_streaming` value (fail closed until the backend reports it), re-check before opening, close open channels when it turns off.
+- [x] `channel_path_refusal`: Files plugin installed and enabled, only allowed folders, no default fallback, never secrets/system folders;
       share code with `transfer_refusal` (move the common part to `pai_device/path_policy.py`).
-- [ ] Snapshot mode in the reader: one bounded backlog read, then `snapshot_done`; `file_missing` ends it with a plain message.
-- [ ] `device/src/pai_device/channels/runner.py`: handle `channel.open` / `channel.close`, one task per channel, bounded batching (200 ms),
+- [x] Snapshot mode in the reader: one bounded backlog read, then `snapshot_done`; `file_missing` ends it with a plain message.
+- [x] `device/src/pai_device/channels/runner.py`: handle `channel.open` / `channel.close`, one task per channel, bounded batching (200 ms),
       stop reading when closed or the WebSocket drops, re-validate every spec, enforce the device's own remote-use switch.
 - [ ] Advertise the versioned kinds the device can produce, `"channels": ["log.tail/1"]`, in the capability report / `connected` handling; bump the agent version via `[tool.pai.versions]` + `pai-sync-versions --write`.
-- [ ] Source lease on the device: stop the reader and forget the channel when no server frame arrives for `lease_s` or the WebSocket drops. Test: simulate a backend crash (no keepalive) and assert the reader stops and the file is closed.
-- [ ] Log "log tail of <path> started by <device>" and "stopped" lines.
-- [ ] Tests (`device/tests/test_channels.py`): rotation, truncation, partial and over-long lines, binary garbage, ANSI, redaction (default set, per-device patterns, per-channel extras; extras cannot weaken the others),
+      (done: `agent_ready` carries `channels`; the agent version bump is still to do)
+- [x] Source lease on the device: stop the reader and forget the channel when no server frame arrives for `lease_s` or the WebSocket drops. Test: simulate a backend crash (no keepalive) and assert the reader stops and the file is closed.
+- [x] Log "log tail of <path> started by <device>" and "stopped" lines.
+- [x] Tests (`device/tests/test_channels.py`): rotation, truncation, partial and over-long lines, binary garbage, ANSI, redaction (default set, per-device patterns, per-channel extras; extras cannot weaken the others),
       rate limiting and `dropped`, snapshot mode (backlog only, then done), file missing then back, symlink out of the allowed folder, no Files plugin, no allowed folder, secret folder.
 
 ## Phase 4: round trip and hardening (server + real device runner)
