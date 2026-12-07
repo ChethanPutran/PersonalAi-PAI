@@ -1,5 +1,8 @@
 # Backend tests + the admin UI's JavaScript unit tests + the Flutter app's analyzer and tests.
 #
+# A small `changes` job decides which side a change touches, so a frontend-only PR does not install torch and run the
+# backend suite (and the other way round). Both jobs run on manual runs and whenever the diff cannot be worked out.
+#
 # Two files are skipped because they call APIs that changed (see "Known Issues" in CLAUDE.md):
 #   tests/memory/test_memory.py, tests/tasks/test_task_fail_undelivered.py
 # tests/leaks measures process-wide heap growth, so it runs in its own pytest process (it is order-sensitive).
@@ -47,7 +50,47 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Which side changed?
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          backend=true
+          frontend=true
+          if [ "$EVENT" != "workflow_dispatch" ] && [ -n "$BASE" ] && [ "$BASE" != "0000000000000000000000000000000000000000" ] \
+             && files=$(git diff --name-only "$BASE" "$HEAD"); then
+            backend=false
+            frontend=false
+            while IFS= read -r f; do
+              case "$f" in
+                .github/workflows/tests.yml) backend=true; frontend=true ;;
+                frontend/*) frontend=true ;;
+                scripts/check_commit_msg.py) ;;
+                src/*|tests/*|device/*|prompts/*|config/*|scripts/*|pyproject.toml|uv.lock|pytest.ini) backend=true ;;
+              esac
+            done <<< "$files"
+          fi
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "backend=$backend frontend=$frontend"
+
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Tests that start the app need these settings to exist. They are throwaway CI-only values, not real secrets.
@@ -93,6 +136,8 @@ jobs:
         run: pytest tests/leaks -q -p no:cacheprovider
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
