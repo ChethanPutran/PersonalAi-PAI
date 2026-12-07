@@ -7,6 +7,9 @@ import 'transfer/transfer_api.dart';
 import 'transfer/transfer_handler.dart';
 import 'transfer/transfer_policy.dart';
 import 'transfer/transfer_tracker.dart';
+import 'channels/channel_api.dart';
+import 'channels/log_streaming.dart';
+import 'ui/channels/start_log_sheet.dart';
 import 'ui/transfers/transfers_screen.dart';
 import 'ui/documents/documents_screen.dart';
 import 'documents/uploads_api.dart';
@@ -114,6 +117,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   /// What the owner allows other devices to do to this one (pushed by the backend; see
   /// [RemoteAccessController]) and the device-side handling of install requests.
   RemoteAccessController? _remoteAccess;
+  HttpChannelApi? _channelApi;             // live logs (lib/channels): started only by the user, from the Agents screen
+  LogStreamingController? _logStreaming;   // this device's "Allow log streaming" switch
   RemoteLifecycle? _remoteLifecycle;
 
   ProfileService? _profileService;
@@ -190,6 +195,14 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     final context = _navigatorKey.currentContext;
     if (context == null || !context.mounted) return;
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(api: HttpDocumentUploadsApi(api))));
+  }
+
+  /// "Live log": the user picks a device and a file; nothing else starts a channel.
+  void _openLiveLog() {
+    final channelApi = _channelApi;
+    final context = _navigatorKey.currentContext;
+    if (channelApi == null || context == null || !context.mounted) return;
+    openLiveLog(context, api: channelApi, devices: () => _deviceRepository?.devices ?? const [], thisDeviceId: deviceId);
   }
 
   void _openTransfers() {
@@ -346,6 +359,10 @@ if (context == null || !mounted) {
       // The owner's switches for THIS device. Nothing remote is allowed until the backend says so.
       _remoteAccess?.dispose();
       final remoteAccess = RemoteAccessController(api: api, deviceId: id);
+      _logStreaming?.dispose();
+      final channelApi = HttpChannelApi(api);
+      final logStreaming = LogStreamingController(api: channelApi, deviceId: id);
+      unawaited(logStreaming.refresh());
 
       // WebSocket.
       final connection = DeviceConnectionService(
@@ -493,6 +510,8 @@ if (context == null || !mounted) {
         _pluginManager = pluginManager;
         _connectionService = connection;
         _remoteAccess = remoteAccess;
+        _channelApi = channelApi;
+        _logStreaming = logStreaming;
         _remoteLifecycle = remoteLifecycle;
         _dispatcher = dispatcher;
         _chatService = chatService;
@@ -1126,6 +1145,9 @@ Future<void> _refreshDevicesAfterConnect() async {
     _remoteLifecycle = null;
     _remoteAccess?.dispose();
     _remoteAccess = null;
+    _logStreaming?.dispose();
+    _logStreaming = null;
+    _channelApi = null;
     api.deviceId = null;
     _testTaskRunner = null;
     _pluginManager = null;
@@ -1316,7 +1338,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         service: _taskService!,
         live: _taskEventStream,
       ),
-      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments),
+      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments, onOpenLiveLog: _openLiveLog),
       PluginsScreen(
         manager: _pluginManager!,
         deviceRepository: _deviceRepository!,
@@ -1336,6 +1358,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         settings: _settingsService,
         currentDeviceId: deviceId,
         remoteAccess: _remoteAccess,
+        logStreaming: _logStreaming,
         account: _accountService,
         onLogout: _logout,
         serverSection: _serverSection(signedIn: true),
