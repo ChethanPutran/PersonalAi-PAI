@@ -123,12 +123,13 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
       capability result show only that lines exist, never the lines; the app reads them at `GET /watches/{id}/failure-context`.)
 - [x] Never give the context to an LLM prompt or memory (untrusted data): `PromptGuard` / `MemoryGuard` tests.
 - [x] App: **Show log** on a watch card opens a snapshot (finished/failed) or a live channel (running) on the watch's log path. (PR 6a: Watches screen, opened from the Agents screen.)
-- [ ] Tests: context captured and redacted, caps enforced, retention expiry, off by default, another user's watch = not found, path policy refusal.
+- [x] Tests: context captured and redacted, caps enforced, retention expiry, off by default, another user's watch = not found, path policy refusal. (PR 6b)
 - [ ] Document the "not covered" cases in the UI text (no watch and rotated log, terminal-only output, unknown exit code).
 
 ## Phase 5c: views (design 4.4)
 - [ ] Shared view spec and JSON schema (operators `filter`, `extract`, `map`, `window`, `downsample`, `chart`, `table`; at most 8 per view); typed by content type with a type check before running. One schema for the UI, natural language and tests.
-- [ ] Tier A in the app: log window tools first (search, filter, highlight by level, pause, copy), then `extract` + `window` + `chart` over the local buffer; re-run over the buffer on every edit; downsample old chart points.
+- [x] Tier A, step 1 (PR 7a): log window tools in the app: search (plain or regex) and filter by level (All / Warnings+ / Errors), match and level highlighting, pause, wrap, copy of what the filter shows. `frontend/lib/channels/log_filter.dart`: patterns bounded like a watch's (200 chars, no repeated group inside a repeat), 2,000 characters searched per line, 150 ms budget per pass over the buffer (stops with a plain message, newest matches kept).
+- [ ] Tier A, step 2: `extract` + `window` + `chart` over the local buffer; re-run over the buffer on every edit; downsample old chart points.
 - [ ] Operator evaluator with bounds: watch-pattern rules (count, length, no nested quantifiers), CPU budget per item and per view, output cap; a view over budget stops with a plain message.
 - [ ] Chart and table renderers registered by final content type in the renderer registry.
 - [ ] Saved view presets, local to the app (per user).

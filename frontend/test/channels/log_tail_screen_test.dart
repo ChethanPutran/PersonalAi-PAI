@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pai_mobile/channels/channel_api.dart';
 import 'package:pai_mobile/channels/channel_session.dart';
@@ -376,6 +377,115 @@ void main() {
     expect(posts.single['device_id'], 'srv');
     expect(jsonEncode(posts.single).contains('token'), isFalse);
   });
+  group('search and filter', () {
+    Future<Env> withLines(WidgetTester tester) async {
+      final env = Env();
+      await open(tester, env);
+      env.sock.send(hello());
+      env.sock.send(data(1, ['INFO starting', 'step 1 loss=2.1', 'WARNING slow disk', 'step 2 loss=1.9', 'ERROR boom']));
+      await settle(tester);
+      return env;
+    }
+
+    testWidgets('the search bar is hidden until asked for, and closing it clears the filter', (tester) async {
+      await withLines(tester);
+      expect(find.byKey(const Key('search-bar')), findsNothing);
+      await tester.tap(find.byKey(const Key('search')));
+      await settle(tester);
+      expect(find.byKey(const Key('search-bar')), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('search-field')), 'step');
+      await settle(tester);
+      expect(find.text('INFO starting'), findsNothing);
+      await tester.tap(find.byKey(const Key('search')));
+      await settle(tester);
+      expect(find.byKey(const Key('search-bar')), findsNothing);
+      expect(find.text('INFO starting'), findsOneWidget);
+    });
+
+    testWidgets('typing filters the lines and says how many matched', (tester) async {
+      await withLines(tester);
+      await tester.tap(find.byKey(const Key('search')));
+      await settle(tester);
+      await tester.enterText(find.byKey(const Key('search-field')), 'loss');
+      await settle(tester);
+      expect(find.byKey(const Key('search-count')), findsOneWidget);
+      expect(find.text('2 of 5 lines'), findsOneWidget);
+      expect(find.textContaining('WARNING slow disk'), findsNothing);
+      expect(find.textContaining('step 1 loss=2.1', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('no match says so; a new line that matches appears live', (tester) async {
+      final env = await withLines(tester);
+      await tester.tap(find.byKey(const Key('search')));
+      await settle(tester);
+      await tester.enterText(find.byKey(const Key('search-field')), 'nothing like this');
+      await settle(tester);
+      expect(find.byKey(const Key('log-empty')), findsOneWidget);
+      expect(find.text('No line matches.'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('search-field')), 'checkpoint');
+      await settle(tester);
+      env.sock.send(data(6, ['saved checkpoint 500']));
+      await settle(tester);
+      expect(find.textContaining('saved checkpoint 500', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('the level choices keep that level and worse', (tester) async {
+      await withLines(tester);
+      await tester.tap(find.byKey(const Key('search')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('level-error')));
+      await settle(tester);
+      expect(find.text('ERROR boom'), findsOneWidget);
+      expect(find.text('WARNING slow disk'), findsNothing);
+      await tester.tap(find.byKey(const Key('level-warn')));
+      await settle(tester);
+      expect(find.text('WARNING slow disk'), findsOneWidget);
+      expect(find.text('step 1 loss=2.1'), findsNothing);
+      await tester.tap(find.byKey(const Key('level-all')));
+      await settle(tester);
+      expect(find.text('step 1 loss=2.1'), findsOneWidget);
+    });
+
+    testWidgets('a dangerous pattern is refused in plain words and the lines stay as they were', (tester) async {
+      await withLines(tester);
+      await tester.tap(find.byKey(const Key('search')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('search-regex')));
+      await settle(tester);
+      await tester.enterText(find.byKey(const Key('search-field')), '(a+)+');
+      await settle(tester);
+      expect(find.textContaining('very slow'), findsOneWidget);
+      expect(find.text('INFO starting'), findsOneWidget);
+      expect(find.text('5 lines'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('search-field')), 'ERROR|WARN');
+      await settle(tester);
+      expect(find.text('2 of 5 lines'), findsOneWidget);
+    });
+
+    testWidgets('Copy copies what the filter shows, not the whole buffer', (tester) async {
+      await withLines(tester);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+        return null;
+      });
+      await tester.tap(find.byKey(const Key('search')));
+      await settle(tester);
+      await tester.enterText(find.byKey(const Key('search-field')), 'step');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('copy')));
+      await settle(tester);
+      expect(copied, 'step 1 loss=2.1\nstep 2 loss=1.9');
+    });
+
+    testWidgets('an error line is drawn in the error colour and an info line is not', (tester) async {
+      await withLines(tester);
+      Color? colorOf(String t) => tester.widget<Text>(find.text(t)).style?.color;
+      expect(colorOf('ERROR boom'), isNotNull);
+      expect(colorOf('WARNING slow disk'), Colors.orange);
+      expect(colorOf('INFO starting'), isNull);
+    });
+  });
 }
 
 class _Recorder extends ApiClient {
@@ -386,4 +496,5 @@ class _Recorder extends ApiClient {
     posts.add(body);
     return {'id': 'chn_0000000000000009'};
   }
+
 }

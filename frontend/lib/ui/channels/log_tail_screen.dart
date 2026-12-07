@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../channels/channel_api.dart';
 import '../../channels/channel_frames.dart';
 import '../../channels/channel_session.dart';
+import '../../channels/log_filter.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 
@@ -39,6 +40,12 @@ class _LogTailScreenState extends State<LogTailScreen> {
   bool _follow = true;
   bool _wrap = true;
   bool _restarting = false;
+  bool _searching = false;
+  LogFilter _filter = const LogFilter();
+  final _query = TextEditingController();
+  CompiledLogFilter? _compiled;           // null while the query is unusable (then the lines are shown unfiltered)
+  FilterResult? _result;
+  Object? _resultFor;                     // (lines identity, length, filter) the cached result belongs to
   String? _restartError;
 
   @override
@@ -74,6 +81,7 @@ class _LogTailScreenState extends State<LogTailScreen> {
     _s.removeListener(_changed);
     _s.dispose();
     _scroll.dispose();
+    _query.dispose();
     super.dispose();
   }
 
@@ -112,15 +120,37 @@ class _LogTailScreenState extends State<LogTailScreen> {
     if (mounted) setState(() => _restarting = false);
   }
 
+  void _setFilter(LogFilter f) {
+    setState(() {
+      _filter = f;
+      _compiled = f.compile();
+      _resultFor = null;
+    });
+  }
+
+  /// The lines to show: filtered once per change of lines or filter, never per frame.
+  FilterResult _visible(List<LogLine> lines) {
+    final key = Object.hash(identityHashCode(lines), lines.length, lines.isEmpty ? 0 : lines.last.seq, _filter);
+    if (_resultFor != key || _result == null) {
+      final c = _compiled;
+      _result = (c == null || _filter.isEmpty) ? FilterResult(lines, total: lines.length) : c.apply(lines);
+      _resultFor = key;
+    }
+    return _result!;
+  }
+
   Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: _s.lines.map((l) => l.text).join('\n')));
+    final shown = _visible(_s.lines).lines;
+    await Clipboard.setData(ClipboardData(text: shown.map((l) => l.text).join('\n')));
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied the lines on screen.')));
   }
 
   @override
   Widget build(BuildContext context) {
     final s = _s;
-    final lines = s.lines;
+    final all = s.lines;
+    final result = _visible(all);
+    final lines = result.lines;
     return HudScaffold(
       appBar: HudAppBar(title: widget.title, actions: [
         Padding(padding: const EdgeInsets.only(right: PaiSpacing.xs), child: Center(child: _LiveChip(session: s))),
@@ -131,28 +161,37 @@ class _LogTailScreenState extends State<LogTailScreen> {
             onPressed: s.ended ? null : (s.paused ? s.resume : s.pause)),
         HudIconButton(
             key: const Key('wrap'), tooltip: _wrap ? 'Do not wrap lines' : 'Wrap lines', icon: Icons.wrap_text, onPressed: () => setState(() => _wrap = !_wrap)),
+        HudIconButton(
+            key: const Key('search'),
+            tooltip: _searching ? 'Close search' : 'Search and filter',
+            icon: _searching ? Icons.search_off : Icons.search,
+            onPressed: () {
+              setState(() => _searching = !_searching);
+              if (!_searching) {
+                _query.clear();
+                _setFilter(const LogFilter());
+              }
+            }),
         HudIconButton(key: const Key('copy'), tooltip: 'Copy', icon: Icons.copy, onPressed: lines.isEmpty ? null : _copy),
         HudIconButton(key: const Key('stop'), tooltip: 'Stop', icon: Icons.stop_circle_outlined, onPressed: s.ended ? null : _stop),
       ]),
       body: Column(children: [
         ..._banners(context, s),
+        if (_searching) _searchBar(context, result, all.length),
         Expanded(
           child: Stack(children: [
             lines.isEmpty
                 ? Center(
-                    child: Text(s.ended ? 'No lines.' : 'Waiting for lines…', style: TextStyle(color: context.pai.muted)))
+                    child: Text(
+                        all.isNotEmpty && !_filter.isEmpty ? 'No line matches.' : (s.ended ? 'No lines.' : 'Waiting for lines…'),
+                        key: const Key('log-empty'),
+                        style: TextStyle(color: context.pai.muted)))
                 : ListView.builder(
                     key: const Key('log-list'),
                     controller: _scroll,
                     padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.sm, vertical: PaiSpacing.xs),
                     itemCount: lines.length,
-                    itemBuilder: (_, i) => Text(
-                      lines[i].text,
-                      softWrap: _wrap,
-                      maxLines: _wrap ? null : 1,
-                      overflow: _wrap ? null : TextOverflow.ellipsis,
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5, height: 1.35),
-                    ),
+                    itemBuilder: (_, i) => _lineWidget(context, lines[i].text),
                   ),
             if (!_follow && !s.paused && lines.isNotEmpty)
               Positioned(
@@ -175,6 +214,85 @@ class _LogTailScreenState extends State<LogTailScreen> {
           child: Text('Secrets are masked before lines leave the device, but masking is not a guarantee.',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: context.pai.muted)),
         ),
+      ]),
+    );
+  }
+
+  Widget _lineWidget(BuildContext context, String text) {
+    final base = TextStyle(fontFamily: 'monospace', fontSize: 12.5, height: 1.35, color: _levelColor(context, levelOf(text)));
+    final ranges = _compiled?.ranges(text) ?? const [];
+    final wrap = _wrap;
+    if (ranges.isEmpty) {
+      return Text(text, softWrap: wrap, maxLines: wrap ? null : 1, overflow: wrap ? null : TextOverflow.ellipsis, style: base);
+    }
+    final spans = <TextSpan>[];
+    var at = 0;
+    for (final r in ranges) {
+      if (r.start > at) spans.add(TextSpan(text: text.substring(at, r.start)));
+      spans.add(TextSpan(text: text.substring(r.start, r.end), style: const TextStyle(backgroundColor: Color(0x66FFC107), fontWeight: FontWeight.w700)));
+      at = r.end;
+    }
+    if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+    return Text.rich(TextSpan(style: base, children: spans),
+        softWrap: wrap, maxLines: wrap ? null : 1, overflow: wrap ? null : TextOverflow.ellipsis);
+  }
+
+  Color? _levelColor(BuildContext context, LogLevel? level) => switch (level) {
+        LogLevel.error => Theme.of(context).colorScheme.error,
+        LogLevel.warn => Colors.orange,
+        LogLevel.debug => context.pai.muted,
+        _ => null,
+      };
+
+  Widget _searchBar(BuildContext context, FilterResult result, int total) {
+    final problem = _filter.problem;
+    return Container(
+      key: const Key('search-bar'),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.sm, vertical: PaiSpacing.xs),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: TextField(
+              key: const Key('search-field'),
+              controller: _query,
+              autofocus: true,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: _filter.regex ? 'Regular expression' : 'Search the lines',
+                errorText: problem,
+                errorMaxLines: 2,
+              ),
+              onChanged: (v) => _setFilter(_filter.copyWith(query: v)),
+            ),
+          ),
+          Tooltip(
+            message: 'Regular expression',
+            child: FilterChip(
+              key: const Key('search-regex'),
+              label: const Text('.*'),
+              selected: _filter.regex,
+              onSelected: (v) => _setFilter(_filter.copyWith(regex: v)),
+            ),
+          ),
+        ]),
+        const SizedBox(height: PaiSpacing.xs),
+        Wrap(spacing: PaiSpacing.xs, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          for (final (key, label, level) in [('level-all', 'All', null), ('level-warn', 'Warnings+', LogLevel.warn), ('level-error', 'Errors', LogLevel.error)])
+            ChoiceChip(
+              key: Key(key),
+              label: Text(label),
+              selected: _filter.minLevel == level,
+              onSelected: (_) => _setFilter(_filter.copyWith(minLevel: level)),
+            ),
+          Text(
+            _filter.isEmpty || problem != null
+                ? '$total lines'
+                : '${result.lines.length} of $total lines${result.stoppedEarly ? ' (stopped: too slow, simplify the search)' : ''}',
+            key: const Key('search-count'),
+            style: TextStyle(fontSize: 12, color: context.pai.muted),
+          ),
+        ]),
       ]),
     );
   }
