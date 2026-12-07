@@ -44,6 +44,7 @@ from ..indexer import DocumentIndexer, enabled as index_enabled, policy_changed 
 from ..plugins import DevicePluginManager
 from ..transfer import TransferHandler
 from ..transfer.client import TransferClient
+from ..files_policy import strict_refusal
 from ..watch import WatchRunner
 from ..watch.policy import path_refusal as watch_path_refusal
 from ..transport import APIClient, WSClient, sha256_file
@@ -136,7 +137,10 @@ class DeviceAgent:
         # report; the log folder rules are the Files plugin's, when the user set them.
         self.watches = WatchRunner(
             send=lambda frame: self.ws.send(frame),
-            path_refusal=lambda p: watch_path_refusal(p, self.plugin_configs.get("files")))
+            path_refusal=lambda p: watch_path_refusal(p, self.plugin_configs.get("files")),
+            device_patterns=lambda: (self.plugin_configs.get("files") or {}).get("redactPatterns"),
+            context_refusal=lambda p: strict_refusal(p, self.plugin_configs.get("files"), "files.read",
+                                                     self.plugins.has("files"), what="saving the last log lines"))
         # Document search (Files plugin "Index documents"): own task, woken by settings changes.
         self._index_wake = asyncio.Event()
         self._index_ok_once = False

@@ -338,6 +338,7 @@ Things that bit before, so they do not come back:
 ## Watchers (long-running jobs)
 
 - "Tell me when my training finishes or fails" is `watch.create` (builtin, `src/pai/watch/`, see its README): the DEVICE (`pai-device`, `device/src/pai_device/watch/`) checks a process and/or a log tail locally and sends `watch.report` events; the server (`WatchService`) keeps the latest sample (`watch.status` answers "how is it going?"), and pushes finished / failed / stuck / lost notifications. No LLM runs while nothing happens.
+- Failure context (opt-in per watch, owner's switch in the app, NOT a `watch.create` parameter): the device saves the redacted last lines of the log when the job fails; the server keeps them `watch.failure_context_retention_hours` (48) and serves them only at `GET /watches/{id}/failure-context`, never in a view, summary, notification or capability result.
 - Safety: remote creation needs the device's remote-use switch; the device re-validates specs and applies the Files folder rules; `watch.*` is never an agent tool. Tests: `.venv/bin/python -m pytest tests/watch device/tests/test_watch.py -q`.
 
 ## File transfer between devices

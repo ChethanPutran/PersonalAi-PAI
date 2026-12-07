@@ -17,6 +17,10 @@ class WatchView {
     required this.summary,
     this.logPath,
     this.createdAt,
+    this.contextEnabled = false,
+    this.contextSaved = false,
+    this.contextNoted = false,
+    this.contextLines = 20,
   });
 
   final String id;
@@ -27,6 +31,12 @@ class WatchView {
   final String summary;      // one plain sentence from the server
   final String? logPath;     // the watched log file, when the watch has one
   final DateTime? createdAt;
+  final bool contextEnabled;  // keep the last lines of the log if the job fails (the owner's choice, off by default)
+  final bool contextSaved;    // lines were saved when it failed
+  final bool contextNoted;    // the device could not save them and said why
+  final int contextLines;
+
+  bool get hasSavedContext => contextSaved || contextNoted;
 
   bool get isRunning => status == 'active';
 
@@ -41,6 +51,8 @@ class WatchView {
     final spec = raw['spec'];
     final log = spec is Map ? spec['log'] : null;
     final path = log is Map && log['path'] is String ? log['path'] as String : null;
+    final ctx = raw['failure_context'];
+    final lines = spec is Map && spec['context_lines'] is int ? spec['context_lines'] as int : 20;
     return WatchView(
       id: id,
       name: raw['name'] is String && (raw['name'] as String).isNotEmpty ? raw['name'] as String : 'Watch',
@@ -50,6 +62,31 @@ class WatchView {
       summary: raw['summary'] is String ? raw['summary'] as String : '',
       logPath: path,
       createdAt: raw['created_at'] is String ? DateTime.tryParse(raw['created_at'] as String) : null,
+      contextEnabled: ctx is Map && ctx['enabled'] == true,
+      contextSaved: ctx is Map && ctx['saved'] == true,
+      contextNoted: ctx is Map && ctx['noted'] == true,
+      contextLines: lines,
+    );
+  }
+}
+
+/// The last lines of a failed job's log that the device saved (redacted there, deleted by the server after a while).
+@immutable
+class FailureContext {
+  const FailureContext({required this.lines, this.note, this.capturedAt, this.expiresAt});
+  final List<String> lines;
+  final String? note;          // why nothing was saved, in the device's words
+  final DateTime? capturedAt;
+  final DateTime? expiresAt;
+
+  static FailureContext parse(Object? raw) {
+    if (raw is! Map) return const FailureContext(lines: []);
+    DateTime? at(String k) => raw[k] is String ? DateTime.tryParse(raw[k] as String) : null;
+    return FailureContext(
+      lines: raw['lines'] is List ? [for (final l in raw['lines'] as List) if (l is String) l] : const [],
+      note: raw['note'] is String && (raw['note'] as String).isNotEmpty ? raw['note'] as String : null,
+      capturedAt: at('captured_at'),
+      expiresAt: at('expires_at'),
     );
   }
 }
@@ -59,6 +96,10 @@ abstract class WatchApi {
   Future<List<WatchView>> list();
   Future<void> stop(String id);
   Future<void> remove(String id);
+
+  /// The owner's switch: keep the last lines of this running job's log if it fails.
+  Future<void> setFailureContext(String id, bool enabled);
+  Future<FailureContext> failureContext(String id);
 }
 
 class HttpWatchApi implements WatchApi {
@@ -81,6 +122,14 @@ class HttpWatchApi implements WatchApi {
   Future<void> remove(String id) async {
     await api.delete('/watches/$id');
   }
+
+  @override
+  Future<void> setFailureContext(String id, bool enabled) async {
+    await api.put('/watches/$id/failure-context', {'enabled': enabled});
+  }
+
+  @override
+  Future<FailureContext> failureContext(String id) async => FailureContext.parse(await api.get('/watches/$id/failure-context'));
 }
 
 /// What "Show log" asks for: a live channel while the job runs, a snapshot of the end of the file once it is over.

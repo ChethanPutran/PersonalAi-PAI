@@ -49,6 +49,7 @@ class Compiled:
     error: List["re.Pattern[str]"] = field(default_factory=list)
     progress: Optional["re.Pattern[str]"] = None
     stall_seconds: Optional[int] = None
+    context_lines: int = 0                  # > 0: keep this many of the log's last lines when the job fails or exits
 
 
 def validate_spec(spec: Dict[str, Any]) -> Compiled:
@@ -75,6 +76,11 @@ def validate_spec(spec: Dict[str, Any]) -> Compiled:
                 raise SpecError("progress_pattern needs a named group")
         st = log.get("stall_seconds")
         c.stall_seconds = int(st) if isinstance(st, (int, float)) and st >= 30 else None
+    if spec.get("context_on_failure") is True:
+        n = spec.get("context_lines", 20)
+        if not log or not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 50:
+            raise SpecError("failure context needs a log file and 1..50 lines")
+        c.context_lines = n
     return c
 
 

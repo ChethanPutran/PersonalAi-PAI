@@ -376,6 +376,8 @@ it never trusts sequence numbers or sizes from the device. `dropped` is how many
 - `source_error` on a live channel ends it (`live -> closed`, reason `source_error`, trigger `source_ended`) with the device's own words as the message.
 - `POST /channels` refuses in this order: not found, remote use, offline, kind support, Gate B (`PUT /devices/{id}/log-streaming`, owner only, audited), Files plugin, limits.
 
+- Failure context (8.2) as built: the owner switches it on for a running watch in the app (`PUT /watches/{id}/failure-context`, audited), not through `watch.create`; the server keeps the lines in the watch's JSON `flags` (no migration) and returns them only at `GET /watches/{id}/failure-context`, never in a view, summary, notification or capability result. The device refuses (with a short reason instead of lines) when the Files plugin is missing, the folder is not allowed or a redaction pattern is bad.
+
 ### Server -> subscriber (`WS /channels/{id}/stream?from_seq=N`)
 
 ```json

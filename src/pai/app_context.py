@@ -361,6 +361,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     from pai.watch.store import SqlWatchStore
     watch_service = WatchService(
         store=SqlWatchStore(database.sessionmaker), devices=device_manager,
+        context_retention_hours=config.watch.failure_context_retention_hours,
         notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager))
     for cap in build_watch_capabilities(watch_service):
         builtin_registry.register(cap)

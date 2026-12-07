@@ -16,6 +16,7 @@ from pai.config.models.features import FeatureFlagsConfig
 from pai.config.models.prompts import PromptsConfig
 from pai.config.models.redis import RedisConfig
 from pai.config.models.channels import ChannelsConfig
+from pai.config.models.watch import WatchConfig
 from pai.config.models.llm import LLMCostConfig, LLMProviderConfig, ModelPrice
 from pai.config.models.memory import MemoryConfig
 from pai.config.models.plugin import PluginConfig
@@ -160,6 +161,7 @@ class Config(BaseSettings):
     # The model registry: which models exist, their capabilities and prices (config/models.yaml).
     models_file: str = "config/models.yaml"
     llm_cost: LLMCostConfig = Field(default_factory=LLMCostConfig)
+    watch: WatchConfig = Field(default_factory=WatchConfig)     # watches on long-running jobs (pai.watch)
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)     # live log channels (pai.channels)
     executor: ExecutorConfig
     plugins: PluginConfig

@@ -15,6 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 MAX_PATTERNS = 10
 MAX_PATTERN_LEN = 200
 MIN_INTERVAL, MAX_INTERVAL = 5, 3600
+# Failure context (opt-in): the last lines of the log kept when a watched job fails or exits. One bound on both sides.
+DEFAULT_CONTEXT_LINES, MAX_CONTEXT_LINES = 20, 50
+MAX_CONTEXT_LINE_BYTES, MAX_CONTEXT_TOTAL_BYTES = 4096, 16 * 1024
 
 # Used when a log watch names no error pattern: what a crashed training run usually leaves behind.
 DEFAULT_ERROR_PATTERNS = [
@@ -100,9 +103,15 @@ class WatchSpec(BaseModel):
     interval_seconds: int = Field(default=30, ge=MIN_INTERVAL, le=MAX_INTERVAL)
     notify_stall: bool = True
     expires_after_hours: int = Field(default=72, ge=1, le=24 * 30)
+    # Opt-in, off by default: keep the last `context_lines` of the log (redacted, size-capped) when the job fails or
+    # exits. It widens what leaves the device, so only the user sets it (app), never the planner (watch.create).
+    context_on_failure: bool = False
+    context_lines: int = Field(default=DEFAULT_CONTEXT_LINES, ge=1, le=MAX_CONTEXT_LINES)
 
     @model_validator(mode="after")
     def _target(self) -> "WatchSpec":
+        if self.context_on_failure and self.log is None:
+            raise ValueError("failure context needs a log file to read the lines from")
         if self.process is None and self.log is None:
             raise ValueError("a watch needs something to look at: a process and/or a log file")
         if self.log is not None and not self.log.error_patterns:

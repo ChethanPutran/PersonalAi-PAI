@@ -11,13 +11,15 @@ State machine (``apply_report``) is a pure function so it can be tested without 
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol
 
 from loguru import logger
 
-from pai.watch.models import CONDITIONS, WatchSpec
+from pai.watch.models import (
+    CONDITIONS, MAX_CONTEXT_LINE_BYTES, MAX_CONTEXT_LINES, MAX_CONTEXT_TOTAL_BYTES, WatchSpec)
 
 ACTIVE = "active"
 TERMINAL = ("finished", "error", "stopped", "expired")
@@ -90,6 +92,33 @@ def clean_sample(report: Dict[str, Any]) -> Dict[str, Any]:
     if report.get("matched"):
         out["matched"] = _s(report["matched"], 300)
     return out
+
+
+_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def clean_context(raw: Any, now: datetime) -> Optional[Dict[str, Any]]:
+    """What we keep of the last lines a device sends with a final report: text only, at most MAX_CONTEXT_LINES lines,
+    MAX_CONTEXT_LINE_BYTES per line, MAX_CONTEXT_TOTAL_BYTES in all (the newest lines win). The device has already
+    redacted them; this is only the server's own bound. A refusal ("could not capture it") is kept as a short note."""
+    if not isinstance(raw, dict):
+        return None
+    lines: List[str] = []
+    total = 0
+    for item in reversed(raw.get("lines") if isinstance(raw.get("lines"), list) else []):
+        if not isinstance(item, str):
+            continue
+        text = _CTRL.sub("", item).encode("utf-8", "replace")[:MAX_CONTEXT_LINE_BYTES].decode("utf-8", "ignore")
+        size = len(text.encode("utf-8"))
+        if len(lines) >= MAX_CONTEXT_LINES or total + size > MAX_CONTEXT_TOTAL_BYTES:
+            break
+        lines.append(text)
+        total += size
+    lines.reverse()
+    note = _s(_CTRL.sub(" ", raw["note"]), 200) if isinstance(raw.get("note"), str) and raw["note"] else None
+    if not lines and not note:
+        return None
+    return {"lines": lines, "note": note, "captured_at": now.isoformat()}
 
 
 # (progress value, its total): the pairs a training log usually prints. Named groups in the user's progress pattern.
@@ -239,6 +268,12 @@ def apply_report(rec: Dict[str, Any], report: Dict[str, Any], now: datetime) -> 
             ev = _event("recovered", rec, f"{name} is moving again", summarize(rec, now), quiet=True, now=now)
     if ev:
         rec["last_event"] = ev
+    if cond in ("finished", "error") and spec.context_on_failure:
+        # Kept apart from the sample and the event: it is never part of a summary, a notification or a capability
+        # result (those can reach a model); only the owner's REST call (`failure_context`) returns the lines.
+        saved = clean_context(report.get("context"), now)
+        if saved:
+            flags["failure_context"] = saved
     return ev
 
 
@@ -246,12 +281,14 @@ def apply_report(rec: Dict[str, Any], report: Dict[str, Any], now: datetime) -> 
 
 class WatchService:
     def __init__(self, *, store: WatchStore, devices: Any, notifier: Optional[Notifier] = None,
-                 clock: Callable[[], datetime] = utcnow, offline_grace: float = OFFLINE_GRACE_SECONDS) -> None:
+                 clock: Callable[[], datetime] = utcnow, offline_grace: float = OFFLINE_GRACE_SECONDS,
+                 context_retention_hours: float = 48.0) -> None:
         self._store = store
         self._devices = devices            # DeviceManager: get(id), is_connected(id), send(id, frame), list_devices(user)
         self._notifier = notifier
         self._clock = clock
         self._grace = offline_grace
+        self._retention = timedelta(hours=context_retention_hours)
         self._watches: Dict[str, Dict[str, Any]] = {}
         self._loop_task: Optional[asyncio.Task] = None
         self._lock = asyncio.Lock()
@@ -297,11 +334,33 @@ class WatchService:
             "eta_seconds": eta_seconds(rec, now),
             "running_for_seconds": int((now - rec["created_at"]).total_seconds()),
             "last_event": rec.get("last_event"),
+            "failure_context": self._context_state(rec),
             "created_at": rec["created_at"].isoformat(),
             "last_checked_at": rec["last_checked_at"].isoformat() if rec.get("last_checked_at") else None,
             "finished_at": rec["finished_at"].isoformat() if rec.get("finished_at") else None,
             "expires_at": rec["expires_at"].isoformat() if rec.get("expires_at") else None,
         }
+
+    def _context_state(self, rec: Dict[str, Any]) -> Dict[str, Any]:
+        """Whether it is on and whether lines are saved: never the lines (this view reaches chat and the planner)."""
+        saved = (rec.get("flags") or {}).get("failure_context")
+        spec = rec.get("spec") or {}
+        out: Dict[str, Any] = {"enabled": bool(spec.get("context_on_failure")), "saved": bool(saved and saved.get("lines")),
+                               "noted": bool(saved and saved.get("note"))}      # a flag only: the note text is for the app
+        if saved:
+            at = datetime.fromisoformat(saved["captured_at"])
+            out["captured_at"], out["expires_at"] = saved["captured_at"], (at + self._retention).isoformat()
+        return out
+
+    def failure_context(self, user_id: str, watch_id: str) -> Dict[str, Any]:
+        """The saved last lines of a failed job, for the owner's app only (REST). Not used by any capability."""
+        rec = self._own(user_id, watch_id)
+        saved = (rec.get("flags") or {}).get("failure_context") or {}
+        if not saved:
+            return {"lines": [], "note": None, "captured_at": None, "expires_at": None}
+        at = datetime.fromisoformat(saved["captured_at"])
+        return {"lines": list(saved.get("lines") or []), "note": saved.get("note"),
+                "captured_at": saved["captured_at"], "expires_at": (at + self._retention).isoformat()}
 
     def list(self, user_id: str, *, active_only: bool = False) -> List[Dict[str, Any]]:
         rows = [r for r in self._watches.values() if r["user_id"] == user_id
@@ -342,6 +401,19 @@ class WatchService:
             await self.sync_device(rec["device_id"])
         return self.view(rec)
 
+    async def set_failure_context(self, user_id: str, watch_id: str, *, enabled: bool, lines: int = 20) -> Dict[str, Any]:
+        """The owner's explicit choice (app): keep the last lines of this job's log if it fails. Never from chat."""
+        rec = self._own(user_id, watch_id)
+        if rec["status"] != ACTIVE:
+            raise ValueError("this watch is over; failure context can only be changed while it is running")
+        spec = WatchSpec.model_validate({**rec["spec"], "context_on_failure": bool(enabled), "context_lines": lines})
+        rec["spec"] = spec.model_dump(mode="json")
+        if not enabled:
+            (rec.get("flags") or {}).pop("failure_context", None)
+        await self._store.save(rec)
+        await self.sync_device(rec["device_id"])                  # the device restarts the watch with the new spec
+        return self.view(rec)
+
     async def forget(self, user_id: str, watch_id: str) -> None:
         rec = self._own(user_id, watch_id)
         if rec["status"] == ACTIVE:
@@ -379,6 +451,10 @@ class WatchService:
         """Time-based events: the device went quiet (lost), or the watch ran out of time (expired)."""
         now = self._clock()
         for rec in list(self._watches.values()):
+            saved = (rec.get("flags") or {}).get("failure_context")
+            if saved and now - datetime.fromisoformat(saved["captured_at"]) >= self._retention:
+                rec["flags"].pop("failure_context", None)         # retention: the lines are deleted, the record stays
+                await self._store.save(rec)
             if rec["status"] != ACTIVE:
                 continue
             if rec.get("expires_at") and now >= rec["expires_at"]:

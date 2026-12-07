@@ -112,14 +112,17 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
 - [x] `flutter analyze` clean. (no new findings; the repo's existing infos from the newer SDK are unchanged)
 
 ## Phase 5b: post-mortem for failed jobs (watch integration, design 8.2)
-- [ ] `src/pai/watch/models.py`: `context_on_failure` (bool, default false), `context_lines` (default 20, max 50); mirror on the device (`device/.../watch/checks.py`).
-- [ ] Device: on `error` or process exit, capture the last `context_lines` of the watched log through the same path policy and redaction as a channel;
+- [x] `src/pai/watch/models.py`: `context_on_failure` (bool, default false), `context_lines` (default 20, max 50); mirror on the device (`device/.../watch/checks.py`).
+- [x] Device: on `error` or process exit, capture the last `context_lines` of the watched log through the same path policy and redaction as a channel;
       caps 4 KiB per line, 16 KiB total; send once with the final report (repeat like the final report does until acknowledged).
-- [ ] Config `watch.failure_context_retention_hours` (default 48) in `src/pai/config/` + `config/config.yaml` (`pai-validate-config`).
-- [ ] Server: store the context with the sample (`src/pai/watch/store.py` + migration), delete after `retention_hours` (default 48);
+- [x] Config `watch.failure_context_retention_hours` (default 48) in `src/pai/config/` + `config/config.yaml` (`pai-validate-config`).
+- [x] Server: store the context with the sample (`src/pai/watch/store.py` + migration), delete after `retention_hours` (default 48);
       `watch.status` shows it; confirmation text of `watch.create` states that log lines will be kept.
-- [ ] Never give the context to an LLM prompt or memory (untrusted data): `PromptGuard` / `MemoryGuard` tests.
-- [x] App: **Show log** on a watch card opens a snapshot (finished/failed) or a live channel (running) on the watch's log path. (PR 6a: Watches screen, opened from the Agents screen. PR 6b is the opt-in failure context below.)
+      (PR 6b, as built: no migration, the lines live in the JSON `flags` column; the switch is the OWNER's, in the app, not a `watch.create`
+      parameter, because `requires_confirmation` is per capability and a planner must not widen what leaves the device; `watch.status` and every
+      capability result show only that lines exist, never the lines; the app reads them at `GET /watches/{id}/failure-context`.)
+- [x] Never give the context to an LLM prompt or memory (untrusted data): `PromptGuard` / `MemoryGuard` tests.
+- [x] App: **Show log** on a watch card opens a snapshot (finished/failed) or a live channel (running) on the watch's log path. (PR 6a: Watches screen, opened from the Agents screen.)
 - [ ] Tests: context captured and redacted, caps enforced, retention expiry, off by default, another user's watch = not found, path policy refusal.
 - [ ] Document the "not covered" cases in the UI text (no watch and rotated log, terminal-only output, unknown exit code).
 
@@ -149,7 +152,7 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
 - [ ] `src/pai/channels/README.md` (wire protocol, limits, safety, "Sources and sinks" and the kind descriptor), like `src/pai/watch/README.md`.
 - [ ] `CLAUDE.md`: a "Channels" section (what it is, the safety rules, the test command).
 - [ ] Root `README.md` docs table: link the design and the channel README.
-- [ ] Update `src/pai/watch/README.md`: failure context (opt-in, retention, privacy) and the Show log link.
+- [x] Update `src/pai/watch/README.md`: failure context (opt-in, retention, privacy) and the Show log link.
 - [ ] Add the live log viewer to the user guide / Help text; mention it in the watch README ("Not yet": live lines).
 - [ ] Run end to end on a real server device and a phone; record the result in the PR.
 
