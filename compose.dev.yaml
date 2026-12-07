@@ -6,6 +6,10 @@
 # between the two keeps your database.
 #   docker compose -f compose.dev.yaml up -d --build
 #   docker compose -f compose.dev.yaml logs -f pai-backend
+#   docker compose -f compose.dev.yaml up -d --build      # backend AND the pai-device agent
+# pai-device: device/src is mounted and `pai-server --reload` restarts the agent on every save or `git pull`.
+# Needs PAI_SERVER_EMAIL / PAI_SERVER_PASSWORD in .env (an account on this backend). Uses the same named volume as
+# a manual `docker run -v pai-device:...`, so the device keeps its id and plugins.
 services:
   pai-backend:
     build:
@@ -30,7 +34,29 @@ services:
       --reload-dir /app/config --reload-dir /app/plugin_registry
       --timeout-graceful-shutdown 3
 
+  pai-device:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.device
+      target: dev
+    image: pai-device:dev
+    container_name: pai-device
+    restart: unless-stopped
+    network_mode: host          # same as before: reaches the backend on localhost
+    depends_on: [pai-backend]
+    env_file: .env
+    environment:
+      PAI_BACKEND_URL: http://localhost:${PAI_PORT:-8000}
+      PAI_DEVICE_TYPE: server
+      PYTHONPATH: /app/device/src   # the mounted source wins over the copy installed in the image
+    volumes:
+      - ./device/src:/app/device/src:ro
+      - pai-device:/home/pai/.pai
+    command: ["--reload"]
+
 volumes:
+  pai-device:
+    name: pai-device
   pai-data:
     name: personalai-pai_pai-data
   pai-logs:
