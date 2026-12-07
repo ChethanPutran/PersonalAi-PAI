@@ -21,7 +21,7 @@ POLICY_KEYS = ("allowedPaths", "deniedPaths", "readOnly")
 # Mirrors pai.plugins.config_schema.READ_ONLY_BLOCKED (this package imports nothing from `pai`).
 READ_ONLY_BLOCKED = ("files.write", "files.delete", "files.move", "files.copy")
 # plugin id -> environment variable holding the native upper bound (";"-separated)
-ROOTS_ENV = {"files": "PAI_FILES_ROOTS"}
+ROOTS_ENV = {"files": "PAI_FILES_ROOTS", "files_server": "PAI_FILES_ROOTS"}
 
 
 def resolve(raw: str) -> str:

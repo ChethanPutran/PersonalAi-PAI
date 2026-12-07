@@ -115,7 +115,7 @@ Valid combinations:
 
 | `runtime.kind` | `type` | Example |
 |---|---|---|
-| `server` | `python` | `browser` |
+| `server` | `python` | `browser`, `files_server` |
 | `server` | `native` | heavy C++ worker |
 | `device` | `native` | `camera` (Linux), `files`, `shell` |
 | `device` | `kotlin` | `camera` (Android) |

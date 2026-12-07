@@ -69,7 +69,8 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
       partial-line handling, line cap, UTF-8 replace, ANSI strip, redaction, rotation / truncation / missing-file events, rate limiter with `dropped`).
 - [x] Layered redaction in `device/src/pai_device/channels/redact.py`: built-in defaults + Files plugin `redactPatterns` + `redact_extra` from the open frame;
       the merged list only grows (a request can never remove a built-in or per-device pattern); pattern bounds as in `pai.watch`. Reused by the watch failure context (phase 5b).
-- [ ] Files plugin setting `redactPatterns` (list of regexes): manifest + `manifest.schema.json` + `manifest_models.py` together (`tests/plugins/test_manifest_schema.py`),
+- [~] Files plugin setting `redactPatterns` (list of regexes): manifest + `manifest.schema.json` + `manifest_models.py` together (`tests/plugins/test_manifest_schema.py`),
+      (Server devices: done, the new `files_server` plugin has `redactPatterns` in its configSchema. The desktop `files` plugin (native, released versions) does not yet: needs a new version, `scripts/bump_plugin.py files patch`.)
       (the device already reads `redactPatterns` from the Files values; the manifest/schema/settings change is still to do)
       `pai-validate-manifests plugin_registry/plugins`, settings UI field; follow the repo's plugin version convention.
 - [x] Device: keep the `allow_log_streaming` value (fail closed until the backend reports it), re-check before opening, close open channels when it turns off.
@@ -99,7 +100,7 @@ Do not combine the core streaming path (PRs 1 to 5) with views, analysis, charts
 ## Phase 5: Flutter app
 - [x] `frontend/lib/channels/`: `ChannelApi`, `ChannelSession` (subscriber WebSocket, bounded buffer in the UI, reconnect with `from_seq`, gap handling). (`channel_api.dart`, `channel_frames.dart`, `channel_session.dart`, `log_streaming.dart`)
 - [x] `frontend/lib/ui/channels/log_tail_screen.dart`: follow / pause, wrap toggle, copy, dropped-lines and rotated banners, "live" indicator, Stop.
-- [~] Device settings: the **Allow log streaming** toggle (off by default) with a plain explanation, and the Files plugin `redactPatterns` field. (the switch is in Profile > Remote access; the Files plugin `redactPatterns` field is still to do, with the manifest change)
+- [~] Device settings: the **Allow log streaming** toggle (off by default) with a plain explanation, and the Files plugin `redactPatterns` field. (the switch is in Profile > Remote access; the `redactPatterns` field is in the `files_server` plugin settings (server devices); the desktop Files plugin still lacks it)
 - [x] Start dialog: optional extra redaction patterns for this session; explain that redaction reduces accidents and is not a guarantee.
 - [x] "Stream ended (server restarted)" state with a **Start again** button that re-creates the channel with the same parameters.
 - [x] Renderer registry keyed by `name/version` (the log viewer registers `log.tail/1`); send `sink_supports` when creating a channel.

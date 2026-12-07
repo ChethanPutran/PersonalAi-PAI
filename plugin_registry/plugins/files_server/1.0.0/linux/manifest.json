@@ -1,0 +1,322 @@
+{
+  "schemaVersion": 2,
+  "id": "files_server",
+  "name": "Files (server)",
+  "version": "1.0.0",
+  "type": "python",
+  "author": "PAI",
+  "license": "MIT",
+  "description": "Read, write and manage files on a server device, only inside the folders you allow.",
+  "runtime": {
+    "kind": "server",
+    "nativeModule": "pai.files.server",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/files_server_plugin.py",
+      "entrypoint": "create_plugin"
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "server"
+  ],
+  "permissions": [
+    "filesystem"
+  ],
+  "metadata": {
+    "allowedRoots": [
+      "/tmp/pai",
+      "/data/pai"
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "files.list",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "List directory contents. Returns one entry per line: path\ttype\tsize.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean",
+            "default": false
+          },
+          "limit": {
+            "type": "integer",
+            "default": 500
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "id": "files.read",
+      "permissions": [
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "description": "Read a file's contents as text. Max 1 MB (10 MB hard cap).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "maxBytes": {
+            "type": "integer",
+            "default": 1048576
+          },
+          "binary": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "id": "files.write",
+      "description": "Write content to a file. Creates parent dirs.",
+      "requireConfirmation": true,
+      "confirmationReason": "Writing to files can be sensitive. Please confirm that you want to write to a file.",
+      "precondition": {
+        "type": "pathInRoots",
+        "field": "path",
+        "allowedRootsRef": "metadata.allowedRoots"
+      },
+      "permissions": [
+        "filesystem"
+      ],
+      "confirmationPreview": {
+        "fields": [
+          "path"
+        ],
+        "maxChars": 500
+      },
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "append": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      }
+    },
+    {
+      "id": "files.stat",
+      "permissions": [
+        "filesystem"
+      ],
+      "description": "Get file metadata (size, modified time, is_dir, is_file).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "id": "files.delete",
+      "permissions": [
+        "filesystem"
+      ],
+      "description": "Delete a file or directory. Use recursive=true for non-empty dirs.",
+      "requireConfirmation": true,
+      "confirmationReason": "Deleting files can be sensitive. Please confirm that you want to delete this file or directory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "id": "files.copy",
+      "permissions": [
+        "filesystem"
+      ],
+      "taskType": "one_shot",
+      "timeoutSeconds": 120,
+      "description": "Copy a file or directory. Creates destination dirs.",
+      "requireConfirmation": true,
+      "confirmationReason": "Copying files can be sensitive. Please confirm that you want to copy this file or directory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      }
+    },
+    {
+      "id": "files.move",
+      "permissions": [
+        "filesystem"
+      ],
+      "taskType": "one_shot",
+      "timeoutSeconds": 120,
+      "description": "Move/rename a file or directory.",
+      "requireConfirmation": true,
+      "confirmationReason": "Moving or renaming files can be sensitive. Please confirm that you want to move or rename this file or directory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "New: the Files plugin for server devices (Python). Same capabilities as the desktop Files plugin, with folder rules, a hard deny list for system and secret folders, and redaction patterns.",
+    "features": [
+      "files.* on a server device",
+      "redactPatterns setting"
+    ],
+    "fixes": [],
+    "breaking": []
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "allowedPaths": {
+        "type": "array",
+        "title": "Folders PAI may use",
+        "description": "PAI can list, read and (unless read-only) change files only inside these folders on this server. Live logs and watches also read only inside them.",
+        "items": {
+          "type": "string"
+        },
+        "default": [
+          "/tmp/pai",
+          "/data/pai"
+        ],
+        "maxItems": 50,
+        "x-pai": {
+          "widget": "paths",
+          "suggestions": [
+            {
+              "label": "Home folder",
+              "path": "~"
+            },
+            {
+              "label": "System logs",
+              "path": "/var/log"
+            },
+            {
+              "label": "Data",
+              "path": "/data"
+            },
+            {
+              "label": "Workspace",
+              "path": "/workspace"
+            },
+            {
+              "label": "Services",
+              "path": "/srv"
+            },
+            {
+              "label": "Mounted disks",
+              "path": "/mnt"
+            }
+          ]
+        }
+      },
+      "deniedPaths": {
+        "type": "array",
+        "title": "Folders PAI must never touch",
+        "description": "Always off limits, even inside an allowed folder. System folders and common secret folders are blocked regardless.",
+        "items": {
+          "type": "string"
+        },
+        "default": [
+          "~/.ssh",
+          "~/.gnupg",
+          "~/.aws",
+          "~/.kube",
+          "~/.docker",
+          "~/.config/gcloud",
+          "~/.password-store",
+          "~/.local/share/keyrings"
+        ],
+        "maxItems": 50,
+        "x-pai": {
+          "widget": "paths"
+        }
+      },
+      "readOnly": {
+        "type": "boolean",
+        "title": "Read-only",
+        "description": "PAI may look at and read files but not write, copy, move or delete them.",
+        "default": false
+      },
+      "redactPatterns": {
+        "type": "array",
+        "title": "Extra patterns to hide in logs",
+        "description": "Regular expressions. A match in a log line is replaced with [REDACTED] on this server before the line is sent anywhere (live logs and saved failure lines). Common secrets are always hidden; this adds your own, for example an internal id format.",
+        "items": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "default": [],
+        "maxItems": 20
+      }
+    }
+  }
+}

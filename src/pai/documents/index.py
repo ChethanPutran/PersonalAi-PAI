@@ -21,7 +21,7 @@ MAX_CHUNK_CHARS = 2000
 MAX_CHUNKS_PER_FILE = 2000
 MAX_CHUNKS_PER_REQUEST = 500
 MAX_CHUNKS_PER_USER = 200_000
-FILES_PLUGIN_IDS = ("files", "files_android")      # Linux and Android ids of the files plugin
+FILES_PLUGIN_IDS = ("files", "files_android", "files_server")   # Linux desktop, Android and server-device ids of the files plugin
 SERVER_DEVICE_ID = "server"                        # files the user uploaded to the backend itself (no device, no folders)
 
 
