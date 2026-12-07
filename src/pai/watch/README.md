@@ -34,6 +34,20 @@ sends the push notifications.
 * Watches are private to their owner (another user's id is a plain "not found").
 * What leaves the device: counters, the user's progress values, and the ONE line that matched a done/error pattern.
 
+## Failure context (opt-in)
+* Off by default. On a **running** watch with a log file the owner can switch on "Keep the last lines if it fails"
+  (Watches screen; `PUT /watches/{id}/failure-context {enabled, lines}`, audited as `watch_failure_context_changed`).
+  It is deliberately not a `watch.create` parameter: the planner cannot widen what leaves the device.
+* When the job fails or exits the device reads the last `lines` (default 20, max 50) of the log, applies the same
+  folder rules (Files plugin) and the same redaction as a live channel (built-ins, the device's `redactPatterns`),
+  caps 4 KiB per line and 16 KiB in all, and sends them once with the final report (repeated like the report itself).
+  No Files plugin, a folder that is not allowed or a bad redaction pattern = no lines, and a short reason instead.
+* The server stores them in the watch's `flags` (no migration) and deletes them after the server-wide
+  `watch.failure_context_retention_hours` (default 48; one value for everyone, a user cannot extend it).
+  The owner reads them at `GET /watches/{id}/failure-context`; the app shows them under **Saved lines**.
+* They are never in a view, summary, notification or capability result, so they never reach a model: only the REST
+  call above returns them, and no capability calls it (`tests/watch/test_failure_context.py`). They are not memory.
+
 ## Reliability
 * Saved in the `watches` table; reloaded at start; re-sent to a device when it reconnects.
 * A finished/failed result is repeated every interval until the backend takes the watch off the device, so a report
@@ -45,4 +59,5 @@ sends the push notifications.
 * `watch.create` is not behind a per-use approval prompt (it only reads what the user's folder rules allow and runs
   no commands); say if you want one.
 
-Tests: `tests/watch/` (server + a real round trip with the device runner) and `device/tests/test_watch.py`.
+Tests: `tests/watch/` (server + a real round trip with the device runner), `tests/server/test_watch_failure_context_api.py`,
+`device/tests/test_watch.py` and `device/tests/test_watch_context.py`.

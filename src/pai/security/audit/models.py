@@ -17,6 +17,7 @@ class AuditEventType(StrEnum):
 
     DEVICE_REMOTE_ACCESS_CHANGED = "device_remote_access_changed"
     DEVICE_LOG_STREAMING_CHANGED = "device_log_streaming_changed"
+    WATCH_FAILURE_CONTEXT_CHANGED = "watch_failure_context_changed"
     CHANNEL_OPENED = "channel_opened"                    # a live channel was started (who, which device and path; never content)
     CHANNEL_CLOSED = "channel_closed"
     CHANNEL_DENIED = "channel_denied"

@@ -494,3 +494,7 @@ update:
   # components:                    # per component: channel, auto_download, auto_install, pin, max_version, managed_by
   #   "plugin:desktop": {channel: beta}
   #   backend: {auto_install: false}
+
+# Watches on long-running jobs (src/pai/watch/README.md).
+watch:
+  failure_context_retention_hours: 48   # saved last lines of a failed job (opt-in per watch) are deleted after this

@@ -85,3 +85,57 @@ async def test_a_real_round_trip_from_a_log_line_to_a_notification(tmp_path):
     assert got["status"] == "error" and notes and "failed" in notes[0][0] and "CUDA out of memory" in notes[0][1]
     assert devs.runner.ids() == []                                # the backend took the watch off the device
     await devs.runner.shutdown()
+
+
+def test_the_failure_context_spec_means_the_same_on_both_sides():
+    on = WatchSpec(log=LogTarget(path="/a.log"), context_on_failure=True, context_lines=7)
+    assert device_validate(on.model_dump(mode="json")).context_lines == 7
+    assert device_validate(WatchSpec(log=LogTarget(path="/a.log")).model_dump(mode="json")).context_lines == 0
+    for n in (1, 50):
+        assert device_validate(WatchSpec(log=LogTarget(path="/a.log"), context_on_failure=True,
+                                         context_lines=n).model_dump(mode="json")).context_lines == n
+
+
+@pytest.mark.asyncio
+async def test_the_failure_context_goes_from_the_log_file_to_the_owner_redacted(tmp_path):
+    """user switch -> watch.set (with the flag) -> device captures + redacts -> final report -> stored for the owner only."""
+    log = tmp_path / "train.log"
+    log.write_text("")
+    notes = []
+
+    class Devices:
+        table = {"srv": SimpleNamespace(id="srv", name="srv", type="server", user_id="u1", allow_remote_invoke=True)}
+        runner = None
+
+        async def get(self, i): return self.table.get(i)
+        async def is_connected(self, i): return True
+        async def list_devices(self, u): return list(self.table.values())
+        async def send(self, did, frame): self.runner.set_watches(frame["watches"])
+
+    class Notifier:
+        async def notify(self, user_id, title, body, data): notes.append((title, body))
+
+    devs = Devices()
+    svc = WatchService(store=MemoryWatchStore(), devices=devs, notifier=Notifier())
+
+    async def device_send(frame):
+        await svc.on_report("srv", {k: v for k, v in frame.items() if k != "type"})
+
+    async def sleep(_):
+        await asyncio.sleep(3600)
+
+    devs.runner = WatchRunner(device_send, lambda p: None, sleep=sleep, clock=lambda: 1.0,
+                              device_patterns=lambda: [r"ACME-\d+"], context_refusal=lambda p: None)
+    view = await svc.create("u1", device_id="srv", name="train", spec=WatchSpec(
+        log=LogTarget(path=str(log), error_patterns=["CUDA out of memory"])))
+    await asyncio.sleep(0.05)
+    await svc.set_failure_context("u1", view["id"], enabled=True, lines=4)         # the owner's tap
+    await asyncio.sleep(0.05)
+    log.write_text("step 41\napi_key=sk-abcdefghijklmnopqrstuvwxyz\nACME-1234 job\nRuntimeError: CUDA out of memory\n")
+    await devs.runner.check_once(view["id"])
+
+    got = svc.failure_context("u1", view["id"])
+    assert got["lines"][-1] == "RuntimeError: CUDA out of memory" and len(got["lines"]) <= 4
+    assert "sk-abcdef" not in repr(got) and "ACME-1234" not in repr(got)
+    assert "step 41" not in repr(notes)                                              # a push carries only the matched line
+    await devs.runner.shutdown()

@@ -23,10 +23,15 @@ class _One:
 
 class WatchRunner:
     def __init__(self, send: Send, path_refusal: Callable[[str], Optional[str]], *,
+                 device_patterns: Optional[Callable[[], Optional[Any]]] = None,
+                 context_refusal: Optional[Callable[[str], Optional[str]]] = None,
                  procs: Optional[ProcessLister] = None, clock: Callable[[], float] = time.time,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> None:
         self._send = send
         self._refusal = path_refusal
+        self._patterns = device_patterns or (lambda: None)
+        # Failure context follows the channel rules (Files plugin installed, folder allowed). Without a rule: refused.
+        self._context_refusal = context_refusal or (lambda _p: "this device is not set up to save log lines")
         self._procs = procs or ProcessLister()
         self._clock = clock
         self._sleep = sleep
@@ -80,6 +85,14 @@ class WatchRunner:
             return None
         body = await asyncio.to_thread(
             evaluate, one.compiled, one.state, now=self._clock(), procs=self._procs, path_refusal=self._refusal)
+        if body.get("condition") in ("finished", "error") and one.compiled.context_lines \
+                and one.compiled.log_path and "context" not in body:
+            # Imported here: context -> channels.redact -> files_policy -> watch.policy would be a cycle at import time.
+            from .context import capture_failure_context
+            # Once, with the final report (``body`` is the stored final report, so a repeat carries it too).
+            body["context"] = await asyncio.to_thread(
+                capture_failure_context, one.compiled.log_path, one.compiled.context_lines,
+                refusal=self._context_refusal, device_patterns=self._patterns())
         await self._report(wid, body)
         return body
 
