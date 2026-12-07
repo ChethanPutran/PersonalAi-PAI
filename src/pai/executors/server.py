@@ -10,7 +10,6 @@ from loguru import logger
 
 from pai.devices.manager import DeviceManager
 from pai.executors.base import BaseExecutor
-from pai.executors.server_plugins import ServerPluginError
 from pai.observability.tracer import get_tracer
 
 
@@ -19,22 +18,15 @@ class ServerExecutor(BaseExecutor):
     Executor for server-side operations:
       - LLM reasoning (`llm_reason`)
       - Semantic search (`search`)
-      - Server-runtime plugin capabilities (via `plugin_host`)
       - Anything else FAILS with `no_handler_for_capability` (never a fake success)
     """
 
-    def __init__(
-        self,
-        device_manager: DeviceManager,
-        llm_service: Any = None,
-        plugin_host: Any = None,
-    ) -> None:
+    def __init__(self, device_manager: DeviceManager, llm_service: Any = None) -> None:
         super().__init__(
             name="server_executor",
             executor_id=str(uuid.uuid4()),
         )
         self.llm_service = llm_service
-        self.plugin_host = plugin_host          # ServerPluginHost: runs runtime.kind=server plugins
         self.device_manager = device_manager
         self._pending: Dict[str, asyncio.Future] = {}
 
@@ -147,9 +139,6 @@ class ServerExecutor(BaseExecutor):
             }
 
             handler = handlers.get(task_type)
-            plugin_id = task_dict.get("plugin")
-            if handler is None and plugin_id and capability:
-                return await self._run_plugin(task_dict, plugin_id, capability, task_type, span, tracer)
             if handler is None:
                 # Generic tasks go through `_generic_task`, which returns a
                 # "task received but no handler" payload — not an error.
@@ -243,32 +232,6 @@ class ServerExecutor(BaseExecutor):
         # Integration point — hook to your search service / vector store.
         return {"query": query, "results": []}
 
-    async def _run_plugin(self, task, plugin_id, capability, task_type, span, tracer) -> Dict[str, Any]:
-        failed = lambda err, **kw: {   # noqa: E731
-            "status": "failed", "executor": self.name, "task_type": task_type, "error": err, **kw}
-        if self.plugin_host is None:
-            span.set_error("no_plugin_host")
-            return failed(f"No server plugin host: cannot run '{capability}'", retryable=False)
-        t0 = time.perf_counter()
-        try:
-            output = await self.plugin_host.invoke(
-                plugin_id, capability, task.get("parameters") or {}, user_id=task.get("user_id"))
-        except ServerPluginError as exc:
-            span.set_error(str(exc))
-            return failed(str(exc), retryable=False)
-        except Exception as exc:
-            logger.exception("Server plugin {} failed on {}", plugin_id, capability)
-            span.set_error(f"{type(exc).__name__}: {exc}")
-            return failed(f"{type(exc).__name__}: {exc}")
-        duration_ms = (time.perf_counter() - t0) * 1000
-        tracer.log_tool_call(capability=capability, plugin=plugin_id, device_id=self._device_identifier(),
-                             result=output, duration_ms=duration_ms)
-        span.set_attribute("duration_ms", round(duration_ms, 1))
-        if isinstance(output, dict) and output.get("ok") is False:     # plugin contract: {"ok": False, "error", "message"}
-            return failed(str(output.get("message") or output.get("error") or "Plugin reported failure"),
-                          output=output)
-        return {"status": "success", "executor": self.name, "task_type": task_type, "output": output}
-
     async def _generic_task(self, task: Dict[str, Any]) -> Dict[str, Any]:
         capability = task.get("capability") or task.get("type")
         logger.warning("ServerExecutor has no handler for capability={} type={}", capability, task.get("type"))
@@ -286,8 +249,6 @@ class ServerExecutor(BaseExecutor):
 
     async def shutdown(self) -> None:
         logger.info("ServerExecutor shutting down")
-        if self.plugin_host is not None:
-            await self.plugin_host.shutdown()
         for fut in list(self._pending.values()):          # nobody is going to answer them now
             if not fut.done():
                 fut.cancel()

@@ -857,16 +857,26 @@ class CapabilityRouter(Manager):
             carry a `package_url` because `PluginManager._load_device_plugin`
             always sets one.
 
-          - `server_executor` — server-side Python plugins (browser,
-            planner). Loaded via `PluginRegistry`; no downloadable
-            artifact, no device installation.
+          - `server_executor` — BUILT-IN plugins the backend itself provides
+            (`builtin=True`, e.g. `agent`): no artifact, nothing to install.
+
+        A plugin with a downloadable artifact runs on a device, whatever its
+        `runtime.kind`: `runtime.kind: server` means "a server-type device
+        (pai-device, `deviceTypes: [server]`)", e.g. `browser_linux` and
+        `files_server`. The device installs its `dependencies` / `postInstall`
+        and reports progress; the backend never imports its code.
 
         Preference order:
-          1. `plugin.runtime.kind` — for callers that pass a full
-             PluginManifest (has runtime metadata)
-          2. `plugin.package_url` — the reliable signal on PluginInfo
-          3. Default to server_executor
+          1. `plugin.builtin` — provided by the backend, so server_executor
+          2. `plugin.package_url` — has an artifact, so device_executor
+          3. `plugin.runtime.kind` — callers that pass a full PluginManifest
+          4. Default to server_executor
         """
+        if getattr(plugin, "builtin", False):
+            return _EXECUTOR_SERVER
+        if getattr(plugin, "packageUrl", None) or getattr(plugin, "package_url", None):
+            return _EXECUTOR_DEVICE
+
         # 1. Explicit runtime kind — PluginInfo uses runtimeKind/runtimeSpec;
         #    legacy objects may use runtime.kind.
         runtime_kind = getattr(plugin, "runtimeKind", None)
@@ -886,11 +896,7 @@ class CapabilityRouter(Manager):
             if kind == "server":
                 return _EXECUTOR_SERVER
 
-        # 2. Downloadable artifact → device plugin (PluginInfo uses packageUrl)
-        if getattr(plugin, "packageUrl", None) or getattr(plugin, "package_url", None):
-            return _EXECUTOR_DEVICE
-
-        # 3. Everything else runs in-process
+        # 4. Everything else runs in-process
         return _EXECUTOR_SERVER
 
     @staticmethod
