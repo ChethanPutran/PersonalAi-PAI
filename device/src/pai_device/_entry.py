@@ -19,6 +19,7 @@ from pathlib import Path
 from .agent.agent import DeviceAgent
 from .config import DeviceConfig, StorageNotWritable, pai_home
 from .config_file import ENV_VAR
+from .single_instance import AgentAlreadyRunning, InstanceLock
 
 logger = logging.getLogger(__name__)
 
@@ -64,11 +65,18 @@ def _configure_logging(log_dir: Path, verbose_http: bool = False) -> None:
 
 
 def _run_once(cfg: DeviceConfig) -> int:
+    try:
+        lock = InstanceLock(cfg.state_dir).acquire()
+    except AgentAlreadyRunning as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 4
     agent = DeviceAgent(cfg)
     try:
         asyncio.run(agent.run())
     except KeyboardInterrupt:
         pass
+    finally:
+        lock.release()
     # 75 = "an update was installed, start me again" (pai-update-launcher does); 0 otherwise.
     return getattr(getattr(agent, "updater", None), "exit_code", 0) or 0
 
