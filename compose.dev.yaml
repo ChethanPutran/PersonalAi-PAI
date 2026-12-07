@@ -1,14 +1,20 @@
-# DEVELOPMENT: your source is mounted over the image and uvicorn reloads on every save. No rebuild
-# for code, config or prompt changes (rebuild only when pyproject.toml / uv.lock change).
+# DEVELOPMENT: your source is mounted over the image and uvicorn reloads on every save or `git pull`. No
+# rebuild for code, config, prompt or plugin changes (rebuild only when pyproject.toml / uv.lock change).
 # --timeout-graceful-shutdown: open WebSockets / live streams from the apps would otherwise block every reload.
-#   docker compose -f compose.dev.yaml up --build
+# Port: PAI_PORT in .env (default 8000), used for both the published port and uvicorn inside the container.
+# Data and logs use the same named volumes as the production compose.yaml (created if missing), so switching
+# between the two keeps your database.
+#   docker compose -f compose.dev.yaml up -d --build
+#   docker compose -f compose.dev.yaml logs -f pai-backend
 services:
   pai-backend:
     build:
       context: .
       dockerfile: docker/Dockerfile.backend
     image: pai-backend:dev
-    ports: ["8000:8000"]
+    container_name: pai-backend
+    restart: unless-stopped
+    ports: ["${PAI_PORT:-8000}:${PAI_PORT:-8000}"]
     env_file: .env
     volumes:
       - ./src:/app/src
@@ -16,13 +22,16 @@ services:
       - ./config:/app/config
       - ./prompts:/app/prompts
       - ./plugin_registry:/app/plugin_registry
-      - pai-dev-data:/app/data
-      - pai-dev-logs:/app/logs
+      - pai-data:/app/data
+      - pai-logs:/app/logs
     command: >
-      uvicorn pai.server.app:create_app --factory --host 0.0.0.0 --port 8000
-      --reload --reload-dir /app/src --reload-dir /app/prompts --reload-dir /app/config
+      uvicorn pai.server.app:create_app --factory --host 0.0.0.0 --port ${PAI_PORT:-8000}
+      --reload --reload-dir /app/src --reload-dir /app/device/src --reload-dir /app/prompts
+      --reload-dir /app/config --reload-dir /app/plugin_registry
       --timeout-graceful-shutdown 3
 
 volumes:
-  pai-dev-data:
-  pai-dev-logs:
+  pai-data:
+    name: personalai-pai_pai-data
+  pai-logs:
+    name: personalai-pai_pai-logs
