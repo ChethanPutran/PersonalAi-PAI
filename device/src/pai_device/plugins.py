@@ -251,7 +251,9 @@ class PythonPluginAdapter(PluginAdapter):
         non-overlapping and pin tightly.
         """
         deps: List[str] = list(manifest.get("dependencies") or [])
-        post: List[List[str]] = list(manifest.get("post_install") or [])
+        # The manifest key is `postInstall` (manifest.schema.json); `post_install` is accepted for old callers.
+        # Reading only the snake_case name silently skipped it, so Chromium for `browser` was never downloaded.
+        post: List[List[str]] = list(manifest.get("postInstall") or manifest.get("post_install") or [])
 
         # Hash based idempotency: skip if we've already installed these deps
         # for this plugin directory. Delete this file (or bump the plugin
@@ -276,7 +278,7 @@ class PythonPluginAdapter(PluginAdapter):
             await self._pip_install(deps)
 
         for argv in post:
-            argv = [sys.executable if a == "python" else a for a in argv]
+            argv = [sys.executable if a in ("python", "python3") and i == 0 else a for i, a in enumerate(argv)]
             await self._run_streamed(argv, "post_install")
 
         # at the end, after post_install succeeds:

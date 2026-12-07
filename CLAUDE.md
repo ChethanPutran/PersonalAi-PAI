@@ -53,11 +53,17 @@ TaskOrchestrator        — Central hub: owns context, task runner, event bus
          ↓
 ExecutorManager
     ├── DeviceExecutor      — WebSocket invoke/result frames to mobile/desktop
-    ├── ServerExecutor      — In-process Python plugin execution
+    ├── ServerExecutor      — Backend-only tasks (llm_reason, search). Anything else FAILS (no_handler_for_capability)
     └── BuiltinExecutor     — System capabilities (chat.reply, task CRUD, schedules)
 ```
 
 **Core principle:** The device that *receives* a request does not have to *execute* it. A goal received on the phone may be executed by the desktop.
+
+**Where a plugin runs** (`CapabilityRouter._executor_for`): a plugin with a downloadable artifact runs on a DEVICE through
+`DeviceExecutor`, whatever its `runtime.kind`. `runtime.kind: server` means "a server-type device" (`pai-device`,
+`deviceTypes: [server]`): `browser_linux`, `files_server`. Only built-in plugins (`builtin=True`, e.g. `agent`) are
+served by the backend itself. The backend never imports a plugin artifact.
+
 
 ---
 
@@ -237,6 +243,31 @@ provider reports, else unknown.
 - An admin sets an account's monthly limit in USD (`PUT /system/users/{id}/usage-limit`, null = clear; stored in `users.usage_limit_usd`). `llm_cost.default_user_limit_usd` is the fallback for accounts without one (null = unlimited). Account limit beats the default.
 - Enforced in `LLMRouter` (`UsageGuard.check`, `pai/llm/limits.py`): a call is refused once used >= limit, so chat, voice and agents are all covered. `/chat` checks first and answers with a plain failed message. Slash commands call no model and keep working (`/usage` shows why). Calls with no user (system work) are never limited. Unpriced calls cost nothing, so they cannot be limited.
 - Users read their own figures at `GET /account/usage` (profile page); `GET /system/users/usage` lists every account (admin).
+
+## Plugin dependencies
+
+- A plugin declares what it needs in its manifest: `dependencies` (pip) and `postInstall` (commands starting with `python`,
+  e.g. `python -m playwright install chromium`). The **device agent** runs them when the plugin is installed
+  (`pai_device.plugins.PythonPluginAdapter._install_dependencies`), as the agent's own user, streams the output, stamps
+  `.deps-installed` (a failure leaves no stamp, so the next start retries). The key is `postInstall` in the manifest.
+- Anything that needs root (apt libraries, e.g. Chromium's) cannot be in `postInstall`: put it in `docker/Dockerfile.device`.
+  Keep downloaded browsers inside the device volume (`PLAYWRIGHT_BROWSERS_PATH=/home/pai/.pai/browsers`) next to the stamp,
+  or a recreated container keeps the stamp and loses the files.
+- Every third-party import in a plugin artifact must be in its manifest `dependencies`.
+- A freshly installed plugin version is DISABLED on that device until enabled (`POST /plugins/{id}/enable {device_id}`).
+
+## Testing through the REST API
+
+`test.md` (repo root) is the guide for driving a RUNNING stack over HTTP: login and the `X-PAI-Device-Id` header, channels
+(`log.tail`), transfers, plugin install/enable/settings, device switches, chat/tasks, watches and reading traces
+(`data/traces/<date>/<request_id>.jsonl`). Rules that apply to every such test:
+- Use the user's own account from `PAI_EMAIL` / `PAI_PASSWORD`; never write credentials into files or commits.
+- **Never approve a confirmation yourself** (`POST /tasks/{id}/confirm`): approval is the user's decision in the app. An
+  approval-gated request waits for the person; do not script around it.
+- A path in a request is read on the DEVICE that sends it, not on the machine running `curl`.
+- `docker exec -i` is needed to pipe a script into a container.
+- A step reported `completed` after a few milliseconds did not run anything: check `executor_id` and the output in the trace.
+- Clean up (close channels, cancel transfers, delete watches and test files).
 
 ## Adding Things
 
