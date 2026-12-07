@@ -37,6 +37,18 @@ class TransferPolicy {
 
   static List<String> _list(Object? v) => v is List ? [for (final e in v) e.toString()] : const [];
 
+  /// The Files plugin's defaults are written with `~` (`~/Documents`); the jail only understands absolute paths and
+  /// silently drops the rest, so expand `~` against this device's home first (as the Python device agent does).
+  List<String> _expand(List<String> paths) {
+    final h = home;
+    if (h == null || h.isEmpty) return paths;
+    final base = h.endsWith('/') ? h.substring(0, h.length - 1) : h;
+    return [
+      for (final p in paths)
+        if (p == '~') base else if (p.startsWith('~/')) '$base${p.substring(1)}' else p,
+    ];
+  }
+
   /// null when [path] may be used (read it to send it, write it to receive into it), else why not in plain words.
   Future<String?> refusal(String path, {required bool write}) async {
     if (path.contains('\u0000') || !path.startsWith('/')) return 'the path must be absolute';
@@ -53,8 +65,8 @@ class TransferPolicy {
     }
     if (!filesInstalled()) return filesPluginMissing;
     final c = await config();
-    final allowed = _list(c?['allowedPaths']);
-    final denied = _list(c?['deniedPaths']);
+    final allowed = _expand(_list(c?['allowedPaths']));
+    final denied = _expand(_list(c?['deniedPaths']));
     if (write && c?['readOnly'] == true) return 'the Files plugin is read-only on this device';
     if (denied.isNotEmpty && PathJail(allowed: const ['/'], denied: denied, canonicalize: _canon).insideCanonical(canon) == false) {
       return 'that folder is denied in the Files plugin on this device';
