@@ -61,7 +61,7 @@
   <section class="hero">
     <h1>Tell it what you want.<br>It gets it done.</h1>
     <p>PAI is your personal AI. Give it a goal in plain language and it plans the steps and runs them on whichever of your devices is best suited.</p>
-    <a class="btn primary" href="#account">Sign in / Sign up</a>
+    <a class="btn primary" id="cta" href="#account">Sign in / Sign up</a>
     <a class="btn" href="/api/v1/account/help">What can PAI do?</a>
     <div><span class="status"><span class="dot" id="dot"></span><span id="st">Checking server…</span></span></div>
   </section>
@@ -103,6 +103,25 @@
 const TOKEN_KEY='pai.settings.token';   // same key the Settings page reads
 let mode='login';
 const $=id=>document.getElementById(id);
+// Already signed in: hide the form and point the buttons at the chat. The token is checked with the server;
+// an expired one is dropped and the form comes back.
+(function(){
+  let tok=null;
+  try{tok=sessionStorage.getItem(TOKEN_KEY)||localStorage.getItem(TOKEN_KEY)}catch{}
+  if(!tok)return;
+  const show=on=>{
+    $('account').style.display=on?'none':'';
+    $('cta').textContent=on?'Open chat':'Sign in / Sign up';
+    $('cta').href=on?'/chat':'#account';
+  };
+  show(true);
+  fetch('/api/v1/account/profile',{headers:{Authorization:'Bearer '+tok}}).then(r=>{
+    if(r.status===401){
+      try{sessionStorage.removeItem(TOKEN_KEY);localStorage.removeItem(TOKEN_KEY)}catch{}
+      show(false);
+    }
+  }).catch(()=>{});   // server unreachable: keep the signed-in view
+})();
 function setMode(m){
   mode=m;
   $('tab-login').setAttribute('aria-selected',m==='login');
