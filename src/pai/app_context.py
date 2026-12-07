@@ -76,6 +76,7 @@ class PAIAppContext:
     admin: Optional[AdminService] = None
     agents: Optional[AgentRuntime] = None          # long-running ReAct agents (pai.agent)
     transfers: Optional[Any] = None                # TransferService: relay a file between the user's devices (pai.transfer)
+    channels: Optional[Any] = None                 # ChannelService: live log channels, started by the user in the app (pai.channels)
     watches: Optional[Any] = None                  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
     updates: Optional[object] = None               # pai.updates.UpdateService (automatic updates)
     model_registry: Optional[ModelRegistry] = None  # config/models.yaml (capabilities + prices)
@@ -377,6 +378,13 @@ def create_app_context(config: Config) -> PAIAppContext:
     transfer_service = TransferService(
         directory=_Path("data/transfers"), devices=device_manager, has_files_plugin=_has_files_plugin,
         notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager))
+    # Live log channels. NOT a capability: only a user's explicit action in the app (REST) starts one, never chat, a
+    # schedule or an agent. The ``channel.`` prefix is also denied to agents.
+    from pai.channels.service import ChannelService
+    channel_service = ChannelService(
+        devices=device_manager, config=config.channels, has_files_plugin=_has_files_plugin,
+        audit=lambda *a, **kw: orchestrator.security_manager.audit_logger.record(*a, **kw))
+
     transfer_caps = build_transfer_capabilities(transfer_service)
     for cap in transfer_caps:
         builtin_registry.register(cap)
@@ -426,6 +434,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         agents=agent_runtime,
         watches=watch_service,
         transfers=transfer_service,
+        channels=channel_service,
         updates=update_service,
         model_registry=model_registry,
         running_settings=running_settings,

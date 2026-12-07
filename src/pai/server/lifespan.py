@@ -84,6 +84,8 @@ def create_lifespan(config: Config, context: PAIAppContext):
             await context.watches.start()
         if getattr(context, "transfers", None) is not None:
             await context.transfers.start()
+        if getattr(context, "channels", None) is not None:
+            await context.channels.start()
         if getattr(context, "admin", None) is not None:
             await context.admin.start_history()        # persistent task/DAG event + DAG run history
 
@@ -144,6 +146,8 @@ def create_lifespan(config: Config, context: PAIAppContext):
             await run_step(report, "admin", context.admin.aclose, timeout=5.0)
 
         # Agents act through the orchestrator, so they stop before it does.
+        if getattr(context, "channels", None) is not None:
+            await run_step(report, "channels", context.channels.shutdown, timeout=5.0)    # tells viewers, stops devices reading
         if getattr(context, "transfers", None) is not None:
             await run_step(report, "transfers", context.transfers.shutdown, timeout=5.0)
         uploads = getattr(getattr(context.orchestrator, "documents", None), "uploads", None)

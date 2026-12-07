@@ -16,6 +16,10 @@ class AuditEventType(StrEnum):
     EXECUTION_FAILED = "execution_failed"
 
     DEVICE_REMOTE_ACCESS_CHANGED = "device_remote_access_changed"
+    DEVICE_LOG_STREAMING_CHANGED = "device_log_streaming_changed"
+    CHANNEL_OPENED = "channel_opened"                    # a live channel was started (who, which device and path; never content)
+    CHANNEL_CLOSED = "channel_closed"
+    CHANNEL_DENIED = "channel_denied"
     USAGE_LIMIT_CHANGED = "usage_limit_changed"          # an admin set or cleared an account's monthly LLM limit
     REMOTE_INSTALL_REQUESTED = "remote_install_requested"
     REMOTE_INSTALL_DENIED = "remote_install_denied"

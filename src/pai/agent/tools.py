@@ -18,7 +18,7 @@ from pai.agent.errors import AgentSpawnError
 
 #: Never offered to an agent: no agents spawning agents yet, chat.reply is not an action, a watch outlives the run that
 #: made it, and moving files between the user's devices is the user's call.
-DENY_PREFIXES = ("agent.", "chat.", "watch.", "transfer.")
+DENY_PREFIXES = ("agent.", "chat.", "watch.", "transfer.", "channel.")
 #: Names the loop itself handles; a capability can never shadow them.
 CONTROL_TOOLS = ("finish", "ask_user", "say")
 
