@@ -16,8 +16,18 @@ RUN useradd --create-home --uid 1000 pai \
  && mkdir -p /home/pai/.pai/state /home/pai/.pai/plugins /home/pai/.pai/logs \
  && chown -R pai:pai /home/pai
 COPY --from=build /install /usr/local
+# The `browser` plugin (Playwright + Chromium) is installed by the agent itself from the plugin manifest
+# (`dependencies` + `postInstall`, run as `pai`). Only what needs root lives here: Chromium's system libraries
+# (apt). libatomic1: Playwright's bundled Node will not start without it, so `install-deps` cannot run first.
+# Playwright is installed here only to run `install-deps`; the agent's own install then finds it satisfied.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+ && pip install --no-cache-dir "playwright>=1.48,<2.0" \
+ && playwright install-deps chromium \
+ && rm -rf /var/lib/apt/lists/*
+# Browsers go INSIDE the volume next to the install stamp (`.deps-installed`): if they lived elsewhere, recreating
+# the container would keep the stamp ("already installed") and lose Chromium.
 ENV PYTHONUNBUFFERED=1 PAI_DEVICE_TYPE=server HOME=/home/pai PAI_HOME=/home/pai/.pai \
-    PYTHONUSERBASE=/home/pai/.pai/python PIP_NO_CACHE_DIR=1
+    PYTHONUSERBASE=/home/pai/.pai/python PIP_NO_CACHE_DIR=1 PLAYWRIGHT_BROWSERS_PATH=/home/pai/.pai/browsers
 USER pai
 WORKDIR /home/pai
 # Registered device id, downloaded plugins and logs live here: mount a volume to keep them.

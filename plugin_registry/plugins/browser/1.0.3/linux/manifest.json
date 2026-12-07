@@ -30,8 +30,7 @@
       "-m",
       "playwright",
       "install",
-      "chromium",
-      "--with-deps"
+      "chromium"
     ]
   ],
   "deviceTypes": [
@@ -155,10 +154,11 @@
     }
   ],
   "changelog": {
-    "summary": "Fix browser.fillForm: the plugin only answered the old name browser.fill_form, so the declared capability returned unknown_capability.",
+    "summary": "Fix browser.fillForm (the plugin only answered browser.fill_form) and make the Chromium download run without root.",
     "features": [],
     "fixes": [
-      "browser.fillForm now runs (browser.fill_form still accepted)"
+      "browser.fillForm now runs (browser.fill_form still accepted)",
+      "postInstall no longer passes --with-deps (apt needs root, devices run as a normal user); the device image provides the system libraries"
     ],
     "breaking": []
   }
