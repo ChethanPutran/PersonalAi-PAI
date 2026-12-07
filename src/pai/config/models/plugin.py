@@ -32,6 +32,7 @@ class PluginConfig(BaseModel):
             "browser",
             "desktop",
             "files",
+            "files_server",
             "screen",
             "input",
             "camera",

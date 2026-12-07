@@ -162,9 +162,17 @@ String? destinationProblem(String path) {
   return null;
 }
 
-/// The folders [device] allows, from its Files plugin (`files`, or `files_android` on a phone). Empty when unknown.
+/// The id of the Files plugin that [device] would have: `files_android` on a phone, `files_server` on a server,
+/// `files` on a desktop.
+String filesPluginIdFor(DeviceInfo device) {
+  if (device.platform == 'android') return 'files_android';
+  if (device.deviceType == 'server') return 'files_server';
+  return 'files';
+}
+
+/// The folders [device] allows, from its Files plugin. Empty when unknown.
 Future<List<String>> fetchAllowedFolders(ApiClient api, DeviceInfo device) async {
-  final id = device.platform == 'android' ? 'files_android' : 'files';
+  final id = filesPluginIdFor(device);
   try {
     final r = await api.get('/plugins/device/${device.id}/$id/config');
     final eff = r is Map ? r['effective'] : null;

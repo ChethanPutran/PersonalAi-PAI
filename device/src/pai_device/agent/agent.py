@@ -44,6 +44,7 @@ from ..indexer import DocumentIndexer, enabled as index_enabled, policy_changed 
 from ..plugins import DevicePluginManager
 from ..transfer import TransferHandler
 from ..transfer.client import TransferClient
+from ..files_plugin import files_plugin_id, files_values
 from ..files_policy import strict_refusal
 from ..watch import WatchRunner
 from ..watch.policy import path_refusal as watch_path_refusal
@@ -121,26 +122,26 @@ class DeviceAgent:
         self.updater = None          # DeviceUpdater (automatic updates); exit_code 75 asks the launcher to restart
         self.builtins = BuiltinCapabilities()
         # Files moving between the user's devices (through the backend): this device applies its own folder rules.
-        self.transfers = TransferHandler(TransferClient(self.api), lambda: self.plugin_configs.get("files"),
-                                      files_installed=lambda: self.plugins.has("files"))
+        self.transfers = TransferHandler(TransferClient(self.api), self._files_values,
+                                      files_installed=self._files_installed)
         self._transfer_tasks: set[asyncio.Task] = set()
         # Live log channels (design: docs/channels-design.md). Fail closed: nothing streams until the backend reports the
         # owner's ``allow_log_streaming`` switch for THIS device (``connected`` / ``device.switches`` frames).
         self.device_switches: Dict[str, bool] = {"allow_log_streaming": False}
         self.channels = ChannelRunner(
             send=lambda frame: self.ws.send(frame),
-            files_values=lambda: self.plugin_configs.get("files"),
-            files_installed=lambda: self.plugins.has("files"),
+            files_values=self._files_values,
+            files_installed=self._files_installed,
             streaming_allowed=lambda: self.device_switches["allow_log_streaming"],
             remote_invoke_allowed=lambda requested_by: not self._is_remote(requested_by) or self.remote_access["invoke"])
         # Watches on long-running jobs (training, builds...): the backend gives us the list, we check locally and
         # report; the log folder rules are the Files plugin's, when the user set them.
         self.watches = WatchRunner(
             send=lambda frame: self.ws.send(frame),
-            path_refusal=lambda p: watch_path_refusal(p, self.plugin_configs.get("files")),
-            device_patterns=lambda: (self.plugin_configs.get("files") or {}).get("redactPatterns"),
-            context_refusal=lambda p: strict_refusal(p, self.plugin_configs.get("files"), "files.read",
-                                                     self.plugins.has("files"), what="saving the last log lines"))
+            path_refusal=lambda p: watch_path_refusal(p, self._files_values()),
+            device_patterns=lambda: (self._files_values() or {}).get("redactPatterns"),
+            context_refusal=lambda p: strict_refusal(p, self._files_values(), "files.read",
+                                                     self._files_installed(), what="saving the last log lines"))
         # Document search (Files plugin "Index documents"): own task, woken by settings changes.
         self._index_wake = asyncio.Event()
         self._index_ok_once = False
@@ -571,6 +572,14 @@ class DeviceAgent:
     # ------------------------------------------------------------------
     # Document index (runs beside the WS loop; file work happens in a worker thread)
     # ------------------------------------------------------------------
+
+    # The Files plugin is `files` on a desktop and `files_server` on a server device; everything that follows the
+    # owner's folder rules reads them through these two.
+    def _files_values(self) -> Optional[Dict[str, Any]]:
+        return files_values(self.plugins.has, self.plugin_configs)
+
+    def _files_installed(self) -> bool:
+        return files_plugin_id(self.plugins.has) is not None
 
     async def _index_cycle(self) -> None:
         if not self.device_id:
