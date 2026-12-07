@@ -11,6 +11,7 @@ from loguru import logger
 from pai.executors.device import DeviceExecutor
 from pai.executors.manager import ExecutorManager
 from pai.executors.server import ServerExecutor
+from pai.executors.server_plugins import ServerPluginHost
 from pai.tasks.models import Task, TaskResult
 from pai.observability.tracer import get_tracer
 
@@ -69,7 +70,9 @@ class ExecutorScheduler:
     # ------------------------------------------------------------------
 
     def _register_default_executors(self) -> None:
-        self._safe_register(ServerExecutor(self.device_manager,llm_service=self.llm_service))
+        self._safe_register(ServerExecutor(
+            self.device_manager, llm_service=self.llm_service,
+            plugin_host=ServerPluginHost(self.plugin_manager)))
         self._safe_register(DeviceExecutor(device_manager=self.device_manager))
 
     def _safe_register(self, executor) -> None:
