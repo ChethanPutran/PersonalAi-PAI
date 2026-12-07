@@ -1,0 +1,54 @@
+/* PAI website theme: the same HUD look as the Flutter app and the admin page.
+   Tokens (--pai-*) and fonts come from the admin assets (/theme/css/tokens.css, fonts.css), which tests/admin/test_theme_tokens.py
+   keeps equal to frontend/lib/ui/theme. This file only maps the names the website pages use onto them. Dark HUD is primary;
+   light follows the Flutter light fallback (system light, or Settings > Theme > Light). */
+:root {
+  color-scheme: dark;
+  --bg: var(--pai-bg0); --surface: var(--pai-bg2); --surface-2: var(--pai-bg3); --side: var(--pai-bg1); --code: rgba(0,0,0,.28);
+  --line: var(--pai-line); --text: var(--pai-text-high); --muted: var(--pai-text-mid); --faint: var(--pai-text-low);
+  --accent: var(--pai-cyan); --accent-hover: #5CF0FF; --accent-soft: rgba(0,229,255,.12); --on-accent: var(--pai-on-primary);
+  --ok: var(--pai-green); --ok-soft: rgba(61,220,151,.12); --warn: var(--pai-amber); --warn-soft: rgba(255,179,0,.12);
+  --bad: var(--pai-red); --bad-soft: rgba(255,77,109,.12); --danger: var(--pai-red); --off: var(--pai-outline);
+  --user: var(--pai-primary-container);
+  --shadow: 0 1px 2px rgba(0,0,0,.5), 0 8px 24px rgba(0,0,0,.35);
+  --radius: var(--pai-radius-lg); --radius-sm: var(--pai-radius-md);
+  --font: var(--font-ui);
+  /* short names used by the home and chat pages */
+  --card: var(--surface); --fg: var(--text); --mut: var(--muted); --acc: var(--accent); --bd: var(--line); --on: var(--on-accent);
+  --hud-grid: rgba(0,229,255,.035); --hud-wash: #0E1A30;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { color-scheme: light; --hud-grid: transparent; --hud-wash: #F2F7FB;
+    --bg: #F2F7FB; --surface: #FFFFFF; --surface-2: #EDF3F8; --side: #FFFFFF; --code: #EDF3F8;
+    --line: #C3D2DF; --text: #0B1B2B; --muted: #3F5468; --faint: #51677B;
+    --accent: #00727F; --accent-hover: #005A65; --accent-soft: rgba(0,114,127,.10); --on-accent: #FFFFFF;
+    --ok: #137A4B; --ok-soft: #E3F6EC; --warn: #8A5A00; --warn-soft: #FFF2DC; --bad: #B3261E; --bad-soft: #FDE8E6; --danger: #B3261E;
+    --off: #9FB3C8; --user: #DCEFF2; --shadow: 0 1px 2px rgba(16,24,40,.05), 0 4px 16px rgba(16,24,40,.06); }
+}
+:root[data-theme="light"] { color-scheme: light; --hud-grid: transparent; --hud-wash: #F2F7FB;
+  --bg: #F2F7FB; --surface: #FFFFFF; --surface-2: #EDF3F8; --side: #FFFFFF; --code: #EDF3F8;
+  --line: #C3D2DF; --text: #0B1B2B; --muted: #3F5468; --faint: #51677B;
+  --accent: #00727F; --accent-hover: #005A65; --accent-soft: rgba(0,114,127,.10); --on-accent: #FFFFFF;
+  --ok: #137A4B; --ok-soft: #E3F6EC; --warn: #8A5A00; --warn-soft: #FFF2DC; --bad: #B3261E; --bad-soft: #FDE8E6; --danger: #B3261E;
+  --off: #9FB3C8; --user: #DCEFF2; --shadow: 0 1px 2px rgba(16,24,40,.05), 0 4px 16px rgba(16,24,40,.06); }
+/* the card/surface aliases must follow the theme, so they are restated after the light blocks */
+:root, :root[data-theme] { --card: var(--surface); --fg: var(--text); --mut: var(--muted); --acc: var(--accent); --bd: var(--line); --on: var(--on-accent); }
+
+/* HUD backdrop (HudBackground in the app): navy wash + 44px cyan grid at 3.5%, behind everything */
+body { font-family: var(--font-ui); -webkit-font-smoothing: antialiased; }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(var(--hud-grid) 1px, transparent 1px), linear-gradient(90deg, var(--hud-grid) 1px, transparent 1px),
+    radial-gradient(ellipse 125% 125% at 50% 22%, var(--hud-wash) 0%, var(--bg) 60%);
+  background-size: 44px 44px, 44px 44px, auto; }
+html { background: var(--bg); }
+body { background: transparent !important; }
+
+/* headings and brand use the HUD fonts, like the app */
+h1, h2, h3, h4 { font-family: var(--font-hud); letter-spacing: .04em; }
+.logo, .brand, nav .logo { font-family: var(--font-display); letter-spacing: .08em; }
+code, pre, kbd { font-family: var(--font-mono); }
+.card, .auth-card, dialog { border-color: var(--accent-line); }
+.card:hover { border-color: var(--accent-line-strong); }
+.btn.primary, .btn.primary:hover { box-shadow: 0 0 18px var(--glow-color); }
+:focus-visible { outline-color: var(--accent); }
+::selection { background: var(--accent-soft); }

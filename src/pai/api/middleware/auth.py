@@ -22,7 +22,8 @@ _PUBLIC_PATHS: set[str] = {
     "/openapi.json",
     "/favicon.ico",
     "/chat",                                      # the web chat shell (no data; its API calls need a token)
-    "/web-device.js",                             # static helper script of the web pages (no data)
+    "/web-device.js",
+    "/site.css",                                  # shared theme of the web pages (no data)                             # static helper script of the web pages (no data)
     f"{API_PREFIX}/health",
     f"{API_PREFIX}/system/health",
     f"{API_PREFIX}/auth/register",
@@ -44,7 +45,7 @@ _SSE_PATH = re.compile(rf"^{re.escape(API_PREFIX)}/tasks/[^/]+/events$")
 
 # Static JS/CSS modules of the admin page's extra tabs. Its API calls (/api/v1/admin/*) still need an
 # admin bearer token; only the files themselves are public.
-_PUBLIC_PREFIXES: tuple[str, ...] = ("/admin/static/",)
+_PUBLIC_PREFIXES: tuple[str, ...] = ("/admin/static/", "/theme/")
 
 
 def _normalize_path(path: str) -> str:

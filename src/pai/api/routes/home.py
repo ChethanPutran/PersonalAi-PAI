@@ -1,7 +1,7 @@
 """Public landing page served at ``/`` (the future PAI website)."""
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse, Response
 
 router = APIRouter()
@@ -36,3 +36,33 @@ async def web_device_script() -> Response:
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
     return Response(_WEB_DEVICE_JS.read_text(encoding="utf-8"), media_type="application/javascript",
                     headers={"Cache-Control": "no-cache"})
+
+
+_SITE_CSS = _PAGE.with_name("site.css")
+# The website shares the app's tokens and fonts with the admin page: served from its assets (one copy, no CDN),
+# whitelisted so nothing else under the admin folder is exposed here, and independent of ``admin.enabled``.
+_THEME_DIR = _PAGE.parent.parent / "admin" / "static"
+_THEME_FILES = {
+    "css/tokens.css": "text/css", "css/fonts.css": "text/css",
+    "fonts/Inter-Variable.ttf": "font/ttf", "fonts/JetBrainsMono-Variable.ttf": "font/ttf",
+    "fonts/Orbitron-Variable.ttf": "font/ttf", "fonts/Rajdhani-Medium.ttf": "font/ttf",
+    "fonts/Rajdhani-SemiBold.ttf": "font/ttf", "fonts/Rajdhani-Bold.ttf": "font/ttf",
+}
+
+
+@router.get("/site.css", include_in_schema=False)
+async def site_css() -> Response:
+    """Maps the website pages' colour names onto the app theme tokens. Static, public."""
+    if not _SITE_CSS.is_file():
+        return Response("/* not installed */", media_type="text/css", status_code=500)
+    return Response(_SITE_CSS.read_text(encoding="utf-8"), media_type="text/css", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/theme/{asset:path}", include_in_schema=False)
+async def theme_asset(asset: str) -> Response:
+    """Theme tokens and bundled fonts (``/theme/css/tokens.css``, ``/theme/fonts/Inter-Variable.ttf``...)."""
+    media = _THEME_FILES.get(asset)
+    path = _THEME_DIR / asset
+    if media is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return Response(path.read_bytes(), media_type=media, headers={"Cache-Control": "public, max-age=300"})
