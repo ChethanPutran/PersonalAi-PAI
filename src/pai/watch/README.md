@@ -41,7 +41,7 @@ sends the push notifications.
 
 ## Not yet
 * Only `pai-device` (Linux / server) runs watches. Android/Linux-Flutter devices do not.
-* No app screen for watches yet (`GET /watches` exists); ask PAI in chat.
+* The app has a Watches screen (Agents screen, eye icon): status, stop, remove and **Show log** (live while running, a snapshot of the file end once finished or failed). Ask PAI in chat to create a watch.
 * `watch.create` is not behind a per-use approval prompt (it only reads what the user's folder rules allow and runs
   no commands); say if you want one.
 
