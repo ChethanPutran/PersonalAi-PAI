@@ -60,7 +60,7 @@ Goal: push a fix to git and have the server and every device pick it up without 
 - [ ] Check security of file transfers in the Flutter client. Ensure that files are not accessible to unauthorized users and that proper authentication is in place.
 - [ ] Match theme across all platforms (Android, iOS, web, desktop).
 - [ ] Add Virtual Scrolling or Lazy Loading to the Flutter client for better performance with large lists (e.g., chat history, document lists).
-- [ ] Implement a dark mode toggle in the Flutter client and ensure it persists across sessions.
+- [x] Implement a dark mode toggle in the Flutter client and ensure it persists across sessions.
 - [ ] Ensure that the Flutter client is responsive and works well on different screen sizes, including tablets and desktops.
 - [ ] Profile section: make sure that the section can be closed/opend on click when the height of the form is too large for the screen, especially on mobile devices.
 - [ ] Currently the profile section is large scoll tab. Make sure to tab based on the top of the profile section to switch between different sections (e.g., Personal Info, Security Settings, Preferences, Devices). 
