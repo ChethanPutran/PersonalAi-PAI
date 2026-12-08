@@ -59,7 +59,7 @@ void main() {
       });
       final t = await testServerConnection('http://h:8000', client: c);
       expect(t.ok, isTrue);
-      expect(asked.toString(), 'http://h:8000/api/v1/health');
+      expect(asked.toString(), 'http://h:8000/api/v1/system/health');
     });
     test('says it is not PAI when something else answers', () async {
       final t = await testServerConnection('http://h', client: MockClient((_) async => http.Response('<html>', 200)));
