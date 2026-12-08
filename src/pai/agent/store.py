@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Protocol
 
 from loguru import logger
-from sqlalchemy import select
+from sqlalchemy import delete as sql_delete, func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 MAX_SAVED_EVENTS = 300
@@ -20,6 +20,10 @@ class AgentStore(Protocol):
     async def save(self, record: Dict[str, Any]) -> None: ...
     async def load_all(self, limit: int = 500) -> List[Dict[str, Any]]: ...
     async def delete(self, agent_id: str) -> None: ...
+    async def delete_finished_before(self, cutoff: datetime) -> int: ...
+
+
+TERMINAL_STATES = ("completed", "failed", "cancelled")
 
 
 class MemoryAgentStore:
@@ -34,6 +38,13 @@ class MemoryAgentStore:
 
     async def delete(self, agent_id: str) -> None:
         self.rows.pop(agent_id, None)
+
+    async def delete_finished_before(self, cutoff: datetime) -> int:
+        old = [i for i, r in self.rows.items() if str(r.get("state")) in TERMINAL_STATES
+               and (_dt(r.get("finished_at") or r.get("created_at")) or cutoff) < cutoff]
+        for i in old:
+            self.rows.pop(i, None)
+        return len(old)
 
 
 def _dt(value: Any) -> Optional[datetime]:
@@ -89,3 +100,13 @@ class SqlAgentStore:
             if row is not None:
                 await session.delete(row)
                 await session.commit()
+
+    async def delete_finished_before(self, cutoff: datetime) -> int:
+        """Drop finished runs (completed, failed, cancelled) that ended before `cutoff`. Running ones are never touched."""
+        from pai.storage.models import AgentRunModel
+        async with self._sf() as session:
+            res = await session.execute(sql_delete(AgentRunModel).where(
+                AgentRunModel.state.in_(TERMINAL_STATES),
+                func.coalesce(AgentRunModel.finished_at, AgentRunModel.created_at) < cutoff))
+            await session.commit()
+            return int(res.rowcount or 0)

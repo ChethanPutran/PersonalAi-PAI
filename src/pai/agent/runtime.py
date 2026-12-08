@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
@@ -35,6 +35,7 @@ class RuntimeLimits:
     retain_finished: int = 100            # finished runs kept for inspection / replay
     finished_ttl_seconds: float = 3600.0
     shutdown_grace_seconds: float = 5.0
+    saved_retention_days: float = 30.0    # finished runs older than this are deleted from the saved table
 
 
 #: Event kinds after which the run is saved (low volume: one per step at most).
@@ -64,6 +65,7 @@ class AgentRuntime(Manager):
             extra["response_filter"] = response_filter
         self._loop = ReactLoop(llm=llm, prompt=prompt, sleep=sleep, **extra)
         self._runs: Dict[str, AgentRun] = {}
+        self._last_prune = 0.0
 
     # ── lifecycle ────────────────────────────────────────────────────────
     async def _on_initialize(self) -> None:
@@ -85,11 +87,26 @@ class AgentRuntime(Manager):
         except Exception as exc:                         # never let saving break a run
             logger.warning("agent {} not saved: {}", run.id, exc)
 
+    async def _prune_saved(self) -> None:
+        """Delete finished runs older than the retention from the saved table (it only ever grew). Best-effort."""
+        if self._store is None or self._limits.saved_retention_days <= 0:
+            return
+        self._last_prune = time.time()
+        try:
+            gone = await self._store.delete_finished_before(
+                datetime.now(timezone.utc) - timedelta(days=self._limits.saved_retention_days))
+            if gone:
+                logger.info("agent runtime: deleted {} finished agent run(s) older than {} days", gone,
+                            self._limits.saved_retention_days)
+        except Exception as exc:
+            logger.warning("agent runtime: could not clean up old agent runs: {}", exc)
+
     async def _restore_saved(self) -> None:
         """Bring back what was saved. A run that was still going when the server stopped comes back PAUSED
         (reason ``server_restart``): the app asks the user whether to continue. Finished runs stay readable."""
         if self._store is None:
             return
+        await self._prune_saved()
         try:
             records = await self._store.load_all()
         except Exception as exc:
@@ -181,6 +198,8 @@ class AgentRuntime(Manager):
             CapabilityTool(self._source, cap, available[cap].get("description", ""), available[cap].get("parameters"))
             for cap in resolved)
 
+        if time.time() - self._last_prune > 3600:        # a server that stays up for weeks still cleans up
+            await self._prune_saved()
         # No await between the limit check and the insert: concurrent spawns cannot overshoot.
         self._reap()
         live = [r for r in self._runs.values() if not r.state.terminal]

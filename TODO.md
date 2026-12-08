@@ -36,7 +36,8 @@ Goal: push a fix to git and have the server and every device pick it up without 
 - [ ] Extend the existing plugin release pipeline (`pai-check-plugin-versions`, `release-plugin` workflow, `pai-sync-versions`) to cover the runtime, not only plugins.
 
 ## Agents, watchers, transfers (built; follow-ups)
-- [ ] Agents: delete old finished runs from the `agent_runs` table (kept forever today); a resumed run does not replay the one step that was cut off.
+- [x] Agents: finished runs older than 30 days (`RuntimeLimits.saved_retention_days`) are deleted from the `agent_runs` table at start and about once an hour while spawning; running and paused ones never.
+- [ ] Agents: a resumed run does not replay the one step that was cut off.
 - [ ] Reopen prompt and floating button: try on a real phone (overlay layout, drag, the accessibility-service gesture block, "Open PAI" fallback when the app is swiped away).
 - [ ] Floating button: Talk opens the app on the voice screen because Android only gives the microphone to a foreground app. Revisit with a foreground service.
 - [ ] Watchers: only `pai-device` runs them. Add Android / Linux-Flutter support, an app screen (`GET /watches` exists), and decide whether `watch.create` should ask for approval. Clean up old finished watches in the database.

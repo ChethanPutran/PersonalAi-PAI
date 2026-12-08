@@ -91,3 +91,42 @@ async def test_the_sql_store_round_trips_a_run(session_factory):
     assert AgentEvent.from_wire(rows[0]["events"][0]).data == {"text": "hi"}
     await store.delete("agt_1")
     assert await store.load_all() == []
+
+
+def _rec(agent_id, state, finished_days_ago, spec=SPEC):
+    from datetime import datetime, timedelta, timezone
+    when = datetime.now(timezone.utc) - timedelta(days=finished_days_ago)
+    return {"id": agent_id, "user_id": "u1", "session_id": "s", "name": "n", "state": state,
+            "spec": spec.model_dump(mode="json"), "tools": [], "steps": 1, "result": None, "error": None,
+            "pause_reason": None, "events": [], "last_seq": 0, "created_at": when.isoformat(),
+            "started_at": None, "finished_at": when.isoformat() if state in ("completed", "failed", "cancelled") else None}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["memory", "sql"])
+async def test_old_finished_runs_are_deleted_and_live_ones_are_not(kind, session_factory):
+    from datetime import datetime, timedelta, timezone
+    from pai.agent.store import SqlAgentStore
+    store = MemoryAgentStore() if kind == "memory" else SqlAgentStore(session_factory)
+    for rec in (_rec("old_done", "completed", 40), _rec("old_failed", "failed", 31), _rec("new_done", "completed", 2),
+                _rec("old_but_running", "running", 90), _rec("old_paused", "paused", 90)):
+        await store.save(rec)
+    gone = await store.delete_finished_before(datetime.now(timezone.utc) - timedelta(days=30))
+    assert gone == 2
+    assert {r["id"] for r in await store.load_all()} == {"new_done", "old_but_running", "old_paused"}
+
+
+@pytest.mark.asyncio
+async def test_the_runtime_prunes_at_start_and_not_when_retention_is_zero():
+    from pai.agent.runtime import RuntimeLimits
+    store = MemoryAgentStore()
+    await store.save(_rec("old_done", "completed", 40))
+    await store.save(_rec("new_done", "completed", 1))
+    rt = make_runtime(ScriptedLLM(), store=store)
+    await rt.initialize()
+    assert set(store.rows) == {"new_done"}
+    keep = MemoryAgentStore()
+    await keep.save(_rec("old_done", "completed", 400))
+    rt2 = make_runtime(ScriptedLLM(), store=keep, limits=RuntimeLimits(saved_retention_days=0))
+    await rt2.initialize()
+    assert set(keep.rows) == {"old_done"}
