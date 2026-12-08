@@ -1,0 +1,192 @@
+"""Build a CausalGraph from one stored trace (the events in `data/traces/<day>/<trace_id>.jsonl`).
+
+Offline and read-only: it never touches the runtime. What it can know from today's traces:
+  * the call stack (parent span -> child span)      -> TRIGGERED, evidence verified_dependency
+  * the plan's edges (TaskSpec.depends_on)           -> DEPENDS_ON, evidence verified_dependency
+  * tool / LLM / error events inside a span          -> OBSERVATION / OPERATION nodes
+Routing alternatives, data lineage and state snapshots arrive with Step 2 (they need new events).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Union
+
+from pai.causal.graph import CausalGraph
+from pai.causal.models import CausalEdge, CausalNode, EdgeType, Evidence, NodeKind, NodeStatus
+
+ROOT = "root"
+TASK_PREFIX = "dag.task:"
+DECISION_PREFIXES = ("router.resolve", "orchestrator.route", "device_selector")
+
+EventLike = Union[Mapping[str, Any], Any]
+
+
+def load_events(path: Union[str, Path]) -> List[Dict[str, Any]]:
+    """Read a trace file. Unreadable lines are skipped, never fatal (a trace may be cut off mid-write)."""
+    events: List[Dict[str, Any]] = []
+    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            continue
+    return events
+
+
+def build_graph(events: Iterable[EventLike]) -> CausalGraph:
+    return GraphBuilder().build(events)
+
+
+def build_graph_from_file(path: Union[str, Path]) -> CausalGraph:
+    return GraphBuilder().build(load_events(path))
+
+
+def _as_dict(ev: EventLike) -> Dict[str, Any]:
+    return dict(ev) if isinstance(ev, Mapping) else ev.to_dict()
+
+
+def _kind_of(name: str) -> NodeKind:
+    if name.startswith(TASK_PREFIX):
+        return NodeKind.TASK
+    if name.startswith(DECISION_PREFIXES):
+        return NodeKind.DECISION
+    return NodeKind.OPERATION
+
+
+class GraphBuilder:
+    def build(self, raw_events: Iterable[EventLike]) -> CausalGraph:
+        events = sorted((_as_dict(e) for e in raw_events), key=lambda e: e.get("timestamp") or 0.0)
+        graph = CausalGraph(trace_id=next((e.get("trace_id") for e in events if e.get("trace_id")), "") or "")
+
+        starts: Dict[str, Dict[str, Any]] = {}
+        ends: Dict[str, Dict[str, Any]] = {}
+        point_events: List[Dict[str, Any]] = []
+        trace_start: Optional[Dict[str, Any]] = None
+        trace_end: Optional[Dict[str, Any]] = None
+        for ev in events:
+            kind = ev.get("kind")
+            if kind == "trace.start":
+                trace_start = ev
+            elif kind == "trace.end":
+                trace_end = ev
+            elif kind == "span.start":
+                starts.setdefault(ev["span_id"], ev)
+            elif kind == "span.end":
+                ends[ev["span_id"]] = ev
+            elif kind in ("tool.result", "llm.response", "error"):
+                point_events.append(ev)
+
+        self._add_root(graph, trace_start, trace_end)
+
+        # span id -> node id; spans that are the 2nd+ attempt of a task get "task:<id>#<n>"
+        node_of: Dict[str, str] = {ROOT: ROOT}
+        attempts: Dict[str, List[str]] = {}
+        for span_id in sorted(set(starts) | set(ends), key=lambda s: (starts.get(s) or ends[s]).get("timestamp") or 0.0):
+            start, end = starts.get(span_id), ends.get(span_id)
+            node = self._span_node(span_id, start, end, attempts)
+            graph.add_node(node)
+            node_of[span_id] = node.id
+
+        for span_id in set(starts) | set(ends):
+            parent = (starts.get(span_id) or ends[span_id]).get("parent_span_id") or ROOT
+            graph.add_edge(CausalEdge(node_of.get(parent, ROOT), node_of[span_id], EdgeType.TRIGGERED))
+
+        self._add_plan_edges(graph, starts, ends, node_of, attempts)
+        self._add_point_events(graph, point_events, node_of)
+        return graph
+
+    # ---- pieces ----
+
+    def _add_root(self, graph: CausalGraph, start: Optional[Dict[str, Any]], end: Optional[Dict[str, Any]]) -> None:
+        attrs = dict((start or {}).get("attributes") or {})
+        status = NodeStatus.OK
+        error = (end or {}).get("error")
+        if end is None:
+            status = NodeStatus.UNFINISHED
+        elif error or ((end.get("attributes") or {}).get("status") == "failed"):
+            status = NodeStatus.FAILED
+        graph.add_node(CausalNode(
+            id=ROOT, kind=NodeKind.GOAL, name=(start or {}).get("name") or "request", status=status,
+            started_at=(start or {}).get("timestamp"), duration_ms=(end or {}).get("duration_ms"),
+            error=error, attributes=attrs,
+        ))
+
+    def _span_node(self, span_id: str, start: Optional[Dict[str, Any]], end: Optional[Dict[str, Any]],
+                   attempts: Dict[str, List[str]]) -> CausalNode:
+        base = end or start or {}
+        name = base.get("name") or span_id
+        attrs = dict((end or start or {}).get("attributes") or {})
+        kind = _kind_of(name)
+        node_id = span_id
+        if kind == NodeKind.TASK and attrs.get("task_id"):
+            tid = str(attrs["task_id"])
+            n = len(attempts.setdefault(tid, [])) + 1
+            node_id = f"task:{tid}" if n == 1 else f"task:{tid}#{n}"
+            if n > 1:
+                attrs["attempt"] = n
+            attempts[tid].append(node_id)
+
+        error = (end or {}).get("error")
+        result = attrs.get("result")
+        if not error and kind == NodeKind.TASK and isinstance(result, dict) and result.get("success") is False:
+            error = result.get("error") or "task reported success=false"
+        status = (NodeStatus.UNFINISHED if end is None else NodeStatus.FAILED if error else NodeStatus.OK)
+        return CausalNode(
+            id=node_id, kind=kind, name=name, status=status,
+            started_at=(start or end or {}).get("timestamp"),
+            duration_ms=(end or {}).get("duration_ms"), error=error, attributes=attrs,
+        )
+
+    def _add_plan_edges(self, graph: CausalGraph, starts: Dict[str, Any], ends: Dict[str, Any],
+                        node_of: Dict[str, str], attempts: Dict[str, List[str]]) -> None:
+        for span_id in set(starts) | set(ends):
+            name = (ends.get(span_id) or starts[span_id]).get("name")
+            if name != "dag.execute":
+                continue
+            dag_node = node_of[span_id]
+            specs = [s for s in ((ends.get(span_id) or starts[span_id]).get("attributes") or {}).get("tasks") or []
+                     if isinstance(s, dict) and s.get("id")]
+            # specs that never got a span: planned but not run
+            for spec in specs:
+                tid = str(spec["id"])
+                if tid not in attempts:
+                    node = graph.add_node(CausalNode(
+                        id=f"task:{tid}", kind=NodeKind.TASK, name=f"{TASK_PREFIX}{spec.get('capability')}",
+                        status=NodeStatus.SKIPPED, attributes={"task_id": tid, "task": spec}))
+                    attempts[tid] = [node.id]
+                    graph.add_edge(CausalEdge(dag_node, node.id, EdgeType.TRIGGERED))
+            for spec in specs:
+                tid = str(spec["id"])
+                unknown = []
+                for dep in spec.get("depends_on") or []:
+                    dep = str(dep)
+                    if dep not in attempts:
+                        unknown.append(dep)
+                        continue
+                    for target in attempts[tid]:
+                        graph.add_edge(CausalEdge(attempts[dep][-1], target, EdgeType.DEPENDS_ON))
+                if unknown:
+                    graph.node(attempts[tid][0]).attributes["unknown_deps"] = unknown
+            for tid, ids in attempts.items():
+                node = graph.node(ids[0])
+                if node.status == NodeStatus.SKIPPED:
+                    bad = [p.id for p in graph.parents(node.id, [EdgeType.DEPENDS_ON])
+                           if p.status in (NodeStatus.FAILED, NodeStatus.SKIPPED)]
+                    node.error = f"not run: dependency failed: {bad}" if bad else "not run"
+
+    def _add_point_events(self, graph: CausalGraph, events: List[Dict[str, Any]], node_of: Dict[str, str]) -> None:
+        for i, ev in enumerate(events):
+            owner = node_of.get(ev.get("span_id") or ROOT, ROOT)
+            error = ev.get("error")
+            if ev["kind"] == "llm.response":
+                kind, edge = NodeKind.OPERATION, EdgeType.TRIGGERED
+            else:
+                kind, edge = NodeKind.OBSERVATION, EdgeType.PRODUCED
+            node = graph.add_node(CausalNode(
+                id=f"{owner}:ev{i}", kind=kind, name=ev.get("name") or ev["kind"],
+                status=NodeStatus.FAILED if error else NodeStatus.OK, started_at=ev.get("timestamp"),
+                duration_ms=ev.get("duration_ms"), error=error, attributes=dict(ev.get("attributes") or {})))
+            graph.add_edge(CausalEdge(owner, node.id, edge))
