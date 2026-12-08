@@ -130,3 +130,63 @@ async def test_the_runtime_prunes_at_start_and_not_when_retention_is_zero():
     rt2 = make_runtime(ScriptedLLM(), store=keep, limits=RuntimeLimits(saved_retention_days=0))
     await rt2.initialize()
     assert set(keep.rows) == {"old_done"}
+
+
+class RecordingNotifier:
+    def __init__(self, fail=False):
+        self.sent, self.fail = [], fail
+
+    async def notify(self, user_id, title, body, data):
+        if self.fail:
+            raise RuntimeError("push down")
+        self.sent.append((user_id, title, body, data))
+
+
+@pytest.mark.asyncio
+async def test_the_user_is_pushed_when_an_agent_finishes():
+    note = RecordingNotifier()
+    rt = make_runtime(ScriptedLLM(act("browser.read"), fin("Found it\n  on page 2")), notifier=note)
+    await rt.initialize()
+    info = await rt.spawn("alice", SPEC)
+    await finished(rt, "alice", info.id)
+    (user, title, body, data), = note.sent
+    assert user == "alice" and title.startswith("✅") and body == "Found it on page 2"
+    assert data == {"type": "agent", "agent_id": info.id, "event": "final"}
+
+
+@pytest.mark.asyncio
+async def test_a_failing_push_does_not_touch_the_run():
+    rt = make_runtime(ScriptedLLM(fin("ok")), notifier=RecordingNotifier(fail=True))
+    await rt.initialize()
+    info = await rt.spawn("alice", SPEC)
+    run = await finished(rt, "alice", info.id)
+    assert run.state is AgentState.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_a_crash_pushes_a_stop_and_a_user_cancel_pushes_nothing():
+    note = RecordingNotifier()
+    rt = make_runtime(ScriptedLLM(), notifier=note)           # no scripted reply: the model call fails
+    await rt.initialize()
+    info = await rt.spawn("alice", SPEC)
+    await finished(rt, "alice", info.id)
+    assert [t for _, t, _, _ in note.sent] == [f"⚠️ {rt.info('alice', info.id).name} stopped"]
+    note2 = RecordingNotifier()
+    rt2 = make_runtime(ScriptedLLM(act("browser.read"), act("browser.read"), fin("x")), notifier=note2)
+    await rt2.initialize()
+    info2 = await rt2.spawn("alice", SPEC)
+    await rt2.cancel("alice", info2.id)
+    assert note2.sent == []
+
+
+@pytest.mark.asyncio
+async def test_a_question_to_the_user_is_pushed():
+    from agent_fakes import until
+    note = RecordingNotifier()
+    rt = make_runtime(ScriptedLLM(act("ask_user", question="Which   playlist?")), notifier=note)
+    await rt.initialize()
+    info = await rt.spawn("alice", SPEC)
+    await until(lambda: rt.get("alice", info.id).state is AgentState.WAITING_USER)
+    (user, title, body, data), = note.sent
+    assert title.startswith("❓") and body == "Which playlist?" and data["event"] == "question"
+    await rt.cancel("alice", info.id)
