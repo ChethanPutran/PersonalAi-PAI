@@ -346,3 +346,39 @@ def test_numbers_with_commas_and_a_finished_watch_have_no_eta():
     assert eta_seconds(r, T0 + timedelta(minutes=3)) == 24 * 60
     apply_report(r, {"condition": "finished"}, T0 + timedelta(minutes=4))
     assert eta_seconds(r, T0 + timedelta(minutes=4)) is None
+
+
+@pytest.mark.asyncio
+async def test_long_finished_watches_are_deleted_and_active_ones_never():
+    svc, _, _, clock = make()
+    done = await svc.create("u1", device_id="srv", name="done", spec=WatchSpec(process=ProcessTarget(pid=1), expires_after_hours=1))
+    live = await svc.create("u1", device_id="srv", name="live", spec=WatchSpec(process=ProcessTarget(pid=2)))
+    svc._watches[live["id"]]["expires_at"] = None             # a watch that never runs out
+    clock.advance(hours=2)
+    await svc.sweep()                                         # `done` expires now
+    assert svc.get("u1", done["id"])["status"] == "expired"
+    clock.advance(days=29)
+    await svc.on_report("srv", {"watch_id": live["id"], "condition": "ok"})
+    await svc.sweep()
+    assert svc.get("u1", done["id"])["status"] == "expired"   # inside the 30 days: still readable
+    clock.advance(days=2)
+    await svc.on_report("srv", {"watch_id": live["id"], "condition": "ok"})
+    await svc.sweep()
+    with pytest.raises(KeyError):
+        svc.get("u1", done["id"])
+    assert done["id"] not in svc._store.rows                  # gone from storage too
+    assert svc.get("u1", live["id"])["status"] == "active" and live["id"] in svc._store.rows
+
+
+@pytest.mark.asyncio
+async def test_a_failing_store_delete_does_not_break_the_sweep():
+    svc, _, _, clock = make()
+    w = await svc.create("u1", device_id="srv", name="done", spec=WatchSpec(process=ProcessTarget(pid=1), expires_after_hours=1))
+    clock.advance(hours=2)
+    await svc.sweep()
+
+    async def boom(_):
+        raise RuntimeError("db down")
+    svc._store.delete = boom
+    clock.advance(days=31)
+    await svc.sweep()                                         # must not raise

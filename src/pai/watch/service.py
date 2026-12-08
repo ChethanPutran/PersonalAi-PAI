@@ -282,13 +282,14 @@ def apply_report(rec: Dict[str, Any], report: Dict[str, Any], now: datetime) -> 
 class WatchService:
     def __init__(self, *, store: WatchStore, devices: Any, notifier: Optional[Notifier] = None,
                  clock: Callable[[], datetime] = utcnow, offline_grace: float = OFFLINE_GRACE_SECONDS,
-                 context_retention_hours: float = 48.0) -> None:
+                 context_retention_hours: float = 48.0, finished_retention_days: float = 30.0) -> None:
         self._store = store
         self._devices = devices            # DeviceManager: get(id), is_connected(id), send(id, frame), list_devices(user)
         self._notifier = notifier
         self._clock = clock
         self._grace = offline_grace
         self._retention = timedelta(hours=context_retention_hours)
+        self._keep_finished = timedelta(days=finished_retention_days)
         self._watches: Dict[str, Dict[str, Any]] = {}
         self._loop_task: Optional[asyncio.Task] = None
         self._lock = asyncio.Lock()
@@ -456,6 +457,13 @@ class WatchService:
                 rec["flags"].pop("failure_context", None)         # retention: the lines are deleted, the record stays
                 await self._store.save(rec)
             if rec["status"] != ACTIVE:
+                ended = rec.get("finished_at") or rec.get("last_checked_at") or rec["created_at"]
+                if now - ended >= self._keep_finished:        # a long-finished watch is deleted (never an active one)
+                    self._watches.pop(rec["id"], None)
+                    try:
+                        await self._store.delete(rec["id"])
+                    except Exception as exc:
+                        logger.warning("watch: could not delete old watch {}: {}", rec["id"], exc)
                 continue
             if rec.get("expires_at") and now >= rec["expires_at"]:
                 rec["status"], rec["finished_at"] = "expired", now
