@@ -27,6 +27,7 @@ from pai.planning.dag_models import (
 from pai.planning.models import TaskSpec
 from pai.planning.artifacts import (FILE_REFS_KEY, PATH_LIKE_PARAMETERS, FileHandle, file_from_output,
                                     is_file_param, is_file_ref_target)
+from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_untrusted, tainted_inputs
 from pai.planning.references import RefError, find_refs, hide_referenced, ref_denied, resolve_parameters, EXPECTED_TYPES_KEY
 
 
@@ -121,6 +122,7 @@ class DAGScheduler(Lifecycle):
         # fails with `references_disabled` instead of running with a literal {"$ref": ...} object.
         self.file_staging = False        # copy files between devices when needed (orchestrator.task_reference_file_staging)
         self.task_references = False
+        self.taint_tracking = True       # a value from untrusted content forces a fresh approval (orchestration.task_reference_taint)
         logger.debug(
             "DAGScheduler initialized max_concurrency={}", max_concurrency
         )
@@ -220,6 +222,7 @@ class DAGScheduler(Lifecycle):
             failed: set[str] = set()
             outputs: Dict[str, Any] = {}      # spec id -> output of a task that completed (what references read)
             handles: Dict[str, FileHandle] = {}   # spec id -> the file a completed task produced (Phase 2)
+            tainted: set[str] = set()         # spec ids whose output may hold text an outsider wrote (planning/taint.py)
             run = _DagRun(context=context, task_map=task_map)
             skipped, started, results = run.skipped, run.started, run.results
             self._runs[context.request_id] = run
@@ -247,6 +250,13 @@ class DAGScheduler(Lifecycle):
                             except RefError as exc:
                                 task_span.set_attribute("reference_error", exc.code)
                                 raise
+                            if inputs and self.taint_tracking:
+                                bad = tainted_inputs(inputs, tainted)
+                                inputs = mark_inputs(inputs, tainted)
+                                if bad:
+                                    task_spec = dataclasses.replace(
+                                        task_spec, metadata={**(task_spec.metadata or {}), TAINTED_INPUTS_KEY: bad})
+                                    task_span.set_attribute("tainted_inputs", bad)
                             if inputs:
                                 # Where each value came from and what it is (kind, size, sha256): never the value.
                                 task_span.set_attribute("inputs", inputs)
@@ -346,6 +356,9 @@ class DAGScheduler(Lifecycle):
                             if res.success:
                                 completed.add(tid)
                                 outputs[tid] = res.output
+                                if self.taint_tracking and (output_untrusted(task_map[tid].capability)
+                                                            or any(r.task in tainted for r in _refs_of(task_map[tid]))):
+                                    tainted.add(tid)
                                 fh = file_from_output(task_map[tid].capability, res.output,
                                                       getattr(res, "device_id", None), tid)
                                 if fh is not None:
@@ -689,3 +702,11 @@ class DAGScheduler(Lifecycle):
                 if res:
                     return res
         return []
+
+
+def _refs_of(spec: TaskSpec):
+    """The references a spec holds (none when they are malformed: that is reported when the task runs)."""
+    try:
+        return find_refs(spec.parameters).values()
+    except RefError:
+        return ()

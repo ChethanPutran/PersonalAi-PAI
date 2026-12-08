@@ -113,6 +113,9 @@ class ConfirmationInfo(BaseModel):
     # The device the request came from (None: web / schedule / unknown). Only that device's app and
     # floating panel show this prompt; the device that merely executes it does not ask.
     requested_by_device: Optional[str] = None
+    # Parameters that hold text from untrusted content (web page, file, e-mail...). Non-empty: this run can only be
+    # approved once; no remembered approval is offered or accepted (planning/taint.py).
+    untrusted_inputs: List[str] = Field(default_factory=list)
 
 
 class GrantRequest(BaseModel):

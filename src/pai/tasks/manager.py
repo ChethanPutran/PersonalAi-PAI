@@ -17,6 +17,7 @@ from pai.executors.scheduler import ExecutorScheduler
 from pai.observability.tracer import get_tracer
 from pai.observability.views import error_view, task_result_view, task_view
 from pai.observability.sensitive import mask_parameters, mask_result
+from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.orchestration.capability_resolver import CapabilityResolution, CapabilityResolver
 from pai.orchestration.capability_router import CapabilityTarget
 from pai.orchestration.device_selector import DeviceSelector
@@ -424,6 +425,20 @@ class TaskManager(Manager):
         )
         await self._publish(EventType.TASK_STREAM, event.model_dump(mode="json"))
 
+    @staticmethod
+    def _tainted(task: Task) -> List[str]:
+        """Parameters holding values from untrusted content (set by the DAG scheduler, never by the planner)."""
+        return list((task.metadata or {}).get(TAINTED_INPUTS_KEY) or [])
+
+    def _approval_was_skipped(self, task: Task, decision: Any, context: ExecutionContext) -> bool:
+        """True when this action asks for approval but a remembered grant or a pre-approval answered for it."""
+        if getattr(decision, "consent_grant_id", None):
+            return True
+        if context.pre_approved and hasattr(self.authorizer, "_cap_spec"):
+            _, cap_spec = self.authorizer._cap_spec(task.plugin, task.capability)
+            return bool(cap_spec is not None and getattr(cap_spec, "requireConfirmation", False))
+        return False
+
     async def apply_authorization(
         self, task: Task, precheck: AuthorizationDecision, context: ExecutionContext,
     ) -> None:
@@ -441,7 +456,8 @@ class TaskManager(Manager):
             scope=ScopeContext.from_execution_context(context).with_device(task.device_id),
             pre_approved=context.pre_approved,
         )
-        if context.pre_approved:
+        tainted = self._tainted(task)
+        if context.pre_approved and not tainted:
             # The flag is deliberately not stored; _execute reloads the task from the store, so remember it here.
             self._pre_approved_ids.add(task.id)
         decision = precheck
@@ -450,6 +466,13 @@ class TaskManager(Manager):
             decision = await self.authorizer.authorize_task(task)
         if decision.effect == DecisionEffect.DENY:
             raise PermissionError(f"Authorization denied: {decision.reason}")
+        if tainted and decision.effect == DecisionEffect.ALLOW and self._approval_was_skipped(task, decision, context):
+            # A remembered approval or a pre-approval covered this action, but a value from untrusted content is now
+            # in its parameters: ask the person again, for this run only (planning/taint.py).
+            decision = dataclasses.replace(
+                decision, effect=DecisionEffect.APPROVAL_REQUIRED, consent_grant_id=None,
+                confirmation_reason="Part of this action comes from content written by someone else "
+                                    f"({', '.join(self._tainted(task))}). Check it before you approve.")
         if decision.effect == DecisionEffect.APPROVAL_REQUIRED:
             task.authorization.pending = True
             task.requires_confirmation = True
@@ -668,7 +691,7 @@ class TaskManager(Manager):
                 if authorization is not None:
                     runtime_task.plugin = runtime_task.plugin or resolution.plugin_id
                     await self.apply_authorization(runtime_task, authorization, context)
-                elif resolution.capability in self.confirming_builtins and not context.pre_approved:
+                elif resolution.capability in self.confirming_builtins and (not context.pre_approved or self._tainted(runtime_task)):
                     # A built-in that opted in to approval: pause behind the same gate as a plugin action.
                     runtime_task.requires_confirmation = True
                     runtime_task.confirmation_reason = self.confirming_builtins[resolution.capability]
@@ -957,9 +980,11 @@ class TaskManager(Manager):
             return
 
         # 2. A standing grant.
-        if task.authorization.grant_id is not None:
+        if self._tainted(task):
+            pass                                # untrusted content in the parameters: no remembered approval applies
+        elif task.authorization.grant_id is not None:
             return                              # apply_authorization already counted this run's grant
-        if hasattr(sec, "find_grant_for_task"):
+        elif hasattr(sec, "find_grant_for_task"):
             grant = await sec.find_grant_for_task(task)
             if grant is not None:
                 task.authorization.grant_id = grant.id

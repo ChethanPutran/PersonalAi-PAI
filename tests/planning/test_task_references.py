@@ -251,7 +251,8 @@ def test_the_span_records_where_the_value_came_from_not_the_value():
     events = store.get_trace("tr")
     inputs = [e.attributes["inputs"] for e in events if e.kind == "span.end" and "inputs" in e.attributes]
     assert inputs == [[{"param": "content", "from_task": "a", "path": "/text", "kind": "text",
-                        "size_bytes": 15, "sha256": inputs[0][0]["sha256"], "media_type": "text/plain"}]]
+                        "size_bytes": 15, "sha256": inputs[0][0]["sha256"], "media_type": "text/plain",
+                        "untrusted": True}]]   # web.search output: taint tracking marks it
     # The consumer's own spans never show the value. (The producer's output is traced as it always was.)
     consumer = [e.attributes for e in events if e.name.endswith("notes.add")]
     assert consumer and "PRIVATE-SUMMARY" not in json.dumps(consumer)
