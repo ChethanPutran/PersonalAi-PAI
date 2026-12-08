@@ -10,6 +10,7 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     # Copying a file between the user's devices: reads on one, writes on another. Asks every time unless the user
     # remembers it for this session for exactly that file and destination (see consent.binding.BOUND_PARAMETERS).
     "transfer.send": RiskLevel.HIGH,
+    "transfer.stage": RiskLevel.HIGH,
 
     # Files
     "files.delete": RiskLevel.HIGH,

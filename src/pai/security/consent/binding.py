@@ -83,6 +83,7 @@ BOUND_PARAMETERS: dict[str, tuple[str, ...]] = {
     "shell.exec": ("command",),
     # Approving "send report.pdf to my phone" for a session must never approve "send ~/.bashrc to any device".
     "transfer.send": ("path", "to_device"),
+    "transfer.stage": ("path", "from_device"),
 }
 
 

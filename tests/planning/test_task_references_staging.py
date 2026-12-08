@@ -116,3 +116,12 @@ def test_with_staging_on_a_task_pinned_elsewhere_runs_and_the_manager_copies_the
 def test_with_staging_off_it_is_still_refused():
     out, tm = go(False, preferred_device="laptop")
     assert "b" not in tm.ran and "b" in set(out.failed)
+
+
+def test_a_server_side_task_gets_the_file_through_transfer_stage():
+    runner = Runner()
+    st = FileStager(service=Svc(saved_as="art_0123456789abcdef"), run_task=runner, poll_seconds=0.001)
+    out = asyncio.run(st.stage(spec(), "self", CTX))
+    assert out.parameters["path"] == "art_0123456789abcdef"
+    (send,) = runner.ran
+    assert send.capability == "transfer.stage" and send.parameters == {"path": PHOTO, "from_device": "phone"}

@@ -16,6 +16,7 @@ from loguru import logger
 MAX_BYTES = 1024 ** 3                        # 1 GiB per file
 MAX_CHUNK = 16 * 1024 * 1024                 # one PUT
 MAX_ACTIVE_PER_USER = 5
+SERVER = "server"                           # destination of a transfer that ends in the ArtifactStore
 KEEP_FINISHED_PER_USER = 50
 READY_TTL = timedelta(minutes=30)            # uploaded but not picked up
 IDLE_TTL = timedelta(minutes=15)             # no progress while uploading / downloading
@@ -83,8 +84,10 @@ def _sha256_file(path: Path) -> str:
 class TransferService:
     def __init__(self, *, directory: Path, devices: Any, notifier: Optional[Notifier] = None,
                  clock: Callable[[], datetime] = utcnow, max_bytes: int = MAX_BYTES,
-                 has_files_plugin: Optional[Callable[[str], Awaitable[bool]]] = None) -> None:
+                 has_files_plugin: Optional[Callable[[str], Awaitable[bool]]] = None,
+                 artifacts: Any = None) -> None:
         self._dir = Path(directory)
+        self._artifacts = artifacts        # ArtifactStore: where a transfer TO THE SERVER ends (create_to_server)
         # device id -> is the Files plugin installed there? None = not checked here (the devices still check).
         self._has_files_plugin = has_files_plugin
         self._devices = devices            # DeviceManager: get, is_connected, send, list_devices
@@ -243,6 +246,9 @@ class TransferService:
     async def create(self, user_id: str, *, from_device: str, to_device: str, path: str,
                      dest_path: Optional[str] = None, source_device_id: Optional[str] = None) -> Dict[str, Any]:
         from pai.security.remote_access import remote_access_denial
+        to_server = to_device == SERVER
+        if to_server and (self._artifacts is None or dest_path):
+            raise TransferError("this server cannot hold files for tasks", 409)
         if from_device == to_device:
             raise TransferError("pick two different devices")
         if not path or "\x00" in path or ".." in path.replace("\\", "/").split("/") or not path.startswith(("/", "~")):
@@ -250,19 +256,19 @@ class TransferService:
         if dest_path and ("\x00" in dest_path or ".." in dest_path.replace("\\", "/").split("/")):
             raise TransferError("the destination path must not contain '..'")
         src = await self._device(user_id, from_device, "source")
-        dst = await self._device(user_id, to_device, "destination")
+        dst = None if to_server else await self._device(user_id, to_device, "destination")
         # Reading on one device and writing on another is acting on both: each needs its own owner's opt-in
         # unless the request comes from that very device.
-        for dev_id in (from_device, to_device):
+        for dev_id in ((from_device,) if to_server else (from_device, to_device)):
             denial = await remote_access_denial(self._devices, user_id=user_id, target_device_id=dev_id,
                                                 source_device_id=source_device_id, kind="invoke")
             if denial is not None:
                 raise TransferError(denial.message, 403)
-        for dev, role in ((src, "source"), (dst, "destination")):
+        for dev, role in ((src, "source"),) if to_server else ((src, "source"), (dst, "destination")):
             if not await self._devices.is_connected(dev.id):
                 raise TransferError(f"{getattr(dev, 'name', role)} is offline: both devices must be online to transfer", 409)
         if self._has_files_plugin is not None:
-            for dev, role in ((src, "source"), (dst, "destination")):
+            for dev, role in ((src, "source"),) if to_server else ((src, "source"), (dst, "destination")):
                 if not await self._has_files_plugin(dev.id):
                     raise TransferError(
                         f"{getattr(dev, 'name', role)} does not have the Files plugin: file sharing needs it on both "
@@ -272,7 +278,7 @@ class TransferService:
                 raise TransferError(f"you already have {MAX_ACTIVE_PER_USER} transfers in progress; wait for one to finish")
             now = self._clock()
             rec = {"id": f"xfer_{uuid.uuid4().hex[:16]}", "user_id": user_id, "from_device": from_device,
-                   "to_device": to_device, "from_name": getattr(src, "name", "source"), "to_name": getattr(dst, "name", "destination"),
+                   "to_device": to_device, "from_name": getattr(src, "name", "source"), "to_name": "the server" if to_server else getattr(dst, "name", "destination"),
                    "path": path, "dest_path": dest_path, "status": "requested", "filename": None, "size": None,
                    "sha256": None, "received": 0, "saved_as": None, "error": None,
                    "created_at": now, "updated_at": now, "started_at": now, "finished_at": None,
@@ -347,6 +353,17 @@ class TransferService:
         if digest != rec["sha256"]:
             await self._finish(rec, "failed", "the uploaded data does not match its checksum")
             raise TransferError("checksum mismatch", 422)
+        if rec["to_device"] == SERVER:
+            # The relay copy becomes a server-held file for tasks; there is no second leg.
+            from pai.transfer.artifacts import ArtifactError
+            try:
+                art = self._artifacts.add(user_id, blob, name=rec["filename"], sha256=rec["sha256"], size=rec["size"])
+            except ArtifactError as exc:
+                await self._finish(rec, "failed", str(exc), notify=False)
+                raise TransferError(str(exc), 409) from exc
+            rec["saved_as"] = art.id
+            await self._finish(rec, "done", None, notify=False)
+            return self.view(rec)
         rec.update(status="ready", updated_at=self._clock(), speed=None, _win=None)
         await self._push(rec, force=True)
         try:

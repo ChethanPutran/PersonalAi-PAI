@@ -77,6 +77,10 @@ read-only device locks them all. The destination's own device still re-checks on
 With `orchestration.task_reference_file_staging` on, a task that takes a file from an earlier task but runs on another device
 triggers a real `transfer.send` (approval and all) before it runs; see `staging.py` and docs/task-references-design.md section 21.
 
+## Files held for server-side tasks
+`transfer.stage` (asks first) copies a device's file to the server's `ArtifactStore` (`artifacts.py`, `data/artifacts/`, 1 h, owner only);
+the transfer is the upload leg only. Used by task references when a server-side capability (`file.inspect`) takes a file.
+
 ## Not yet
 * One file at a time (zip a folder first), 1 GiB cap, state is in memory (a server restart cancels what was in flight).
 * A phone has no free-space pre-check (a full disk fails the transfer with a plain message); a transfer longer than the

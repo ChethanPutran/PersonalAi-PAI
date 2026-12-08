@@ -32,6 +32,7 @@ FILE_PARAMETERS: Dict[str, frozenset] = {
     "files.stat": frozenset({"path"}),
     "files.copy": frozenset({"source"}),
     "files.move": frozenset({"source"}),
+    "file.inspect": frozenset({"file"}),      # server-side: the file is staged on the server first (transfer.stage)
 }
 
 #: parameter names that hold a path: a text reference may not fill them (only a file handle may).

@@ -94,7 +94,8 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 - [x] Phase 2 (part 2): `x-pai-kind: file` manifest keyword (schema + model); plan-time file checks in planner and verifier; prompt v1.2.1 file guidance.
 - [ ] Phase 2 (deferred to Phase 3): server `ArtifactStore` (it needs a consumer: staging a file onto another device); `transfer.send` sources.
 - [x] Phase 3 (part 1): cross-device staging through the transfer relay, approval-gated (`transfer/staging.py`, `orchestration.task_reference_file_staging`, off by default).
-- [ ] Phase 3 (part 2): staging to/from the SERVER (not a transfer device), `ArtifactStore`, vision/media-consuming capabilities.
+- [x] Phase 3 (part 2): staging to the SERVER (`transfer.stage`, `ArtifactStore`, `file.inspect` as the first server-side file consumer).
+- [ ] Vision/media-consuming capabilities: the LLM layer is text-only (`LLMMessage.content: str`), so image input needs multimodal support in the providers first. Server-produced files, and files going from the server to a device.
 - [ ] Pass `config.orchestration` to `TaskOrchestrator` (app_context builds it with defaults, so most `orchestration.*` settings in config.yaml are ignored; only the reference flags are applied separately).
 - [ ] Once references exist: `pai.causal` maps `inputs` to `data` nodes with `PRODUCED` / `CONSUMED` edges (real data lineage) and the analyzer gets "empty or wrong upstream value" rules.
 - [ ] Settle the open questions in section 17 of the design doc before Phase 1 (where confirmation is evaluated, how `files.read binary` returns bytes, plugin migration order, who declares `untrusted`).
