@@ -190,3 +190,26 @@ def test_request_diagnose_declares_its_result():
     assert output_reference_problem(shape, "/found", "boolean") is None
     assert output_reference_problem(shape, "/proposals/0/needs", "string") is None
     assert output_reference_problem(shape, "/root_cause") is not None
+
+def test_task_schedule_agent_and_watch_builtins_declare_their_results():
+    from pai.agent.builtins import build_agent_capabilities
+    from pai.orchestration.builtins.schedule import build_schedule_capabilities
+    from pai.orchestration.builtins.tasks import build_task_capabilities
+    from pai.watch.builtins import build_watch_capabilities
+    caps = {}
+    for built in (build_task_capabilities(None), build_schedule_capabilities(None, None),
+                  build_agent_capabilities(None), build_watch_capabilities(None)):
+        caps.update({c.id: c for c in built})
+    ok = {"task.list": "/tasks/0/status", "task.get": "/status", "schedule.create": "/next_fire_at",
+          "schedule.list": "/schedules/0/id", "schedule.delete": "/deleted", "agent.start": "/agent_id",
+          "agent.status": "/result", "agent.cancel": "/state", "agent.list": "/agents/0/goal",
+          "agent.message": "/delivered", "watch.create": "/id", "watch.status": "/watches/0/summary",
+          "watch.list": "/watches/0/status", "watch.stop": "/status"}
+    for cap, path in ok.items():
+        assert caps[cap].output is not None, cap
+        assert output_reference_problem(caps[cap].output, path) is None, (cap, path)
+    assert output_reference_problem(caps["task.list"].output, "/tasks/0/owner") is not None      # closed rows
+    assert output_reference_problem(caps["schedule.list"].output, "/schedules/0/body") is not None
+    assert output_reference_problem(caps["agent.start"].output, "/steps") is not None
+    assert output_reference_problem(caps["task.get"].output, "/parameters/x") is None            # open: a task record
+    assert output_reference_problem(caps["watch.status"].output, "/progress/loss") is None

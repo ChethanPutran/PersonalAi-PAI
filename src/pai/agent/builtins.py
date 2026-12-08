@@ -77,6 +77,8 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
                            for i in runtime.list(user_id, state)]}
 
     agent_id = {"agent_id": {"type": "string"}}
+    _s = {"type": "string"}
+    _info = {"id": _s, "name": _s, "goal": _s, "state": _s, "steps": {"type": "integer"}, "created_at": _s}
     caps = [
         BuiltinCapability(
             id="agent.start",
@@ -95,21 +97,30 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
                 "max_steps": {"type": "integer", "description": "Step budget (default 25, max 100)."},
                 "device_id": {"type": "string", "description": "Preferred device for the agent's actions."},
             }, "required": ["goal", "tools"]},
+            output={"type": "object", "properties": {"agent_id": _s, "name": _s, "state": _s,
+                                                     "tools": {"type": "array", "items": _s}, "hint": _s}},
             handler=_start),
         BuiltinCapability(
             id="agent.message", description="Send a message to a running agent (answer its question or change its course).",
             parameters={"type": "object", "properties": {**agent_id, "text": {"type": "string"}},
-                        "required": ["agent_id", "text"]}, handler=_message),
+                        "required": ["agent_id", "text"]},
+            output={"type": "object", "properties": {"delivered": {"type": "boolean"}}}, handler=_message),
         BuiltinCapability(
             id="agent.status", description="Show an agent's state, progress and most recent events.",
             parameters={"type": "object", "properties": {**agent_id, "events": {"type": "integer", "default": 10}},
-                        "required": ["agent_id"]}, handler=_status),
+                        "required": ["agent_id"]},
+            output={"type": "object", "additionalProperties": True,
+                    "properties": {**_info, "result": _s, "error": _s, "pending_question": _s,
+                                   "recent_events": {"type": "array"}}}, handler=_status),
         BuiltinCapability(
             id="agent.cancel", description="Stop a running agent.",
-            parameters={"type": "object", "properties": agent_id, "required": ["agent_id"]}, handler=_cancel),
+            parameters={"type": "object", "properties": agent_id, "required": ["agent_id"]},
+            output={"type": "object", "properties": {"agent_id": _s, "state": _s}}, handler=_cancel),
         BuiltinCapability(
             id="agent.list", description="List the user's agents (running and recently finished).",
-            parameters={"type": "object", "properties": {"state": {"type": "string"}}}, handler=_list),
+            parameters={"type": "object", "properties": {"state": {"type": "string"}}},
+            output={"type": "object", "properties": {"agents": {"type": "array", "items": {"type": "object", "properties": _info}}}},
+            handler=_list),
     ]
     # Provided by the built-in `agent` plugin: offered to a user only once they enable it.
     return [replace(c, plugin_id=AGENT_PLUGIN_ID, requires_user_enable=True) for c in caps]

@@ -68,6 +68,14 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
             raise ValueError(str(exc)) from exc
 
     watch_id = {"watch_id": {"type": "string"}}
+    _s = {"type": "string"}
+    # The view the service returns (spec and last_event are open: they follow the watch kind).
+    _view = {"type": "object", "additionalProperties": True,
+             "properties": {"id": _s, "name": _s, "device_id": _s, "status": _s, "condition": _s, "summary": _s,
+                            "progress": {"type": "object", "additionalProperties": True},
+                            "eta_seconds": {"type": "number"}, "running_for_seconds": {"type": "integer"},
+                            "created_at": _s, "last_checked_at": _s, "finished_at": _s}}
+    _views = {"type": "object", "properties": {"watches": {"type": "array", "items": _view}, "summary": _s}}
     return [
         BuiltinCapability(
             id="watch.create",
@@ -97,17 +105,21 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
                 "interval_seconds": {"type": "integer", "default": 30},
                 "notify_stall": {"type": "boolean", "default": True},
                 "expires_after_hours": {"type": "integer", "default": 72},
-            }}, handler=_create),
+            }}, output=_view, handler=_create),
         BuiltinCapability(
             id="watch.status",
             description=("How a watched job is going right now (running or not, progress such as step and loss, when "
                          "the log was last written, any failure). Use it for 'how is my training going?'. With no "
                          "watch_id it reports all active watches."),
-            parameters={"type": "object", "properties": watch_id}, handler=_status),
+            parameters={"type": "object", "properties": watch_id},
+            output={**_view, "properties": {**_view["properties"], "watches": {"type": "array", "items": _view}}},
+            handler=_status),
         BuiltinCapability(
             id="watch.list", description="List the user's watches (active and recently finished).",
-            parameters={"type": "object", "properties": {"active_only": {"type": "boolean"}}}, handler=_list),
+            parameters={"type": "object", "properties": {"active_only": {"type": "boolean"}}},
+            output=_views, handler=_list),
         BuiltinCapability(
             id="watch.stop", description="Stop watching a job.",
-            parameters={"type": "object", "properties": watch_id, "required": ["watch_id"]}, handler=_stop),
+            parameters={"type": "object", "properties": watch_id, "required": ["watch_id"]},
+            output=_view, handler=_stop),
     ]
