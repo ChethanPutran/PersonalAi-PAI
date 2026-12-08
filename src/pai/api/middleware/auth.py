@@ -9,6 +9,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 from pai.security.tokens.auth import decode_access_token
+from pai.security.tokens.device_scope import decode_device_token, device_path_allowed
 from pai.common.constants import API_PREFIX
 
 # ============================================================
@@ -26,6 +27,7 @@ _PUBLIC_PATHS: set[str] = {
     "/site.css",                                  # shared theme of the web pages (no data)                             # static helper script of the web pages (no data)
     f"{API_PREFIX}/health",
     f"{API_PREFIX}/system/health",
+    f"{API_PREFIX}/devices/enroll",                # a managed container trades its single-use secret for a device token
     f"{API_PREFIX}/auth/register",
     f"{API_PREFIX}/auth/login",
     f"{API_PREFIX}/auth/refresh",
@@ -94,6 +96,17 @@ class AuthMiddleware(BaseHTTPMiddleware):
             )
 
         user_id = decode_access_token(token)
+        device_scope = None
+        if user_id is None:
+            scoped = decode_device_token(token)
+            if scoped is not None:
+                # A managed container's credential: only the routes a device agent needs, only for its own device.
+                if not device_path_allowed(method, path, scoped[1]):
+                    logger.warning("authz: device token for {} refused on {} {}", scoped[1][:8], method, path)
+                    return JSONResponse(
+                        {"detail": "This device credential cannot call this route", "code": "device_scope"},
+                        status_code=403)
+                user_id, device_scope = scoped
         if user_id is None:
             logger.warning(
                 "authz: reject {} {} — invalid or expired token",
@@ -119,5 +132,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
         request.scope["state"]["token"] = token
         request.state.user_id = user_id
         request.state.token = token
+        request.state.device_scope = device_scope
 
         return await call_next(request)

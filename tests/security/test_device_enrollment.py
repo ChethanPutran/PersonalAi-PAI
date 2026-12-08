@@ -1,0 +1,111 @@
+"""Device enrollment + device-scoped tokens, on the real app."""
+import sys
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
+from helpers import isolated_config  # noqa: E402
+
+from pai.devices.enrollment import mint_enrollment  # noqa: E402
+from pai.security.tokens.auth import decode_access_token  # noqa: E402
+from pai.security.tokens.device_scope import create_device_token, decode_device_token  # noqa: E402
+from pai.server.factory import create_application  # noqa: E402
+
+DEVICE = {"name": "cloud", "device_type": "server", "app_version": "1.0.0", "runtime_version": "1.0.0",
+          "platform": "linux", "platform_version": "6", "os_version": "6.1", "architecture": "x86_64"}
+API = "/api/v1"
+
+
+def signup(client, email):
+    r = client.post(f"{API}/auth/register", json={"email": email, "password": "correct-horse-1"})
+    assert r.status_code in (200, 201), r.text
+    return r.json()["user_id"], {"Authorization": "Bearer " + r.json()["access_token"]}
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    app = create_application(isolated_config(tmp_path_factory.mktemp("enroll")))
+    with TestClient(app) as client:
+        alice_id, alice = signup(client, "alice@example.com")
+        mallory_id, mallory = signup(client, "mallory@example.com")
+        yield app, client, alice_id, alice, mallory_id, mallory
+
+
+def mint(app, client, user_id, device_id):
+    import asyncio
+
+    async def go():
+        async with app.state.context.database.session() as s:
+            return await mint_enrollment(s, user_id, device_id)
+    return client.portal.call(go)
+
+
+def enroll(client, secret):
+    return client.post(f"{API}/devices/enroll", json={"enroll_token": secret})
+
+
+def test_device_token_is_not_a_login_token():
+    tok = create_device_token("u1", "d1")
+    assert decode_access_token(tok) is None
+    assert decode_device_token(tok) == ("u1", "d1")
+    assert decode_device_token(create_device_token("u1", "d1", timedelta(seconds=-5))) is None
+
+
+def test_enroll_is_single_use_and_rejects_garbage(world):
+    app, client, uid, _, _, _ = world
+    secret = mint(app, client, uid, "dev-single")
+    first = enroll(client, secret)
+    assert first.status_code == 200 and first.json()["device_id"] == "dev-single"
+    assert enroll(client, secret).status_code == 401
+    assert enroll(client, "pai_enr_nope").status_code == 401
+    assert enroll(client, "").status_code == 401
+
+
+def test_newer_secret_revokes_older_unused_one(world):
+    app, client, uid, _, _, _ = world
+    old = mint(app, client, uid, "dev-rev")
+    new = mint(app, client, uid, "dev-rev")
+    assert enroll(client, old).status_code == 401
+    assert enroll(client, new).status_code == 200
+
+
+def test_device_token_works_on_its_device_routes_only(world):
+    app, client, uid, _, _, _ = world
+    tok = enroll(client, mint(app, client, uid, "dev-scope")).json()["access_token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    reg = client.post(f"{API}/devices/register", json={"device": DEVICE, "device_id": "dev-scope"}, headers=h)
+    assert reg.status_code == 200, reg.text
+    assert reg.json()["device_id"] == "dev-scope"
+    assert client.get(f"{API}/devices/dev-scope/remote-access", headers=h).status_code == 200
+    # login-only surface: refused by the middleware
+    for method, path in (("GET", "/auth/me"), ("GET", "/tasks"), ("POST", "/chat"), ("GET", "/account/profile"),
+                         ("GET", "/devices/other-device/remote-access"), ("POST", "/devices/other/heartbeat"),
+                         ("PUT", "/devices/dev-scope/remote-access"), ("POST", "/tasks/t1/confirm"),
+                         ("POST", "/devices/dev-scope/invoke"), ("GET", "/system/users/usage")):
+        r = client.request(method, API + path, headers=h)
+        assert r.status_code == 403 and r.json().get("code") == "device_scope", (method, path, r.status_code)
+
+
+def test_device_token_cannot_register_another_device(world):
+    app, client, uid, _, _, _ = world
+    h = {"Authorization": "Bearer " + enroll(client, mint(app, client, uid, "dev-a")).json()["access_token"]}
+    assert client.post(f"{API}/devices/register", json={"device": DEVICE, "device_id": "dev-b"}, headers=h).status_code == 403
+    assert client.post(f"{API}/devices/register", json={"device": DEVICE}, headers=h).status_code == 403
+
+
+def test_refresh_rotates_and_login_token_cannot_use_it(world):
+    app, client, uid, alice, _, _ = world
+    tok = enroll(client, mint(app, client, uid, "dev-ref")).json()["access_token"]
+    r = client.post(f"{API}/devices/token/refresh", headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 200 and decode_device_token(r.json()["access_token"]) == (uid, "dev-ref")
+    assert client.post(f"{API}/devices/token/refresh", headers=alice).status_code == 403
+
+
+def test_device_websocket_accepts_only_its_own_device(world):
+    app, client, uid, _, _, _ = world
+    tok = enroll(client, mint(app, client, uid, "dev-ws")).json()["access_token"]
+    with client.websocket_connect(f"{API}/devices/other-dev/ws?token={tok}") as ws:
+        assert ws.receive_json()["code"] == "invalid_token"

@@ -5,7 +5,7 @@ from pai.plugins.config_schema import ConfigError
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -17,6 +17,7 @@ from pai.plugins.store import LocalArtifactStore
 from pai.plugins.updates import build_update_info, version_summary
 from pai.security.audit.models import AuditEventType
 from pai.security.remote_access import DEVICE_NOT_FOUND, remote_access_denial
+from pai.security.tokens.device_scope import enforce_device_scope
 from pai.version import MANIFEST_SCHEMA_MAX, MANIFEST_SCHEMA_MIN, MIN_SUPPORTED_APP_VERSION, RUNTIME_VERSION
 
 
@@ -584,12 +585,14 @@ class PluginUninstallReport(BaseModel):
 
 @router.post("/{plugin_id}/report-install")
 async def report_install(
+    request: Request,
     plugin_id: str,
     payload: PluginInstallReport,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     pm = context.orchestrator.plugin_manager
+    enforce_device_scope(request, payload.device_id)
     await _owned_device(context, user_id, payload.device_id)      # only the owner's device reports
 
     if payload.success:
@@ -618,12 +621,14 @@ async def report_install(
 
 @router.post("/{plugin_id}/report-uninstall")
 async def report_uninstall(
+    request: Request,
     plugin_id: str,
     payload: PluginUninstallReport,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     pm = context.orchestrator.plugin_manager
+    enforce_device_scope(request, payload.device_id)
     await _owned_device(context, user_id, payload.device_id)
     if payload.success:
         await pm.mark_uninstalled_on_device(payload.device_id, plugin_id)
