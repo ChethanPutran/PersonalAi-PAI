@@ -54,6 +54,14 @@ async def test_resolve_records_candidates_and_why_others_were_rejected(monkeypat
 async def test_invalidate_drops_rejections(monkeypatch):
     router = _router(monkeypatch)
     await router.resolve(capability="files.write", user_id="u1")
-    assert router._rejections["u1"]
+    assert router._rejection_store()["u1"]
     router.invalidate("u1")
-    assert "u1" not in router._rejections
+    assert "u1" not in router._rejection_store()
+
+
+async def test_router_built_without_init_still_resolves(monkeypatch):
+    """Several tests create the router with __new__ (no __init__); the trace-only store must not break them."""
+    r = _router(monkeypatch)
+    del r.__dict__["_rejections"]
+    assert [t.device_id for t in await r.resolve(capability="files.write", user_id="u1")] == ["dev_ok"]
+    r.invalidate()
