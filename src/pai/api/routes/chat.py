@@ -33,6 +33,8 @@ from pai.orchestration.orchestrator import (
 from pai.orchestration.idempotency import IdempotencyKey, IdempotentRunAborted
 from pai.orchestration.streaming import ReplySink
 from pai.storage.repositories.chat import ChatRepository
+from pai.documents.attachments import MAX_ATTACHMENTS, load_attachments
+from pai.documents.uploads import UploadError
 
 
 
@@ -53,6 +55,9 @@ class ChatRequest(BaseModel):
     mode: str = Field("text", description="'text' or 'voice'")
     conversation_id: Optional[str] = None
     session_id: Optional[str] = None
+    attachments: List[str] = Field(
+        default_factory=list, max_length=MAX_ATTACHMENTS,
+        description="Ids of the user's own uploads (POST /documents/uploads) to read with this message")
 
 
 class ChatTaskResult(BaseModel):
@@ -192,6 +197,7 @@ async def chat(
                 return guard.replay
             result = await _run_chat(
                 request, user_id, orchestrator, db_session,
+                uploads=_uploads_of(orchestrator),
                 request_id=key.key if key else None,
             )
             # A failed outcome is only briefly cached so the client can retry soon.
@@ -204,12 +210,17 @@ async def chat(
         )
 
 
+def _uploads_of(orchestrator: Any):
+    return getattr(getattr(orchestrator, "documents", None), "uploads", None)
+
+
 async def _run_chat(
     request: ChatRequest,
     user_id: str,
     orchestrator: TaskOrchestrator,
     db_session: AsyncSession,
     *,
+    uploads: Any = None,
     request_id: Optional[str],
     reply_sink: Optional[ReplySink] = None,
 ) -> ChatResponse:
@@ -222,6 +233,12 @@ async def _run_chat(
     session_id = request.session_id or uuid.uuid4().hex
     repo = ChatRepository(db_session)
 
+    # 0. Attached files (the user's own uploads): resolved BEFORE anything is stored, so a bad id is a plain error.
+    try:
+        attachments = await load_attachments(uploads, user_id, request.attachments)
+    except UploadError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+
     # 1. Ensure session exists + persist the user turn
     try:
         await repo.get_or_create_session(
@@ -230,7 +247,9 @@ async def _run_chat(
     except PermissionError:
         raise HTTPException(status_code=403, detail="Session not owned by user")
 
-    await repo.append_message(session_id, "user", request.message)
+    await repo.append_message(
+        session_id, "user", request.message,
+        metadata={"attachments": [a.public() for a in attachments]} if attachments else None)
     await db_session.commit()
 
     # 1b. Over the account's usage limit: say so plainly instead of failing a plan. Slash commands call no
@@ -260,6 +279,8 @@ async def _run_chat(
                 context={
                     "mode": request.mode,
                     "device_id": request.device_id,
+                    **({"attachments": [{"name": a.name, "text": a.text, "truncated": a.truncated} for a in attachments]}
+                       if attachments else {}),
                 },
             ),
             timeout=CHAT_TIMEOUT_SECONDS,
@@ -419,6 +440,7 @@ async def chat_stream(
                 else:
                     async with context.database.session() as db:
                         result = await _run_chat(body, user_id, orchestrator, db,
+                                                 uploads=_uploads_of(orchestrator),
                                                  request_id=request_id, reply_sink=hub)
                     guard.set_result(result, success=result.status == "completed")
             hub.put("done", result.model_dump(mode="json"))
@@ -628,6 +650,7 @@ class ChatMessageOut(BaseModel):
     task_id: Optional[str] = None
     status: Optional[str] = None
     tasks: List[ChatTaskResult] = []
+    attachments: List[Dict[str, Any]] = []      # {id, name, truncated} of files attached to a user message
 
 
 class ChatSearchHit(BaseModel):
@@ -708,6 +731,7 @@ async def get_session(
             id=m.id, role=m.role, content=m.content, created_at=m.created_at,
             plan_id=m.plan_id, task_id=m.task_id, status=m.status,
             tasks=[ChatTaskResult(**t) for t in (m.metadata_json or {}).get("tasks", [])],
+            attachments=[a for a in (m.metadata_json or {}).get("attachments", []) if isinstance(a, dict)],
         )
         for m in session.messages
     ]
