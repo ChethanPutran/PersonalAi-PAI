@@ -62,17 +62,17 @@ Goal: push a fix to git and have the server and every device pick it up without 
 - [ ] Add Virtual Scrolling or Lazy Loading to the Flutter client for better performance with large lists (e.g., chat history, document lists).
 - [ ] Implement a dark mode toggle in the Flutter client and ensure it persists across sessions.
 - [ ] Ensure that the Flutter client is responsive and works well on different screen sizes, including tablets and desktops.
-- [ ] Profile section: make sure that the section can be closed/opend on click when the height of the form is too large for the screen, especially on mobile devices.
-- [ ] Currently the profile section is large scoll tab. Make sure to tab based on the top of the profile section to switch between different sections (e.g., Personal Info, Security Settings, Preferences, Devices). 
+- [x] Profile section: make sure that the section can be closed/opend on click when the height of the form is too large for the screen, especially on mobile devices.
+- [x] Currently the profile section is large scoll tab. Make sure to tab based on the top of the profile section to switch between different sections (e.g., Personal Info, Security Settings, Preferences, Devices). 
 - [ ] Add a "Back to Top" button for long pages in the Flutter client.
 - [ ] Add voice input support in the Flutter client for chat and commands, using the device's native speech recognition capabilities.
 - [ ] User should be able to add files in the chat input area (drag and drop or file picker) to send files directly in the chat (e.g., images, documents).
 - [x] Test connection is not working in the Flutter client.
-- [ ] Add confirmation dialogs for destructive actions (e.g., deleting a document, removing a device) in the Flutter client.
+- [x] Add confirmation dialogs for destructive actions (e.g., deleting a document, removing a device) in the Flutter client.
 - [ ] Add images to assets folder and update the README with screenshots of the Flutter client and admin panel and website.
 - [ ] Replace emoji icons with proper icons in the Flutter client/ web interface for better visual consistency.
-- [ ] Now when we navigate between tabs it not smoothly transitions. Add smooth transitions between tabs in the Flutter client for better user experience.
-- [ ] Takes too time to transition between tabs in the Flutter client. Optimize the performance of tab transitions for a smoother experience.
+- [x] Now when we navigate between tabs it not smoothly transitions. Add smooth transitions between tabs in the Flutter client for better user experience.
+- [x] Takes too time to transition between tabs in the Flutter client. Optimize the performance of tab transitions for a smoother experience.
 
 
 ## Documentation and onboarding (found while rewriting the README)
