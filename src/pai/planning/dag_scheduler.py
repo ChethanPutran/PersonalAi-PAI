@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
+import dataclasses
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Deque, Dict, List, Optional
@@ -24,6 +25,7 @@ from pai.planning.dag_models import (
     DagTaskFinishedEvent, DagTaskStartedEvent, SkippedTask,
 )
 from pai.planning.models import TaskSpec
+from pai.planning.references import RefError, find_refs, hide_referenced, ref_denied, resolve_parameters, EXPECTED_TYPES_KEY
 
 
 @dataclass
@@ -113,6 +115,9 @@ class DAGScheduler(Lifecycle):
         # stay viewable for its retention window, beyond the bounded in-memory deque.
         self._store = history_store
         self._stored_cache: Dict[Any, Any] = {}
+        # Set by the orchestrator from config (orchestrator.task_references). Off: a task that holds a reference
+        # fails with `references_disabled` instead of running with a literal {"$ref": ...} object.
+        self.task_references = False
         logger.debug(
             "DAGScheduler initialized max_concurrency={}", max_concurrency
         )
@@ -147,6 +152,7 @@ class DAGScheduler(Lifecycle):
             tasks=[task_spec_view(t) for t in tasks],
         ) as dag_span:
 
+            tasks = [self._with_implied_dependencies(t) for t in tasks]
             total = len(tasks)
             logger.info(
                 "DAG execution starting: tasks={} max_concurrency={}",
@@ -209,6 +215,7 @@ class DAGScheduler(Lifecycle):
             # TaskResult.task_id is the runtime task's id and differs.
             completed: set[str] = set()
             failed: set[str] = set()
+            outputs: Dict[str, Any] = {}      # spec id -> output of a task that completed (what references read)
             run = _DagRun(context=context, task_map=task_map)
             skipped, started, results = run.skipped, run.started, run.results
             self._runs[context.request_id] = run
@@ -230,9 +237,20 @@ class DAGScheduler(Lifecycle):
                         self._emit_model(EventType.DAG_TASK_STARTED, DagTaskStartedEvent(
                             task_id=task_id, capability=task_spec.capability, **routing))
                         try:
-                            result = await self.task_manager.run(
-                                task_spec, context=context, wait=wait,
-                            )
+                            ref_params: List[str] = []
+                            try:
+                                task_spec, inputs = self._resolve_task_references(task_spec, outputs)
+                            except RefError as exc:
+                                task_span.set_attribute("reference_error", exc.code)
+                                raise
+                            if inputs:
+                                # Where each value came from and what it is (kind, size, sha256): never the value.
+                                task_span.set_attribute("inputs", inputs)
+                                ref_params = [i["param"] for i in inputs]
+                            with hide_referenced(ref_params):
+                                result = await self.task_manager.run(
+                                    task_spec, context=context, wait=wait,
+                                )
                             task_span.set_attribute(
                                 "duration_ms", round((time.perf_counter() - t0) * 1000, 1))
                             task_span.set_attribute("result", task_result_view(result, task_spec.capability)
@@ -323,6 +341,7 @@ class DAGScheduler(Lifecycle):
                             error = error or getattr(res, "error", None)
                             if res.success:
                                 completed.add(tid)
+                                outputs[tid] = res.output
                                 status = "completed"
                             else:
                                 failed.add(tid)
@@ -377,6 +396,38 @@ class DAGScheduler(Lifecycle):
                 status=status, results=results, completed=list(completed),
                 failed=list(failed), skipped=list(skipped),
             )
+
+    # ------------------------------------------------------------------
+    # Task references
+    # ------------------------------------------------------------------
+
+    def _with_implied_dependencies(self, spec: TaskSpec) -> TaskSpec:
+        """A task that reads another task's output waits for it, even if the plan forgot to say so."""
+        if not self.task_references:
+            return spec
+        try:
+            targets = [r.task for r in find_refs(spec.parameters).values()]
+        except RefError:
+            return spec                                   # reported when the task is about to run
+        missing = [t for t in dict.fromkeys(targets) if t not in spec.depends_on and t != spec.id]
+        return dataclasses.replace(spec, depends_on=[*spec.depends_on, *missing]) if missing else spec
+
+    def _resolve_task_references(self, spec: TaskSpec, outputs: Dict[str, Any]):
+        """(spec with real values, input records). A spec without references is returned as it is."""
+        refs = find_refs(spec.parameters)
+        if not refs:
+            return spec, []
+        if not self.task_references:
+            raise RefError("references_disabled", "task references are turned off (orchestrator.task_references)")
+        for param, ref in refs.items():
+            why = ref_denied(spec.capability, param)
+            if why:
+                raise RefError("reference_not_allowed", why)
+            if ref.task not in spec.depends_on:
+                raise RefError("reference_unresolved", f"{param!r} reads {ref.task!r}, which this task does not depend on")
+        resolved, records = resolve_parameters(
+            spec.parameters, outputs, expected_types=(spec.metadata or {}).get(EXPECTED_TYPES_KEY))
+        return dataclasses.replace(spec, parameters=resolved), records
 
     # ------------------------------------------------------------------
     # Helpers

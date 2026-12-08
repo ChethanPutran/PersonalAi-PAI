@@ -18,6 +18,10 @@ class OrchestratorConfig(BaseModel):
     # with the full list. Off by default until it has been compared against real traffic.
     capability_retrieval: bool = Field(default=False)
     capability_retrieval_families: int = Field(default=4, ge=1, le=12)
+    # Let a plan pass one task's output to a later task as a parameter ({"$ref": {"task": ..., "path": ...}}; see
+    # planning/references.py and docs/task-references-design.md). Inline values only (text, json, numbers, lists);
+    # never into shell/input/transfer/agent/schedule/watch capabilities or device-choosing parameters. Off by default.
+    task_references: bool = Field(default=False)
     fast_route_timeout_seconds: float = Field(default=2.5, gt=0.2)
     max_concurrent_tasks: int = Field(default=5)
     task_timeout_seconds: int = Field(default=300)  # 5 minutes

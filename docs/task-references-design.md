@@ -1,6 +1,6 @@
 # Design: task-to-task references (passing outputs between tasks in a plan)
 
-Status: proposal. Nothing here is implemented. Written against the code at `voice-enabled-features` (Dec 2026).
+Status: Phase 0 (output descriptors) and Phase 1 (inline references) are implemented; see "Implementation notes" at the end. The rest is proposal. Written against the code at `voice-enabled-features` (Dec 2026).
 
 ## 1. Problem
 
@@ -207,3 +207,28 @@ Phase 0 is safe to ship alone and already gives `pai.causal` better output data.
 2. How does `files.read {binary: true}` return bytes today? Phase 2 needs it to return a file handle instead of an inline payload.
 3. Per-plugin migration order for `outputs` (device_info, location, camera, files, files_server, browser first).
 4. Should an `untrusted` flag be inferred by capability (anything reading external content) or declared in each manifest? Proposed: declared, defaulting to untrusted.
+
+## 18. Implementation notes: Phase 1 (what is built, and where it differs from the sections above)
+
+Code: `planning/references.py` (parse, rules, resolution), `GoalDecomposer._normalize_tasks` (planner), `PlanVerifier._validate_references`,
+`DAGScheduler._resolve_task_references`, `observability/sensitive.referenced_parameters`, prompt `planning.goal_decomposition` v1.2.0.
+Tests: `tests/planning/test_task_references.py`, `tests/prompts/test_goal_decomposition_task_references.py`.
+
+- **Flag:** `orchestrator.task_references` (default off), not `planning.task_references.enabled`, next to the other orchestrator flags. Off: the planner rejects
+  a plan with a reference, the verifier reports it, and the scheduler fails a task that holds one (`references_disabled`) instead of running it with a literal object.
+- **Open question 1 is answered:** `TaskManager.run` builds the runtime task from the spec it is given and runs the confirmation gate afterwards, so the
+  scheduler resolves references into the spec just before `run`; authorization, the approval dialog (`confirmation_info(task)`) and the audit log see the real values.
+- **Syntax and scope:** exactly `{"$ref": {"task": "<id>", "path": "/json/pointer"}}` as a whole top-level parameter value; nested references are rejected. Inline kinds only
+  (text, json, number, boolean, list, 64 KiB max). Files, raw bytes, empty values and anything of the wrong declared type fail the consumer with a stable code
+  (`reference_kind_unsupported`, `reference_unresolved`, `reference_too_large`, `reference_type_mismatch`); nothing is converted. A failed consumer skips its dependents.
+- **Dependencies:** the planner adds the producer to `depends_on`; the scheduler also adds it if a plan from another source forgot to.
+- **No-ref targets (section 9.4):** by capability family (`shell.`, `input.`, `keyboard.`, `computer.`, `transfer.`, `agent.`, `chat.`, `schedule.`, `watch.`) and
+  everything in `consent.binding.BOUND_PARAMETERS`, plus parameters that choose a device. Enforced in the planner, the verifier and again at run time. This is a code
+  list for now; a manifest keyword (`x-pai-no-ref`) can replace it later.
+- **Schedules:** a scheduled action cannot hold a reference (`ScheduleValidator.preflight` denies it): there is no plan to read from.
+- **Traces:** the consumer's `dag.task` span gets `inputs` (param, from_task, path, kind, size, sha256; never the value) and, while the task runs, the referenced
+  parameter names show `***value from an earlier task***` in every span that masks parameters (a context variable, so it follows the task's own coroutines).
+  The PRODUCER's output is still traced as it always was (masked only for capabilities that declare a sensitive result).
+- **Not in Phase 1:** taint / "untrusted" tracking and forcing once-only approval for values derived from external content (section 9.5); declared output schemas, so the
+  planner is told a task's output shape only where it is known (`llm_reason` returns `{"response": text}`) and otherwise to use `depends_on`; files and artifacts (Phase 2);
+  verifier-time type checks (the declared parameter type is checked when the value exists).

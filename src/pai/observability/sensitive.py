@@ -13,9 +13,25 @@ itself, the device and the audit log still get the real values.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Set, Tuple
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Dict, Iterable, Iterator, Optional, Set, Tuple
 
 MASK = "***hidden (sensitive)***"
+REF_MASK = "***value from an earlier task***"
+
+# Parameter names whose value came from another task's output (task references): traces show a placeholder, as they
+# do for sensitive parameters. A context variable, so it follows the task through every await/create_task below it.
+_referenced: ContextVar[frozenset] = ContextVar("pai_referenced_params", default=frozenset())
+
+
+@contextmanager
+def referenced_parameters(names: Iterable[str]) -> Iterator[None]:
+    token = _referenced.set(frozenset(names))
+    try:
+        yield
+    finally:
+        _referenced.reset(token)
 
 # capability id -> (sensitive parameter names, output is sensitive)
 DEFAULTS: Dict[str, Tuple[Set[str], bool]] = {
@@ -59,9 +75,11 @@ def load_manifest(manifest: Any) -> int:
 def mask_parameters(capability: Optional[str], params: Any) -> Any:
     """`params` with the capability's sensitive parameters replaced by a placeholder (a copy; others untouched)."""
     names = _rules.get(capability or "", (set(), False))[0]
-    if not names or not isinstance(params, dict):
+    referenced = _referenced.get()
+    if not (names or referenced) or not isinstance(params, dict):
         return params
-    return {k: (MASK if k in names and v not in (None, "") else v) for k, v in params.items()}
+    return {k: (MASK if k in names and v not in (None, "") else REF_MASK if k in referenced else v)
+            for k, v in params.items()}
 
 
 def result_is_sensitive(capability: Optional[str]) -> bool:

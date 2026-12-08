@@ -187,6 +187,12 @@ class TaskOrchestrator(Manager):
         if decomposer is not None:
             decomposer.capability_retrieval = orchestrator_config.capability_retrieval
             decomposer.capability_retrieval_families = orchestrator_config.capability_retrieval_families
+            decomposer.task_references = orchestrator_config.task_references
+        verifier = getattr(self.planner, "verifier", None)
+        if verifier is not None:
+            verifier.task_references = orchestrator_config.task_references
+        if self.dag_scheduler is not None:
+            self.dag_scheduler.task_references = orchestrator_config.task_references
         self.scheduler_service = scheduler_service
         self.prompt_guard = prompt_guard
         self._tracker = TaskTracker()

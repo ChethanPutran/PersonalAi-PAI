@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from pai.common.enums.permission import Origin
 from pai.security.authorization.context import ScopeContext
 from pai.security.authorization.decision import DecisionEffect
+from pai.planning.references import contains_reference
 from pai.security.consent.binding import BOUND_PARAMETERS
 
 REMINDER_CAPABILITY = "system.notifications.show"     # the classic reminder: always schedulable
@@ -234,6 +235,9 @@ class ScheduleValidator:
         executor_id: str, parameters: Dict[str, Any],
     ) -> Preflight:
         """Dry-run the REAL authorization pipeline as a scheduled run. No audit, no token."""
+        if contains_reference(parameters):
+            # A reference reads an earlier task of a plan; a scheduled run has no plan, so it would run with a literal object.
+            return Preflight(effect="deny", risk="low", reason="a scheduled action cannot use another task's output")
         if capability in BOUND_PARAMETERS:
             # Approved per command, once or for a session: nobody is there to approve a scheduled run.
             return Preflight(effect="deny", risk="high",
