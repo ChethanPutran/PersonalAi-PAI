@@ -156,14 +156,17 @@ def test_the_android_files_plugin_reads_text_not_content():
 @pytest.mark.parametrize("plugin,capability,field", [
     ("desktop", "clipboard.read", "/content"), ("desktop", "notifications.read", "/notifications"),
     ("shell", "shell.exec", "/stdout"), ("screen", "screen.capture", "/path"),
+    ("computer_control", "computer.observe", "/observation_id"), ("computer_control", "computer.apps.foreground", "/title"),
 ])
 def test_a_native_plugin_that_returns_text_declares_its_text_fields_and_stays_open(plugin, capability, field):
-    (shape,) = _shape(plugin, capability)
-    assert shape["additionalProperties"] is True
-    assert output_reference_problem(shape, field, "string") is None
-    assert output_reference_problem(shape, field, "array") is not None          # the text is not a list
-    assert output_reference_problem(shape, field + "/0") is not None            # and has nothing inside
-    assert output_reference_problem(shape, "/exit_code") is None                # a field it returns but does not list
+    shapes = _shape(plugin, capability)                                        # one per platform
+    assert shapes
+    for shape in shapes:
+        assert shape["additionalProperties"] is True
+        assert output_reference_problem(shape, field, "string") is None
+        assert output_reference_problem(shape, field, "array") is not None      # the text is not a list
+        assert output_reference_problem(shape, field + "/0") is not None        # and has nothing inside
+        assert output_reference_problem(shape, "/exit_code") is None            # a field it returns but does not list
 
 
 def test_the_builtins_declare_their_results():
