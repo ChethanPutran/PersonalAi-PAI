@@ -11,6 +11,7 @@ from loguru import logger
 from pai.devices.manager import DeviceManager
 from pai.executors.base import BaseExecutor
 from pai.observability.tracer import get_tracer
+from pai.observability.views import error_view
 
 
 class ServerExecutor(BaseExecutor):
@@ -114,6 +115,8 @@ class ServerExecutor(BaseExecutor):
             "executor.server.execute_task",
             task_type=task_type,
             capability=capability,
+            parameters=task_dict.get("parameters"),
+            task_id=task_dict.get("id"),
         ) as span:
 
             if not self.running:
@@ -165,6 +168,7 @@ class ServerExecutor(BaseExecutor):
                     duration_ms=duration_ms,
                 )
                 span.set_attribute("duration_ms", round(duration_ms, 1))
+                span.set_attribute("result", result)
 
                 return {
                     "status": "success",
@@ -185,6 +189,7 @@ class ServerExecutor(BaseExecutor):
                     duration_ms=duration_ms,
                 )
                 span.set_error(f"{type(exc).__name__}: {exc}")
+                span.set_attribute("error_detail", error_view(exc))
 
                 return {
                     "status": "failed",

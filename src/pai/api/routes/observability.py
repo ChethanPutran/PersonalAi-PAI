@@ -114,6 +114,18 @@ async def stream_events(request: Request) -> StreamingResponse:
 # Trace detail
 # ============================================================
 
+@router.get("/{trace_id}/full/{ref}", dependencies=[Depends(get_current_admin)])
+async def get_full_value(trace_id: str, ref: str) -> Dict[str, Any]:
+    """The complete text of a value the trace shows cut (the marker ``…[+N, full:REF]`` carries REF)."""
+    tracer = get_tracer()
+    if tracer.store is None:
+        raise HTTPException(503, "tracing disabled")
+    text = tracer.store.get_blob(trace_id, ref)
+    if text is None:
+        raise HTTPException(404, "full value not available (older than this trace's stored data)")
+    return {"trace_id": trace_id, "ref": ref, "text": text, "length": len(text)}
+
+
 @router.get("/{trace_id}", dependencies=[Depends(get_current_admin)])
 async def get_trace(trace_id: str) -> Dict[str, Any]:
     tracer = get_tracer()

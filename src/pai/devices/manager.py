@@ -26,6 +26,7 @@ from pai.devices.registry import DeviceRegistry
 from pai.devices.utils import _normalize_status, _device_summary
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
+from pai.observability import frames as frame_trace
 from pai.observability.tracer import get_tracer
 from pai.storage.repositories.device import DeviceRepository
 from pai.common.manager import Manager
@@ -938,7 +939,13 @@ class DeviceManager(Manager):
             plugin=plugin,
             device_id=device_id,
             parameters=payload.get("parameters") or payload.get("payload"),
+            frame={k: payload.get(k) for k in (
+                "type", "request_id", "task_id", "idempotency_key", "attempt", "source_device_id")
+                if payload.get(k) is not None},
         )
+
+        if payload.get("type") != "invoke":      # the invoke itself is the tool call above
+            frame_trace.record("out", device_id, payload)
 
         t0 = time.perf_counter()
         try:

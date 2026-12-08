@@ -89,3 +89,19 @@ pre.code.prompt { border-left: 2px solid var(--llm); } pre.code.response { borde
   .trace-head, .trace-stats { padding-left: var(--s-4); padding-right: var(--s-4); }
   .trace-head h2 { font-size: 16px; }
 }
+
+/* ---- pretty / raw view of attributes ---- */
+.detail-section .section-actions { display: inline-flex; gap: var(--s-1); align-items: center; }
+.code.jt-wrap { background: rgba(0, 0, 0, 0.28); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s-3); font-size: 12px; max-height: 360px; overflow: auto; font-family: var(--mono, ui-monospace, monospace); color: var(--text-dim); }
+.code.jt-wrap.err { color: var(--danger); border-color: rgba(255, 77, 109, 0.4); }
+.jt-children { margin-left: 14px; padding-left: 8px; border-left: 1px solid var(--line); }
+.jt-node > summary { cursor: pointer; list-style: none; }
+.jt-node > summary::-webkit-details-marker { display: none; }
+.jt-node > summary::before { content: '▸'; display: inline-block; width: 1em; color: var(--text-faint); }
+.jt-node[open] > summary::before { content: '▾'; }
+.jt-row { padding-left: 1em; word-break: break-word; }
+.jt-key { color: var(--llm, #7aa2f7); }
+.jt-sep, .jt-meta, .jt-null { color: var(--text-faint); }
+.jt-str { color: var(--ok, #7ee787); white-space: pre-wrap; }
+.jt-num { color: var(--warn, #e3b341); } .jt-bool { color: var(--accent, #c678dd); }
+pre.jt-multi { margin: 2px 0 2px 0; padding: var(--s-2); border-left: 2px solid var(--line); background: rgba(255, 255, 255, 0.03); white-space: pre-wrap; max-height: 240px; overflow: auto; }
