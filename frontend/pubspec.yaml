@@ -63,6 +63,8 @@ dependencies:
   markdown: any
   file_picker: ^13.4.1
   xterm: ^4.0.0
+  desktop_drop: ^0.8.4
+  cross_file: ^0.3.5+5
 dev_dependencies:
   flutter_test:
     sdk: flutter
