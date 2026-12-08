@@ -11,6 +11,7 @@ import '../../profile/profile_service.dart';
 import '../../profile/settings_service.dart';
 import '../../updates/update_service.dart';
 import '../../updates/updates_screen.dart';
+import '../help/help_screen.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import 'account_sections.dart';
@@ -380,6 +381,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         value: widget.settings.backgroundLocationEnabled,
                         onChanged: widget.settings.setBackgroundLocationEnabled,
+                      ),
+                      const Divider(),
+                      ListTile(
+                        key: const Key('open-help'),
+                        leading: const Icon(Icons.help_outline),
+                        title: const Text('Help'),
+                        subtitle: const Text('What you can ask PAI'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => HelpScreen.open(context),
                       ),
                       if (UpdateService.supported) ...[
                         const Divider(),
