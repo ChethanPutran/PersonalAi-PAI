@@ -249,6 +249,148 @@ void main() {
       expect(destinationProblem('/a/../b'), isNotNull);
     });
   });
+
+  testWidgets(
+    'History lists finished transfers apart from running ones, labelled Sent / Received, with filters',
+    (tester) async {
+      final api = _Api();
+      api.rows = [
+        view(
+          'a',
+          'uploading',
+          extra: {'percent': 10.0, 'from_device': 'me', 'to_device': 'lap'},
+        ),
+        view(
+          'bb',
+          'done',
+          extra: {
+            'from_device': 'me',
+            'to_device': 'lap',
+            'filename': 'sent.txt',
+          },
+        ),
+        view(
+          'ccc',
+          'done',
+          extra: {
+            'from_device': 'lap',
+            'to_device': 'me',
+            'filename': 'got.txt',
+          },
+        ),
+        view(
+          'dddd',
+          'failed',
+          extra: {
+            'from_device': 'lap',
+            'to_device': 'me',
+            'filename': 'bad.txt',
+            'error': 'nope',
+          },
+        ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: TransfersScreen(
+            tracker: TransferTracker(api: api),
+            fallbackPoll: const Duration(hours: 1),
+            thisDeviceId: 'me',
+          ),
+        ),
+      );
+      await _settle(tester);
+      expect(find.text('In progress (1)'), findsOneWidget);
+      expect(find.text('History (3)'), findsOneWidget);
+      expect(find.text('Sent · GPU server → Laptop'), findsNWidgets(2));
+      expect(find.text('Received · GPU server → Laptop'), findsNWidgets(2));
+
+      await tester.tap(find.byKey(const Key('history-filter-received')));
+      await _settle(tester);
+      expect(find.text('Received · GPU server → Laptop'), findsNWidgets(2));
+      expect(
+        find.text('Sent · GPU server → Laptop'),
+        findsOneWidget,
+      ); // only the running one is left
+
+      await tester.tap(find.byKey(const Key('history-filter-failed')));
+      await _settle(tester);
+      expect(find.text('nope'), findsOneWidget);
+      expect(find.text('Arrived'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Get a file: pick the other device, type its path, choose where to save it here; posts from_device and to_device',
+    (tester) async {
+      final bodies = <Map<String, dynamic>>[];
+      DeviceInfo dev(String id, String name) => DeviceInfo(
+        id: id,
+        name: name,
+        appVersion: '1',
+        runtimeVersion: '1',
+        platform: 'linux',
+        osVersion: '1',
+        architecture: 'x64',
+        deviceType: 'desktop',
+        status: 'online',
+        connected: true,
+      );
+      final asked = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SendFileCard(
+                api: _PostingApi(bodies),
+                devices: () => [dev('me', 'This laptop'), dev('srv', 'Server')],
+                thisDeviceId: 'me',
+                pickFile: () async => null,
+                loadFolders: (d) async {
+                  asked.add(d.id);
+                  return ['~/Documents'];
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.text('Get'));
+      await _settle(tester);
+      expect(asked, ['me']); // "Save in" lists THIS device's folders
+      FilledButton go() =>
+          tester.widget<FilledButton>(find.byKey(const Key('send-go')));
+      expect(go().onPressed, isNull);
+      await tester.tap(find.byKey(const Key('send-to-srv')));
+      await tester.enterText(
+        find.byKey(const Key('get-remote-path')),
+        'relative/x',
+      );
+      await _settle(tester);
+      expect(go().onPressed, isNull); // not a full path
+      await tester.enterText(
+        find.byKey(const Key('get-remote-path')),
+        '/data/model.bin',
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('send-folder')));
+      await _settle(tester);
+      await tester.tap(find.text('~/Documents').last);
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('send-go')));
+      await _settle(tester);
+      expect(bodies, [
+        {
+          'from_device': 'srv',
+          'to_device': 'me',
+          'path': '/data/model.bin',
+          'dest_path': '~/Documents',
+        },
+      ]);
+    },
+  );
 }
 
 class _PostingApi extends _Api {
