@@ -127,6 +127,13 @@ def _shape(plugin_dir, capability):
     ("device_info", "device.info", "/battery/percent", "/battery/level"),
     ("location", "location.get", "/latitude", "/lat"),
     ("browser", "browser.navigate", "/text", "/body"),
+    ("camera", "camera.capture", "/path", "/file"),
+    ("camera", "camera.record", "/duration_ms", "/duration"),
+    ("contacts", "contacts.search", "/contacts/0/name", "/contacts/0/phone"),
+    ("contacts", "contacts.get", "/emails/0", "/email"),
+    ("phone", "clipboard.read", "/text", "/content"),
+    ("phone", "app.list", "/apps/0/name", "/apps/0/title"),
+    ("phone", "app.launch", "/launched/id", "/launched/package"),
 ])
 def test_the_shipped_plugins_declare_shapes_that_the_planner_can_check(plugin, capability, good, bad):
     shapes = _shape(plugin, capability)
@@ -144,3 +151,33 @@ def test_the_android_files_plugin_reads_text_not_content():
     shape = droid.capability_schemas["files.read"]["output"]
     assert output_reference_problem(shape, "/text", "string") is None
     assert output_reference_problem(shape, "/content") is not None
+
+
+@pytest.mark.parametrize("plugin,capability,field", [
+    ("desktop", "clipboard.read", "/content"), ("desktop", "notifications.read", "/notifications"),
+    ("shell", "shell.exec", "/stdout"), ("screen", "screen.capture", "/path"),
+])
+def test_a_native_plugin_that_returns_text_declares_its_text_fields_and_stays_open(plugin, capability, field):
+    (shape,) = _shape(plugin, capability)
+    assert shape["additionalProperties"] is True
+    assert output_reference_problem(shape, field, "string") is None
+    assert output_reference_problem(shape, field, "array") is not None          # the text is not a list
+    assert output_reference_problem(shape, field + "/0") is not None            # and has nothing inside
+    assert output_reference_problem(shape, "/exit_code") is None                # a field it returns but does not list
+
+
+def test_the_builtins_declare_their_results():
+    from types import SimpleNamespace
+    from pai.orchestration.builtins.devices import build_device_capabilities
+    caps = {c.id: c for c in build_device_capabilities(SimpleNamespace())}
+    assert output_reference_problem(caps["device.list"].output, "/devices/0/name", "string") is None
+    assert output_reference_problem(caps["device.list"].output, "/devices/0/model") is not None
+    assert output_reference_problem(caps["device.list"].output, "/online", "integer") is None
+    declared = {"plugin.list": "/plugins/0/id", "capability.list": "/count", "account.activity": "/operations/0/status",
+                "usage.get": "/anything", "memory.search": "/results/0/text"}
+    shapes = {"plugin.list": assist._PLUGIN_LIST, "capability.list": assist._CAPABILITY_LIST, "account.activity": assist._ACTIVITY,
+              "usage.get": assist._USAGE, "memory.search": assist._MEMORY}
+    for cap, path in declared.items():
+        assert output_reference_problem(shapes[cap], path) is None, cap
+    assert output_reference_problem(assist._MEMORY, "/results/0/text", "string") is None
+    assert output_reference_problem(assist._MEMORY, "/hits") is not None

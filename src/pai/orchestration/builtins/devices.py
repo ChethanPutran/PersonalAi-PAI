@@ -42,6 +42,12 @@ def build_device_capabilities(device_manager) -> list[BuiltinCapability]:
                 "properties": {"online_only": {"type": "boolean", "default": False,
                                                "description": "Only devices that are online right now."}},
             },
+            output={"type": "object", "properties": {
+                "devices": {"type": "array", "items": {"type": "object", "properties": {
+                    "id": {"type": "string"}, "name": {"type": "string"}, "online": {"type": "boolean"},
+                    "platform": {"type": "string"}, "device_type": {"type": "string"}, "os_version": {"type": "string"},
+                    "app_version": {"type": "string"}, "last_seen": {"type": "string"}, "capability_count": {"type": "integer"}}}},
+                "total": {"type": "integer"}, "online": {"type": "integer"}}},
             handler=_list,
         ),
     ]
