@@ -1,0 +1,84 @@
+"""A small directed graph (stdlib only) with the queries root-cause analysis needs."""
+from __future__ import annotations
+
+from typing import Any, Dict, Iterable, List, Optional, Set
+
+from pai.causal.models import CausalEdge, CausalNode, EdgeType, NodeStatus
+
+
+class CausalGraph:
+    def __init__(self, trace_id: str = "") -> None:
+        self.trace_id = trace_id
+        self._nodes: Dict[str, CausalNode] = {}
+        self._out: Dict[str, List[CausalEdge]] = {}
+        self._in: Dict[str, List[CausalEdge]] = {}
+
+    # ---- building ----
+
+    def add_node(self, node: CausalNode) -> CausalNode:
+        self._nodes[node.id] = node
+        self._out.setdefault(node.id, [])
+        self._in.setdefault(node.id, [])
+        return node
+
+    def add_edge(self, edge: CausalEdge) -> bool:
+        """Add an edge between two existing nodes. A duplicate (same source, target, type) is ignored."""
+        if edge.source not in self._nodes or edge.target not in self._nodes or edge.source == edge.target:
+            return False
+        if any(e.target == edge.target and e.type == edge.type for e in self._out[edge.source]):
+            return False
+        self._out[edge.source].append(edge)
+        self._in[edge.target].append(edge)
+        return True
+
+    # ---- reading ----
+
+    def node(self, node_id: str) -> Optional[CausalNode]:
+        return self._nodes.get(node_id)
+
+    @property
+    def nodes(self) -> List[CausalNode]:
+        return list(self._nodes.values())
+
+    @property
+    def edges(self) -> List[CausalEdge]:
+        return [e for out in self._out.values() for e in out]
+
+    def parents(self, node_id: str, types: Optional[Iterable[EdgeType]] = None) -> List[CausalNode]:
+        wanted = set(types) if types else None
+        return [self._nodes[e.source] for e in self._in.get(node_id, []) if wanted is None or e.type in wanted]
+
+    def children(self, node_id: str, types: Optional[Iterable[EdgeType]] = None) -> List[CausalNode]:
+        wanted = set(types) if types else None
+        return [self._nodes[e.target] for e in self._out.get(node_id, []) if wanted is None or e.type in wanted]
+
+    def ancestors(self, node_id: str, types: Optional[Iterable[EdgeType]] = None) -> List[CausalNode]:
+        """Every node that can reach `node_id`, nearest first (breadth-first, cycle-safe)."""
+        return self._walk(node_id, self.parents, types)
+
+    def descendants(self, node_id: str, types: Optional[Iterable[EdgeType]] = None) -> List[CausalNode]:
+        return self._walk(node_id, self.children, types)
+
+    def failures(self) -> List[CausalNode]:
+        return [n for n in self._nodes.values() if n.status == NodeStatus.FAILED]
+
+    def _walk(self, start: str, step: Any, types: Optional[Iterable[EdgeType]]) -> List[CausalNode]:
+        if start not in self._nodes:
+            return []
+        seen: Set[str] = {start}
+        order: List[CausalNode] = []
+        frontier = [start]
+        while frontier:
+            nxt: List[str] = []
+            for nid in frontier:
+                for n in step(nid, types):
+                    if n.id not in seen:
+                        seen.add(n.id)
+                        order.append(n)
+                        nxt.append(n.id)
+            frontier = nxt
+        return order
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"trace_id": self.trace_id, "nodes": [n.to_dict() for n in self._nodes.values()],
+                "edges": [e.to_dict() for e in self.edges]}
