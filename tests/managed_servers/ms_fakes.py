@@ -24,6 +24,7 @@ class FakeProvider:
         self.svc = svc_ref
         self.mode = "connect"                    # connect | never | exit | fail
         self.specs, self.containers, self.volumes, self.destroyed, self.stopped = [], set(), set(), [], []
+        self.sandbox_name = None
 
     async def start(self, spec):
         if self.mode == "fail":
@@ -54,3 +55,6 @@ class FakeProvider:
 
     async def logs(self, container, tail=100):
         return "log line"
+
+    async def sandbox(self):
+        return self.sandbox_name

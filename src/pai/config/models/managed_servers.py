@@ -38,6 +38,13 @@ class ManagedServersConfig(BaseModel):
     #: a sandbox runtime such as ``runsc`` (gVisor); None = Docker's default runtime. Plain Docker is not a
     #: sufficient boundary for hostile multi-tenant code: set this in production.
     runtime: Optional[str] = None
+    #: refuse to start any server unless a sandbox runtime (``runtime``, e.g. gVisor ``runsc``) is installed AND in use.
+    #: Plain Docker shares the host kernel: turn this on before letting strangers run code.
+    require_sandbox_runtime: bool = False
+    #: compute quota: hours a user's server may RUN per calendar month (UTC); None = unlimited. An admin can set another
+    #: value for one account. A running server is stopped when it reaches the limit and cannot be started again until
+    #: the next month or a higher limit.
+    default_monthly_hours_limit: Optional[float] = Field(default=None, gt=0, le=744)
     #: pass ``--storage-opt size=`` (needs overlay2 on xfs with pquota; Docker refuses it elsewhere)
     enforce_disk_quota: bool = False
     presets: Dict[str, SizePreset] = Field(default_factory=_default_presets)

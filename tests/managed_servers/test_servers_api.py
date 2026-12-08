@@ -191,3 +191,25 @@ def test_the_containers_own_credential_cannot_use_these_routes(world, on):
         r = client.request(method, API + path, headers=h, json={"name": "x"} if method == "POST" else None)
         assert r.status_code == 403 and r.json()["code"] == "device_scope", (method, path)
     client.delete(f"{API}/servers/me", headers=alice); gone(client, alice)
+
+
+def test_admin_stops_a_server_and_sets_its_monthly_hours(world, on):
+    _, client, (_, admin), (_, alice), (_, mallory) = world
+    client.post(f"{API}/servers", json={"name": "s"}, headers=alice)
+    server = wait_for(client, alice, "running")
+    sid = server["id"]
+    assert server["usage"]["limit_hours"] is None
+    for headers in (mallory, alice):
+        assert client.post(f"{API}/servers/admin/{sid}/stop", headers=headers).status_code == 403
+        assert client.put(f"{API}/servers/admin/{sid}/hours-limit", json={"hours": 5}, headers=headers).status_code == 403
+    r = client.put(f"{API}/servers/admin/{sid}/hours-limit", json={"hours": 5}, headers=admin)
+    assert r.status_code == 200 and r.json()["server"]["usage"]["limit_hours"] == 5
+    assert client.put(f"{API}/servers/admin/{sid}/hours-limit", json={"hours": 0}, headers=admin).status_code == 422
+    assert client.put(f"{API}/servers/admin/{sid}/hours-limit", json={"hours": None}, headers=admin).json()["server"]["usage"]["limit_hours"] is None
+    assert client.post(f"{API}/servers/admin/nope/stop", headers=admin).status_code == 404
+    assert client.post(f"{API}/servers/admin/{sid}/stop", headers=admin).status_code == 202
+    assert wait_for(client, alice, "stopped")["status_reason"] == "admin"
+    listing = client.get(f"{API}/servers/admin/all", headers=admin).json()
+    assert listing["sandbox"] is None and listing["sandbox_required"] is False
+    client.delete(f"{API}/servers/me", headers=alice)
+    gone(client, alice)

@@ -53,6 +53,10 @@ MIGRATIONS: List[AddColumn] = [
     AddColumn("devices", "allow_log_streaming", "BOOLEAN NOT NULL DEFAULT 0"),
     # live terminal: the owner may open a shell on this device (off by default)
     AddColumn("devices", "allow_terminal", "BOOLEAN NOT NULL DEFAULT 0"),
+    # managed cloud server compute quota (seconds run this month; an admin's hours limit, NULL = default)
+    AddColumn("managed_servers", "usage_month", "VARCHAR(7)"),
+    AddColumn("managed_servers", "usage_seconds", "INTEGER NOT NULL DEFAULT 0"),
+    AddColumn("managed_servers", "hours_limit", "REAL"),
 ]
 
 

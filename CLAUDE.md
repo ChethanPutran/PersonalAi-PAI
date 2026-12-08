@@ -408,6 +408,7 @@ Things that bit before, so they do not come back:
   device record. Routes: `/servers/*` (`pai.api.routes.servers`). **Only `pai-provisioner` (`docker/Dockerfile.provisioner`, compose profile
   `cloud-servers`) holds the Docker socket**: the backend (`provider: remote`) asks it over HTTP + `PAI_PROVISIONER_TOKEN` and it enforces image, limits,
   names and env itself, so a compromised backend cannot request a privileged container. Deleting the server's device deletes the server. UI: Profile -> Devices in the app (`frontend/lib/cloud_server/`, `ui/profile/cloud_server_section.dart`, `flutter test test/cloud_server test/ui/cloud_server_section_test.dart`) and the web Settings page (`#cloud-server` in `api/user/settings.html`); both create with a size preset, idle timeout and the four switches, and change switches later through the device routes.
+  Hardening: `require_sandbox_runtime` (the provider verifies the runtime is really installed before a start), `default_monthly_hours_limit` + per-account admin override (stops a running server at the limit, 403 `compute_quota_exceeded` on start), admin stop/limit routes, and `docker/managed-servers-egress.sh` (host firewall: internet + backend port only).
   Tests: `.venv/bin/python -m pytest tests/managed_servers -q`.
 
 ## File transfer between devices

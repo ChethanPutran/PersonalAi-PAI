@@ -656,4 +656,9 @@ class ManagedServerModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+    # compute quota: seconds the server ran in ``usage_month`` ("YYYY-MM", UTC); closed intervals only
+    usage_month: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)
+    usage_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # an admin's monthly hours limit for this account; NULL = the configured default
+    hours_limit: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 

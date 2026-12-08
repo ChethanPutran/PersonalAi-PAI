@@ -48,6 +48,8 @@ class CloudServer {
     this.deviceOnline = false,
     this.lastActiveAt,
     this.createdAt,
+    this.usedHours = 0,
+    this.limitHours,
   });
 
   final String id;
@@ -62,6 +64,11 @@ class CloudServer {
   final bool deviceOnline;
   final DateTime? lastActiveAt;
   final DateTime? createdAt;
+  /// Hours the server ran this month, and the monthly limit (null = no limit).
+  final double usedHours;
+  final double? limitHours;
+
+  bool get quotaExceeded => limitHours != null && usedHours >= limitHours!;
 
   bool get isBusy => kCloudServerBusyStatuses.contains(status);
   bool get isRunning => status == 'running';
@@ -99,6 +106,8 @@ class CloudServer {
       deviceOnline: raw['device_online'] == true,
       lastActiveAt: raw['last_active_at'] is String ? DateTime.tryParse(raw['last_active_at'] as String) : null,
       createdAt: raw['created_at'] is String ? DateTime.tryParse(raw['created_at'] as String) : null,
+      usedHours: raw['usage'] is Map && (raw['usage'] as Map)['used_hours'] is num ? ((raw['usage'] as Map)['used_hours'] as num).toDouble() : 0,
+      limitHours: raw['usage'] is Map && (raw['usage'] as Map)['limit_hours'] is num ? ((raw['usage'] as Map)['limit_hours'] as num).toDouble() : null,
     );
   }
 }

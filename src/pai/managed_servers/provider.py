@@ -51,6 +51,10 @@ class ServerProvider(Protocol):
 
     async def logs(self, container: str, tail: int = 100) -> str: ...
 
+    async def sandbox(self) -> Optional[str]:
+        """The sandbox runtime containers really run under (for example ``runsc``), verified against what the
+        container engine has installed; None when they run under the engine's default runtime."""
+
 
 class UnconfiguredProvider:
     """Stands in when the feature is switched on without a usable provider (for example no provisioner secret):
@@ -74,3 +78,6 @@ class UnconfiguredProvider:
 
     async def logs(self, container: str, tail: int = 100) -> str:
         raise ProviderError(self._reason)
+
+    async def sandbox(self) -> Optional[str]:
+        return None

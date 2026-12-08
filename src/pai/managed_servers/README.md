@@ -62,3 +62,11 @@ Tests: `.venv/bin/python -m pytest tests/managed_servers -q`.
 - App: Profile -> Devices -> "Cloud server" (`frontend/lib/cloud_server/cloud_server.dart` controller, `frontend/lib/ui/profile/cloud_server_section.dart`). It listens to the `managed_server.update` frame.
 - Web: the Settings page (`/account/settings`), `#cloud-server` panel. The cloud server's device cannot be removed from the device list; remove the server instead.
 - Switches are chosen at creation and changed afterwards through the device's own routes (`/devices/{id}/remote-access|terminal-access|log-streaming`).
+
+## Hardening (phase 5)
+
+- **Sandbox runtime.** `runtime` (e.g. `runsc`, gVisor; set `PAI_PROVISIONER_RUNTIME` for the provisioner) is only trusted after the provider asks the Docker daemon whether it is installed (`ServerProvider.sandbox()`, `GET /v1/info` on the provisioner). `require_sandbox_runtime: true` makes every start fail with `sandbox_unavailable` unless it is. Startup logs which runtime is in use; the admin list (`GET /servers/admin/all`) reports `sandbox` and `sandbox_required`.
+- **Egress policy.** `docker/managed-servers-egress.sh apply` (root, on the Docker host) lets servers reach the public internet and the backend port only: no container-to-container, no LAN / cloud-metadata / CGNAT ranges, no other host services. `print` shows the rules, `remove` deletes exactly them (tagged `pai-managed-servers`). Servers must reach the backend through the host gateway (`backend_url: http://host.docker.internal:<port>`), not through another Docker network.
+- **Compute quota.** `default_monthly_hours_limit` (null = unlimited) caps the hours a server may RUN per calendar month (UTC). Run time is added to `managed_servers.usage_seconds` whenever a run ends (stop, idle, lost, failure), the run in progress is counted live, and a new month starts from zero. At the limit the idle sweep stops the server (`status_reason: quota`, even if busy) and `start` answers 403 `compute_quota_exceeded`. Every server view carries `usage: {used_hours, limit_hours, exceeded}`.
+- **Admin.** `POST /servers/admin/{id}/stop` (reason `admin`), `PUT /servers/admin/{id}/hours-limit {hours|null}` (beats the default for that account), `DELETE /servers/admin/{id}`. All audited.
+- Tests: `tests/managed_servers` (quota, sandbox, admin routes, `test_egress_script.py`).
