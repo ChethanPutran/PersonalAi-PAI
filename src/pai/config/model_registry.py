@@ -222,6 +222,7 @@ def load_registry(path: str | Path) -> ModelRegistry:
 
 #: roles whose model must call tools: the planner emits a JSON plan, agents act through tools
 NEEDS_TOOLS = ("planner", "agent")
+NEEDS_VISION = ("vision",)
 
 
 def check_configured(registry: ModelRegistry, roles: Mapping[str, str], *, stt: Optional[str] = None,
@@ -237,6 +238,8 @@ def check_configured(registry: ModelRegistry, roles: Mapping[str, str], *, stt: 
             continue
         if role in NEEDS_TOOLS and info.tool_use is False:
             out.append(f"{role}: model {model!r} has tool_use disabled in models.yaml, but the {role} role needs tool/JSON action support")
+        if role in NEEDS_VISION and info.vision is False:
+            out.append(f"{role}: model {model!r} has vision disabled in models.yaml, but the {role} role reads images")
         if info.price is None:
             out.append(f"{role}: model {model!r} has no price in models.yaml")
     default_model = roles.get("default", "")

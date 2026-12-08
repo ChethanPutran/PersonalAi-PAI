@@ -115,6 +115,15 @@ def _extra_kwargs(request: LLMRequest) -> Dict[str, Any]:
     }
 
 
+def _oa_message(m: LLMMessage) -> Dict[str, Any]:
+    """One chat message in the OpenAI-compatible shape. With images, `content` is a list of parts."""
+    if not m.images:
+        return {"role": m.role, "content": m.content}
+    parts: list[Dict[str, Any]] = [{"type": "text", "text": m.content}]
+    parts += [{"type": "image_url", "image_url": {"url": i.data_url()}} for i in m.images]
+    return {"role": m.role, "content": parts}
+
+
 def _model_id(model: Any) -> str:
     """Wire id of a model (enum -> its value, anything else -> str)."""
     return str(getattr(model, "value", model))
@@ -572,7 +581,7 @@ class LLMProvider(ABC):
 
     def _prompt_for_trace(self, request: LLMRequest) -> str:
         return "\n\n".join(
-            f"{m.role.upper()}: {m.content}" for m in request.messages
+            f"{m.role.upper()}: {m.content}" + "".join(f" {i.label()}" for i in m.images) for m in request.messages
         )
 
     def _trace_llm(
@@ -722,7 +731,7 @@ class OpenAIProvider(LLMProvider):
                 lambda: client.chat.completions.create(
                     model=_model_id(model),
                     messages=[
-                        {"role": m.role, "content": m.content}
+                        _oa_message(m)
                         for m in request.messages
                     ], # type: ignore
                     temperature=request.temperature,
@@ -783,7 +792,7 @@ class OpenAIProvider(LLMProvider):
 
         client = self._get_client()
         model = self._model_for_request(request)
-        messages = [{"role": m.role, "content": m.content} for m in request.messages]
+        messages = [_oa_message(m) for m in request.messages]
         extra = _extra_kwargs(request)
 
         async def _raw() -> AsyncIterator[_RawEvent]:
@@ -867,6 +876,15 @@ class GeminiProvider(LLMProvider):
                 body_parts.append(f"{m.role.upper()}: {m.content}")
         return "\n\n".join(system_parts), "\n\n".join(body_parts)
 
+    @staticmethod
+    def _contents(body: str, messages: list[LLMMessage]) -> Any:
+        """The text, plus an inline part per image. A plain string when there are no images (unchanged)."""
+        images = [i for m in messages if m.role != "system" for i in m.images]
+        if not images:
+            return body
+        from google.genai import types
+        return [body, *[types.Part.from_bytes(data=i.data, mime_type=i.media_type) for i in images]]
+
     async def generate(self, request: LLMRequest) -> LLMResponse:
         self._validate_request(request)
 
@@ -901,7 +919,7 @@ class GeminiProvider(LLMProvider):
                 lambda: asyncio.to_thread(
                     client.models.generate_content,
                     model=_model_id(model),
-                    contents=body,
+                    contents=self._contents(body, request.messages),
                     config=cast("GenerateContentConfigOrDict", config),
                 ),
                 operation="models.generate_content",
@@ -984,7 +1002,7 @@ class GeminiProvider(LLMProvider):
 
         async def _raw() -> AsyncIterator[_RawEvent]:
             sdk_stream = await client.aio.models.generate_content_stream(
-                model=_model_id(model), contents=body, config=config,   # the SDK accepts a plain config mapping
+                model=_model_id(model), contents=self._contents(body, request.messages), config=config,   # the SDK accepts a plain config mapping
             )
             try:
                 async for ev in sdk_stream:
@@ -1101,7 +1119,7 @@ class OpenRouterProvider(LLMProvider):
         payload = {
             "model": _model_id(model),
             "messages": [
-                {"role": m.role, "content": m.content}
+                _oa_message(m)
                 for m in request.messages
             ],
             "temperature": request.temperature,
@@ -1221,7 +1239,7 @@ class OpenRouterProvider(LLMProvider):
         }
         payload: Dict[str, Any] = {
             "model": _model_id(model),
-            "messages": [{"role": m.role, "content": m.content} for m in request.messages],
+            "messages": [_oa_message(m) for m in request.messages],
             "temperature": request.temperature,
             "stream": True,
             "stream_options": {"include_usage": True},
@@ -1311,7 +1329,7 @@ class KimiProvider(LLMProvider):
         payload = {
             "model": model,
             "messages": [
-                {"role": m.role, "content": m.content}
+                _oa_message(m)
                 for m in request.messages
             ],
             "temperature": request.temperature,
@@ -1417,7 +1435,7 @@ class KimiProvider(LLMProvider):
         }
         payload: Dict[str, Any] = {
             "model": _model_id(model),
-            "messages": [{"role": m.role, "content": m.content} for m in request.messages],
+            "messages": [_oa_message(m) for m in request.messages],
             "temperature": request.temperature,
             "stream": True,
             "stream_options": {"include_usage": True},

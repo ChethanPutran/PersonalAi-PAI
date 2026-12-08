@@ -262,7 +262,7 @@ Tests: `tests/planning/test_task_references.py`, `tests/prompts/test_goal_decomp
 - A transfer to the SERVER (`to_device == "server"`, `TransferService.create`) is the relay's upload leg only: after the size and sha256 check the blob is MOVED into the store and the transfer is `done` with `saved_as = art_...`. No destination device, no second leg.
 - Builtin `transfer.stage` (HIGH risk, asks the user, remembered approval pins `path` + `from_device`; `transfer.*` is never an agent tool or a reference target) starts that transfer. `FileStager` uses it when the task's target is the built-in sentinel `self`, so a server-side task gets the artifact id where the file path was.
 - `file.inspect` (builtin; only registered when a store exists) returns name, size, media type, sha256 of an artifact. It is the first server-side consumer, and shows the whole chain: photo on the phone -> `transfer.stage` (approval) -> `file.inspect`.
-- Still open: image input to models (the LLM layer is text-only), server -> device copies, server-produced files.
+- Image input to models is built (section 25). Still open: server -> device copies, server-produced files.
 
 ## 23. Implementation notes: taint tracking
 
@@ -283,3 +283,10 @@ Tests: `tests/planning/test_task_references.py`, `tests/prompts/test_goal_decomp
 - Declared so far: built-ins `calc.eval`, `time.now`, `time.convert`; plugins `device_info` (`device.info`), `location` (`location.get`), `files_server` (`files.list/read/write/stat`), `files` android (same four) and linux (text fields only), `browser` (`browser.navigate/fillForm/book`). Each is a new patch version (device_info 1.0.2, location 1.0.2, files_server 1.0.1, files 1.1.2, browser 1.0.5; released versions are immutable and CI compares with the PR's base branch). A device running an older version has no shape and is not checked.
 - A shape lists EVERY field the plugin returns (read from its code), so a path that is not listed is rejected. The native Linux `files` plugin returns every value as text and its fields are not all known, so it declares `additionalProperties: true` and only the text fields.
 - Found while reading the code: `files.read` returns the text as `content` on server/linux and as `text` on android. Each manifest declares what its own plugin returns; a plan that reads `/content` from an android read is now rejected while planning. Making them the same is a separate change.
+
+## 25. Implementation notes: image input (vision)
+
+- `LLMMessage.images` (`ImagePart`: PNG/JPEG/WebP/GIF bytes, 5 MiB, at most 4, user messages only). OpenAI-compatible providers send `content` as parts with a `data:` URL (`provider._oa_message`); Gemini sends an inline part per image; text-only requests are byte-for-byte what they were. Traces show a label, never the pixels.
+- Builtin `image.describe` (`pai/vision/`, README there): `image` is a file parameter (in `FILE_PARAMETERS`, `x-pai-kind: file`), so a photo from `camera.capture`/`screen.capture` reaches it through `$ref`, and the existing staging (`transfer.stage`, artifact store) brings it to the server. It reads the type from the bytes, refuses a model with `vision: disabled`, calls route `vision` (`llm_routes.vision`, unset = default model), runs the answer through `PromptGuard.sanitize_response`, and returns `{text, media_type, size_bytes, model}` (declared output shape).
+- It asks every time (the picture goes to the model provider) and its output is untrusted for taint tracking. A photo plan therefore has two prompts: the copy to the server and the send to the model.
+- Not done: images from the chat input box, more than one image per call, vision for agents, a size reduction before sending.

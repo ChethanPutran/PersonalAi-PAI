@@ -442,6 +442,12 @@ def create_app_context(config: Config) -> PAIAppContext:
         builtin_registry.register(cap)
     task_manager.confirming_builtins.update({c.id: c.confirmation_reason for c in transfer_caps if c.requires_confirmation})
 
+    from pai.vision.builtins import build_vision_capabilities
+    vision_caps = build_vision_capabilities(llm_router, artifact_store, guard=prompt_guard, registry=model_registry)
+    for cap in vision_caps:
+        builtin_registry.register(cap)
+    task_manager.confirming_builtins.update({c.id: c.confirmation_reason for c in vision_caps if c.requires_confirmation})
+
     # File staging for task references (orchestration.task_reference_file_staging) needs the transfer service built above.
     refs_cfg = config.orchestration
     if refs_cfg.task_references and refs_cfg.task_reference_file_staging:
