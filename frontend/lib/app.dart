@@ -1302,6 +1302,7 @@ Future<void> _refreshDevicesAfterConnect() async {
     if (_booting) {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
+        scrollBehavior: const PaiScrollBehavior(),
         theme: PaiTheme.light(),
         darkTheme: PaiTheme.dark(),
         themeMode: _themeMode,
@@ -1313,6 +1314,7 @@ Future<void> _refreshDevicesAfterConnect() async {
     if (!auth.isAuthenticated) {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
+        scrollBehavior: const PaiScrollBehavior(),
         theme: PaiTheme.light(),
         darkTheme: PaiTheme.dark(),
         themeMode: _themeMode,
@@ -1335,6 +1337,7 @@ Future<void> _refreshDevicesAfterConnect() async {
     if (_initError != null) {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
+        scrollBehavior: const PaiScrollBehavior(),
         theme: PaiTheme.light(),
         darkTheme: PaiTheme.dark(),
         themeMode: _themeMode,
@@ -1388,6 +1391,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         _testTaskRunner == null) {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
+        scrollBehavior: const PaiScrollBehavior(),
         theme: PaiTheme.light(),
         darkTheme: PaiTheme.dark(),
         themeMode: _themeMode,
@@ -1438,6 +1442,7 @@ Future<void> _refreshDevicesAfterConnect() async {
     // Capture once; keep stable across frames.
     final appKey = _initialUserId ??= auth.userId;
     return MaterialApp(
+      scrollBehavior: const PaiScrollBehavior(),
       // When the user changes, Flutter sees a different key → destroys the
       // old widget tree (calling dispose on ChatScreen, etc.) and builds
       // fresh. Without this, IndexedStack keeps the old user's ChatScreen

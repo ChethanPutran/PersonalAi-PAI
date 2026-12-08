@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'pai_platform.dart';
 import 'pai_tokens.dart';
 import 'pai_typography.dart';
 
@@ -86,6 +87,7 @@ abstract final class PaiTheme {
       primaryTextTheme: text,
       fontFamily: PaiFonts.body,
       visualDensity: VisualDensity.standard,
+      pageTransitionsTheme: PaiPlatform.pageTransitions,
       materialTapTargetSize: MaterialTapTargetSize.padded,
       splashFactory: InkSparkle.splashFactory,
       dividerTheme: DividerThemeData(color: dark ? PaiColors.line : scheme.outlineVariant, space: 1, thickness: 1),
