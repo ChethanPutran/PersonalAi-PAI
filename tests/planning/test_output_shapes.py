@@ -213,3 +213,13 @@ def test_task_schedule_agent_and_watch_builtins_declare_their_results():
     assert output_reference_problem(caps["agent.start"].output, "/steps") is not None
     assert output_reference_problem(caps["task.get"].output, "/parameters/x") is None            # open: a task record
     assert output_reference_problem(caps["watch.status"].output, "/progress/loss") is None
+
+def test_transfer_builtins_declare_their_results():
+    from pai.transfer.builtins import build_transfer_capabilities
+    caps = {c.id: c for c in build_transfer_capabilities(None, None)}
+    for cap in ("transfer.send", "transfer.stage", "transfer.cancel", "transfer.status"):
+        assert output_reference_problem(caps[cap].output, "/status", "string") is None, cap
+        assert output_reference_problem(caps[cap].output, "/saved_as") is None, cap
+        assert output_reference_problem(caps[cap].output, "/size", "string") is not None, cap
+    assert output_reference_problem(caps["transfer.status"].output, "/transfers/0/summary", "string") is None
+    assert output_reference_problem(caps["transfer.send"].output, "/transfers") is None      # open view
