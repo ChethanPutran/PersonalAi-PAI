@@ -30,6 +30,7 @@ from pai.config.models.security import SecurityConfig
 from pai.config.models.storage import StorageConfig
 from pai.config.models.tasks import TaskConfig
 from pai.config.models.update import UpdateConfig
+from pai.config.models.managed_servers import ManagedServersConfig
 from pai.config.models.task_events import TaskEventsConfig
 from pai.config.models.tracing import TracingConfig
 from pai.config.models.voice import VoiceConfig
@@ -178,6 +179,7 @@ class Config(BaseSettings):
     resource_monitor: ResourceMonitorConfig = Field(default_factory=ResourceMonitorConfig)
     admin: AdminConfig = Field(default_factory=AdminConfig)
     update: UpdateConfig = Field(default_factory=UpdateConfig)
+    managed_servers: ManagedServersConfig = Field(default_factory=ManagedServersConfig)
     features: FeatureFlagsConfig = Field(default_factory=FeatureFlagsConfig)
     prompts: PromptsConfig
 

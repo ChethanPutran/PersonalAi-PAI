@@ -47,3 +47,11 @@ async def redeem_enrollment(session: AsyncSession, secret: str) -> Optional[Tupl
     row = (await session.execute(
         select(DeviceEnrollmentModel).where(DeviceEnrollmentModel.secret_hash == digest))).scalar_one()
     return row.user_id, row.device_id
+
+
+async def revoke_enrollments(session: AsyncSession, device_id: str) -> None:
+    """Spend every unused secret of ``device_id`` (it connected: a leftover secret has no further use)."""
+    await session.execute(
+        update(DeviceEnrollmentModel)
+        .where(DeviceEnrollmentModel.device_id == device_id, DeviceEnrollmentModel.used_at.is_(None))
+        .values(used_at=datetime.now(timezone.utc)))

@@ -626,3 +626,34 @@ class DeviceEnrollmentModel(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ManagedServerModel(Base):
+    """The one PAI-managed cloud server of a user (``pai.managed_servers``). ``user_id`` is UNIQUE: the limit of one
+    server per user is enforced by the database, not only by the API. The device switches (remote install/invoke,
+    terminal, log streaming) live on the device record, the single place they are changed; only what is specific
+    to the container is kept here."""
+
+    __tablename__ = "managed_servers"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uuid4().hex)
+    user_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    device_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, default="docker")
+    preset: Mapped[str] = mapped_column(String(32), nullable=False)
+    container_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    volume_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    # creating | starting | running | stopping | stopped | failed | destroying
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="creating", index=True)
+    status_reason: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)      # idle | user | error | ...
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    idle_timeout_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    stopped_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
