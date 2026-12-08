@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from pai.observability.sensitive import mask_parameters, mask_result
+
 
 def _val(x: Any) -> Any:
     return getattr(x, "value", x)
@@ -20,7 +22,7 @@ def task_spec_view(spec: Any) -> Dict[str, Any]:
         return {
             "id": getattr(spec, "id", None),
             "capability": getattr(spec, "capability", None),
-            "parameters": dict(getattr(spec, "parameters", None) or {}),
+            "parameters": mask_parameters(getattr(spec, "capability", None), dict(getattr(spec, "parameters", None) or {})),
             "depends_on": list(getattr(spec, "depends_on", None) or []),
             "type": str(_val(getattr(spec, "type", ""))),
             "preferred_device": getattr(spec, "preferred_device", None),
@@ -61,7 +63,7 @@ def task_view(task: Any) -> Dict[str, Any]:
             "status": str(_val(getattr(task, "status", ""))),
             "device_id": getattr(task, "device_id", None),
             "executor_id": getattr(task, "executor_id", None),
-            "parameters": dict(getattr(task, "parameters", None) or {}),
+            "parameters": mask_parameters(getattr(task, "capability", None), dict(getattr(task, "parameters", None) or {})),
             "retry_count": getattr(task, "retry_count", None),
             "max_retries": getattr(task, "max_retries", None),
             "idempotency_key": getattr(task, "idempotency_key", None),
@@ -71,8 +73,8 @@ def task_view(task: Any) -> Dict[str, Any]:
         return {"id": getattr(task, "id", None), "view_error": f"{type(exc).__name__}: {exc}"}
 
 
-def task_result_view(result: Any) -> Optional[Dict[str, Any]]:
-    """An executor's outcome: success, error, retryable, who ran it, the output."""
+def task_result_view(result: Any, capability: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """An executor's outcome: success, error, retryable, who ran it, the output (masked if the capability says so)."""
     if result is None:
         return None
     try:
@@ -82,7 +84,7 @@ def task_result_view(result: Any) -> Optional[Dict[str, Any]]:
             "retryable": getattr(result, "retryable", None),
             "executor_id": getattr(result, "executor_id", None),
             "device_id": getattr(result, "device_id", None),
-            "output": getattr(result, "output", None),
+            "output": mask_result(capability, getattr(result, "output", None)),
             "metadata": dict(getattr(result, "metadata", None) or {}),
         }
     except Exception as exc:  # pragma: no cover - defensive
@@ -97,3 +99,24 @@ def error_view(exc: BaseException) -> Dict[str, Any]:
         chain.append(f"{type(cur).__name__}: {cur}")
         cur = cur.__cause__ or cur.__context__
     return {"type": type(exc).__name__, "message": str(exc), "caused_by": chain}
+
+
+def result_entries_view(entries: Any, capabilities: Optional[Dict[str, str]] = None) -> Any:
+    """Per-task result dicts of a plan, with each capability's sensitive output hidden.
+
+    The capability comes from the entry itself or, failing that, from `capabilities` ({task_id: capability}).
+    """
+    if not isinstance(entries, list):
+        return entries
+    out = []
+    for e in entries:
+        if not isinstance(e, dict):
+            out.append(e)
+            continue
+        cap = e.get("capability") or (capabilities or {}).get(e.get("task_id"))
+        e = dict(e)
+        for key in ("output", "result"):
+            if key in e:
+                e[key] = mask_result(cap, e[key])
+        out.append(e)
+    return out

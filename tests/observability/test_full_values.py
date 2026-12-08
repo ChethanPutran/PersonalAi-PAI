@@ -42,3 +42,30 @@ def test_blob_ids_are_validated(tmp_path):
     assert store.put_blob("../evil", "x") is None
     assert store.get_blob("tr", "../../etc/passwd") is None
     assert store.get_blob("tr", "0123456789abcdef") is None
+
+
+def test_sweep_removes_only_old_day_folders_with_their_blobs(tmp_path):
+    import time
+    store = TraceStore(persist_dir=str(tmp_path), retention_days=7)
+    now = time.time()
+    day = lambda age: time.strftime("%Y-%m-%d", time.gmtime(now - age * 86400))
+    for age in (0, 3, 9, 30):
+        blobs = tmp_path / day(age) / "tr.blobs"
+        blobs.mkdir(parents=True)
+        (blobs / "0123456789abcdef.txt").write_text("x")
+        (tmp_path / day(age) / "tr.jsonl").write_text("{}\n")
+    (tmp_path / "keep-me").mkdir()
+    assert store.sweep(today=now) == 2
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted([day(0), day(3), "keep-me"])
+
+
+async def test_export_restores_every_cut_value(tmp_path):
+    store = TraceStore(persist_dir=str(tmp_path))
+    tracer = Tracer(store); set_tracer(tracer)
+    big = "z" * 9000
+    with tracer.start_trace("run", trace_id="tr2"):
+        with tracer.span("s", payload={"deep": [big]}):
+            pass
+    events = [store.restore_full("tr2", e.to_dict()) for e in store.get_trace("tr2")]
+    texts = [e["attributes"].get("payload", {}).get("deep", [None])[0] for e in events if e["kind"] == "span.end"]
+    assert texts == [big]

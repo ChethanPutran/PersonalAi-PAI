@@ -110,15 +110,32 @@ export function traceBounds(events) {
 }
 
 /** Rows to display: a node shows if its parent is expanded and (when filtering) its name/id matches. */
+/** Lower-cased text a search looks in: name, id, kind, error and every attribute value (cached on the node). */
+export function searchText(node) {
+  if (node._hay === undefined) {
+    let attrs = '';
+    try { attrs = JSON.stringify(node.attributes ?? ''); } catch { attrs = ''; }
+    node._hay = `${node.name}\n${node.id}\n${node.kind}\n${node.error || ''}\n${attrs}`.toLowerCase();
+  }
+  return node._hay;
+}
+
+/**
+ * Rows to show. Without a filter: the tree as expanded. With one: every node whose name, id, error or attributes
+ * (parameters, goal, plan, results, prompts…) contain it, wherever it sits (collapsed parents do not hide a match).
+ */
 export function visibleRows(flat, expanded, filter = '') {
   const rows = [];
-  const stack = [];
   const needle = filter.trim().toLowerCase();
+  if (needle) {
+    for (const { node, depth } of flat) if (searchText(node).includes(needle)) rows.push({ node, depth });
+    return rows;
+  }
+  const stack = [];
   for (const { node, depth } of flat) {
     while (stack.length && stack[stack.length - 1].depth >= depth) stack.pop();
     const parentVisible = stack.length === 0 || (stack[stack.length - 1].id && expanded.has(stack[stack.length - 1].id));
-    const matches = !needle || node.name.toLowerCase().includes(needle) || node.id.toLowerCase().includes(needle);
-    if (parentVisible && matches) rows.push({ node, depth });
+    if (parentVisible) rows.push({ node, depth });
     stack.push({ id: node.id, depth });
   }
   return rows;
@@ -168,4 +185,38 @@ export function llmOther(req, res) {
   const shown = ['response', 'provider', 'model', 'usage', 'prompt_tokens', 'completion_tokens', 'total_tokens', 'cost_usd', 'cost_source', 'route', 'prompt_breakdown'];
   for (const [k, v] of Object.entries(res)) if (!shown.includes(k)) other[`res.${k}`] = v;
   return other;
+}
+
+/**
+ * What was planned versus what happened: one row per task of the plan (from the planner span's `plan` attribute),
+ * matched by task id to its `dag.task:*` span, with the device and executor that ran it (from `task_runner.run:*`).
+ * status: completed | failed | running | not run (no span: skipped because a dependency failed, or never reached).
+ * Returns { planId, goal, rows: [{id, capability, dependsOn, parameters, status, deviceId, executorId, durationMs,
+ * error, nodeId}] } or null when the trace has no plan (slash command, chat-only before planning, old trace).
+ */
+export function planVsReality(flat) {
+  const nodes = (flat || []).map((e) => e.node);
+  const planNode = nodes.find((n) => n.attributes?.plan?.tasks && n.name === 'planner.create_plan_internal')
+    || nodes.find((n) => n.attributes?.plan?.tasks);
+  const plan = planNode?.attributes?.plan;
+  if (!plan) return null;
+  const bySpec = (prefix) => new Map(nodes.filter((n) => n.name.startsWith(prefix) && n.attributes?.task_id).map((n) => [n.attributes.task_id, n]));
+  const dag = bySpec('dag.task:'); const run = bySpec('task_runner.run:');
+  const chat = nodes.find((n) => n.name === 'orchestrator.chat_reply');
+  const rows = plan.tasks.map((t) => {
+    const isChat = t.capability === 'chat.reply';
+    const d = isChat ? chat : dag.get(t.id); const r = run.get(t.id);
+    const res = d?.attributes?.result;
+    let status = 'not run'; let error = null;
+    if (d) {
+      error = d.error || (res && res.success === false ? res.error || 'failed' : null) || (r?.error ?? null);
+      status = d.incomplete ? 'running' : error ? 'failed' : 'completed';
+    }
+    return {
+      id: t.id, capability: t.capability, dependsOn: t.depends_on || [], parameters: t.parameters || {}, status,
+      deviceId: res?.device_id || r?.attributes?.device_id || null, executorId: res?.executor_id || r?.attributes?.executor_id || null,
+      durationMs: d ? d.duration_ms : null, error, nodeId: d?.id || null,
+    };
+  });
+  return { planId: plan.id, goal: plan.goal, rows };
 }

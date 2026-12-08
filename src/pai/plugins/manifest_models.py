@@ -132,6 +132,8 @@ class CapabilityParameter(BaseModel):
     required: Optional[List[str]] = None          # only for type="object"
     items: Optional["CapabilityParameter"] = None  # only for type="array"
     pattern: Optional[str] = None
+    # Traces show a placeholder instead of this parameter's value (text typed, file content...).
+    sensitive: Optional[bool] = None
     minimum: Optional[float] = None
     maximum: Optional[float] = None
     minLength: Optional[int] = Field(default=None, ge=0)
@@ -196,6 +198,8 @@ class CapabilitySpec(BaseModel):
     confirmationPreview: Optional[Dict[str, Any]] = None
     precondition: Optional[Precondition] = None
     permissions: List[str] = Field(default_factory=list)
+    # Traces hide this capability's output (file content, contacts...). Parameters: `sensitive` on each one.
+    sensitiveResult: bool = False
     parameters: ParametersSchema = Field(default_factory=ParametersSchema)
 
     @model_validator(mode="before")

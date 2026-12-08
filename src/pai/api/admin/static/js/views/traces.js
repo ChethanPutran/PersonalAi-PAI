@@ -11,7 +11,7 @@ import { jsonTree, prettyText, rawText, collectRefs, restoreFull } from '../pret
 import { fmtEpoch, fmtMs, fmtCost, fmtTokens, sectionShares } from '../format.js';
 import { barChart, lineChart } from '../charts.js';
 import { llmCallsFromEvents, speechStepsFromEvents, callLabel, cumulative, totalsOf } from '../usage_data.js';
-import { buildFlatTree, kindFamily, visibleRows, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther } from '../trace_tree.js';
+import { buildFlatTree, kindFamily, visibleRows, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther, planVsReality } from '../trace_tree.js';
 
 const KIND_ICON = { trace: 'play', span: 'bolt', llm: 'chat', tool: 'wrench', error: 'xcircle', log: 'dot' };
 // Spans with their own icon (by span name), so speech-to-text / text-to-speech stand out from generic spans.
@@ -74,7 +74,7 @@ export async function mount(container, ctx) {
   const list = h('div', { class: 'trace-scroll', id: 'trace-list', role: 'listbox', 'aria-label': 'Traces' });
   const head = h('div', { class: 'trace-head', id: 'trace-header' }, h('div', { class: 'faint' }, 'Select a trace on the left'));
   const stats = h('div', { class: 'trace-stats hidden', id: 'trace-stats' });
-  const tSearch = h('input', { class: 'input', id: 'tree-search', placeholder: 'Filter by name…', 'aria-label': 'Filter spans by name', oninput: (e) => { treeFilter = e.target.value; renderTree(); } });
+  const tSearch = h('input', { class: 'input', id: 'tree-search', placeholder: 'Search names, parameters, errors…', 'aria-label': 'Search spans by name, parameters, results or errors', oninput: (e) => { treeFilter = e.target.value; renderTree(); } });
   const expandBtn = btn('', { ic: 'chevron', title: 'Expand all', size: 'sm', onclick: () => { expanded = expandAll(flat); renderTree(); } });
   expandBtn.id = 'btn-expand-all'; expandBtn.setAttribute('aria-label', 'Expand all');
   const collapseBtn = btn('', { ic: 'minus', title: 'Collapse all', size: 'sm', onclick: () => { expanded = collapseAllKeepRoots(flat); renderTree(); } });
@@ -97,7 +97,8 @@ export async function mount(container, ctx) {
     renderUsage();
   } });
   usageBtn.id = 'btn-trace-usage';
-  const detailPanel = h('div', { class: 'card traces-detail' }, head, stats,
+  const planPanel = h('div', { class: 'plan-table hidden', id: 'trace-plan', 'aria-label': 'Plan versus what happened' });
+  const detailPanel = h('div', { class: 'card traces-detail' }, head, stats, planPanel,
     h('div', { class: 'trace-body' }, h('div', { class: 'tree-pane' }, h('div', { class: 'tree-toolbar' }, tSearch, expandBtn, collapseBtn, usageBtn), tree), sp2, detail, usagePanel));
   container.append(h('div', { class: 'traces', id: 'view-traces-root' }, listPanel, sp1, detailPanel));
   const unsplit = [
@@ -148,14 +149,14 @@ export async function mount(container, ctx) {
     selectedTraceId = id; selectedNodeId = null;
     list.querySelectorAll('.trace-row').forEach((r) => r.setAttribute('aria-selected', String(r.dataset.id === id)));
     clear(head); head.append(h('div', { class: 'faint', role: 'status' }, 'Loading trace…'));
-    stats.classList.add('hidden'); usagePanel.classList.add('hidden');
+    stats.classList.add('hidden'); usagePanel.classList.add('hidden'); planPanel.classList.add('hidden');
     clear(tree); tree.append(h('div', { class: 'empty-inline' }, 'Loading…'));
     clear(detail); detail.append(h('div', { class: 'placeholder' }, 'Select a node in the tree'));
     try {
       await fetchTrace(id);
       if (!alive || selectedTraceId !== id) return;
       expanded = defaultExpanded(flat);
-      renderHead(); renderStats(); renderUsage(); renderTree();
+      renderHead(); renderStats(); renderPlan(); renderUsage(); renderTree();
     } catch (e) { clear(head); head.append(h('div', { class: 'err-text', role: 'alert' }, e.message)); }
   }
   function scheduleTraceRefresh() {
@@ -163,17 +164,29 @@ export async function mount(container, ctx) {
     traceTimer = setTimeout(async () => {
       const id = selectedTraceId; if (!id) return;
       const keep = new Set(expanded); const sel = selectedNodeId;
-      try { await fetchTrace(id); if (!alive || id !== selectedTraceId) return; expanded = keep; renderHead(); renderStats(); renderUsage(); renderTree(); if (sel) preserveScroll(detail, () => renderDetail(sel)); } catch { /* next event retries */ }
+      try { await fetchTrace(id); if (!alive || id !== selectedTraceId) return; expanded = keep; renderHead(); renderStats(); renderPlan(); renderUsage(); renderTree(); if (sel) preserveScroll(detail, () => renderDetail(sel)); } catch { /* next event retries */ }
     }, 300);
   }
 
+  // Download the whole trace (cut values restored) as one JSON file, for bug reports.
+  async function downloadTrace(button) {
+    const id = selectedTraceId; if (!id) return;
+    button.disabled = true;
+    try {
+      const data = await api('GET', `/system/traces/${id}/export`);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const a = h('a', { href: url, download: `pai-trace-${id}.json` }); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) { ctx.toast(`Download failed: ${e.message}`, 'error'); } finally { button.disabled = false; }
+  }
   function renderHead() {
     clear(head);
     if (!summary) { head.append(h('div', { class: 'faint' }, 'No summary')); return; }
     put(head, h('h2', {}, h('span', { class: 'play', 'aria-hidden': 'true' }, '▶'), summary.name, statusChip(summary.status)),
       summary.goal ? h('div', { class: 'goalq' }, `“${summary.goal}”`) : null,
       h('div', { class: 'sub' }, h('span', {}, 'trace ', h('code', {}, summary.trace_id)), h('span', {}, 'user ', h('code', {}, summary.user_id || '—')),
-        h('span', {}, fmtEpoch(summary.started_at)), h('span', {}, fmtMs(summary.duration_ms)), h('span', {}, `${summary.event_count} events`)));
+        h('span', {}, fmtEpoch(summary.started_at)), h('span', {}, fmtMs(summary.duration_ms)), h('span', {}, `${summary.event_count} events`),
+        (() => { const b = btn('Download', { ic: 'code', size: 'sm', variant: 'ghost', title: 'Download this trace as JSON (full values included)' }); b.id = 'btn-trace-download'; b.addEventListener('click', () => downloadTrace(b)); return b; })()));
   }
   function renderStats() {
     const st = traceStats(events);
@@ -185,6 +198,25 @@ export async function mount(container, ctx) {
       summary?.cost_usd ? chip('cost', 'Cost', fmtCost(summary.cost_usd)) : null,
       st.errorCount ? chip('err', 'Errors', st.errorCount) : null);
     stats.classList.remove('hidden');
+  }
+
+  // What the planner decided versus what happened to each step: status, device, time, error. Click a row to open its span.
+  function renderPlan() {
+    const pv = planVsReality(flat);
+    clear(planPanel);
+    if (!pv || !pv.rows.length) { planPanel.classList.add('hidden'); return; }
+    planPanel.classList.remove('hidden');
+    const fmtParams = (p) => { const t = JSON.stringify(p); return t.length > 60 ? `${t.slice(0, 57)}…` : t; };
+    put(planPanel, h('div', { class: 'section-title' }, `Plan ${pv.planId || ''} — ${pv.rows.length} step${pv.rows.length === 1 ? '' : 's'}`),
+      h('table', { class: 'data plan-rows' },
+        h('thead', {}, h('tr', {}, ['Step', 'Capability', 'Parameters', 'Device', 'Status', 'Time', 'Error'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, pv.rows.map((r) => h('tr', { class: r.nodeId ? 'clickable' : '', tabindex: r.nodeId ? '0' : null, title: r.dependsOn.length ? `depends on ${r.dependsOn.join(', ')}` : '',
+          onclick: () => r.nodeId && selectNode(r.nodeId), onkeydown: (e) => { if (r.nodeId && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectNode(r.nodeId); } } },
+          h('td', {}, h('code', {}, r.id)), h('td', {}, r.capability || '—'), h('td', { class: 'mono faint', title: JSON.stringify(r.parameters) }, fmtParams(r.parameters)),
+          h('td', {}, r.deviceId ? h('code', {}, r.deviceId.slice(0, 8)) : '—'),
+          h('td', {}, r.status === 'not run' ? h('span', { class: 'faint' }, 'not run') : statusChip(r.status)),
+          h('td', { class: 'num' }, r.durationMs == null ? '—' : fmtMs(r.durationMs)),
+          h('td', { class: 'err-text', title: r.error || '' }, r.error ? (r.error.length > 90 ? `${r.error.slice(0, 87)}…` : r.error) : ''))))));
   }
 
   // Clicking a span, expanding, filtering and live refreshes all rebuild the rows: keep the scroll
@@ -240,6 +272,7 @@ export async function mount(container, ctx) {
     clear(tree);
     if (!flat.length) { tree.append(h('div', { class: 'empty-inline' }, 'No events')); return; }
     const rows = visibleRows(flat, expanded, treeFilter);
+    tSearch.title = treeFilter.trim() ? `${rows.length} of ${flat.length} nodes match` : 'Matches span names and everything recorded in them (parameters, goal, plan, results, errors)';
     if (!rows.length) { tree.append(h('div', { class: 'empty-inline' }, 'No matches')); return; }
     const { start, totalMs } = traceBounds(events);
     const toggle = (n) => { if (!n.children.length) return; expanded.has(n.id) ? expanded.delete(n.id) : expanded.add(n.id); renderTree(); };
@@ -358,7 +391,7 @@ export async function mount(container, ctx) {
   }
   // Attributes worth their own section (what went in, what came out, the plan), the rest under "Attributes".
   const FEATURED = [['goal', 'Goal'], ['plan', 'Plan'], ['task', 'Task'], ['tasks', 'Tasks'], ['parameters', 'Parameters (input)'],
-    ['device_response', 'Device response'], ['frames', 'Frames exchanged'], ['frame', 'Frame'], ['output', 'Result (output)'], ['result', 'Result'], ['verification', 'Verification'], ['error_detail', 'Error details']];
+    ['timing', 'Timing (device vs network)'], ['device_response', 'Device response'], ['frames', 'Frames exchanged'], ['frame', 'Frame'], ['output', 'Result (output)'], ['result', 'Result'], ['verification', 'Verification'], ['error_detail', 'Error details']];
   function spanSections(n) {
     const attrs = { ...(n.attributes || {}) };
     if (!Object.keys(attrs).length) { detail.append(h('div', { class: 'placeholder' }, 'No attributes')); return; }
@@ -377,6 +410,7 @@ export async function mount(container, ctx) {
   function stopStream() { stream?.close(); stream = null; }
 
   await loadTraces();
+  if (ctx.param) selectTrace(ctx.param);        // deep link: #/traces/<trace id> (e.g. from a failed task)
   if (fLive.checked) startStream();
   return { unmount() { alive = false; stopStream(); clearTimeout(listTimer); clearTimeout(traceTimer); unsplit.forEach((f) => f()); } };
 }

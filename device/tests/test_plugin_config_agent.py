@@ -105,6 +105,19 @@ async def test_invoke_is_refused_outside_allowed_and_runs_inside(agent, tmp_path
 
 
 @pytest.mark.asyncio
+async def test_result_frames_carry_device_side_timing(agent, tmp_path):
+    conf, d = cfg_for(tmp_path)
+    agent._set_plugin_config("files", conf)
+    await agent._handle_task({"request_id": "t1", "capability": "files.read",
+                              "source_device_id": "B", "parameters": {"path": str(d / "a.txt")}})
+    t = agent._sent[-1]["device_timing"]
+    assert t["handle_ms"] >= t["run_ms"] >= 0                       # ran in the plugin, replied after
+    await agent._handle_task({"request_id": "t2", "capability": "files.read",
+                              "source_device_id": "B", "parameters": {"path": str(tmp_path / "other")}})
+    assert "handle_ms" in agent._sent[-1]["device_timing"]          # a refusal is timed too (no plugin run)
+
+
+@pytest.mark.asyncio
 async def test_read_only_blocks_write(agent, tmp_path):
     conf, d = cfg_for(tmp_path, readOnly=True)
     agent._set_plugin_config("files", conf)

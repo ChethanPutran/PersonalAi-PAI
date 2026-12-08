@@ -49,6 +49,17 @@ def _control_fields(task: Any, d: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def trace_id_of(idempotency_key: Optional[str]) -> Optional[str]:
+    """The trace (request) a task ran under: its idempotency key is ``<request_id>:<...>``.
+
+    Schedule keys (``schedule:<id>:<due>``) belong to no request, so they have no trace.
+    """
+    if not idempotency_key or ":" not in idempotency_key:
+        return None
+    head = idempotency_key.split(":", 1)[0]
+    return head if head and head != "schedule" else None
+
+
 def serialize_task(task: Any) -> Dict[str, Any]:
     if hasattr(task, "to_dict"):
         d = task.to_dict()
@@ -112,6 +123,7 @@ def serialize_task(task: Any) -> Dict[str, Any]:
         "confirmation_reason": d.get("confirmation_reason"),
         # While the task waits for the user: what they approve + the scopes the server allows.
         "confirmation": d.get("confirmation"),
+        "trace_id": trace_id_of(d.get("idempotency_key")),    # the admin Traces page shows it under this id
         "parent_task_id": d.get("parent_task_id"),
         "child_task_ids": d.get("child_task_ids"),
     }

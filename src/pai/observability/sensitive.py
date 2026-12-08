@@ -1,0 +1,77 @@
+"""Per-capability redaction for traces.
+
+`redact()` hides secrets by key NAME everywhere (password, token...). Some values are private only for ONE
+capability: the text `keyboard.type` types, the `content` `files.write` writes, what `files.read` returns. A
+plugin manifest says so, and traces then show a placeholder instead of the value:
+
+    "parameters": {"text": {"type": "string", "sensitive": true}}      # per parameter
+    "sensitiveResult": true                                            # the capability's output
+
+The rules are loaded from every manifest at startup (`load_manifest`) and also built in for plugins released before
+the keys existed (`DEFAULTS`: released plugin versions are immutable). Only trace attributes are masked; the task
+itself, the device and the audit log still get the real values.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, Optional, Set, Tuple
+
+MASK = "***hidden (sensitive)***"
+
+# capability id -> (sensitive parameter names, output is sensitive)
+DEFAULTS: Dict[str, Tuple[Set[str], bool]] = {
+    "keyboard.type": ({"text"}, False),
+    "computer.type": ({"text"}, False),
+    "clipboard.write": ({"text"}, False),
+    "clipboard.read": (set(), True),
+    "files.write": ({"content"}, False),
+    "files.read": (set(), True),
+    "contacts.search": (set(), True),
+    "contacts.get": (set(), True),
+}
+
+_rules: Dict[str, Tuple[Set[str], bool]] = dict(DEFAULTS)
+
+
+def register(capability: str, params: Set[str], result: bool) -> None:
+    """Add what a manifest declares to the built-in rules (never removes a built-in one)."""
+    old_p, old_r = _rules.get(capability, (set(), False))
+    _rules[capability] = (old_p | set(params), old_r or result)
+
+
+def load_manifest(manifest: Any) -> int:
+    """Register the sensitive parameters/outputs declared by every capability of a plugin manifest."""
+    n = 0
+    for cap in getattr(manifest, "capabilities", None) or []:
+        try:
+            props = cap.parameters.properties
+            names = {k for k, spec in props.items()
+                     if getattr(spec, "sensitive", None) is True
+                     or (getattr(spec, "model_extra", None) or {}).get("sensitive") is True}
+            result = bool(getattr(cap, "sensitiveResult", False))
+        except Exception:
+            continue
+        if names or result:
+            register(cap.id, names, result)
+            n += 1
+    return n
+
+
+def mask_parameters(capability: Optional[str], params: Any) -> Any:
+    """`params` with the capability's sensitive parameters replaced by a placeholder (a copy; others untouched)."""
+    names = _rules.get(capability or "", (set(), False))[0]
+    if not names or not isinstance(params, dict):
+        return params
+    return {k: (MASK if k in names and v not in (None, "") else v) for k, v in params.items()}
+
+
+def mask_result(capability: Optional[str], result: Any) -> Any:
+    """The output, or a placeholder when the capability's output is declared sensitive (nothing to hide if empty)."""
+    if not _rules.get(capability or "", (set(), False))[1] or result in (None, "", {}, []):
+        return result
+    return MASK
+
+
+def reset() -> None:
+    """Back to the built-in rules (tests)."""
+    _rules.clear()
+    _rules.update(DEFAULTS)

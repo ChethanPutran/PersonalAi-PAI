@@ -16,6 +16,7 @@ from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
 from pai.observability.tracer import get_tracer
 from pai.observability.views import error_view, task_result_view, task_view
+from pai.observability.sensitive import mask_parameters, mask_result
 from pai.orchestration.capability_resolver import CapabilityResolution, CapabilityResolver
 from pai.orchestration.capability_router import CapabilityTarget
 from pai.orchestration.device_selector import DeviceSelector
@@ -161,7 +162,7 @@ class TaskManager(Manager):
             executor_id=executor_id,
             plugin=plugin,
             capability=task_spec.capability,
-            parameters=task_spec.parameters,
+            parameters=mask_parameters(task_spec.capability, task_spec.parameters),
             timeout=task_spec.timeout,
             max_retries=task_spec.retry_count,
             idempotency_key=idempotency_key,
@@ -503,7 +504,7 @@ class TaskManager(Manager):
             task_id=task_id,
             capability=capability,
             user_id=context.user_id,
-            parameters=task_spec.parameters,
+            parameters=mask_parameters(capability, task_spec.parameters),
             depends_on=list(task_spec.depends_on or []),
             request_id=context.request_id,
             idempotency_key=idempotency_key,
@@ -567,7 +568,7 @@ class TaskManager(Manager):
                 capability=resolution.capability,
                 device_id=target.device_id,
                 plugin_id=resolution.plugin_id,
-                parameters=task_spec.parameters,
+                parameters=mask_parameters(resolution.capability, task_spec.parameters),
                 origin=str(getattr(context.origin, "value", context.origin)),
                 source_device_id=context.source_device_id,
             ) as auth_span:
@@ -676,7 +677,7 @@ class TaskManager(Manager):
                     "duration_ms",
                     round((time.perf_counter() - t0) * 1000, 1),
                 )
-                submit_span.set_attribute("result", task_result_view(result) if hasattr(result, "success") else task_view(result))
+                submit_span.set_attribute("result", task_result_view(result, capability) if hasattr(result, "success") else task_view(result))
 
             # ---- 6. Emit completion event ----
             self._emit(EventType.TASK_DISPATCHED, {
@@ -1089,7 +1090,7 @@ class TaskManager(Manager):
                     executor=task.executor_id,
                     capability=task.capability,
                     device_id=task.device_id,
-                    parameters=task.parameters,
+                    parameters=mask_parameters(task.capability, task.parameters),
                     attempt=task.retry_count,
                 ) as sched_span:
                     try:
@@ -1119,14 +1120,14 @@ class TaskManager(Manager):
                             await self.store.save(task)
                             await self._publish("task.completed", task.to_dict())
                         else:
-                            sched_span.set_attribute("result", task_result_view(task_result))
+                            sched_span.set_attribute("result", task_result_view(task_result, task.capability))
                             sched_span.set_error(task_result.error or "Execution failed")
                             # Same path as exceptions/timeouts: retry with backoff if budget remains.
                             return await self._handle_failure(
                                 task, task_result.error or "Execution failed", result=task_result,
                                 retryable=task_result.retryable)
 
-                        sched_span.set_attribute("result", task_result_view(task_result))
+                        sched_span.set_attribute("result", task_result_view(task_result, task.capability))
 
                         return task_result
 
