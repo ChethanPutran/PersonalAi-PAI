@@ -12,6 +12,7 @@ from pai.devices.manager import DeviceManager
 from pai.executors.base import BaseExecutor
 from pai.observability.tracer import get_tracer
 from pai.observability.views import error_view
+from pai.observability.sensitive import mask_parameters, mask_result
 
 
 class ServerExecutor(BaseExecutor):
@@ -115,7 +116,7 @@ class ServerExecutor(BaseExecutor):
             "executor.server.execute_task",
             task_type=task_type,
             capability=capability,
-            parameters=task_dict.get("parameters"),
+            parameters=mask_parameters(capability, task_dict.get("parameters")),
             task_id=task_dict.get("id"),
         ) as span:
 
@@ -168,7 +169,7 @@ class ServerExecutor(BaseExecutor):
                     duration_ms=duration_ms,
                 )
                 span.set_attribute("duration_ms", round(duration_ms, 1))
-                span.set_attribute("result", result)
+                span.set_attribute("result", mask_result(capability, result))
 
                 return {
                     "status": "success",

@@ -235,7 +235,7 @@ class DAGScheduler(Lifecycle):
                             )
                             task_span.set_attribute(
                                 "duration_ms", round((time.perf_counter() - t0) * 1000, 1))
-                            task_span.set_attribute("result", task_result_view(result)
+                            task_span.set_attribute("result", task_result_view(result, task_spec.capability)
                                                     if hasattr(result, "success") else result)
                             return result
                         except asyncio.CancelledError:

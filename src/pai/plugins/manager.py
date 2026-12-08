@@ -10,6 +10,7 @@ from pai.plugins.operations import PluginOperations
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.observability.tracer import get_tracer
+from pai.observability import sensitive as sensitive_rules
 from pai.plugins.manifest_info import PluginInfo
 from pai.plugins.manifest import PluginManifest
 from pai.plugins.packager import PluginPackager
@@ -55,6 +56,14 @@ class PluginManager(Manager):
 
             # Initialize the plugin registry
             await self.registry.initialize()
+            # Traces hide what manifests mark sensitive (parameters / outputs), from the very first request.
+            for info in self.registry.get_catalog():
+                try:
+                    manifest = self.registry.get_manifest(info.id, info.version)
+                    if manifest is not None:
+                        sensitive_rules.load_manifest(manifest)
+                except Exception as exc:
+                    logger.debug("sensitive-rules: {} skipped: {}", info.id, exc)
             if self.operations is not None:
                 await self.operations.start()
             self._emit(EventType.PLUGIN_MANAGER_INITIALIZED,{})

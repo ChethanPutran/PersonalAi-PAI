@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from pai.common.enums.llm import LLMModel, LLMProviderName
 from pai.observability.events import EventKind, TraceEvent
 from pai.observability.redact import redact, truncate
+from pai.observability.sensitive import mask_parameters, mask_result
 from pai.observability.store import TraceStore
 
 
@@ -333,14 +334,14 @@ class Tracer:
             "capability": capability,
             "plugin": plugin,
             "device_id": device_id,
-            "parameters": _clip(self.store, ctx.trace_id, parameters or {}, 4000),
+            "parameters": _clip(self.store, ctx.trace_id, mask_parameters(capability, parameters or {}), 4000),
         }
         if frame:
             attrs["frame"] = _clip(self.store, ctx.trace_id, frame, 500)
         if error is not None:
             attrs["error_message"] = _clip(self.store, ctx.trace_id, error, 2000)
         if result is not None:
-            attrs["result"] = _clip(self.store, ctx.trace_id, result, 4000)
+            attrs["result"] = _clip(self.store, ctx.trace_id, mask_result(capability, result), 4000)
 
         kind = (
             EventKind.TOOL_RESULT.value

@@ -32,7 +32,7 @@ from pai.event_bus.bus import EventBus
 from pai.executors.manager import ExecutorManager
 from pai.memory.manager import MemoryManager
 from pai.observability.tracer import get_tracer
-from pai.observability.views import plan_view, task_spec_view, task_view, task_result_view, error_view
+from pai.observability.views import plan_view, result_entries_view, task_spec_view, task_view, task_result_view, error_view
 from pai.orchestration.capability_resolver import CapabilityResolver
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.orchestration.device_selector import DeviceSelector
@@ -599,7 +599,7 @@ class TaskOrchestrator(Manager):
                 exec_span.set_attribute(
                     "failed", len(result.get("failed", [])),
                 )
-                exec_span.set_attribute("results", result.get("results"))
+                exec_span.set_attribute("results", result_entries_view(result.get("results"), {t.id: t.capability for t in task_specs}))
 
             # ---- Persist conversation ----
             async with tracer.span("orchestrator.persist_interaction"):
@@ -740,7 +740,7 @@ class TaskOrchestrator(Manager):
                 self._explain_failures(all_results)
                 all_completed.extend(dag_result.completed)
                 all_failed.extend(dag_result.failed + dag_result.skipped)
-                tools_span.set_attribute("results", all_results)
+                tools_span.set_attribute("results", result_entries_view(all_results, {t.id: t.capability for t in tool_tasks}))
                 tools_span.set_attribute("completed", len(all_completed))
                 tools_span.set_attribute("failed", len(all_failed))
 
