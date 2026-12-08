@@ -7,6 +7,7 @@ import 'transfer/transfer_api.dart';
 import 'transfer/transfer_handler.dart';
 import 'transfer/transfer_policy.dart';
 import 'transfer/transfer_tracker.dart';
+import 'cloud_server/cloud_server.dart';
 import 'channels/channel_api.dart';
 import 'channels/log_streaming.dart';
 import 'terminal/terminal_api.dart';
@@ -114,6 +115,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   AgentRecovery? _agentRecovery;
   TransferHandler? _transfers;            // sends / receives files for the backend (see lib/transfer)
   TransferTracker? _transferTracker;      // live progress shown in the Transfers screen
+  CloudServerController? _cloudServer;    // the user's PAI-managed cloud server (Profile → Devices)
   OverlayController? _overlay;
   TaskService? _taskService;
   ScheduleService? _scheduleService;
@@ -556,6 +558,8 @@ if (context == null || !mounted) {
       // Files moving between the user's devices: the backend tells THIS device to send or receive one; it applies
       // its own folder rules (Files plugin settings) and reports progress; the tracker feeds the Transfers screen.
       _transferTracker = TransferTracker(api: api)..refresh();
+      _cloudServer?.dispose();
+      _cloudServer = CloudServerController(api: api)..refresh();
       _transfers = TransferHandler(
         api: HttpTransferApi(api),
         policy: TransferPolicy(
@@ -719,6 +723,11 @@ unawaited(_refreshDevicesAfterConnect());
         // The backend asks THIS device to send / receive one file (it checked the owner's rules; the handler
         // applies this device's own). Runs in the background and reports back; never blocks the socket.
         unawaited(_transfers?.handle(message) ?? Future<void>.value());
+        return;
+
+      case 'managed_server.update':
+        // Live state of the user's cloud server (creating, starting, running, stopped, removed...): no polling.
+        _cloudServer?.apply(message['server']);
         return;
 
       case 'transfer.progress':
@@ -1169,6 +1178,8 @@ Future<void> _refreshDevicesAfterConnect() async {
     _transfers = null;
     _transferTracker?.dispose();
     _transferTracker = null;
+    _cloudServer?.dispose();
+    _cloudServer = null;
     _overlay?.stop();
     _overlay = null;
     _remoteLifecycle = null;
@@ -1416,6 +1427,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         onLogout: _logout,
         serverSection: _serverSection(signedIn: true),
         deviceRepository: _deviceRepository,
+        cloudServer: _cloudServer,
       ),
       if (kDebugMode)
         TestTaskScreen(
