@@ -29,6 +29,9 @@ class FileIn(BaseModel):
     mtime: float = 0.0
     size: int = 0
     chunks: List[ChunkIn] = Field(default_factory=list)
+    # 0 (default): replace the file's chunks. N > 0: append these as chunks N.. and keep the existing ones, so a file
+    # longer than one request can be sent in parts (the first part has start 0).
+    start: int = Field(default=0, ge=0, le=100_000)
 
 
 class IndexRequest(BaseModel):
@@ -77,7 +80,7 @@ async def index_files(payload: IndexRequest, user_id: str = Depends(get_current_
     try:
         return await svc.index.replace_files(
             user_id, payload.device_id,
-            [IndexedFile(f.path, f.mtime, f.size, [Chunk(c.text, c.page) for c in f.chunks]) for f in payload.files],
+            [IndexedFile(f.path, f.mtime, f.size, [Chunk(c.text, c.page) for c in f.chunks], f.start) for f in payload.files],
             policy=policy)
     except IndexError_ as exc:
         raise HTTPException(413, {"code": "index_limit", "message": str(exc)}) from exc

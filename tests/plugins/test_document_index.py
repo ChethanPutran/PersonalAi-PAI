@@ -151,3 +151,26 @@ def test_only_the_device_itself_can_index_and_only_when_indexing_is_on():
     assert off.post("/documents/index", json=body, headers={"X-PAI-Device-Id": "phone"}).status_code == 409
     stranger = _client({"phone": on}, devs, user="mallory")
     assert stranger.post("/documents/remove", json={"device_id": "phone"}).status_code == 404
+
+
+async def test_a_long_file_is_sent_in_parts_with_start_and_a_new_first_part_replaces_it():
+    idx = DocumentIndex(FakeStore())
+    path = "/home/me/Documents/long.pdf"
+    part = lambda a, n, start: IndexedFile(path, 5, 99, [Chunk(f"word{i} alpha") for i in range(a, a + n)], start)
+    await idx.replace_files("u", "d1", [part(0, 3, 0)], policy=POLICY)
+    await idx.replace_files("u", "d1", [part(3, 3, 3)], policy=POLICY)               # appended, the first 3 stay
+    assert await idx.count("u", "d1") == 6
+    hits = await idx.search("u", "word0 alpha", policies={"d1": POLICY})
+    assert hits and hits[0]["path"] == path
+    await idx.replace_files("u", "d1", [part(0, 2, 0)], policy=POLICY)               # start 0 again: replaced
+    assert await idx.count("u", "d1") == 2
+
+
+async def test_an_appended_part_obeys_the_file_limit_and_the_boundary():
+    from pai.documents.index import MAX_CHUNKS_PER_FILE
+    idx = DocumentIndex(FakeStore())
+    with pytest.raises(IndexError_):
+        await idx.replace_files("u", "d1", [IndexedFile("/home/me/Documents/a.txt", 1, 1, [Chunk("x")] * 2, MAX_CHUNKS_PER_FILE - 1)],
+                                policy=POLICY)
+    r = await idx.replace_files("u", "d1", [IndexedFile("/etc/shadow", 1, 1, [Chunk("root")], 400)], policy=POLICY)
+    assert r == {"chunks_stored": 0, "files_skipped": 1}

@@ -41,6 +41,9 @@ class IndexedFile:
     mtime: float = 0.0
     size: int = 0
     chunks: List[Chunk] = field(default_factory=list)
+    #: 0 = replace the file's chunks with these. N > 0 = APPEND these as chunks N, N+1, ... and keep the ones already
+    #: there (a long file sent in parts: the first part has start 0, the next ones continue where it ended).
+    start: int = 0
 
 
 def _norm(p: str) -> str:
@@ -88,7 +91,8 @@ class DocumentIndex:
 
     async def replace_files(self, user_id: str, device_id: str, files: Sequence[IndexedFile],
                             *, policy: Optional[Mapping[str, Any]] = None) -> Dict[str, int]:
-        """Replace each file's chunks. Files outside the device's current boundary are refused (counted)."""
+        """Replace each file's chunks (or, with ``start`` > 0, append the next part of one). Files outside the
+        device's current boundary are refused (counted)."""
         await self.ready()
         total = sum(len(f.chunks) for f in files)
         if total > MAX_CHUNKS_PER_REQUEST:
@@ -101,11 +105,12 @@ class DocumentIndex:
             if policy is not None and not allowed_by_policy(path, policy):
                 skipped += 1
                 continue
-            if len(f.chunks) > MAX_CHUNKS_PER_FILE:
+            if f.start < 0 or f.start + len(f.chunks) > MAX_CHUNKS_PER_FILE:
                 raise IndexError_(f"{f.path}: more than {MAX_CHUNKS_PER_FILE} chunks")
-            await self.store.delete_by_metadata({"$and": [{"user_id": user_id}, {"device_id": device_id}, {"path": path}]})
+            if f.start == 0:
+                await self.store.delete_by_metadata({"$and": [{"user_id": user_id}, {"device_id": device_id}, {"path": path}]})
             texts, metas, ids = [], [], []
-            for i, c in enumerate(f.chunks):
+            for i, c in enumerate(f.chunks, f.start):
                 text = c.text.replace("\x00", " ").strip()[:MAX_CHUNK_CHARS]
                 if not text:
                     continue

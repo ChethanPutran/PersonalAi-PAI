@@ -233,9 +233,17 @@ class DocumentIndexer:
         progress(report)
 
     async def _flush(self, batch: List[Item], report: Report) -> None:
-        body = {"device_id": self.device_id,
-                "files": [{"path": i.path, "mtime": i.mtime, "size": i.size, "chunks": i.chunks} for i in batch]}
-        await self._call("POST", "/documents/index", json=body)
+        small = [i for i in batch if len(i.chunks) <= BATCH_CHUNKS]
+        if small:
+            body = {"device_id": self.device_id,
+                    "files": [{"path": i.path, "mtime": i.mtime, "size": i.size, "chunks": i.chunks} for i in small]}
+            await self._call("POST", "/documents/index", json=body)
+        for i in batch:
+            # A file longer than one request goes in parts: the first replaces, the others append (`start`). The local
+            # state is written only after the last part, so an interrupted file is sent again from the start.
+            for at in range(0, len(i.chunks), BATCH_CHUNKS) if len(i.chunks) > BATCH_CHUNKS else ():
+                part = {"path": i.path, "mtime": i.mtime, "size": i.size, "chunks": i.chunks[at:at + BATCH_CHUNKS], "start": at}
+                await self._call("POST", "/documents/index", json={"device_id": self.device_id, "files": [part]})
         for i in batch:
             self.state.put(i.path, Entry(i.mtime, i.size, i.digest, len(i.chunks)))
             report.files_sent += 1

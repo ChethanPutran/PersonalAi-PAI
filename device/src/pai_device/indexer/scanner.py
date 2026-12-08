@@ -20,7 +20,7 @@ from .extract import ExtractError, SUPPORTED, extract
 from .state import Entry
 
 SKIP_DIRS = {"node_modules", "__pycache__", "site-packages", "venv", "env", "build", "dist", "target", "cache", "caches"}
-MAX_CHUNKS_PER_FILE = 400        # one request carries a whole file (the server replaces per file) and <= 400 chunks
+MAX_CHUNKS_PER_FILE = 2000       # the server's limit per file; a file longer than one request (400 chunks) is sent in parts
 PER_FILE_SECONDS = 60.0
 FILE_MB_DEFAULT = 20
 

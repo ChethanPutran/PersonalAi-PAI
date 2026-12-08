@@ -36,7 +36,11 @@ class FakeServer:
                                             response=httpx.Response(409, json={"detail": {"code": "indexing_off", "message": "off"}}))
             assert sum(len(f["chunks"]) for f in json["files"]) <= 400
             for f in json["files"]:
-                self.files[f["path"]] = {"mtime": f["mtime"], "size": f["size"], "chunks": f["chunks"]}
+                if f.get("start"):                      # a later part of a long file: append
+                    assert f["start"] == len(self.files[f["path"]]["chunks"])
+                    self.files[f["path"]]["chunks"] = self.files[f["path"]]["chunks"] + f["chunks"]
+                else:
+                    self.files[f["path"]] = {"mtime": f["mtime"], "size": f["size"], "chunks": f["chunks"]}
             return {"chunks_stored": 1}
         if path == "/documents/remove":
             if not json.get("paths"):
@@ -320,12 +324,39 @@ async def test_batches_stay_under_400_chunks(tmp_path):
         assert sum(len(f["chunks"]) for f in body["files"]) <= 400
 
 
-async def test_one_huge_file_is_truncated_to_one_request(tmp_path):
+async def test_a_file_longer_than_one_request_is_sent_in_parts(tmp_path):
     root = tmp_path / "docs"
     write(root / "huge.txt", "\n\n".join(f"Paragraph {i} " + "words " * 300 for i in range(900)))
     server, ix = make(tmp_path)
     rep = await ix.run_once(vals(root))
-    assert rep.truncated == 1 and len(next(iter(server.files.values()))["chunks"]) == 400
+    sent = server.posts("/documents/index")
+    assert [b["files"][0].get("start", 0) for _, _, b in sent] == [0, 400, 800][:len(sent)] and len(sent) >= 3
+    assert len(next(iter(server.files.values()))["chunks"]) > 800 and rep.truncated == 0
+    assert (await ix.run_once(vals(root))).files_unchanged == 1        # and it is not sent again
+
+
+async def test_a_file_cut_off_between_parts_is_sent_again_from_the_start(tmp_path):
+    root = tmp_path / "docs"
+    write(root / "huge.txt", "\n\n".join(f"Paragraph {i} " + "words " * 300 for i in range(900)))
+    server, ix = make(tmp_path)
+    real = server.request_json
+    state = {"n": 0}
+
+    async def flaky(method, path, json=None, params=None, timeout=None):
+        if path == "/documents/index":
+            state["n"] += 1
+            if state["n"] == 2:
+                raise RuntimeError("connection lost")
+        return await real(method, path, json=json, params=params, timeout=timeout)
+    server.request_json = flaky
+    try:
+        await ix.run_once(vals(root))
+    except Exception:
+        pass
+    assert str(root / "huge.txt") not in ix.state.all()            # nothing recorded for the half-sent file
+    server.request_json = real
+    await ix.run_once(vals(root))
+    assert len(next(iter(server.files.values()))["chunks"]) > 800
 
 
 async def test_state_file_is_private(tmp_path):
