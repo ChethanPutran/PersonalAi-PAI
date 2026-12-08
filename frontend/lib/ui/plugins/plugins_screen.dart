@@ -1,3 +1,4 @@
+import '../widgets/back_to_top.dart';
 import '../widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:pai_mobile/device/repositories/device_repository.dart';
@@ -369,7 +370,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
             );
           }
 
-          return RefreshIndicator(
+          return BackToTop(child: RefreshIndicator(
             onRefresh: _refresh,
             child: Align(
               alignment: Alignment.topCenter,
@@ -456,7 +457,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
                 ),
               ),
             ),
-          );
+          ));
         },
       ),
     );

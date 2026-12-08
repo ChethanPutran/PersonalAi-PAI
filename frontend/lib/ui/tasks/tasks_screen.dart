@@ -1,4 +1,5 @@
 
+import '../widgets/back_to_top.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -297,7 +298,7 @@ class _TasksScreenState extends State<TasksScreen> {
     }
 
     // Tasks available.
-    return Align(
+    return BackToTop(child: Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 860),
@@ -318,7 +319,7 @@ class _TasksScreenState extends State<TasksScreen> {
           },
         ),
       ),
-    );
+    ));
   }
 }
 
