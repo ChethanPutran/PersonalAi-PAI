@@ -65,3 +65,16 @@ async def test_router_built_without_init_still_resolves(monkeypatch):
     del r.__dict__["_rejections"]
     assert [t.device_id for t in await r.resolve(capability="files.write", user_id="u1")] == ["dev_ok"]
     r.invalidate()
+
+
+async def test_an_offline_device_is_recorded_as_left_out_without_changing_routing(monkeypatch):
+    router = _router(monkeypatch)
+    dm = router.device_manager
+    devices = await dm.list_devices("u1")
+    devices.append(NS(id="dev_off", status=DeviceStatus.OFFLINE, name="Off", device_type="phone", platform="android",
+                      user_id="u1", app_version=None))
+    dm.list_devices = AsyncMock(return_value=devices)
+    targets = await router.resolve(capability="files.write", user_id="u1")
+    assert [t.device_id for t in targets] == ["dev_ok"]                                # routing is unchanged
+    rejected = {r["device"]: r["reason"] for r in router._rejection_store()["u1"]["files.write"]}
+    assert rejected["dev_off"].startswith("device offline")

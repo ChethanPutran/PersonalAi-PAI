@@ -72,6 +72,7 @@ ERROR_PATTERNS: List[Tuple[re.Pattern, str]] = [
 REJECTION_PATTERNS: List[Tuple[re.Pattern, str]] = [
     (re.compile(r"permission not allowed", re.I), "permission_needed"),
     (re.compile(r"not installed", re.I), "plugin_not_installed"),
+    (re.compile(r"device offline", re.I), "device_offline"),
     (re.compile(r"incompatible|unknown to server|requires", re.I), "incompatible_version"),
 ]
 
@@ -86,6 +87,7 @@ class Cause:
     strength: str                                  # "verified" | "circumstantial" | "temporal" (never a root cause)
     evidence: List[str] = field(default_factory=list)
     path: List[str] = field(default_factory=list)  # node ids from the cause to the failure (verified edges)
+    facts: Dict[str, str] = field(default_factory=dict)   # structured details a replay needs (device, plugin, reason)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -197,8 +199,10 @@ def rule_router_rejections(graph: CausalGraph, node: CausalNode) -> List[Cause]:
             reason = str(r.get("reason") or "")
             code = next((c for p, c in REJECTION_PATTERNS if p.search(reason)), None)
             if code:
-                out.append(_cause(code, d.id, "router_rejection", "verified",
-                                  [f"router.resolve for {_capability(node)}: {r.get('plugin')} on {r.get('device')} left out: {reason}"]))
+                cause = _cause(code, d.id, "router_rejection", "verified",
+                               [f"router.resolve for {_capability(node)}: {r.get('plugin')} on {r.get('device')} left out: {reason}"])
+                cause.facts = {"device": str(r.get("device")), "plugin": str(r.get("plugin")), "reason": reason}
+                out.append(cause)
         if not out:
             out.append(_cause("no_capability", d.id, "router_no_candidates", "verified",
                               [f"router.resolve for {_capability(node)} found 0 candidates and recorded no rejection"]))

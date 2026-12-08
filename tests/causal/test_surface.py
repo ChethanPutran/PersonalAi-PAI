@@ -94,3 +94,25 @@ def test_the_slash_command_is_registered_and_allowed():
     assert sc.parse("/why").command.capability == "request.diagnose"
     assert sc.parse("/why abc123").command.build_params("abc123") == {"trace_id": "abc123"}
     assert "request.diagnose" in sc.ALLOWED
+
+
+def test_the_replay_endpoint_verifies_a_router_cause_and_rejects_bad_probes(store):
+    decision = {"preferred_device_id": None, "candidates": [], "rejected": [
+        {"device": "phone", "plugin": "camera", "reason": "permission not allowed on the device: camera"}]}
+
+    async def go():
+        with get_tracer().start_trace("chat", trace_id="trr", attributes={"user_id": "u1", "goal": "photo"}):
+            async with get_tracer().span("dag.execute", tasks=[{"id": "t1", "capability": "notes.add", "depends_on": []}]):
+                async with get_tracer().span("dag.task:notes.add", task_id="t1", capability="notes.add") as sp:
+                    async with get_tracer().span("router.resolve", capability="notes.add") as r:
+                        r.set_attribute("candidate_count", 0)
+                        r.set_attribute("decision", decision)
+                    sp.set_error("no target")
+    asyncio.run(go())
+    out = asyncio.run(obs.replay_trace("trr", ["device_online:phone"]))
+    assert out["diagnosis"]["root_cause"]["code"] == "permission_needed"
+    assert out["replay"]["verification"]["verified"] is True
+    assert out["replay"]["counterfactuals"][0]["flipped"] is False         # an unrelated probe changes nothing
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(obs.replay_trace("trr", ["nonsense"]))
+    assert e.value.status_code == 422
