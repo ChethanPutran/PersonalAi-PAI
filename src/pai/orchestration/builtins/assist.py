@@ -18,6 +18,15 @@ from pai.orchestration.builtins import calc, clock
 _MOMENT = {"type": "object", "properties": {"iso": {"type": "string"}, "display": {"type": "string"},
                                             "timezone": {"type": "string"}, "abbreviation": {"type": "string"},
                                             "utc_offset": {"type": "string"}}}
+_ROWS = {"type": "array", "items": {"type": "object", "additionalProperties": True}}
+_PLUGIN_LIST = {"type": "object", "properties": {"plugins": _ROWS, "devices": {"type": "array", "items": {"type": "string"}}}}
+_CAPABILITY_LIST = {"type": "object", "properties": {"capabilities": _ROWS, "count": {"type": "integer"}}}
+_ACTIVITY = {"type": "object", "properties": {"operations": _ROWS}}
+_USAGE = {"type": "object", "additionalProperties": True, "properties": {"scope": {"type": "string"}}}
+_MEMORY = {"type": "object", "properties": {
+    "query": {"type": "string"}, "note": {"type": "string"},
+    "results": {"type": "array", "items": {"type": "object", "additionalProperties": True,
+                                           "properties": {"kind": {"type": "string"}, "text": {"type": "string"}}}}}}
 _CALC_RESULT = {"type": "object", "properties": {"expression": {"type": "string"},
                                                  "result": {"description": "a number, or text for a unit conversion"},
                                                  "unit": {"type": "string"}}}
@@ -176,23 +185,27 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
                          "devices. Use for 'what plugins do I have', 'is the camera plugin on my phone'."),
             parameters=obj({"plugin": {"type": "string", "description": "Only plugins whose id or name contains this."},
                             "device": {"type": "string", "description": "Only this device (name or id)."}}),
+            output=_PLUGIN_LIST,
             handler=_plugin_list),
         BuiltinCapability(
             id="capability.list",
             description=("List every action PAI can perform for this user right now, with a one-line description. Use for "
                          "'what can you do' or 'can you <do X>'."),
             parameters=obj({"query": {"type": "string", "description": "Only capabilities matching this word."}}),
+            output=_CAPABILITY_LIST,
             handler=_capability_list),
         BuiltinCapability(
             id="account.activity",
             description="Recent plugin installs and removals requested on the user's devices, newest first, and how they went.",
             parameters=obj({"limit": {"type": "integer", "default": 10, "minimum": 1, "maximum": 50}}),
+            output=_ACTIVITY,
             handler=_activity),
         BuiltinCapability(
             id="usage.get",
             description=("The user's own LLM usage this month and their usage limit (how much is left). "
                          "scope='server' shows the whole server's usage and credits instead (admin only)."),
             parameters=obj({"scope": {"type": "string", "enum": ["you", "server"], "default": "you"}}),
+            output=_USAGE,
             handler=_usage),
         BuiltinCapability(
             id="request.diagnose",
@@ -206,6 +219,7 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
                          "I tell you about X'."),
             parameters=obj({"query": {"type": "string"}, "limit": {"type": "integer", "default": 8, "minimum": 1, "maximum": 20}},
                            ["query"]),
+            output=_MEMORY,
             handler=_memory_search),
         BuiltinCapability(
             id="calc.eval",
