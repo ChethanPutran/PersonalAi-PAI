@@ -115,9 +115,11 @@ class _TransfersScreenState extends State<TransfersScreen> {
       appBar: HudAppBar(title: 'Transfers', actions: [
         HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: widget.tracker.refresh),
       ]),
-      body: ListView(
-        padding: const EdgeInsets.all(PaiSpacing.md),
-        children: [
+      // Lazy: the history can be long, so its cards are built only as they scroll into view.
+      body: CustomScrollView(slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(PaiSpacing.md, PaiSpacing.md, PaiSpacing.md, 0),
+          sliver: SliverList(delegate: SliverChildListDelegate([
           if (widget.devices != null)
             SendFileCard(
               api: widget.tracker.api,
@@ -168,11 +170,18 @@ class _TransfersScreenState extends State<TransfersScreen> {
                 padding: const EdgeInsets.all(PaiSpacing.md),
                 child: Text('Nothing matches this filter.', key: const Key('history-empty'), style: TextStyle(color: context.pai.muted)),
               ),
-            for (final t in shown)
-              TransferCard(transfer: t, direction: transferDirection(t, widget.thisDeviceId), onCancel: () {}),
           ],
-        ],
-      ),
+        ])),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(PaiSpacing.md, 0, PaiSpacing.md, PaiSpacing.md),
+          sliver: SliverList.builder(
+            itemCount: shown.length,
+            itemBuilder: (_, i) =>
+                TransferCard(transfer: shown[i], direction: transferDirection(shown[i], widget.thisDeviceId), onCancel: () {}),
+          ),
+        ),
+      ]),
     );
   }
 }

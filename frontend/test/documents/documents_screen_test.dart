@@ -164,4 +164,17 @@ void main() {
     await _settle(t);
     expect(find.text("'.exe' files are not supported"), findsOneWidget);
   });
+
+  testWidgets('a long list is built lazily: only the visible cards exist', (t) async {
+    final api = _Fake();
+    for (var i = 0; i < 3000; i++) {
+      api.seed('d$i', 'file$i.txt', 'uploaded');
+    }
+    await _open(t, api);
+    final built = find.byWidgetPredicate((w) => w.key is Key && '${w.key}'.startsWith("[<'doc-"));
+    expect(built, findsWidgets);
+    expect(built.evaluate().length, lessThan(40));
+    await t.scrollUntilVisible(find.byKey(const Key('doc-d2999')), 500000, scrollable: find.byType(Scrollable).first);
+    expect(find.byKey(const Key('doc-d2999')), findsOneWidget);
+  });
 }
