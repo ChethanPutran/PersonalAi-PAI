@@ -306,7 +306,7 @@ class DeviceExecutor(BaseExecutor):
             span.set_attribute("request_id", request_id)
             span.set_attribute("source_device_id", payload.source_device_id)
 
-            task_result = TaskResult(task_id=task_id, success=False)
+            task_result = TaskResult(task_id=task_id, success=False, device_id=device_id)
             frame_trace.bind(request_id, device_id=device_id, task_id=task_id, capability=capability)
             t_sent = time.perf_counter()
             try:
