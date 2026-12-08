@@ -15,6 +15,7 @@ from pai.devices.models import DeviceFrame
 from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
 from pai.observability.tracer import get_tracer
+from pai.observability.views import error_view, task_result_view, task_view
 from pai.orchestration.capability_resolver import CapabilityResolution, CapabilityResolver
 from pai.orchestration.capability_router import CapabilityTarget
 from pai.orchestration.device_selector import DeviceSelector
@@ -158,7 +159,12 @@ class TaskManager(Manager):
             session_id=session_id,
             device_id=device_id,
             executor_id=executor_id,
-            plugin=plugin
+            plugin=plugin,
+            capability=task_spec.capability,
+            parameters=task_spec.parameters,
+            timeout=task_spec.timeout,
+            max_retries=task_spec.retry_count,
+            idempotency_key=idempotency_key,
         ) as span:
 
             task = Task(
@@ -497,6 +503,10 @@ class TaskManager(Manager):
             task_id=task_id,
             capability=capability,
             user_id=context.user_id,
+            parameters=task_spec.parameters,
+            depends_on=list(task_spec.depends_on or []),
+            request_id=context.request_id,
+            idempotency_key=idempotency_key,
         ) as span:
 
             # ---- 1. Resolve capability -> plugin + targets ----
@@ -513,6 +523,10 @@ class TaskManager(Manager):
                 res_span.set_attribute(
                     "target_count", len(resolution.targets),
                 )
+                res_span.set_attribute("targets", [
+                    {"device_id": getattr(t, "device_id", None), "executor_id": getattr(t, "executor_id", None),
+                     "requires_device": getattr(t, "requires_device", None)}
+                    for t in resolution.targets])
 
             span.set_attribute("plugin", resolution.plugin_id)
 
@@ -542,6 +556,7 @@ class TaskManager(Manager):
                 )
                 sel_span.set_attribute("device_id", target.device_id)
                 sel_span.set_attribute("executor_id", target.executor_id)
+                sel_span.set_attribute("requires_device", getattr(target, "requires_device", None))
 
             span.set_attribute("device_id", target.device_id)
             span.set_attribute("executor_id", target.executor_id)
@@ -552,7 +567,10 @@ class TaskManager(Manager):
                 capability=resolution.capability,
                 device_id=target.device_id,
                 plugin_id=resolution.plugin_id,
-            ):
+                parameters=task_spec.parameters,
+                origin=str(getattr(context.origin, "value", context.origin)),
+                source_device_id=context.source_device_id,
+            ) as auth_span:
 
                 # # 3. Normalize and validate arguments
                 # normalized_args = await self._validate_and_normalize_arguments(
@@ -601,6 +619,8 @@ class TaskManager(Manager):
                         session_id=context.session_id,
                         approved=context.pre_approved,
                     )
+                    auth_span.set_attribute("effect", str(getattr(authorization.effect, "value", authorization.effect)))
+                    auth_span.set_attribute("reason", getattr(authorization, "reason", None))
                     if authorization.effect == DecisionEffect.DENY:
                         raise PermissionError(f"Authorization denied: {authorization.reason}")
                 else:
@@ -632,6 +652,7 @@ class TaskManager(Manager):
                 create_span.set_attribute(
                     "runtime_task_id", runtime_task.id,
                 )
+                create_span.set_attribute("task", task_view(runtime_task))
 
                 if authorization is not None:
                     runtime_task.plugin = runtime_task.plugin or resolution.plugin_id
@@ -655,6 +676,7 @@ class TaskManager(Manager):
                     "duration_ms",
                     round((time.perf_counter() - t0) * 1000, 1),
                 )
+                submit_span.set_attribute("result", task_result_view(result) if hasattr(result, "success") else task_view(result))
 
             # ---- 6. Emit completion event ----
             self._emit(EventType.TASK_DISPATCHED, {
@@ -1003,6 +1025,7 @@ class TaskManager(Manager):
             span.set_attribute("executor_id", task.executor_id)
             span.set_attribute("device_id", task.device_id)
             span.set_attribute("capability", task.capability)
+            span.set_attribute("task", task_view(task))
 
             try:
                 if task.status == TaskStatus.PAUSED:
@@ -1064,6 +1087,10 @@ class TaskManager(Manager):
                     "task.scheduler_call",
                     task_id=task.id,
                     executor=task.executor_id,
+                    capability=task.capability,
+                    device_id=task.device_id,
+                    parameters=task.parameters,
+                    attempt=task.retry_count,
                 ) as sched_span:
                     try:
                         if( task.executor_id is None ):
@@ -1092,13 +1119,14 @@ class TaskManager(Manager):
                             await self.store.save(task)
                             await self._publish("task.completed", task.to_dict())
                         else:
-                            sched_span.set_attribute("result", task_result.model_dump())
+                            sched_span.set_attribute("result", task_result_view(task_result))
+                            sched_span.set_error(task_result.error or "Execution failed")
                             # Same path as exceptions/timeouts: retry with backoff if budget remains.
                             return await self._handle_failure(
                                 task, task_result.error or "Execution failed", result=task_result,
                                 retryable=task_result.retryable)
 
-                        sched_span.set_attribute("result", task_result.model_dump())
+                        sched_span.set_attribute("result", task_result_view(task_result))
 
                         return task_result
 
@@ -1113,6 +1141,7 @@ class TaskManager(Manager):
 
                     except Exception as exc:
                         sched_span.set_error(f"{type(exc).__name__}: {exc}")
+                        sched_span.set_attribute("error_detail", error_view(exc))
                         raise
 
             except asyncio.TimeoutError:
@@ -1144,6 +1173,7 @@ class TaskManager(Manager):
             except Exception as exc:
                 logger.exception("Task execution failed: {}", task.id)
                 span.set_error(f"{type(exc).__name__}: {exc}")
+                span.set_attribute("error_detail", error_view(exc))
                 # Authorization failures are decisions, not glitches: never retry them.
                 return await self._handle_failure(
                     task, str(exc) or f"{type(exc).__name__} (no details)",
@@ -1191,6 +1221,12 @@ class TaskManager(Manager):
             "task.handle_failure",
             task_id=task.id,
             can_retry=will_retry,
+            error=error,
+            retry_count=task.retry_count,
+            max_retries=task.max_retries,
+            retryable=retryable,
+            capability=task.capability,
+            device_id=task.device_id,
         ) as span:
 
             result = result or TaskResult(

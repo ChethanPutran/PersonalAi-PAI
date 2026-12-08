@@ -10,7 +10,9 @@ from loguru import logger
 from pai.devices.manager import DeviceManager
 from pai.devices.models import DeviceFrame, DeviceMessage
 from pai.executors.base import BaseExecutor
+from pai.observability import frames as frame_trace
 from pai.observability.tracer import get_tracer
+from pai.observability.views import error_view, task_result_view
 from pai.common.enums.device import DeviceMessageType, DeviceControlOp, DeviceOpStatus
 from pai.tasks.models import Task, TaskResult, get_task_timeout, get_task_timeout
 
@@ -240,6 +242,10 @@ class DeviceExecutor(BaseExecutor):
             task_id=task_id,
             capability=capability,
             device_id=device_id,
+            plugin=task.plugin,
+            parameters=params,
+            attempt=task.retry_count + task.recovery_count,
+            idempotency_key=task.idempotency_key or task.id,
         ) as span:
 
             if not self._running:
@@ -278,8 +284,11 @@ class DeviceExecutor(BaseExecutor):
 
             span.set_attribute("type", task.type)
             span.set_attribute("timeout", timeout)
+            span.set_attribute("request_id", request_id)
+            span.set_attribute("source_device_id", payload.source_device_id)
 
             task_result = TaskResult(task_id=task_id, success=False)
+            frame_trace.bind(request_id, device_id=device_id, task_id=task_id)
             try:
                 await self.device_manager.send(device_id, payload)
 
@@ -288,6 +297,7 @@ class DeviceExecutor(BaseExecutor):
                 else:
                     frame = await fut
 
+                span.set_attribute("device_response", frame.model_dump(mode="json", exclude_none=True))
                 # A reply can itself report failure; don't count it as success.
                 if frame.failed:
                     span.set_error("device_reported_failure")
@@ -315,17 +325,21 @@ class DeviceExecutor(BaseExecutor):
 
             except asyncio.TimeoutError:
                 span.set_error("timeout")
+                span.set_attribute("device_response", {"error": f"no reply from device within {timeout}s"})
                 task_result.success = False
                 task_result.error = f"Device {device_id} did not respond in {timeout}s"
 
             except Exception as exc:
                 span.set_error(f"{type(exc).__name__}: {exc}")
+                span.set_attribute("error_detail", error_view(exc))
                 task_result.success = False
                 task_result.error = str(exc)
             finally:
                 self._pending.pop(request_id, None)
                 if task_id: 
                     self._in_flight.pop(task_id, None)
+                span.set_attribute("frames", frame_trace.unbind(request_id))
+                span.set_attribute("result", task_result_view(task_result))
 
             return task_result
 

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import re
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
@@ -23,6 +25,13 @@ _WRITE_QUEUE_MAX = 5000
 # so the newest events are always shown.
 _SUBSCRIBER_QUEUE_MAX = 512
 
+# Full text of values the trace view shows cut ("view complete"): one file per value under
+# <persist_dir>/<day>/<trace_id>.blobs/<ref>.txt, plus a small in-memory cache for the newest ones.
+_BLOB_MAX_CHARS = 1_000_000
+_BLOB_CACHE_BYTES = 8_000_000
+_SAFE = re.compile(r"[A-Za-z0-9_\-]{1,80}")
+_REF = re.compile(r"[0-9a-f]{16}")
+
 
 class TraceStore:
     """Ring buffer + optional JSONL persistence + live subscribers."""
@@ -40,6 +49,8 @@ class TraceStore:
         self.persist_dir = Path(persist_dir) if persist_dir else None
         self.retention_days = retention_days
 
+        self._blob_cache: "OrderedDict[tuple[str, str], str]" = OrderedDict()
+        self._blob_cache_bytes = 0
         self._events: "OrderedDict[str, deque[TraceEvent]]" = OrderedDict()
         self._summaries: Dict[str, TraceSummary] = {}
         self._subs: List[asyncio.Queue] = []
@@ -312,6 +323,55 @@ class TraceStore:
         while len(self._events) > self.max_traces:
             old, _ = self._events.popitem(last=False)
             self._summaries.pop(old, None)
+
+    # -------------------- full values ("view complete") --------------------
+
+    def put_blob(self, trace_id: str, text: str) -> Optional[str]:
+        """Keep the complete text of a value the event stores cut; returns its reference (None if unsafe id)."""
+        if not _SAFE.fullmatch(trace_id or ""):
+            return None
+        text = text[:_BLOB_MAX_CHARS]
+        ref = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:16]
+        key = (trace_id, ref)
+        if key in self._blob_cache:
+            self._blob_cache.move_to_end(key)
+            return ref
+        self._blob_cache[key] = text
+        self._blob_cache_bytes += len(text)
+        while self._blob_cache_bytes > _BLOB_CACHE_BYTES and len(self._blob_cache) > 1:
+            _, old = self._blob_cache.popitem(last=False)
+            self._blob_cache_bytes -= len(old)
+        if self.persist_dir:
+            day = time.strftime("%Y-%m-%d", time.gmtime())
+            path = self.persist_dir / day / f"{trace_id}.blobs" / f"{ref}.txt"
+
+            def _write() -> None:
+                try:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    if not path.exists():
+                        path.write_text(text, encoding="utf-8")
+                except OSError as exc:
+                    logger.warning("Failed to persist trace blob {}/{}: {}", trace_id, ref, exc)
+
+            try:
+                asyncio.get_running_loop().run_in_executor(None, _write)
+            except RuntimeError:
+                _write()
+        return ref
+
+    def get_blob(self, trace_id: str, ref: str) -> Optional[str]:
+        if not _SAFE.fullmatch(trace_id or "") or not _REF.fullmatch(ref or ""):
+            return None
+        hit = self._blob_cache.get((trace_id, ref))
+        if hit is not None:
+            return hit
+        if self.persist_dir and self.persist_dir.exists():
+            for path in self.persist_dir.glob(f"*/{trace_id}.blobs/{ref}.txt"):
+                try:
+                    return path.read_text(encoding="utf-8")
+                except OSError:
+                    continue
+        return None
 
     # -------------------- query --------------------
 

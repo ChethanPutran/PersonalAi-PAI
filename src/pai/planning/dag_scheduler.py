@@ -13,6 +13,7 @@ from pai.core.lifecycle import Lifecycle
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.observability.tracer import get_tracer
+from pai.observability.views import error_view, task_result_view, task_spec_view
 from pai.orchestration.execution_context import ExecutionContext
 from pai.tasks.lifecycle import TaskControlError
 from pai.tasks.manager import TaskManager
@@ -143,6 +144,7 @@ class DAGScheduler(Lifecycle):
             task_count=len(tasks),
             max_concurrency=self.max_concurrency,
             request_id=context.request_id,
+            tasks=[task_spec_view(t) for t in tasks],
         ) as dag_span:
 
             total = len(tasks)
@@ -222,6 +224,7 @@ class DAGScheduler(Lifecycle):
                         task_id=task_id,
                         capability=task_spec.capability,
                         user_id=context.user_id,
+                        task=task_spec_view(task_spec),
                     ) as task_span:
                         t0 = time.perf_counter()
                         self._emit_model(EventType.DAG_TASK_STARTED, DagTaskStartedEvent(
@@ -232,12 +235,15 @@ class DAGScheduler(Lifecycle):
                             )
                             task_span.set_attribute(
                                 "duration_ms", round((time.perf_counter() - t0) * 1000, 1))
+                            task_span.set_attribute("result", task_result_view(result)
+                                                    if hasattr(result, "success") else result)
                             return result
                         except asyncio.CancelledError:
                             task_span.set_error("cancelled")
                             raise
                         except Exception as exc:
                             task_span.set_error(f"{type(exc).__name__}: {exc}")
+                            task_span.set_attribute("error_detail", error_view(exc))
                             raise
 
             def _unknown_deps(t: TaskSpec) -> List[str]:

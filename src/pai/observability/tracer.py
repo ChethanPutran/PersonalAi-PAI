@@ -20,6 +20,12 @@ def current_trace_id() -> Optional[str]:
     return ctx.trace_id if ctx is not None else None
 
 
+def current_span_id() -> Optional[str]:
+    """The id of the span the running code is inside (None outside a trace)."""
+    ctx = _current.get()
+    return ctx.span_id if ctx is not None else None
+
+
 class _Ctx:
     __slots__ = ("trace_id", "span_id")
     def __init__(self, trace_id: str, span_id: str):
@@ -61,6 +67,13 @@ class NoOpSpan:
         pass
 
 
+def _clip(store: Optional[TraceStore], trace_id: Optional[str], value: Any, max_len: int = 4000) -> Any:
+    """redact + truncate; the full text of a cut string is kept in the store so the viewer can show it complete."""
+    value = redact(value)
+    spill = (lambda text: store.put_blob(trace_id, text)) if store is not None and trace_id else None
+    return truncate(value, max_len, spill)
+
+
 def _plain(value: Any) -> str:
     """An enum member (or anything else) as the plain str it stands for."""
     return str(getattr(value, "value", value))
@@ -98,7 +111,7 @@ class Span:
             kind=EventKind.SPAN_START.value,
             name=self.name,
             timestamp=self._t0,
-            attributes=truncate(redact(self.attributes)),
+            attributes=_clip(self.store, parent.trace_id, self.attributes),
         ))
         return self
 
@@ -118,14 +131,15 @@ class Span:
             name=self.name,
             timestamp=time.time(),
             duration_ms=duration_ms,
-            attributes=truncate(redact(self.attributes)),
+            attributes=_clip(self.store, parent.trace_id if parent else None, self.attributes),
             error=self._error,
         ))
         if self._token is not None:
             _current.reset(self._token)
 
     def set_attribute(self, k: str, v: Any) -> None:
-        self.attributes[k] = truncate(redact(v))
+        ctx = _current.get()
+        self.attributes[k] = _clip(self.store, ctx.trace_id if ctx else None, v)
 
     def set_error(self, error: str) -> None:
         self._error = error
@@ -158,7 +172,7 @@ class TraceSession:
             kind=EventKind.TRACE_START.value,
             name=self.name,
             timestamp=self._t0,
-            attributes=truncate(redact(self.attributes)),
+            attributes=_clip(self.store, self.trace_id, self.attributes),
         ))
         return self
 
@@ -218,7 +232,7 @@ class Tracer:
             return
         end = time.time() if end is None else end
         span_id = uuid.uuid4().hex[:16]
-        attrs = truncate(redact(dict(attributes or {})))
+        attrs = _clip(self.store, trace_id, dict(attributes or {}))
         self.store.append(TraceEvent(trace_id=trace_id, span_id=span_id, parent_span_id=parent_span_id,
                                      kind=EventKind.SPAN_START.value, name=name, timestamp=start, attributes=attrs))
         self.store.append(TraceEvent(trace_id=trace_id, span_id=span_id, parent_span_id=parent_span_id,
@@ -263,7 +277,7 @@ class Tracer:
         attrs: Dict[str, Any] = {
             "provider": provider,
             "model": model,
-            "prompt": truncate(redact(prompt), max_len=6000),
+            "prompt": _clip(self.store, ctx.trace_id, prompt, 6000),
         }
         # Tokens and cost are first-class, flat attributes (queryable/summable per event) rather than
         # buried in `extra`. Absent = not known for this event; cost_usd=None means "no price known".
@@ -274,9 +288,9 @@ class Tracer:
             if value is not None:
                 attrs[key] = value
         if extra:
-            attrs.update(truncate(redact(extra), max_len=2000))
+            attrs.update(_clip(self.store, ctx.trace_id, extra, 2000))
         if response is not None:
-            attrs["response"] = truncate(redact(response), max_len=6000)
+            attrs["response"] = _clip(self.store, ctx.trace_id, response, 6000)
 
         kind = (
             EventKind.LLM_RESPONSE.value
@@ -307,6 +321,7 @@ class Tracer:
         result: Any = None,
         error: Optional[str] = None,
         duration_ms: Optional[float] = None,
+        frame: Optional[Dict[str, Any]] = None,
     ) -> None:
         if self.store is None:
             return
@@ -318,10 +333,14 @@ class Tracer:
             "capability": capability,
             "plugin": plugin,
             "device_id": device_id,
-            "parameters": truncate(redact(parameters or {}), max_len=4000),
+            "parameters": _clip(self.store, ctx.trace_id, parameters or {}, 4000),
         }
+        if frame:
+            attrs["frame"] = _clip(self.store, ctx.trace_id, frame, 500)
+        if error is not None:
+            attrs["error_message"] = _clip(self.store, ctx.trace_id, error, 2000)
         if result is not None:
-            attrs["result"] = truncate(redact(result), max_len=4000)
+            attrs["result"] = _clip(self.store, ctx.trace_id, result, 4000)
 
         kind = (
             EventKind.TOOL_RESULT.value

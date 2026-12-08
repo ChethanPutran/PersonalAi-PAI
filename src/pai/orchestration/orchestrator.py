@@ -32,6 +32,7 @@ from pai.event_bus.bus import EventBus
 from pai.executors.manager import ExecutorManager
 from pai.memory.manager import MemoryManager
 from pai.observability.tracer import get_tracer
+from pai.observability.views import plan_view, task_spec_view, task_view, task_result_view, error_view
 from pai.orchestration.capability_resolver import CapabilityResolver
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.orchestration.device_selector import DeviceSelector
@@ -447,6 +448,8 @@ class TaskOrchestrator(Manager):
                 "session_id": execution_context.session_id,
                 "source_device_id": source_device_id,
                 "goal": goal[:500],
+                "request_id": execution_context.request_id,
+                "origin": str(getattr(execution_context.origin, "value", execution_context.origin) or ""),
                 "mode": str((context or {}).get("mode") or ""),     # "voice" for spoken turns: shown in the admin Traces list
             },
         ) as trace_session:
@@ -486,17 +489,20 @@ class TaskOrchestrator(Manager):
                     logger.warning("Device snapshot failed: {}", exc)
 
             # ---- Publish goal event ----
-            async with tracer.span("orchestrator.publish_goal"):
-                await self._publish(
-                    "agent.goal",
-                    {
-                        "request_id": execution_context.request_id,
-                        "user_id": user_id,
-                        "session_id": execution_context.session_id,
-                        "goal": goal,
-                        "source_device_id": source_device_id,
-                    },
-                )
+            goal_event = {
+                "request_id": execution_context.request_id,
+                "user_id": user_id,
+                "session_id": execution_context.session_id,
+                "goal": goal,
+                "source_device_id": source_device_id,
+            }
+            async with tracer.span(
+                "orchestrator.publish_goal",
+                event="agent.goal",
+                goal=goal,
+                **{k: v for k, v in goal_event.items() if k != "goal"},
+            ):
+                await self._publish("agent.goal", goal_event)
                 self._emit(EventType.CHAT_STATUS,
                     {
                     "session_id":execution_context.session_id,
@@ -536,6 +542,7 @@ class TaskOrchestrator(Manager):
 
                 planner_span.set_attribute("plan_id", plan_id)
                 planner_span.set_attribute("task_count", len(task_specs))
+                planner_span.set_attribute("plan", plan_view(plan))
 
             logger.info(
                 "Created plan={} with {} tasks",
@@ -559,21 +566,23 @@ class TaskOrchestrator(Manager):
                 raise OrchestrationError("Planner returned an empty plan")
 
             # ---- Publish plan.created ----
-            async with tracer.span("orchestrator.publish_plan_created"):
-                await self._publish("plan.created", {
-                    "request_id": execution_context.request_id,
-                    "session_id": execution_context.session_id,     
-                    "plan_id": plan_id,
-                    "user_id": user_id,
-                    "goal": goal,
-                    "task_count": len(task_specs),
-                })
+            plan_event = {
+                "request_id": execution_context.request_id,
+                "session_id": execution_context.session_id,
+                "plan_id": plan_id,
+                "user_id": user_id,
+                "goal": goal,
+                "task_count": len(task_specs),
+            }
+            async with tracer.span("orchestrator.publish_plan_created", event="plan.created", **plan_event):
+                await self._publish("plan.created", plan_event)
 
             # ---- Execute plan ----
             async with tracer.span(
                 "orchestrator.execute_plan",
                 plan_id=plan_id,
                 task_count=len(task_specs),
+                tasks=[task_spec_view(t) for t in task_specs],
             ) as exec_span:
                 result = await self._execute_plan(
                     plan=plan,
@@ -590,6 +599,7 @@ class TaskOrchestrator(Manager):
                 exec_span.set_attribute(
                     "failed", len(result.get("failed", [])),
                 )
+                exec_span.set_attribute("results", result.get("results"))
 
             # ---- Persist conversation ----
             async with tracer.span("orchestrator.persist_interaction"):
@@ -694,6 +704,7 @@ class TaskOrchestrator(Manager):
                 "orchestrator.execute_tools",
                 plan_id=self._get_id(plan),
                 task_count=len(tool_tasks),
+                tasks=[task_spec_view(t) for t in tool_tasks],
             ) as tools_span:
                
                 try:
@@ -703,6 +714,7 @@ class TaskOrchestrator(Manager):
                     )
                 except Exception as exc:
                     logger.exception("DAG execution failed: {}", exc)
+                    tools_span.set_attribute("error_detail", error_view(exc))
                     await self._publish("plan.failed", {
                         "request_id": context.request_id,
                         "session_id": context.session_id,               
@@ -728,6 +740,7 @@ class TaskOrchestrator(Manager):
                 self._explain_failures(all_results)
                 all_completed.extend(dag_result.completed)
                 all_failed.extend(dag_result.failed + dag_result.skipped)
+                tools_span.set_attribute("results", all_results)
                 tools_span.set_attribute("completed", len(all_completed))
                 tools_span.set_attribute("failed", len(all_failed))
 

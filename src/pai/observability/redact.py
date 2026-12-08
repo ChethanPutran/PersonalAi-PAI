@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Callable, Optional
 
 _PATTERNS = [
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}"), "sk-***"),
@@ -41,13 +41,20 @@ def redact(value: Any, _key: str = "", depth: int = 0) -> Any:
     return value
 
 
-def truncate(value: Any, max_len: int = 4000) -> Any:
+_CUT_MARK = re.compile(r"…\[\+\d+(, full:[0-9a-f]{16})?\]$")
+
+
+def truncate(value: Any, max_len: int = 4000, spill: Optional[Callable[[str], Optional[str]]] = None) -> Any:
+    """Cut long strings to `max_len`. With `spill`, the full text is handed to it first (it returns a reference or
+    None) and the marker carries that reference, `…[+N, full:REF]`, so a viewer can fetch the complete text."""
     if isinstance(value, str):
-        if len(value) <= max_len:
-            return value
-        return value[:max_len] + f"…[+{len(value) - max_len}]"
+        if len(value) <= max_len or (len(value) <= max_len + 48 and _CUT_MARK.search(value)):
+            return value                    # short enough, or already cut once (do not cut the marker)
+        ref = spill(value) if spill is not None else None
+        extra = f", full:{ref}" if ref else ""
+        return value[:max_len] + f"…[+{len(value) - max_len}{extra}]"
     if isinstance(value, dict):
-        return {k: truncate(v, max_len) for k, v in value.items()}
+        return {k: truncate(v, max_len, spill) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [truncate(v, max_len) for v in value]
+        return [truncate(v, max_len, spill) for v in value]
     return value

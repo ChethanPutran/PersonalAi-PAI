@@ -105,9 +105,24 @@ export function sparkline(values, { width = 96, height = 32 } = {}) {
   return svg;
 }
 
+/** Copy text. `navigator.clipboard` only exists on https/localhost; the admin panel is often served over plain
+ *  http on a LAN address, so fall back to a hidden textarea + execCommand. Resolves true when it worked. */
+export async function copyToClipboard(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fall through to the legacy path */ }
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.setAttribute('aria-hidden', 'true');
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  const host = document.activeElement?.closest?.('dialog, [role=dialog]') || document.body;
+  host.append(ta);
+  try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, text.length); return document.execCommand('copy'); }
+  catch { return false; } finally { ta.remove(); }
+}
+
 export function copyButton(text) {
   return btn('', { variant: 'ghost', size: 'sm', ic: 'copy', title: 'Copy', onclick: async () => {
-    try { await navigator.clipboard.writeText(text); toast('Copied', 'success', { timeout: 1500 }); } catch (e) { console.error(e); }
+    if (await copyToClipboard(text)) toast('Copied', 'success', { timeout: 1500 }); else toast('Copy failed', 'error', { timeout: 2500 });
   } });
 }
 
@@ -190,10 +205,10 @@ export function codeBlock(text, { cls = '', max = null } = {}) {
 
 export function copyTextButton(getText, label = 'Copy') {
   const b = btn(label, { size: 'sm', variant: 'ghost', ic: 'copy' });
+  const text = b.querySelector('span');
   b.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(getText()); b.lastChild.textContent = 'Copied'; }
-    catch { b.lastChild.textContent = 'Failed'; }
-    setTimeout(() => { b.lastChild.textContent = label; }, 1200);
+    text.textContent = (await copyToClipboard(getText())) ? 'Copied' : 'Failed';
+    setTimeout(() => { text.textContent = label; }, 1200);
   });
   return b;
 }

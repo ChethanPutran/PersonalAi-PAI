@@ -7,6 +7,7 @@ const put = (el, ...nodes) => { for (const n of nodes.flat()) if (n != null && n
 import { icon } from '../icons.js';
 import { api, openTraceStream } from '../api.js';
 import { btn, statusChip, errorState, copyTextButton, codeBlock } from '../ui.js';
+import { jsonTree, prettyText, rawText, collectRefs, restoreFull } from '../pretty.js';
 import { fmtEpoch, fmtMs, fmtCost, fmtTokens, sectionShares } from '../format.js';
 import { barChart, lineChart } from '../charts.js';
 import { llmCallsFromEvents, speechStepsFromEvents, callLabel, cumulative, totalsOf } from '../usage_data.js';
@@ -266,9 +267,50 @@ export async function mount(container, ctx) {
 
   // ---------------------------------------------------------------- node detail
   function selectNode(id) { selectedNodeId = id; renderTree(); renderDetail(id); }
-  const section = (title, text, extra = {}) => h('div', { class: 'detail-section' },
-    h('div', { class: 'section-head' }, h('span', { class: 'section-title' }, title), copyTextButton(() => text)), codeBlock(text, extra));
-  const json = (o) => JSON.stringify(o, null, 2);
+  // A section shows `data` (a string or any JSON value) either Pretty (indented, JSON inside strings expanded,
+  // collapsible tree for objects) or Raw (exactly what was stored). Copy copies what is on screen.
+  let prettyMode = true;
+  // `full` = the complete texts fetched so far for this trace ({ref: text}); a value the backend cut carries a ref.
+  const full = {};
+  const fetchFull = async (refs) => {
+    await Promise.all(refs.filter((r) => full[r] == null).map(async (r) => {
+      full[r] = (await api('GET', `/system/traces/${selectedTraceId}/full/${r}`)).text;
+    }));
+  };
+  const section = (title, source, extra = {}) => {
+    let data = restoreFull(source, full);
+    const body = h('div', { class: 'section-body' });
+    const structured = () => typeof data !== 'string' || prettyText(data) !== data;
+    const show = () => {
+      clear(body);
+      if (!prettyMode) body.append(codeBlock(rawText(data), extra));
+      else if (structured()) body.append(h('div', { class: `code jt-wrap ${extra.cls || ''}` }, jsonTree(data)));
+      else body.append(codeBlock(data, extra));
+    };
+    const toggle = btn(prettyMode ? 'Pretty' : 'Raw', { size: 'sm', variant: 'ghost', ic: 'edit', title: 'Switch between pretty and raw view' });
+    toggle.setAttribute('aria-pressed', String(prettyMode));
+    toggle.addEventListener('click', () => { prettyMode = !prettyMode; toggle.querySelector('span').textContent = prettyMode ? 'Pretty' : 'Raw'; toggle.setAttribute('aria-pressed', String(prettyMode)); show(); });
+    // Long values are stored cut (…[+N]); "View complete" fetches the whole text and replaces the cut ones.
+    const more = btn('', { size: 'sm', variant: 'ghost', ic: 'chevron', title: 'This value was cut when it was recorded: load the complete text' });
+    more.hidden = true;
+    const refreshMore = () => {
+      const refs = [...collectRefs(data)];
+      more.hidden = !refs.length;
+      more.querySelector('span')?.remove();
+      more.append(h('span', {}, `View complete${refs.length > 1 ? ` (${refs.length})` : ''}`));
+    };
+    more.addEventListener('click', async () => {
+      const refs = [...collectRefs(data)];
+      more.disabled = true; more.querySelector('span').textContent = 'Loading…';
+      try { await fetchFull(refs); data = restoreFull(data, full); show(); }
+      catch (e) { more.querySelector('span').textContent = 'Could not load'; setTimeout(() => { more.disabled = false; refreshMore(); }, 2000); return; }
+      more.disabled = false; refreshMore();
+    });
+    show(); refreshMore();
+    return h('div', { class: 'detail-section' },
+      h('div', { class: 'section-head' }, h('span', { class: 'section-title' }, title), h('span', { class: 'section-actions' }, more, toggle,
+        copyTextButton(() => (prettyMode ? prettyText(data) : rawText(data))))), body);
+  };
   const kvs = (pairs) => h('dl', { class: 'kv' }, pairs.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]).flat());
 
   function renderDetail(id) {
@@ -311,11 +353,20 @@ export async function mount(container, ctx) {
     detail.append(h('div', { class: 'detail-section' }, kvs([['Capability', call.capability || result.capability || '(unknown)'], ['Plugin', call.plugin || result.plugin || '(unknown)'],
       ['Device', h('code', {}, call.device_id || result.device_id || '(unknown)')]])));
     if (Object.keys(call.parameters || {}).length) detail.append(section('Parameters (input)', json(call.parameters)));
-    if (Object.keys(result.result || {}).length) detail.append(section('Result (output)', json(result.result)));
+    if (call.frame && Object.keys(call.frame).length) detail.append(section('Frame sent to device', json(call.frame)));
+    if (result.result != null && (typeof result.result !== 'object' || Object.keys(result.result).length)) detail.append(section('Result (output)', json(result.result)));
   }
+  // Attributes worth their own section (what went in, what came out, the plan), the rest under "Attributes".
+  const FEATURED = [['goal', 'Goal'], ['plan', 'Plan'], ['task', 'Task'], ['tasks', 'Tasks'], ['parameters', 'Parameters (input)'],
+    ['device_response', 'Device response'], ['frames', 'Frames exchanged'], ['frame', 'Frame'], ['output', 'Result (output)'], ['result', 'Result'], ['verification', 'Verification'], ['error_detail', 'Error details']];
   function spanSections(n) {
-    const attrs = n.attributes || {};
-    detail.append(Object.keys(attrs).length ? section('Attributes', json(attrs)) : h('div', { class: 'placeholder' }, 'No attributes'));
+    const attrs = { ...(n.attributes || {}) };
+    if (!Object.keys(attrs).length) { detail.append(h('div', { class: 'placeholder' }, 'No attributes')); return; }
+    for (const [key, title] of FEATURED) {
+      if (attrs[key] == null || attrs[key] === '' || (typeof attrs[key] === 'object' && !Object.keys(attrs[key]).length)) continue;
+      detail.append(section(title, attrs[key])); delete attrs[key];
+    }
+    if (Object.keys(attrs).length) detail.append(section('Attributes', attrs));
   }
 
   // ---------------------------------------------------------------- live

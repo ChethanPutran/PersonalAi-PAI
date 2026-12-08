@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from uuid import uuid4
 
+from pai.observability import frames as frame_trace
 from pai.api.dependencies import get_current_user, get_db, get_source_device_id, user_is_admin
 from pai.common.enums.permission import Origin
 from pai.orchestration.capability_router import CapabilityNotAvailable
@@ -508,6 +509,7 @@ async def dispatch_device_frame(
     device_manager = context.orchestrator.device_manager
     ftype = frame.type
     logger.debug("Device frame [%s]: %s", device_id, ftype)
+    frame_trace.record("in", device_id, frame)
 
     if ftype == DeviceMessageType.PING.value:
         await websocket.send_json({"type": "pong", "device_id": device_id})

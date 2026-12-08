@@ -15,6 +15,7 @@ from pai.event_bus.bus import EventBus
 from pai.llm.router import LLMRouter
 from pai.memory.manager import MemoryManager
 from pai.observability.tracer import get_tracer
+from pai.observability.views import plan_view
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.goal_decomposer import GoalDecomposer
 from pai.planning.models import (
@@ -133,6 +134,7 @@ class Planner(Lifecycle):
                 metadata={"planner": "default"},
             )
             span.set_attribute("plan_id", plan.id)
+            span.set_attribute("plan", plan_view(plan))
 
             logger.info(
                 "Created plan {} with {} tasks",
@@ -152,6 +154,7 @@ class Planner(Lifecycle):
                     round((time.perf_counter() - t0) * 1000, 1),
                 )
                 verify_span.set_attribute("valid", verification["valid"])
+                verify_span.set_attribute("verification", verification)
                 if not verification["valid"]:
                     verify_span.set_attribute(
                         "issues", verification["issues"],
