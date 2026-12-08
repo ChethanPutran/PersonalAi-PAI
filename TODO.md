@@ -22,7 +22,7 @@ Not started. Items are grouped by area; nothing here is a known regression.
 - [ ] Confirm the Linux native files plugin really reads `PAI_FILES_ROOTS` (the `;` separator is confirmed, the reading was assumed).
 
 ## Scheduling
-- [ ] The planner can create duplicate schedules for one request (seen with two "Call mom" schedules). Dedupe in the planner or in `schedule.create`.
+- [x] The planner can create duplicate schedules for one request (seen with two "Call mom" schedules). Done in `schedule.create`: an identical enabled schedule (same title, body, capability, parameters, device and time; one-shots within 60 s) is returned with `duplicate: true` instead of a second one.
 
 
 

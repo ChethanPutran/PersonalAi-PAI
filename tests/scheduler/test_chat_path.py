@@ -108,3 +108,27 @@ async def test_slightly_stale_absolute_time_is_accepted_but_far_past_is_not(crea
 async def test_one_shot_needs_when_or_after_seconds(create):
     with pytest.raises(ValueError, match="after_seconds"):
         await create.handler({"title": "x", "repeat": "one_shot"}, user_id=USER)
+
+
+async def test_the_same_schedule_asked_for_twice_is_created_once(create, session_factory):
+    ask = {"title": "Call mom", "repeat": "interval", "interval_seconds": 600}
+    first = await create.handler(dict(ask), user_id=USER)
+    again = await create.handler(dict(ask), user_id=USER)
+    assert again["id"] == first["id"] and again["duplicate"] is True and "duplicate" not in first
+    async with session_factory() as s:
+        assert len(await ScheduleRepository(s).list_for_user(USER)) == 1
+
+
+async def test_two_one_shots_a_few_seconds_apart_are_one_request(create, session_factory):
+    a = await create.handler({"title": "Call mom", "repeat": "one_shot", "after_seconds": 3600}, user_id=USER)
+    b = await create.handler({"title": "Call mom", "repeat": "one_shot", "after_seconds": 3605}, user_id=USER)
+    far = await create.handler({"title": "Call mom", "repeat": "one_shot", "after_seconds": 7200}, user_id=USER)
+    assert b["id"] == a["id"] and far["id"] != a["id"]
+
+
+async def test_different_things_are_not_duplicates(create, session_factory):
+    base = {"title": "Call mom", "repeat": "interval", "interval_seconds": 600}
+    one = await create.handler(dict(base), user_id=USER)
+    assert (await create.handler({**base, "title": "Call dad"}, user_id=USER))["id"] != one["id"]
+    assert (await create.handler({**base, "interval_seconds": 900}, user_id=USER))["id"] != one["id"]
+    assert (await create.handler({**base, "body": "now"}, user_id=USER))["id"] != one["id"]
