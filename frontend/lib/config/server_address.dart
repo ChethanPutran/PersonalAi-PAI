@@ -157,7 +157,7 @@ class ConnectionTest {
   const ConnectionTest(this.ok, this.message);
 }
 
-/// Asks `<url>/api/v1/health` (public, no sign-in needed) and says in plain words whether a PAI server answered.
+/// Asks `<url>/api/v1/system/health` (public, no sign-in needed) and says in plain words whether a PAI server answered.
 Future<ConnectionTest> testServerConnection(
   String url, {
   http.Client? client,
@@ -165,7 +165,7 @@ Future<ConnectionTest> testServerConnection(
 }) async {
   final c = client ?? http.Client();
   try {
-    final res = await c.get(Uri.parse('$url/api/v1/health')).timeout(timeout);
+    final res = await c.get(Uri.parse('$url/api/v1/system/health')).timeout(timeout);
     if (res.statusCode == 200 && res.body.contains('"status"') && res.body.toLowerCase().contains('healthy')) {
       return const ConnectionTest(true, 'Connected: a PAI server answered.');
     }
