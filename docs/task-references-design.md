@@ -240,3 +240,10 @@ Tests: `tests/planning/test_task_references.py`, `tests/prompts/test_goal_decomp
 - A file goes only into file parameters (`reference_kind_unsupported` otherwise); path-like parameters (`path`, `source`, `destination`, ...) refuse text references (`reference_not_allowed`), so untrusted text cannot choose a file.
 - Traces record `{param, from_task, kind: file, name, media_type}`; the path is never recorded.
 - Deferred: `ArtifactStore`, the `x-pai-kind` manifest keyword, planner prompt guidance, `transfer.send` sources.
+
+## 20. Implementation notes: Phase 2 (part 2)
+
+- A manifest parameter with `x-pai-kind: file` is a file parameter (`CapabilityParameter.pai_kind`, schema keyword `x-pai-kind`; both changed together). `PluginManager` registers them at startup (`artifacts.load_manifest`) next to the `sensitive` rules; the code table `FILE_PARAMETERS` stays as the default for released plugins.
+- `file_reference_problem(producer, consumer, param, pointer)` is the one plan-time rule, used by the planner and the verifier: a file goes only to file parameters, and file/path-like parameters take only files. The scheduler still re-checks with the real result.
+- Prompt `goal_decomposition` v1.2.1 explains file references (shown only when `task_references` is on).
+- Not done, on purpose: `ArtifactStore`. Nothing reads from it until a file has to be staged on another device (Phase 3); `transfer.*` stays a no-reference family.

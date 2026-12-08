@@ -24,6 +24,7 @@ from collections import OrderedDict
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.capability_select import missing_from, restrict, select_capabilities
 from pai.planning.models import TaskSpec
+from pai.planning.artifacts import file_reference_problem
 from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
 import re
 
@@ -717,6 +718,11 @@ class GoalDecomposer(Lifecycle):
             # References to an earlier task's output are set aside: they have no value yet, so the schema
             # checks below run on the other parameters, and a referenced one counts as given.
             refs = GoalDecomposer._task_references(task_id, capability, params_in, schema, allow_references)
+            for param, r in refs.items():
+                producer = next((t.capability for t in tasks if t.id == r.task), None)
+                why = file_reference_problem(producer, capability, param, r.pointer)
+                if why:
+                    raise ValueError(f"Task {task_id}: {why}")
             val_schema = GoalDecomposer._schema_without(schema, set(refs))
             params_in = {k: v for k, v in params_in.items() if k not in refs}
             params = GoalDecomposer._coerce_params(params_in, val_schema)

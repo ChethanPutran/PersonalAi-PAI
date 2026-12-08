@@ -152,6 +152,7 @@
         "enum":        { "type": "array" },
         "pattern":     { "type": "string" },
         "sensitive":   { "type": "boolean" },
+        "x-pai-kind":  { "type": "string", "enum": ["file"] },
         "minimum":     { "type": "number" },
         "maximum":     { "type": "number" },
         "minLength":   { "type": "integer", "minimum": 0 },

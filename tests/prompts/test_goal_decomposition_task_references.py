@@ -12,12 +12,12 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.2.0"
+    assert t.version == "v1.2.1"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)                           # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
     assert "USING ONE TASK'S RESULT" in on and '"$ref"' in on
-    assert "shell commands, input control, file transfers" in on and "never files" in on.lower()
+    assert "shell commands, input control, file transfers" in on and "camera.capture" in on and "never put text into a parameter that names a file" in on.lower()
 
 
 def test_with_the_feature_off_the_prompt_is_the_previous_one():
