@@ -14,6 +14,14 @@ from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.orchestration.builtins import calc, clock
 
 
+# Result shapes (see planning/output_shapes.py): what a later task may read with a `$ref` path.
+_MOMENT = {"type": "object", "properties": {"iso": {"type": "string"}, "display": {"type": "string"},
+                                            "timezone": {"type": "string"}, "abbreviation": {"type": "string"},
+                                            "utc_offset": {"type": "string"}}}
+_CALC_RESULT = {"type": "object", "properties": {"expression": {"type": "string"},
+                                                 "result": {"description": "a number, or text for a unit conversion"},
+                                                 "unit": {"type": "string"}}}
+
 def _first_sentence(text: str, limit: int = 160) -> str:
     text = " ".join((text or "").split())
     cut = text.find(". ")
@@ -203,11 +211,13 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
             id="calc.eval",
             description=("Exact arithmetic and unit conversion, e.g. '(12.5*8)/3', 'sqrt(144)', '5 km to miles', '72 F to C'. "
                          "Prefer it to doing sums yourself."),
-            parameters=obj({"expression": {"type": "string"}}, ["expression"]), handler=_calc),
+            parameters=obj({"expression": {"type": "string"}}, ["expression"]), output=_CALC_RESULT,
+            handler=_calc),
         BuiltinCapability(
             id="time.now",
             description="The current date and time, in the user's time zone or a given one (e.g. Asia/Tokyo).",
             parameters=obj({"timezone": {"type": "string", "description": "IANA name such as Europe/Paris."}}),
+            output=_MOMENT,
             handler=_time_now),
         BuiltinCapability(
             id="time.convert",
@@ -215,5 +225,6 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
             parameters=obj({"time": {"type": "string", "description": "15:00 or 3:00 pm"},
                             "from_timezone": {"type": "string"}, "to_timezone": {"type": "string"}},
                            ["time", "from_timezone", "to_timezone"]),
+            output={"type": "object", "properties": {"from": _MOMENT, "to": _MOMENT}},
             handler=_time_convert),
     ]

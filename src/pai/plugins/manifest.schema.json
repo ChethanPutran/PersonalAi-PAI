@@ -109,6 +109,7 @@
         "requireConfirmation": { "type": "boolean" },
         "retryable":           { "type": "boolean" },
         "sensitiveResult":     { "type": "boolean" },
+        "outputSchema":        { "$ref": "#/$defs/parameter" },
         "controls":            { "$ref": "#/$defs/controls" },
         "taskType":            { "type": "string", "enum": ["one_shot", "long_running", "stream"] },
         "timeoutSeconds":      { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 },

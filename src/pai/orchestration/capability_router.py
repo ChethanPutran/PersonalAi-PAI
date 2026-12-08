@@ -415,6 +415,7 @@ class CapabilityRouter(Manager):
                         if k in {"allowed_prefixes"}  # whitelist which keys pass through
                     },
                     "parameters": schema_entry.get("parameters", {}),
+                    "output": schema_entry.get("output"),
                     "targets": targets,
                 }
 

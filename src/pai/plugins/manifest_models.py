@@ -203,6 +203,9 @@ class CapabilitySpec(BaseModel):
     permissions: List[str] = Field(default_factory=list)
     # Traces hide this capability's output (file content, contacts...). Parameters: `sensitive` on each one.
     sensitiveResult: bool = False
+    # The shape of the result, so the planner can pass a field of it to a later task (`$ref` path) and a wrong path is
+    # rejected while planning. Same JSON-Schema subset as a parameter. None = not declared (the result is not checked).
+    outputSchema: Optional[CapabilityParameter] = None
     parameters: ParametersSchema = Field(default_factory=ParametersSchema)
 
     @model_validator(mode="before")
