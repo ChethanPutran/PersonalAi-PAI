@@ -55,6 +55,7 @@ class ChatService {
     required String message,
     String mode = 'text',
     String? idempotencyKey,
+    List<String> attachments = const [],
     SseClient? client,
   }) async* {
     final sse = client ?? SseClient();
@@ -69,6 +70,7 @@ class ChatService {
         'message': message,
         'mode': mode,
         'session_id': ?_sessionId,
+        if (attachments.isNotEmpty) 'attachments': attachments,
       },
     );
     await for (final raw in events) {
@@ -86,6 +88,7 @@ class ChatService {
     required String message,
     String mode = 'text',
     String? idempotencyKey,
+    List<String> attachments = const [],
   }) async {
     final result = await api.post(
       '/chat',
@@ -93,7 +96,8 @@ class ChatService {
         'device_id': deviceId,
         'message': message,
         'mode': mode,
-        if (_sessionId != null) 'session_id': _sessionId,   
+        if (_sessionId != null) 'session_id': _sessionId,
+        if (attachments.isNotEmpty) 'attachments': attachments,
       },
       headers: idempotencyKey == null
           ? null
