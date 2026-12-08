@@ -273,3 +273,11 @@ Tests: `tests/planning/test_task_references.py`, `tests/prompts/test_goal_decomp
 - `SecurityManager.confirmation_info`: a tainted task offers `ONCE` only, `can_bind_params` false, and `untrusted_inputs` lists the parameters. `grant_from_confirmation` validates against the same info, so a "remember" request is refused server-side.
 - A scheduled run has nobody to approve: with a tainted input it waits like any unapproved action instead of running under the schedule's consent.
 - Still open: apps showing `untrusted_inputs` in the dialog (the reason text already says it); trusting individual manifest-declared outputs; actions that never ask (e.g. `notifications.send`) still take tainted text.
+
+## 24. Implementation notes: declared output shapes
+
+- A capability may declare the shape of its result: manifest `capabilities[].outputSchema` (same JSON-Schema subset as a parameter: `type`, `properties`, `items`, `description`; mirrored in `manifest.schema.json` and `CapabilitySpec.outputSchema`) or `BuiltinCapability.output`. It reaches the planner as `output` in the capability entry (`PluginManifest.capability_schemas`, `CapabilityRouter.describe_capabilities_with_schema`, `BuiltinCapabilityRegistry.describe_with_schema`).
+- `planning/output_shapes.py` (pure): `describe_shape` renders it as one line, shown to the planner as `result: {iso: string, ...}` under the capability; `output_reference_problem` checks a `$ref` path against it (the path must exist, an object with no declared properties accepts any key, and the field's type must fit the parameter's type; integer fits number).
+- `GoalDecomposer._normalize_tasks` runs that check when it parses a reference, so a wrong path or type is a planner error (the plan is retried with the message) instead of `reference_unresolved` or `reference_type_mismatch` at run time. A producer that declares nothing is not checked, as before. Runtime checks are unchanged and still run.
+- Prompt `planning.goal_decomposition` v1.2.2: "only reference a result whose shape you know" now points at the `result:` line.
+- Declared so far: built-ins `calc.eval`, `time.now`, `time.convert`. Plugin manifests declare nothing yet: each needs a plugin version bump (released versions are immutable), starting with the ones whose output is read most (device_info, location, files_server, browser).

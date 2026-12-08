@@ -25,6 +25,7 @@ from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.capability_select import missing_from, restrict, select_capabilities
 from pai.planning.models import TaskSpec
 from pai.planning.artifacts import file_reference_problem
+from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
 import re
 
@@ -548,6 +549,8 @@ class GoalDecomposer(Lifecycle):
                         extras.append(str(spec["description"]).replace("\n", " "))
                     suffix = f" ({'; '.join(extras)})" if extras else ""
                     lines.append(f"      {name}: {t}{suffix}")
+            if isinstance(entry.get("output"), dict):
+                lines.append(f"    result: {describe_shape(entry['output'])}")
             lines.append("")
         return "\n".join(lines).rstrip()
 
@@ -723,6 +726,12 @@ class GoalDecomposer(Lifecycle):
                 why = file_reference_problem(producer, capability, param, r.pointer)
                 if why:
                     raise ValueError(f"Task {task_id}: {why}")
+                # A producer that declares its result shape: the path must exist there and its type must fit.
+                shape = (available.get(producer) or {}).get("output") if producer else None
+                want = ((schema.get("properties") or {}).get(param) or {}).get("type")
+                why = output_reference_problem(shape, r.pointer, want)
+                if why:
+                    raise ValueError(f"Task {task_id}: {param!r} reads {r.task}: {why}")
             val_schema = GoalDecomposer._schema_without(schema, set(refs))
             params_in = {k: v for k, v in params_in.items() if k not in refs}
             params = GoalDecomposer._coerce_params(params_in, val_schema)

@@ -30,6 +30,8 @@ class BuiltinCapability:
     # shown, risk from the static registry). Built-ins otherwise skip authorization, so this is how one opts in.
     requires_confirmation: bool = False
     confirmation_reason: str = ""
+    # Shape of the result (JSON-Schema subset, like a manifest `outputSchema`): lets a plan pass a field of it to a later task.
+    output: Optional[Dict[str, Any]] = None
 
 
 class BuiltinCapabilityRegistry:
@@ -58,6 +60,7 @@ class BuiltinCapabilityRegistry:
                 "id": c.id,
                 "description": c.description,
                 "parameters": c.parameters,
+                "output": c.output,
                 "task_type": c.task_type.value,
                 "timeout_seconds": c.timeout_seconds,
                 "requires_user_enable": c.requires_user_enable,

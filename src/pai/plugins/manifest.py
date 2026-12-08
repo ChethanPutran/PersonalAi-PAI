@@ -97,6 +97,7 @@ class PluginManifest(BaseModel):
             c.id: {
                 "description": c.description,
                 "parameters": c.parameters.model_dump(exclude_none=True),
+                **({"output": c.outputSchema.model_dump(exclude_none=True, by_alias=True)} if c.outputSchema else {}),
             }
             for c in self.capabilities
         }
