@@ -1,3 +1,4 @@
+import '../widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:pai_mobile/device/repositories/device_repository.dart';
 import 'package:pai_mobile/models/device.dart';
@@ -292,6 +293,14 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
 
   Future<void> _uninstall(String id) async {
     final messenger = ScaffoldMessenger.of(context);
+    if (!await confirmDestructive(
+      context,
+      title: 'Uninstall plugin?',
+      message: 'This removes the plugin and its saved settings from the device.',
+      confirmLabel: 'Uninstall',
+    )) {
+      return;
+    }
     try {
       await widget.manager.uninstall(id);
       if (!mounted) return;

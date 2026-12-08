@@ -68,7 +68,7 @@ Goal: push a fix to git and have the server and every device pick it up without 
 - [ ] Add voice input support in the Flutter client for chat and commands, using the device's native speech recognition capabilities.
 - [ ] User should be able to add files in the chat input area (drag and drop or file picker) to send files directly in the chat (e.g., images, documents).
 - [ ] Test connection is not working in the Flutter client.
-- [ ] Add confirmation dialogs for destructive actions (e.g., deleting a document, removing a device) in the Flutter client.
+- [x] Add confirmation dialogs for destructive actions (e.g., deleting a document, removing a device) in the Flutter client.
 - [ ] Add images to assets folder and update the README with screenshots of the Flutter client and admin panel and website.
 - [ ] Replace emoji icons with proper icons in the Flutter client/ web interface for better visual consistency.
 - [x] Now when we navigate between tabs it not smoothly transitions. Add smooth transitions between tabs in the Flutter client for better user experience.

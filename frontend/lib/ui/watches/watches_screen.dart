@@ -1,3 +1,4 @@
+import '../widgets/confirm_dialog.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -194,7 +195,19 @@ class _WatchesScreenState extends State<WatchesScreen> {
               deviceName: _deviceName(w.deviceId),
               onShowLog: w.hasLog ? () => _showLog(w) : null,
               onStop: w.isRunning ? () => _act(() => widget.api.stop(w.id), 'Could not stop that watch.') : null,
-              onRemove: w.isRunning ? null : () => _act(() => widget.api.remove(w.id), 'Could not remove that watch.'),
+              onRemove: w.isRunning
+                  ? null
+                  : () async {
+                      if (!await confirmDestructive(
+                        context,
+                        title: 'Remove this watch?',
+                        message: 'Its history and any saved log lines are deleted.',
+                        confirmLabel: 'Remove',
+                      )) {
+                        return;
+                      }
+                      await _act(() => widget.api.remove(w.id), 'Could not remove that watch.');
+                    },
               onToggleContext: w.isRunning && w.hasLog ? (on) => _toggleContext(w, on) : null,
               onShowSaved: !w.isRunning && w.hasSavedContext ? () => _showSaved(w) : null,
             ),

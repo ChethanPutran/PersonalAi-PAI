@@ -1,3 +1,4 @@
+import '../widgets/confirm_dialog.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -537,6 +538,14 @@ Future<void> _loadSessionsAndCurrent() async {
                           trailing: IconButton(
                             icon: const Icon(Icons.delete_outline),
                             onPressed: () async {
+                              if (!await confirmDestructive(
+                                context,
+                                title: 'Delete this chat?',
+                                message: '"${s.title}" and its ${s.messageCount} messages will be deleted.',
+                                confirmLabel: 'Delete',
+                              )) {
+                                return;
+                              }
                               await widget.service.deleteSession(s.id);
                               if (widget.service.sessionId == s.id) {
                                 await widget.service.startNewSession();
