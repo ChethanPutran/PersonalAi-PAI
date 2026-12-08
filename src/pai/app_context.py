@@ -403,6 +403,19 @@ def create_app_context(config: Config) -> PAIAppContext:
         builtin_registry.register(cap)
     task_manager.confirming_builtins.update({c.id: c.confirmation_reason for c in transfer_caps if c.requires_confirmation})
 
+    # Task references (orchestration.task_references, docs/task-references-design.md). The orchestrator is built with
+    # default settings above, so these flags are applied here from the real config.
+    refs_cfg = config.orchestration
+    decomposer = getattr(orchestrator.planner, "goal_decomposer", None)
+    verifier = getattr(orchestrator.planner, "verifier", None)
+    for target in (decomposer, verifier, dag_scheduler):
+        if target is not None:
+            target.task_references = refs_cfg.task_references
+    if refs_cfg.task_references and refs_cfg.task_reference_file_staging:
+        from pai.transfer.staging import FileStager
+        task_manager.file_stager = FileStager(service=transfer_service, run_task=task_manager.run)
+        dag_scheduler.file_staging = True
+
     # Document search (RAG over the folders the user allowed in the files plugin): devices upload text chunks,
     # the backend embeds and searches them (own collection; never mixed into memory).
     from pai.documents.builtins import build_document_capabilities

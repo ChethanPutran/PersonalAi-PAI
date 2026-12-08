@@ -247,3 +247,11 @@ Tests: `tests/planning/test_task_references.py`, `tests/prompts/test_goal_decomp
 - `file_reference_problem(producer, consumer, param, pointer)` is the one plan-time rule, used by the planner and the verifier: a file goes only to file parameters, and file/path-like parameters take only files. The scheduler still re-checks with the real result.
 - Prompt `goal_decomposition` v1.2.1 explains file references (shown only when `task_references` is on).
 - Not done, on purpose: `ArtifactStore`. Nothing reads from it until a file has to be staged on another device (Phase 3); `transfer.*` stays a no-reference family.
+
+## 21. Implementation notes: Phase 3 (part 1)
+
+- Flag `orchestration.task_reference_file_staging` (needs `task_references`; off by default). Off: a file on another device than the task's still fails with `reference_needs_transfer`.
+- On: the scheduler no longer refuses a pinned/other device; the router picks the device as usual (the producer's device is only preferred). `TaskManager.run`, after selecting the device and before authorization, calls `file_stager.stage(spec, device, context)` when a file lives elsewhere.
+- `transfer/staging.py` `FileStager` runs a REAL `transfer.send` task for each such file through `TaskManager.run`: the user is asked first (the dialog shows the real path and devices), authorization and audit apply, and both devices apply their folder rules. It then waits for the transfer (cancelled after 30 min) and gives the task the path where the file arrived (`saved_as`). Declined, failed, cancelled or timed-out copies fail the task with a plain `reference_needs_transfer: ...` reason.
+- The model never chooses a device or path. Server-side consumers (not a transfer device) still fail; that and `ArtifactStore` are Phase 3 part 2.
+- Found while wiring: `app_context` constructs `TaskOrchestrator` without `orchestrator_config`, so `orchestration.*` in config.yaml was never applied. The reference flags are now applied from config in `app_context`; passing the whole config changes other defaults and is a separate change (TODO).

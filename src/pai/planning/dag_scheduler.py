@@ -119,6 +119,7 @@ class DAGScheduler(Lifecycle):
         self._stored_cache: Dict[Any, Any] = {}
         # Set by the orchestrator from config (orchestrator.task_references). Off: a task that holds a reference
         # fails with `references_disabled` instead of running with a literal {"$ref": ...} object.
+        self.file_staging = False        # copy files between devices when needed (orchestrator.task_reference_file_staging)
         self.task_references = False
         logger.debug(
             "DAGScheduler initialized max_concurrency={}", max_concurrency
@@ -451,11 +452,12 @@ class DAGScheduler(Lifecycle):
         metadata = dict(spec.metadata or {})
         preferred = spec.preferred_device
         if files:
-            devices = {h.device_id for h in files.values()}
-            if len(devices) > 1 or (preferred and preferred not in devices):
+            devices = [h.device_id for h in files.values()]
+            if not self.file_staging and (len(set(devices)) > 1 or (preferred and preferred not in devices)):
                 raise RefError("reference_needs_transfer",
                                "the files come from a different device than this task runs on; copying between devices is not supported yet")
-            preferred = next(iter(devices))
+            # Staging on: the router may still put the task elsewhere and the file is copied there first.
+            preferred = preferred or max(set(devices), key=devices.count)
             metadata[FILE_REFS_KEY] = {p: h.device_id for p, h in files.items()}
             for param, handle in files.items():
                 resolved[param] = handle.path

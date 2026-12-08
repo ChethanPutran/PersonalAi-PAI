@@ -22,6 +22,10 @@ class OrchestratorConfig(BaseModel):
     # planning/references.py and docs/task-references-design.md). Inline values only (text, json, numbers, lists);
     # never into shell/input/transfer/agent/schedule/watch capabilities or device-choosing parameters. Off by default.
     task_references: bool = Field(default=False)
+    # With task_references on: when a task that takes a file from an earlier task runs on another device than the one
+    # that made it, copy the file there through the transfer relay first (the user approves the copy like any
+    # transfer.send). Off = such a task fails with reference_needs_transfer. Off by default.
+    task_reference_file_staging: bool = Field(default=False)
     fast_route_timeout_seconds: float = Field(default=2.5, gt=0.2)
     max_concurrent_tasks: int = Field(default=5)
     task_timeout_seconds: int = Field(default=300)  # 5 minutes

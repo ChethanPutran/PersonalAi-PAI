@@ -80,6 +80,8 @@ class TaskManager(Manager):
         self._pre_approved_ids: set[str] = set()   # tasks the SERVER pre-approved (flag is never persisted)
         # Built-in capabilities that must be approved by the user before they run: id -> why (shown in the dialog).
         self.confirming_builtins: Dict[str, str] = {}
+        # Copies a file taken from an earlier task onto the chosen device (transfer.staging.FileStager); None = off.
+        self.file_stager: Any = None
         self._pause_events:  Dict[str, asyncio.Event] = {}   
 
     async def _on_initialize(self) -> None:
@@ -565,8 +567,10 @@ class TaskManager(Manager):
             # A file taken from an earlier task exists only on the device that produced it (task references, Phase 2).
             file_refs = (task_spec.metadata or {}).get("file_refs")
             if file_refs and target.device_id not in set(file_refs.values()):
-                raise ValueError("reference_needs_transfer: the file from an earlier task is on another device "
-                                 "than the one chosen for this task; copying between devices is not supported yet")
+                if self.file_stager is None:
+                    raise ValueError("reference_needs_transfer: the file from an earlier task is on another device "
+                                     "than the one chosen for this task; copying between devices is not supported yet")
+                task_spec = await self.file_stager.stage(task_spec, target.device_id, context)
 
             # ---- 3. Authorize ----
             async with tracer.span(
