@@ -76,6 +76,7 @@ import 'documents/document_api.dart';
 import 'documents/document_indexer.dart';
 import 'documents/document_index_service.dart';
 import 'ui/shell/pai_shell.dart';
+import 'ui/shell/tab_switcher.dart';
 import 'ui/theme/theme.dart';
 import 'ui/widgets/hud/hud.dart';
 
@@ -159,6 +160,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _settingsService.addListener(_onSettingsChanged);
+    unawaited(_restoreSettings());
     auth = AuthService(baseUrl: AppConfig.baseUrl);
     api = ApiClient(baseUrl: AppConfig.baseUrl, auth: auth);
     _builtinPlugins = BuiltinPluginsController(api: api);
@@ -1240,8 +1243,31 @@ Future<void> _refreshDevicesAfterConnect() async {
   // Dispose
   // ----------------------------------------------------------------
 
+  void _onSettingsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Settings written by [SettingsService.onChanged] under `settings.<key>`; read them back.
+  Future<void> _restoreSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = <String, bool>{};
+      for (final k in prefs.getKeys()) {
+        if (!k.startsWith('settings.')) continue;
+        final v = prefs.getBool(k);
+        if (v != null) stored[k.substring('settings.'.length)] = v;
+      }
+      _settingsService.restore(stored);
+    } catch (_) {
+      // Unreadable store: keep the defaults.
+    }
+  }
+
+  ThemeMode get _themeMode => _settingsService.darkModeEnabled ? ThemeMode.dark : ThemeMode.light;
+
   @override
   void dispose() {
+    _settingsService.removeListener(_onSettingsChanged);
     WidgetsBinding.instance.removeObserver(this);
     _overlay?.stop();
     _stopDocumentIndexing();
@@ -1266,7 +1292,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         debugShowCheckedModeBanner: false,
         theme: PaiTheme.light(),
         darkTheme: PaiTheme.dark(),
-        themeMode: ThemeMode.dark,
+        themeMode: _themeMode,
         home: const _BootScreen(message: 'Initializing'),
       );
     }
@@ -1277,7 +1303,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         debugShowCheckedModeBanner: false,
         theme: PaiTheme.light(),
         darkTheme: PaiTheme.dark(),
-        themeMode: ThemeMode.dark,
+        themeMode: _themeMode,
         home: LoginScreen(
           // A new key per server: the form and its auth service belong to that server.
           key: ValueKey('login-${AppConfig.baseUrl}'),
@@ -1299,7 +1325,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         debugShowCheckedModeBanner: false,
         theme: PaiTheme.light(),
         darkTheme: PaiTheme.dark(),
-        themeMode: ThemeMode.dark,
+        themeMode: _themeMode,
         home: HudScaffold(
           body: HudErrorState(
             title: 'Failed to connect to PAI',
@@ -1352,7 +1378,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         debugShowCheckedModeBanner: false,
         theme: PaiTheme.light(),
         darkTheme: PaiTheme.dark(),
-        themeMode: ThemeMode.dark,
+        themeMode: _themeMode,
         home: const _BootScreen(message: 'Connecting to PAI'),
       );
     }
@@ -1408,12 +1434,12 @@ Future<void> _refreshDevicesAfterConnect() async {
       debugShowCheckedModeBanner: false,
       theme: PaiTheme.light(),
         darkTheme: PaiTheme.dark(),
-        themeMode: ThemeMode.dark,
+        themeMode: _themeMode,
       home: PaiShell(
         index: page,
         onSelect: (i) => setState(() => page = i),
         onSignOut: _logout,
-        body: IndexedStack(index: page, children: screens),
+        body: PaiTabSwitcher(index: page, children: screens),
         destinations: [
           const PaiDestination(icon: Icons.forum_outlined, selectedIcon: Icons.forum, label: 'Chat'),
           const PaiDestination(icon: Icons.checklist_rtl_outlined, selectedIcon: Icons.checklist_rtl, label: 'Tasks'),

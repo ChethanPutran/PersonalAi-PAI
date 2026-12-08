@@ -234,6 +234,14 @@ void main() {
     expect(find.byKey(const Key('remove-wch_1')), findsOneWidget);              // now it is over, so it can be removed
     await tester.tap(find.byKey(const Key('remove-wch_2')));
     await settle(tester);
+    expect(env.watches.removed, isEmpty); // asked first
+    await tester.tap(find.byKey(const Key('destructive-cancel')));
+    await settle(tester);
+    expect(env.watches.removed, isEmpty);
+    await tester.tap(find.byKey(const Key('remove-wch_2')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('destructive-confirm')));
+    await settle(tester);
     expect(env.watches.removed, ['wch_2']);
     expect(find.text('Training wch_2'), findsNothing);
   });

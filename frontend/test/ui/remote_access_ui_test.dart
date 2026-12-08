@@ -60,6 +60,8 @@ void main() {
         size: const Size(400, 1400),
       );
       await _settle(t);
+      await t.tap(find.byKey(const ValueKey('profile-tab-chip-security')));
+      await _settle(t);
       return (c, api);
     }
 
@@ -117,6 +119,8 @@ void main() {
     });
   });
 
+  profileTabTests();
+
   group('Remote install on the Plugins screen', () {
     Future<_RemoteFake> pump(WidgetTester t) async {
       final manager = _RemoteFake();
@@ -163,6 +167,39 @@ void main() {
       expect(find.text('Retry', skipOffstage: false), findsOneWidget);
       expect(find.textContaining('Exception', skipOffstage: false), findsNothing);
       expect(find.textContaining('ApiException', skipOffstage: false), findsNothing);
+    });
+  });
+}
+
+void profileTabTests() {
+  group('Profile tabs and folding', () {
+    testWidgets('tabs switch the visible sections and a section header folds its body', (t) async {
+      await pumpHud(
+        t,
+        ProfileScreen(
+          service: FakeProfileService(),
+          settings: SettingsService(initial: const {}),
+          currentDeviceId: 'pixel-8',
+          onLogout: () async {},
+        ),
+        size: const Size(400, 800),
+      );
+      await _settle(t);
+      // Without an account service the first tab is Preferences.
+      expect(find.text('Notifications'), findsOneWidget);
+      expect(find.byIcon(Icons.logout), findsNothing);
+
+      await t.tap(find.byKey(const ValueKey('section-toggle-Settings')));
+      await _settle(t);
+      expect(find.text('Notifications'), findsNothing);
+      await t.tap(find.byKey(const ValueKey('section-toggle-Settings')));
+      await _settle(t);
+      expect(find.text('Notifications'), findsOneWidget);
+
+      await t.tap(find.byKey(const ValueKey('profile-tab-chip-security')));
+      await _settle(t);
+      expect(find.byIcon(Icons.logout), findsOneWidget);
+      expect(find.text('Notifications'), findsNothing);
     });
   });
 }
