@@ -201,6 +201,7 @@ class DeviceAgent:
                 pass
 
         # 5. Background loops.
+        self._background.append(asyncio.create_task(self._upload_crash_reports()))
         logger.info("Starting background loops (ws, heartbeat, sync)")
         self._background.append(asyncio.create_task(self._ws_loop()))
         self._background.append(asyncio.create_task(self._heartbeat_loop()))
@@ -566,6 +567,15 @@ class DeviceAgent:
             return
         self._set_plugin_config(plugin_id, message["config"])
         logger.info("Settings of %s updated", plugin_id)
+
+    async def _upload_crash_reports(self) -> None:
+        """Send the redacted tracebacks of earlier crashes (saved by `crash.record`) now that we are back online."""
+        try:
+            from .. import crash
+            if self.device_id:
+                await crash.upload_pending(self.api, self.device_id, self.state_dir)
+        except Exception:
+            logger.debug("crash reports not uploaded", exc_info=True)
 
     async def _sync_plugin_configs(self) -> None:
         """After (re)connecting: fetch each installed plugin's settings so changes made while offline apply.

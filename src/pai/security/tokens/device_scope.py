@@ -75,6 +75,7 @@ _ALLOWED = (
     ("POST", r"/devices/register"),
     ("POST", r"/devices/token/refresh"),
     ("POST", r"/devices/{dev}/heartbeat"),
+    ("POST", r"/devices/{dev}/crash-report"),
     ("GET", r"/devices/{dev}/remote-access"),
     ("GET", r"/account/devices"),
     ("GET", r"/plugins/catalog"),

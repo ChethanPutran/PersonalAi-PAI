@@ -31,7 +31,7 @@ Goal: push a fix to git and have the server and every device pick it up without 
 - [ ] **Server (Python):** a signed webhook on push (or a systemd timer) runs `git pull`, `uv sync`, restarts, then a health check, and rolls back to the previous version if the new one does not start. Only a pinned branch or tag, never "whatever is on main".
 - [ ] **`pai-device` (Linux / server):** `pai-device self-update` checks a release channel (git tag or release), verifies a signature or hash, installs into a separate environment, restarts, and rolls back if it crashes on startup. Crash-loop detection so a broken version is not retried forever.
 - [ ] **Linux Flutter app:** an updater (AppImage or similar). **Android app:** cannot update silently (Play Store or a prompted sideload); show "update available" and open the install.
-- [ ] **Crash reports:** devices upload their traceback to the server on a crash so you (or an agent) can see what broke after an update.
+- [x] **Crash reports:** `pai-device` saves a redacted traceback when it dies and uploads it after the next start (`POST /devices/{id}/crash-report`); the owner reads it at `GET /devices/{id}/crash-reports`. Open: a screen for it in the app and the admin panel, and crashes of the Flutter apps (only `pai-device` reports).
 - [ ] Broadcast `update.available` to connected devices when a release is published; each applies it on its own schedule (not while a transfer, watch or agent is mid-run).
 - [ ] Extend the existing plugin release pipeline (`pai-check-plugin-versions`, `release-plugin` workflow, `pai-sync-versions`) to cover the runtime, not only plugins.
 

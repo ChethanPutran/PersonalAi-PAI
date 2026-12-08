@@ -388,6 +388,57 @@ async def set_remote_access(
 # Heartbeat (HTTP)
 # ============================================================
 
+class CrashReportIn(BaseModel):
+    kind: str = "crash"
+    summary: str = ""
+    version: str = ""
+    python: str = ""
+    platform: str = ""
+    occurred_at: str = ""
+    traceback: str = ""
+
+
+async def _own_device(context: PAIAppContext, user_id: str, device_id: str):
+    device = await context.orchestrator.device_manager.get(device_id)
+    if device is None or getattr(device, "user_id", None) != user_id:
+        raise HTTPException(status_code=404, detail="device not found")      # someone else's device: not found
+    return device
+
+
+def _crash_store(context: PAIAppContext):
+    store = getattr(context, "crash_reports", None)
+    if store is None:
+        raise HTTPException(503, "Crash reports are not available on this server")
+    return store
+
+
+@router.post("/{device_id}/crash-report", status_code=201)
+async def post_crash_report(device_id: str, payload: CrashReportIn, request: Request,
+                            user_id: str = Depends(get_current_user),
+                            context: PAIAppContext = Depends(get_app_context)):
+    """A device uploads the redacted traceback of its last crash. Its own credential is enough; it can only
+    report about itself (`enforce_device_scope`), and the server redacts and bounds the text again."""
+    from pai.security.tokens.device_scope import enforce_device_scope
+    enforce_device_scope(request, device_id)
+    await _own_device(context, user_id, device_id)
+    return _crash_store(context).add(user_id, device_id, payload.model_dump())
+
+
+@router.get("/{device_id}/crash-reports")
+async def list_crash_reports(device_id: str, user_id: str = Depends(get_current_user),
+                             context: PAIAppContext = Depends(get_app_context)):
+    """The owner's view: newest first. A device credential cannot call this (it is not on its allowed list)."""
+    await _own_device(context, user_id, device_id)
+    return {"device_id": device_id, "reports": _crash_store(context).list(user_id, device_id)}
+
+
+@router.delete("/{device_id}/crash-reports")
+async def clear_crash_reports(device_id: str, user_id: str = Depends(get_current_user),
+                              context: PAIAppContext = Depends(get_app_context)):
+    await _own_device(context, user_id, device_id)
+    return {"removed": _crash_store(context).clear(user_id, device_id)}
+
+
 @router.post("/{device_id}/heartbeat")
 async def device_heartbeat(
     device_id: str,

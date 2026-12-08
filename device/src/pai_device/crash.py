@@ -1,0 +1,101 @@
+"""Crash reports: write what broke to the state dir, upload it once the agent is back online.
+
+When the agent dies from an unexpected error, `record` saves a redacted traceback (a few small files, newest kept) under
+``<state_dir>/crash``. After the next successful start, `upload_pending` sends each one to the backend
+(``POST /devices/{id}/crash-report``, the owner reads them in the app or admin panel) and deletes it once accepted.
+A report holds the error, the version and the platform, no files and no settings. The redaction here is repeated by the
+server; this copy exists so that nothing readable is left on disk either.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import platform
+import re
+import sys
+import time
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+KEEP = 5                          # unsent reports kept (a crash loop must not fill the disk)
+MAX_TRACEBACK_CHARS = 24_000
+
+_HOME = re.compile(r"(?:/home/[^/\s\"']+|/Users/[^/\s\"']+|[A-Za-z]:\\Users\\[^\\\s\"']+|/root)")
+_JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
+_ENROLL = re.compile(r"pai_enr_[A-Za-z0-9_-]+")
+_BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
+_ASSIGN = re.compile(r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)")
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def redact(text: str) -> str:
+    text = _HOME.sub("~", text or "")
+    text = _JWT.sub("[token]", text)
+    text = _ENROLL.sub("[token]", text)
+    text = _BEARER.sub(lambda m: f"{m.group(1)} [token]", text)
+    text = _ASSIGN.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", text)
+    return _EMAIL.sub("[email]", text)
+
+
+def _version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("pai-device")
+    except Exception:
+        return "unknown"
+
+
+def _dir(state_dir: Path) -> Path:
+    return Path(state_dir) / "crash"
+
+
+def record(state_dir: Path, exc: BaseException, *, kind: str = "crash") -> Optional[Path]:
+    """Save a redacted report of `exc`. Never raises: a crash handler that crashes helps nobody."""
+    try:
+        tb = redact("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+        if len(tb) > MAX_TRACEBACK_CHARS:
+            tb = "[... cut ...]\n" + tb[-MAX_TRACEBACK_CHARS:]
+        report = {"kind": kind, "summary": redact(f"{type(exc).__name__}: {exc}")[:300], "version": _version(),
+                  "python": platform.python_version(), "platform": f"{sys.platform} {platform.machine()}",
+                  "occurred_at": datetime.now(timezone.utc).isoformat(), "traceback": tb}
+        folder = _dir(state_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{int(time.time() * 1000):015d}.json"
+        path.write_text(json.dumps(report))
+        path.chmod(0o600)
+        for old in sorted(folder.glob("*.json"))[:-KEEP]:
+            old.unlink(missing_ok=True)
+        return path
+    except Exception:
+        logger.debug("could not save a crash report", exc_info=True)
+        return None
+
+
+def pending(state_dir: Path) -> List[Path]:
+    folder = _dir(state_dir)
+    return sorted(folder.glob("*.json")) if folder.is_dir() else []
+
+
+async def upload_pending(api: Any, device_id: str, state_dir: Path) -> int:
+    """Send every saved report; one that the server accepts is deleted, one that fails stays for next time."""
+    sent = 0
+    for path in pending(state_dir):
+        try:
+            report: Dict[str, Any] = json.loads(path.read_text())
+        except (OSError, ValueError):
+            path.unlink(missing_ok=True)
+            continue
+        try:
+            await api.request_json("POST", f"/devices/{device_id}/crash-report", json=report)
+        except Exception as exc:
+            logger.debug("crash report not uploaded yet: %s", exc)
+            break                                          # offline or refused: try again at the next start
+        path.unlink(missing_ok=True)
+        sent += 1
+    if sent:
+        logger.info("Uploaded %d crash report(s) from an earlier run", sent)
+    return sent
