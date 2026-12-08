@@ -189,3 +189,61 @@ async def test_index_cycle_clears_server_when_turned_off(agent):
     agent._index_force_clear = True
     await agent._index_cycle()
     assert calls == [("POST", "/documents/remove", {"device_id": "B"})] and not agent._index_force_clear
+
+
+def test_a_corrupt_settings_file_is_set_aside_reported_and_the_rest_still_load(tmp_path, caplog):
+    from pai_device.plugin_config_store import PluginConfigStore
+    store = PluginConfigStore(tmp_path / "plugin_config")
+    store.save("files", {"readOnly": True})
+    store.save("camera", {"x": 1})
+    (store.dir / "files.json").write_text("{not json")
+    (store.dir / "shell.json").write_text('["a list"]')
+    with caplog.at_level("ERROR"):
+        loaded = store.load_all()
+    assert loaded == {"camera": {"x": 1}}
+    assert sorted(store.problems) == ["files", "shell"]
+    assert (store.dir / "files.json.corrupt").read_text() == "{not json" and not (store.dir / "files.json").exists()
+    assert "files" in caplog.text and "defaults" in caplog.text
+    assert PluginConfigStore(store.dir).load_all() == {"camera": {"x": 1}}      # reported once, not at every start
+
+
+@pytest.mark.asyncio
+async def test_a_corrupt_file_is_replaced_by_the_servers_settings_after_connecting(tmp_path, caplog):
+    cfg = DeviceConfig(backend_url="http://x", email="e", password="p", device_name="d",
+                       state_dir=tmp_path / "s", plugin_dir=tmp_path / "p")
+    (tmp_path / "s" / "plugin_config").mkdir(parents=True)
+    (tmp_path / "s" / "plugin_config" / "files.json").write_text("garbage")
+    a = DeviceAgent(cfg)
+    a.device_id = "B"
+    assert a.config_store.problems == ["files"] and "files" not in a.plugin_configs
+    a.plugins.list_ids = lambda: ["files"]
+
+    async def get_cfg(device_id, plugin_id):
+        return {"effective": {"readOnly": True}}
+    a.api.get_plugin_config = get_cfg
+    await a._sync_plugin_configs()
+    assert a.plugin_configs["files"] == {"readOnly": True} and a.config_store.problems == []
+    assert PluginConfigStoreReload(a).load_all()["files"] == {"readOnly": True}
+
+
+def PluginConfigStoreReload(agent):
+    from pai_device.plugin_config_store import PluginConfigStore
+    return PluginConfigStore(agent.state_dir / "plugin_config")
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_server_leaves_the_problem_standing_and_says_so(tmp_path, caplog):
+    cfg = DeviceConfig(backend_url="http://x", email="e", password="p", device_name="d",
+                       state_dir=tmp_path / "s", plugin_dir=tmp_path / "p")
+    (tmp_path / "s" / "plugin_config").mkdir(parents=True)
+    (tmp_path / "s" / "plugin_config" / "files.json").write_text("garbage")
+    a = DeviceAgent(cfg)
+    a.device_id = "B"
+    a.plugins.list_ids = lambda: ["files"]
+
+    async def down(device_id, plugin_id):
+        raise RuntimeError("offline")
+    a.api.get_plugin_config = down
+    with caplog.at_level("ERROR"):
+        await a._sync_plugin_configs()
+    assert a.config_store.problems == ["files"] and "still runs on its default settings" in caplog.text

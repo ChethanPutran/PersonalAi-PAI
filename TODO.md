@@ -17,7 +17,7 @@ Not started. Items are grouped by area; nothing here is a known regression.
 
 ## Plugin settings and devices
 - [ ] On reconnect the device applies the backend's saved settings even if a live `plugin.config` frame was refused; decide whether that is right.
-- [ ] Linux device: a corrupt local settings file is skipped silently; surface it to the user.
+- [x] Linux device: a corrupt local settings file is set aside as `<plugin>.json.corrupt`, reported at ERROR level (once), and replaced by the server's settings after connecting; if the server is unreachable the device says the plugin runs on defaults. Open: the app does not show it (the device has no channel for a notice yet).
 - [ ] Android 10 and older: shared-folder writes depend on the existing storage permission; verify on an old device.
 - [ ] Confirm the Linux native files plugin really reads `PAI_FILES_ROOTS` (the `;` separator is confirmed, the reading was assumed).
 
