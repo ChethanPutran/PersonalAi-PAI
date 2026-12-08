@@ -89,6 +89,9 @@ class EventType(StrEnum):
     PLUGIN_OPERATION = "plugin.operation"
     PLUGIN_RECONCILED = "plugin.reconciled"
 
+    # Managed cloud servers
+    MANAGED_SERVER_UPDATED = "managed_server.updated"
+
     # Chat
     CHAT_DELTA = "chat.delta"
     CHAT_REPLY_DONE = "chat.reply_done"

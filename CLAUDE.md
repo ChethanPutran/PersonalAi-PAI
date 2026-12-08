@@ -399,6 +399,14 @@ Things that bit before, so they do not come back:
 - The terminal page is the ONE admin page with `style-src 'unsafe-inline'` (xterm.js injects `<style>` at run time); scripts stay `'self'`. xterm.js is vendored in `src/pai/api/admin/static/vendor/` (no CDN).
 - Tests: `.venv/bin/python -m pytest tests/server/test_terminal_api.py device/tests/test_terminal.py -q`; `node --test tests/admin/js/terminal_client.test.mjs`; `flutter test test/terminal`.
 
+## Managed cloud server
+
+- One PAI-run container per user running `pai-device` (`src/pai/managed_servers/`, see its README): `ManagedServerService`
+  (create/start/stop/destroy, idle auto-stop, reconcile), a `ServerProvider` seam with a Docker implementation, config group
+  `managed_servers` (off by default). One per user (UNIQUE `managed_servers.user_id`). The container only gets a single-use
+  enrollment token (see "Device credentials"), never a password. A stopped server keeps its volume. Device switches stay on the
+  device record. Phase 2 = service layer; routes, sidecar and UI come next. Tests: `.venv/bin/python -m pytest tests/managed_servers -q`.
+
 ## File transfer between devices
 
 - `transfer.send` (builtin, `src/pai/transfer/`, see its README) relays one file source device -> server -> destination device in resumable, checksummed chunks; the user is asked first (a built-in opts in with `requires_confirmation`; remembered approvals must pin `path` + `to_device`). Each `pai-device` enforces its own folder rules; received files never overwrite or become executable. Every transfer carries percent / speed / ETA / elapsed and is pushed live as `transfer.progress` frames. Tests: `.venv/bin/python -m pytest tests/transfer tests/consent/test_builtin_confirmation.py device/tests/test_transfer.py -q`.

@@ -76,6 +76,7 @@ class PAIAppContext:
     admin: Optional[AdminService] = None
     agents: Optional[AgentRuntime] = None          # long-running ReAct agents (pai.agent)
     transfers: Optional[Any] = None                # TransferService: relay a file between the user's devices (pai.transfer)
+    managed_servers: Optional[Any] = None          # ManagedServerService: the user's PAI-run cloud server (pai.managed_servers)
     terminal: Optional[Any] = None                 # TerminalService: live shell on a device, opened by the owner (pai.terminal)
     channels: Optional[Any] = None                 # ChannelService: live log channels, started by the user in the app (pai.channels)
     watches: Optional[Any] = None                  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
@@ -402,6 +403,28 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     terminal_service = TerminalService(send_to_device=device_manager.send, audit=_terminal_audit)
 
+    # The user's PAI-managed cloud server: one container running pai-device (off until `managed_servers.enabled`).
+    from pai.managed_servers import ManagedServerService
+    from pai.managed_servers.docker_provider import DockerProvider
+    from pai.transfer.service import ACTIVE as _TRANSFER_ACTIVE
+    ms_cfg = config.managed_servers
+
+    async def _server_busy(user_id: str, device_id: str) -> bool:
+        """Something is still using the cloud server: an open terminal, an active watch or a transfer."""
+        if terminal_service.list(user_id, device_id):
+            return True
+        if any(w["device_id"] == device_id for w in watch_service.list(user_id, active_only=True)):
+            return True
+        return any(t["status"] in _TRANSFER_ACTIVE and device_id in (t["from_device"], t["to_device"])
+                   for t in transfer_service.list(user_id))
+
+    managed_servers = ManagedServerService(
+        config=ms_cfg, devices=device_manager, session_factory=database.sessionmaker, event_bus=event_bus,
+        busy=_server_busy,
+        provider=DockerProvider(docker_host=ms_cfg.docker_host, network=ms_cfg.network, runtime=ms_cfg.runtime,
+                                enforce_disk_quota=ms_cfg.enforce_disk_quota))
+    device_manager.on_activity(managed_servers.touch)
+
     transfer_caps = build_transfer_capabilities(transfer_service, artifact_store)
     for cap in transfer_caps:
         builtin_registry.register(cap)
@@ -460,6 +483,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         transfers=transfer_service,
         channels=channel_service,
         terminal=terminal_service,
+        managed_servers=managed_servers,
         updates=update_service,
         model_registry=model_registry,
         running_settings=running_settings,

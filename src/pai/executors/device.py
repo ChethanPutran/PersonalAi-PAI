@@ -206,6 +206,7 @@ class DeviceExecutor(BaseExecutor):
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._pending[request_id] = fut
         try:
+            self.device_manager.note_activity(device_id)
             await self.device_manager.send(device_id,
                                            DeviceMessage(
                                                type=DeviceMessageType.INVOKE,
@@ -310,6 +311,7 @@ class DeviceExecutor(BaseExecutor):
             frame_trace.bind(request_id, device_id=device_id, task_id=task_id, capability=capability)
             t_sent = time.perf_counter()
             try:
+                self.device_manager.note_activity(device_id)
                 await self.device_manager.send(device_id, payload)
 
                 if timeout is not None:

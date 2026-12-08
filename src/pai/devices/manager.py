@@ -60,6 +60,18 @@ class DeviceManager(Manager):
         self.registry = DeviceRegistry()
         self._connections: Dict[str, DeviceConnection] = {}
         self._capability_router: Any = None
+        self._activity_hooks: List[Callable[[str], None]] = []
+
+    def on_activity(self, hook: Callable[[str], None]) -> None:
+        """Call ``hook(device_id)`` whenever work is sent to a device (the managed-server idle timer listens)."""
+        self._activity_hooks.append(hook)
+
+    def note_activity(self, device_id: str) -> None:
+        for hook in self._activity_hooks:
+            try:
+                hook(device_id)
+            except Exception as exc:            # a listener must never break an invocation
+                logger.debug("activity hook failed: {}", exc)
 
     # ------------------------------------------------------------------
     # Router wiring
