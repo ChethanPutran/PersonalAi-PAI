@@ -1023,12 +1023,14 @@ class TaskOrchestrator(Manager):
 
             # ── 5. Render via registry (was: inline system_prompt + user_msg) ──
             template = self.prompts.get("chat.reply")
+            # The guard's output, not the originals: boundary tokens in any of them are already escaped, so none of
+            # them can close its own envelope and start writing instructions.
             prompt = template.render(
-                goal=goal,
+                goal=inspection.user_text,
                 capability_block=capability_block,
-                memory_block=memory_block,
-                history_block=history_block,
-                prior_results_block=prior_results_block,
+                memory_block=inspection.memory_block,
+                history_block=inspection.history_block,
+                prior_results_block=inspection.tool_results_block,
                 tone=tone,
                 is_retry=is_retry,
                 modality=modality,

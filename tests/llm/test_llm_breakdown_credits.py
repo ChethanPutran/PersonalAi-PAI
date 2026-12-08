@@ -162,7 +162,7 @@ async def test_decomposer_sends_its_prompt_parts_with_the_planner_request():
 
     class Guard:
         def inspect_request(self, **kw):
-            return SimpleNamespace(memory_block="REMEMBER " * 30, history_block="EARLIER " * 20)
+            return SimpleNamespace(user_text=kw.get("user_text", ""), memory_block="REMEMBER " * 30, history_block="EARLIER " * 20)
 
         def sanitize_response(self, raw_text, **kw):
             return SimpleNamespace(clean_text=raw_text)
