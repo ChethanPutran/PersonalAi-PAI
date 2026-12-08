@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.transfer.artifacts import ArtifactError, ArtifactStore
-from pai.transfer.service import SERVER, TransferError, TransferService
+from pai.transfer.service import SERVER, TransferError, TransferService, clean_filename
 from pai.watch.builtins import _resolve_device
 
 
@@ -20,7 +20,9 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
     async def _send(params: Dict[str, Any], *, user_id: str, task: Any = None, **_):
         source = (getattr(task, "metadata", None) or {}).get("source_device_id")
         to_device = await _device_id(service, user_id, params.get("to_device"), None, "destination")
-        from_device = await _device_id(service, user_id, params.get("from_device"), source, "source")
+        wanted_from = str(params.get("from_device") or "").strip().lower()
+        from_device = SERVER if wanted_from == SERVER else \
+            await _device_id(service, user_id, params.get("from_device"), source, "source")
         try:
             view = await service.create(user_id, from_device=from_device, to_device=to_device,
                                         path=str(params.get("path") or ""), dest_path=params.get("dest_path") or None,
@@ -45,6 +47,18 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
         except ArtifactError as exc:
             raise ValueError(str(exc)) from exc
         return {"name": art.name, "size_bytes": art.size, "media_type": art.media_type, "sha256": art.sha256}
+
+    async def _create(params: Dict[str, Any], *, user_id: str, **_):
+        name = clean_filename(str(params.get("name") or ""))
+        content = params.get("content")
+        if not isinstance(content, str):
+            raise ValueError("content must be text")
+        try:
+            art = artifacts.create(user_id, content.encode("utf-8"), name=name)
+        except ArtifactError as exc:
+            raise ValueError(str(exc)) from exc
+        return {"file": art.id, "name": art.name, "size_bytes": art.size, "media_type": art.media_type, "sha256": art.sha256,
+                "hint": "The file is held by the server for about an hour. A later task can take it as {\"$ref\": {\"task\": \"<id>\"}}."}
 
     async def _status(params: Dict[str, Any], *, user_id: str, **_):
         tid = params.get("transfer_id")
@@ -101,6 +115,18 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
             id="transfer.cancel", description="Cancel a file transfer that is still in progress.",
             parameters={"type": "object", "properties": tid, "required": ["transfer_id"]}, handler=_cancel),
     ] + ([BuiltinCapability(
+        id="file.create",
+        description=("Make a text file on the server (a report, a script, a list, notes) and keep it for about an hour so "
+                     "later tasks can use it. To get it onto a device, a later files.* task takes it as a reference "
+                     "(e.g. files.copy with source {\"$ref\": {\"task\": \"<id>\"}} and a destination); the user is "
+                     "asked before it is copied there. Not saved anywhere permanent. Text only, up to 256 KiB."),
+        parameters={"type": "object", "properties": {
+            "name": {"type": "string", "description": "File name, e.g. report.txt."},
+            "content": {"type": "string", "description": "The text to write."}}, "required": ["name", "content"]},
+        output={"type": "object", "properties": {"file": {"type": "string", "description": "the file; reference the whole task"},
+                                                 "name": {"type": "string"}, "size_bytes": {"type": "integer"},
+                                                 "media_type": {"type": "string"}, "sha256": {"type": "string"}}},
+        handler=_create), BuiltinCapability(
         id="file.inspect",
         description="Name, size, media type and sha256 of a file an earlier task produced (e.g. a photo) once it is on the server. `file` takes a file from an earlier task: {\"$ref\": {\"task\": \"<id>\"}}.",
         parameters={"type": "object", "properties": {"file": {"type": "string", "x-pai-kind": "file",

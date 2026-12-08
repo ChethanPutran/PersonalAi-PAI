@@ -20,6 +20,7 @@ from typing import Callable, Dict, Optional
 ID_RE = re.compile(r"^art_[0-9a-f]{16}$")
 DEFAULT_TTL_SECONDS = 3600.0
 MAX_PER_USER = 20
+MAX_CREATED_BYTES = 256 * 1024
 
 
 class ArtifactError(Exception):
@@ -65,6 +66,22 @@ class ArtifactStore:
                        path=dest, expires_at=self._clock() + self._ttl)
         self._items[art_id] = art
         return art
+
+    def create(self, user_id: str, data: bytes, *, name: str) -> Artifact:
+        """A file the SERVER made (file.create): written here, then held exactly like one a device staged."""
+        import hashlib
+        if len(data) > MAX_CREATED_BYTES:
+            raise ArtifactError(f"a file made by a task can be at most {MAX_CREATED_BYTES // 1024} KiB")
+        tmp = self._dir / f"art_tmp_{uuid.uuid4().hex[:16]}"
+        self._dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        try:
+            return self.add(user_id, tmp, name=name, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def get(self, user_id: str, art_id: str) -> Artifact:
         self.sweep()

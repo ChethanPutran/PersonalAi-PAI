@@ -264,7 +264,7 @@ Tests: `tests/planning/test_task_references.py`, `tests/prompts/test_goal_decomp
 - A transfer to the SERVER (`to_device == "server"`, `TransferService.create`) is the relay's upload leg only: after the size and sha256 check the blob is MOVED into the store and the transfer is `done` with `saved_as = art_...`. No destination device, no second leg.
 - Builtin `transfer.stage` (HIGH risk, asks the user, remembered approval pins `path` + `from_device`; `transfer.*` is never an agent tool or a reference target) starts that transfer. `FileStager` uses it when the task's target is the built-in sentinel `self`, so a server-side task gets the artifact id where the file path was.
 - `file.inspect` (builtin; only registered when a store exists) returns name, size, media type, sha256 of an artifact. It is the first server-side consumer, and shows the whole chain: photo on the phone -> `transfer.stage` (approval) -> `file.inspect`.
-- Image input to models is built (section 25). Still open: server -> device copies, server-produced files.
+- Image input to models is built (section 25). Server-produced files and server -> device copies are section 26.
 
 ## 23. Implementation notes: taint tracking
 
@@ -292,3 +292,11 @@ Tests: `tests/planning/test_task_references.py`, `tests/prompts/test_goal_decomp
 - Builtin `image.describe` (`pai/vision/`, README there): `image` is a file parameter (in `FILE_PARAMETERS`, `x-pai-kind: file`), so a photo from `camera.capture`/`screen.capture` reaches it through `$ref`, and the existing staging (`transfer.stage`, artifact store) brings it to the server. It reads the type from the bytes, refuses a model with `vision: disabled`, calls route `vision` (`llm_routes.vision`, unset = default model), runs the answer through `PromptGuard.sanitize_response`, and returns `{text, media_type, size_bytes, model}` (declared output shape).
 - It asks every time (the picture goes to the model provider) and its output is untrusted for taint tracking. A photo plan therefore has two prompts: the copy to the server and the send to the model.
 - Not done: images from the chat input box, more than one image per call, vision for agents, a size reduction before sending.
+
+## 26. Implementation notes: server-produced files and server -> device copies
+
+- `file.create` (builtin, LOW risk, only registered when the `ArtifactStore` exists): writes a text file (up to 256 KiB, name cleaned to a bare file name) into the store as the caller's own artifact (`ArtifactStore.create`, same 1 h TTL, 20 per user, 0600). Its output is `{file: art_..., name, size_bytes, media_type, sha256}`. Output is untrusted by default (taint), so a consumer of its file is tainted like any other.
+- `planning/artifacts.py` `SERVER_PRODUCERS` (`file.create` -> `/file`): `file_from_output` gives a handle on the pseudo device `self` whose path is the artifact id (only a real `art_<16 hex>` id is accepted, never a path). A server-side consumer (`file.inspect`, `image.describe`) needs no copy.
+- A device consumer (`files.read|stat|copy|move`) is placed by the router; `FileStager` sees the file on `self` and runs a real `transfer.send` with `from_device: "server"`. `TransferService._create_from_server` checks that the caller owns the artifact, the destination device (owner, remote-use switch unless the request comes from that device, online, Files plugin), copies the blob into the relay (the artifact stays until it expires) and sends `transfer.download`. Only the download leg exists. The user is asked first, as for every `transfer.send`; the device applies its own folder rules and never overwrites.
+- `transfer.*` is still never a reference target: delivery to a chosen place is `files.copy` with `source` = the file reference and a `destination` written in the plan.
+- Tests: `.venv/bin/python -m pytest tests/transfer/test_server_produced_files.py -q`.
