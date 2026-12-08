@@ -30,11 +30,14 @@ class OrchestratorConfig(BaseModel):
     # fresh once-only approval when it reaches an action that asks for approval (planning/taint.py). Leave it on.
     task_reference_taint: bool = Field(default=True)
     fast_route_timeout_seconds: float = Field(default=2.5, gt=0.2)
-    max_concurrent_tasks: int = Field(default=5)
-    task_timeout_seconds: int = Field(default=300)  # 5 minutes
-    enable_task_retry: bool = Field(default=True)
-    retry_delay_seconds: int = Field(default=10)  # 10 seconds
-    max_task_retries: int = Field(default=3)
-    enable_reflection: bool = Field(default=True)
+    # NOT READ ANYWHERE (kept only so existing config files and saved settings still load). Use instead:
+    #   max_concurrent_tasks -> executor.max_concurrent_tasks, task_timeout_seconds -> the capability's timeoutSeconds
+    #   (manifest) or the plan's per-task timeout, retries -> tasks.retry_attempts / tasks.retry_delay.
+    max_concurrent_tasks: int = Field(default=5, description="No effect. Use executor.max_concurrent_tasks.")
+    task_timeout_seconds: int = Field(default=300, description="No effect. A task's timeout comes from its capability (timeoutSeconds) or its plan.")
+    enable_task_retry: bool = Field(default=True, description="No effect. Set tasks.retry_attempts to 0 to turn retries off.")
+    retry_delay_seconds: int = Field(default=10, description="No effect. Use tasks.retry_delay.")
+    max_task_retries: int = Field(default=3, description="No effect. Use tasks.retry_attempts.")
+    enable_reflection: bool = Field(default=True, description="No effect: nothing reflects on a finished task yet.")
     
 
