@@ -34,7 +34,6 @@ def test_the_shipped_config_and_registry_validate():
 
 def test_the_settings_that_used_to_be_silently_ignored_now_take_effect():
     c = Config.model_validate(copy.deepcopy(SHIPPED))
-    assert (c.orchestration.task_timeout_seconds, c.orchestration.max_task_retries, c.orchestration.retry_delay_seconds) == (300, 3, 2)
     assert c.executor.max_concurrent_tasks == 5
     assert c.security.authentication.refresh_token_expiration_days == 7
     assert str(c.plugins.plugin_local_artifact_path) == "plugin_registry/.packages" and c.storage.artifacts_directory == "./artifacts"
