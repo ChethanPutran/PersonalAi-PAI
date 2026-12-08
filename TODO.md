@@ -71,8 +71,8 @@ Goal: push a fix to git and have the server and every device pick it up without 
 - [ ] Add confirmation dialogs for destructive actions (e.g., deleting a document, removing a device) in the Flutter client.
 - [ ] Add images to assets folder and update the README with screenshots of the Flutter client and admin panel and website.
 - [ ] Replace emoji icons with proper icons in the Flutter client/ web interface for better visual consistency.
-- [ ] Now when we navigate between tabs it not smoothly transitions. Add smooth transitions between tabs in the Flutter client for better user experience.
-- [ ] Takes too time to transition between tabs in the Flutter client. Optimize the performance of tab transitions for a smoother experience.
+- [x] Now when we navigate between tabs it not smoothly transitions. Add smooth transitions between tabs in the Flutter client for better user experience.
+- [x] Takes too time to transition between tabs in the Flutter client. Optimize the performance of tab transitions for a smoother experience.
 
 
 ## Documentation and onboarding (found while rewriting the README)
