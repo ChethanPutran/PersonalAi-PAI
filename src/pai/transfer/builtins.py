@@ -4,7 +4,8 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from pai.orchestration.builtin_capabilities import BuiltinCapability
-from pai.transfer.service import TransferError, TransferService
+from pai.transfer.artifacts import ArtifactError, ArtifactStore
+from pai.transfer.service import SERVER, TransferError, TransferService
 from pai.watch.builtins import _resolve_device
 
 
@@ -15,7 +16,7 @@ async def _device_id(service: TransferService, user_id: str, wanted: Optional[st
         raise ValueError(str(exc).replace("watch it on", f"use as the {what}")) from exc
 
 
-def build_transfer_capabilities(service: TransferService) -> list[BuiltinCapability]:
+def build_transfer_capabilities(service: TransferService, artifacts: Optional[ArtifactStore] = None) -> list[BuiltinCapability]:
     async def _send(params: Dict[str, Any], *, user_id: str, task: Any = None, **_):
         source = (getattr(task, "metadata", None) or {}).get("source_device_id")
         to_device = await _device_id(service, user_id, params.get("to_device"), None, "destination")
@@ -27,6 +28,23 @@ def build_transfer_capabilities(service: TransferService) -> list[BuiltinCapabil
         except TransferError as exc:
             raise ValueError(str(exc)) from exc
         return {**view, "hint": "It is being copied now; I will notify you when it arrives. Ask me for the status any time."}
+
+    async def _stage(params: Dict[str, Any], *, user_id: str, task: Any = None, **_):
+        source = (getattr(task, "metadata", None) or {}).get("source_device_id")
+        from_device = await _device_id(service, user_id, params.get("from_device"), source, "source")
+        try:
+            view = await service.create(user_id, from_device=from_device, to_device=SERVER,
+                                        path=str(params.get("path") or ""), source_device_id=source)
+        except TransferError as exc:
+            raise ValueError(str(exc)) from exc
+        return {**view, "hint": "It is being copied to the server for a task; saved_as is the id the task uses."}
+
+    async def _inspect(params: Dict[str, Any], *, user_id: str, **_):
+        try:
+            art = artifacts.get(user_id, str(params.get("file") or ""))
+        except ArtifactError as exc:
+            raise ValueError(str(exc)) from exc
+        return {"name": art.name, "size_bytes": art.size, "media_type": art.media_type, "sha256": art.sha256}
 
     async def _status(params: Dict[str, Any], *, user_id: str, **_):
         tid = params.get("transfer_id")
@@ -64,10 +82,28 @@ def build_transfer_capabilities(service: TransferService) -> list[BuiltinCapabil
             handler=_send, requires_confirmation=True,
             confirmation_reason="Copy a file from one of your devices to another"),
         BuiltinCapability(
+            id="transfer.stage",
+            description=(
+                "Copy a file from one of the user's devices to the SERVER so a server-side task can use it. Only for "
+                "that; to move a file to another device use transfer.send. `saved_as` in the result is the id of the "
+                "server-held file (it expires after about an hour)."),
+            parameters={"type": "object", "properties": {
+                "path": {"type": "string", "description": "Absolute path of the file on the source device."},
+                "from_device": {"type": "string", "description": "Source device name or id (default: this request's device)."},
+            }, "required": ["path"]},
+            handler=_stage, requires_confirmation=True,
+            confirmation_reason="Copy a file from one of your devices to the server"),
+        BuiltinCapability(
             id="transfer.status",
             description="How a file transfer between devices is going (uploading, waiting, arrived, failed). With no id: the latest ones.",
             parameters={"type": "object", "properties": tid}, handler=_status),
         BuiltinCapability(
             id="transfer.cancel", description="Cancel a file transfer that is still in progress.",
             parameters={"type": "object", "properties": tid, "required": ["transfer_id"]}, handler=_cancel),
-    ]
+    ] + ([BuiltinCapability(
+        id="file.inspect",
+        description="Name, size, media type and sha256 of a file an earlier task produced (e.g. a photo) once it is on the server. `file` takes a file from an earlier task: {\"$ref\": {\"task\": \"<id>\"}}.",
+        parameters={"type": "object", "properties": {"file": {"type": "string", "x-pai-kind": "file",
+                                                                "description": "A file from an earlier task."}},
+                    "required": ["file"]},
+        handler=_inspect)] if artifacts is not None else [])

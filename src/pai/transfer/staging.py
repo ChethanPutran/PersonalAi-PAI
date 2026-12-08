@@ -20,6 +20,9 @@ from pai.planning.artifacts import FILE_REFS_KEY
 from pai.transfer.service import DONE, TransferError, TransferService
 
 
+BUILTIN_DEVICE = "self"        # target id the router gives built-in (server-side) capabilities
+
+
 class StagingError(ValueError):
     """The file could not be brought to the device the task runs on."""
 
@@ -49,8 +52,12 @@ class FileStager:
         return dataclasses.replace(spec, parameters=params, metadata=metadata)
 
     async def _copy(self, spec: Any, param: str, path: str, source: str, target: str, context: Any, TaskSpec: Any) -> str:
-        send = TaskSpec(id=f"{spec.id}:stage:{param}", name="Copy a file between your devices", capability="transfer.send",
-                        parameters={"path": path, "from_device": source, "to_device": target})
+        if target == BUILTIN_DEVICE:       # a server-side task: the file is held by the server (ArtifactStore)
+            send = TaskSpec(id=f"{spec.id}:stage:{param}", name="Copy a file to the server", capability="transfer.stage",
+                            parameters={"path": path, "from_device": source})
+        else:
+            send = TaskSpec(id=f"{spec.id}:stage:{param}", name="Copy a file between your devices", capability="transfer.send",
+                            parameters={"path": path, "from_device": source, "to_device": target})
         result = await self._run_task(send, context=context, wait=True)
         if result is None or not getattr(result, "success", False):
             raise StagingError(getattr(result, "error", None) or "the transfer was not started (declined or refused)")

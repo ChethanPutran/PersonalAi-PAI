@@ -255,3 +255,11 @@ Tests: `tests/planning/test_task_references.py`, `tests/prompts/test_goal_decomp
 - `transfer/staging.py` `FileStager` runs a REAL `transfer.send` task for each such file through `TaskManager.run`: the user is asked first (the dialog shows the real path and devices), authorization and audit apply, and both devices apply their folder rules. It then waits for the transfer (cancelled after 30 min) and gives the task the path where the file arrived (`saved_as`). Declined, failed, cancelled or timed-out copies fail the task with a plain `reference_needs_transfer: ...` reason.
 - The model never chooses a device or path. Server-side consumers (not a transfer device) still fail; that and `ArtifactStore` are Phase 3 part 2.
 - Found while wiring: `app_context` constructs `TaskOrchestrator` without `orchestrator_config`, so `orchestration.*` in config.yaml was never applied. The reference flags are now applied from config in `app_context`; passing the whole config changes other defaults and is a separate change (TODO).
+
+## 22. Implementation notes: Phase 3 (part 2)
+
+- `transfer/artifacts.py` `ArtifactStore`: per-user, ids `art_<16 hex>` (never paths), owner checked on every read, 0600 files, TTL 1 h, 20 per user, leftovers deleted at start. `data/artifacts/`.
+- A transfer to the SERVER (`to_device == "server"`, `TransferService.create`) is the relay's upload leg only: after the size and sha256 check the blob is MOVED into the store and the transfer is `done` with `saved_as = art_...`. No destination device, no second leg.
+- Builtin `transfer.stage` (HIGH risk, asks the user, remembered approval pins `path` + `from_device`; `transfer.*` is never an agent tool or a reference target) starts that transfer. `FileStager` uses it when the task's target is the built-in sentinel `self`, so a server-side task gets the artifact id where the file path was.
+- `file.inspect` (builtin; only registered when a store exists) returns name, size, media type, sha256 of an artifact. It is the first server-side consumer, and shows the whole chain: photo on the phone -> `transfer.stage` (approval) -> `file.inspect`.
+- Still open: image input to models (the LLM layer is text-only), server -> device copies, server-produced files.

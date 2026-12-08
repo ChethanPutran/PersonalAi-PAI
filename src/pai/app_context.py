@@ -377,8 +377,11 @@ def create_app_context(config: Config) -> PAIAppContext:
         installed = {p["plugin_id"] for p in await plugin_manager.list_device_plugins(device_id) if p.get("is_installed")}
         return any(pid in installed for pid in FILES_PLUGIN_IDS)
 
+    from pai.transfer.artifacts import ArtifactStore
+    artifact_store = ArtifactStore(_Path("data/artifacts"))
+    artifact_store.start()
     transfer_service = TransferService(
-        directory=_Path("data/transfers"), devices=device_manager, has_files_plugin=_has_files_plugin,
+        directory=_Path("data/transfers"), devices=device_manager, has_files_plugin=_has_files_plugin, artifacts=artifact_store,
         notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager))
     # Live log channels. NOT a capability: only a user's explicit action in the app (REST) starts one, never chat, a
     # schedule or an agent. The ``channel.`` prefix is also denied to agents.
@@ -398,7 +401,7 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     terminal_service = TerminalService(send_to_device=device_manager.send, audit=_terminal_audit)
 
-    transfer_caps = build_transfer_capabilities(transfer_service)
+    transfer_caps = build_transfer_capabilities(transfer_service, artifact_store)
     for cap in transfer_caps:
         builtin_registry.register(cap)
     task_manager.confirming_builtins.update({c.id: c.confirmation_reason for c in transfer_caps if c.requires_confirmation})
