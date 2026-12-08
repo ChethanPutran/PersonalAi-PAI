@@ -70,6 +70,13 @@ abstract final class PaiBreakpoints {
   static const tablet = 720.0;
   static const desktop = 1100.0;
   static bool isWide(BuildContext c) => MediaQuery.sizeOf(c).width >= tablet;
+
+  /// Wide enough for the navigation rail to show its labels beside the icons.
+  static bool isDesktop(BuildContext c) => MediaQuery.sizeOf(c).width >= desktop;
+
+  /// Screens stop growing here: a list or form 1800 px wide is hard to read, so on big windows the
+  /// content stays this wide and centred.
+  static const contentMaxWidth = 1000.0;
 }
 
 /// Shared text-scale-safe minimum touch target.
