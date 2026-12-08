@@ -582,6 +582,12 @@ class DeviceAgent:
             if isinstance(eff, dict) and eff != self.plugin_configs.get(plugin_id):
                 self._set_plugin_config(plugin_id, eff)
                 logger.info("Settings of %s synced from the backend", plugin_id)
+            if plugin_id in self.config_store.problems and isinstance(eff, dict):
+                self.config_store.problems.remove(plugin_id)
+                logger.info("The unreadable local settings of %s were replaced by the ones saved on the server", plugin_id)
+        for plugin_id in self.config_store.problems:
+            logger.error("Plugin %r still runs on its default settings: its local settings file was unreadable and the "
+                         "server's could not be fetched. Open the plugin's settings in the app and save them again.", plugin_id)
 
     # ------------------------------------------------------------------
     # Document index (runs beside the WS loop; file work happens in a worker thread)
