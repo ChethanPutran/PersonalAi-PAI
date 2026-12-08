@@ -11,7 +11,7 @@ Not started. Items are grouped by area; nothing here is a known regression.
 
 ## Document search (RAG)
 - [ ] PDF text extraction on Android (docx and text only today). Needs a Dart or native library (e.g. pdfbox-android via the plugin channel) and a test on a real phone; skip encrypted and scanned PDFs with a reason. Remove `kPdfSupportNote` afterwards.
-- [ ] "Append" option on the document upload API so files longer than 400 chunks can be indexed in parts.
+- [x] Files longer than 400 chunks are indexed in parts: `POST /documents/index` files take `start` (0 = replace, N = append from chunk N, up to 2000 per file); `pai-device` sends them that way and records a file only after its last part.
 - [ ] Try real PDF extraction on Linux (`pypdf` is not installed in this environment, so it is untested).
 - [ ] Check real search relevance with the embedding model on real documents.
 
