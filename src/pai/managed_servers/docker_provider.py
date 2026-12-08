@@ -73,7 +73,10 @@ class DockerProvider:
         await self._docker_cmd("volume", "create", spec.volume)
         await self._docker_cmd("rm", "-f", spec.name, check=False)           # a stale one of the same name
         # The secrets go through a 0600 file, not argv (visible in `ps`), and the file is gone right after.
-        fd, path = tempfile.mkstemp(prefix="pai-srv-", suffix=".env")
+        try:
+            fd, path = tempfile.mkstemp(prefix="pai-srv-", suffix=".env")
+        except OSError as exc:
+            raise ProviderError(f"cannot write the temporary environment file ({exc.strerror or exc})") from exc
         try:
             with os.fdopen(fd, "w") as f:
                 f.write("".join(f"{k}={v}\n" for k, v in spec.env.items() if "\n" not in f"{k}{v}"))

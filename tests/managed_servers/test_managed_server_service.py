@@ -17,59 +17,10 @@ from pai.managed_servers import (  # noqa: E402
     ContainerState, ManagedServerError, ManagedServerService, ProviderError, ServerSwitches,
 )
 from pai.server.factory import create_application  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).parent))
+from ms_fakes import Devices, FakeProvider  # noqa: E402
 from pai.storage.models import ManagedServerModel  # noqa: E402
-
-
-class Devices:
-    """The real DeviceManager, except that "connected" (a live WebSocket) is whatever the fake container says."""
-
-    def __init__(self, real):
-        self._real, self.connected = real, set()
-
-    def __getattr__(self, name):
-        return getattr(self._real, name)
-
-    async def is_connected(self, device_id):
-        return device_id in self.connected
-
-
-class FakeProvider:
-    name = "fake"
-
-    def __init__(self, svc_ref):
-        self.svc = svc_ref
-        self.mode = "connect"                    # connect | never | exit | fail
-        self.specs, self.containers, self.volumes, self.destroyed, self.stopped = [], set(), set(), [], []
-
-    async def start(self, spec):
-        if self.mode == "fail":
-            raise ProviderError("image not found")
-        self.specs.append(spec)
-        self.volumes.add(spec.volume)
-        self.containers.add(spec.name)
-        if self.mode == "connect":
-            row = await self.svc["svc"]._get(spec.labels["pai.server"])
-            devices = self.svc["svc"]._devices
-            devices.connected.add(row.device_id)
-            await devices.update_status(row.device_id, DeviceStatus.ONLINE)
-
-    async def stop(self, container):
-        self.stopped.append(container)
-        self.containers.discard(container)
-        self.svc["svc"]._devices.connected.clear()
-
-    async def destroy(self, container, volume):
-        self.destroyed.append((container, volume))
-        self.containers.discard(container)
-        self.volumes.discard(volume)
-
-    async def state(self, container):
-        if container not in self.containers:
-            return ContainerState.MISSING
-        return ContainerState.STOPPED if self.mode == "exit" else ContainerState.RUNNING
-
-    async def logs(self, container, tail=100):
-        return "log line"
 
 
 @pytest.fixture(scope="module")
@@ -333,3 +284,23 @@ def test_stop_and_start_without_a_server_say_so(kit):
 def test_config_rejects_a_default_preset_that_does_not_exist():
     with pytest.raises(ValueError):
         ManagedServersConfig(default_preset="nope")
+
+
+def test_unconfigured_provider_explains_itself_and_never_rewrites_records(kit):
+    from pai.managed_servers.provider import UnconfiguredProvider
+    create(kit)
+    assert get(kit)["status"] == "running"
+    kit.svc._provider = UnconfiguredProvider()
+    go(kit, kit.svc.reconcile)                                  # cannot tell what is running: leave the record alone
+    assert get(kit)["status"] == "running"
+    go(kit, kit.svc.destroy, kit.uid); settle(kit)
+    got = get(kit)
+    assert got["status"] == "failed" and "PAI_PROVISIONER_TOKEN" in got["error"]
+
+
+def test_starting_with_no_provisioner_secret_fails_with_what_to_set(kit):
+    from pai.managed_servers.provider import UnconfiguredProvider
+    kit.svc._provider = UnconfiguredProvider()
+    create(kit)
+    got = get(kit)
+    assert got["status"] == "failed" and "PAI_PROVISIONER_TOKEN" in got["error"]

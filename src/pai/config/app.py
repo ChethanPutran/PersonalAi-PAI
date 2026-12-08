@@ -111,6 +111,10 @@ class SecretSettings(BaseSettings):
         repr=False,
     )
 
+    # Shared secret with the pai-provisioner sidecar (managed cloud servers). Only needed when managed_servers is enabled
+    # with provider "remote". `openssl rand -hex 32`.
+    provisioner_token: str = Field(default="", validation_alias="PAI_PROVISIONER_TOKEN", repr=False)
+
     # Signs login tokens (HS256). Must be at least 32 characters and not a placeholder: `openssl rand -hex 32`.
     # Checked at startup by pai.security.tokens.auth.configure_jwt_secret.
     jwt_secret: str = Field(

@@ -86,3 +86,13 @@ def test_state_and_idempotent_stop_and_destroy():
     assert any(c[1] == "rm" for c in rec.calls)
     with pytest.raises(ProviderError):
         run(DockerProvider(runner=Recorder({"volume": (1, "volume is in use")})).destroy("c", "v"))
+
+
+def test_an_unwritable_temp_dir_is_a_clear_provider_error(monkeypatch):
+    import tempfile
+
+    def boom(*a, **k):
+        raise FileNotFoundError(2, "No usable temporary directory")
+    monkeypatch.setattr(tempfile, "mkstemp", boom)
+    with pytest.raises(ProviderError, match="temporary environment file"):
+        run(DockerProvider(runner=Recorder()).start(spec()))

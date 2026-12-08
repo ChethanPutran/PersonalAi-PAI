@@ -83,6 +83,7 @@ voice-local = [
 [project.scripts]
 
 pai = "pai.main:main"
+pai-provisioner = "pai.managed_servers.provisioner:main"
 
 # Plugin management
 bump-plugin = "scripts.bump_plugin:main"

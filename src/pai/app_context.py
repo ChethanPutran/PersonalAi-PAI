@@ -418,11 +418,23 @@ def create_app_context(config: Config) -> PAIAppContext:
         return any(t["status"] in _TRANSFER_ACTIVE and device_id in (t["from_device"], t["to_device"])
                    for t in transfer_service.list(user_id))
 
+    def _server_provider(cfg, token):
+        if cfg.provider == "remote":
+            from pai.managed_servers.provider import ProviderError, UnconfiguredProvider
+            from pai.managed_servers.remote_provider import RemoteProvider
+            try:
+                return RemoteProvider(cfg.provisioner_url, token)
+            except ProviderError:              # no secret yet: keep the backend up; every server call says why
+                if cfg.enabled:
+                    logger.error("managed_servers is enabled but PAI_PROVISIONER_TOKEN is not set")
+                return UnconfiguredProvider()
+        return DockerProvider(docker_host=cfg.docker_host, network=cfg.network, runtime=cfg.runtime,
+                              enforce_disk_quota=cfg.enforce_disk_quota)
+
     managed_servers = ManagedServerService(
         config=ms_cfg, devices=device_manager, session_factory=database.sessionmaker, event_bus=event_bus,
         busy=_server_busy,
-        provider=DockerProvider(docker_host=ms_cfg.docker_host, network=ms_cfg.network, runtime=ms_cfg.runtime,
-                                enforce_disk_quota=ms_cfg.enforce_disk_quota))
+        provider=_server_provider(ms_cfg, config.secrets.provisioner_token))
     device_manager.on_activity(managed_servers.touch)
 
     transfer_caps = build_transfer_capabilities(transfer_service, artifact_store)
