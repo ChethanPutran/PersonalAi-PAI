@@ -56,3 +56,9 @@ in config.yaml; `PAI_PROVISIONER_TOKEN` and `DOCKER_GID` in `.env`; `docker comp
 - Removing a server's device from the device list removes the server and its files: the UI must confirm (phase 4).
 
 Tests: `.venv/bin/python -m pytest tests/managed_servers -q`.
+
+## UI
+
+- App: Profile -> Devices -> "Cloud server" (`frontend/lib/cloud_server/cloud_server.dart` controller, `frontend/lib/ui/profile/cloud_server_section.dart`). It listens to the `managed_server.update` frame.
+- Web: the Settings page (`/account/settings`), `#cloud-server` panel. The cloud server's device cannot be removed from the device list; remove the server instead.
+- Switches are chosen at creation and changed afterwards through the device's own routes (`/devices/{id}/remote-access|terminal-access|log-streaming`).

@@ -3,6 +3,7 @@ import 'package:pai_mobile/device/repositories/device_repository.dart';
 import 'package:pai_mobile/models/device.dart';
 
 import '../../channels/log_streaming.dart';
+import '../../cloud_server/cloud_server.dart';
 import '../../device/remote_access.dart';
 import '../../models/user.dart';
 import '../../profile/account_service.dart';
@@ -13,6 +14,7 @@ import '../../updates/updates_screen.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import 'account_sections.dart';
+import 'cloud_server_section.dart';
 
 class ProfileScreen extends StatefulWidget {
   final ProfileService service;
@@ -35,6 +37,9 @@ class ProfileScreen extends StatefulWidget {
   /// Live device presence (online/offline pushed by the server). When null the list only changes on load/refresh.
   final DeviceRepository? deviceRepository;
 
+  /// The user's PAI-managed cloud server (Devices tab). When null the section is hidden.
+  final CloudServerController? cloudServer;
+
   const ProfileScreen({
     super.key,
     required this.service,
@@ -46,6 +51,7 @@ class ProfileScreen extends StatefulWidget {
     this.account,
     this.serverSection,
     this.deviceRepository,
+    this.cloudServer,
   });
 
   @override
@@ -64,10 +70,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.initState();
     widget.settings.addListener(_onSettings);
     widget.deviceRepository?.addListener(_onPresence);
+    widget.cloudServer?.addListener(_onCloudServer);
+    _cloudDeviceId = widget.cloudServer?.server?.deviceId;
     UpdateService.instance.start(
       api: widget.service.api,
     ); // app updates: background checks (Android)
     _load();
+  }
+
+  String? _cloudDeviceId;
+
+  /// The cloud server appeared or was removed: its device entry comes or goes, so reload the list quietly.
+  void _onCloudServer() {
+    final id = widget.cloudServer?.server?.deviceId;
+    if (id == _cloudDeviceId) return;
+    _cloudDeviceId = id;
+    if (mounted && _profile != null) _onDeviceRenamed('');
   }
 
   /// A device went online/offline: copy the live status onto our list (names, versions etc. stay as loaded).
@@ -98,6 +116,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void dispose() {
     widget.settings.removeListener(_onSettings);
     widget.deviceRepository?.removeListener(_onPresence);
+    widget.cloudServer?.removeListener(_onCloudServer);
     super.dispose();
   }
 
@@ -382,6 +401,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ];
       case _ProfileTab.devices:
         return [
+          if (widget.cloudServer != null)
+            _CollapsibleSection(
+              title: 'Cloud server',
+              children: [CloudServerSection(controller: widget.cloudServer!)],
+            ),
           _CollapsibleSection(
             title: 'My Devices (${_devices.length})',
             children: [
@@ -409,7 +433,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             action: () => widget.service.disconnectDevice(d.id),
                           )
                         : null,
-                    onRemove: !d.isCurrent
+                    isCloudServer: d.id == widget.cloudServer?.server?.deviceId,
+                    onRemove: (!d.isCurrent && d.id != widget.cloudServer?.server?.deviceId)
                         ? () => _confirm(
                             title: 'Remove device?',
                             message:
@@ -728,11 +753,16 @@ class _DeviceTile extends StatefulWidget {
   final VoidCallback? onDisconnect;
   final VoidCallback? onRemove;
 
+  /// This device is the user's PAI-managed cloud server: it is removed from the Cloud server card (which
+  /// says that its files go too), never as a plain device.
+  final bool isCloudServer;
+
   const _DeviceTile({
     required this.device,
     required this.settings,
     this.onDisconnect,
     this.onRemove,
+    this.isCloudServer = false,
   });
 
   @override
@@ -789,6 +819,10 @@ class _DeviceTileState extends State<_DeviceTile> {
                                     : HudStatus.offline,
                                 compact: true,
                               ),
+                              if (widget.isCloudServer) ...[
+                                const SizedBox(width: 8),
+                                Icon(Icons.cloud_outlined, size: 16, color: theme.colorScheme.primary),
+                              ],
                               if (d.isCurrent) ...[
                                 const SizedBox(width: 8),
                                 Container(

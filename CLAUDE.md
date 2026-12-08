@@ -407,7 +407,7 @@ Things that bit before, so they do not come back:
   enrollment token (see "Device credentials"), never a password. A stopped server keeps its volume. Device switches stay on the
   device record. Routes: `/servers/*` (`pai.api.routes.servers`). **Only `pai-provisioner` (`docker/Dockerfile.provisioner`, compose profile
   `cloud-servers`) holds the Docker socket**: the backend (`provider: remote`) asks it over HTTP + `PAI_PROVISIONER_TOKEN` and it enforces image, limits,
-  names and env itself, so a compromised backend cannot request a privileged container. Deleting the server's device deletes the server. UI is next.
+  names and env itself, so a compromised backend cannot request a privileged container. Deleting the server's device deletes the server. UI: Profile -> Devices in the app (`frontend/lib/cloud_server/`, `ui/profile/cloud_server_section.dart`, `flutter test test/cloud_server test/ui/cloud_server_section_test.dart`) and the web Settings page (`#cloud-server` in `api/user/settings.html`); both create with a size preset, idle timeout and the four switches, and change switches later through the device routes.
   Tests: `.venv/bin/python -m pytest tests/managed_servers -q`.
 
 ## File transfer between devices

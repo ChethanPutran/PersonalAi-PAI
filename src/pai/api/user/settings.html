@@ -379,6 +379,7 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
         <div><b>Remote access is off by default.</b> Until you switch it on for a device, nothing outside that device
           (your other devices, the web, schedules or agents) can install plugins on it or run plugins on it.</div>
       </div>
+      <div id="cloud-server"></div>
       <div id="devices-list"></div>
     </section>
 
@@ -670,6 +671,147 @@ function wirePersonal() {
   });
 }
 
+/* ---- cloud server: the one container PAI runs for you (/servers/*; hidden when this PAI does not offer it) ---- */
+const cloud = { enabled: false, server: null, options: null, sw: null, error: "", form: false, draft: null, working: false, device: null };
+let cloudTimer = null;
+const CLOUD_BUSY = ["creating", "starting", "stopping", "destroying"];
+const idleLabel = m => m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : m % 60 === 0 ? `${m / 60} hours` : `${m} minutes`;
+const resLabel = r => r ? `${r.cpus} CPU · ${r.memory_mb % 1024 === 0 ? r.memory_mb / 1024 + " GB" : r.memory_mb + " MB"} RAM · ${r.disk_gb} GB disk` : "";
+function cloudStatus(sv) {
+  switch (sv.status) {
+    case "running": return sv.device_online ? ["Running", "ok"] : ["Running, connecting…", "warn"];
+    case "creating": return ["Creating…", "warn"]; case "starting": return ["Starting…", "warn"];
+    case "stopping": return ["Stopping…", "warn"]; case "destroying": return ["Removing…", "warn"];
+    case "failed": return ["Failed", "bad"];
+    default: return [sv.status_reason === "idle" ? "Stopped (it was idle)" : "Stopped", ""];
+  }
+}
+const cloudIdleChoices = o => [...new Set([15, 30, 60, 120, 240, 480, 1440, o.idle_timeout.default])]
+  .filter(m => m >= o.idle_timeout.min && m <= o.idle_timeout.max).sort((a, b) => a - b);
+async function loadCloudSwitches() {
+  const id = encodeURIComponent(cloud.server.device_id);
+  try {
+    const [ra, tm, lg] = await Promise.all([api(`/devices/${id}/remote-access`), api(`/devices/${id}/terminal-access`), api(`/devices/${id}/log-streaming`)]);
+    cloud.sw = { allow_remote_install: ra.allow_remote_install === true, allow_remote_invoke: ra.allow_remote_invoke === true,
+      allow_terminal: tm.allow_terminal === true, allow_log_streaming: lg.allow_log_streaming === true };
+  } catch { cloud.sw = null; }
+}
+async function loadCloud() {
+  const before = cloud.server && cloud.server.device_id;
+  try {
+    const me = await api("/servers/me");
+    cloud.enabled = me.enabled === true; cloud.server = cloud.enabled ? me.server : null; cloud.error = "";
+    if (cloud.enabled && !cloud.options) { const o = await api("/servers/options"); cloud.options = o.enabled ? o : null; }
+    if (cloud.server) await loadCloudSwitches(); else cloud.sw = null;
+  } catch (e) { cloud.error = e.message; }
+  renderCloud();
+  clearTimeout(cloudTimer);                                  // no live channel on this page: a slow poll only while it is changing
+  if (cloud.server && CLOUD_BUSY.includes(cloud.server.status)) cloudTimer = setTimeout(loadCloud, 4000);
+  if ((cloud.server && cloud.server.device_id) !== before) loadDevices();     // its device entry came or went
+}
+async function cloudAct(label, fn) {
+  if (cloud.working) return;
+  cloud.working = true; cloud.error = ""; renderCloud();
+  try { await fn(); } catch (e) { cloud.error = e.message; toast(e.message, true); }
+  cloud.working = false; await loadCloud();
+}
+function cloudSwitch(key, title, desc) {
+  return h("div", { class: "setting" }, h("div", { class: "grow" }, h("div", { class: "t" }, title), h("div", { class: "d" }, desc)),
+    sw(cloud.sw[key], `${title} on the cloud server`, async v => {
+      const id = encodeURIComponent(cloud.server.device_id);
+      const [path, body] = key === "allow_terminal" ? ["terminal-access", { allow_terminal: v }]
+        : key === "allow_log_streaming" ? ["log-streaming", { allow_log_streaming: v }] : ["remote-access", { [key]: v }];
+      await api(`/devices/${id}/${path}`, { method: "PUT", body });
+      cloud.sw[key] = v; toast(`${title}: ${v ? "on" : "off"}`);
+    }));
+}
+function renderCloud() {
+  const box = $("#cloud-server");
+  if (!cloud.enabled) { box.replaceChildren(); return; }
+  const err = cloud.error ? h("div", { class: "op-err", role: "alert" }, cloud.error) : null;
+  if (!cloud.server) {
+    if (!cloud.form) {
+      box.replaceChildren(h("div", { class: "card", id: "cloud-card", style: "padding:18px 22px;margin-bottom:14px" },
+        h("div", { class: "device-name" }, h("b", {}, "Cloud server")),
+        h("p", { class: "meta", style: "margin:6px 0 12px" }, "Run heavy tasks on a server PAI keeps for you, so they do not depend on this device. You can have one. It stops by itself when idle and keeps its files."),
+        err, h("button", { class: "btn primary", id: "cloud-create-open", type: "button", disabled: !cloud.options, onclick: () => { cloud.form = true; cloud.draft = null; renderCloud(); } }, "Create cloud server")));
+      return;
+    }
+    renderCloudForm(box, err); return;
+  }
+  const sv = cloud.server, busy = cloud.working || CLOUD_BUSY.includes(sv.status), [label, cls] = cloudStatus(sv);
+  const idle = h("select", { class: "input", id: "cloud-idle", "aria-label": "Stop automatically after", disabled: busy, style: "width:auto" },
+    ...[...new Set([...(cloud.options ? cloudIdleChoices(cloud.options) : []), sv.idle_timeout_minutes])].sort((a, b) => a - b)
+      .map(m => h("option", { value: String(m), selected: m === sv.idle_timeout_minutes }, idleLabel(m))));
+  idle.addEventListener("change", () => cloudAct("update", () => api("/servers/me", { method: "PATCH", body: { idle_timeout_minutes: Number(idle.value) } })));
+  const btn = (text, id, cls2, fn, off) => h("button", { class: "btn sm " + cls2, id, type: "button", disabled: off || undefined, onclick: fn }, text);
+  const foot = [];
+  if (sv.status === "stopped" || sv.status === "failed") foot.push(btn("Start", "cloud-start", "primary", () => cloudAct("start", () => api("/servers/me/start", { method: "POST" })), busy));
+  if (sv.status === "running") foot.push(btn("Stop", "cloud-stop", "", () => cloudAct("stop", () => api("/servers/me/stop", { method: "POST" })), busy));
+  foot.push(btn("Output", "cloud-logs", "", async () => {
+    try { const { logs } = await api("/servers/me/logs?tail=100"); const pre = $("#cloud-logs-box"); pre.textContent = logs.trim() || "Nothing printed yet."; pre.hidden = false; }
+    catch (e) { toast(e.message, true); }
+  }));
+  foot.push(h("span", { class: "grow" }), btn("Remove", "cloud-remove", "danger", async () => {
+    if (!await confirmDialog("Remove cloud server?", `"${sv.name}" will be deleted together with everything saved on it (files and installed plugins) and its device entry. This cannot be undone.`, "Remove")) return;
+    cloudAct("remove", () => api("/servers/me", { method: "DELETE" }));
+  }, cloud.working || sv.status === "destroying"));
+  box.replaceChildren(h("div", { class: "card", id: "cloud-card", style: "margin-bottom:14px" },
+    h("div", { class: "device-head" }, h("div", { class: "device-icon" }, icon("device")),
+      h("div", { class: "grow" }, h("div", { class: "device-name" }, h("span", {}, sv.name), h("span", { class: "chip " + cls, id: "cloud-status" }, label)),
+        h("div", { class: "meta" }, resLabel(sv.resources)), sv.error && sv.status !== "running" ? h("div", { class: "op-err" }, sv.error) : null, err)),
+    h("div", { class: "device-body" },
+      h("div", { class: "setting" }, h("div", { class: "grow" }, h("div", { class: "t" }, "Stop automatically after"),
+        h("div", { class: "d" }, "When nothing has run on it for that long. Its files are kept; Start brings it back.")), idle),
+      ...(cloud.sw ? [
+        cloudSwitch("allow_remote_install", "Let PAI install plugins on it", "Remote plugin install from your other devices, schedules and agents."),
+        cloudSwitch("allow_remote_invoke", "Let PAI run tasks on it", "Remote plugin use. Off means nothing runs there."),
+        cloudSwitch("allow_terminal", "Allow a live terminal", "Open a shell on it from the app or the admin panel. Asks for your password every time."),
+        cloudSwitch("allow_log_streaming", "Allow live log streaming", "Lets lines of files on the server leave it, to your app."),
+      ] : [])),
+    h("div", { class: "device-foot" }, ...foot),
+    h("pre", { id: "cloud-logs-box", hidden: true, style: "margin:0 22px 18px;padding:12px;border-radius:8px;background:var(--surface-2);overflow:auto;max-height:260px;font-size:12px" })));
+}
+function renderCloudForm(box, err) {
+  const o = cloud.options;
+  const d = cloud.draft = cloud.draft || { name: "My cloud server", preset: o.default_preset, idle: o.idle_timeout.default, ...o.defaults };
+  const name = h("input", { class: "input", id: "cloud-name", value: d.name, maxlength: "80", "aria-label": "Name" });
+  const summary = h("div", { class: "meta", id: "cloud-preset-summary", style: "margin-top:6px" }, resLabel(o.presets[d.preset]));
+  const seg = h("div", { class: "seg", role: "group", "aria-label": "Size" }, ...Object.keys(o.presets).map(k => {
+    const b = h("button", { type: "button", "data-v": k, "aria-pressed": String(k === d.preset) }, k[0].toUpperCase() + k.slice(1));
+    b.addEventListener("click", () => { d.preset = k; for (const x of seg.children) x.setAttribute("aria-pressed", String(x.dataset.v === k)); summary.textContent = resLabel(o.presets[k]); });
+    return b;
+  }));
+  const idle = h("select", { class: "input", id: "cloud-new-idle", "aria-label": "Stop automatically after", style: "width:auto" },
+    ...cloudIdleChoices(o).map(m => h("option", { value: String(m), selected: m === d.idle }, idleLabel(m))));
+  idle.addEventListener("change", () => { d.idle = Number(idle.value); });
+  const row = (key, title, desc) => h("div", { class: "setting" }, h("div", { class: "grow" }, h("div", { class: "t" }, title), h("div", { class: "d" }, desc)),
+    sw(d[key], title, async v => { d[key] = v; }));
+  const create = h("button", { class: "btn primary", id: "cloud-create", type: "button" }, "Create");
+  create.addEventListener("click", async () => {
+    d.name = name.value.trim(); if (!d.name) { toast("Give the server a name.", true); return; }
+    setBusy(create, true, "Creating…");
+    try {
+      await api("/servers", { method: "POST", body: { name: d.name, preset: d.preset, idle_timeout_minutes: d.idle, allow_remote_install: d.allow_remote_install,
+        allow_remote_invoke: d.allow_remote_invoke, allow_terminal: d.allow_terminal, allow_log_streaming: d.allow_log_streaming } });
+      cloud.form = false; cloud.draft = null; toast("Creating your cloud server…"); await loadCloud();
+    } catch (e) { cloud.error = e.message; toast(e.message, true); setBusy(create, false); renderCloud(); }
+  });
+  const cancel = h("button", { class: "btn ghost", type: "button", onclick: () => { cloud.form = false; cloud.draft = null; cloud.error = ""; renderCloud(); } }, "Cancel");
+  box.replaceChildren(h("div", { class: "card", id: "cloud-card", style: "padding:18px 22px;margin-bottom:14px" },
+    h("div", { class: "device-name" }, h("b", {}, "New cloud server")),
+    h("div", { class: "field" }, h("label", { for: "cloud-name" }, "Name"), name),
+    h("div", { class: "field" }, h("label", {}, "Size"), seg, summary),
+    h("div", { class: "field" }, h("label", { for: "cloud-new-idle" }, "Stop automatically after"), idle, h("div", { class: "meta", style: "margin-top:4px" }, "Idle time. Its files are kept when it stops.")),
+    h("div", { class: "t", style: "font-weight:600;margin-top:12px" }, "What PAI may do on it"),
+    row("allow_remote_install", "Install plugins", "From your other devices, schedules and agents."),
+    row("allow_remote_invoke", "Run tasks", "Without this nothing runs on the server."),
+    row("allow_terminal", "Live terminal", "A shell you open yourself; asks for your password each time."),
+    row("allow_log_streaming", "Live log streaming", "Lets lines of files on the server reach your app."),
+    h("div", { class: "meta" }, "You can change these later."), err,
+    h("div", { style: "display:flex;gap:8px;margin-top:14px" }, create, cancel)));
+}
+
 /* ---- devices ---- */
 let deviceNames = {};
 const PLATFORM = { android: "Android", ios: "iOS", linux: "Linux", macos: "macOS", windows: "Windows", web: "Web" };
@@ -749,6 +891,7 @@ function deviceCard(d) {
     detailsBox.replaceChildren(...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]));
     detailsBox.hidden = false;
   });
+  const isCloud = !!(cloud.server && cloud.server.device_id === d.id);     // removed from the Cloud server card, which says its files go too
   const remove = h("button", { class: "btn sm danger", type: "button" }, "Remove device");
   remove.addEventListener("click", async () => {
     if (!await confirmDialog(`Remove ${d.name}?`, "It will be disconnected and forgotten. You can add it again by signing in from it.", "Remove")) return;
@@ -761,13 +904,13 @@ function deviceCard(d) {
     dc.addEventListener("click", async () => { try { await api(`/devices/${encodeURIComponent(d.id)}/disconnect`, { method: "POST" }); toast("Disconnected"); loadDevices(); } catch (e) { toast(e.message, true); } });
     foot.push(dc);
   }
-  foot.push(h("span", { class: "grow" }), remove);
+  foot.push(h("span", { class: "grow" }), ...(isCloud ? [] : [remove]));
   return h("div", { class: "card" },
     h("div", { class: "device-head" },
       h("div", { class: "device-icon" }, icon(mobile ? "phone" : "device")),
       h("div", { class: "grow" },
         h("div", { class: "device-name" }, nameEditor(d),
-          h("span", { class: "chip " + (d.connected ? "ok" : "") }, h("span", { class: "dot " + (d.connected ? "on" : "") }), d.connected ? "Online" : "Offline")),
+          h("span", { class: "chip " + (d.connected ? "ok" : "") }, h("span", { class: "dot " + (d.connected ? "on" : "") }), d.connected ? "Online" : "Offline"), isCloud ? h("span", { class: "chip accent" }, "Cloud server") : null),
         h("div", { class: "meta" }, [PLATFORM[d.platform] || d.platform, d.os_version, d.app_version && "app " + d.app_version, "seen " + ago(d.last_seen)].filter(Boolean).join(" · ")))),
     h("div", { class: "device-body" },
       setting("allow_remote_install", "Allow remote plugin install", "Let your other devices (and the web) install, update and remove plugins on this device."),
@@ -956,7 +1099,7 @@ async function start() {
     renderProfile(await api("/account/profile")); loadUsage();
   } catch (e) { if (e.status !== 401) { $("#global-error").textContent = e.message; $("#global-error").hidden = false; } return; }
   if (window.PAIWebDevice) await PAIWebDevice.start(store.get(TOKEN_KEY));   // this browser appears under Devices, kept online by heartbeats
-  await loadDevices(); loadPersonal(); loadPlugins(); loadActivity();
+  await loadCloud(); await loadDevices(); loadPersonal(); loadPlugins(); loadActivity();
 }
 $("#login-form").addEventListener("submit", async e => {
   e.preventDefault(); const b = $("#login-btn"); setBusy(b, true, "Signing in…"); $("#login-error").hidden = true;
@@ -971,7 +1114,7 @@ $("#login-form").addEventListener("submit", async e => {
 });
 $("#signout").addEventListener("click", () => signOut(false));
 $("#plugin-search").addEventListener("input", renderPlugins);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && store.get(TOKEN_KEY) && !$("#app").hidden) { loadDevices(); loadActivity(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && store.get(TOKEN_KEY) && !$("#app").hidden) { loadCloud(); loadDevices(); loadActivity(); } });
 
 fillSelects(); buildNav(); wireProfile(); wirePersonal(); wirePassword(); wireTheme();
 if (store.get(TOKEN_KEY)) start(); else showAuth();
