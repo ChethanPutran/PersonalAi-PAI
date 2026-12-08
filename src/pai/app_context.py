@@ -344,6 +344,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     # orchestrator.execute_action (so authorization/confirmation/audit are unchanged); their LLM
     # calls and everything they say are screened by the same PromptGuard as chat.
     observation_filter, response_filter = guard_filters(prompt_guard)
+    from pai.watch.notifier import PushNotifier
     agent_runtime = AgentRuntime(
         event_bus=event_bus,
         capability_source=OrchestratorCapabilitySource(orchestrator),
@@ -352,6 +353,8 @@ def create_app_context(config: Config) -> PAIAppContext:
         prompt=lambda: prompt_registry.get("agent.react"),
         observation_filter=observation_filter,
         response_filter=response_filter,
+        # a push when an agent asks something, finishes or fails (the app may be closed)
+        notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager),
     )
     for cap in build_agent_capabilities(agent_runtime):     # lets the planner start/steer agents
         builtin_registry.register(cap)
@@ -359,7 +362,6 @@ def create_app_context(config: Config) -> PAIAppContext:
     # Watchers: "tell me when my training finishes or breaks". The device checks locally; the server keeps the
     # latest sample, answers "how is it going?" and sends the push notifications.
     from pai.watch.builtins import build_watch_capabilities
-    from pai.watch.notifier import PushNotifier
     from pai.watch.service import WatchService
     from pai.watch.store import SqlWatchStore
     watch_service = WatchService(

@@ -43,7 +43,7 @@ Goal: push a fix to git and have the server and every device pick it up without 
 - [ ] Watchers: only `pai-device` runs them. Add Android / Linux-Flutter support, an app screen (`GET /watches` exists), and decide whether `watch.create` should ask for approval. Clean up old finished watches in the database.
 - [ ] Transfers: add a "send a file" button with a file picker in the app (today you ask PAI in chat). Folders (zip first), files over 1 GiB, transfer state is in memory (a server restart cancels what was in flight), relay copy not encrypted at rest.
 - [ ] Transfers on the phone: re-login when the sign-in token expires mid-transfer, free-space check before receiving, confirm the Linux Flutter app's Files plugin id is `files`.
-- [ ] Notify the user when an agent or watch needs them even if the app is closed (push for agent questions).
+- [x] Push when an agent asks a question, finishes or fails (watches already pushed). Open: the app should open the agent screen when the push (`data.type == "agent"`, `agent_id`) is tapped; not checked on a phone.
 
 ## Causal execution graph (`pai.causal`): Steps 3 to 6
 Done: Step 1 (graph builder, #77), Step 2 routing-decision record (#78) and state snapshot (#79). Data lineage waits for

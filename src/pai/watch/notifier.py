@@ -16,7 +16,7 @@ class PushNotifier:
 
     async def notify(self, user_id: str, title: str, body: str, data: Dict[str, Any]) -> None:
         if not self._push or not self._push.enabled:
-            logger.info("watch notification (push is not configured): {} - {}", title, body)
+            logger.info("notification (push is not configured): {} - {}", title, body)
             return
         tokens: list[str] = []
         async with self._sf() as session:
@@ -24,6 +24,6 @@ class PushNotifier:
             for d in await self._devices.list_devices(user_id):
                 tokens.extend(await repo.get_for_device(d.id))
         if not tokens:
-            logger.info("watch notification: user {} has no push tokens", user_id)
+            logger.info("notification: user {} has no push tokens", user_id)
             return
         await self._push.send(sorted(set(tokens)), title, body, data)

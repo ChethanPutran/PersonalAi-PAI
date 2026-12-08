@@ -53,9 +53,11 @@ class AgentRuntime(Manager):
                  prompt: Callable[[], PromptTemplate], event_bus: Any = None,
                  limits: RuntimeLimits = RuntimeLimits(),
                  observation_filter: Optional[Filter] = None, response_filter: Optional[Filter] = None,
-                 sleep: Callable[[float], Any] = asyncio.sleep, store: Optional[AgentStore] = None) -> None:
+                 sleep: Callable[[float], Any] = asyncio.sleep, store: Optional[AgentStore] = None,
+                 notifier: Any = None) -> None:
         super().__init__(event_bus=event_bus)
         self._store = store
+        self._notifier = notifier           # async notify(user_id, title, body, data): a push when the app may be closed
         self._source = capability_source
         self._limits = limits
         extra: Dict[str, Any] = {}
@@ -242,6 +244,30 @@ class AgentRuntime(Manager):
             self._emit(f"agent.{event.kind.value}", {
                 "agent_id": run.id, "user_id": run.user_id, "session_id": run.session_id,
                 "seq": event.seq, **{k: v for k, v in event.data.items() if k != "args"}})
+        await self._tell(run, event)
+
+    async def _tell(self, run: AgentRun, event: AgentEvent) -> None:
+        """Push the three moments the user is waiting for: the agent asks something, finishes, or stops with an error.
+        Best-effort and short; a failed push never touches the run."""
+        if self._notifier is None:
+            return
+        data = event.data
+        if event.kind is AgentEventKind.QUESTION:
+            title, text = f"❓ {run.name} needs you", str(data.get("question") or "")
+        elif event.kind is AgentEventKind.FINAL:
+            title, text = f"✅ {run.name} finished", str(data.get("result") or "")
+        elif event.kind is AgentEventKind.STATE and data.get("state") == "failed":
+            err = str(data.get("error") or "")
+            title = f"⚠️ {run.name} stopped"
+            text = ("Your monthly usage limit was reached." if err == "usage_limit_reached" else err)
+        else:
+            return
+        body = " ".join(text.split())[:140] or "Open PAI to see it."
+        try:
+            await self._notifier.notify(run.user_id, title, body,
+                                        {"type": "agent", "agent_id": run.id, "event": event.kind.value})
+        except Exception as exc:
+            logger.warning("agent {}: notification failed: {}", run.id, exc)
 
     # ── access (always scoped to the owner) ──────────────────────────────
     def _own(self, user_id: str, agent_id: str) -> AgentRun:
