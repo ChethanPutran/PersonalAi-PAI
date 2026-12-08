@@ -177,7 +177,7 @@ async def test_sse_endpoint_streams_status_deltas_then_done(monkeypatch):
     ctx = SimpleNamespace(database=FakeDB(), orchestrator=SimpleNamespace(
         event_bus=bus, idempotency=IdempotencyRegistry()))
 
-    async def fake_run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None):
+    async def fake_run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None, uploads=None):
         for h in list(bus.subs.values()):                       # a status event for THIS request
             await h(SimpleNamespace(data={"request_id": request_id, "stage": "planning", "message": "…"}))
             await h(SimpleNamespace(data={"request_id": "someone-else", "stage": "x"}))
@@ -206,7 +206,7 @@ async def test_sse_client_disconnect_cancels_the_run(monkeypatch):
         event_bus=bus, idempotency=IdempotencyRegistry()))
     state = {"cancelled": False}
 
-    async def slow_run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None):
+    async def slow_run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None, uploads=None):
         try:
             await reply_sink.on_delta("partial ")
             await asyncio.sleep(30)
@@ -234,7 +234,7 @@ async def test_sse_idempotency_key_runs_once_and_replays_done(monkeypatch):
         event_bus=bus, idempotency=IdempotencyRegistry()))
     runs = {"n": 0}
 
-    async def run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None):
+    async def run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None, uploads=None):
         runs["n"] += 1
         await reply_sink.on_delta("once")
         return chat_routes.ChatResponse(message="once", status="completed", session_id="s1", tasks=[])

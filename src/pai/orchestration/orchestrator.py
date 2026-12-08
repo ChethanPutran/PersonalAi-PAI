@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
+from pai.documents.attachments import MAX_ATTACHMENTS, Attachment, render_block
 from pai.agents.manager import AgentManager
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.event_bus.events import EventType
@@ -1012,12 +1013,22 @@ class TaskOrchestrator(Manager):
                 )[:self.tool_summary_block_max_size]
 
 
+            # ── 4a. Attached files (untrusted data, text only; chat route resolved + clipped them) ──
+            attachments_block = render_block([
+                Attachment(id="", name=str(a.get("name") or "file"), text=str(a.get("text") or ""),
+                           truncated=bool(a.get("truncated")))
+                for a in ((context.metadata or {}).get("attachments") or [])[:MAX_ATTACHMENTS]
+                if isinstance(a, dict)
+            ])
+            span.set_attribute("attachments", bool(attachments_block))
+
             # ── 4b. INSPECT + SANITIZE INPUTS (pre-LLM) ──
             inspection = self.prompt_guard.inspect_request(
                 user_text=goal,
                 memory_block=memory_block,
                 history_block=history_block,
                 tool_results_block=prior_results_block,
+                attachments_block=attachments_block,
                 span=span,
             )
 
@@ -1036,6 +1047,7 @@ class TaskOrchestrator(Manager):
                 clarify_question=clarify_question,
                 clarify_options=clarify_options,
                 user_profile_block=str((context.user_preferences or {}).get("profile_block") or ""),
+                attachments_block=inspection.attachments_block,   # boundary tokens escaped by the guard
             )
             span.set_attribute("prompt", prompt[:self.prompt_trace_max_size])
             span.set_attribute("prompt_length", len(prompt))

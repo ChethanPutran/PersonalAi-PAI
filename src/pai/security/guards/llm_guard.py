@@ -208,6 +208,7 @@ class RequestInspection:
     memory_block: str
     history_block: str
     tool_results_block: str
+    attachments_block: str = ""
     injection_tags: List[Tuple[str, str]] = field(default_factory=list)
     boundary_escapes: int = 0
     fields_touched: List[str] = field(default_factory=list)
@@ -267,6 +268,7 @@ class PromptGuard:
         memory_block: str = "",
         history_block: str = "",
         tool_results_block: str = "",
+        attachments_block: str = "",
         span=None,
     ) -> RequestInspection:
         _req_mode = self.request_mode.value if hasattr(self.request_mode, "value") else self.request_mode
@@ -277,6 +279,7 @@ class PromptGuard:
                 memory_block=memory_block,
                 history_block=history_block,
                 tool_results_block=tool_results_block,
+                attachments_block=attachments_block,
             )
 
         result = RequestInspection(
@@ -285,6 +288,7 @@ class PromptGuard:
             memory_block=memory_block,
             history_block=history_block,
             tool_results_block=tool_results_block,
+            attachments_block=attachments_block,
         )
 
         # (a) Boundary-token escaping in every untrusted block
@@ -464,7 +468,13 @@ class PromptGuard:
             "history_block": (r.history_block, self._set_history(r)),
             "tool_results_block":
                 (r.tool_results_block, self._set_tool_results(r)),
+            "attachments_block": (r.attachments_block, self._set_attachments(r)),
         }
+
+    @staticmethod
+    def _set_attachments(r: RequestInspection):
+        def _set(v: str) -> None: r.attachments_block = v
+        return _set
 
     @staticmethod
     def _set_user_text(r: RequestInspection):

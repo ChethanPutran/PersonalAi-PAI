@@ -379,6 +379,10 @@ Things that bit before, so they do not come back:
 - **Server-produced files**: `file.create` (builtin) makes a text file held in the `ArtifactStore`; a later device task takes it as a file reference and `FileStager` copies it server -> device through `transfer.send` (`from_device: "server"`, asks first). Section 26 of the design doc; tests: `.venv/bin/python -m pytest tests/transfer/test_server_produced_files.py -q`.
 - Tests: `.venv/bin/python -m pytest tests/planning/test_task_references.py tests/prompts/test_goal_decomposition_task_references.py -q`.
 
+## Chat attachments (files with a message)
+
+- `POST /chat` and `/chat/stream` take `attachments: [doc_id]` (at most 5): ids of the user's OWN uploads (`POST /documents/uploads`; someone else's or unknown = 404 and nothing is stored). `pai/documents/attachments.py` reads their text (12k chars per file, 30k total, text/docx/pdf as the uploads allow) and the orchestrator hands it to the REPLY step only, as an `ATTACHED FILES` data block (`chat.reply` v1.6.0) after `PromptGuard.inspect_request(attachments_block=...)` escaped boundary tokens. It never reaches the planner, so a file cannot choose a capability. The message stores only `{id, name, truncated}` (`ChatMessageOut.attachments`), never the text. Images are not supported yet (they need the vision path). Tests: `.venv/bin/python -m pytest tests/documents/test_chat_attachments.py tests/prompts -q`.
+
 ## Agents
 
 - Long-running, spawnable, talk-to-able ReAct agents live in `src/pai/agent/` (see its README); the system starts them via the `agent.start` builtin capability or `POST /agents`, and users converse over `WS /agents/{id}/ws` or `POST /agents/{id}/messages`.

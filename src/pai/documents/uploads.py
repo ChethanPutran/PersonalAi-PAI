@@ -231,6 +231,20 @@ class DocumentUploads:
         self._save(rec)
         return self.view(rec)
 
+    async def read_text(self, user_id: str, doc_id: str, max_chars: int) -> Tuple[str, str, bool]:
+        """(file name, text, truncated) of one of the user's uploads, for a chat attachment. Does not index it.
+        The text is untrusted data. Extraction runs in a thread."""
+        rec = self._own(user_id, doc_id)
+        path = self._blob(rec)
+        if not path.exists():
+            raise UploadError("file not found", 404)
+        pages = await asyncio.to_thread(extract_pages, path, rec["ext"])
+        text = "\n\n".join(t.strip() for _, t in pages if t and t.strip())
+        text = re.sub(r"[ \t]+", " ", text.replace("\r\n", "\n")).strip()
+        if not text:
+            raise UploadError(f"{rec['filename']} has no text to read")
+        return rec["filename"], text[:max_chars], len(text) > max_chars
+
     async def start(self, user_id: str, doc_id: str) -> Dict[str, Any]:
         rec = self._own(user_id, doc_id)
         if rec["status"] in ACTIVE:
