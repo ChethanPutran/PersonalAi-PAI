@@ -152,6 +152,22 @@ async def test_only_the_right_device_can_upload_or_download(env):
 
 
 @pytest.mark.asyncio
+async def test_another_user_cannot_see_cancel_or_list_my_transfer(env):
+    """The app's history and the "Get a file" flow rely on this: a transfer is only ever visible to its owner."""
+    svc, *_ = env
+    v = await start(svc, from_device="srv", to_device="phone", source_device_id="phone")   # a "get" asked by the destination
+    assert [t["id"] for t in svc.list("u1")] == [v["id"]]
+    assert svc.list("u2") == []
+    with pytest.raises(TransferError) as e:
+        svc.get("u2", v["id"])
+    assert e.value.status == 404
+    with pytest.raises(TransferError) as e:
+        await svc.cancel("u2", v["id"])
+    assert e.value.status == 404
+    assert svc.get("u1", v["id"])["status"] == "requested"                              # untouched
+
+
+@pytest.mark.asyncio
 async def test_a_wrong_checksum_fails_the_transfer_and_deletes_the_data(env):
     svc, devs, _, _, d = env
     v = await start(svc)

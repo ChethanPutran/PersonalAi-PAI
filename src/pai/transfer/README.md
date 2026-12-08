@@ -49,6 +49,13 @@ own choices are the approval, so no dialog; everything else is unchanged (both d
 switches, each device's folder rules and plain-words refusals). On a phone the picked file sits in the app's cache
 folder, which is allowed as a send root for that reason.
 
+**Get a file** (same screen, "Get" switch): pick another online device, type the full path of ONE file on it, choose where
+to save it on THIS device (the folders its Files plugin allows, the default inbox, or a typed path) ->
+`POST /transfers {from_device, to_device: this device, path, dest_path}`. Same rules as a send: the source device applies
+its own folder rules and refuses what it may not read; the request comes from the destination, so only the source's
+remote-use switch matters. The list is split into *In progress* and *History* (Sent / Received / Failed filters, direction
+from this device's side). History is what the server still holds (last 50 finished per user, in memory).
+
 ## Which devices
 * `pai-device` (Linux / server): `device/src/pai_device/transfer/`.
 * The PAI app (Android phone and Linux desktop): `frontend/lib/transfer/` (same frames, same rules): a Dart

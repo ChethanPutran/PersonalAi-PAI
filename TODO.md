@@ -55,9 +55,9 @@ Goal: push a fix to git and have the server and every device pick it up without 
 - [ ] Flutter Help screen (the web Help page exists and is linked from Settings).
 - [ ] Remote installation and plugin configuration is not working properly
 - [ ] Add slash command preview in the Flutter client (like website)
-- [ ] Add destination folder selector in the Flutter client for file transfers and downloads.
-- [ ] File transfer can be done both sides (eg. from device to server and from server to device). Add a file transfer history section in the Flutter client to view past transfers and their status.
-- [ ] Check security of file transfers in the Flutter client. Ensure that files are not accessible to unauthorized users and that proper authentication is in place.
+- [x] Add destination folder selector in the Flutter client for file transfers and downloads. (Send already had it; "Get" adds it for downloads.)
+- [x] File transfer can be done both sides (eg. from device to server and from server to device). Add a file transfer history section in the Flutter client to view past transfers and their status. (History is the server's in-memory list, 50 finished per user: it is lost on a server restart; persisting it is a backend follow-up.)
+- [x] Check security of file transfers in the Flutter client. Ensure that files are not accessible to unauthorized users and that proper authentication is in place.
 - [ ] Match theme across all platforms (Android, iOS, web, desktop).
 - [ ] Add Virtual Scrolling or Lazy Loading to the Flutter client for better performance with large lists (e.g., chat history, document lists).
 - [x] Implement a dark mode toggle in the Flutter client and ensure it persists across sessions.
