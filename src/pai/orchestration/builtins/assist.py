@@ -111,11 +111,17 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
                             if (s.status == "failed" or s.error_count > 0) and not (s.goal or "").lstrip().startswith("/")), None)
             if summary is None:
                 return {"found": False}
-        d = diagnose(build_graph(store.get_trace(summary.trace_id)))
+        from pai.causal import LEDGER, propose
+        graph = build_graph(store.get_trace(summary.trace_id))
+        d = diagnose(graph)
         cause = d.root_cause
-        return {"found": True, "trace_id": summary.trace_id, "goal": (summary.goal or "")[:200], "unknown": d.unknown,
+        proposals = propose(graph, d)                      # text for the user to act on; nothing is executed
+        LEDGER.record(user_id, summary.trace_id, proposals)
+        return {"proposals": [{"id": p.id, "title": p.title, "steps": p.steps, "where": p.where, "needs": p.needs}
+                              for p in proposals[:3]],
+                **{"found": True, "trace_id": summary.trace_id, "goal": (summary.goal or "")[:200], "unknown": d.unknown,
                 "confidence": d.confidence, "summary": d.summary, "evidence": d.evidence[:6],
-                "cause": {"code": cause.code, "message": cause.message, "hint": cause.hint} if cause else None}
+                "cause": {"code": cause.code, "message": cause.message, "hint": cause.hint} if cause else None}}
 
     # ------------------------------------------------------------------ memory.search
     async def _memory_search(params: Dict[str, Any], *, user_id: str, **_):

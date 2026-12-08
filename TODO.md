@@ -74,16 +74,16 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 - [ ] (offline devices now recorded in the router decision; the rest open) Record enough at run time to make replay possible: LLM request/response refs for the planner call, the capability catalog shown to the planner, resolved model and route. Spill large payloads to blobs (existing `put_blob`), keep redaction rules.
 - [x] Safety: replay is admin-only first, runs with a read-only context and no user credentials, and never writes memory (`MemoryGuard` path untouched).
 
-### Step 6: proposed fixes (later)
-- [ ] From a verified cause, propose a corrective action (turn on a remote-use switch, reinstall or enable a plugin, pick another device) as text for the user. No automatic action.
-- [ ] If an action is offered, it goes through the normal approval path (`requires_confirmation` from the manifest, never scripted around), is audited, and respects every per-device switch.
-- [ ] Track which proposals were accepted and whether the failure stopped recurring (feeds the cross-request patterns above).
+### Step 6: proposed fixes
+- [x] From a verified cause, propose a corrective action (turn on a remote-use switch, reinstall or enable a plugin, pick another device) as text for the user. No automatic action.
+- [x] (no action is offered: proposals are text for the user, with the switch/approval they need named) If an action is offered, it goes through the normal approval path (`requires_confirmation` from the manifest, never scripted around), is audited, and respects every per-device switch.
+- [x] (shown and recurrence tracked, in memory; acceptance is not reported by any screen yet) Track which proposals were accepted and whether the failure stopped recurring (feeds the cross-request patterns above).
 
 ### Cross-cutting
 - [ ] Privacy review: traces hold user data. Check that `state.snapshot`, `decision` and future `inputs` never carry secrets, and that exports and the viewer apply the same redaction (`observability/redact.py`, `sensitive.py`).
 - [ ] Hot-path cost: measure the `state.snapshot` span and the `decision` record on the fast chat path; skip them for CHAT turns if they show up in latency.
 - [ ] `state.snapshot` today lists devices with the switches the device record carries; add per-device plugin versions and permissions (already in `router.build_index`) so one place holds the state.
-- [ ] Add a per-step version/changelog note in `src/pai/causal/README.md` and keep `tests/causal` in the always-runnable test notes in `CLAUDE.md`.
+- [x] Add a per-step version/changelog note in `src/pai/causal/README.md` and keep `tests/causal` in the always-runnable test notes in `CLAUDE.md`.
 
 ### Task references (separate feature, design: `docs/task-references-design.md`)
 - [x] Phase 0: classify task outputs (text, json, number, boolean, list, file, binary, none) and write output descriptors (kind, size, sha256, media type; never the value) to the trace as `output_descriptor`. No behaviour change. (`pai.tasks.values`)

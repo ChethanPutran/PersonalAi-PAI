@@ -200,7 +200,14 @@ def format_why(out: Dict[str, Any]) -> str:
         return "\n".join(lines)
     cause = out["cause"]
     lines = [head, "", _md(cause.get("message"))]
-    if cause.get("hint"):
+    proposals = out.get("proposals") or []
+    if proposals:
+        lines += ["", "**What you can do** (nothing is changed for you):"]
+        for p in proposals:
+            lines.append(f"- **{_md(p.get('title'))}** — {_md(' '.join(p.get('steps') or []))} _({_md(p.get('where'))})_")
+            if p.get("needs"):
+                lines.append(f"  - Needs: {_md(p['needs'])}")
+    elif cause.get("hint"):
         lines.append(f"**What to do:** {_md(cause['hint'])}")
     lines += ["", "Evidence:"] + [f"- {_md(e)}" for e in out.get("evidence") or []]
     lines += ["", f"Confidence: {out.get('confidence')} · request `{out.get('trace_id')}`"]

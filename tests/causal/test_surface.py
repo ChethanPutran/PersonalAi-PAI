@@ -116,3 +116,27 @@ def test_the_replay_endpoint_verifies_a_router_cause_and_rejects_bad_probes(stor
     with pytest.raises(HTTPException) as e:
         asyncio.run(obs.replay_trace("trr", ["nonsense"]))
     assert e.value.status_code == 422
+
+
+def test_diagnose_carries_proposals_and_why_records_them_for_the_outcomes_endpoint(store):
+    from pai.causal import LEDGER
+    decision = {"preferred_device_id": None, "candidates": [], "rejected": [
+        {"device": "phone", "plugin": "camera", "reason": "permission not allowed on the device: camera"}]}
+
+    async def go():
+        with get_tracer().start_trace("chat", trace_id="trp", attributes={"user_id": "u9", "goal": "photo"}):
+            async with get_tracer().span("dag.execute", tasks=[{"id": "t1", "capability": "notes.add", "depends_on": []}]):
+                async with get_tracer().span("dag.task:notes.add", task_id="t1", capability="notes.add") as sp:
+                    async with get_tracer().span("router.resolve", capability="notes.add") as r:
+                        r.set_attribute("candidate_count", 0)
+                        r.set_attribute("decision", decision)
+                    sp.set_error("no target")
+    asyncio.run(go())
+    d = asyncio.run(obs.diagnose_trace("trp", None))
+    assert d["proposals"] and d["proposals"][0]["auto_executable"] is False
+    out = asyncio.run(_caps().handler({}, user_id="u9"))
+    assert out["proposals"][0]["title"].startswith("Allow the permission")
+    seen = asyncio.run(obs.proposal_outcomes("u9", 50))
+    assert [p["trace_id"] for p in seen["proposals"]] == ["trp"] and seen["outcomes"][0]["status"] == "no later runs"
+    assert asyncio.run(obs.proposal_outcomes("someone-else", 50)) == {"proposals": [], "outcomes": []}
+    LEDGER._records.clear()

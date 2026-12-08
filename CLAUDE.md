@@ -312,7 +312,7 @@ Things that bit before, so they do not come back:
 
 **Always-runnable subset** (no broken imports, no external services):
 ```bash
-.venv/bin/python -m pytest tests/prompts/ tests/security/ tests/utils/test_timezone.py tests/tasks/test_task_repository.py -q
+.venv/bin/python -m pytest tests/prompts/ tests/security/ tests/causal/ tests/utils/test_timezone.py tests/tasks/test_task_repository.py -q
 ```
 
 ---
@@ -362,6 +362,11 @@ Things that bit before, so they do not come back:
 
 - The agent is a **built-in plugin** (`pai.agent.plugin`, id `agent`): backend-provided, nothing to install, shown in the plugin lists (`builtin: true`), off until the user enables it (`POST /plugins/agent/enable`, Settings page, plugin screens). Its capabilities (`agent.*`) carry `plugin_id="agent"`, `requires_user_enable=True`; `CapabilityRouter._build_index` only offers them to users who enabled it, and `POST /agents` returns 403 `agent_plugin_disabled` otherwise.
 - **Computer control**: the capability contract every platform implements is `src/pai/agent/COMPUTER_CONTROL.md` (`computer.observe/click/type/key/scroll/swipe/long_press/apps.*/status`, reusing the existing `screen` / `input` permissions). The agent perceives through `pai.agent.computer.format_observation` (a compact element list, never raw JSON/base64) and follows the COMPUTER CONTROL rules in `prompts/agent/react` v1.1.0.
+
+## Causal analysis (why did a request fail?)
+
+- `src/pai/causal/` (see its README; stdlib only, offline, read-only) builds a graph from a stored trace, finds the root cause with deterministic rules (no model), replays the router's recorded decisions with counterfactual probes, and proposes fixes as TEXT for the user. Nothing in it executes a capability or changes a switch; replay is admin only; `/why` explains only the caller's own requests.
+- Surfaces: admin `GET /system/traces/{id}/graph|diagnose|replay` and `/system/traces/proposals`, the `/why` slash command (`request.diagnose`), the admin Traces "Why did this fail?" button. Tests: `.venv/bin/python -m pytest tests/causal -q`.
 
 ## Task references (plan output -> later task)
 
