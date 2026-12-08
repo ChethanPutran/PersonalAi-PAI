@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from pai.observability.sensitive import mask_parameters, mask_result
+from pai.observability.sensitive import mask_parameters, mask_result, result_is_sensitive
+from pai.tasks.values import describe_output
 
 
 def _val(x: Any) -> Any:
@@ -73,6 +74,12 @@ def task_view(task: Any) -> Dict[str, Any]:
         return {"id": getattr(task, "id", None), "view_error": f"{type(exc).__name__}: {exc}"}
 
 
+def _output_descriptor(capability: Optional[str], output: Any) -> Dict[str, Any]:
+    """Kind / size / sha256 of an output, never the output (empty values of a sensitive capability stay described)."""
+    empty = output is None or (isinstance(output, (str, dict, list)) and len(output) == 0)
+    return describe_output(output, sensitive=result_is_sensitive(capability) and not empty).to_dict()
+
+
 def task_result_view(result: Any, capability: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """An executor's outcome: success, error, retryable, who ran it, the output (masked if the capability says so)."""
     if result is None:
@@ -85,6 +92,7 @@ def task_result_view(result: Any, capability: Optional[str] = None) -> Optional[
             "executor_id": getattr(result, "executor_id", None),
             "device_id": getattr(result, "device_id", None),
             "output": mask_result(capability, getattr(result, "output", None)),
+            "output_descriptor": _output_descriptor(capability, getattr(result, "output", None)),
             "metadata": dict(getattr(result, "metadata", None) or {}),
         }
     except Exception as exc:  # pragma: no cover - defensive
@@ -115,6 +123,8 @@ def result_entries_view(entries: Any, capabilities: Optional[Dict[str, str]] = N
             continue
         cap = e.get("capability") or (capabilities or {}).get(e.get("task_id"))
         e = dict(e)
+        if "output" in e:
+            e["output_descriptor"] = _output_descriptor(cap, e["output"])
         for key in ("output", "result"):
             if key in e:
                 e[key] = mask_result(cap, e[key])

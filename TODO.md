@@ -86,7 +86,8 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 - [ ] Add a per-step version/changelog note in `src/pai/causal/README.md` and keep `tests/causal` in the always-runnable test notes in `CLAUDE.md`.
 
 ### Task references (separate feature, design: `docs/task-references-design.md`)
-- [ ] Phase 0: normalise task outputs to a typed `TaskValue` (text, json, number, list, file) and write output descriptors (kind, size, sha256, media type; never the value) to the trace. No behaviour change.
+- [x] Phase 0: classify task outputs (text, json, number, boolean, list, file, binary, none) and write output descriptors (kind, size, sha256, media type; never the value) to the trace as `output_descriptor`. No behaviour change. (`pai.tasks.values`)
+- [ ] Phase 0 follow-up: manifest `outputs` (declared kind/schema) and the file shape (`_pai_file`) returned by the first producers (`camera.capture`, `files.read binary`); no plugin returns it yet.
 - [ ] Phase 1: `$ref` between tasks for text/json/number/list, verifier checks, runtime resolution, confirmation on resolved values, no-ref sinks, taint, `inputs` on `dag.task` spans. Behind `planning.task_references.enabled` (off by default).
 - [ ] Phase 2: file handles and a server `ArtifactStore`; same-device file references; `x-pai-kind: file` in manifests.
 - [ ] Phase 3: cross-device staging through the transfer relay (approval-gated), vision/media-consuming capabilities.
