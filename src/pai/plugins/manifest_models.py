@@ -134,6 +134,9 @@ class CapabilityParameter(BaseModel):
     pattern: Optional[str] = None
     # Traces show a placeholder instead of this parameter's value (text typed, file content...).
     sensitive: Optional[bool] = None
+    # "file": this parameter names a file on the executing device, so it can take a file from an earlier task
+    # (task references, Phase 2). Never text. Declared in the manifest as `x-pai-kind: file`.
+    pai_kind: Optional[Literal["file"]] = Field(default=None, alias="x-pai-kind")
     minimum: Optional[float] = None
     maximum: Optional[float] = None
     minLength: Optional[int] = Field(default=None, ge=0)

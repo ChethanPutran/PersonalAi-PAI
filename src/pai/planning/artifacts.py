@@ -54,8 +54,50 @@ class FileHandle:
         return {"param": param, "from_task": self.task, "kind": "file", "name": self.name, "media_type": self.media_type}
 
 
+_declared: Dict[str, frozenset] = {}       # capability -> file parameters declared by manifests (`x-pai-kind: file`)
+
+
+def register_file_params(capability: str, params: Any) -> None:
+    names = frozenset(params)
+    if names:
+        _declared[capability] = _declared.get(capability, frozenset()) | names
+
+
+def load_manifest(manifest: Any) -> int:
+    """Register the parameters every capability of a plugin manifest declares as `x-pai-kind: file`."""
+    n = 0
+    for cap in getattr(manifest, "capabilities", None) or []:
+        try:
+            props = cap.parameters.properties or {}
+            names = {k for k, spec in props.items()
+                     if getattr(spec, "pai_kind", None) == "file"
+                     or (getattr(spec, "model_extra", None) or {}).get("x-pai-kind") == "file"}
+        except Exception:
+            continue
+        if names:
+            register_file_params(cap.id, names)
+            n += 1
+    return n
+
+
+def reset() -> None:
+    _declared.clear()
+
+
 def is_file_param(capability: Optional[str], param: str) -> bool:
-    return param in FILE_PARAMETERS.get(capability or "", ())
+    cap = capability or ""
+    return param in FILE_PARAMETERS.get(cap, ()) or param in _declared.get(cap, ())
+
+
+def file_reference_problem(producer: Optional[str], consumer: str, param: str, pointer: str) -> Optional[str]:
+    """Plan-time check of one reference using only capability ids (the scheduler re-checks with the real result)."""
+    path = PRODUCERS.get(producer or "")
+    if path is not None and pointer in ("", path):
+        return None if is_file_param(consumer, param) else \
+            f"{param!r} of {consumer} does not take a file, but {producer} produces one"
+    if is_file_param(consumer, param) or param in PATH_LIKE_PARAMETERS:
+        return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted(PRODUCERS))}), not text"
+    return None
 
 
 def file_from_output(capability: str, output: Any, device_id: Optional[str], task: str) -> Optional[FileHandle]:
@@ -77,4 +119,4 @@ def is_file_ref_target(handle: FileHandle, pointer: str) -> bool:
 
 
 __all__ = ["FileHandle", "PRODUCERS", "FILE_PARAMETERS", "PATH_LIKE_PARAMETERS", "FILE_REFS_KEY", "REF_KEY",
-           "is_file_param", "file_from_output", "is_file_ref_target"]
+           "is_file_param", "file_reference_problem", "load_manifest", "register_file_params", "reset", "file_from_output", "is_file_ref_target"]

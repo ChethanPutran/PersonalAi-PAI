@@ -11,6 +11,7 @@ from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.observability.tracer import get_tracer
 from pai.observability import sensitive as sensitive_rules
+from pai.planning import artifacts as file_params
 from pai.plugins.manifest_info import PluginInfo
 from pai.plugins.manifest import PluginManifest
 from pai.plugins.packager import PluginPackager
@@ -62,6 +63,7 @@ class PluginManager(Manager):
                     manifest = self.registry.get_manifest(info.id, info.version)
                     if manifest is not None:
                         sensitive_rules.load_manifest(manifest)
+                        file_params.load_manifest(manifest)
                 except Exception as exc:
                     logger.debug("sensitive-rules: {} skipped: {}", info.id, exc)
             if self.operations is not None:

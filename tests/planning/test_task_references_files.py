@@ -81,3 +81,71 @@ def test_a_consumer_pinned_to_another_device_is_refused():
     b = TaskSpec(id="b", capability="files.stat", parameters={"path": ref("a")}, preferred_device="laptop")
     out = go([snap(), b], tm)
     assert "b" not in tm.ran and "b" in set(out.failed)
+
+
+# ---------------------------------------------------------------- Phase 2 part 2: manifest keyword, plan-time checks
+
+from pai.planning import artifacts
+from pai.planning.artifacts import file_reference_problem
+from pai.planning.goal_decomposer import GoalDecomposer
+from pai.planning.models import Plan
+from pai.planning.plan_verifier import PlanVerifier
+
+
+@pytest.fixture(autouse=True)
+def _clean_registry():
+    artifacts.reset()
+    yield
+    artifacts.reset()
+
+
+def test_a_manifest_can_declare_a_file_parameter():
+    from pai.plugins.manifest_models import CapabilityParameter
+    p = CapabilityParameter.model_validate({"type": "string", "x-pai-kind": "file"})
+    assert p.pai_kind == "file"
+
+    class Cap:                                   # what load_manifest reads
+        id = "photos.upload"
+        class parameters:
+            properties = {"image": p, "caption": CapabilityParameter(type="string")}
+    class M:
+        capabilities = [Cap]
+    assert artifacts.load_manifest(M) == 1
+    assert is_file_param("photos.upload", "image") and not is_file_param("photos.upload", "caption")
+    assert file_reference_problem("camera.capture", "photos.upload", "image", "") is None
+
+
+def test_file_reference_problems_use_only_capability_ids():
+    assert file_reference_problem("camera.capture", "files.stat", "path", "") is None
+    assert file_reference_problem("camera.capture", "files.stat", "path", "/path") is None
+    assert "does not take a file" in file_reference_problem("camera.capture", "notes.add", "content", "")
+    assert "takes a file" in file_reference_problem("web.search", "files.stat", "path", "/text")
+    assert file_reference_problem("web.search", "files.write", "content", "/text") is None
+    assert file_reference_problem("camera.capture", "notes.add", "content", "/width") is None
+
+
+AVAIL = {
+    "camera.capture": {"parameters": {"type": "object", "properties": {}}},
+    "web.search": {"parameters": {"type": "object", "properties": {"query": {"type": "string"}}}},
+    "files.stat": {"parameters": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}},
+}
+
+
+def test_the_planner_accepts_a_photo_for_a_file_parameter_and_rejects_text():
+    ok = GoalDecomposer._normalize_tasks(
+        [{"id": "t1", "capability": "camera.capture", "parameters": {}},
+         {"id": "t2", "capability": "files.stat", "parameters": {"path": ref("t1")}}], AVAIL, allow_references=True)
+    assert ok[1].depends_on == ["t1"]
+    with pytest.raises(ValueError, match="takes a file"):
+        GoalDecomposer._normalize_tasks(
+            [{"id": "t1", "capability": "web.search", "parameters": {"query": "q"}},
+             {"id": "t2", "capability": "files.stat", "parameters": {"path": ref("t1", "/text")}}],
+            AVAIL, allow_references=True)
+
+
+def test_the_verifier_applies_the_same_rule():
+    v = PlanVerifier(None)
+    v.task_references = True
+    a = TaskSpec(id="a", capability="web.search", parameters={"query": "q"})
+    b = TaskSpec(id="b", capability="files.stat", parameters={"path": ref("a", "/text")}, depends_on=["a"])
+    assert any("takes a file" in i for i in v._validate_references(Plan(goal="g", tasks=[a, b])))

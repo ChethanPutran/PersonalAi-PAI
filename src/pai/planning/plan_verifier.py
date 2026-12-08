@@ -11,6 +11,7 @@ from pai.orchestration.capability_router import (
     CapabilityNotAvailable,
     CapabilityRouter,
 )
+from pai.planning.artifacts import file_reference_problem
 from pai.planning.references import RefError, find_refs, ref_denied
 from pai.planning.models import Plan, TaskSpec
 
@@ -168,6 +169,10 @@ class PlanVerifier(Lifecycle):
                 elif ref.task not in task.depends_on:
                     issues.append(f"Task {task.id}: {param!r} reads {ref.task}, which it does not depend on")
                 why = ref_denied(task.capability, param)
+                if why:
+                    issues.append(f"Task {task.id}: {why}")
+                producer = next((t.capability for t in plan.tasks if t.id == ref.task), None)
+                why = file_reference_problem(producer, task.capability, param, ref.pointer)
                 if why:
                     issues.append(f"Task {task.id}: {why}")
         return issues
