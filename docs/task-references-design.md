@@ -232,3 +232,11 @@ Tests: `tests/planning/test_task_references.py`, `tests/prompts/test_goal_decomp
 - **Not in Phase 1:** taint / "untrusted" tracking and forcing once-only approval for values derived from external content (section 9.5); declared output schemas, so the
   planner is told a task's output shape only where it is known (`llm_reason` returns `{"response": text}`) and otherwise to use `depends_on`; files and artifacts (Phase 2);
   verifier-time type checks (the declared parameter type is checked when the value exists).
+
+## 19. Implementation notes: Phase 2 (part 1)
+
+- `pai/planning/artifacts.py`: `PRODUCERS` (capability -> pointer to the device path in its output), `FILE_PARAMETERS` (consumer parameters that take a file), `FileHandle`. The scheduler builds a handle when a producer completes on a device (`TaskResult.device_id`, now set by `DeviceExecutor`).
+- `{"$ref": {"task": "a"}}` (or `"path": "/path"`) into a file parameter resolves to the device-local path; the consumer is pinned to the producer's device (`preferred_device`, `metadata.file_refs`). `TaskManager.run` fails the task with `reference_needs_transfer` if the selector picked another device. Cross-device copies are Phase 3.
+- A file goes only into file parameters (`reference_kind_unsupported` otherwise); path-like parameters (`path`, `source`, `destination`, ...) refuse text references (`reference_not_allowed`), so untrusted text cannot choose a file.
+- Traces record `{param, from_task, kind: file, name, media_type}`; the path is never recorded.
+- Deferred: `ArtifactStore`, the `x-pai-kind` manifest keyword, planner prompt guidance, `transfer.send` sources.

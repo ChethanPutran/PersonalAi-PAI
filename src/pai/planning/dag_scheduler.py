@@ -25,6 +25,8 @@ from pai.planning.dag_models import (
     DagTaskFinishedEvent, DagTaskStartedEvent, SkippedTask,
 )
 from pai.planning.models import TaskSpec
+from pai.planning.artifacts import (FILE_REFS_KEY, PATH_LIKE_PARAMETERS, FileHandle, file_from_output,
+                                    is_file_param, is_file_ref_target)
 from pai.planning.references import RefError, find_refs, hide_referenced, ref_denied, resolve_parameters, EXPECTED_TYPES_KEY
 
 
@@ -216,6 +218,7 @@ class DAGScheduler(Lifecycle):
             completed: set[str] = set()
             failed: set[str] = set()
             outputs: Dict[str, Any] = {}      # spec id -> output of a task that completed (what references read)
+            handles: Dict[str, FileHandle] = {}   # spec id -> the file a completed task produced (Phase 2)
             run = _DagRun(context=context, task_map=task_map)
             skipped, started, results = run.skipped, run.started, run.results
             self._runs[context.request_id] = run
@@ -239,7 +242,7 @@ class DAGScheduler(Lifecycle):
                         try:
                             ref_params: List[str] = []
                             try:
-                                task_spec, inputs = self._resolve_task_references(task_spec, outputs)
+                                task_spec, inputs = self._resolve_task_references(task_spec, outputs, handles)
                             except RefError as exc:
                                 task_span.set_attribute("reference_error", exc.code)
                                 raise
@@ -342,6 +345,10 @@ class DAGScheduler(Lifecycle):
                             if res.success:
                                 completed.add(tid)
                                 outputs[tid] = res.output
+                                fh = file_from_output(task_map[tid].capability, res.output,
+                                                      getattr(res, "device_id", None), tid)
+                                if fh is not None:
+                                    handles[tid] = fh
                                 status = "completed"
                             else:
                                 failed.add(tid)
@@ -412,8 +419,10 @@ class DAGScheduler(Lifecycle):
         missing = [t for t in dict.fromkeys(targets) if t not in spec.depends_on and t != spec.id]
         return dataclasses.replace(spec, depends_on=[*spec.depends_on, *missing]) if missing else spec
 
-    def _resolve_task_references(self, spec: TaskSpec, outputs: Dict[str, Any]):
+    def _resolve_task_references(self, spec: TaskSpec, outputs: Dict[str, Any],
+                                 handles: Optional[Dict[str, FileHandle]] = None):
         """(spec with real values, input records). A spec without references is returned as it is."""
+        handles = handles or {}
         refs = find_refs(spec.parameters)
         if not refs:
             return spec, []
@@ -425,9 +434,33 @@ class DAGScheduler(Lifecycle):
                 raise RefError("reference_not_allowed", why)
             if ref.task not in spec.depends_on:
                 raise RefError("reference_unresolved", f"{param!r} reads {ref.task!r}, which this task does not depend on")
+        files: Dict[str, FileHandle] = {}
+        for param, ref in refs.items():
+            handle = handles.get(ref.task)
+            if handle is not None and is_file_ref_target(handle, ref.pointer):
+                if not is_file_param(spec.capability, param):
+                    raise RefError("reference_kind_unsupported",
+                                   f"{param!r} of {spec.capability} does not take a file; {ref.task!r} produced one")
+                files[param] = handle
+            elif param in PATH_LIKE_PARAMETERS:
+                raise RefError("reference_not_allowed",
+                               f"{param!r} names a file, so it takes a file from an earlier task, not text")
+        rest = {k: v for k, v in spec.parameters.items() if k not in files}
         resolved, records = resolve_parameters(
-            spec.parameters, outputs, expected_types=(spec.metadata or {}).get(EXPECTED_TYPES_KEY))
-        return dataclasses.replace(spec, parameters=resolved), records
+            rest, outputs, expected_types=(spec.metadata or {}).get(EXPECTED_TYPES_KEY))
+        metadata = dict(spec.metadata or {})
+        preferred = spec.preferred_device
+        if files:
+            devices = {h.device_id for h in files.values()}
+            if len(devices) > 1 or (preferred and preferred not in devices):
+                raise RefError("reference_needs_transfer",
+                               "the files come from a different device than this task runs on; copying between devices is not supported yet")
+            preferred = next(iter(devices))
+            metadata[FILE_REFS_KEY] = {p: h.device_id for p, h in files.items()}
+            for param, handle in files.items():
+                resolved[param] = handle.path
+                records.append(handle.describe(param))
+        return dataclasses.replace(spec, parameters=resolved, preferred_device=preferred, metadata=metadata), records
 
     # ------------------------------------------------------------------
     # Helpers
