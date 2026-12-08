@@ -304,3 +304,80 @@ def test_starting_with_no_provisioner_secret_fails_with_what_to_set(kit):
     create(kit)
     got = get(kit)
     assert got["status"] == "failed" and "PAI_PROVISIONER_TOKEN" in got["error"]
+
+
+# ---------------------------------------------------------------- phase 5: sandbox and compute quota
+def test_required_sandbox_blocks_a_server_when_the_runtime_is_not_there_and_allows_it_when_it_is(kit):
+    kit.cfg.require_sandbox_runtime = True
+    go(kit, kit.svc.create, kit.uid, name="x"); settle(kit)
+    got = get(kit)
+    assert got["status"] == "failed" and "sandbox" in got["error"].lower() and not kit.provider.specs
+    kit.provider.sandbox_name = "runsc"
+    go(kit, kit.svc.start, kit.uid); settle(kit)
+    assert get(kit)["status"] == "running" and kit.provider.specs
+
+
+def test_without_the_requirement_a_missing_sandbox_does_not_block(kit):
+    assert create(kit)["status"] in ("creating", "starting", "running") and get(kit)["status"] == "running"
+
+
+def _set_usage(kit, **fields):
+    async def _do():
+        async with kit.ctx.database.session() as s:
+            row = await s.get(ManagedServerModel, (await kit.svc._row(kit.uid)).id)
+            for k, v in fields.items():
+                setattr(row, k, v)
+    go(kit, _do)
+
+
+def test_usage_is_counted_and_a_user_over_the_limit_cannot_start(kit):
+    kit.cfg.default_monthly_hours_limit = 2
+    create(kit)
+    assert get(kit)["usage"]["limit_hours"] == 2 and not get(kit)["usage"]["exceeded"]
+    go(kit, kit.svc.stop, kit.uid); settle(kit)
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    _set_usage(kit, usage_month=month, usage_seconds=2 * 3600)
+    assert get(kit)["usage"] == {"used_hours": 2.0, "limit_hours": 2, "exceeded": True}
+    with pytest.raises(ManagedServerError) as e:
+        go(kit, kit.svc.start, kit.uid)
+    assert e.value.code == "compute_quota_exceeded" and e.value.status == 403
+    assert get(kit)["status"] == "stopped"
+
+
+def test_a_new_month_starts_from_zero(kit):
+    kit.cfg.default_monthly_hours_limit = 2
+    create(kit)
+    go(kit, kit.svc.stop, kit.uid); settle(kit)
+    _set_usage(kit, usage_month="2000-01", usage_seconds=99 * 3600)
+    assert get(kit)["usage"]["used_hours"] == 0
+    go(kit, kit.svc.start, kit.uid); settle(kit)
+    assert get(kit)["status"] == "running"
+
+
+def test_a_run_that_ends_is_added_to_the_month(kit):
+    create(kit)
+    _set_usage(kit, started_at=datetime.now(timezone.utc) - timedelta(hours=3), usage_month=None, usage_seconds=0)
+    assert 2.9 < get(kit)["usage"]["used_hours"] < 3.1          # the run in progress counts
+    go(kit, kit.svc.stop, kit.uid); settle(kit)
+    assert 2.9 < get(kit)["usage"]["used_hours"] < 3.1          # and stays after it ended, not doubled
+
+
+def test_sweep_stops_a_running_server_that_reached_its_limit_even_if_busy(kit):
+    kit.cfg.default_monthly_hours_limit = 1
+    create(kit)
+    sid = get(kit)["id"]
+    _set_usage(kit, started_at=datetime.now(timezone.utc) - timedelta(hours=2))
+    kit.svc._busy = lambda u, d: asyncio.sleep(0, result=True)
+    assert go(kit, kit.svc.sweep) == [sid]
+    settle(kit)
+    assert get(kit)["status"] == "stopped" and get(kit)["status_reason"] == "quota"
+
+
+def test_admin_limit_beats_the_default_and_can_be_cleared(kit):
+    kit.cfg.default_monthly_hours_limit = 1
+    create(kit)
+    assert go(kit, kit.svc.set_hours_limit, kit.uid, 10)["usage"]["limit_hours"] == 10
+    assert go(kit, kit.svc.set_hours_limit, kit.uid, None)["usage"]["limit_hours"] == 1
+    for bad in (0, -1, 1000):
+        with pytest.raises(ManagedServerError):
+            go(kit, kit.svc.set_hours_limit, kit.uid, bad)

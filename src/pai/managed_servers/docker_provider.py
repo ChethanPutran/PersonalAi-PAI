@@ -8,6 +8,7 @@ or the local daemon.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import tempfile
@@ -103,6 +104,18 @@ class DockerProvider:
         if code != 0:
             return ContainerState.MISSING
         return ContainerState.RUNNING if out.strip() == "true" else ContainerState.STOPPED
+
+    async def sandbox(self) -> Optional[str]:
+        """The configured runtime if the daemon really has it installed, else None (never trust the setting alone)."""
+        if not self._runtime:
+            return None
+        code, out = await self._docker_cmd("info", "--format", "{{json .Runtimes}}", check=False)
+        if code != 0:
+            return None
+        try:
+            return self._runtime if self._runtime in json.loads(out.strip() or "{}") else None
+        except ValueError:
+            return None
 
     async def logs(self, container: str, tail: int = 100) -> str:
         _, out = await self._docker_cmd("logs", "--tail", str(max(1, min(tail, 1000))), container, check=False)

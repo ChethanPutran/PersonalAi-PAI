@@ -7,7 +7,10 @@
     POST   /servers/me/start | /stop
     DELETE /servers/me          remove it, its files and its device (202)
     GET    /servers/me/logs     last lines of the container's output (owner only)
-    GET    /servers/admin/all   every user's server (admin);  DELETE /servers/admin/{id}  remove one
+    GET    /servers/admin/all   every user's server + the sandbox runtime in use (admin)
+    POST   /servers/admin/{id}/stop            stop one (admin)
+    PUT    /servers/admin/{id}/hours-limit     this account's monthly server hours (null = default)
+    DELETE /servers/admin/{id}  remove one
 
 The device's own switches (remote install / invoke, terminal, log streaming) are changed through the usual
 ``/devices/{id}/...`` routes; here they are only chosen once, at creation.
@@ -164,16 +167,53 @@ async def my_server_logs(tail: int = Query(100, ge=1, le=1000), user_id: str = D
 @router.get("/admin/all")
 async def admin_list(admin_id: str = Depends(get_current_admin), context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
     svc = getattr(context, "managed_servers", None)
-    return {"servers": await svc.list_all() if svc else []}
+    return {"servers": await svc.list_all() if svc else [],
+            "sandbox": await svc.sandbox_runtime() if svc and svc.config.enabled else None,
+            "sandbox_required": bool(svc and svc.config.require_sandbox_runtime)}
+
+
+class HoursLimitBody(BaseModel):
+    hours: Optional[float] = Field(default=None, gt=0, le=744)
+
+
+async def _owner_of(svc, server_id: str) -> str:
+    owner = await svc.user_of(server_id) if svc else None
+    if owner is None:
+        raise HTTPException(404, detail={"code": "no_server", "message": "No such server."})
+    return owner
+
+
+@router.post("/admin/{server_id}/stop", status_code=202)
+async def admin_stop(server_id: str, admin_id: str = Depends(get_current_admin),
+                     context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = getattr(context, "managed_servers", None)
+    owner = await _owner_of(svc, server_id)
+    try:
+        server = await svc.stop(owner, reason="admin")
+    except ManagedServerError as exc:
+        _raise(exc)
+    _audit(context, admin_id, server, "stopped_by_admin", owner=owner)
+    return {"server": server}
+
+
+@router.put("/admin/{server_id}/hours-limit")
+async def admin_hours_limit(server_id: str, body: HoursLimitBody, admin_id: str = Depends(get_current_admin),
+                            context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = getattr(context, "managed_servers", None)
+    owner = await _owner_of(svc, server_id)
+    try:
+        server = await svc.set_hours_limit(owner, body.hours)
+    except ManagedServerError as exc:
+        _raise(exc)
+    _audit(context, admin_id, server, "hours_limit_set_by_admin", owner=owner, hours=body.hours)
+    return {"server": server}
 
 
 @router.delete("/admin/{server_id}", status_code=202)
 async def admin_remove(server_id: str, admin_id: str = Depends(get_current_admin),
                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
     svc = getattr(context, "managed_servers", None)
-    owner = await svc.user_of(server_id) if svc else None
-    if owner is None:
-        raise HTTPException(404, detail={"code": "no_server", "message": "No such server."})
+    owner = await _owner_of(svc, server_id)
     server = await svc.get(owner)
     try:
         await svc.destroy(owner)

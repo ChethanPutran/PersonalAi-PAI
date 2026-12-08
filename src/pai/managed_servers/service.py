@@ -61,6 +61,14 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _month(d: datetime) -> str:
+    return d.strftime("%Y-%m")
+
+
+def _month_start(d: datetime) -> datetime:
+    return d.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
 def _aware(d: Optional[datetime]) -> Optional[datetime]:
     return d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
 
@@ -84,6 +92,14 @@ class ManagedServerService(Manager):
     async def _on_initialize(self) -> None:
         if not self.config.enabled:
             return
+        if self.config.require_sandbox_runtime or self.config.runtime:
+            sandbox = await self.sandbox_runtime()
+            if sandbox is None:
+                logger.warning("managed servers: sandbox runtime {!r} is not available; {}", self.config.runtime,
+                               "new servers will be refused" if self.config.require_sandbox_runtime
+                               else "containers run under the default runtime")
+            else:
+                logger.info("managed servers: containers run under the {} sandbox", sandbox)
         await self.reconcile()
         self._loop_task = asyncio.create_task(self._idle_loop(), name="managed-server-idle")
 
@@ -140,9 +156,42 @@ class ManagedServerService(Manager):
             "idle_timeout_minutes": row.idle_timeout_minutes,
             "device_online": bool(device is not None and device.status == DeviceStatus.ONLINE
                                   and await self._devices.is_connected(row.device_id)),
+            "usage": self.usage(row),
             "last_active_at": last.isoformat(), "started_at": _iso(row.started_at), "stopped_at": _iso(row.stopped_at),
             "created_at": _iso(row.created_at),
         }
+
+    # ------------------------------------------------------------------ compute quota
+    def used_seconds(self, row: ManagedServerModel) -> int:
+        """Seconds this server ran in the current month (UTC): closed intervals plus the one running now."""
+        now = _now()
+        used = row.usage_seconds if row.usage_month == _month(now) else 0
+        if row.status == RUNNING and row.started_at is not None:
+            used += max(0, int((now - max(_aware(row.started_at), _month_start(now))).total_seconds()))
+        return used
+
+    def limit_hours(self, row: ManagedServerModel) -> Optional[float]:
+        return row.hours_limit if row.hours_limit is not None else self.config.default_monthly_hours_limit
+
+    def usage(self, row: ManagedServerModel) -> Dict[str, Any]:
+        limit = self.limit_hours(row)
+        used = self.used_seconds(row)
+        return {"used_hours": round(used / 3600, 2), "limit_hours": limit,
+                "exceeded": limit is not None and used >= limit * 3600}
+
+    def _check_quota(self, row: ManagedServerModel) -> None:
+        if self.usage(row)["exceeded"]:
+            raise ManagedServerError(
+                "compute_quota_exceeded",
+                f"You have used your {self.limit_hours(row):g} server hours for this month. "
+                "The server can start again next month, or ask an admin for more hours.", 403)
+
+    async def set_hours_limit(self, user_id: str, hours: Optional[float]) -> Dict[str, Any]:
+        """Admin: another monthly limit for this account (None = back to the configured default)."""
+        if hours is not None and not 0 < hours <= 744:
+            raise ManagedServerError("invalid_hours_limit", "The limit must be between 0 and 744 hours a month.")
+        row = await self._need(user_id)
+        return await self._view(await self._set(row.id, hours_limit=hours))
 
     # ------------------------------------------------------------------ create
     async def create(self, user_id: str, *, name: str, preset: Optional[str] = None,
@@ -215,6 +264,7 @@ class ManagedServerService(Manager):
             raise ManagedServerError("server_busy", "The server is busy; try again in a moment.", 409)
         if not self.config.enabled:
             raise ManagedServerError("managed_servers_disabled", "Cloud servers are not available on this PAI.", 503)
+        self._check_quota(row)
         row = await self._set(row.id, status=STARTING, status_reason=None, error=None)
         self._spawn(row.id, self._start_existing(row.id))
         return await self._view(row)
@@ -233,6 +283,9 @@ class ManagedServerService(Manager):
         cfg = self.config
         preset = cfg.presets[row.preset]
         row = await self._set(row.id, status=STARTING, status_reason=None, error=None)
+        if cfg.require_sandbox_runtime and await self.sandbox_runtime() is None:
+            raise ManagedServerError(
+                "sandbox_unavailable", "Cloud servers need the sandbox runtime (gVisor) and it is not available on this PAI.", 503)
 
         async def _mint(s):
             return await mint_enrollment(s, row.user_id, row.device_id)
@@ -324,6 +377,14 @@ class ManagedServerService(Manager):
         row = await self._need(user_id)
         return await self._provider.logs(row.container_name, tail)
 
+    async def sandbox_runtime(self) -> Optional[str]:
+        """The sandbox runtime the containers really run under (verified by the provider), None if none / unknown."""
+        try:
+            return await self._provider.sandbox()
+        except Exception as exc:
+            logger.debug("managed server sandbox check failed: {}", exc)
+            return None
+
     # ------------------------------------------------------------------ idle auto-stop
     def touch(self, device_id: str) -> None:
         """Work happened on ``device_id`` (an invocation was sent): it is not idle."""
@@ -337,6 +398,11 @@ class ManagedServerService(Manager):
         rows = await self._with_session(_do) or []
         stopped: List[str] = []
         for r in rows:
+            if self.usage(r)["exceeded"]:                  # compute quota reached: stop now, busy or not
+                logger.info("managed server {} reached its monthly hours: stopping", r.id[:8])
+                await self.stop(r.user_id, reason="quota")
+                stopped.append(r.id)
+                continue
             last = max(filter(None, [_aware(r.last_active_at), self._active.get(r.device_id)]))
             if _now() - last < timedelta(minutes=r.idle_timeout_minutes):
                 continue
@@ -419,6 +485,11 @@ class ManagedServerService(Manager):
             row = await s.get(ManagedServerModel, sid)
             if row is None:
                 raise ManagedServerError("no_server", "The server no longer exists.", 404)
+            if row.status == RUNNING and fields.get("status", RUNNING) != RUNNING and row.started_at is not None:
+                now = _now()                           # a run just ended: add it to this month's total
+                ran = int((now - max(_aware(row.started_at), _month_start(now))).total_seconds())
+                base = row.usage_seconds if row.usage_month == _month(now) else 0
+                row.usage_month, row.usage_seconds = _month(now), base + max(0, ran)
             for k, v in fields.items():
                 setattr(row, k, v)
             await s.flush()

@@ -96,3 +96,12 @@ def test_an_unwritable_temp_dir_is_a_clear_provider_error(monkeypatch):
     monkeypatch.setattr(tempfile, "mkstemp", boom)
     with pytest.raises(ProviderError, match="temporary environment file"):
         run(DockerProvider(runner=Recorder()).start(spec()))
+
+
+def test_sandbox_is_the_configured_runtime_only_when_the_daemon_has_it():
+    has = {"info": (0, '{"runc":{"path":"runc"},"runsc":{"path":"/usr/bin/runsc"}}\n')}
+    assert run(DockerProvider(runner=Recorder(has), runtime="runsc").sandbox()) == "runsc"
+    assert run(DockerProvider(runner=Recorder(has), runtime="kata").sandbox()) is None          # configured but not installed
+    assert run(DockerProvider(runner=Recorder(has)).sandbox()) is None                           # none configured
+    assert run(DockerProvider(runner=Recorder({"info": (1, "daemon down")}), runtime="runsc").sandbox()) is None
+    assert run(DockerProvider(runner=Recorder({"info": (0, "not json")}), runtime="runsc").sandbox()) is None

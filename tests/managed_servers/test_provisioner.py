@@ -169,3 +169,18 @@ def test_remote_provider_says_so_when_the_provisioner_is_down_and_needs_a_token(
     asyncio.run(go())
     with pytest.raises(ProviderError):
         RemoteProvider("http://x", "")
+
+
+def test_info_reports_the_verified_sandbox_and_needs_the_token(kit):
+    rec, _, c, ok = kit
+    assert c.get("/v1/info").status_code == 401
+
+    async def sandbox():
+        return "runsc"
+    rec.sandbox = sandbox
+    assert c.get("/v1/info", headers=ok).json() == {"sandbox": "runsc"}
+
+
+def test_info_without_a_sandbox_says_none(kit):
+    _, _, c, ok = kit
+    assert c.get("/v1/info", headers=ok).json() == {"sandbox": None}

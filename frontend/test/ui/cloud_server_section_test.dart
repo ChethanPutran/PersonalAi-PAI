@@ -45,6 +45,21 @@ void main() {
     expect(find.byKey(const Key('cloud-server-card')), findsNothing);
   });
 
+  testWidgets('shows the monthly hours only when there is a limit, and says when they are used up', (t) async {
+    await pumpSection(t, FakeCloudApi(server: serverJson()));
+    expect(find.byKey(const Key('cloud-server-usage')), findsNothing);
+  });
+
+  testWidgets('monthly hours: used of limit, then the used-up message', (t) async {
+    await pumpSection(t, FakeCloudApi(server: serverJson(used: 1.5, limit: 10)));
+    expect(find.text('Used 1.5 h of 10 h this month.'), findsOneWidget);
+  });
+
+  testWidgets('monthly hours used up', (t) async {
+    await pumpSection(t, FakeCloudApi(server: serverJson(status: 'stopped', online: false, used: 10, limit: 10)));
+    expect(find.textContaining('used all 10 h of server time'), findsOneWidget);
+  });
+
   group('create sheet', () {
     testWidgets('has the defaults: medium size, 30 min, install and run on, terminal and logs off', (t) async {
       await pumpSection(t, FakeCloudApi());

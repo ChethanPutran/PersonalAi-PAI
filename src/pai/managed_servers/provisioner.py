@@ -116,6 +116,11 @@ def create_provisioner_app(provider: Any, policy: ProvisionerPolicy, token: str)
     async def health() -> Dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/v1/info", dependencies=[Depends(auth)])
+    async def info() -> Dict[str, Any]:
+        sandbox = getattr(provider, "sandbox", None)
+        return {"sandbox": await guarded(sandbox()) if sandbox else None}
+
     @app.post("/v1/containers", dependencies=[Depends(auth)])
     async def start(spec: SpecBody) -> Dict[str, str]:
         await guarded(provider.start(policy.check(spec)))

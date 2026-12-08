@@ -186,6 +186,16 @@ class _Card extends StatelessWidget {
         ]),
         Text('When nothing has run on it for that long. Its files are kept; Start brings it back.',
             style: theme.textTheme.bodySmall?.copyWith(color: context.pai.muted)),
+        if (server.limitHours != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            key: const Key('cloud-server-usage'),
+            server.quotaExceeded
+                ? 'You have used all ${_hours(server.limitHours!)} of server time this month. It can start again next month.'
+                : 'Used ${_hours(server.usedHours)} of ${_hours(server.limitHours!)} this month.',
+            style: theme.textTheme.bodySmall?.copyWith(color: context.pai.muted),
+          ),
+        ],
         const SizedBox(height: 8),
         if (controller.switches != null) _Switches(controller: controller, switches: controller.switches!),
       ],
@@ -357,3 +367,5 @@ class _CreateCloudServerSheetState extends State<CreateCloudServerSheet> {
     );
   }
 }
+
+String _hours(double h) => '${h == h.roundToDouble() ? h.toInt() : h.toStringAsFixed(1)} h';

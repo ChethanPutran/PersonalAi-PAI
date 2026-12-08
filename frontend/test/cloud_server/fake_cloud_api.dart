@@ -9,12 +9,15 @@ Map<String, dynamic> serverJson({
   String? reason,
   String id = 'srv1',
   String device = 'dev-cloud',
+  double used = 0,
+  double? limit,
 }) =>
     {
       'id': id, 'name': name, 'status': status, 'status_reason': reason, 'error': error, 'device_id': device,
       'provider': 'docker', 'preset': 'medium', 'resources': {'cpus': 2, 'memory_mb': 4096, 'disk_gb': 20, 'pids': 512},
       'idle_timeout_minutes': idle, 'device_online': online, 'last_active_at': '2026-12-08T10:00:00+00:00',
       'started_at': null, 'stopped_at': null, 'created_at': '2026-12-08T09:00:00+00:00',
+      'usage': {'used_hours': used, 'limit_hours': limit, 'exceeded': limit != null && used >= limit},
     };
 
 const optionsJson = {

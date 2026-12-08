@@ -46,5 +46,8 @@ class RemoteProvider:
     async def logs(self, container: str, tail: int = 100) -> str:
         return (await self._call("GET", f"/v1/containers/{container}/logs", params={"tail": tail}))["logs"]
 
+    async def sandbox(self) -> Optional[str]:
+        return (await self._call("GET", "/v1/info")).get("sandbox")
+
     async def aclose(self) -> None:
         await self._http.aclose()

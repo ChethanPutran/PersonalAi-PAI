@@ -683,7 +683,7 @@ function cloudStatus(sv) {
     case "creating": return ["Creating…", "warn"]; case "starting": return ["Starting…", "warn"];
     case "stopping": return ["Stopping…", "warn"]; case "destroying": return ["Removing…", "warn"];
     case "failed": return ["Failed", "bad"];
-    default: return [sv.status_reason === "idle" ? "Stopped (it was idle)" : "Stopped", ""];
+    default: return [{ idle: "Stopped (it was idle)", quota: "Stopped (monthly hours used)", admin: "Stopped by an admin" }[sv.status_reason] || "Stopped", ""];
   }
 }
 const cloudIdleChoices = o => [...new Set([15, 30, 60, 120, 240, 480, 1440, o.idle_timeout.default])]
@@ -759,7 +759,11 @@ function renderCloud() {
   box.replaceChildren(h("div", { class: "card", id: "cloud-card", style: "margin-bottom:14px" },
     h("div", { class: "device-head" }, h("div", { class: "device-icon" }, icon("device")),
       h("div", { class: "grow" }, h("div", { class: "device-name" }, h("span", {}, sv.name), h("span", { class: "chip " + cls, id: "cloud-status" }, label)),
-        h("div", { class: "meta" }, resLabel(sv.resources)), sv.error && sv.status !== "running" ? h("div", { class: "op-err" }, sv.error) : null, err)),
+        h("div", { class: "meta" }, resLabel(sv.resources)),
+        sv.usage && sv.usage.limit_hours != null ? h("div", { class: "meta", id: "cloud-usage" }, sv.usage.exceeded
+          ? `All ${sv.usage.limit_hours} h of server time used this month. It can start again next month.`
+          : `Used ${sv.usage.used_hours} of ${sv.usage.limit_hours} h this month.`) : null,
+        sv.error && sv.status !== "running" ? h("div", { class: "op-err" }, sv.error) : null, err)),
     h("div", { class: "device-body" },
       h("div", { class: "setting" }, h("div", { class: "grow" }, h("div", { class: "t" }, "Stop automatically after"),
         h("div", { class: "d" }, "When nothing has run on it for that long. Its files are kept; Start brings it back.")), idle),
