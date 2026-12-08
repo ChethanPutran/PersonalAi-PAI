@@ -15,6 +15,9 @@ import '../../chat/chat_service.dart';
 import '../../chat/chat_attachments.dart';
 import '../../chat/chat_stream.dart';
 import '../../chat/dictation.dart';
+import '../../chat/dropped_files.dart';
+import 'chat_drop_zone.dart';
+import 'package:cross_file/cross_file.dart' show XFile;
 import '../../documents/uploads_api.dart';
 import '../documents/documents_screen.dart' show PickedUpload, browseForDocument;
 import '../../chat/slash_commands.dart';
@@ -491,6 +494,21 @@ Future<void> _loadSessionsAndCurrent() async {
     if (f != null) await attach.add(f.name, f.bytes);
   }
 
+  /// Files dropped on the chat: attach what an upload accepts, and say why anything else was left out.
+  Future<void> _attachDropped(List<XFile> dropped) async {
+    final attach = _attachments;
+    if (attach == null || loading) return;
+    final room = kMaxChatAttachments - attach.items.length;
+    final result = await readDropped(dropped, room: room < 0 ? 0 : room);
+    if (!mounted) return;
+    if (result.skipped.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.skipped.join('\n'))));
+    }
+    for (final f in result.files) {
+      await attach.add(f.name, f.bytes);
+    }
+  }
+
   Future<void> _openVoice() async {
     await VoiceScreen.open(
       context,
@@ -550,7 +568,10 @@ Future<void> _loadSessionsAndCurrent() async {
         ],
       ),
       drawer: _buildDrawer(context),
-      body: Align(
+      body: ChatDropZone(
+        enabled: _attachments != null && !loading,
+        onFiles: _attachDropped,
+        child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 860),
@@ -561,6 +582,7 @@ Future<void> _loadSessionsAndCurrent() async {
             ],
           ),
         ),
+      ),
       ),
     );
   }
