@@ -49,7 +49,7 @@ dependencies = [
 
     # Authentication and integrations
     "pyjwt>=2.15.1",
-    "firebase-admin==6.5.0",
+    "firebase-admin==7.8.0",
 
     # Utilities
     "loguru>=0.7.3",
