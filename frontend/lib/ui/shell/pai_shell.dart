@@ -43,6 +43,8 @@ class PaiBrandMark extends StatelessWidget {
 /// App frame: HUD backdrop + adaptive navigation.
 ///  * width < 720   : top bar + bottom NavigationBar
 ///  * width >= 720  : NavigationRail (brand on top, sign-out at the bottom) + content
+///  * width >= 1100 : the rail is extended (labels beside the icons)
+///  * content never grows past [PaiBreakpoints.contentMaxWidth]; it is centred on larger windows
 class PaiShell extends StatelessWidget {
   const PaiShell({
     super.key,
@@ -64,6 +66,7 @@ class PaiShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final wide = PaiBreakpoints.isWide(context);
+    final extended = PaiBreakpoints.isDesktop(context);
     // ONE backdrop for all tabs; the screens keep their own title bars (each tab has its own
     // actions), so the shell adds only navigation. Sign-out lives in the rail on wide screens
     // and on the Profile tab on phones.
@@ -105,6 +108,7 @@ class PaiShell extends StatelessWidget {
                     selectedIndex: index,
                     onDestinationSelected: onSelect,
                     minWidth: 88,
+                    extended: extended,
                     leading: const Padding(
                       padding: EdgeInsets.fromLTRB(0, 16, 0, 24),
                       child: SizedBox(width: 56, height: 56, child: ArcReactorOrb(state: OrbState.idle, size: 56, animate: false)),
@@ -129,7 +133,16 @@ class PaiShell extends StatelessWidget {
                     ],
                   ),
                 ),
-                Expanded(child: body),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      key: const Key('shell-content'),
+                      constraints: const BoxConstraints(maxWidth: PaiBreakpoints.contentMaxWidth),
+                      child: body,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
