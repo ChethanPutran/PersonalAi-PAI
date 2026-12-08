@@ -37,7 +37,7 @@ Goal: push a fix to git and have the server and every device pick it up without 
 
 ## Agents, watchers, transfers (built; follow-ups)
 - [x] Agents: finished runs older than 30 days (`RuntimeLimits.saved_retention_days`) are deleted from the `agent_runs` table at start and about once an hour while spawning; running and paused ones never.
-- [ ] Agents: a resumed run does not replay the one step that was cut off.
+- [x] Agents: a call cut off by a restart is not run again; the resumed model is told it was interrupted and its outcome is unknown, and decides after checking.
 - [ ] Reopen prompt and floating button: try on a real phone (overlay layout, drag, the accessibility-service gesture block, "Open PAI" fallback when the app is swiped away).
 - [ ] Floating button: Talk opens the app on the voice screen because Android only gives the microphone to a foreground app. Revisit with a foreground service.
 - [ ] Watchers: only `pai-device` runs them. Add Android / Linux-Flutter support, an app screen (`GET /watches` exists), and decide whether `watch.create` should ask for approval. Old finished watches are deleted after `watch.finished_retention_days` (30).
