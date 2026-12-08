@@ -1,3 +1,4 @@
+import 'slash_commands.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -105,6 +106,23 @@ class ChatService {
     return ChatResponse.fromJson(result);
 
   }
+  /// The slash commands for the "/" menu (plus the app's own `/new`). Empty when the server cannot be reached.
+  Future<List<SlashCommand>> listSlashCommands() async {
+    final out = <SlashCommand>[];
+    try {
+      final r = await api.get('/chat/commands');
+      final list = r is Map && r['commands'] is List ? r['commands'] as List : const [];
+      for (final j in list) {
+        final c = SlashCommand.tryParse(j);
+        if (c != null) out.add(c);
+      }
+    } catch (_) {}
+    for (final c in kLocalSlashCommands) {
+      if (!out.any((x) => x.name == c.name)) out.add(c);
+    }
+    return out;
+  }
+
   Future<List<ChatSessionSummary>> listSessions() async {
     final list = await api.get('/chat/sessions') as List;
     return list.map((e) => ChatSessionSummary.fromJson(e)).toList();

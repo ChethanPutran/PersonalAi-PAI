@@ -13,6 +13,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../chat/chat_service.dart';
 import '../../chat/chat_stream.dart';
+import '../../chat/slash_commands.dart';
 import '../shell/pai_shell.dart' show PaiBrandMark;
 import '../theme/theme.dart';
 import '../voice/voice_screen.dart';
@@ -48,6 +49,8 @@ class _ChatScreenState extends State<ChatScreen> {
   AuthService? _authListener;   // holds the dispose handle
 
   final controller = TextEditingController();
+  List<SlashCommand> _commands = kLocalSlashCommands;
+  int _commandSel = 0;
   final scrollController = ScrollController();
   final List<ChatMessage> messages = [];
   List<ChatSessionSummary> sessions = [];
@@ -64,6 +67,21 @@ void initState() {
   // If the stored id is stale, _loadSessionsAndCurrent clears it and
   // _initStatusService becomes a no-op.
   _bootstrap();
+  controller.addListener(_onInputChanged);
+  unawaited(widget.service.listSlashCommands().then((c) {
+    if (mounted) setState(() => _commands = c);
+  }));
+}
+
+void _onInputChanged() {
+  if (mounted) setState(() => _commandSel = 0);
+}
+
+List<SlashCommand> get _shownCommands => loading ? const [] : matchSlashCommands(controller.text, _commands);
+
+void _pickCommand(SlashCommand c) {
+  final text = slashCompletion(c);
+  controller.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
 }
 Future<void> _bootstrap() async {
   await _loadSessionsAndCurrent();
@@ -96,6 +114,7 @@ Future<void> _showConfirmationDialog(PendingConfirmation p) async {
     _confirmationService?.removeListener(_onConfirmationChanged);
     _confirmationService?.dispose();
     scrollController.dispose();
+    controller.removeListener(_onInputChanged);
     controller.dispose();
     super.dispose();
   }
@@ -683,7 +702,14 @@ Future<void> _loadSessionsAndCurrent() async {
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: PaiColors.border.withValues(alpha: 0.5))),
         ),
-        child: Row(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SlashCommandMenu(
+            key: const Key('slash-menu'),
+            commands: _shownCommands,
+            selected: _commandSel,
+            onPick: _pickCommand,
+          ),
+          Row(
           children: [
             Expanded(
               child: TextField(
@@ -706,6 +732,50 @@ Future<void> _loadSessionsAndCurrent() async {
               onPressed: loading ? null : _send,
             ),
           ],
+        ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The "/" menu above the input: each command with its usage and what it does. Tapping one fills the input.
+class SlashCommandMenu extends StatelessWidget {
+  const SlashCommandMenu({super.key, required this.commands, required this.selected, required this.onPick});
+  final List<SlashCommand> commands;
+  final int selected;
+  final ValueChanged<SlashCommand> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    if (commands.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    final muted = TextStyle(color: context.pai.muted);
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 220),
+      margin: const EdgeInsets.only(bottom: PaiSpacing.sm),
+      // A Material (not a coloured box) so the rows' highlight and ink show.
+      child: Material(
+        color: scheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: PaiColors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        children: [
+          for (var i = 0; i < commands.length; i++)
+            ListTile(
+              key: Key('slash-${commands[i].name}'),
+              dense: true,
+              selected: i == selected,
+              title: Text(commands[i].usage, style: const TextStyle(fontFamily: 'monospace')),
+              subtitle: Text(commands[i].summary, style: muted),
+              onTap: () => onPick(commands[i]),
+            ),
+        ],
         ),
       ),
     );
