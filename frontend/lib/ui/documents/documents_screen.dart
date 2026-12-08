@@ -1,3 +1,4 @@
+import '../widgets/back_to_top.dart';
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
@@ -171,7 +172,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       appBar: HudAppBar(title: 'Documents', actions: [
         HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load),
       ]),
-      body: ListView(padding: const EdgeInsets.all(PaiSpacing.md), children: [
+      body: BackToTop(child: ListView(padding: const EdgeInsets.all(PaiSpacing.md), children: [
         Card(
           child: Padding(
             padding: const EdgeInsets.all(PaiSpacing.md),
@@ -223,7 +224,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           )
         else
           for (final d in _docs) _card(d, text, muted),
-      ]),
+      ])),
     );
   }
 
