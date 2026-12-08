@@ -37,6 +37,7 @@ from pai.orchestration.capability_resolver import CapabilityResolver
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.orchestration.device_selector import DeviceSelector
 from pai.orchestration.fast_route import FastRouter, TurnRoute
+from pai.orchestration.state_snapshot import capture_state_snapshot
 from pai.orchestration.execution_context import (
     ContextManager,
     ExecutionContext,
@@ -564,6 +565,15 @@ class TaskOrchestrator(Manager):
             if not task_specs:
                 trace_session.set_status("failed")
                 raise OrchestrationError("Planner returned an empty plan")
+
+            # ---- State at planning time (trace only; see pai.causal) ----
+            async with tracer.span("state.snapshot") as snap_span:
+                snap_span.set_attribute("snapshot", await capture_state_snapshot(
+                    device_manager=self.device_manager,
+                    user_id=user_id,
+                    source_device_id=execution_context.source_device_id,
+                    prompt_registry=getattr(getattr(self.planner, "goal_decomposer", None), "prompts", None),
+                ))
 
             # ---- Publish plan.created ----
             plan_event = {
