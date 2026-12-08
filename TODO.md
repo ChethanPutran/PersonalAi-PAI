@@ -49,15 +49,15 @@ Done: Step 1 (graph builder, #77), Step 2 routing-decision record (#78) and stat
 task references (see the last block). Design of the whole idea: `src/pai/causal/README.md`.
 
 ### Step 3: root-cause analyzer (deterministic, no LLM)
-- [ ] `pai/causal/analyzer.py`: `diagnose(graph, failure_id=None) -> Diagnosis` (`root_cause`, `confidence`, `evidence[]`, `alternatives[]`, `unknown` when nothing is established). No failure given = the failures nearest the root.
-- [ ] Walk the failure's ancestors over `TRIGGERED` / `DEPENDS_ON` / `PRODUCED` edges, collect each ancestor's evidence, rank candidates by the earliest abnormal ancestor that has a verified path to the failure. Time order alone never makes a cause (edge `evidence` levels already exist).
-- [ ] Anomaly rules, one small testable function each: router `rejected` reasons (permission not allowed, not installed, incompatible), `candidate_count` 0, device offline or remote-use switch off in the `state.snapshot`, upstream task that completed in a few ms (nothing really ran, see `test.md` section 8), timeout, retry exhaustion, skipped-because-dependency, prompt/model version differs from the last good run.
-- [ ] Map each cause to a plain message and a hint (reuse the error codes and hints the plugin-operation and capability-diagnosis code already has; do not invent a second vocabulary).
-- [ ] Emit `FAILED_BECAUSE` edges with evidence `hypothesis`; only a verified reproduction (Step 5) may upgrade them to `verified_causal`.
-- [ ] Confidence rules written down and tested (single verified path = high, several competing abnormal ancestors = medium, only temporal = low, none = unknown). Never report a cause the evidence does not contain.
-- [ ] Fixtures from real traces (a permission-blocked device, an offline device, a plugin error, a timeout, a skipped dependent) kept under `tests/causal/fixtures/` after redaction.
-- [ ] Compare two traces ("what changed between the last success and this failure?"): diff of state snapshots, prompt versions, routing candidates, task results.
-- [ ] Cross-request patterns: same cause on the same device/capability N times, most frequent failing component, failure rate per device and per plugin version (read-only, from stored traces).
+- [x] `pai/causal/analyzer.py`: `diagnose(graph, failure_id=None) -> Diagnosis` (`root_cause`, `confidence`, `evidence[]`, `alternatives[]`, `unknown` when nothing is established). No failure given = the failures nearest the root.
+- [x] Walk the failure's ancestors over `TRIGGERED` / `DEPENDS_ON` / `PRODUCED` edges, collect each ancestor's evidence, rank candidates by the earliest abnormal ancestor that has a verified path to the failure. Time order alone never makes a cause (edge `evidence` levels already exist).
+- [x] Anomaly rules, one small testable function each: router `rejected` reasons (permission not allowed, not installed, incompatible), `candidate_count` 0, device offline or remote-use switch off in the `state.snapshot`, upstream task that completed in a few ms (nothing really ran, see `test.md` section 8), timeout, retry exhaustion, skipped-because-dependency, prompt/model version differs from the last good run.
+- [x] Map each cause to a plain message and a hint (copied from `plugins.operations` wording, not imported, so the package stays stdlib-only; reuse the error codes and hints the plugin-operation and capability-diagnosis code already has; do not invent a second vocabulary).
+- [x] Emit `FAILED_BECAUSE` edges with evidence `hypothesis`; only a verified reproduction (Step 5) may upgrade them to `verified_causal`.
+- [x] Confidence rules written down and tested (single verified path = high, several competing abnormal ancestors = medium, only temporal = low, none = unknown). Never report a cause the evidence does not contain.
+- [ ] (open: the analyzer tests build traces in the runtime's shape, no real traces were available) Fixtures from real traces (a permission-blocked device, an offline device, a plugin error, a timeout, a skipped dependent) kept under `tests/causal/fixtures/` after redaction.
+- [x] Compare two traces ("what changed between the last success and this failure?"): diff of state snapshots, prompt versions, routing candidates, task results.
+- [x] Cross-request patterns: same cause on the same device/capability N times, most frequent failing component, failure rate per device and per plugin version (read-only, from stored traces).
 
 ### Step 4: surface it
 - [ ] `GET /observability/{trace_id}/graph` (nodes, edges, evidence) and `GET /observability/{trace_id}/diagnose`, admin-only like the rest of `/observability`; response size bounded, values already redacted.

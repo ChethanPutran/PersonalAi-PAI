@@ -4,7 +4,7 @@ Offline and read-only: it never touches the runtime. What it can know from today
   * the call stack (parent span -> child span)      -> TRIGGERED, evidence verified_dependency
   * the plan's edges (TaskSpec.depends_on)           -> DEPENDS_ON, evidence verified_dependency
   * tool / LLM / error events inside a span          -> OBSERVATION / OPERATION nodes
-Routing alternatives, data lineage and state snapshots arrive with Step 2 (they need new events).
+Task references add CONSUMED edges (data lineage); routing decisions and the state snapshot are read by the analyzer.
 """
 from __future__ import annotations
 
@@ -98,6 +98,7 @@ class GraphBuilder:
             graph.add_edge(CausalEdge(node_of.get(parent, ROOT), node_of[span_id], EdgeType.TRIGGERED))
 
         self._add_plan_edges(graph, starts, ends, node_of, attempts)
+        self._add_lineage_edges(graph, attempts)
         self._add_point_events(graph, point_events, node_of)
         return graph
 
@@ -179,6 +180,17 @@ class GraphBuilder:
                     bad = [p.id for p in graph.parents(node.id, [EdgeType.DEPENDS_ON])
                            if p.status in (NodeStatus.FAILED, NodeStatus.SKIPPED)]
                     node.error = f"not run: dependency failed: {bad}" if bad else "not run"
+
+    def _add_lineage_edges(self, graph: CausalGraph, attempts: Dict[str, List[str]]) -> None:
+        """Task references: a task span's `inputs` records say which earlier task's output it really consumed
+        (planning/references.py). Producer -> consumer, CONSUMED, verified: the value was read, not just awaited."""
+        for ids in list(attempts.values()):
+            for node_id in ids:
+                node = graph.node(node_id)
+                for item in node.attributes.get("inputs") or []:
+                    producer = attempts.get(str((item or {}).get("from_task"))) if isinstance(item, dict) else None
+                    if producer:
+                        graph.add_edge(CausalEdge(producer[-1], node_id, EdgeType.CONSUMED))
 
     def _add_point_events(self, graph: CausalGraph, events: List[Dict[str, Any]], node_of: Dict[str, str]) -> None:
         for i, ev in enumerate(events):
