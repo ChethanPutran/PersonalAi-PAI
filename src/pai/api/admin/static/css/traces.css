@@ -105,3 +105,10 @@ pre.code.prompt { border-left: 2px solid var(--llm); } pre.code.response { borde
 .jt-str { color: var(--ok, #7ee787); white-space: pre-wrap; }
 .jt-num { color: var(--warn, #e3b341); } .jt-bool { color: var(--accent, #c678dd); }
 pre.jt-multi { margin: 2px 0 2px 0; padding: var(--s-2); border-left: 2px solid var(--line); background: rgba(255, 255, 255, 0.03); white-space: pre-wrap; max-height: 240px; overflow: auto; }
+
+/* ---- plan versus what happened ---- */
+.plan-table { padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); max-height: 220px; overflow: auto; }
+.plan-table.hidden { display: none; }
+.plan-rows { width: 100%; font-size: var(--fs-sm); }
+.plan-rows tr.clickable { cursor: pointer; } .plan-rows tr.clickable:hover { background: rgba(255, 255, 255, 0.04); }
+.plan-rows td { vertical-align: top; }

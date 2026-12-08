@@ -169,3 +169,37 @@ export function llmOther(req, res) {
   for (const [k, v] of Object.entries(res)) if (!shown.includes(k)) other[`res.${k}`] = v;
   return other;
 }
+
+/**
+ * What was planned versus what happened: one row per task of the plan (from the planner span's `plan` attribute),
+ * matched by task id to its `dag.task:*` span, with the device and executor that ran it (from `task_runner.run:*`).
+ * status: completed | failed | running | not run (no span: skipped because a dependency failed, or never reached).
+ * Returns { planId, goal, rows: [{id, capability, dependsOn, parameters, status, deviceId, executorId, durationMs,
+ * error, nodeId}] } or null when the trace has no plan (slash command, chat-only before planning, old trace).
+ */
+export function planVsReality(flat) {
+  const nodes = (flat || []).map((e) => e.node);
+  const planNode = nodes.find((n) => n.attributes?.plan?.tasks && n.name === 'planner.create_plan_internal')
+    || nodes.find((n) => n.attributes?.plan?.tasks);
+  const plan = planNode?.attributes?.plan;
+  if (!plan) return null;
+  const bySpec = (prefix) => new Map(nodes.filter((n) => n.name.startsWith(prefix) && n.attributes?.task_id).map((n) => [n.attributes.task_id, n]));
+  const dag = bySpec('dag.task:'); const run = bySpec('task_runner.run:');
+  const chat = nodes.find((n) => n.name === 'orchestrator.chat_reply');
+  const rows = plan.tasks.map((t) => {
+    const isChat = t.capability === 'chat.reply';
+    const d = isChat ? chat : dag.get(t.id); const r = run.get(t.id);
+    const res = d?.attributes?.result;
+    let status = 'not run'; let error = null;
+    if (d) {
+      error = d.error || (res && res.success === false ? res.error || 'failed' : null) || (r?.error ?? null);
+      status = d.incomplete ? 'running' : error ? 'failed' : 'completed';
+    }
+    return {
+      id: t.id, capability: t.capability, dependsOn: t.depends_on || [], parameters: t.parameters || {}, status,
+      deviceId: res?.device_id || r?.attributes?.device_id || null, executorId: res?.executor_id || r?.attributes?.executor_id || null,
+      durationMs: d ? d.duration_ms : null, error, nodeId: d?.id || null,
+    };
+  });
+  return { planId: plan.id, goal: plan.goal, rows };
+}

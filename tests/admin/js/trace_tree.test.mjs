@@ -67,3 +67,27 @@ test('legacy-compatible formatters', () => {
   assert.equal(humanDuration(14), '14s'); assert.equal(humanDuration(125), '2m 5s'); assert.equal(humanDuration(3700), '1h 1m');
   assert.equal(fmtEpoch(0), '');
 });
+
+import { planVsReality } from '../../../src/pai/api/admin/static/js/trace_tree.js';
+
+test('planVsReality matches each planned task to what ran', () => {
+  const evs = [
+    ev('root', null, 'trace.start', 'run', 1),
+    ev('p', 'root', 'span.start', 'planner.create_plan_internal', 1.1),
+    ev('p', 'root', 'span.end', 'planner.create_plan_internal', 1.2, { duration_ms: 100, attributes: { plan: { id: 'plan_1', goal: 'g', tasks: [
+      { id: 't1', capability: 'camera.capture', parameters: { facing: 'back' }, depends_on: [] },
+      { id: 't2', capability: 'files.read', parameters: {}, depends_on: ['t1'] },
+      { id: 't3', capability: 'chat.reply', parameters: {}, depends_on: ['t1'] }] } } }),
+    ev('d1', 'root', 'span.start', 'dag.task:camera.capture', 2, { attributes: { task_id: 't1' } }),
+    ev('d1', 'root', 'span.end', 'dag.task:camera.capture', 3, { duration_ms: 1000, attributes: { task_id: 't1', result: { success: false, error: 'no camera', device_id: 'dev-123456789' } } }),
+    ev('r1', 'root', 'span.start', 'task_runner.run:camera.capture', 2.1, { attributes: { task_id: 't1', device_id: 'dev-123456789' } }),
+    ev('r1', 'root', 'span.end', 'task_runner.run:camera.capture', 2.9, { duration_ms: 800, attributes: { task_id: 't1', device_id: 'dev-123456789' } }),
+    ev('root', null, 'trace.end', 'run', 4, { duration_ms: 3000 }),
+  ];
+  const pv = planVsReality(buildFlatTree(evs));
+  assert.equal(pv.planId, 'plan_1');
+  assert.deepEqual(pv.rows.map((r) => [r.id, r.status]), [['t1', 'failed'], ['t2', 'not run'], ['t3', 'not run']]);
+  assert.equal(pv.rows[0].error, 'no camera');
+  assert.equal(pv.rows[0].deviceId, 'dev-123456789');
+  assert.equal(planVsReality(buildFlatTree([ev('root', null, 'trace.start', 'run', 1)])), null);
+});

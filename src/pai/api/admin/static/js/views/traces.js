@@ -11,7 +11,7 @@ import { jsonTree, prettyText, rawText, collectRefs, restoreFull } from '../pret
 import { fmtEpoch, fmtMs, fmtCost, fmtTokens, sectionShares } from '../format.js';
 import { barChart, lineChart } from '../charts.js';
 import { llmCallsFromEvents, speechStepsFromEvents, callLabel, cumulative, totalsOf } from '../usage_data.js';
-import { buildFlatTree, kindFamily, visibleRows, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther } from '../trace_tree.js';
+import { buildFlatTree, kindFamily, visibleRows, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther, planVsReality } from '../trace_tree.js';
 
 const KIND_ICON = { trace: 'play', span: 'bolt', llm: 'chat', tool: 'wrench', error: 'xcircle', log: 'dot' };
 // Spans with their own icon (by span name), so speech-to-text / text-to-speech stand out from generic spans.
@@ -97,7 +97,8 @@ export async function mount(container, ctx) {
     renderUsage();
   } });
   usageBtn.id = 'btn-trace-usage';
-  const detailPanel = h('div', { class: 'card traces-detail' }, head, stats,
+  const planPanel = h('div', { class: 'plan-table hidden', id: 'trace-plan', 'aria-label': 'Plan versus what happened' });
+  const detailPanel = h('div', { class: 'card traces-detail' }, head, stats, planPanel,
     h('div', { class: 'trace-body' }, h('div', { class: 'tree-pane' }, h('div', { class: 'tree-toolbar' }, tSearch, expandBtn, collapseBtn, usageBtn), tree), sp2, detail, usagePanel));
   container.append(h('div', { class: 'traces', id: 'view-traces-root' }, listPanel, sp1, detailPanel));
   const unsplit = [
@@ -148,14 +149,14 @@ export async function mount(container, ctx) {
     selectedTraceId = id; selectedNodeId = null;
     list.querySelectorAll('.trace-row').forEach((r) => r.setAttribute('aria-selected', String(r.dataset.id === id)));
     clear(head); head.append(h('div', { class: 'faint', role: 'status' }, 'Loading trace…'));
-    stats.classList.add('hidden'); usagePanel.classList.add('hidden');
+    stats.classList.add('hidden'); usagePanel.classList.add('hidden'); planPanel.classList.add('hidden');
     clear(tree); tree.append(h('div', { class: 'empty-inline' }, 'Loading…'));
     clear(detail); detail.append(h('div', { class: 'placeholder' }, 'Select a node in the tree'));
     try {
       await fetchTrace(id);
       if (!alive || selectedTraceId !== id) return;
       expanded = defaultExpanded(flat);
-      renderHead(); renderStats(); renderUsage(); renderTree();
+      renderHead(); renderStats(); renderPlan(); renderUsage(); renderTree();
     } catch (e) { clear(head); head.append(h('div', { class: 'err-text', role: 'alert' }, e.message)); }
   }
   function scheduleTraceRefresh() {
@@ -163,7 +164,7 @@ export async function mount(container, ctx) {
     traceTimer = setTimeout(async () => {
       const id = selectedTraceId; if (!id) return;
       const keep = new Set(expanded); const sel = selectedNodeId;
-      try { await fetchTrace(id); if (!alive || id !== selectedTraceId) return; expanded = keep; renderHead(); renderStats(); renderUsage(); renderTree(); if (sel) preserveScroll(detail, () => renderDetail(sel)); } catch { /* next event retries */ }
+      try { await fetchTrace(id); if (!alive || id !== selectedTraceId) return; expanded = keep; renderHead(); renderStats(); renderPlan(); renderUsage(); renderTree(); if (sel) preserveScroll(detail, () => renderDetail(sel)); } catch { /* next event retries */ }
     }, 300);
   }
 
@@ -185,6 +186,25 @@ export async function mount(container, ctx) {
       summary?.cost_usd ? chip('cost', 'Cost', fmtCost(summary.cost_usd)) : null,
       st.errorCount ? chip('err', 'Errors', st.errorCount) : null);
     stats.classList.remove('hidden');
+  }
+
+  // What the planner decided versus what happened to each step: status, device, time, error. Click a row to open its span.
+  function renderPlan() {
+    const pv = planVsReality(flat);
+    clear(planPanel);
+    if (!pv || !pv.rows.length) { planPanel.classList.add('hidden'); return; }
+    planPanel.classList.remove('hidden');
+    const fmtParams = (p) => { const t = JSON.stringify(p); return t.length > 60 ? `${t.slice(0, 57)}…` : t; };
+    put(planPanel, h('div', { class: 'section-title' }, `Plan ${pv.planId || ''} — ${pv.rows.length} step${pv.rows.length === 1 ? '' : 's'}`),
+      h('table', { class: 'data plan-rows' },
+        h('thead', {}, h('tr', {}, ['Step', 'Capability', 'Parameters', 'Device', 'Status', 'Time', 'Error'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, pv.rows.map((r) => h('tr', { class: r.nodeId ? 'clickable' : '', tabindex: r.nodeId ? '0' : null, title: r.dependsOn.length ? `depends on ${r.dependsOn.join(', ')}` : '',
+          onclick: () => r.nodeId && selectNode(r.nodeId), onkeydown: (e) => { if (r.nodeId && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectNode(r.nodeId); } } },
+          h('td', {}, h('code', {}, r.id)), h('td', {}, r.capability || '—'), h('td', { class: 'mono faint', title: JSON.stringify(r.parameters) }, fmtParams(r.parameters)),
+          h('td', {}, r.deviceId ? h('code', {}, r.deviceId.slice(0, 8)) : '—'),
+          h('td', {}, r.status === 'not run' ? h('span', { class: 'faint' }, 'not run') : statusChip(r.status)),
+          h('td', { class: 'num' }, r.durationMs == null ? '—' : fmtMs(r.durationMs)),
+          h('td', { class: 'err-text', title: r.error || '' }, r.error ? (r.error.length > 90 ? `${r.error.slice(0, 87)}…` : r.error) : ''))))));
   }
 
   // Clicking a span, expanding, filtering and live refreshes all rebuild the rows: keep the scroll
