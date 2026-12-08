@@ -19,6 +19,7 @@ class AuditEventType(StrEnum):
     DEVICE_LOG_STREAMING_CHANGED = "device_log_streaming_changed"
     WATCH_FAILURE_CONTEXT_CHANGED = "watch_failure_context_changed"
     DEVICE_TERMINAL_CHANGED = "device_terminal_changed"
+    MANAGED_SERVER_CHANGED = "managed_server_changed"    # a cloud server was created, started, stopped, changed or removed
     TERMINAL_OPENED = "terminal_opened"                  # a live terminal was opened (who, which device; never what was typed)
     TERMINAL_CLOSED = "terminal_closed"
     TERMINAL_DENIED = "terminal_denied"

@@ -50,3 +50,27 @@ class ServerProvider(Protocol):
     async def state(self, container: str) -> ContainerState: ...
 
     async def logs(self, container: str, tail: int = 100) -> str: ...
+
+
+class UnconfiguredProvider:
+    """Stands in when the feature is switched on without a usable provider (for example no provisioner secret):
+    every action fails with a message that says what to set, and nothing is reported as running."""
+    name = "docker"
+
+    def __init__(self, reason: str = "Cloud servers are not set up on this PAI yet (PAI_PROVISIONER_TOKEN is missing).") -> None:
+        self._reason = reason
+
+    async def start(self, spec: ContainerSpec) -> None:
+        raise ProviderError(self._reason)
+
+    async def stop(self, container: str) -> None:
+        raise ProviderError(self._reason)
+
+    async def destroy(self, container: str, volume: str) -> None:
+        raise ProviderError(self._reason)
+
+    async def state(self, container: str) -> ContainerState:
+        raise ProviderError(self._reason)              # unknown, not "missing": reconcile must not rewrite records
+
+    async def logs(self, container: str, tail: int = 100) -> str:
+        raise ProviderError(self._reason)

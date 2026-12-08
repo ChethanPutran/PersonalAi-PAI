@@ -155,16 +155,20 @@ class APIClient:
                         headers={"Authorization": f"Bearer {bearer}"} if bearer else {})
                 except httpx.RequestError as e:
                     last_error = e
+                    logger.warning("Device sign-in %s: cannot reach the backend (%s), attempt %d/%d",
+                                   path, type(e).__name__, attempt, retries)
                     if attempt < retries:
                         await asyncio.sleep(delay)
                     continue
                 if r.status_code >= 500 or r.status_code == 429:
                     last_error = RuntimeError(f"HTTP {r.status_code}: {r.text[:200]}")
+                    logger.warning("Device sign-in %s: HTTP %s, attempt %d/%d", path, r.status_code, attempt, retries)
                     if attempt < retries:
                         await asyncio.sleep(delay)
                     continue
                 if r.status_code >= 400:                 # permanent: try the next credential
                     last_error = RuntimeError(f"{path} rejected ({r.status_code}): {r.text[:200]}")
+                    logger.warning("Device sign-in: %s", last_error)
                     break
                 data = r.json()
                 token = data.get("access_token")

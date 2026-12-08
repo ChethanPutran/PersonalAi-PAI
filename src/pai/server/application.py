@@ -8,6 +8,7 @@ from pai.api.middleware.logging import LoggingMiddleware
 from pai.api.routes import account as account_routes
 from pai.api.routes import agents as agents_routes
 from pai.api.routes import watches as watches_routes
+from pai.api.routes import servers as servers_routes
 from pai.api.routes import transfers as transfers_routes
 from pai.api.routes import channels as channels_routes
 from pai.api.routes import terminal as terminal_routes
@@ -79,6 +80,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     app.include_router(voice_routes.router, prefix=config.api.prefix)
     app.include_router(agents_routes.router, prefix=config.api.prefix)
     app.include_router(watches_routes.router, prefix=config.api.prefix)
+    app.include_router(servers_routes.router, prefix=config.api.prefix)
     app.include_router(transfers_routes.router, prefix=config.api.prefix)
     app.include_router(channels_routes.router, prefix=config.api.prefix)
     app.include_router(channels_routes.device_router, prefix=config.api.prefix)

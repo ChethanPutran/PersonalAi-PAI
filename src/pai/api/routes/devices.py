@@ -204,6 +204,11 @@ async def remove_my_device(
         raise HTTPException(404, "Device not found")
     if getattr(device, "user_id", None) != user_id:
         raise HTTPException(403, "Not your device")
+    servers = getattr(context, "managed_servers", None)
+    if servers is not None and await servers.server_for_device(device_id) is not None:
+        # A cloud server's device cannot be removed on its own: removing it removes the server (container, files).
+        await servers.destroy(user_id)
+        return Response(status_code=204)
     removed = await dm.unregister(device_id)
     if not removed:
         raise HTTPException(404, "Device not found")

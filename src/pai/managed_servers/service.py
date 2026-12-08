@@ -105,6 +105,19 @@ class ManagedServerService(Manager):
             return (await s.execute(select(ManagedServerModel).where(ManagedServerModel.user_id == user_id))).scalar_one_or_none()
         return await self._with_session(_do)
 
+    async def list_all(self) -> List[Dict[str, Any]]:
+        """Every user's server (admin)."""
+        async def _do(s):
+            return list((await s.execute(select(ManagedServerModel).order_by(ManagedServerModel.created_at))).scalars())
+        views = []
+        for row in await self._with_session(_do) or []:
+            views.append({**await self._view(row), "user_id": row.user_id})
+        return views
+
+    async def user_of(self, server_id: str) -> Optional[str]:
+        row = await self._with_session(lambda s: s.get(ManagedServerModel, server_id))
+        return row.user_id if row else None
+
     async def get(self, user_id: str) -> Optional[Dict[str, Any]]:
         row = await self._row(user_id)
         return await self._view(row) if row else None

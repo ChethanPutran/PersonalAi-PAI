@@ -4,7 +4,24 @@ One PAI-run container per user, running `pai-device` (`docker/Dockerfile.device`
 can run heavy tasks in the cloud. It shows up as an ordinary `server` device; plugins run on it through
 `DeviceExecutor` like on any other device.
 
-**Status: service layer only (phase 2).** There are no HTTP routes, UI or provisioner sidecar yet (phases 3 and 4).
+**Status:** service, HTTP routes and the provisioner sidecar are in (phases 2 and 3). The app / web UI is phase 4.
+
+## API (`src/pai/api/routes/servers.py`)
+`GET /servers/options`, `GET /servers/me`, `POST /servers` (202), `PATCH /servers/me`, `POST /servers/me/start|stop` (202),
+`DELETE /servers/me` (202), `GET /servers/me/logs`; admin: `GET /servers/admin/all`, `DELETE /servers/admin/{id}`.
+Errors are `{"detail": {"code", "message"}}`. Progress is pushed as `managed_server.update` frames. A device credential
+(the container's own token) is refused on all of it. `DELETE /devices/{id}` on the server's device removes the whole server.
+
+## The provisioner (`provisioner.py`, `docker/Dockerfile.provisioner`, compose profile `cloud-servers`)
+Only this container holds the Docker socket. The backend (`provider: remote`, `RemoteProvider`) asks it over HTTP with a shared
+secret (`PAI_PROVISIONER_TOKEN`); the provisioner enforces the policy itself: one fixed image, capped CPU / memory / disk / pids,
+names and volumes of the form `pai-srv-<16 hex>[-data]`, four allowed env keys, labels and network set by it. It never touches a
+container whose name is not a `pai-srv-` one, and only removes a container's own volume. So a compromised backend cannot ask
+for a privileged container, a host mount or another image. `provider: docker` (the backend runs the CLI itself) is for
+development only.
+
+Enable: `managed_servers: {enabled: true, provider: remote, provisioner_url: http://provisioner:9000, backend_url: http://pai-api:8000}`
+in config.yaml; `PAI_PROVISIONER_TOKEN` and `DOCKER_GID` in `.env`; `docker compose --profile cloud-servers up`.
 
 ## Pieces
 - `service.py` `ManagedServerService`: create / start / stop / destroy / update, idle auto-stop, reconcile after a restart.
@@ -35,6 +52,7 @@ can run heavy tasks in the cloud. It shows up as an ordinary `server` device; pl
 ## Known limits
 - Disk quota (`--storage-opt size=`) only with `enforce_disk_quota: true` on a filesystem that supports it.
 - Egress is not filtered yet (`network` only selects a Docker network).
-- The backend needs a Docker endpoint (`docker_host`); a restricted socket proxy / sidecar comes in phase 3.
+- The provisioner holds the Docker socket (root-equivalent on the host): keep it on the internal network, never publish its port.
+- Removing a server's device from the device list removes the server and its files: the UI must confirm (phase 4).
 
 Tests: `.venv/bin/python -m pytest tests/managed_servers -q`.

@@ -405,7 +405,10 @@ Things that bit before, so they do not come back:
   (create/start/stop/destroy, idle auto-stop, reconcile), a `ServerProvider` seam with a Docker implementation, config group
   `managed_servers` (off by default). One per user (UNIQUE `managed_servers.user_id`). The container only gets a single-use
   enrollment token (see "Device credentials"), never a password. A stopped server keeps its volume. Device switches stay on the
-  device record. Phase 2 = service layer; routes, sidecar and UI come next. Tests: `.venv/bin/python -m pytest tests/managed_servers -q`.
+  device record. Routes: `/servers/*` (`pai.api.routes.servers`). **Only `pai-provisioner` (`docker/Dockerfile.provisioner`, compose profile
+  `cloud-servers`) holds the Docker socket**: the backend (`provider: remote`) asks it over HTTP + `PAI_PROVISIONER_TOKEN` and it enforces image, limits,
+  names and env itself, so a compromised backend cannot request a privileged container. Deleting the server's device deletes the server. UI is next.
+  Tests: `.venv/bin/python -m pytest tests/managed_servers -q`.
 
 ## File transfer between devices
 

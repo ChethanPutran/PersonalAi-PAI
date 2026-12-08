@@ -22,7 +22,11 @@ def _default_presets() -> Dict[str, SizePreset]:
 class ManagedServersConfig(BaseModel):
     #: off by default: an operator turns the feature on once Docker and the image are in place
     enabled: bool = False
-    provider: Literal["docker"] = "docker"
+    #: ``docker``: this backend runs the ``docker`` CLI itself (development only: it needs the Docker socket).
+    #: ``remote``: ask the ``pai-provisioner`` sidecar at ``provisioner_url``, the only holder of the socket (production).
+    provider: Literal["docker", "remote"] = "remote"
+    #: where the provisioner listens (its shared secret is ``PAI_PROVISIONER_TOKEN`` in .env)
+    provisioner_url: str = "http://provisioner:9000"
     #: the device-agent image (docker/Dockerfile.device)
     image: str = "pai-device:latest"
     #: the backend's address AS THE CONTAINER SEES IT (host.docker.internal is mapped to the Docker host)

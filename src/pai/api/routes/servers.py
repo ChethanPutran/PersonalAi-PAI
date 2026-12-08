@@ -1,0 +1,183 @@
+"""The user's PAI-managed cloud server (see ``pai.managed_servers``): one per user, created in the app or on the web.
+
+    GET    /servers/options     sizes, defaults and limits for the create form
+    GET    /servers/me          the user's server (or null)
+    POST   /servers             create it (202; progress is pushed as ``managed_server.update`` frames)
+    PATCH  /servers/me          rename / change the auto-stop time
+    POST   /servers/me/start | /stop
+    DELETE /servers/me          remove it, its files and its device (202)
+    GET    /servers/me/logs     last lines of the container's output (owner only)
+    GET    /servers/admin/all   every user's server (admin);  DELETE /servers/admin/{id}  remove one
+
+The device's own switches (remote install / invoke, terminal, log streaming) are changed through the usual
+``/devices/{id}/...`` routes; here they are only chosen once, at creation.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from pai.api.dependencies import get_current_admin, get_current_user
+from pai.app_context import PAIAppContext, get_app_context
+from pai.managed_servers.service import ManagedServerError, ServerSwitches
+from pai.security.audit.models import AuditEventType
+
+router = APIRouter(prefix="/servers", tags=["servers"])
+
+
+def _service(context: PAIAppContext):
+    svc = getattr(context, "managed_servers", None)
+    if svc is None or not svc.config.enabled:
+        raise HTTPException(503, detail={"code": "managed_servers_disabled",
+                                         "message": "Cloud servers are not available on this PAI."})
+    return svc
+
+
+def _raise(exc: ManagedServerError):
+    raise HTTPException(exc.status, detail={"code": exc.code, "message": exc.message}) from None
+
+
+def _audit(context: PAIAppContext, user_id: str, server: Optional[Dict[str, Any]], action: str, **meta: Any) -> None:
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.MANAGED_SERVER_CHANGED, user_id=user_id, device_id=(server or {}).get("device_id"), allowed=True,
+        reason=f"cloud server {action}", metadata={"action": action, "server_id": (server or {}).get("id"), **meta})
+
+
+class CreateBody(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    preset: Optional[str] = Field(default=None, max_length=32)
+    idle_timeout_minutes: Optional[int] = Field(default=None, ge=1, le=100000)
+    # what the owner lets happen on the server (the same switches as on any device); terminal and logs stay off by default
+    allow_remote_install: bool = True
+    allow_remote_invoke: bool = True
+    allow_terminal: bool = False
+    allow_log_streaming: bool = False
+
+
+class UpdateBody(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=80)
+    idle_timeout_minutes: Optional[int] = Field(default=None, ge=1, le=100000)
+
+
+@router.get("/options")
+async def options(user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = getattr(context, "managed_servers", None)
+    if svc is None or not svc.config.enabled:
+        return {"enabled": False}
+    cfg = svc.config
+    return {"enabled": True, "default_preset": cfg.default_preset,
+            "presets": {name: p.model_dump() for name, p in cfg.presets.items()},
+            "idle_timeout": {"default": cfg.default_idle_timeout_minutes, "min": 5, "max": cfg.max_idle_timeout_minutes},
+            "defaults": {"allow_remote_install": True, "allow_remote_invoke": True,
+                         "allow_terminal": False, "allow_log_streaming": False}}
+
+
+@router.get("/me")
+async def get_my_server(user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = getattr(context, "managed_servers", None)
+    if svc is None or not svc.config.enabled:
+        return {"enabled": False, "server": None}
+    return {"enabled": True, "server": await svc.get(user_id)}
+
+
+@router.post("", status_code=202)
+async def create_server(body: CreateBody, user_id: str = Depends(get_current_user),
+                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = _service(context)
+    try:
+        server = await svc.create(
+            user_id, name=body.name, preset=body.preset, idle_timeout_minutes=body.idle_timeout_minutes,
+            switches=ServerSwitches(body.allow_remote_install, body.allow_remote_invoke,
+                                    body.allow_terminal, body.allow_log_streaming))
+    except ManagedServerError as exc:
+        _raise(exc)
+    _audit(context, user_id, server, "created", preset=server["preset"],
+           allow_remote_install=body.allow_remote_install, allow_remote_invoke=body.allow_remote_invoke,
+           allow_terminal=body.allow_terminal, allow_log_streaming=body.allow_log_streaming)
+    return {"server": server}
+
+
+@router.patch("/me")
+async def update_my_server(body: UpdateBody, user_id: str = Depends(get_current_user),
+                           context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = _service(context)
+    try:
+        server = await svc.update(user_id, name=body.name, idle_timeout_minutes=body.idle_timeout_minutes)
+    except ManagedServerError as exc:
+        _raise(exc)
+    _audit(context, user_id, server, "updated", **body.model_dump(exclude_none=True))
+    return {"server": server}
+
+
+@router.post("/me/start", status_code=202)
+async def start_my_server(user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = _service(context)
+    try:
+        server = await svc.start(user_id)
+    except ManagedServerError as exc:
+        _raise(exc)
+    _audit(context, user_id, server, "started")
+    return {"server": server}
+
+
+@router.post("/me/stop", status_code=202)
+async def stop_my_server(user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = _service(context)
+    try:
+        server = await svc.stop(user_id)
+    except ManagedServerError as exc:
+        _raise(exc)
+    _audit(context, user_id, server, "stopped")
+    return {"server": server}
+
+
+@router.delete("/me", status_code=202)
+async def remove_my_server(user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = getattr(context, "managed_servers", None)
+    if svc is None:
+        raise HTTPException(503, detail={"code": "managed_servers_disabled", "message": "Cloud servers are not available."})
+    server = await svc.get(user_id)            # removal works even if the feature was switched off since creation
+    try:
+        await svc.destroy(user_id)
+    except ManagedServerError as exc:
+        _raise(exc)
+    _audit(context, user_id, server, "removed")
+    return {"removing": True}
+
+
+@router.get("/me/logs")
+async def my_server_logs(tail: int = Query(100, ge=1, le=1000), user_id: str = Depends(get_current_user),
+                         context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = _service(context)
+    try:
+        from pai.managed_servers.provider import ProviderError
+        try:
+            return {"logs": await svc.logs(user_id, tail)}
+        except ProviderError as exc:
+            raise HTTPException(502, detail={"code": "provider_error", "message": str(exc)}) from None
+    except ManagedServerError as exc:
+        _raise(exc)
+
+
+@router.get("/admin/all")
+async def admin_list(admin_id: str = Depends(get_current_admin), context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = getattr(context, "managed_servers", None)
+    return {"servers": await svc.list_all() if svc else []}
+
+
+@router.delete("/admin/{server_id}", status_code=202)
+async def admin_remove(server_id: str, admin_id: str = Depends(get_current_admin),
+                       context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    svc = getattr(context, "managed_servers", None)
+    owner = await svc.user_of(server_id) if svc else None
+    if owner is None:
+        raise HTTPException(404, detail={"code": "no_server", "message": "No such server."})
+    server = await svc.get(owner)
+    try:
+        await svc.destroy(owner)
+    except ManagedServerError as exc:
+        _raise(exc)
+    _audit(context, admin_id, server, "removed_by_admin", owner=owner)
+    return {"removing": True}
