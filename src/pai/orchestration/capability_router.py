@@ -134,6 +134,9 @@ class CapabilityRouter(Manager):
         self.builtin_registry = builtin_registry
         self._cache: Dict[str, _CacheEntry] = {}
         self._cache_lock = asyncio.Lock()
+        # user_id -> capability -> device/plugin pairs the last index build left out, and why. Kept only so a
+        # `router.resolve` span can say what was NOT chosen (causal trace); never used to decide anything.
+        self._rejections: Dict[str, Dict[str, List[Dict[str, str]]]] = {}
         # user_id → list of async callbacks fired on invalidate
         self._on_change: list = []
         self._callback_tasks: set = set()
@@ -170,6 +173,7 @@ class CapabilityRouter(Manager):
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
         self._cache.clear()
+        self._rejections.clear()
         logger.info("CapabilityRouter shutdown complete")
 
     async def get_status(self,*, user_id: Optional[str] = None) -> Dict[str, Any]:
@@ -187,8 +191,10 @@ class CapabilityRouter(Manager):
         # existing cache-clear logic
         if user_id is None:
             self._cache.clear()
+            self._rejections.clear()
         else:
             self._cache.pop(user_id, None)
+            self._rejections.pop(user_id, None)
 
         if not self._on_change:
             return
@@ -255,6 +261,7 @@ class CapabilityRouter(Manager):
                     "score": targets[0].score,
                 },
             )
+            span.set_attribute("decision", self._decision_record(user_id, capability, targets, preferred_device_id))
 
             logger.debug(
                 "Router: capability={} user={} → {} target(s): {}",
@@ -262,6 +269,22 @@ class CapabilityRouter(Manager):
                 [f"{t.device_id}@{t.executor_id}" for t in targets],
             )
             return targets
+
+    def _decision_record(
+        self, user_id: str, capability: str, ranked: List[CapabilityTarget], preferred_device_id: Optional[str],
+    ) -> Dict[str, Any]:
+        """Why this target: every candidate in rank order and every device/plugin pair that was left out, with the
+        reason. Written to the trace so a failure can be traced back to the choice (see pai.causal)."""
+        return {
+            "ranked_by": ["preferred_device", "score", "device_id"],
+            "preferred_device_id": preferred_device_id,
+            "candidates": [
+                {"rank": i + 1, "device_id": t.device_id, "plugin_id": t.plugin_id, "executor_id": t.executor_id,
+                 "plugin_version": t.plugin_version, "score": t.score}
+                for i, t in enumerate(ranked[:10])
+            ],
+            "rejected": list(self._rejections.get(user_id, {}).get(capability, []))[:10],
+        }
 
     async def has_capability(self, capability: str, user_id: str) -> bool:
         try:
@@ -611,6 +634,13 @@ class CapabilityRouter(Manager):
                                 plugin_version=installed_version,
                             )
                         )
+
+            rejections: Dict[str, List[Dict[str, str]]] = {}
+            for entry in skipped:
+                plugin = capable.get(entry["plugin"])
+                for cap in (plugin.capabilities if plugin is not None else []):
+                    rejections.setdefault(str(cap), []).append(entry)
+            self._rejections[user_id] = rejections
 
             span.set_attribute("capabilities", sorted(index.keys()))
             span.set_attribute(
