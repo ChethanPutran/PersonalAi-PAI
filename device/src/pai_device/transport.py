@@ -71,12 +71,21 @@ class APIClient:
     def __init__(
         self,
         base_url: str,
-        email: str,
-        password: str,
+        email: Optional[str] = None,
+        password: Optional[str] = None,
+        *,
+        enroll_token: Optional[str] = None,
+        token_file: Optional[Path] = None,
     ) -> None:
         self._base = base_url.rstrip("/")
         self._email = email
         self._password = password
+        # Device-credential mode (a PAI-managed container): no account password. The single-use enrollment
+        # token is traded for a device-scoped token that is saved in ``token_file`` and refreshed before it
+        # expires. The id of the device the credential belongs to is ``enrolled_device_id``.
+        self._enroll_token = enroll_token
+        self._token_file = Path(token_file) if token_file else None
+        self.enrolled_device_id: Optional[str] = None
         self._token: Optional[str] = None
         self._user_id: Optional[str] = None
         # Sent as X-PAI-Device-Id on every call so the backend can tell "this device acting on
@@ -105,6 +114,70 @@ class APIClient:
     def token(self) -> Optional[str]:
         return self._token
 
+    @property
+    def device_mode(self) -> bool:
+        """True when signing in with a device credential instead of an account password."""
+        return not (self._email and self._password)
+
+    def _read_saved_token(self) -> Optional[str]:
+        try:
+            return self._token_file.read_text().strip() if self._token_file else None
+        except OSError:
+            return None
+
+    def _save_token(self, token: str) -> None:
+        if not self._token_file:
+            return
+        self._token_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._token_file.with_name(self._token_file.name + ".tmp")
+        tmp.write_text(token)
+        tmp.chmod(0o600)
+        tmp.replace(self._token_file)
+
+    async def _device_login(self, retries: int, delay: float) -> str:
+        """Refresh the saved device token if it still works, else spend the enrollment token (once)."""
+        saved = self._token or self._read_saved_token()
+        attempts = []
+        if saved and not _token_expired(saved, leeway=0):
+            attempts.append(("/devices/token/refresh", None, saved))
+        if self._enroll_token:
+            attempts.append(("/devices/enroll", {"enroll_token": self._enroll_token}, None))
+        if not attempts:
+            raise RuntimeError(
+                "No usable credential: the device token is missing or expired and there is no enrollment token "
+                "(PAI_ENROLL_TOKEN). Start the server again from the app to get a new one.")
+        last_error: Exception | None = None
+        for path, body, bearer in attempts:
+            for attempt in range(1, retries + 1):
+                try:
+                    r = await self._http.post(
+                        path, json=body or {}, timeout=httpx.Timeout(10.0),
+                        headers={"Authorization": f"Bearer {bearer}"} if bearer else {})
+                except httpx.RequestError as e:
+                    last_error = e
+                    if attempt < retries:
+                        await asyncio.sleep(delay)
+                    continue
+                if r.status_code >= 500 or r.status_code == 429:
+                    last_error = RuntimeError(f"HTTP {r.status_code}: {r.text[:200]}")
+                    if attempt < retries:
+                        await asyncio.sleep(delay)
+                    continue
+                if r.status_code >= 400:                 # permanent: try the next credential
+                    last_error = RuntimeError(f"{path} rejected ({r.status_code}): {r.text[:200]}")
+                    break
+                data = r.json()
+                token = data.get("access_token")
+                if not token:
+                    raise RuntimeError(f"{path} response missing access_token")
+                self._token, self._user_id = token, data.get("user_id")
+                self.enrolled_device_id = data.get("device_id")
+                self._enroll_token = None                # spent
+                self._save_token(token)
+                logger.info("Signed in with a device credential for device %s", self.enrolled_device_id)
+                return token
+        raise RuntimeError(f"Device sign-in failed: {last_error}") from last_error
+
     async def login(self, retries: int = 30, delay: float = 2.0) -> str:
         """Force a fresh login. Returns the access token.
 
@@ -120,6 +193,8 @@ class APIClient:
         so callers have a single, predictable exception type to catch.
         """
         async with self._login_lock:
+            if self.device_mode:
+                return await self._device_login(retries, delay)
             logger.info("Logging in as %s", self._email)
             last_error: Exception | None = None
 
@@ -200,7 +275,9 @@ class APIClient:
 
     async def ensure_token(self) -> str:
         """Return a valid token, logging in if the current one is missing/expired."""
-        if self._token is None or _token_expired(self._token):
+        # A device token lasts days: renew it when a day is left, not in its last minute.
+        leeway = 86400.0 if self.device_mode and self._token else 60.0
+        if self._token is None or _token_expired(self._token, leeway=leeway):
             return await self.login()
         return self._token
 

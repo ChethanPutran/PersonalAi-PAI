@@ -63,6 +63,48 @@ class RegisterRequest(BaseModel):
 
 
 # ============================================================
+# Enrollment: a PAI-managed container signs in with a single-use secret, never the owner's password
+# ============================================================
+
+class EnrollRequest(BaseModel):
+    enroll_token: str
+
+
+class DeviceTokenResponse(BaseModel):
+    access_token: str
+    user_id: str
+    device_id: str
+
+
+@router.post("/enroll", response_model=DeviceTokenResponse)
+async def enroll_device(payload: EnrollRequest, session: AsyncSession = Depends(get_db)) -> DeviceTokenResponse:
+    """Public route (the device has no token yet). One secret, one use, 15 minutes; answers the same 401 for
+    unknown, expired and spent secrets."""
+    from pai.devices.enrollment import redeem_enrollment
+    from pai.security.tokens.device_scope import create_device_token
+
+    redeemed = await redeem_enrollment(session, payload.enroll_token)
+    if redeemed is None:
+        raise HTTPException(401, "Invalid or expired enrollment token")
+    user_id, device_id = redeemed
+    return DeviceTokenResponse(
+        access_token=create_device_token(user_id, device_id), user_id=user_id, device_id=device_id)
+
+
+@router.post("/token/refresh", response_model=DeviceTokenResponse)
+async def refresh_device_token(request: Request) -> DeviceTokenResponse:
+    """A device holding a still-valid device token gets a fresh one (credential rotation)."""
+    from pai.security.tokens.device_scope import create_device_token
+
+    device_id = getattr(request.state, "device_scope", None)
+    if not device_id:
+        raise HTTPException(403, "Only a device credential can be refreshed here")
+    user_id = request.state.user_id
+    return DeviceTokenResponse(
+        access_token=create_device_token(user_id, device_id), user_id=user_id, device_id=device_id)
+
+
+# ============================================================
 # Register
 # ============================================================
 
@@ -90,6 +132,10 @@ async def register_device(
             payload.device_id,
         )
         
+        scope = getattr(request.state, "device_scope", None)
+        if scope and payload.device_id != scope:
+            raise HTTPException(403, "This credential is bound to another device")
+
         device_manager = context.orchestrator.device_manager
 
         device = await device_manager.register(
@@ -103,6 +149,8 @@ async def register_device(
             message="Device registered",
         )
 
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.exception("Device registration failed")
         raise HTTPException(
@@ -612,7 +660,12 @@ async def device_websocket(websocket: WebSocket, device_id: str):
 
     try:
         from pai.security.tokens.auth import decode_access_token
+        from pai.security.tokens.device_scope import decode_device_token
         user_id = decode_access_token(token)
+        if user_id is None:
+            scoped = decode_device_token(token)          # a managed container: valid for its own device only
+            if scoped and scoped[1] == device_id:
+                user_id = scoped[0]
     except Exception as exc:
         # Log the actual reason + a safe token fingerprint so the next
         # 403 is diagnosable from the server log alone.

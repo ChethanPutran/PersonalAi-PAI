@@ -96,7 +96,8 @@ class DeviceAgent:
 
         # --- collaborators ---------------------------------------------------
         self.api = APIClient(
-            config.api_base, config.email, config.password
+            config.api_base, config.email, config.password,
+            enroll_token=config.enroll_token, token_file=self.state_dir / "device_token",
         )
         self.ws = WSClient(config.ws_url, self.api)
         self.plugins = DevicePluginManager(config.plugin_dir)
@@ -167,7 +168,7 @@ class DeviceAgent:
         # 1. Login first — surfaces bad credentials immediately, before
         #    we try to register a device.
         logger.info(
-            "Logging in as %s against %s", self.config.email, self.config.api_base
+            "Logging in as %s against %s", self.config.email or "this device's credential", self.config.api_base
         )
         try:
             await self.api.login()
@@ -250,7 +251,10 @@ class DeviceAgent:
         capped at 60 s). Raises :class:`RuntimeError` if all attempts fail.
         """
         existing_id = None
-        if self.device_id_file.exists():
+        if self.api.enrolled_device_id:
+            # A device credential is bound to one device id: that id wins over whatever is on disk.
+            existing_id = self.api.enrolled_device_id
+        elif self.device_id_file.exists():
             existing_id = self.device_id_file.read_text().strip() or None
             if existing_id:
                 logger.debug(

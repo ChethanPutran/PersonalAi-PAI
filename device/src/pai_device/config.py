@@ -71,8 +71,8 @@ def _default_platform() -> str:
 @dataclass
 class DeviceConfig:
     backend_url: str                                   # e.g. "http://localhost:8000"
-    email: str                                         # backend user email
-    password: str                                      # backend user password
+    email: Optional[str]                               # backend user email (None with an enrollment token)
+    password: Optional[str]                            # backend user password (None with an enrollment token)
     device_name: str                                   # e.g. "worker-01"
     device_type: str = "server"
     platform: str = field(default_factory=_default_platform)
@@ -106,6 +106,10 @@ class DeviceConfig:
 
     config_file: Optional[Path] = None                 # the file these settings came from, if any
 
+    # PAI-managed container: a single-use enrollment token (PAI_ENROLL_TOKEN) replaces email + password. The agent
+    # trades it for a device-scoped token kept in <state_dir>/device_token, so the owner's password never reaches it.
+    enroll_token: Optional[str] = None
+
     @property
     def api_base(self) -> str:
         return self.backend_url.rstrip("/") + "/api/v1"
@@ -135,11 +139,18 @@ class DeviceConfig:
         password = env.get("PAI_SERVER_PASSWORD") or f.account.password
         backend = env.get("PAI_BACKEND_URL") or f.backend.url
 
+        enroll_token = (env.get("PAI_ENROLL_TOKEN") or "").strip() or None
+        home_for_token = env.get("PAI_HOME") or f.paths.home
+        state_for_token = Path(env.get("PAI_STATE_DIR") or f.paths.state_dir or
+                               (Path(home_for_token).expanduser() if home_for_token else pai_home()) / "state")
+        has_device_token = (state_for_token / "device_token").is_file()   # a restart after a successful enrollment
+        by_credential = bool(enroll_token or has_device_token) and not (email and password)
+
         missing = [
             name for name, val in (
                 ("backend URL (PAI_BACKEND_URL or backend.url)", backend),
-                ("account email (PAI_SERVER_EMAIL or account.email)", email),
-                ("account password (PAI_SERVER_PASSWORD or account.password)", password),
+                ("account email (PAI_SERVER_EMAIL or account.email)", email or by_credential),
+                ("account password (PAI_SERVER_PASSWORD or account.password)", password or by_credential),
             ) if not val
         ]
         if missing:
@@ -155,8 +166,9 @@ class DeviceConfig:
 
         return cls(
             backend_url=backend,
-            email=email,
-            password=password,
+            email=email if not by_credential else None,
+            password=password if not by_credential else None,
+            enroll_token=enroll_token,
             device_name=env.get("PAI_DEVICE_NAME") or f.device.name or socket.gethostname(),
             device_type=env.get("PAI_DEVICE_TYPE") or f.device.type,
             state_dir=folder("PAI_STATE_DIR", f.paths.state_dir, "state"),

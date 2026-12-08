@@ -71,4 +71,7 @@ async def get_source_device_id(request: Request) -> Optional[str]:
     (remote, needs the target's opt-in). It is never trusted for ownership: the target device is
     always checked against the logged-in user separately.
     """
+    scope = getattr(request.state, "device_scope", None)
+    if scope:                       # a device credential names its device itself: the header cannot claim another
+        return scope
     return (request.headers.get(SOURCE_DEVICE_HEADER) or "").strip() or None
