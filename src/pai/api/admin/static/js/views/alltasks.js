@@ -44,10 +44,12 @@ export async function mount(container, ctx) {
   async function detail(t) {
     try {
       const d = await api('GET', `/system/tasks/${t.id}`);
+      let dlg = null;
       const rows = [['Status', statusChip(d.status || 'unknown')], ['Capability', d.capability || '—'], ['User', h('code', {}, d.user_id || '—')], ['Device', h('code', {}, d.device_id || '—')],
         ['Executor', h('code', {}, d.executor_id || '—')], ['Created', fmtDateTime(d.created_at)], ['Started', fmtDateTime(d.started_at)], ['Completed', fmtDateTime(d.completed_at)]];
       if (d.error) rows.push(['Error', h('span', { class: 'err-text' }, d.error)]);
-      infoDialog({ title: `Task ${t.id.slice(0, 16)}`, body: h('div', { class: 'stack' },
+      if (d.trace_id) rows.push(['Trace', h('span', {}, h('code', {}, d.trace_id.slice(0, 12)), ' ', btn('Open trace', { size: 'sm', ic: 'activity', onclick: () => { dlg?.close(); ctx.navigate(`traces/${d.trace_id}`); } }))]);
+      dlg = infoDialog({ title: `Task ${t.id.slice(0, 16)}`, body: h('div', { class: 'stack' },
         h('dl', { class: 'kv' }, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]).flat()),
         d.parameters ? h('div', { class: 'stack' }, h('div', { class: 'section-title' }, 'Parameters'), codeBlock(JSON.stringify(d.parameters, null, 2))) : null,
         d.result ? h('div', { class: 'stack' }, h('div', { class: 'section-title' }, 'Result'), codeBlock(JSON.stringify(d.result, null, 2))) : null) });
@@ -63,6 +65,7 @@ export async function mount(container, ctx) {
         h('td', {}, h('code', {}, t.id.slice(0, 12))), h('td', {}, t.capability || '—'), h('td', {}, h('code', {}, t.user_id ? t.user_id.slice(0, 8) : '—')),
         h('td', {}, statusChip(t.status || 'unknown')), h('td', {}, h('code', {}, t.device_id || '—')), h('td', { title: t.created_at || '' }, fmtDateTime(t.created_at)),
         h('td', {}, h('div', { class: 'row-actions' }, btn('View', { size: 'sm', onclick: () => detail(t) }),
+          t.trace_id && t.status === 'failed' ? btn('Trace', { size: 'sm', ic: 'activity', title: 'Open the trace of this request', onclick: () => ctx.navigate(`traces/${t.trace_id}`) }) : null,
           t.status === 'running' ? btn('Pause', { size: 'sm', variant: 'warn', ic: 'pause', onclick: () => act('pause', t) }) : null,
           t.status === 'paused' ? btn('Resume', { size: 'sm', variant: 'ok', ic: 'play', onclick: () => act('resume', t) }) : null,
           ['pending', 'running', 'paused'].includes(t.status) ? btn('Cancel', { size: 'sm', variant: 'danger', ic: 'stop', onclick: () => act('cancel', t) }) : null))))))));

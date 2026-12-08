@@ -398,6 +398,7 @@ export async function mount(container, ctx) {
   function stopStream() { stream?.close(); stream = null; }
 
   await loadTraces();
+  if (ctx.param) selectTrace(ctx.param);        // deep link: #/traces/<trace id> (e.g. from a failed task)
   if (fLive.checked) startStream();
   return { unmount() { alive = false; stopStream(); clearTimeout(listTimer); clearTimeout(traceTimer); unsplit.forEach((f) => f()); } };
 }
