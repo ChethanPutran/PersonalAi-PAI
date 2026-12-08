@@ -94,6 +94,7 @@ class FakeChatService extends ChatService {
     required String message,
     String mode = 'text',
     String? idempotencyKey,
+    List<String> attachments = const [],
     dynamic client,
   }) =>
       stream.stream;
