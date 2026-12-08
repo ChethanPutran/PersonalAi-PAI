@@ -73,7 +73,8 @@ async def test_the_registry_offers_it_to_servers_and_not_to_desktops(tmp_path):
     assert "files_server" in for_device("server") and "browser_linux" in for_device("server")
     assert "files_server" not in for_device("desktop") and "files" in for_device("desktop")
     assert "files" not in for_device("server")                       # the native one still is not a server plugin
-    assert reg.get_plugin("files_server").version == "1.0.0"
+    newest = max((d.name for d in (REGISTRY / "files_server").iterdir() if d.is_dir()), key=lambda v: tuple(int(x) for x in v.split(".")))
+    assert reg.get_plugin("files_server").version == newest
 
 
 # ------------------------------------------------------------------------------------------------------- behaviour
