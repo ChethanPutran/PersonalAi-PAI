@@ -4,7 +4,7 @@ One PAI-run container per user, running `pai-device` (`docker/Dockerfile.device`
 can run heavy tasks in the cloud. It shows up as an ordinary `server` device; plugins run on it through
 `DeviceExecutor` like on any other device.
 
-**Status:** service, HTTP routes and the provisioner sidecar are in (phases 2 and 3). The app / web UI is phase 4.
+**Status:** complete (service, routes, provisioner, app and web UI, hardening). Operator and user guide: `docs/cloud-infa-integration.md`.
 
 ## API (`src/pai/api/routes/servers.py`)
 `GET /servers/options`, `GET /servers/me`, `POST /servers` (202), `PATCH /servers/me`, `POST /servers/me/start|stop` (202),
@@ -51,9 +51,9 @@ in config.yaml; `PAI_PROVISIONER_TOKEN` and `DOCKER_GID` in `.env`; `docker comp
 
 ## Known limits
 - Disk quota (`--storage-opt size=`) only with `enforce_disk_quota: true` on a filesystem that supports it.
-- Egress is not filtered yet (`network` only selects a Docker network).
+- Egress is filtered only by the optional host script `docker/managed-servers-egress.sh` (see Hardening); `network` itself only selects a Docker network.
 - The provisioner holds the Docker socket (root-equivalent on the host): keep it on the internal network, never publish its port.
-- Removing a server's device from the device list removes the server and its files: the UI must confirm (phase 4).
+- Removing a server's device from the device list removes the server and its files: the UI confirms it.
 
 Tests: `.venv/bin/python -m pytest tests/managed_servers -q`.
 
