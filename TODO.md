@@ -129,7 +129,7 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 - [x] Profile section: make sure that the section can be closed/opend on click when the height of the form is too large for the screen, especially on mobile devices.
 - [x] Currently the profile section is large scoll tab. Make sure to tab based on the top of the profile section to switch between different sections (e.g., Personal Info, Security Settings, Preferences, Devices). 
 - [x] Add a "Back to Top" button for long pages in the Flutter client.
-- [ ] Add voice input support in the Flutter client for chat and commands, using the device's native speech recognition capabilities.
+- [x] Add voice input support in the Flutter client for chat and commands, using the device's native speech recognition capabilities.
 - [ ] User should be able to add files in the chat input area (drag and drop or file picker) to send files directly in the chat (e.g., images, documents). Done: file picker for text, Word and PDF files (read by the reply step, as untrusted data). Not yet: images (need the vision path, #104) and drag and drop.
 - [x] Test connection is not working in the Flutter client.
 - [x] Add confirmation dialogs for destructive actions (e.g., deleting a document, removing a device) in the Flutter client.

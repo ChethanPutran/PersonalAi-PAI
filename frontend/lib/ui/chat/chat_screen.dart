@@ -14,6 +14,7 @@ import 'package:uuid/uuid.dart';
 import '../../chat/chat_service.dart';
 import '../../chat/chat_attachments.dart';
 import '../../chat/chat_stream.dart';
+import '../../chat/dictation.dart';
 import '../../documents/uploads_api.dart';
 import '../documents/documents_screen.dart' show PickedUpload, browseForDocument;
 import '../../chat/slash_commands.dart';
@@ -33,9 +34,13 @@ class ChatScreen extends StatefulWidget {
     required this.service,
     required this.deviceId,
     this.statusServiceFactory,
+    this.dictation,
     this.uploads,
     this.pickAttachment = browseForDocument,
   });
+
+  /// Speech-to-text for the mic button. Null uses the device's own recogniser; tests inject a fake.
+  final Dictation? dictation;
 
   /// Where attached files are uploaded first (`POST /documents/uploads`). Null hides the attach button.
   final DocumentUploadsApi? uploads;
@@ -60,6 +65,9 @@ class _ChatScreenState extends State<ChatScreen> {
   AuthService? _authListener;   // holds the dispose handle
 
   final controller = TextEditingController();
+  late final Dictation _dictation = widget.dictation ?? SpeechDictation();
+  bool _dictating = false;
+  String _dictationBase = '';
   ChatAttachmentController? _attachments;
   List<SlashCommand> _commands = kLocalSlashCommands;
   int _commandSel = 0;
@@ -129,6 +137,7 @@ Future<void> _showConfirmationDialog(PendingConfirmation p) async {
     _statusService?.dispose();
     _confirmationService?.removeListener(_onConfirmationChanged);
     _confirmationService?.dispose();
+    _dictation.stop();
     scrollController.dispose();
     controller.removeListener(_onInputChanged);
     _attachments?.removeListener(_onInputChanged);
@@ -736,6 +745,39 @@ Future<void> _loadSessionsAndCurrent() async {
     );
   }
 
+  /// Mic button: words appear after whatever was typed, live. Never sends by itself.
+  Future<void> _toggleDictation() async {
+    if (_dictating) {
+      await _dictation.stop();
+      if (mounted) setState(() => _dictating = false);
+      return;
+    }
+    if (!await _dictation.init()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_dictation.lastError ?? 'Dictation is not available.')),
+      );
+      return;
+    }
+    _dictationBase = controller.text.isEmpty || controller.text.endsWith(' ')
+        ? controller.text
+        : '${controller.text} ';
+    setState(() => _dictating = true);
+    await _dictation.start(
+      onText: (words, _) {
+        if (!mounted) return;
+        final text = _dictationBase + words;
+        controller.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+      },
+      onDone: () {
+        if (mounted) setState(() => _dictating = false);
+      },
+    );
+  }
+
   Widget _buildInputRow(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     // `loading` is the only gate — the status service is informational.
@@ -782,6 +824,16 @@ Future<void> _loadSessionsAndCurrent() async {
                 enabled: !loading,
               ),
             ),
+            if (_dictation.supported) ...[
+              const SizedBox(width: PaiSpacing.sm),
+              HudIconButton(
+                key: const Key('dictate'),
+                tooltip: _dictating ? 'Stop dictating' : 'Dictate',
+                icon: _dictating ? Icons.stop_circle_outlined : Icons.mic_none,
+                active: _dictating,
+                onPressed: loading ? null : _toggleDictation,
+              ),
+            ],
             const SizedBox(width: PaiSpacing.sm),
             HudIconButton(
               tooltip: 'Send',
