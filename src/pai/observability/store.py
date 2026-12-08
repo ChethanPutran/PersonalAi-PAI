@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import re
+import shutil
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
@@ -30,6 +31,8 @@ _SUBSCRIBER_QUEUE_MAX = 512
 _BLOB_MAX_CHARS = 1_000_000
 _BLOB_CACHE_BYTES = 8_000_000
 _SAFE = re.compile(r"[A-Za-z0-9_\-]{1,80}")
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_SWEEP_INTERVAL_S = 3600.0
 _REF = re.compile(r"[0-9a-f]{16}")
 
 
@@ -49,6 +52,7 @@ class TraceStore:
         self.persist_dir = Path(persist_dir) if persist_dir else None
         self.retention_days = retention_days
 
+        self._last_sweep = 0.0
         self._blob_cache: "OrderedDict[tuple[str, str], str]" = OrderedDict()
         self._blob_cache_bytes = 0
         self._events: "OrderedDict[str, deque[TraceEvent]]" = OrderedDict()
@@ -81,6 +85,7 @@ class TraceStore:
         self._shutdown_event.clear()
 
         if self.persist_dir:
+            await asyncio.to_thread(self.sweep)
             await self._load_recent_files(days=self.retention_days)
 
         self._writer_task = asyncio.create_task(
@@ -324,6 +329,35 @@ class TraceStore:
             old, _ = self._events.popitem(last=False)
             self._summaries.pop(old, None)
 
+    # -------------------- retention --------------------
+
+    def sweep(self, today: Optional[float] = None) -> int:
+        """Delete day folders (trace files and their full-value blobs) older than `retention_days`.
+
+        Folders are named by UTC day (YYYY-MM-DD); anything else in `persist_dir` is left alone. Returns the
+        number of folders removed. Never raises: a folder that cannot be removed is retried at the next sweep.
+        """
+        self._last_sweep = time.monotonic()
+        if not self.persist_dir or not self.persist_dir.exists():
+            return 0
+        cutoff = time.strftime("%Y-%m-%d", time.gmtime((today if today is not None else time.time())
+                                                        - self.retention_days * 86400))
+        removed = 0
+        for d in self.persist_dir.iterdir():
+            if d.is_dir() and _DAY.fullmatch(d.name) and d.name < cutoff:
+                try:
+                    shutil.rmtree(d)
+                    removed += 1
+                except OSError as exc:
+                    logger.warning("Could not remove old trace folder {}: {}", d, exc)
+        if removed:
+            logger.info("Trace retention: removed {} day folder(s) older than {} days", removed, self.retention_days)
+        return removed
+
+    async def _maybe_sweep(self) -> None:
+        if self.persist_dir and time.monotonic() - self._last_sweep >= _SWEEP_INTERVAL_S:
+            await asyncio.to_thread(self.sweep)
+
     # -------------------- full values ("view complete") --------------------
 
     def put_blob(self, trace_id: str, text: str) -> Optional[str]:
@@ -459,6 +493,7 @@ class TraceStore:
                 )
             except asyncio.TimeoutError:
                 await flush()
+                await self._maybe_sweep()
                 last_flush = time.perf_counter()
                 continue
 
@@ -473,6 +508,7 @@ class TraceStore:
                 time.perf_counter() - last_flush
             ) >= FLUSH_INTERVAL:
                 await flush()
+                await self._maybe_sweep()
                 last_flush = time.perf_counter()
 
     async def _persist(
