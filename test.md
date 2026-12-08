@@ -228,6 +228,17 @@ EOF
 A step "completed" in a few milliseconds when it should take seconds means nothing really ran: check `executor_id` and
 the `output`/`error` of `task.scheduler_call`.
 
+### Asking "why did it fail?" (causal analysis)
+
+```bash
+# admin token: the graph (nodes, edges with evidence level) and a deterministic diagnosis; no model call
+curl -s -H "Authorization: Bearer $ADMIN" "$PAI/system/traces/<trace_id>/graph"    | jq '.failures, .truncated'
+curl -s -H "Authorization: Bearer $ADMIN" "$PAI/system/traces/<trace_id>/diagnose" | jq '{confidence, summary, cause: .root_cause.code, evidence}'
+```
+`confidence` is `high | medium | low | unknown`; `unknown` and `low` have no `root_cause` (the record does not explain it).
+In the admin Traces view a failed trace has a **Why did this fail?** button. The owner types `/why` (the latest failed request
+of THEIR account) or `/why <request id>`; someone else's request id answers "I can't find that request."
+
 ## 9. Before you rely on a result
 
 - `.venv/bin/python -m pytest tests device/tests -q` is the unit suite; these API recipes are for the running stack.

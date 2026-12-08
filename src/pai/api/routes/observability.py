@@ -152,6 +152,32 @@ async def get_full_value(trace_id: str, ref: str) -> Dict[str, Any]:
     return {"trace_id": trace_id, "ref": ref, "text": text, "length": len(text)}
 
 
+def _graph_of(trace_id: str):
+    from pai.causal import build_graph
+    tracer = get_tracer()
+    if tracer.store is None:
+        raise HTTPException(503, "tracing disabled")
+    if tracer.store.get_summary(trace_id) is None:
+        raise HTTPException(404, f"trace '{trace_id}' not found")
+    return build_graph(tracer.store.get_trace(trace_id))
+
+
+@router.get("/{trace_id}/graph", dependencies=[Depends(get_current_admin)])
+async def get_trace_graph(trace_id: str) -> Dict[str, Any]:
+    """The causal graph of one request (nodes, edges with their evidence level), size-bounded. Built on demand from
+    the stored trace; nothing is cached or written."""
+    from pai.causal.view import graph_view
+    return graph_view(_graph_of(trace_id))
+
+
+@router.get("/{trace_id}/diagnose", dependencies=[Depends(get_current_admin)])
+async def diagnose_trace(trace_id: str, failure_id: Optional[str] = Query(None)) -> Dict[str, Any]:
+    """Why did this request fail? Deterministic root-cause analysis (pai.causal.analyzer), no model call."""
+    from pai.causal import diagnose
+    from pai.causal.view import diagnosis_view
+    return diagnosis_view(diagnose(_graph_of(trace_id), failure_id))
+
+
 @router.get("/{trace_id}", dependencies=[Depends(get_current_admin)])
 async def get_trace(trace_id: str) -> Dict[str, Any]:
     tracer = get_tracer()
