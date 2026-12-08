@@ -156,14 +156,17 @@ def test_the_android_files_plugin_reads_text_not_content():
 @pytest.mark.parametrize("plugin,capability,field", [
     ("desktop", "clipboard.read", "/content"), ("desktop", "notifications.read", "/notifications"),
     ("shell", "shell.exec", "/stdout"), ("screen", "screen.capture", "/path"),
+    ("computer_control", "computer.observe", "/observation_id"), ("computer_control", "computer.apps.foreground", "/title"),
 ])
 def test_a_native_plugin_that_returns_text_declares_its_text_fields_and_stays_open(plugin, capability, field):
-    (shape,) = _shape(plugin, capability)
-    assert shape["additionalProperties"] is True
-    assert output_reference_problem(shape, field, "string") is None
-    assert output_reference_problem(shape, field, "array") is not None          # the text is not a list
-    assert output_reference_problem(shape, field + "/0") is not None            # and has nothing inside
-    assert output_reference_problem(shape, "/exit_code") is None                # a field it returns but does not list
+    shapes = _shape(plugin, capability)                                        # one per platform
+    assert shapes
+    for shape in shapes:
+        assert shape["additionalProperties"] is True
+        assert output_reference_problem(shape, field, "string") is None
+        assert output_reference_problem(shape, field, "array") is not None      # the text is not a list
+        assert output_reference_problem(shape, field + "/0") is not None        # and has nothing inside
+        assert output_reference_problem(shape, "/exit_code") is None            # a field it returns but does not list
 
 
 def test_the_builtins_declare_their_results():
@@ -190,3 +193,36 @@ def test_request_diagnose_declares_its_result():
     assert output_reference_problem(shape, "/found", "boolean") is None
     assert output_reference_problem(shape, "/proposals/0/needs", "string") is None
     assert output_reference_problem(shape, "/root_cause") is not None
+
+def test_task_schedule_agent_and_watch_builtins_declare_their_results():
+    from pai.agent.builtins import build_agent_capabilities
+    from pai.orchestration.builtins.schedule import build_schedule_capabilities
+    from pai.orchestration.builtins.tasks import build_task_capabilities
+    from pai.watch.builtins import build_watch_capabilities
+    caps = {}
+    for built in (build_task_capabilities(None), build_schedule_capabilities(None, None),
+                  build_agent_capabilities(None), build_watch_capabilities(None)):
+        caps.update({c.id: c for c in built})
+    ok = {"task.list": "/tasks/0/status", "task.get": "/status", "schedule.create": "/next_fire_at",
+          "schedule.list": "/schedules/0/id", "schedule.delete": "/deleted", "agent.start": "/agent_id",
+          "agent.status": "/result", "agent.cancel": "/state", "agent.list": "/agents/0/goal",
+          "agent.message": "/delivered", "watch.create": "/id", "watch.status": "/watches/0/summary",
+          "watch.list": "/watches/0/status", "watch.stop": "/status"}
+    for cap, path in ok.items():
+        assert caps[cap].output is not None, cap
+        assert output_reference_problem(caps[cap].output, path) is None, (cap, path)
+    assert output_reference_problem(caps["task.list"].output, "/tasks/0/owner") is not None      # closed rows
+    assert output_reference_problem(caps["schedule.list"].output, "/schedules/0/body") is not None
+    assert output_reference_problem(caps["agent.start"].output, "/steps") is not None
+    assert output_reference_problem(caps["task.get"].output, "/parameters/x") is None            # open: a task record
+    assert output_reference_problem(caps["watch.status"].output, "/progress/loss") is None
+
+def test_transfer_builtins_declare_their_results():
+    from pai.transfer.builtins import build_transfer_capabilities
+    caps = {c.id: c for c in build_transfer_capabilities(None, None)}
+    for cap in ("transfer.send", "transfer.stage", "transfer.cancel", "transfer.status"):
+        assert output_reference_problem(caps[cap].output, "/status", "string") is None, cap
+        assert output_reference_problem(caps[cap].output, "/saved_as") is None, cap
+        assert output_reference_problem(caps[cap].output, "/size", "string") is not None, cap
+    assert output_reference_problem(caps["transfer.status"].output, "/transfers/0/summary", "string") is None
+    assert output_reference_problem(caps["transfer.send"].output, "/transfers") is None      # open view

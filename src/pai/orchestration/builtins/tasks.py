@@ -7,6 +7,10 @@ from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.tasks.models import TaskStatus
 
 
+_S = {"type": "string"}
+_TASK_ROW = {"type": "object", "properties": {"id": _S, "title": _S, "status": _S, "capability": _S, "created_at": _S}}
+
+
 def build_task_capabilities(task_manager) -> list[BuiltinCapability]:
     async def _list(params: Dict[str, Any], *, user_id: str, **_):
         status = params.get("status")
@@ -45,6 +49,7 @@ def build_task_capabilities(task_manager) -> list[BuiltinCapability]:
                     "limit": {"type": "integer", "default": 50},
                 },
             },
+            output={"type": "object", "properties": {"tasks": {"type": "array", "items": _TASK_ROW}}},
             handler=_list,
         ),
         BuiltinCapability(
@@ -55,6 +60,8 @@ def build_task_capabilities(task_manager) -> list[BuiltinCapability]:
                 "properties": {"task_id": {"type": "string"}},
                 "required": ["task_id"],
             },
+            output={"type": "object", "additionalProperties": True,
+                    "properties": {"id": _S, "name": _S, "status": _S, "capability": _S, "error": _S}},
             handler=_get,
         ),
     ]
