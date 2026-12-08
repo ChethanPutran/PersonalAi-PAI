@@ -25,6 +25,35 @@ def _parse_when(when: str, tz_name: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+ONE_SHOT_SAME_WITHIN_SECONDS = 60       # two one-shots for the same thing this close together are one request
+
+
+def _utc(dt):
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def _same_schedule(row, existing):
+    """An enabled schedule of the user's that is what `row` would be (a duplicate from one request), or None."""
+    for e in existing:
+        if not e.enabled or e.kind != row.kind or (e.title or "").strip() != (row.title or "").strip():
+            continue
+        if (e.capability, e.target_device_id, e.parameters or {}) != (row.capability, row.target_device_id, row.parameters or {}):
+            continue
+        if (e.body or "") != (row.body or "") or e.timezone != row.timezone:
+            continue
+        if row.kind == "cron" and e.cron == row.cron:
+            return e
+        if row.kind == "interval" and e.interval_seconds == row.interval_seconds:
+            return e
+        if row.kind == "one_shot":
+            a, b = _utc(e.next_fire_at or e.fire_at), _utc(row.next_fire_at or row.fire_at)
+            if a is not None and b is not None and abs((a - b).total_seconds()) <= ONE_SHOT_SAME_WITHIN_SECONDS:
+                return e
+    return None
+
+
 def build_schedule_capabilities(
     session_factory,
     scheduler_service,
@@ -115,8 +144,14 @@ def build_schedule_capabilities(
 
         async with session_factory() as session:
             repo = ScheduleRepository(session)
-            await repo.create(row)
-            await session.commit()
+            same = _same_schedule(row, await repo.list_for_user(user_id))
+            duplicate = same is not None
+            if same is None:
+                await repo.create(row)
+                await session.commit()
+            else:
+                # The planner can emit the same schedule twice for one request: answer with the one that exists.
+                row = same
 
         result = {
             "id": row.id,
@@ -126,6 +161,9 @@ def build_schedule_capabilities(
             "next_fire_at": row.next_fire_at.isoformat() if row.next_fire_at else None,
             "requires_consent": bool(row.requires_consent),
         }
+        if duplicate:
+            result["duplicate"] = True
+            result["note"] = "You already have exactly this schedule, so no second one was created."
         if row.requires_consent:
             result["message"] = (
                 "Created, but it will not run until you approve it: open the Reminders screen "
@@ -203,7 +241,8 @@ def build_schedule_capabilities(
             output={"type": "object", "properties": {
                 "id": {"type": "string"}, "title": {"type": "string"}, "kind": {"type": "string"},
                 "capability": {"type": "string"}, "next_fire_at": {"type": "string"},
-                "requires_consent": {"type": "boolean"}, "message": {"type": "string"}}},
+                "requires_consent": {"type": "boolean"}, "message": {"type": "string"},
+                "duplicate": {"type": "boolean"}, "note": {"type": "string"}}},
             handler=_create,
         ),
         BuiltinCapability(
