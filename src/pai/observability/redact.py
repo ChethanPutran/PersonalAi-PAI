@@ -10,13 +10,32 @@ _PATTERNS = [
     (re.compile(
         r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
     ), "***JWT***"),
+    (re.compile(r"\bpai_enr_[A-Za-z0-9_\-]+"), "pai_enr_***"),                     # device enrollment secret
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), "gh*_***"),                        # GitHub tokens
+    (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"), "xox*-***"),                     # Slack tokens
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AKIA***"),                                # AWS access key id
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.DOTALL),
+     "***PRIVATE KEY***"),
+    # password=..., token: ... inside free text (a log line, an error message)
+    (re.compile(r"""(?i)\b(password|passwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret)"""
+                r"""(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&]+)"""), r"\1\2***"),
 ]
 
+# Keys whose STRING (or nested) value is hidden whatever it looks like. Matched on the normalised key (lower case,
+# `-` as `_`): the exact names below, or a name ending in one of the suffixes (`db_password`, `x_api_key`, `session_cookie`).
+# Numbers and booleans are never hidden, so `max_tokens` / `prompt_tokens` / `token_count` stay readable.
 _SENSITIVE_KEYS = {
-    "api_key", "apikey", "authorization", "password", "secret",
-    "token", "access_token", "refresh_token", "private_key",
-    "client_secret", "session_token",
+    "api_key", "apikey", "authorization", "password", "passwd", "secret", "token", "access_token", "refresh_token",
+    "id_token", "private_key", "client_secret", "session_token", "cookie", "set_cookie", "credentials", "credential",
+    "bearer", "otp", "pin", "passphrase",
 }
+_SENSITIVE_SUFFIXES = ("_password", "_passwd", "_secret", "_api_key", "_apikey", "_token", "_cookie", "_credentials",
+                       "_private_key", "_passphrase", "_access_key")
+
+
+def _sensitive_key(key: str) -> bool:
+    k = key.lower().replace("-", "_")
+    return k in _SENSITIVE_KEYS or k.endswith(_SENSITIVE_SUFFIXES)
 
 
 def redact_text(text: str) -> str:
@@ -30,12 +49,12 @@ def redact_text(text: str) -> str:
 def redact(value: Any, _key: str = "", depth: int = 0) -> Any:
     if depth > 8:
         return "<depth-limit>"
+    if _key and _sensitive_key(_key) and isinstance(value, (str, bytes, dict, list, tuple)):
+        return "***"                                   # a secret under a telling key, even as a nested object
     if isinstance(value, str):
-        if _key.lower() in _SENSITIVE_KEYS:
-            return "***"
         return redact_text(value)
     if isinstance(value, dict):
-        return {k: redact(v, k, depth + 1) for k, v in value.items()}
+        return {k: redact(v, str(k), depth + 1) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [redact(v, _key, depth + 1) for v in value]
     return value

@@ -82,6 +82,7 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 
 ### Cross-cutting
 - [ ] Privacy review: traces hold user data. Check that `state.snapshot`, `decision` and future `inputs` never carry secrets, and that exports and the viewer apply the same redaction (`observability/redact.py`, `sensitive.py`).
+- [x] (first pass) Privacy review of what traces hide: `observability/redact.py` now matches secret keys by suffix and case (`db_password`, `X-Api-Key`, `Set-Cookie`), hides a nested object under one, never hides plain numbers/booleans, and redacts enrollment secrets, GitHub/Slack/AWS keys, private-key blocks and `password=...` in free text. `state.snapshot` copies only named fields (tested). Still open: `decision` and future `inputs` need the same test, and exports/viewer paths that read the store directly.
 - [ ] Hot-path cost: measure the `state.snapshot` span and the `decision` record on the fast chat path; skip them for CHAT turns if they show up in latency.
 - [ ] `state.snapshot` today lists devices with the switches the device record carries; add per-device plugin versions and permissions (already in `router.build_index`) so one place holds the state.
 - [x] Add a per-step version/changelog note in `src/pai/causal/README.md` and keep `tests/causal` in the always-runnable test notes in `CLAUDE.md`.
