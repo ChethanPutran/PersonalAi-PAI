@@ -1,10 +1,39 @@
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 
 from pai.common.enums.llm import LLMModel, LLMProviderName
+
+
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_IMAGES_PER_MESSAGE = 4
+
+
+@dataclass(frozen=True)
+class ImagePart:
+    """One image sent with a user message (vision models only). The bytes are the file itself, never a path or URL."""
+
+    media_type: str
+    data: bytes = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if self.media_type not in IMAGE_TYPES:
+            raise ValueError(f"image type {self.media_type!r} is not supported (use one of {', '.join(IMAGE_TYPES)})")
+        if not self.data:
+            raise ValueError("image is empty")
+        if len(self.data) > MAX_IMAGE_BYTES:
+            raise ValueError(f"image is {len(self.data)} bytes (limit {MAX_IMAGE_BYTES})")
+
+    def data_url(self) -> str:
+        return f"data:{self.media_type};base64,{base64.b64encode(self.data).decode('ascii')}"
+
+    def label(self) -> str:
+        """What a trace shows instead of the picture."""
+        return f"[image {self.media_type} {len(self.data)} bytes]"
 
 
 @dataclass
@@ -14,10 +43,13 @@ class LLMMessage:
 
     role:
         system | user | assistant | tool
+    images:
+        pictures that go with `content` (user messages only; the model must support vision)
     """
 
     role: str
     content: str
+    images: List[ImagePart] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         allowed_roles = {"system", "user", "assistant", "tool"}
@@ -30,6 +62,12 @@ class LLMMessage:
 
         if not isinstance(self.content, str):
             raise TypeError("Message content must be a string.")
+
+        if self.images:
+            if self.role != "user":
+                raise ValueError("Only user messages can carry images.")
+            if len(self.images) > MAX_IMAGES_PER_MESSAGE:
+                raise ValueError(f"At most {MAX_IMAGES_PER_MESSAGE} images per message.")
 
 
 @dataclass

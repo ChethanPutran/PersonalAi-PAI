@@ -28,7 +28,8 @@ from .provider import LLMProvider, create_provider
 ROUTE_PLANNER = "planner"   # goal decomposition (strict JSON DAG)
 ROUTE_CHAT = "chat"         # conversational replies and voice (latency-sensitive)
 ROUTE_AGENT = "agent"       # long-running ReAct agents (JSON actions)
-WELL_KNOWN_ROUTES = frozenset({ROUTE_PLANNER, ROUTE_CHAT, ROUTE_AGENT})
+ROUTE_VISION = "vision"     # image.describe: needs a model that reads images (llm_routes.vision; unset = the default model)
+WELL_KNOWN_ROUTES = frozenset({ROUTE_PLANNER, ROUTE_CHAT, ROUTE_AGENT, ROUTE_VISION})
 
 
 def _as_model(model):

@@ -32,6 +32,7 @@ FILE_PARAMETERS: Dict[str, frozenset] = {
     "files.stat": frozenset({"path"}),
     "files.copy": frozenset({"source"}),
     "files.move": frozenset({"source"}),
+    "image.describe": frozenset({"image"}),   # server-side too: staged on the server first, then sent to a vision model
     "file.inspect": frozenset({"file"}),      # server-side: the file is staged on the server first (transfer.stage)
 }
 
