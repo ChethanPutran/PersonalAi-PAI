@@ -64,6 +64,11 @@ def mask_parameters(capability: Optional[str], params: Any) -> Any:
     return {k: (MASK if k in names and v not in (None, "") else v) for k, v in params.items()}
 
 
+def result_is_sensitive(capability: Optional[str]) -> bool:
+    """True when the capability's output is declared private (so traces must not describe its content either)."""
+    return bool(_rules.get(capability or "", (set(), False))[1])
+
+
 def mask_result(capability: Optional[str], result: Any) -> Any:
     """The output, or a placeholder when the capability's output is declared sensitive (nothing to hide if empty)."""
     if not _rules.get(capability or "", (set(), False))[1] or result in (None, "", {}, []):

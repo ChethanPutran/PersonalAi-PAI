@@ -40,7 +40,7 @@ A task output is normalised, once, by the executor-manager into a `TaskValue`:
 
 ```
 TaskValue
-  kind        text | json | number | boolean | list | file | none
+  kind        text | json | number | boolean | list | file | binary | none
   value       the data itself          (kinds text/json/number/boolean/list; size-capped, see below)
   file        FileHandle               (kind file only)
   media_type  "text/plain", "image/jpeg", "application/pdf", ...   (optional)
@@ -59,7 +59,7 @@ FileHandle
 
 Rules
 - **Inline vs spilled.** Text/json/list up to `inline_limit` (default 64 KiB) travel inline in the value. Larger ones are spilled to a server artifact (`location: server`, same handle shape) and referenced the same way. Nothing large is ever copied into a prompt, a parameter dict or a trace line.
-- **Normalising existing outputs.** Plugins keep returning whatever they return. A normaliser maps it: `str` → text, `dict`/`list` → json/list, `None` → none, and a plugin that wants `file` returns a small, documented shape (`{"_pai_file": {path, name, media_type}}`) which the *device agent* turns into a handle (it already knows the path and applies its own folder rules). Unknown shapes become `json`.
+- **Normalising existing outputs.** Plugins keep returning whatever they return. A normaliser maps it: `str` → text, raw `bytes` → binary (inline, small only), `dict`/`list` → json/list, `None` → none, and a plugin that wants `file` returns a small, documented shape (`{"_pai_file": {path, name, media_type}}`) which the *device agent* turns into a handle (it already knows the path and applies its own folder rules). Unknown shapes become `json`.
 - **Declared outputs (optional, recommended).** Manifests gain `outputs`: a JSON-schema for the value plus `x-pai-kind`. Example: `camera.capture` → `{x-pai-kind: file, media_type: image/jpeg}`; `files.read` → `{kind: text}` (or `file` when `binary: true`); `web.search` → `{kind: json, schema: {results: [...]}}`. Declared outputs are what the verifier checks references against; undeclared ones are "unchecked" (allowed, warned).
 - Manifest schema + Pydantic models change together (`manifest.schema.json` ↔ `manifest_models.py`, enforced by `tests/plugins/test_manifest_schema.py`); a released plugin version is immutable, so each plugin that adds `outputs` needs a new version (`scripts/bump_plugin.py`).
 
@@ -175,7 +175,7 @@ Behind `planning.task_references.enabled` (default **off**), plus `inline_limit_
 | 3 | Cross-device staging via the transfer relay (approval-gated); vision/media-consuming capabilities | opt-in flag |
 | 4 | Optional sugar (templated text), agent-visible outputs schemas | later |
 
-Phase 0 is safe to ship alone and already gives `pai.causal` better output data.
+Phase 0 is safe to ship alone and already gives `pai.causal` better output data. Implemented as `pai.tasks.values.describe_output` (descriptor only: the value and any file path are never included; a capability whose output is declared sensitive reports only its kind) and written to traces as `output_descriptor` next to `result.output`.
 
 ## 14. Worked examples
 
