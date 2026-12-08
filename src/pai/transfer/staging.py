@@ -52,7 +52,11 @@ class FileStager:
         return dataclasses.replace(spec, parameters=params, metadata=metadata)
 
     async def _copy(self, spec: Any, param: str, path: str, source: str, target: str, context: Any, TaskSpec: Any) -> str:
-        if target == BUILTIN_DEVICE:       # a server-side task: the file is held by the server (ArtifactStore)
+        if source == BUILTIN_DEVICE:       # the server holds it (file.create): copy server -> the device the task runs on
+            send = TaskSpec(id=f"{spec.id}:stage:{param}", name="Copy a file from the server to your device",
+                            capability="transfer.send",
+                            parameters={"path": path, "from_device": "server", "to_device": target})
+        elif target == BUILTIN_DEVICE:       # a server-side task: the file is held by the server (ArtifactStore)
             send = TaskSpec(id=f"{spec.id}:stage:{param}", name="Copy a file to the server", capability="transfer.stage",
                             parameters={"path": path, "from_device": source})
         else:

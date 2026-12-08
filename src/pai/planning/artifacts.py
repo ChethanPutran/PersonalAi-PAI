@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import mimetypes
 import posixpath
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional
 
@@ -25,6 +26,14 @@ PRODUCERS: Dict[str, str] = {
     "camera.record": "/path",
     "screen.capture": "/path",
 }
+
+#: server-side producers: capability -> JSON pointer of the artifact id (`art_...`) in its output. The file is held by
+#: the SERVER (device id "self"); a device task that takes it gets a copy through `transfer.send` (server -> device).
+SERVER_PRODUCERS: Dict[str, str] = {
+    "file.create": "/file",
+}
+SERVER_DEVICE = "self"
+_ART_ID = re.compile(r"^art_[0-9a-f]{16}$")
 
 #: consumer capability -> parameters that name a file ON THE EXECUTING DEVICE (and take nothing else from a reference).
 FILE_PARAMETERS: Dict[str, frozenset] = {
@@ -93,17 +102,25 @@ def is_file_param(capability: Optional[str], param: str) -> bool:
 
 def file_reference_problem(producer: Optional[str], consumer: str, param: str, pointer: str) -> Optional[str]:
     """Plan-time check of one reference using only capability ids (the scheduler re-checks with the real result)."""
-    path = PRODUCERS.get(producer or "")
+    path = PRODUCERS.get(producer or "", SERVER_PRODUCERS.get(producer or ""))
     if path is not None and pointer in ("", path):
         return None if is_file_param(consumer, param) else \
             f"{param!r} of {consumer} does not take a file, but {producer} produces one"
     if is_file_param(consumer, param) or param in PATH_LIKE_PARAMETERS:
-        return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted(PRODUCERS))}), not text"
+        return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted({*PRODUCERS, *SERVER_PRODUCERS}))}), not text"
     return None
 
 
 def file_from_output(capability: str, output: Any, device_id: Optional[str], task: str) -> Optional[FileHandle]:
     """A handle for a completed task's file output, or None when the capability does not produce one."""
+    server_pointer = SERVER_PRODUCERS.get(capability)
+    if server_pointer and isinstance(output, Mapping):
+        art = output.get(server_pointer.lstrip("/"))
+        if not isinstance(art, str) or not _ART_ID.match(art):
+            return None
+        name = str(output.get("name") or "file")
+        return FileHandle(task=task, capability=capability, device_id=SERVER_DEVICE, path=art, name=name,
+                          media_type=mimetypes.guess_type(name)[0] or "application/octet-stream")
     pointer = PRODUCERS.get(capability)
     if not pointer or not device_id or not isinstance(output, Mapping):
         return None
@@ -117,8 +134,8 @@ def file_from_output(capability: str, output: Any, device_id: Optional[str], tas
 
 def is_file_ref_target(handle: FileHandle, pointer: str) -> bool:
     """A reference to the whole output, or to its path field, means the file itself."""
-    return pointer in ("", PRODUCERS.get(handle.capability, ""))
+    return pointer in ("", PRODUCERS.get(handle.capability, SERVER_PRODUCERS.get(handle.capability, "")))
 
 
-__all__ = ["FileHandle", "PRODUCERS", "FILE_PARAMETERS", "PATH_LIKE_PARAMETERS", "FILE_REFS_KEY", "REF_KEY",
+__all__ = ["FileHandle", "PRODUCERS", "SERVER_PRODUCERS", "SERVER_DEVICE", "FILE_PARAMETERS", "PATH_LIKE_PARAMETERS", "FILE_REFS_KEY", "REF_KEY",
            "is_file_param", "file_reference_problem", "load_manifest", "register_file_params", "reset", "file_from_output", "is_file_ref_target"]

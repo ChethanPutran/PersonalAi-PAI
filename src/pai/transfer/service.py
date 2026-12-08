@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import os
 import re
+import shutil
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -246,6 +247,9 @@ class TransferService:
     async def create(self, user_id: str, *, from_device: str, to_device: str, path: str,
                      dest_path: Optional[str] = None, source_device_id: Optional[str] = None) -> Dict[str, Any]:
         from pai.security.remote_access import remote_access_denial
+        if from_device == SERVER:
+            return await self._create_from_server(user_id, art_id=path, to_device=to_device, dest_path=dest_path,
+                                                  source_device_id=source_device_id)
         to_server = to_device == SERVER
         if to_server and (self._artifacts is None or dest_path):
             raise TransferError("this server cannot hold files for tasks", 409)
@@ -290,6 +294,54 @@ class TransferService:
         except Exception as exc:
             await self._finish(rec, "failed", f"could not reach {rec['from_name']}: {exc}", notify=False)
             raise TransferError(f"could not reach {rec['from_name']}", 409) from exc
+        return self.view(rec)
+
+    async def _create_from_server(self, user_id: str, *, art_id: str, to_device: str, dest_path: Optional[str],
+                                  source_device_id: Optional[str]) -> Dict[str, Any]:
+        """A file the server holds (an ArtifactStore entry) goes to one of the user's devices: only the download leg."""
+        from pai.security.remote_access import remote_access_denial
+        from pai.transfer.artifacts import ArtifactError
+        if self._artifacts is None:
+            raise TransferError("this server cannot hold files for tasks", 409)
+        if to_device == SERVER:
+            raise TransferError("pick two different devices")
+        if dest_path and ("\x00" in dest_path or ".." in dest_path.replace("\\", "/").split("/")):
+            raise TransferError("the destination path must not contain '..'")
+        try:
+            art = self._artifacts.get(user_id, art_id)               # owner checked: someone else's id is "not found"
+        except ArtifactError as exc:
+            raise TransferError(str(exc), 404) from exc
+        dst = await self._device(user_id, to_device, "destination")
+        denial = await remote_access_denial(self._devices, user_id=user_id, target_device_id=to_device,
+                                            source_device_id=source_device_id, kind="invoke")
+        if denial is not None:
+            raise TransferError(denial.message, 403)
+        if not await self._devices.is_connected(dst.id):
+            raise TransferError(f"{getattr(dst, 'name', 'destination')} is offline: it must be online to receive a file", 409)
+        if self._has_files_plugin is not None and not await self._has_files_plugin(dst.id):
+            raise TransferError(
+                f"{getattr(dst, 'name', 'destination')} does not have the Files plugin: receiving a file needs it. "
+                "Install and enable it there first (Plugins > Files).", 409)
+        async with self._lock:
+            if sum(1 for r in self._t.values() if r["user_id"] == user_id and r["status"] in ACTIVE) >= MAX_ACTIVE_PER_USER:
+                raise TransferError(f"you already have {MAX_ACTIVE_PER_USER} transfers in progress; wait for one to finish")
+            now = self._clock()
+            rec = {"id": f"xfer_{uuid.uuid4().hex[:16]}", "user_id": user_id, "from_device": SERVER, "to_device": to_device,
+                   "from_name": "the server", "to_name": getattr(dst, "name", "destination"), "path": art.name,
+                   "dest_path": dest_path, "status": "ready", "filename": art.name, "size": art.size, "sha256": art.sha256,
+                   "received": art.size, "saved_as": None, "error": None, "created_at": now, "updated_at": now,
+                   "started_at": now, "finished_at": None, "down_sent": 0, "speed": None, "_win": None, "_pushed_at": None}
+            self._t[rec["id"]] = rec
+        try:
+            await asyncio.to_thread(shutil.copyfile, art.path, self._blob(rec["id"]))   # the artifact stays for its TTL
+            os.chmod(self._blob(rec["id"]), 0o600)
+            await self._devices.send(to_device, {
+                "type": "transfer.download", "transfer_id": rec["id"], "filename": art.name, "size": art.size,
+                "sha256": art.sha256, "dest_path": dest_path, "max_bytes": self._max})
+        except Exception as exc:
+            await self._finish(rec, "failed", f"could not reach {rec['to_name']}: {exc}", notify=False)
+            raise TransferError(f"could not reach {rec['to_name']}", 409) from exc
+        await self._push(rec, force=True)
         return self.view(rec)
 
     # ---- source device
