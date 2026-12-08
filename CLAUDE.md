@@ -406,6 +406,10 @@ Things that bit before, so they do not come back:
 - The terminal page is the ONE admin page with `style-src 'unsafe-inline'` (xterm.js injects `<style>` at run time); scripts stay `'self'`. xterm.js is vendored in `src/pai/api/admin/static/vendor/` (no CDN).
 - Tests: `.venv/bin/python -m pytest tests/server/test_terminal_api.py device/tests/test_terminal.py -q`; `node --test tests/admin/js/terminal_client.test.mjs`; `flutter test test/terminal`.
 
+## Crash reports
+
+- `pai-device` saves a redacted traceback (`pai_device/crash.py`: home paths, tokens, passwords, e-mails out; 5 kept; 0600) when the agent dies and uploads it after the next start to `POST /devices/{id}/crash-report`, a path a device credential may call for ITS OWN id only. The server redacts and bounds again (`pai/devices/crash_reports.py`: 24 000 characters, 20 per device, 30 days, files under `data/crash_reports/`, no table). The owner reads them at `GET /devices/{id}/crash-reports` (someone else's device = "not found"; a device credential cannot read or clear them). Tests: `.venv/bin/python -m pytest tests/devices/test_crash_reports.py device/tests/test_device_crash_reports.py -q`.
+
 ## Managed cloud server
 
 - One PAI-run container per user running `pai-device` (`src/pai/managed_servers/`, see its README): `ManagedServerService`

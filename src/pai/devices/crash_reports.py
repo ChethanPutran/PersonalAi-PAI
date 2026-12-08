@@ -1,0 +1,122 @@
+"""Crash reports from devices: what broke on a device after an update, readable by its owner.
+
+A device that crashed writes a redacted traceback to its own state directory and uploads it after it is back online
+(``POST /devices/{id}/crash-report``, allowed with the device's own credential). The server keeps a few small reports
+per device for a limited time, in files (no database table), and shows them only to the device's owner. Nothing here
+runs code or contacts anyone: a report is text.
+
+A traceback can contain paths, user names and, rarely, a token in a message. The device redacts before it saves, and
+this module redacts again before it stores (the server does not trust the device to have done it).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Dict, List
+
+MAX_TRACEBACK_CHARS = 24_000
+MAX_PER_DEVICE = 20
+DEFAULT_TTL_DAYS = 30.0
+
+_HOME = re.compile(r"(?:/home/[^/\s\"']+|/Users/[^/\s\"']+|[A-Za-z]:\\Users\\[^\\\s\"']+|/root)")
+_JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
+_ENROLL = re.compile(r"pai_enr_[A-Za-z0-9_-]+")
+_BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
+_ASSIGN = re.compile(r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)")
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def redact(text: str) -> str:
+    """Paths, user names, tokens, passwords and e-mail addresses out of a traceback."""
+    text = _HOME.sub("~", text or "")
+    text = _JWT.sub("[token]", text)
+    text = _ENROLL.sub("[token]", text)
+    text = _BEARER.sub(lambda m: f"{m.group(1)} [token]", text)
+    text = _ASSIGN.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", text)
+    return _EMAIL.sub("[email]", text)
+
+
+def clean_report(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """The only fields a report may have, bounded and redacted."""
+    def s(key: str, n: int) -> str:
+        v = raw.get(key)
+        return redact(str(v))[:n] if isinstance(v, (str, int, float)) else ""
+
+    tb = redact(str(raw.get("traceback") or ""))
+    if len(tb) > MAX_TRACEBACK_CHARS:                       # keep the end: the failing call is at the bottom
+        tb = "[... cut ...]\n" + tb[-MAX_TRACEBACK_CHARS:]
+    return {"kind": s("kind", 40) or "crash", "summary": s("summary", 300), "version": s("version", 40),
+            "python": s("python", 40), "platform": s("platform", 80), "occurred_at": s("occurred_at", 40),
+            "traceback": tb}
+
+
+class CrashReportStore:
+    def __init__(self, directory: Path, *, ttl_days: float = DEFAULT_TTL_DAYS, max_per_device: int = MAX_PER_DEVICE,
+                 clock: Callable[[], float] = time.time) -> None:
+        self._dir = Path(directory)
+        self._ttl = ttl_days * 86400
+        self._max = max_per_device
+        self._clock = clock
+
+    def _device_dir(self, user_id: str, device_id: str) -> Path:
+        key = hashlib.sha256(f"{user_id}\x00{device_id}".encode()).hexdigest()[:32]
+        return self._dir / key
+
+    def _read(self, folder: Path) -> List[Dict[str, Any]]:
+        out = []
+        for f in sorted(folder.glob("*.json")):
+            try:
+                out.append(json.loads(f.read_text()))
+            except (OSError, ValueError):
+                f.unlink(missing_ok=True)
+        return out
+
+    def add(self, user_id: str, device_id: str, raw: Dict[str, Any]) -> Dict[str, Any]:
+        folder = self._device_dir(user_id, device_id)
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        now = self._clock()
+        rec = {"id": f"crash_{uuid.uuid4().hex[:12]}", "user_id": user_id, "device_id": device_id,
+               "received_at": now, **clean_report(raw)}
+        path = folder / f"{int(now * 1000):015d}-{rec['id']}.json"
+        path.write_text(json.dumps(rec))
+        path.chmod(0o600)
+        self._trim(folder, now)
+        return self._public(rec)
+
+    def _trim(self, folder: Path, now: float) -> None:
+        files = sorted(folder.glob("*.json"))
+        for f in files:
+            try:
+                if now - json.loads(f.read_text()).get("received_at", now) > self._ttl:
+                    f.unlink(missing_ok=True)
+            except (OSError, ValueError):
+                f.unlink(missing_ok=True)
+        files = sorted(folder.glob("*.json"))
+        for f in files[:-self._max] if self._max > 0 else files:
+            f.unlink(missing_ok=True)
+
+    @staticmethod
+    def _public(rec: Dict[str, Any]) -> Dict[str, Any]:
+        return {k: v for k, v in rec.items() if k != "user_id"}
+
+    def list(self, user_id: str, device_id: str) -> List[Dict[str, Any]]:
+        """Newest first; only this user's reports of this device."""
+        folder = self._device_dir(user_id, device_id)
+        if not folder.is_dir():
+            return []
+        self._trim(folder, self._clock())
+        rows = [r for r in self._read(folder) if r.get("user_id") == user_id and r.get("device_id") == device_id]
+        return [self._public(r) for r in reversed(rows)]
+
+    def clear(self, user_id: str, device_id: str) -> int:
+        folder = self._device_dir(user_id, device_id)
+        n = 0
+        if folder.is_dir():
+            for f in folder.glob("*.json"):
+                f.unlink(missing_ok=True)
+                n += 1
+        return n

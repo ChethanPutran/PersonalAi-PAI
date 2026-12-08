@@ -75,6 +75,10 @@ def _run_once(cfg: DeviceConfig) -> int:
         asyncio.run(agent.run())
     except KeyboardInterrupt:
         pass
+    except Exception as exc:
+        from . import crash
+        crash.record(cfg.state_dir, exc)          # uploaded after the next successful start
+        raise
     finally:
         lock.release()
     # 75 = "an update was installed, start me again" (pai-update-launcher does); 0 otherwise.

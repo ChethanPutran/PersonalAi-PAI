@@ -79,6 +79,7 @@ class PAIAppContext:
     managed_servers: Optional[Any] = None          # ManagedServerService: the user's PAI-run cloud server (pai.managed_servers)
     terminal: Optional[Any] = None                 # TerminalService: live shell on a device, opened by the owner (pai.terminal)
     channels: Optional[Any] = None                 # ChannelService: live log channels, started by the user in the app (pai.channels)
+    crash_reports: Optional[Any] = None            # CrashReportStore: redacted tracebacks devices upload after a crash
     watches: Optional[Any] = None                  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
     updates: Optional[object] = None               # pai.updates.UpdateService (automatic updates)
     model_registry: Optional[ModelRegistry] = None  # config/models.yaml (capabilities + prices)
@@ -485,6 +486,7 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     session_manager = SessionManager(session_factory=database.factory)
 
+    from pai.devices.crash_reports import CrashReportStore
     from pai.updates.service import UpdateService
     update_service = UpdateService(
         config.update, plugin_registry=plugin_manager.registry,
@@ -501,6 +503,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         admin=AdminService(orchestrator, config.admin, voice=voice, history=admin_history) if config.admin.enabled else None,
         agents=agent_runtime,
         watches=watch_service,
+        crash_reports=CrashReportStore(_Path("data/crash_reports")),
         transfers=transfer_service,
         channels=channel_service,
         terminal=terminal_service,
