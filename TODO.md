@@ -44,6 +44,55 @@ Goal: push a fix to git and have the server and every device pick it up without 
 - [ ] Transfers on the phone: re-login when the sign-in token expires mid-transfer, free-space check before receiving, confirm the Linux Flutter app's Files plugin id is `files`.
 - [ ] Notify the user when an agent or watch needs them even if the app is closed (push for agent questions).
 
+## Causal execution graph (`pai.causal`): Steps 3 to 6
+Done: Step 1 (graph builder, #77), Step 2 routing-decision record (#78) and state snapshot (#79). Data lineage waits for
+task references (see the last block). Design of the whole idea: `src/pai/causal/README.md`.
+
+### Step 3: root-cause analyzer (deterministic, no LLM)
+- [ ] `pai/causal/analyzer.py`: `diagnose(graph, failure_id=None) -> Diagnosis` (`root_cause`, `confidence`, `evidence[]`, `alternatives[]`, `unknown` when nothing is established). No failure given = the failures nearest the root.
+- [ ] Walk the failure's ancestors over `TRIGGERED` / `DEPENDS_ON` / `PRODUCED` edges, collect each ancestor's evidence, rank candidates by the earliest abnormal ancestor that has a verified path to the failure. Time order alone never makes a cause (edge `evidence` levels already exist).
+- [ ] Anomaly rules, one small testable function each: router `rejected` reasons (permission not allowed, not installed, incompatible), `candidate_count` 0, device offline or remote-use switch off in the `state.snapshot`, upstream task that completed in a few ms (nothing really ran, see `test.md` section 8), timeout, retry exhaustion, skipped-because-dependency, prompt/model version differs from the last good run.
+- [ ] Map each cause to a plain message and a hint (reuse the error codes and hints the plugin-operation and capability-diagnosis code already has; do not invent a second vocabulary).
+- [ ] Emit `FAILED_BECAUSE` edges with evidence `hypothesis`; only a verified reproduction (Step 5) may upgrade them to `verified_causal`.
+- [ ] Confidence rules written down and tested (single verified path = high, several competing abnormal ancestors = medium, only temporal = low, none = unknown). Never report a cause the evidence does not contain.
+- [ ] Fixtures from real traces (a permission-blocked device, an offline device, a plugin error, a timeout, a skipped dependent) kept under `tests/causal/fixtures/` after redaction.
+- [ ] Compare two traces ("what changed between the last success and this failure?"): diff of state snapshots, prompt versions, routing candidates, task results.
+- [ ] Cross-request patterns: same cause on the same device/capability N times, most frequent failing component, failure rate per device and per plugin version (read-only, from stored traces).
+
+### Step 4: surface it
+- [ ] `GET /observability/{trace_id}/graph` (nodes, edges, evidence) and `GET /observability/{trace_id}/diagnose`, admin-only like the rest of `/observability`; response size bounded, values already redacted.
+- [ ] Admin trace viewer: graph view (failure highlighted, ancestors expandable, edge evidence shown) and a "Why did this fail?" button.
+- [ ] Owner-facing: a `/why` slash command and an app screen for one's own failed requests. Enforce ownership exactly like tasks and traces do (someone else's request = "not found"); never show another user's devices or values.
+- [ ] Optional LLM explainer on the existing fast route: input is the `Diagnosis` evidence only, output is plain wording; it may not add causes. Route it through `PromptGuard`, a new versioned prompt (`prompts/causal/explain`, see Prompt Versioning), counted in the user's LLM usage and limits.
+- [ ] Retention: graphs are built on demand from stored traces (`data/traces`); decide whether to cache them and how long (follow `admin.history_retention_days`).
+- [ ] Docs: README for `pai.causal` updated per step; add a recipe to `test.md` section 8.
+
+### Step 5: replay and counterfactuals
+- [ ] Deterministic replay of side-effect-free parts only: planning and routing with the recorded goal, context, prompt version and state snapshot. Report where the replay differs from the recorded run.
+- [ ] Counterfactual probes on the router ("would this have been routed if the permission were granted / the device online?") by re-running `resolve` against a modified copy of the recorded state. Result upgrades an edge to `verified_causal` only when the outcome flips.
+- [ ] Never replay or simulate-by-running anything with side effects (`shell.exec`, `files.write`, transfers, input control, schedules). Those stay described, not executed.
+- [ ] Record enough at run time to make replay possible: LLM request/response refs for the planner call, the capability catalog shown to the planner, resolved model and route. Spill large payloads to blobs (existing `put_blob`), keep redaction rules.
+- [ ] Safety: replay is admin-only first, runs with a read-only context and no user credentials, and never writes memory (`MemoryGuard` path untouched).
+
+### Step 6: proposed fixes (later)
+- [ ] From a verified cause, propose a corrective action (turn on a remote-use switch, reinstall or enable a plugin, pick another device) as text for the user. No automatic action.
+- [ ] If an action is offered, it goes through the normal approval path (`requires_confirmation` from the manifest, never scripted around), is audited, and respects every per-device switch.
+- [ ] Track which proposals were accepted and whether the failure stopped recurring (feeds the cross-request patterns above).
+
+### Cross-cutting
+- [ ] Privacy review: traces hold user data. Check that `state.snapshot`, `decision` and future `inputs` never carry secrets, and that exports and the viewer apply the same redaction (`observability/redact.py`, `sensitive.py`).
+- [ ] Hot-path cost: measure the `state.snapshot` span and the `decision` record on the fast chat path; skip them for CHAT turns if they show up in latency.
+- [ ] `state.snapshot` today lists devices with the switches the device record carries; add per-device plugin versions and permissions (already in `router.build_index`) so one place holds the state.
+- [ ] Add a per-step version/changelog note in `src/pai/causal/README.md` and keep `tests/causal` in the always-runnable test notes in `CLAUDE.md`.
+
+### Task references (separate feature, design: `docs/task-references-design.md`)
+- [ ] Phase 0: normalise task outputs to a typed `TaskValue` (text, json, number, list, file) and write output descriptors (kind, size, sha256, media type; never the value) to the trace. No behaviour change.
+- [ ] Phase 1: `$ref` between tasks for text/json/number/list, verifier checks, runtime resolution, confirmation on resolved values, no-ref sinks, taint, `inputs` on `dag.task` spans. Behind `planning.task_references.enabled` (off by default).
+- [ ] Phase 2: file handles and a server `ArtifactStore`; same-device file references; `x-pai-kind: file` in manifests.
+- [ ] Phase 3: cross-device staging through the transfer relay (approval-gated), vision/media-consuming capabilities.
+- [ ] Once references exist: `pai.causal` maps `inputs` to `data` nodes with `PRODUCED` / `CONSUMED` edges (real data lineage) and the analyzer gets "empty or wrong upstream value" rules.
+- [ ] Settle the open questions in section 17 of the design doc before Phase 1 (where confirmation is evaluated, how `files.read binary` returns bytes, plugin migration order, who declares `untrusted`).
+
 ## Verification and housekeeping
 - [ ] Run everything on a real phone and a live backend: restart backend, rebuild/reinstall the Android app, reinstall files 1.1.0, grant All files access, switch on "Index documents", restart the Linux agent.
 - [ ] Stop any leftover Gradle daemon (`pkill -f GradleDaemon`).
