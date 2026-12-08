@@ -52,3 +52,14 @@ router offered or left out, task outcomes). `analyze_traces(graphs)` finds repea
 failure rate per capability, device and plugin version.
 
 Tests: `tests/causal/test_analyzer.py` (traces are built the way the runtime writes them; real redacted traces are still to be added).
+
+## Surfaces (Step 4)
+- `GET /system/traces/{id}/graph` and `GET /system/traces/{id}/diagnose[?failure_id=]` (admin only, like the rest of `/system/traces`).
+  Graph size is bounded (`view.py`: 400 nodes, 1200 edges, long strings cut, big attribute dicts reduced to key names; `truncated`
+  says so). Both read the stored trace, whose values are already redacted.
+- `/why [request id]` (slash command, builtin `request.diagnose`): the caller's OWN requests only (latest failed one by default;
+  another user's id is "I can't find that request"; admins get no exception here). Only the cause, hint, confidence and a few
+  evidence lines are returned, not the graph.
+- Admin Traces view: **Why did this fail?** button on failed traces (`js/diagnosis.js`).
+- Retention: graphs are built on demand and never cached or stored; they live as long as the trace (`admin.history_retention_days`).
+- Not built: the Flutter screen for one's own failed requests and the optional LLM explainer (see TODO).

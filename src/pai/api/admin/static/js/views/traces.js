@@ -11,6 +11,7 @@ import { jsonTree, prettyText, rawText, collectRefs, restoreFull } from '../pret
 import { fmtEpoch, fmtMs, fmtCost, fmtTokens, sectionShares } from '../format.js';
 import { barChart, lineChart } from '../charts.js';
 import { llmCallsFromEvents, speechStepsFromEvents, callLabel, cumulative, totalsOf } from '../usage_data.js';
+import { diagnosisRows } from '../diagnosis.js';
 import { buildFlatTree, kindFamily, visibleRows, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther, planVsReality } from '../trace_tree.js';
 
 const KIND_ICON = { trace: 'play', span: 'bolt', llm: 'chat', tool: 'wrench', error: 'xcircle', log: 'dot' };
@@ -74,6 +75,7 @@ export async function mount(container, ctx) {
   const list = h('div', { class: 'trace-scroll', id: 'trace-list', role: 'listbox', 'aria-label': 'Traces' });
   const head = h('div', { class: 'trace-head', id: 'trace-header' }, h('div', { class: 'faint' }, 'Select a trace on the left'));
   const stats = h('div', { class: 'trace-stats hidden', id: 'trace-stats' });
+  const whyPanel = h('div', { class: 'card why-panel hidden', id: 'trace-why', role: 'region', 'aria-label': 'Why did this fail?' });
   const tSearch = h('input', { class: 'input', id: 'tree-search', placeholder: 'Search names, parameters, errors…', 'aria-label': 'Search spans by name, parameters, results or errors', oninput: (e) => { treeFilter = e.target.value; renderTree(); } });
   const expandBtn = btn('', { ic: 'chevron', title: 'Expand all', size: 'sm', onclick: () => { expanded = expandAll(flat); renderTree(); } });
   expandBtn.id = 'btn-expand-all'; expandBtn.setAttribute('aria-label', 'Expand all');
@@ -98,7 +100,7 @@ export async function mount(container, ctx) {
   } });
   usageBtn.id = 'btn-trace-usage';
   const planPanel = h('div', { class: 'plan-table hidden', id: 'trace-plan', 'aria-label': 'Plan versus what happened' });
-  const detailPanel = h('div', { class: 'card traces-detail' }, head, stats, planPanel,
+  const detailPanel = h('div', { class: 'card traces-detail' }, head, stats, whyPanel, planPanel,
     h('div', { class: 'trace-body' }, h('div', { class: 'tree-pane' }, h('div', { class: 'tree-toolbar' }, tSearch, expandBtn, collapseBtn, usageBtn), tree), sp2, detail, usagePanel));
   container.append(h('div', { class: 'traces', id: 'view-traces-root' }, listPanel, sp1, detailPanel));
   const unsplit = [
@@ -148,7 +150,7 @@ export async function mount(container, ctx) {
   async function selectTrace(id) {
     selectedTraceId = id; selectedNodeId = null;
     list.querySelectorAll('.trace-row').forEach((r) => r.setAttribute('aria-selected', String(r.dataset.id === id)));
-    clear(head); head.append(h('div', { class: 'faint', role: 'status' }, 'Loading trace…'));
+    clear(head); head.append(h('div', { class: 'faint', role: 'status' }, 'Loading trace…')); clear(whyPanel); whyPanel.classList.add('hidden');
     stats.classList.add('hidden'); usagePanel.classList.add('hidden'); planPanel.classList.add('hidden');
     clear(tree); tree.append(h('div', { class: 'empty-inline' }, 'Loading…'));
     clear(detail); detail.append(h('div', { class: 'placeholder' }, 'Select a node in the tree'));
@@ -179,6 +181,25 @@ export async function mount(container, ctx) {
       setTimeout(() => URL.revokeObjectURL(url), 2000);
     } catch (e) { ctx.toast(`Download failed: ${e.message}`, 'error'); } finally { button.disabled = false; }
   }
+  // Why did this fail? Deterministic root-cause analysis of the stored trace (GET /system/traces/{id}/diagnose).
+  async function showWhy(button) {
+    const id = selectedTraceId; if (!id) return;
+    button.disabled = true;
+    try {
+      const r = diagnosisRows(await api('GET', `/system/traces/${id}/diagnose`));
+      if (id !== selectedTraceId) return;
+      clear(whyPanel);
+      put(whyPanel, h('div', { class: 'section-title' }, 'Why did this fail?'),
+        h('div', { class: `why-headline why-${r.tone}` }, r.headline),
+        h('div', { class: 'faint' }, 'Confidence: ', r.confidence),
+        r.evidence.length ? h('ul', { class: 'why-evidence' }, r.evidence.map((e) => h('li', {}, e))) : null,
+        r.path.length > 1 ? h('div', { class: 'faint' }, 'Path: ', r.path.map((n, i) => [i ? ' → ' : '', h('code', {}, n)]).flat()) : null,
+        r.alternatives.length ? h('details', {}, h('summary', {}, `${r.alternatives.length} other possibilit${r.alternatives.length === 1 ? 'y' : 'ies'}`),
+          h('ul', {}, r.alternatives.map((a) => h('li', {}, h('code', {}, a.code), ` (${a.strength}) ${a.message} `, ...(a.evidence || []).map((e) => h('div', { class: 'faint' }, e)))))) : null,
+        r.alsoFailed.length ? h('div', { class: 'faint' }, 'Also failed: ', r.alsoFailed.join(', ')) : null);
+      whyPanel.classList.remove('hidden');
+    } catch (e) { ctx.toast(`Diagnosis failed: ${e.message}`, 'error'); } finally { button.disabled = false; }
+  }
   function renderHead() {
     clear(head);
     if (!summary) { head.append(h('div', { class: 'faint' }, 'No summary')); return; }
@@ -186,6 +207,7 @@ export async function mount(container, ctx) {
       summary.goal ? h('div', { class: 'goalq' }, `“${summary.goal}”`) : null,
       h('div', { class: 'sub' }, h('span', {}, 'trace ', h('code', {}, summary.trace_id)), h('span', {}, 'user ', h('code', {}, summary.user_id || '—')),
         h('span', {}, fmtEpoch(summary.started_at)), h('span', {}, fmtMs(summary.duration_ms)), h('span', {}, `${summary.event_count} events`),
+        (summary.status === 'failed' || summary.error_count > 0 ? (() => { const b = btn('Why did this fail?', { ic: 'search', size: 'sm', variant: 'ghost', title: 'Explain the failure from what was recorded (no model call)' }); b.id = 'btn-trace-why'; b.addEventListener('click', () => showWhy(b)); return b; })() : null),
         (() => { const b = btn('Download', { ic: 'code', size: 'sm', variant: 'ghost', title: 'Download this trace as JSON (full values included)' }); b.id = 'btn-trace-download'; b.addEventListener('click', () => downloadTrace(b)); return b; })()));
   }
   function renderStats() {

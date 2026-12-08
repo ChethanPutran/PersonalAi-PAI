@@ -60,12 +60,12 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 - [x] Cross-request patterns: same cause on the same device/capability N times, most frequent failing component, failure rate per device and per plugin version (read-only, from stored traces).
 
 ### Step 4: surface it
-- [ ] `GET /observability/{trace_id}/graph` (nodes, edges, evidence) and `GET /observability/{trace_id}/diagnose`, admin-only like the rest of `/observability`; response size bounded, values already redacted.
-- [ ] Admin trace viewer: graph view (failure highlighted, ancestors expandable, edge evidence shown) and a "Why did this fail?" button.
-- [ ] Owner-facing: a `/why` slash command and an app screen for one's own failed requests. Enforce ownership exactly like tasks and traces do (someone else's request = "not found"); never show another user's devices or values.
+- [x] `GET /observability/{trace_id}/graph` (nodes, edges, evidence) and `GET /observability/{trace_id}/diagnose`, admin-only like the rest of `/observability`; response size bounded, values already redacted.
+- [x] (button + diagnosis panel done; an interactive graph view and the Flutter screen for one's own failed requests are open) Admin trace viewer: graph view (failure highlighted, ancestors expandable, edge evidence shown) and a "Why did this fail?" button.
+- [x] (slash command done; app screen open) Owner-facing: a `/why` slash command and an app screen for one's own failed requests. Enforce ownership exactly like tasks and traces do (someone else's request = "not found"); never show another user's devices or values.
 - [ ] Optional LLM explainer on the existing fast route: input is the `Diagnosis` evidence only, output is plain wording; it may not add causes. Route it through `PromptGuard`, a new versioned prompt (`prompts/causal/explain`, see Prompt Versioning), counted in the user's LLM usage and limits.
-- [ ] Retention: graphs are built on demand from stored traces (`data/traces`); decide whether to cache them and how long (follow `admin.history_retention_days`).
-- [ ] Docs: README for `pai.causal` updated per step; add a recipe to `test.md` section 8.
+- [x] Retention: graphs are built on demand from stored traces (`data/traces`); decide whether to cache them and how long (follow `admin.history_retention_days`).
+- [x] Docs: README for `pai.causal` updated per step; add a recipe to `test.md` section 8.
 
 ### Step 5: replay and counterfactuals
 - [ ] Deterministic replay of side-effect-free parts only: planning and routing with the recorded goal, context, prompt version and state snapshot. Report where the replay differs from the recorded run.

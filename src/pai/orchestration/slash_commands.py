@@ -28,7 +28,7 @@ _COMMAND_RE = re.compile(r"^/(?P<name>[A-Za-z][A-Za-z0-9_-]{0,31})(?:\s+(?P<args
 # The only capabilities a slash command may invoke.
 ALLOWED = frozenset({
     "device.list", "task.list", "schedule.list", "plugin.list", "capability.list", "account.activity", "usage.get",
-    "memory.search", "files.search", "calc.eval", "time.now", "time.convert",
+    "memory.search", "files.search", "calc.eval", "time.now", "time.convert", "request.diagnose",
 })
 
 
@@ -189,6 +189,24 @@ def format_usage(out: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def format_why(out: Dict[str, Any]) -> str:
+    if not out.get("found"):
+        return "I don't see a recent request of yours that failed."
+    head = f"**Why this failed**" + (f" — *{_md(out.get('goal'))}*" if out.get("goal") else "")
+    if out.get("unknown") or not out.get("cause"):
+        lines = [head, "", "I can't tell from what was recorded why it failed."]
+        lines += [f"- {_md(e)}" for e in out.get("evidence") or []]
+        lines += ["", f"Request id: `{out.get('trace_id')}` (an admin can look at the full record)."]
+        return "\n".join(lines)
+    cause = out["cause"]
+    lines = [head, "", _md(cause.get("message"))]
+    if cause.get("hint"):
+        lines.append(f"**What to do:** {_md(cause['hint'])}")
+    lines += ["", "Evidence:"] + [f"- {_md(e)}" for e in out.get("evidence") or []]
+    lines += ["", f"Confidence: {out.get('confidence')} · request `{out.get('trace_id')}`"]
+    return "\n".join(lines)
+
+
 def format_memory(out: Dict[str, Any]) -> str:
     rows = out.get("results") or []
     if not rows:
@@ -259,6 +277,11 @@ def _plugins_params(args: str) -> Dict[str, Any]:
     return {"plugin": args.strip()} if args.strip() else {}
 
 
+def _why_params(args: str) -> Dict[str, Any]:
+    a = args.strip()
+    return {"trace_id": a} if a else {}
+
+
 def _usage_params(args: str) -> Dict[str, Any]:
     a = args.strip().lower()
     if a in ("", "me", "my"):
@@ -311,6 +334,8 @@ COMMANDS: List[SlashCommand] = [
                  _activity_params, format_activity),
     SlashCommand("usage", "Your usage this month and limit (admins: /usage server)", "/usage [server]", "usage.get",
                  _usage_params, format_usage),
+    SlashCommand("why", "Why your last request failed", "/why [request id]", "request.diagnose",
+                 _why_params, format_why, aliases=("whyfail",)),
     SlashCommand("memory", "Search what PAI remembers about you", "/memory <what>", "memory.search",
                  _text_param("query", "/memory <what>"), format_memory, aliases=("recall",)),
     SlashCommand("docs", "Search your indexed documents", "/docs <what>", "files.search",

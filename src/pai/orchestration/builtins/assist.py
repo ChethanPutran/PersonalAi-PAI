@@ -93,6 +93,30 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
                 "total": {k: v for k, v in (s.get("total") or {}).items() if k in keep},
                 "by_route": {r: {k: v for k, v in t.items() if k in keep} for r, t in (s.get("by_route") or {}).items()}}
 
+    # ------------------------------------------------------------------ request.diagnose
+    async def _diagnose(params: Dict[str, Any], *, user_id: str, **_):
+        """Why did one of the caller's OWN requests fail (pai.causal). Someone else's request reads as not found."""
+        from pai.causal import build_graph, diagnose
+        from pai.observability import get_tracer
+        store = get_tracer().store
+        if store is None:
+            raise ValueError("tracing is switched off on this server")
+        wanted = str(params.get("trace_id") or "").strip()
+        if wanted:
+            summary = store.get_summary(wanted)
+            if summary is None or summary.user_id != user_id:
+                raise ValueError("I can't find that request.")
+        else:
+            summary = next((s for s in store.list_traces(user_id=user_id, limit=50)
+                            if (s.status == "failed" or s.error_count > 0) and not (s.goal or "").lstrip().startswith("/")), None)
+            if summary is None:
+                return {"found": False}
+        d = diagnose(build_graph(store.get_trace(summary.trace_id)))
+        cause = d.root_cause
+        return {"found": True, "trace_id": summary.trace_id, "goal": (summary.goal or "")[:200], "unknown": d.unknown,
+                "confidence": d.confidence, "summary": d.summary, "evidence": d.evidence[:6],
+                "cause": {"code": cause.code, "message": cause.message, "hint": cause.hint} if cause else None}
+
     # ------------------------------------------------------------------ memory.search
     async def _memory_search(params: Dict[str, Any], *, user_id: str, **_):
         query = (params.get("query") or "").strip()
@@ -156,6 +180,12 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
                          "scope='server' shows the whole server's usage and credits instead (admin only)."),
             parameters=obj({"scope": {"type": "string", "enum": ["you", "server"], "default": "you"}}),
             handler=_usage),
+        BuiltinCapability(
+            id="request.diagnose",
+            description=("Why one of the user's own earlier requests failed (the latest failed one unless trace_id is given). "
+                         "Deterministic analysis of what was recorded; says so when the record does not explain it."),
+            parameters=obj({"trace_id": {"type": "string"}}),
+            handler=_diagnose),
         BuiltinCapability(
             id="memory.search",
             description=("Search what PAI remembers about the user (saved facts and past conversations). Use for 'what did "

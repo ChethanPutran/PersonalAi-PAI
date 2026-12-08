@@ -112,3 +112,9 @@ pre.jt-multi { margin: 2px 0 2px 0; padding: var(--s-2); border-left: 2px solid 
 .plan-rows { width: 100%; font-size: var(--fs-sm); }
 .plan-rows tr.clickable { cursor: pointer; } .plan-rows tr.clickable:hover { background: rgba(255, 255, 255, 0.04); }
 .plan-rows td { vertical-align: top; }
+.why-panel { margin: var(--s-3) var(--s-5); padding: var(--s-3) var(--s-4); }
+.why-headline { font-weight: 600; margin-bottom: var(--s-2); }
+.why-ok { color: var(--ok); }
+.why-warn { color: var(--warn); }
+.why-muted { color: var(--text-dim); }
+.why-evidence { margin: var(--s-2) 0; padding-left: var(--s-5); font-family: var(--font-mono); font-size: var(--fs-xs); }
