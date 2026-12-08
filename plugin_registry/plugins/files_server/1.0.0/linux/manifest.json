@@ -61,6 +61,27 @@
         "required": [
           "path"
         ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "string",
+            "description": "one line per entry: name, type and size separated by tabs"
+          }
+        }
       }
     },
     {
@@ -88,6 +109,26 @@
         "required": [
           "path"
         ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "content": {
+            "type": "string"
+          },
+          "encoding": {
+            "type": "string"
+          }
+        }
       }
     },
     {
@@ -127,6 +168,20 @@
           "path",
           "content"
         ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "bytes_written": {
+            "type": "integer"
+          }
+        }
       }
     },
     {
@@ -145,6 +200,32 @@
         "required": [
           "path"
         ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "exists": {
+            "type": "boolean"
+          },
+          "is_dir": {
+            "type": "boolean"
+          },
+          "is_file": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "modified_epoch": {
+            "type": "integer"
+          }
+        }
       }
     },
     {

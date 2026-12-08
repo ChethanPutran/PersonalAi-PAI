@@ -56,6 +56,100 @@
             "description": "Which parts to return (default: all)."
           }
         }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "battery": {
+            "type": "object",
+            "properties": {
+              "percent": {
+                "type": "integer"
+              },
+              "charging": {
+                "type": "boolean"
+              },
+              "plugged": {
+                "type": "string"
+              },
+              "temperature_c": {
+                "type": "number"
+              }
+            }
+          },
+          "network": {
+            "type": "object",
+            "properties": {
+              "connected": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string"
+              },
+              "internet": {
+                "type": "boolean"
+              },
+              "metered": {
+                "type": "boolean"
+              }
+            }
+          },
+          "storage": {
+            "type": "object",
+            "properties": {
+              "internal": {
+                "type": "object",
+                "properties": {
+                  "total_bytes": {
+                    "type": "integer"
+                  },
+                  "free_bytes": {
+                    "type": "integer"
+                  },
+                  "used_percent": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "string"
+                  },
+                  "free": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "system": {
+            "type": "object",
+            "properties": {
+              "manufacturer": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "android": {
+                "type": "string"
+              },
+              "sdk": {
+                "type": "integer"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "time_zone": {
+                "type": "string"
+              },
+              "uptime_hours": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "description": "Only the sections asked for are present."
       }
     }
   ]

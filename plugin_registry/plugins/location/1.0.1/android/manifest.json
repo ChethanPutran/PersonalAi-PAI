@@ -65,6 +65,32 @@
             "maximum": 30000
           }
         }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "accuracy_m": {
+            "type": "number"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "time_ms": {
+            "type": "integer"
+          },
+          "age_ms": {
+            "type": "integer"
+          }
+        }
       }
     }
   ]

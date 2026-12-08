@@ -63,6 +63,26 @@
         "required": [
           "url"
         ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
       }
     },
     {
@@ -96,6 +116,36 @@
           "url",
           "fields"
         ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          },
+          "url_changed": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "screenshot": {
+            "type": "string"
+          },
+          "fill_errors": {
+            "type": "object",
+            "description": "selector -> error text; absent when every field was filled"
+          },
+          "submit": {
+            "type": "object"
+          }
+        }
       }
     },
     {
@@ -150,6 +200,20 @@
           "startUrl",
           "steps"
         ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
       }
     }
   ],

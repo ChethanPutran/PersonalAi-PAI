@@ -107,3 +107,40 @@ def test_a_manifest_can_declare_the_result_shape():
 def test_the_time_and_calc_builtins_declare_their_results():
     assert assist._MOMENT["properties"]["iso"]["type"] == "string"
     assert "result" in assist._CALC_RESULT["properties"]
+
+
+# ---------------------------------------------------------------- the shipped plugins
+
+def _shape(plugin_dir, capability):
+    paths = sorted(Path("plugin_registry/plugins", plugin_dir).glob("*/*/manifest.json"),
+                   key=lambda p: tuple(int(x) for x in p.parent.parent.name.split(".")))
+    # the newest version of the first platform listed is the one that declares the shapes
+    manifests = [PluginManifest.model_validate(json.loads(p.read_text())) for p in paths
+                 if p.parent.parent.name == paths[-1].parent.parent.name]
+    return [m.capability_schemas[capability].get("output") for m in manifests if capability in m.capability_schemas]
+
+
+@pytest.mark.parametrize("plugin,capability,good,bad", [
+    ("files_server", "files.read", "/content", "/text"),
+    ("files_server", "files.list", "/entries", "/files"),
+    ("files_server", "files.stat", "/size", "/length"),
+    ("device_info", "device.info", "/battery/percent", "/battery/level"),
+    ("location", "location.get", "/latitude", "/lat"),
+    ("browser", "browser.navigate", "/text", "/body"),
+])
+def test_the_shipped_plugins_declare_shapes_that_the_planner_can_check(plugin, capability, good, bad):
+    shapes = _shape(plugin, capability)
+    assert shapes and all(shapes)
+    for shape in shapes:
+        assert output_reference_problem(shape, good) is None
+        assert output_reference_problem(shape, bad) is not None
+
+
+def test_the_android_files_plugin_reads_text_not_content():
+    # The two Files plugins differ here (android: `text`, server/linux: `content`); each declares what it returns.
+    android = Path("plugin_registry/plugins/files")
+    newest = sorted(android.iterdir(), key=lambda p: tuple(int(x) for x in p.name.split(".")))[-1]
+    droid = PluginManifest.model_validate(json.loads((newest / "android" / "manifest.json").read_text()))
+    shape = droid.capability_schemas["files.read"]["output"]
+    assert output_reference_problem(shape, "/text", "string") is None
+    assert output_reference_problem(shape, "/content") is not None
