@@ -25,6 +25,7 @@ on:
       - "!scripts/check_commit_msg.py"
       - "frontend/**"
       - ".github/workflows/tests.yml"
+      - "!**/*.md"
   pull_request:
     branches: [main, voice-enabled-features]
     paths:
@@ -40,6 +41,7 @@ on:
       - "!scripts/check_commit_msg.py"
       - "frontend/**"
       - ".github/workflows/tests.yml"
+      - "!**/*.md"
   workflow_dispatch:
 
 concurrency:
@@ -78,6 +80,7 @@ jobs:
             while IFS= read -r f; do
               case "$f" in
                 .github/workflows/tests.yml) backend=true; frontend=true ;;
+                *.md) ;;                                  # docs and READMEs (also under src/ and frontend/) need no test run
                 frontend/*) frontend=true ;;
                 scripts/check_commit_msg.py) ;;
                 src/*|tests/*|device/*|prompts/*|config/*|scripts/*|pyproject.toml|uv.lock|pytest.ini) backend=true ;;
