@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from pai.api.dependencies import get_current_admin
 from pai.observability import get_tracer
@@ -113,6 +114,31 @@ async def stream_events(request: Request) -> StreamingResponse:
 # ============================================================
 # Trace detail
 # ============================================================
+
+@router.get("/{trace_id}/export", dependencies=[Depends(get_current_admin)])
+async def export_trace(trace_id: str) -> Response:
+    """The whole trace as one downloadable JSON file, every value that was shown cut restored to its full text.
+
+    For bug reports: summary + every event (spans, LLM calls, tool calls, device frames).
+    """
+    tracer = get_tracer()
+    if tracer.store is None:
+        raise HTTPException(503, "tracing disabled")
+    summary = tracer.store.get_summary(trace_id)
+    if summary is None:
+        raise HTTPException(404, f"trace '{trace_id}' not found")
+    store = tracer.store
+    body = {
+        "exported_at": time.time(),
+        "summary": summary.to_dict(),
+        "events": [store.restore_full(trace_id, e.to_dict()) for e in store.get_trace(trace_id)],
+    }
+    return Response(
+        content=json.dumps(body, indent=2, default=str, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="pai-trace-{trace_id}.json"'},
+    )
+
 
 @router.get("/{trace_id}/full/{ref}", dependencies=[Depends(get_current_admin)])
 async def get_full_value(trace_id: str, ref: str) -> Dict[str, Any]:

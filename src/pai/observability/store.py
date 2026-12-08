@@ -9,7 +9,7 @@ import shutil
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
@@ -33,6 +33,7 @@ _BLOB_CACHE_BYTES = 8_000_000
 _SAFE = re.compile(r"[A-Za-z0-9_\-]{1,80}")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _SWEEP_INTERVAL_S = 3600.0
+_CUT_REF = re.compile(r"…\[\+\d+, full:([0-9a-f]{16})\]$")
 _REF = re.compile(r"[0-9a-f]{16}")
 
 
@@ -406,6 +407,21 @@ class TraceStore:
                 except OSError:
                     continue
         return None
+
+    def restore_full(self, trace_id: str, value: Any) -> Any:
+        """`value` with every cut string whose complete text was kept (marker ``…[+N, full:REF]``) replaced by it."""
+        if isinstance(value, str):
+            m = _CUT_REF.search(value)
+            if m:
+                full = self.get_blob(trace_id, m.group(1))
+                if full is not None:
+                    return full
+            return value
+        if isinstance(value, dict):
+            return {k: self.restore_full(trace_id, v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self.restore_full(trace_id, v) for v in value]
+        return value
 
     # -------------------- query --------------------
 

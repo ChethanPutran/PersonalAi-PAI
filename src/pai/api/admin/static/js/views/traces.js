@@ -168,13 +168,25 @@ export async function mount(container, ctx) {
     }, 300);
   }
 
+  // Download the whole trace (cut values restored) as one JSON file, for bug reports.
+  async function downloadTrace(button) {
+    const id = selectedTraceId; if (!id) return;
+    button.disabled = true;
+    try {
+      const data = await api('GET', `/system/traces/${id}/export`);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const a = h('a', { href: url, download: `pai-trace-${id}.json` }); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) { ctx.toast(`Download failed: ${e.message}`, 'error'); } finally { button.disabled = false; }
+  }
   function renderHead() {
     clear(head);
     if (!summary) { head.append(h('div', { class: 'faint' }, 'No summary')); return; }
     put(head, h('h2', {}, h('span', { class: 'play', 'aria-hidden': 'true' }, '▶'), summary.name, statusChip(summary.status)),
       summary.goal ? h('div', { class: 'goalq' }, `“${summary.goal}”`) : null,
       h('div', { class: 'sub' }, h('span', {}, 'trace ', h('code', {}, summary.trace_id)), h('span', {}, 'user ', h('code', {}, summary.user_id || '—')),
-        h('span', {}, fmtEpoch(summary.started_at)), h('span', {}, fmtMs(summary.duration_ms)), h('span', {}, `${summary.event_count} events`)));
+        h('span', {}, fmtEpoch(summary.started_at)), h('span', {}, fmtMs(summary.duration_ms)), h('span', {}, `${summary.event_count} events`),
+        (() => { const b = btn('Download', { ic: 'code', size: 'sm', variant: 'ghost', title: 'Download this trace as JSON (full values included)' }); b.id = 'btn-trace-download'; b.addEventListener('click', () => downloadTrace(b)); return b; })()));
   }
   function renderStats() {
     const st = traceStats(events);
