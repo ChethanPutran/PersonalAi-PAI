@@ -181,3 +181,12 @@ def test_the_builtins_declare_their_results():
         assert output_reference_problem(shapes[cap], path) is None, cap
     assert output_reference_problem(assist._MEMORY, "/results/0/text", "string") is None
     assert output_reference_problem(assist._MEMORY, "/hits") is not None
+
+
+def test_request_diagnose_declares_its_result():
+    shape = assist._DIAGNOSIS
+    assert output_reference_problem(shape, "/cause/code", "string") is None
+    assert output_reference_problem(shape, "/proposals/0/steps/0", "string") is None
+    assert output_reference_problem(shape, "/found", "boolean") is None
+    assert output_reference_problem(shape, "/proposals/0/needs", "string") is None
+    assert output_reference_problem(shape, "/root_cause") is not None

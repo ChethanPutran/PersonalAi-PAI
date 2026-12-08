@@ -31,6 +31,15 @@ _CALC_RESULT = {"type": "object", "properties": {"expression": {"type": "string"
                                                  "result": {"description": "a number, or text for a unit conversion"},
                                                  "unit": {"type": "string"}}}
 
+_DIAGNOSIS = {"type": "object", "properties": {
+    "found": {"type": "boolean"}, "trace_id": {"type": "string"}, "goal": {"type": "string"}, "unknown": {"type": "boolean"},
+    "confidence": {"type": "number"}, "summary": {"type": "string"}, "evidence": {"type": "array", "items": {"type": "string"}},
+    "cause": {"type": "object", "properties": {"code": {"type": "string"}, "message": {"type": "string"}, "hint": {"type": "string"}}},
+    "proposals": {"type": "array", "items": {"type": "object", "properties": {
+        "id": {"type": "string"}, "title": {"type": "string"}, "steps": {"type": "array", "items": {"type": "string"}},
+        "where": {"type": "string"}, "needs": {"type": "string"}}}}}}
+
+
 def _first_sentence(text: str, limit: int = 160) -> str:
     text = " ".join((text or "").split())
     cut = text.find(". ")
@@ -211,7 +220,7 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
             id="request.diagnose",
             description=("Why one of the user's own earlier requests failed (the latest failed one unless trace_id is given). "
                          "Deterministic analysis of what was recorded; says so when the record does not explain it."),
-            parameters=obj({"trace_id": {"type": "string"}}),
+            parameters=obj({"trace_id": {"type": "string"}}), output=_DIAGNOSIS,
             handler=_diagnose),
         BuiltinCapability(
             id="memory.search",
