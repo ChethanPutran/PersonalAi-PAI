@@ -172,7 +172,11 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       appBar: HudAppBar(title: 'Documents', actions: [
         HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load),
       ]),
-      body: BackToTop(child: ListView(padding: const EdgeInsets.all(PaiSpacing.md), children: [
+      // Lazy: only the cards on screen are built, so a few thousand documents scroll as smoothly as ten.
+      body: BackToTop(child: CustomScrollView(slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(PaiSpacing.md, PaiSpacing.md, PaiSpacing.md, 0),
+          sliver: SliverList(delegate: SliverChildListDelegate([
         Card(
           child: Padding(
             padding: const EdgeInsets.all(PaiSpacing.md),
@@ -222,8 +226,16 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               Text('Upload a file above to make it searchable.', textAlign: TextAlign.center, style: muted),
             ]),
           )
-        else
-          for (final d in _docs) _card(d, text, muted),
+      ])),
+        ),
+        if (!_loading && _docs.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(PaiSpacing.md, 0, PaiSpacing.md, PaiSpacing.md),
+            sliver: SliverList.builder(
+              itemCount: _docs.length,
+              itemBuilder: (_, i) => _card(_docs[i], text, muted),
+            ),
+          ),
       ])),
     );
   }
