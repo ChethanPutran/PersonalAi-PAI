@@ -10,6 +10,17 @@
 //     folders where a picked file is cached). Denied folders and read-only still apply to those.
 import '../documents/path_jail.dart';
 
+/// What a device's Files plugin lets it touch, for showing choices (enabled, or locked with a reason).
+class FolderAccess {
+  const FolderAccess({this.allowed = const [], this.denied = const [], this.readOnly = false, this.filesInstalled = true});
+  final List<String> allowed;
+  final List<String> denied;
+  final bool readOnly;
+  final bool filesInstalled;
+
+  static const unknown = FolderAccess();
+}
+
 class TransferPolicy {
   TransferPolicy({
     required this.config,
@@ -48,6 +59,21 @@ class TransferPolicy {
         if (p == '~') base else if (p.startsWith('~/')) '$base${p.substring(1)}' else p,
     ];
   }
+
+  /// The folders this device allows / denies, `~` expanded, for the pickers.
+  Future<FolderAccess> access() async {
+    final c = await config();
+    return FolderAccess(
+      allowed: _expand(_list(c?['allowedPaths'])),
+      denied: _expand(_list(c?['deniedPaths'])),
+      readOnly: c?['readOnly'] == true,
+      filesInstalled: filesInstalled(),
+    );
+  }
+
+  /// Folders the picker offers at its top level (the user's home folders and PAI's own), whether allowed or not:
+  /// the ones [refusal] rejects are shown locked.
+  Future<List<String>> appFolders() => appRoots();
 
   /// null when [path] may be used (read it to send it, write it to receive into it), else why not in plain words.
   Future<String?> refusal(String path, {required bool write}) async {

@@ -240,6 +240,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
               tracker: tracker,
               devices: () => _deviceRepository?.devices ?? const [],
               thisDeviceId: deviceId,
+              policy: _transfers?.policy,
             )));
   }
 

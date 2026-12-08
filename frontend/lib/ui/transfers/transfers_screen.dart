@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/api/api_client.dart';
 import '../../models/device.dart';
+import '../../transfer/transfer_policy.dart';
 import '../../transfer/transfer_tracker.dart';
+import 'accessible_file_picker.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 
@@ -19,7 +21,8 @@ class TransfersScreen extends StatefulWidget {
     this.fallbackPoll = const Duration(seconds: 6),
     this.devices,
     this.thisDeviceId,
-    this.pickFile = browseForFile,
+    this.pickFile,
+    this.policy,
   });
   final TransferTracker tracker;
 
@@ -27,8 +30,12 @@ class TransfersScreen extends StatefulWidget {
   final List<DeviceInfo> Function()? devices;
   final String? thisDeviceId;
 
-  /// Opens the system file browser (a fake in tests).
-  final Future<PickedFile?> Function() pickFile;
+  /// Opens a file browser (a fake in tests). Null: the in-app browser limited to what [policy] allows, or the
+  /// system file browser when there is no policy.
+  final Future<PickedFile?> Function()? pickFile;
+
+  /// This device's folder rules (Files plugin). Drives the file browser and the "Save in" choices on this device.
+  final TransferPolicy? policy;
 
   /// Progress arrives by push; this only re-reads the list now and then in case a frame was missed.
   final Duration fallbackPoll;
@@ -116,7 +123,9 @@ class _TransfersScreenState extends State<TransfersScreen> {
               api: widget.tracker.api,
               devices: widget.devices!,
               thisDeviceId: widget.thisDeviceId,
-              pickFile: widget.pickFile,
+              pickFile: widget.pickFile ??
+                  (widget.policy != null ? () => showAccessibleFilePicker(context, policy: widget.policy!) : browseForFile),
+              policy: widget.policy,
               onStarted: widget.tracker.refresh,
             ),
           if (all.isEmpty)
@@ -196,6 +205,8 @@ class SendFileCard extends StatefulWidget {
     required this.pickFile,
     this.onStarted,
     this.loadFolders,
+    this.loadAccess,
+    this.policy,
   });
   final ApiClient api;
   final List<DeviceInfo> Function() devices;
@@ -205,6 +216,12 @@ class SendFileCard extends StatefulWidget {
 
   /// The folders the destination device allows (its Files plugin settings). Defaults to asking the backend.
   final Future<List<String>> Function(DeviceInfo device)? loadFolders;
+
+  /// Like [loadFolders] but with the denied folders and read-only flag too, so the locked ones can be shown.
+  final Future<FolderAccess> Function(DeviceInfo device)? loadAccess;
+
+  /// This device's own rules: used for "Save in" when GETTING a file, and to refuse a typed path early.
+  final TransferPolicy? policy;
 
   @override
   State<SendFileCard> createState() => _SendFileCardState();
@@ -232,17 +249,17 @@ String filesPluginIdFor(DeviceInfo device) {
   return 'files';
 }
 
-/// The folders [device] allows, from its Files plugin. Empty when unknown.
-Future<List<String>> fetchAllowedFolders(ApiClient api, DeviceInfo device) async {
+/// The folders [device] allows and denies, from its Files plugin (unknown = nothing allowed).
+Future<FolderAccess> fetchFolderAccess(ApiClient api, DeviceInfo device) async {
   final id = filesPluginIdFor(device);
   try {
     final r = await api.get('/plugins/device/${device.id}/$id/config');
     final eff = r is Map ? r['effective'] : null;
-    final allowed = eff is Map ? eff['allowedPaths'] : null;
-    if (eff is Map && eff['readOnly'] == true) return const [];
-    return allowed is List ? [for (final e in allowed) e.toString()] : const [];
+    if (eff is! Map) return FolderAccess.unknown;
+    List<String> list(Object? v) => v is List ? [for (final e in v) e.toString()] : const [];
+    return FolderAccess(allowed: list(eff['allowedPaths']), denied: list(eff['deniedPaths']), readOnly: eff['readOnly'] == true);
   } catch (_) {
-    return const [];
+    return FolderAccess.unknown;
   }
 }
 
@@ -252,7 +269,7 @@ class _SendFileCardState extends State<SendFileCard> {
   bool _sending = false;
   String? _error;
   String _folder = _kDefaultFolder;
-  List<String> _folders = const [];
+  FolderAccess _access = FolderAccess.unknown;
   final _otherCtl = TextEditingController();
 
   /// false: send a file from this device. true: get a file from another device onto this one.
@@ -266,15 +283,15 @@ class _SendFileCardState extends State<SendFileCard> {
       _pull = pull;
       _target = null;
       _folder = _kDefaultFolder;
-      _folders = const [];
+      _access = FolderAccess.unknown;
       _otherCtl.clear();
       _error = null;
     });
     // Getting a file: "Save in" is a folder on THIS device.
     final me = _thisDevice;
     if (pull && me != null) {
-      final folders = await (widget.loadFolders ?? (d) => fetchAllowedFolders(widget.api, d))(me);
-      if (mounted && _pull) setState(() => _folders = folders);
+      final access = widget.policy != null ? await widget.policy!.access() : await _loadAccess(me);
+      if (mounted && _pull) setState(() => _access = access);
     }
   }
 
@@ -290,6 +307,12 @@ class _SendFileCardState extends State<SendFileCard> {
     super.dispose();
   }
 
+  Future<FolderAccess> _loadAccess(DeviceInfo d) async {
+    if (widget.loadAccess != null) return widget.loadAccess!(d);
+    if (widget.loadFolders != null) return FolderAccess(allowed: await widget.loadFolders!(d));
+    return fetchFolderAccess(widget.api, d);
+  }
+
   /// Picks the destination device and loads the folders it allows (the "Save in" choices).
   Future<void> _chooseTarget(String id) async {
     if (_pull) {
@@ -300,12 +323,12 @@ class _SendFileCardState extends State<SendFileCard> {
     setState(() {
       _target = id;
       _folder = _kDefaultFolder;
-      _folders = const [];
+      _access = FolderAccess.unknown;
       _otherCtl.clear();
     });
     if (device == null) return;
-    final folders = await (widget.loadFolders ?? (d) => fetchAllowedFolders(widget.api, d))(device);
-    if (mounted && _target == id) setState(() => _folders = folders);
+    final access = await _loadAccess(device);
+    if (mounted && _target == id) setState(() => _access = access);
   }
 
   /// The `dest_path` to send, or null for the destination's default folder.
@@ -347,7 +370,7 @@ class _SendFileCardState extends State<SendFileCard> {
         _file = null;
         _target = null;
         _folder = _kDefaultFolder;
-        _folders = const [];
+        _access = FolderAccess.unknown;
         _otherCtl.clear();
       });
       await widget.onStarted?.call();
@@ -372,6 +395,14 @@ class _SendFileCardState extends State<SendFileCard> {
     });
     try {
       final dest = _destPath;
+      final policy = widget.policy;
+      if (dest != null && policy != null) {
+        final why = await policy.refusal(dest.startsWith('~') ? '${policy.home}${dest.substring(1)}' : dest, write: true);
+        if (why != null) {
+          if (mounted) setState(() => _error = 'This device cannot save there: $why.');
+          return;
+        }
+      }
       await widget.api.post('/transfers',
           {'from_device': source, 'to_device': me, 'path': _remoteCtl.text.trim(), 'dest_path': ?dest});
       if (!mounted) return;
@@ -391,6 +422,28 @@ class _SendFileCardState extends State<SendFileCard> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  /// "Save in" choices: the folders the device allows are selectable; denied ones (and everything, when the Files
+  /// plugin there is read-only) are listed locked, with the reason, so it is clear why they cannot be chosen.
+  List<DropdownMenuItem<String>> _folderItems() {
+    Widget locked(String text, String why) => Row(children: [
+          Icon(Icons.lock_outline, size: 16, color: context.pai.muted),
+          const SizedBox(width: 8),
+          Expanded(child: Text('$text ($why)', overflow: TextOverflow.ellipsis, style: TextStyle(color: context.pai.muted))),
+        ]);
+    final a = _access;
+    return [
+      const DropdownMenuItem(value: _kDefaultFolder, child: Text('Default folder (PAI Transfers)')),
+      for (final f in a.allowed)
+        a.readOnly
+            ? DropdownMenuItem(value: '\u0000ro:$f', enabled: false, child: locked(f, 'read-only'))
+            : DropdownMenuItem(value: f, child: Text(f)),
+      for (final f in a.denied) DropdownMenuItem(value: '\u0000denied:$f', enabled: false, child: locked(f, 'denied')),
+      if (a.allowed.isEmpty && !a.readOnly)
+        DropdownMenuItem(value: '\u0000none', enabled: false, child: locked('No folder allowed yet', 'Files plugin settings')),
+      if (!a.readOnly) const DropdownMenuItem(value: _kOtherFolder, child: Text('Another location...')),
+    ];
   }
 
   IconData _icon(DeviceInfo d) => switch (d.platform) {
@@ -483,11 +536,7 @@ class _SendFileCardState extends State<SendFileCard> {
               isExpanded: true,
               value: _folder,
               onChanged: _sending ? null : (v) => setState(() => _folder = v ?? _kDefaultFolder),
-              items: [
-                const DropdownMenuItem(value: _kDefaultFolder, child: Text('Default folder (PAI Transfers)')),
-                for (final f in _folders) DropdownMenuItem(value: f, child: Text(f)),
-                const DropdownMenuItem(value: _kOtherFolder, child: Text('Another location...')),
-              ],
+              items: _folderItems(),
             ),
             if (_folder == _kOtherFolder)
               TextField(
