@@ -16,6 +16,16 @@ async def _device_id(service: TransferService, user_id: str, wanted: Optional[st
         raise ValueError(str(exc).replace("watch it on", f"use as the {what}")) from exc
 
 
+_S = {"type": "string"}
+# The view the service returns for one transfer (see TransferService.view).
+_TRANSFER = {"type": "object", "additionalProperties": True, "properties": {
+    "id": _S, "status": _S, "from_device": _S, "to_device": _S, "from_name": _S, "to_name": _S, "filename": _S,
+    "size": {"type": "integer"}, "received": {"type": "integer"}, "saved_as": {"description": "path on the destination, or the server-held file id"},
+    "error": _S, "summary": _S, "hint": _S}}
+_TRANSFERS = {"type": "object", "properties": {"transfers": {"type": "array", "items": _TRANSFER}, "summary": _S},
+              "additionalProperties": True}
+
+
 def build_transfer_capabilities(service: TransferService, artifacts: Optional[ArtifactStore] = None) -> list[BuiltinCapability]:
     async def _send(params: Dict[str, Any], *, user_id: str, task: Any = None, **_):
         source = (getattr(task, "metadata", None) or {}).get("source_device_id")
@@ -93,7 +103,7 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
                 "from_device": {"type": "string", "description": "Source device name or id (default: this request's device)."},
                 "dest_path": {"type": "string", "description": "Folder or file path on the destination (optional)."},
             }, "required": ["path", "to_device"]},
-            handler=_send, requires_confirmation=True,
+            output=_TRANSFER, handler=_send, requires_confirmation=True,
             confirmation_reason="Copy a file from one of your devices to another"),
         BuiltinCapability(
             id="transfer.stage",
@@ -105,15 +115,16 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
                 "path": {"type": "string", "description": "Absolute path of the file on the source device."},
                 "from_device": {"type": "string", "description": "Source device name or id (default: this request's device)."},
             }, "required": ["path"]},
-            handler=_stage, requires_confirmation=True,
+            output=_TRANSFER, handler=_stage, requires_confirmation=True,
             confirmation_reason="Copy a file from one of your devices to the server"),
         BuiltinCapability(
             id="transfer.status",
             description="How a file transfer between devices is going (uploading, waiting, arrived, failed). With no id: the latest ones.",
-            parameters={"type": "object", "properties": tid}, handler=_status),
+            parameters={"type": "object", "properties": tid},
+            output={**_TRANSFER, "properties": {**_TRANSFERS["properties"], **_TRANSFER["properties"]}}, handler=_status),
         BuiltinCapability(
             id="transfer.cancel", description="Cancel a file transfer that is still in progress.",
-            parameters={"type": "object", "properties": tid, "required": ["transfer_id"]}, handler=_cancel),
+            parameters={"type": "object", "properties": tid, "required": ["transfer_id"]}, output=_TRANSFER, handler=_cancel),
     ] + ([BuiltinCapability(
         id="file.create",
         description=("Make a text file on the server (a report, a script, a list, notes) and keep it for about an hour so "

@@ -190,3 +190,13 @@ def test_request_diagnose_declares_its_result():
     assert output_reference_problem(shape, "/found", "boolean") is None
     assert output_reference_problem(shape, "/proposals/0/needs", "string") is None
     assert output_reference_problem(shape, "/root_cause") is not None
+
+def test_transfer_builtins_declare_their_results():
+    from pai.transfer.builtins import build_transfer_capabilities
+    caps = {c.id: c for c in build_transfer_capabilities(None, None)}
+    for cap in ("transfer.send", "transfer.stage", "transfer.cancel", "transfer.status"):
+        assert output_reference_problem(caps[cap].output, "/status", "string") is None, cap
+        assert output_reference_problem(caps[cap].output, "/saved_as") is None, cap
+        assert output_reference_problem(caps[cap].output, "/size", "string") is not None, cap
+    assert output_reference_problem(caps["transfer.status"].output, "/transfers/0/summary", "string") is None
+    assert output_reference_problem(caps["transfer.send"].output, "/transfers") is None      # open view
