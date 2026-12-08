@@ -116,7 +116,7 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 
 
 ### Frontend
-- [ ] Flutter Help screen (the web Help page exists and is linked from Settings).
+- [x] Flutter Help screen (the web Help page exists and is linked from Settings).
 - [ ] Remote installation and plugin configuration is not working properly
 - [x] Add slash command preview in the Flutter client (like website)
 - [x] Add destination folder selector in the Flutter client for file transfers and downloads. (Send already had it; "Get" adds it for downloads.)
