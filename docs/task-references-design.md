@@ -1,0 +1,209 @@
+# Design: task-to-task references (passing outputs between tasks in a plan)
+
+Status: proposal. Nothing here is implemented. Written against the code at `voice-enabled-features` (Dec 2026).
+
+## 1. Problem
+
+A plan is a DAG of `TaskSpec`s. Today **`depends_on` only orders execution**; it does not move data.
+
+What the code does now:
+
+| Fact | Where |
+|---|---|
+| A task's parameters are fixed when the planner writes the plan (`TaskSpec.parameters`). | `planning/models.py` |
+| `DAGScheduler.run_one` starts a task once its dependencies completed and passes only `task_spec` + context to `TaskManager.run`. No upstream output is injected. | `planning/dag_scheduler.py` |
+| The one place outputs flow is the end: all tool results are collected (`all_results`) and given to the `chat.reply` task as a sanitised, boundary-wrapped data block. | `orchestration/orchestrator.py` (`_execute_plan`, `_chat_reply`) |
+| `TaskResult.output` is `Any`. Manifests declare parameter JSON-schemas but **no output schema**. | `tasks/models.py`, plugin manifests |
+| Moving a file between devices is a separate, explicit, approval-gated capability (`transfer.send`). | `transfer/` |
+| Multi-step work that depends on earlier results is done by agents (`pai.agent`, ReAct loop), not by plans. | `agent/` |
+
+So "search papers → summarise → save the summary" cannot be one plan: the `files.write` content does not exist when the planner writes the plan, and the planner is told never to invent results.
+
+## 2. Goals and non-goals
+
+Goals
+1. A task can use another task's output as (part of) one of its parameters.
+2. An output is **a typed value, not just text**: text, structured data, numbers, lists, **files** (including images, audio, archives) and large blobs.
+3. Files stay files: never base64-inlined into a prompt or a parameter; they are passed as handles to bytes that live on a device or in a server-side store.
+4. Every safety rule PAI has today still holds: authorization, `requires_confirmation` from the manifest, remembered-approval binding, remote-access switches, device-side folder rules, redaction, untrusted tool output.
+5. The data flow is visible in the trace (and so in the causal graph, Step 1 of `pai.causal`).
+
+Non-goals (v1)
+- General expressions, conditionals, loops, or string templating (`{{ ... }}`). References are whole values, not a language.
+- Automatic type conversion (file→text, text→number). The planner inserts an explicit step (`files.read`) when it wants one.
+- Replacing agents. Agents remain the answer when the *next step* depends on judging a result.
+- Automatic cross-device file copying (phase 3, behind approval).
+
+## 3. The value model
+
+A task output is normalised, once, by the executor-manager into a `TaskValue`:
+
+```
+TaskValue
+  kind        text | json | number | boolean | list | file | none
+  value       the data itself          (kinds text/json/number/boolean/list; size-capped, see below)
+  file        FileHandle               (kind file only)
+  media_type  "text/plain", "image/jpeg", "application/pdf", ...   (optional)
+  size_bytes  int
+  sha256      hex                       (always for file; for others when spilled)
+  producer    {task_id, capability, device_id, executor_id}
+```
+
+```
+FileHandle
+  artifact_id   opaque "art_<16 hex>"  (never a path; cannot be guessed or forged by the LLM)
+  location      device:<device_id>  |  server           where the bytes are now
+  path          only for location=device; stays server-side, never shown to the planner/LLM
+  name, size_bytes, sha256, media_type
+```
+
+Rules
+- **Inline vs spilled.** Text/json/list up to `inline_limit` (default 64 KiB) travel inline in the value. Larger ones are spilled to a server artifact (`location: server`, same handle shape) and referenced the same way. Nothing large is ever copied into a prompt, a parameter dict or a trace line.
+- **Normalising existing outputs.** Plugins keep returning whatever they return. A normaliser maps it: `str` → text, `dict`/`list` → json/list, `None` → none, and a plugin that wants `file` returns a small, documented shape (`{"_pai_file": {path, name, media_type}}`) which the *device agent* turns into a handle (it already knows the path and applies its own folder rules). Unknown shapes become `json`.
+- **Declared outputs (optional, recommended).** Manifests gain `outputs`: a JSON-schema for the value plus `x-pai-kind`. Example: `camera.capture` → `{x-pai-kind: file, media_type: image/jpeg}`; `files.read` → `{kind: text}` (or `file` when `binary: true`); `web.search` → `{kind: json, schema: {results: [...]}}`. Declared outputs are what the verifier checks references against; undeclared ones are "unchecked" (allowed, warned).
+- Manifest schema + Pydantic models change together (`manifest.schema.json` ↔ `manifest_models.py`, enforced by `tests/plugins/test_manifest_schema.py`); a released plugin version is immutable, so each plugin that adds `outputs` needs a new version (`scripts/bump_plugin.py`).
+
+## 4. Reference syntax
+
+The planner writes a reference **as a parameter value**, using an object, not a string:
+
+```json
+{
+  "id": "task_3", "capability": "files.write",
+  "depends_on": ["task_2"],
+  "parameters": {
+    "path": "/data/pai/summary.md",
+    "content": {"$ref": {"task": "task_2", "path": "/text"}}
+  }
+}
+```
+
+- `task` – a task id in the same plan. A reference **implies** a dependency; the verifier adds it to `depends_on` if the planner forgot (never the reverse).
+- `path` – optional JSON Pointer into the output (`/results/0/title`). Omitted = the whole value.
+- A reference replaces the *entire* parameter value. No concatenation, no interpolation: this removes a whole class of injection and quoting bugs.
+- The LLM never writes an `artifact_id`, a device path or a URL for an upstream file. It can only name `task` + `path`; the scheduler turns that into a handle.
+
+Why not `"{{task_2.output}}"` strings: ambiguous types (is `"5"` a number?), invites partial interpolation of untrusted text into commands, and cannot carry a file.
+
+## 5. Type compatibility
+
+A reference is valid only if the producer's value kind fits the consumer's parameter schema:
+
+| Consumer parameter declares | Accepts |
+|---|---|
+| `type: string` | text; json/number/boolean only via explicit `path` to a scalar |
+| `type: object` / `array` / number / boolean | json/list/number/boolean with a matching schema |
+| `x-pai-kind: file` (new) | `file` handle only |
+| `x-pai-kind: text` on a `string` | text |
+
+- **Files only go to file-typed parameters.** Today those are `path`-like strings (`files.write`/`transfer.send`'s `path`). Capabilities that should accept an upstream file declare `x-pai-kind: file` on that parameter (new manifest keyword; the device receives a local path, see 6). A file reference into a plain `string` parameter is rejected, so a path can never be smuggled into a command.
+- No implicit conversion. File→text is `files.read`; text→file is `files.write`.
+- Checked at **verify time** when both sides declare types, and again at **run time** against the actual value.
+
+## 6. Files and other artifacts
+
+Where the bytes live and who may touch them:
+
+1. **Produced on a device** (camera photo, a log file, a build artifact): the device agent registers the file and returns a handle `location: device:<id>`. The bytes stay on the device. The handle carries `path` only server-side.
+2. **Consumed on the same device**: the scheduler resolves the reference to the local path and sends it in the invoke frame. The device **re-applies its own rules** (Files plugin allowed folders, denied folders, symlink resolution, read-only, size caps) exactly as for any path. A handle grants no access by itself.
+3. **Consumed on a different device or on the server** (e.g. photo on the phone → `llm`/`vision` on the server → file on the laptop): v1 **rejects** with a clear plan error (`reference_needs_transfer`) and the planner must insert `transfer.send` (explicit, approval-gated, folder-ruled, checksummed: unchanged). Phase 3 can let the scheduler stage the copy itself through the existing transfer relay, still after approval.
+4. **Server artifacts** (spilled large text/json, server-produced files): `ArtifactStore`, per-user, 1 GiB per artifact (same as transfers), sha256 verified, **TTL** = the request's life + 30 min, deleted on completion/cancel/expiry, never listed outside the owner's requests, ids are `art_<16 hex>` (cannot be paths). It reuses the transfer relay's storage and chunking code rather than inventing a second one.
+5. **Images and other media** are files with a `media_type`. Passing an image to a model is a *capability* that takes a file-typed parameter (a vision call), not text smuggling.
+
+## 7. Runtime resolution
+
+In `DAGScheduler.run_one`, **before** the task is handed to `TaskManager.run`:
+
+1. For each parameter that is a `$ref`, look up the producer's `TaskValue` (kept in the run state next to `results`, keyed by spec id; the existing code already notes results are keyed by runtime task id vs spec id, so this map is by spec id).
+2. Apply `path`, check kind vs parameter schema, enforce size caps.
+3. Build **resolved parameters** (inline values, or a handle → local path for same-device files) and give *those* to the task.
+4. Persist the resolved parameters on the runtime task on the first attempt. A **retry reuses them** (never re-resolves, so a retried write cannot silently change content). The idempotency key already includes `request_id:spec_id`; add a hash of the resolved inputs so a changed upstream value is not deduplicated away.
+5. Record what was consumed (section 10).
+
+Failures
+- Upstream failed/skipped → downstream is skipped (unchanged behaviour).
+- Upstream completed but the pointer or kind does not resolve → the **consumer fails** with `reference_unresolved` (message names task + path), it is not silently run with a missing value.
+- Value over caps → `reference_too_large`.
+
+## 8. Verification (`PlanVerifier`)
+
+New checks, all before anything runs:
+- referenced task exists, is not the consumer itself, and adding the implied edge creates no cycle (the existing cycle check runs after edges are added);
+- pointer valid against the declared output schema, kind compatible with the parameter (section 5); undeclared output → warning `reference_unchecked`;
+- a reference in a parameter the capability does not accept references for (section 9) → issue;
+- plans from the LLM that contain anything resembling an artifact id/path where a `$ref` should be are rejected.
+
+## 9. Security
+
+This is the part that changes the threat model: today an upstream output reaches an LLM prompt (as untrusted data). With references it can reach **the parameters of a tool**, so injected text on a web page could try to become a shell command or a file path. Rules:
+
+1. **Output stays untrusted data.** A reference moves data, it never becomes instructions to the planner. The planner sees only task ids and declared output *kinds/schemas*, never values.
+2. **`requires_confirmation` is unchanged and still comes from the manifest, never from LLM output.** A plan with references is confirmed **after resolution**: the approval dialog shows the *resolved* values (and, for files, name/size/hash/destination), so the user approves what will actually happen. (Open item: confirm in `TaskManager` that confirmation is evaluated per run after parameters are final; if it is evaluated earlier, resolution moves before it.)
+3. **Remembered approvals cannot cover a referenced value.** `consent.binding.BOUND_PARAMETERS` pins parameters (e.g. `shell.exec` pins `command`; `transfer.send` pins `path` + `to_device`). A pinned parameter that is a reference has no stable value to pin, so: either the approval is once-only, or the capability marks the parameter `x-pai-no-ref`.
+4. **`x-pai-no-ref` sinks (v1 list):** `shell.exec.command`, any `input.*` text that types into another app, `transfer.send.to_device`, device ids, and any capability parameter that selects *where* something goes. These accept literals only.
+5. **Taint.** Values produced from external content (web, file contents, emails, model text derived from them) are flagged `untrusted: true` on the `TaskValue`. A reference from an untrusted value into a HIGH-risk capability's parameter forces a once-only confirmation even if the user has a remembered approval for that capability.
+6. **Schedules and voice.** A schedule cannot be approved by anyone (`ScheduleValidator.preflight`), so a scheduled plan with a reference into a confirmation-requiring capability is rejected at creation. Voice-origin requests still never accept spoken confirmation.
+7. **Remote access.** Resolution does not bypass `allow_remote_invoke` / `allow_remote_install`: the consumer's device is authorised exactly as before, and the device re-checks.
+8. **Files.** Folder rules are enforced per device on every read/write regardless of the handle; symlinks resolved first; sha256 checked on transfer/stage; handles are owner-scoped (another user's artifact = "not found"); `artifact_id` is opaque.
+9. **Redaction/privacy.** Per-capability masks (`observability/sensitive.py`) apply to resolved parameters and outputs in traces. Traces record the reference (`task`, `path`), kind, size and **sha256 - never the value or file bytes**.
+10. **Limits.** Max reference depth/pointer length, max references per plan, max inline size, max artifact size/count per user: all in config, enforced by the verifier and again at run time. Cycles are impossible (verifier + existing scheduler check).
+11. **Agents.** Agents keep their loop; they do not get `$ref` (their next step sees results through the loop). `agent.*`, `chat.*`, `transfer.*` remain non-agent tools.
+
+## 10. Observability and the causal graph
+
+- `dag.task:*` spans gain `inputs`: `[{param, from_task, path, kind, size_bytes, sha256, untrusted}]` (no values).
+- The task's `result` attribute gains the normalised `output` descriptor (kind, size, sha256, media_type; file name; no content).
+- `pai.causal` maps each reference to a `data` node (the produced value) with `PRODUCED` (producer → data) and `CONSUMED` (data → consumer) edges, evidence `verified_dependency`. This is the real "consumed_from" lineage that was deliberately **not** invented before this feature exists. The Step-3 analyzer can then flag e.g. "consumer received an empty/zero-length upstream value" as an anomaly with a verified path to the failure.
+
+## 11. Planner changes
+
+- New prompt version `planning/goal_decomposition` v1.1.0 (versioning rules in CLAUDE.md: new file, `_meta.yaml` `versions` + `current`, update `tests/prompts`). It explains `$ref`, shows an example, lists each capability's declared output kind/shape, and keeps "do not invent results".
+- The capability catalog given to the planner includes `outputs` (kind + schema only).
+- Fast chat path and agents are unaffected.
+
+## 12. Configuration
+
+Behind `planning.task_references.enabled` (default **off**), plus `inline_limit_bytes`, `max_references_per_plan`, `artifact_ttl_minutes`, `artifact_max_bytes`. Every key must exist in the `Config` model (unknown keys are a startup error; `pai-validate-config`). Admin panel Settings shows them automatically.
+
+## 13. Phases
+
+| Phase | Content | Behaviour change |
+|---|---|---|
+| 0 | `TaskValue` normaliser, manifest `outputs`, trace `output` descriptors | none (observability only) |
+| 1 | `$ref` for text/json/number/list within one plan, verifier, runtime resolution, confirm-after-resolve, `x-pai-no-ref`, taint, trace `inputs` | opt-in flag |
+| 2 | File handles and server `ArtifactStore`; same-device file refs; `x-pai-kind: file`; first producers (`camera.capture`, `files.read binary`) | opt-in flag |
+| 3 | Cross-device staging via the transfer relay (approval-gated); vision/media-consuming capabilities | opt-in flag |
+| 4 | Optional sugar (templated text), agent-visible outputs schemas | later |
+
+Phase 0 is safe to ship alone and already gives `pai.causal` better output data.
+
+## 14. Worked examples
+
+1. *Search → summarise → save.* `web.search` (json) → `llm_reason {prompt: …, context: $ref task_1 /results}` (text) → `files.write {path: literal, content: $ref task_2 /text}`. `files.write` needs confirmation: the dialog shows the real content preview and path. Not remembered if the summary derives from web content (taint).
+2. *Photo → describe.* `camera.capture` on the phone returns a `file` (image/jpeg) with handle on the phone → a vision capability with `x-pai-kind: file` on the server: different location, so v1 requires `transfer.send` first (approval); phase 3 stages it automatically.
+3. *Log file → attach to ticket.* `files.read {binary: true}` returns a file handle on the server device; the next task on that same device takes it by local path, after the device's own folder check.
+4. *Failure.* `web.search` returns `{results: []}`; `llm_reason` gets an empty list and replies "nothing found"; `files.write` receives empty text → `reference_unresolved`/empty-value anomaly is visible in the trace instead of a silent empty file.
+
+## 15. Alternatives considered
+
+- **Implicit data passing** (hand every dependency's result to every downstream task, like `chat.reply` gets today): leaks unrelated data into every tool, and can't carry files. Rejected.
+- **String templating** (`{{task_2.output}}`): see section 4. Rejected for v1.
+- **Only agents**: remains the right tool for "decide what to do with the result"; too slow/expensive for fixed pipelines and not plan-verifiable. Kept as the complement.
+- **Device-only artifacts (no server store)**: simpler, but large text and server-produced files have nowhere to live. A server store that reuses the transfer relay is a small addition.
+
+## 16. Test plan
+
+- Unit: value normaliser (str/dict/list/None/odd shapes/file shape), pointer resolution, kind vs schema matrix, size caps, handle opacity.
+- Verifier: missing task, self reference, implied edge + cycle, bad pointer, kind mismatch, `x-pai-no-ref`, invented artifact ids.
+- Scheduler: resolution order, retry reuses resolved params, upstream failed ⇒ skipped, unresolved ⇒ consumer fails with the right code, idempotency key includes input hash.
+- Security: confirmation shows resolved values; remembered approval does not cover a ref; tainted ref into HIGH-risk forces once-only; scheduled plan with ref into confirm-required capability rejected; voice never confirms; another user's artifact is "not found"; folder rules enforced on a handle path; trace contains hashes only.
+- Files: same-device path; cross-device rejected in v1; sha256 mismatch; TTL cleanup; symlink escape.
+- Causal: `inputs` become `data` nodes with `PRODUCED`/`CONSUMED` edges.
+- Manifest schema parity test; prompt tests for v1.1.0.
+
+## 17. Open questions
+
+1. Where exactly is `requires_confirmation` evaluated relative to final parameters in `TaskManager` (section 9.2)? Verify before phase 1.
+2. How does `files.read {binary: true}` return bytes today? Phase 2 needs it to return a file handle instead of an inline payload.
+3. Per-plugin migration order for `outputs` (device_info, location, camera, files, files_server, browser first).
+4. Should an `untrusted` flag be inferred by capability (anything reading external content) or declared in each manifest? Proposed: declared, defaulting to untrusted.
