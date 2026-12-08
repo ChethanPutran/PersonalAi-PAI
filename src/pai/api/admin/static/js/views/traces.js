@@ -379,7 +379,7 @@ export async function mount(container, ctx) {
   }
   // Attributes worth their own section (what went in, what came out, the plan), the rest under "Attributes".
   const FEATURED = [['goal', 'Goal'], ['plan', 'Plan'], ['task', 'Task'], ['tasks', 'Tasks'], ['parameters', 'Parameters (input)'],
-    ['device_response', 'Device response'], ['frames', 'Frames exchanged'], ['frame', 'Frame'], ['output', 'Result (output)'], ['result', 'Result'], ['verification', 'Verification'], ['error_detail', 'Error details']];
+    ['timing', 'Timing (device vs network)'], ['device_response', 'Device response'], ['frames', 'Frames exchanged'], ['frame', 'Frame'], ['output', 'Result (output)'], ['result', 'Result'], ['verification', 'Verification'], ['error_detail', 'Error details']];
   function spanSections(n) {
     const attrs = { ...(n.attributes || {}) };
     if (!Object.keys(attrs).length) { detail.append(h('div', { class: 'placeholder' }, 'No attributes')); return; }

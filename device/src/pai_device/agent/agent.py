@@ -27,6 +27,7 @@ import asyncio
 import logging
 import platform as _platform
 import signal
+import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, Optional
 
@@ -867,6 +868,18 @@ class DeviceAgent:
         capability = message.get("capability")
         parameters = message.get("parameters") or {}
 
+        # Device-side timing, sent back with the result so the backend's trace can tell the plugin's own run time
+        # from network + queueing (durations only: this clock is not the backend's).
+        t_handle = time.perf_counter()
+        run_ms: Optional[float] = None
+
+        def timing() -> Dict[str, Any]:
+            now = time.perf_counter()
+            out: Dict[str, Any] = {"handle_ms": round((now - t_handle) * 1000, 1)}
+            if run_ms is not None:
+                out["run_ms"] = run_ms
+            return out
+
         if self._is_remote(message.get("source_device_id")) and not self.remote_access["invoke"]:
             logger.warning("Refused remote task %s (%s): remote use is off on this device",
                            request_id, capability)
@@ -876,6 +889,7 @@ class DeviceAgent:
                 "error": "Remote plugin use is turned off on this device.",
                 "success": False,
                 "result": {"ok": False, "error": "Remote plugin use is turned off on this device."},
+                "device_timing": timing(),
             })
             return
 
@@ -885,12 +899,14 @@ class DeviceAgent:
                 "type": "result",
                 "request_id": request_id,
                 "result": {"ok": False, "error": "Missing capability"},
+                "device_timing": timing(),
             })
             return
 
         logger.info(
             "Dispatching task %s (capability=%s)", request_id, capability
         )
+        t_run = time.perf_counter()
         try:
             if self.builtins.handles(capability):
                 result = await self.builtins.invoke(
@@ -904,6 +920,7 @@ class DeviceAgent:
                     await self.ws.send({
                         "type": "result", "request_id": request_id, "success": False, "error": refusal,
                         "result": {"ok": False, "error": refusal},
+                        "device_timing": timing(),
                     })
                     return
                 result = await self.plugins.invoke(capability, parameters)
@@ -914,10 +931,12 @@ class DeviceAgent:
             payload = {"ok": False, "error": str(exc)}
             logger.info("Task %s failed (capability=%s) error: %s", request_id, capability, str(exc))
 
+        run_ms = round((time.perf_counter() - t_run) * 1000, 1)
         await self.ws.send({
             "type": "result",
             "request_id": request_id,
             "result": payload,
+            "device_timing": timing(),
         })
 
     # ------------------------------------------------------------------
