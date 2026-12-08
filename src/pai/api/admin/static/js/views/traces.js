@@ -74,7 +74,7 @@ export async function mount(container, ctx) {
   const list = h('div', { class: 'trace-scroll', id: 'trace-list', role: 'listbox', 'aria-label': 'Traces' });
   const head = h('div', { class: 'trace-head', id: 'trace-header' }, h('div', { class: 'faint' }, 'Select a trace on the left'));
   const stats = h('div', { class: 'trace-stats hidden', id: 'trace-stats' });
-  const tSearch = h('input', { class: 'input', id: 'tree-search', placeholder: 'Filter by name…', 'aria-label': 'Filter spans by name', oninput: (e) => { treeFilter = e.target.value; renderTree(); } });
+  const tSearch = h('input', { class: 'input', id: 'tree-search', placeholder: 'Search names, parameters, errors…', 'aria-label': 'Search spans by name, parameters, results or errors', oninput: (e) => { treeFilter = e.target.value; renderTree(); } });
   const expandBtn = btn('', { ic: 'chevron', title: 'Expand all', size: 'sm', onclick: () => { expanded = expandAll(flat); renderTree(); } });
   expandBtn.id = 'btn-expand-all'; expandBtn.setAttribute('aria-label', 'Expand all');
   const collapseBtn = btn('', { ic: 'minus', title: 'Collapse all', size: 'sm', onclick: () => { expanded = collapseAllKeepRoots(flat); renderTree(); } });
@@ -260,6 +260,7 @@ export async function mount(container, ctx) {
     clear(tree);
     if (!flat.length) { tree.append(h('div', { class: 'empty-inline' }, 'No events')); return; }
     const rows = visibleRows(flat, expanded, treeFilter);
+    tSearch.title = treeFilter.trim() ? `${rows.length} of ${flat.length} nodes match` : 'Matches span names and everything recorded in them (parameters, goal, plan, results, errors)';
     if (!rows.length) { tree.append(h('div', { class: 'empty-inline' }, 'No matches')); return; }
     const { start, totalMs } = traceBounds(events);
     const toggle = (n) => { if (!n.children.length) return; expanded.has(n.id) ? expanded.delete(n.id) : expanded.add(n.id); renderTree(); };

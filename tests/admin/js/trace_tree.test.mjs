@@ -43,6 +43,9 @@ test('visibleRows honours expansion state and the name filter', () => {
   assert.equal(visibleRows(flat, defaultExpanded(flat)).length, 3);               // root expanded: root + 2 spans
   assert.equal(visibleRows(flat, expandAll(flat)).length, flat.length);
   assert.deepEqual(visibleRows(flat, expandAll(flat), 'CAM').map((r) => r.node.name), ['tool:cam']);
+  // a search looks inside attributes and errors, and is not hidden by collapsed parents
+  assert.deepEqual(visibleRows(flat, new Set(), 'boom').map((r) => r.node.name), ['tool:cam']);
+  assert.deepEqual(visibleRows(flat, new Set(), '"capability":"cam"').map((r) => r.node.name), ['tool:cam']);
   assert.equal(collapseAllKeepRoots(flat).size, 1);
 });
 
