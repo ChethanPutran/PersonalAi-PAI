@@ -203,10 +203,12 @@ Phase 0 is safe to ship alone and already gives `pai.causal` better output data.
 
 ## 17. Open questions
 
-1. Where exactly is `requires_confirmation` evaluated relative to final parameters in `TaskManager` (section 9.2)? Verify before phase 1.
-2. How does `files.read {binary: true}` return bytes today? Phase 2 needs it to return a file handle instead of an inline payload.
-3. Per-plugin migration order for `outputs` (device_info, location, camera, files, files_server, browser first).
-4. Should an `untrusted` flag be inferred by capability (anything reading external content) or declared in each manifest? Proposed: declared, defaulting to untrusted.
+All four are settled:
+
+1. **Answered (section 18):** confirmation runs after the references are resolved, so the dialog and the audit log see the real values.
+2. **Answered by the design, not by `binary: true`:** a file never travels as an inline value. A producer's output is turned into a file handle (`planning/artifacts.py`, section 18 and 19) and only a file parameter accepts it.
+3. **Done:** built-ins first (`calc.eval`, `time.*`), then device_info, location, files_server, files, browser, camera, contacts, phone, desktop, shell and screen (section 24). The rest is listed in `TODO.md`.
+4. **Declared in code, default untrusted** (`planning/taint.py`, section 23); no manifest field, so no plugin version bump.
 
 ## 18. Implementation notes: Phase 1 (what is built, and where it differs from the sections above)
 
