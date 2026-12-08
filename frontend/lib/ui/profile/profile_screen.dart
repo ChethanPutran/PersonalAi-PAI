@@ -327,6 +327,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Column(
                     children: [
                       SwitchListTile(
+                        key: const ValueKey('dark-mode-switch'),
+                        secondary: const Icon(Icons.dark_mode_outlined),
+                        title: const Text('Dark mode'),
+                        subtitle: const Text('Off uses the light theme'),
+                        value: widget.settings.darkModeEnabled,
+                        onChanged: widget.settings.setDarkModeEnabled,
+                      ),
+                      const Divider(),
+                      SwitchListTile(
                         secondary: const Icon(Icons.notifications_outlined),
                         title: const Text('Notifications'),
                         subtitle: const Text('Push alerts for task events'),

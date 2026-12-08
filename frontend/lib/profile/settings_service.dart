@@ -28,7 +28,18 @@ class SettingsService extends ChangeNotifier {
     await _onChanged?.call(_values);
   }
 
+  /// Merge values read from the store at start-up (does not write back).
+  void restore(Map<String, bool> stored) {
+    if (stored.isEmpty) return;
+    _values.addAll(stored);
+    notifyListeners();
+  }
+
   // ---- Global account settings ----
+
+  /// The app is dark by default; off switches to the light theme. Persisted with the rest.
+  bool get darkModeEnabled => getBool('dark_mode');
+  Future<void> setDarkModeEnabled(bool v) => setBool('dark_mode', v);
 
   bool get notificationsEnabled => getBool('notifications');
   Future<void> setNotificationsEnabled(bool v) => setBool('notifications', v);
