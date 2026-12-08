@@ -190,3 +190,30 @@ async def test_a_question_to_the_user_is_pushed():
     (user, title, body, data), = note.sent
     assert title.startswith("❓") and body == "Which playlist?" and data["event"] == "question"
     await rt.cancel("alice", info.id)
+
+
+@pytest.mark.asyncio
+async def test_a_call_cut_off_by_the_restart_is_flagged_not_replayed():
+    store = MemoryAgentStore()
+
+    async def down(messages):
+        raise RuntimeError("server went away")
+
+    rt = make_runtime(ScriptedLLM(act("browser.read"), down, down, down), store=store)
+    await rt.initialize()
+    info = await rt.spawn("alice", SPEC)
+    await until(lambda: store.rows.get(info.id, {}).get("steps", 0) >= 2)
+    row = store.rows[info.id]
+    row["state"] = "running"
+    row["events"] = [e for e in row["events"] if e.get("kind") != "observation"]      # the result was never saved
+    assert any(e.get("kind") == "action" for e in row["events"])
+
+    source = FakeSource()
+    llm2 = ScriptedLLM(fin("checked"))
+    rt2 = make_runtime(llm2, source=source, store=store)
+    await rt2.initialize()
+    await rt2.resume("alice", info.id)
+    await finished(rt2, "alice", info.id)
+    seen = "\n".join(m.content for m in llm2.calls[0])
+    assert "interrupted before its result was recorded" in seen and "may or may not have taken effect" in seen
+    assert source.calls == []                                 # nothing was run again by the server

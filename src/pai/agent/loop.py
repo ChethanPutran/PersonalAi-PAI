@@ -152,6 +152,14 @@ class ReactLoop:
             elif e.kind is AgentEventKind.USER:
                 history.append(_Turn("", f"USER MESSAGE (live, from the user — follow it): "
                                          f"{escape_boundaries(str(d.get('text') or ''))}", "", keep=True))
+        if pending is not None:
+            # The last action was started but its result was never saved (the server stopped mid-call). It may or may
+            # not have happened, so it is NOT run again by us: the model is told, and decides after checking.
+            history.append(_Turn(canonical_reply(pending),
+                                 f"SYSTEM NOTE: your last call to {pending.tool} was interrupted before its result was "
+                                 "recorded. It may or may not have taken effect. Check the current state first; repeat "
+                                 "it only if it clearly did not happen and it is still needed.",
+                                 f"[earlier {pending.tool} call: interrupted, outcome unknown]", keep=True))
         history.append(_Turn("", "SYSTEM NOTE: you were stopped (the server restarted or you were paused) and "
                                  "have now been resumed. The device or screen may have changed meanwhile: observe "
                                  "again before acting on anything you saw earlier.", "", keep=True))
