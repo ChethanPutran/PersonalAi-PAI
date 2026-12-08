@@ -96,7 +96,7 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 - [x] Phase 3 (part 1): cross-device staging through the transfer relay, approval-gated (`transfer/staging.py`, `orchestration.task_reference_file_staging`, off by default).
 - [x] Phase 3 (part 2): staging to the SERVER (`transfer.stage`, `ArtifactStore`, `file.inspect` as the first server-side file consumer).
 - [ ] Vision/media-consuming capabilities: the LLM layer is text-only (`LLMMessage.content: str`), so image input needs multimodal support in the providers first. Server-produced files, and files going from the server to a device.
-- [ ] Pass `config.orchestration` to `TaskOrchestrator` (app_context builds it with defaults, so most `orchestration.*` settings in config.yaml are ignored; only the reference flags are applied separately).
+- [x] `config.orchestration` is passed to `TaskOrchestrator` (`app_context`). Now applied from config.yaml: reply token cap 500 (was 800), memory recall 10 (was 5), larger memory block and goal trace. Still unread (listed in `tests/orchestration/test_orchestrator_config_wiring.py`): `max_concurrent_tasks`, `task_timeout_seconds`, `enable_task_retry`, `retry_delay_seconds`, `max_task_retries`, `enable_reflection`.
 - [ ] Once references exist: `pai.causal` maps `inputs` to `data` nodes with `PRODUCED` / `CONSUMED` edges (real data lineage) and the analyzer gets "empty or wrong upstream value" rules.
 - [ ] Settle the open questions in section 17 of the design doc before Phase 1 (where confirmation is evaluated, how `files.read binary` returns bytes, plugin migration order, who declares `untrusted`).
 

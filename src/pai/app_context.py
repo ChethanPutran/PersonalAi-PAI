@@ -329,7 +329,8 @@ def create_app_context(config: Config) -> PAIAppContext:
         prompt_registry=prompt_registry,
         prompt_tracker=prompt_tracker,
         plugin_guard=plugin_guard,
-        prompt_guard=prompt_guard
+        prompt_guard=prompt_guard,
+        orchestrator_config=config.orchestration,
     )
 
     capability_router.register_change_listener(
@@ -406,14 +407,8 @@ def create_app_context(config: Config) -> PAIAppContext:
         builtin_registry.register(cap)
     task_manager.confirming_builtins.update({c.id: c.confirmation_reason for c in transfer_caps if c.requires_confirmation})
 
-    # Task references (orchestration.task_references, docs/task-references-design.md). The orchestrator is built with
-    # default settings above, so these flags are applied here from the real config.
+    # File staging for task references (orchestration.task_reference_file_staging) needs the transfer service built above.
     refs_cfg = config.orchestration
-    decomposer = getattr(orchestrator.planner, "goal_decomposer", None)
-    verifier = getattr(orchestrator.planner, "verifier", None)
-    for target in (decomposer, verifier, dag_scheduler):
-        if target is not None:
-            target.task_references = refs_cfg.task_references
     if refs_cfg.task_references and refs_cfg.task_reference_file_staging:
         from pai.transfer.staging import FileStager
         task_manager.file_stager = FileStager(service=transfer_service, run_task=task_manager.run)
