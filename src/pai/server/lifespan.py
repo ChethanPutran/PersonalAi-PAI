@@ -12,6 +12,7 @@ import contextlib
 from contextlib import asynccontextmanager
 
 from pai.observability.logging import shutdown_logging
+from pai.observability import frames as frame_trace
 from pai.observability.resources import ResourceMonitor
 from pai.server.shutdown import ShutdownReport, leftover_task_names, run_step
 
@@ -25,7 +26,9 @@ def create_lifespan(config: Config, context: PAIAppContext):
 
         # ── 1. Tracing ──
         previous_tracer = get_tracer()            # put back at shutdown: a stopped store must not keep collecting
-        store = TraceStore(persist_dir=config.tracing.persist_dir)
+        store = TraceStore(persist_dir=config.tracing.persist_dir, retention_days=config.tracing.retention_days)
+        frame_trace.configure(max_frames=config.tracing.max_frames_per_request,
+                              stream_sample_every=config.tracing.stream_sample_every)
         await store.start()
         set_tracer(Tracer(store=store))
         app.state.tracer = get_tracer()
