@@ -76,6 +76,7 @@ import 'documents/document_api.dart';
 import 'documents/document_indexer.dart';
 import 'documents/document_index_service.dart';
 import 'ui/shell/pai_shell.dart';
+import 'ui/shell/tab_switcher.dart';
 import 'ui/theme/theme.dart';
 import 'ui/widgets/hud/hud.dart';
 
@@ -1413,7 +1414,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         index: page,
         onSelect: (i) => setState(() => page = i),
         onSignOut: _logout,
-        body: IndexedStack(index: page, children: screens),
+        body: PaiTabSwitcher(index: page, children: screens),
         destinations: [
           const PaiDestination(icon: Icons.forum_outlined, selectedIcon: Icons.forum, label: 'Chat'),
           const PaiDestination(icon: Icons.checklist_rtl_outlined, selectedIcon: Icons.checklist_rtl, label: 'Tasks'),
