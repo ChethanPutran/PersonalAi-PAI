@@ -1,4 +1,4 @@
-# pai.causal — causal execution graph (Step 1)
+# pai.causal — causal execution graph (Steps 1 and 3)
 
 Turns one stored request trace (`data/traces/<day>/<trace_id>.jsonl`) into a graph that can be searched for causes.
 Offline and read-only: nothing here runs on the request path, and it imports only the standard library.
@@ -21,3 +21,34 @@ for failure in g.failures():
   snapshots (`EXECUTED_ON`, `state` nodes). Root-cause ranking is Step 3.
 
 Tests: `.venv/bin/python -m pytest tests/causal -q`.
+
+## Root-cause analyzer (Step 3, `analyzer.py`)
+
+```python
+from pai.causal import diagnose
+d = diagnose(g)                    # the failure nearest the root; diagnose(g, "task:t3") for a specific one (or a skipped one)
+d.root_cause.code, d.confidence, d.summary, d.evidence, d.alternatives
+```
+
+Deterministic, no model. Anomaly rules, one small function each: the step's own error (`rule_error_text`), what the router
+recorded when it found no target (`rule_router_rejections`: permission not allowed, not installed, incompatible, none),
+device state in the snapshot (`rule_device_state`: offline, remote use off), task-reference failures
+(`rule_reference_error`), an upstream device step that finished in under 5 ms (`rule_instant_upstream`), retries (added
+to the evidence). Candidates are searched on the failure and its abnormal ancestors over `DEPENDS_ON` / `CONSUMED`; one
+with no verified path to the failure is only **temporal** and is never reported as the cause.
+
+| confidence | meaning |
+|---|---|
+| high | one verified candidate, or a chain of them (the earliest explains the rest) |
+| medium | competing verified candidates on branches that do not lead to each other, or a single circumstantial one (state only) |
+| low | only temporal evidence: `root_cause` is None, the earlier problems are listed as alternatives |
+| unknown | nothing explains it: `root_cause` is None, the raw error is the evidence |
+
+`diagnose(g, annotate=True)` adds a `FAILED_BECAUSE` edge with evidence `hypothesis` (only a replay, Step 5, may upgrade it).
+Codes and wording mirror `pai.plugins.operations.describe_failure` but are copied: this package imports only the standard library.
+
+`compare(good, bad)` lists what changed between two runs (runtime and prompt versions, device status and switches, what the
+router offered or left out, task outcomes). `analyze_traces(graphs)` finds repeated causes per device and capability and the
+failure rate per capability, device and plugin version.
+
+Tests: `tests/causal/test_analyzer.py` (traces are built the way the runtime writes them; real redacted traces are still to be added).
