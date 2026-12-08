@@ -56,6 +56,13 @@ its own folder rules and refuses what it may not read; the request comes from th
 remote-use switch matters. The list is split into *In progress* and *History* (Sent / Received / Failed filters, direction
 from this device's side). History is what the server still holds (last 50 finished per user, in memory).
 
+**Only what you have access to.** "Browse" on the Transfers screen opens PAI's own file browser
+(`frontend/lib/ui/transfers/accessible_file_picker.dart`) instead of the system picker. It applies the same
+`TransferPolicy.refusal` the transfer itself uses: allowed folders open, everything else (not allowed, denied, system and
+secret folders, or no Files plugin) is listed greyed out with a lock and the reason, never hidden and never tappable.
+"Save in" works the same way: the destination's allowed folders can be chosen; its denied folders are listed locked, and a
+read-only device locks them all. The destination's own device still re-checks on arrival.
+
 ## Which devices
 * `pai-device` (Linux / server): `device/src/pai_device/transfer/`.
 * The PAI app (Android phone and Linux desktop): `frontend/lib/transfer/` (same frames, same rules): a Dart
