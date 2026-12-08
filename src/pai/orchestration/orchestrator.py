@@ -193,6 +193,7 @@ class TaskOrchestrator(Manager):
             verifier.task_references = orchestrator_config.task_references
         if self.dag_scheduler is not None:
             self.dag_scheduler.task_references = orchestrator_config.task_references
+            self.dag_scheduler.taint_tracking = orchestrator_config.task_reference_taint
         self.scheduler_service = scheduler_service
         self.prompt_guard = prompt_guard
         self._tracker = TaskTracker()

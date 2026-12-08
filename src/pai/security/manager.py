@@ -537,6 +537,10 @@ class SecurityManager(Manager):
                   if c != task.capability]
         if others and ConsentScope.SESSION in info.allowed_scopes:
             info = info.model_copy(update={"agent_tools": others})
+        untrusted = list((getattr(task, "metadata", None) or {}).get("tainted_inputs") or [])
+        if untrusted:                       # an approval for this run only: the text came from someone else
+            info = info.model_copy(update={"untrusted_inputs": untrusted, "allowed_scopes": [ConsentScope.ONCE],
+                                           "can_bind_params": False})
         origin = (getattr(task, "metadata", None) or {}).get("source_device_id")
         if origin:
             info = info.model_copy(update={"requested_by_device": origin})

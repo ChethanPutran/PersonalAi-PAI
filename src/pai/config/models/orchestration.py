@@ -26,6 +26,9 @@ class OrchestratorConfig(BaseModel):
     # that made it, copy the file there through the transfer relay first (the user approves the copy like any
     # transfer.send). Off = such a task fails with reference_needs_transfer. Off by default.
     task_reference_file_staging: bool = Field(default=False)
+    # With task_references on: a value that came from content someone else wrote (web page, file, e-mail...) forces a
+    # fresh once-only approval when it reaches an action that asks for approval (planning/taint.py). Leave it on.
+    task_reference_taint: bool = Field(default=True)
     fast_route_timeout_seconds: float = Field(default=2.5, gt=0.2)
     max_concurrent_tasks: int = Field(default=5)
     task_timeout_seconds: int = Field(default=300)  # 5 minutes

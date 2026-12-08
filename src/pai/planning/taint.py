@@ -1,0 +1,42 @@
+"""Taint tracking for task references (docs/task-references-design.md, sections 9.5 and 23).
+
+A value is *untrusted* when it was produced from content somebody else wrote: a web page, a file, an e-mail, a
+notification, the clipboard, or model text derived from them. Taint follows `$ref`s: a task that reads a tainted value
+produces tainted output itself. A tainted value that reaches a capability that needs the user's approval forces a fresh,
+once-only approval: no remembered approval and no pre-approval covers it, because the person approved a plan, not the
+text an outsider put into it. This module is pure (no I/O, no model).
+
+Which outputs are trusted is a short allow-list here, not a manifest field: everything else is untrusted (the safe
+default, design section 17.4). To trust a new capability, add it to `TRUSTED_OUTPUT_IDS` / `TRUSTED_OUTPUT_PREFIXES`.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Set
+
+#: Set on a task's metadata by the DAG scheduler (never by the planner): the parameters that hold tainted values.
+TAINTED_INPUTS_KEY = "tainted_inputs"
+
+#: Outputs that describe the user's own system or are computed from literals in the plan.
+TRUSTED_OUTPUT_IDS = frozenset({
+    "calc.eval", "capability.list", "device.info", "device.list", "plugin.list", "account.activity", "usage.get",
+    "location.get", "input.status", "app.list", "flashlight.set", "audio.volume",
+})
+TRUSTED_OUTPUT_PREFIXES = ("time.", "task.", "schedule.", "watch.", "computer.status", "computer.apps.")
+
+
+def output_untrusted(capability: Optional[str]) -> bool:
+    """True when what this capability returns may contain text an outsider wrote (the default)."""
+    cap = capability or ""
+    if cap in TRUSTED_OUTPUT_IDS or cap.startswith(TRUSTED_OUTPUT_PREFIXES):
+        return False
+    return True
+
+
+def tainted_inputs(inputs: Iterable[Mapping[str, Any]], tainted_tasks: Set[str]) -> List[str]:
+    """Parameter names whose value came from a task in `tainted_tasks` (records as `resolve_parameters` returns them)."""
+    return [str(i["param"]) for i in inputs if i.get("from_task") in tainted_tasks]
+
+
+def mark_inputs(inputs: List[Dict[str, Any]], tainted_tasks: Set[str]) -> List[Dict[str, Any]]:
+    """The same input records with `untrusted: true` on those that carry taint (for traces and the causal graph)."""
+    return [{**i, "untrusted": True} if i.get("from_task") in tainted_tasks else i for i in inputs]
