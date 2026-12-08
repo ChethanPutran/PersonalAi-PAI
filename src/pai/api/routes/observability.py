@@ -178,6 +178,26 @@ async def diagnose_trace(trace_id: str, failure_id: Optional[str] = Query(None))
     return diagnosis_view(diagnose(_graph_of(trace_id), failure_id))
 
 
+@router.get("/{trace_id}/replay", dependencies=[Depends(get_current_admin)])
+async def replay_trace(trace_id: str, probe: List[str] = Query(default_factory=list)) -> Dict[str, Any]:
+    """Replay the router's recorded decisions and test what a change would have done (pai.causal.replay).
+
+    `probe=kind:device[:plugin]` (repeatable; kinds: grant_permission, device_online, install_plugin) asks "would a target
+    have been found if ...". Read-only and side-effect free: it works on the stored trace as data, executes no capability,
+    calls no model, opens no connection and writes nothing (not memory, not the trace). Admin only.
+    """
+    from pai.causal import Probe, diagnose, run_replay
+    from pai.causal.view import diagnosis_view
+    try:
+        probes = [Probe.parse(p) for p in probe[:10]]
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    graph = _graph_of(trace_id)
+    diagnosis = diagnose(graph, annotate=True)
+    report = run_replay(graph, diagnosis, probes)
+    return {"diagnosis": diagnosis_view(diagnosis), "replay": report.to_dict()}
+
+
 @router.get("/{trace_id}", dependencies=[Depends(get_current_admin)])
 async def get_trace(trace_id: str) -> Dict[str, Any]:
     tracer = get_tracer()

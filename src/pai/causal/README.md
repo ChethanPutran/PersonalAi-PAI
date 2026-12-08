@@ -63,3 +63,16 @@ Tests: `tests/causal/test_analyzer.py` (traces are built the way the runtime wri
 - Admin Traces view: **Why did this fail?** button on failed traces (`js/diagnosis.js`).
 - Retention: graphs are built on demand and never cached or stored; they live as long as the trace (`admin.history_retention_days`).
 - Not built: the Flutter screen for one's own failed requests and the optional LLM explainer (see TODO).
+
+## Replay and counterfactuals (Step 5, `replay.py`)
+Offline and read-only, on the router's recorded decisions (`router.resolve` -> `decision`: ranked candidates + every
+device/plugin pair left out with its reason; offline devices are now recorded there too).
+- `Probe("grant_permission" | "device_online" | "install_plugin", device, plugin=None)` changes one thing in a copy of the
+  recorded state; `probe_routing(graph, probes)` says whether the outcome flips from "no target" to "routed".
+- `verify_cause(graph, diagnosis)` lifts exactly the rejection the diagnosis blames. If the outcome flips, its `FAILED_BECAUSE`
+  edge becomes `verified_causal` (the only way an edge gets that level); otherwise it stays a hypothesis.
+- `replay_routing(graph)` re-derives each recorded outcome from its own record and reports where it differs from the run.
+- Nothing is executed: no capability, no model call, no connection, no memory or trace write. Capabilities with side effects
+  (`SIDE_EFFECT_PREFIXES`) are marked `described_only`. Admin only: `GET /system/traces/{id}/replay?probe=kind:device[:plugin]`.
+- Not done: replaying the PLANNER (needs the capability catalog shown to it and a model call, which is neither free nor
+  deterministic) and recording the planner's request/response refs and resolved model/route; see TODO.

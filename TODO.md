@@ -68,11 +68,11 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 - [x] Docs: README for `pai.causal` updated per step; add a recipe to `test.md` section 8.
 
 ### Step 5: replay and counterfactuals
-- [ ] Deterministic replay of side-effect-free parts only: planning and routing with the recorded goal, context, prompt version and state snapshot. Report where the replay differs from the recorded run.
-- [ ] Counterfactual probes on the router ("would this have been routed if the permission were granted / the device online?") by re-running `resolve` against a modified copy of the recorded state. Result upgrades an edge to `verified_causal` only when the outcome flips.
-- [ ] Never replay or simulate-by-running anything with side effects (`shell.exec`, `files.write`, transfers, input control, schedules). Those stay described, not executed.
-- [ ] Record enough at run time to make replay possible: LLM request/response refs for the planner call, the capability catalog shown to the planner, resolved model and route. Spill large payloads to blobs (existing `put_blob`), keep redaction rules.
-- [ ] Safety: replay is admin-only first, runs with a read-only context and no user credentials, and never writes memory (`MemoryGuard` path untouched).
+- [ ] (routing replay done in `pai.causal.replay`; planner replay open) Deterministic replay of side-effect-free parts only: planning and routing with the recorded goal, context, prompt version and state snapshot. Report where the replay differs from the recorded run.
+- [x] Counterfactual probes on the router ("would this have been routed if the permission were granted / the device online?") by re-running `resolve` against a modified copy of the recorded state. Result upgrades an edge to `verified_causal` only when the outcome flips.
+- [x] Never replay or simulate-by-running anything with side effects (`shell.exec`, `files.write`, transfers, input control, schedules). Those stay described, not executed.
+- [ ] (offline devices now recorded in the router decision; the rest open) Record enough at run time to make replay possible: LLM request/response refs for the planner call, the capability catalog shown to the planner, resolved model and route. Spill large payloads to blobs (existing `put_blob`), keep redaction rules.
+- [x] Safety: replay is admin-only first, runs with a read-only context and no user credentials, and never writes memory (`MemoryGuard` path untouched).
 
 ### Step 6: proposed fixes (later)
 - [ ] From a verified cause, propose a corrective action (turn on a remote-use switch, reinstall or enable a plugin, pick another device) as text for the user. No automatic action.

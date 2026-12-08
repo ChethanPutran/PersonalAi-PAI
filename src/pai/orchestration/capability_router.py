@@ -640,8 +640,16 @@ class CapabilityRouter(Manager):
                             )
                         )
 
+            # Offline devices are left out too: record it per plugin so a trace can say "it would have routed if that
+            # device were online" (pai.causal.replay). Trace-only; routing above is unchanged.
+            trace_only = list(skipped)
+            for device_id, status in offline_reasons.items():
+                for plugin_id, plugin in capable.items():
+                    if self._executor_for(plugin) != _EXECUTOR_SERVER:
+                        trace_only.append({"device": device_id, "plugin": plugin_id,
+                                           "reason": f"device offline ({getattr(status, 'value', status)})"})
             rejections: Dict[str, List[Dict[str, str]]] = {}
-            for entry in skipped:
+            for entry in trace_only:
                 plugin = capable.get(entry["plugin"])
                 for cap in (plugin.capabilities if plugin is not None else []):
                     rejections.setdefault(str(cap), []).append(entry)
