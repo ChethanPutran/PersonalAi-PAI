@@ -87,7 +87,7 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 
 ### Task references (separate feature, design: `docs/task-references-design.md`)
 - [x] Phase 0: classify task outputs (text, json, number, boolean, list, file, binary, none) and write output descriptors (kind, size, sha256, media type; never the value) to the trace as `output_descriptor`. No behaviour change. (`pai.tasks.values`)
-- [ ] Phase 0 follow-up: manifest `outputs` (declared kind/schema) and the file shape (`_pai_file`) returned by the first producers (`camera.capture`, `files.read binary`); no plugin returns it yet.
+- [x] Phase 0 follow-up: declared result shapes are the manifest `outputSchema` (design section 24); a file result is recognised by `planning/artifacts.py` (`camera.capture|record`, `screen.capture`), not by a `_pai_file` field.
 - [x] Phase 1: `$ref` between tasks for text/json/number/boolean/list, planner + verifier checks, runtime resolution, confirmation on resolved values, no-ref targets, `inputs` on `dag.task` spans, prompt v1.2.0. Behind `orchestrator.task_references` (off by default). Details: section 18 of the design doc.
 - [x] Taint tracking (`planning/taint.py`, design section 23): values from untrusted content force a once-only approval. Follow-ups: apps show `untrusted_inputs` in the dialog; decide what to do with tainted text sent to actions that never ask (`notifications.send`).
 - [x] Declared output shapes: manifest `outputSchema` / built-in `output`, shown as `result:` and checked while planning (design section 24); declared for `calc.eval`, `time.now`, `time.convert`.
@@ -96,14 +96,14 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 - [ ] Phase 1 follow-ups: turn the flag on and compare real traces; manifest keyword `x-pai-no-ref` in place of the code list; mask referenced values in the admin task view only if an owner asks (today the owner sees their own task parameters).
 - [x] Phase 2 (part 1): file handles (`planning/artifacts.py`) for `camera.capture|record`, `screen.capture`; same-device file references into `files.read|stat|copy|move`; path-like parameters take files only, never text.
 - [x] Phase 2 (part 2): `x-pai-kind: file` manifest keyword (schema + model); plan-time file checks in planner and verifier; prompt v1.2.1 file guidance.
-- [ ] Phase 2 (deferred to Phase 3): server `ArtifactStore` (it needs a consumer: staging a file onto another device); `transfer.send` sources.
+- [x] Phase 2 (deferred to Phase 3): the server `ArtifactStore` arrived with staging to the server (Phase 3, part 2).
 - [x] Phase 3 (part 1): cross-device staging through the transfer relay, approval-gated (`transfer/staging.py`, `orchestration.task_reference_file_staging`, off by default).
 - [x] Phase 3 (part 2): staging to the SERVER (`transfer.stage`, `ArtifactStore`, `file.inspect` as the first server-side file consumer).
 - [x] Image input: `LLMMessage.images`, `image.describe` (`src/pai/vision/`, design section 25). Follow-ups: images from the chat box, vision for agents, shrinking big photos before sending.
 - [ ] Server-produced files, and files going from the server to a device.
 - [x] `config.orchestration` is passed to `TaskOrchestrator` (`app_context`). Now applied from config.yaml: reply token cap 500 (was 800), memory recall 10 (was 5), larger memory block and goal trace. Still unread (listed in `tests/orchestration/test_orchestrator_config_wiring.py`): `max_concurrent_tasks`, `task_timeout_seconds`, `enable_task_retry`, `retry_delay_seconds`, `max_task_retries`, `enable_reflection`.
 - [ ] Once references exist: `pai.causal` maps `inputs` to `data` nodes with `PRODUCED` / `CONSUMED` edges (real data lineage) and the analyzer gets "empty or wrong upstream value" rules.
-- [ ] Settle the open questions in section 17 of the design doc before Phase 1 (where confirmation is evaluated, how `files.read binary` returns bytes, plugin migration order, who declares `untrusted`).
+- [x] The open questions in section 17 of the design doc are settled (see there).
 
 ## Verification and housekeeping
 - [ ] Run everything on a real phone and a live backend: restart backend, rebuild/reinstall the Android app, reinstall files 1.1.0, grant All files access, switch on "Index documents", restart the Linux agent.
