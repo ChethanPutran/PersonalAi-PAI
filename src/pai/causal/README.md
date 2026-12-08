@@ -76,3 +76,18 @@ device/plugin pair left out with its reason; offline devices are now recorded th
   (`SIDE_EFFECT_PREFIXES`) are marked `described_only`. Admin only: `GET /system/traces/{id}/replay?probe=kind:device[:plugin]`.
 - Not done: replaying the PLANNER (needs the capability catalog shown to it and a model call, which is neither free nor
   deterministic) and recording the planner's request/response refs and resolved model/route; see TODO.
+
+## Proposed fixes (Step 6, `proposals.py`)
+`propose(graph, diagnosis)` turns a verified or circumstantial cause into steps the USER takes (allow a permission, bring a
+device online, install and enable a plugin, update the app, turn on remote use, allow a folder, or "run it on <other device>"
+from the router's own candidates). **Nothing is executed**: a proposal is text plus where the owner does it (an app screen)
+and the REST route behind it, for reference only. `needs` names the owner's per-device switch or the approval it depends on
+(remote install, remote use, "you approve the install"); `auto_executable` is always False (tested). `low` and `unknown`
+diagnoses get no proposal. `/why` shows them ("nothing is changed for you"); the admin `/diagnose` includes them.
+`Ledger` (`LEDGER`, in memory, 500 records, not persisted) remembers which proposals `/why` showed and `evaluate(graphs)`
+says per proposal whether the same cause came back on a later run of that capability (`stopped | recurred | no later runs`);
+admin `GET /system/traces/proposals`. Nothing reports acceptance yet (`mark_accepted` exists for a screen that knows).
+
+## Versions
+Step 1 graph builder, Step 2 runtime records (`decision`, `state.snapshot`), Step 3 analyzer, compare and patterns, Step 4 API,
+`/why` and admin button, Step 5 replay and counterfactuals, Step 6 proposals. Run `.venv/bin/python -m pytest tests/causal -q`.

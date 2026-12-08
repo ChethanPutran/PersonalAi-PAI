@@ -53,6 +53,20 @@ async def list_traces(
     }
 
 
+@router.get("/proposals", dependencies=[Depends(get_current_admin)])
+async def proposal_outcomes(user_id: Optional[str] = Query(None), limit: int = Query(200, ge=1, le=500)) -> Dict[str, Any]:
+    """Proposed fixes that were shown to users (`/why`) and whether the same failure came back afterwards, judged from the
+    most recent stored traces. In-memory: a restart forgets which proposals were shown. Nothing here executes a fix."""
+    from pai.causal import LEDGER, build_graph
+    tracer = get_tracer()
+    if tracer.store is None:
+        raise HTTPException(503, "tracing disabled")
+    graphs = [build_graph(tracer.store.get_trace(s.trace_id))
+              for s in tracer.store.list_traces(user_id=user_id, limit=limit)]
+    return {"proposals": [r.to_dict() for r in LEDGER.records(user_id)],
+            "outcomes": [o.to_dict() for o in LEDGER.evaluate(graphs, user_id)]}
+
+
 # ============================================================
 # SSE stream
 # ============================================================
@@ -173,9 +187,11 @@ async def get_trace_graph(trace_id: str) -> Dict[str, Any]:
 @router.get("/{trace_id}/diagnose", dependencies=[Depends(get_current_admin)])
 async def diagnose_trace(trace_id: str, failure_id: Optional[str] = Query(None)) -> Dict[str, Any]:
     """Why did this request fail? Deterministic root-cause analysis (pai.causal.analyzer), no model call."""
-    from pai.causal import diagnose
+    from pai.causal import diagnose, propose
     from pai.causal.view import diagnosis_view
-    return diagnosis_view(diagnose(_graph_of(trace_id), failure_id))
+    graph = _graph_of(trace_id)
+    diagnosis = diagnose(graph, failure_id)
+    return {**diagnosis_view(diagnosis), "proposals": [p.to_dict() for p in propose(graph, diagnosis)]}
 
 
 @router.get("/{trace_id}/replay", dependencies=[Depends(get_current_admin)])
