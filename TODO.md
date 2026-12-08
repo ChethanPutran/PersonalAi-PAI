@@ -93,7 +93,7 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 - [x] Declared output shapes: manifest `outputSchema` / built-in `output`, shown as `result:` and checked while planning (design section 24); declared for `calc.eval`, `time.now`, `time.convert`.
 - [x] `outputSchema` declared for device_info, location, files_server, files (android + linux text fields), browser (design section 24).
 - [x] Second batch of result shapes (camera, contacts, phone, desktop clipboard/notifications, shell, screen; device.list, plugin.list, capability.list, account.activity, usage.get, memory.search).
-- [x] Result shapes for the built-in `task.*`, `schedule.*`, `agent.*` and `watch.*` capabilities. Still undeclared: `transfer.*`, `computer.*`, `input.*`.
+- [x] Result shapes for the built-in `task.*`, `schedule.*`, `agent.*` and `watch.*` capabilities. Still undeclared: `input.*` (nothing reads its results).
 - [ ] Still undeclared: computer_control, input, the other desktop capabilities, task.*, schedule.*, request.diagnose, agent.*, watch.*, transfer.*. Make android `files.read` return `content` like the other Files plugins (it returns `text`; needs an Android build to test).
 - [ ] Phase 1 follow-ups: turn the flag on and compare real traces; manifest keyword `x-pai-no-ref` in place of the code list; mask referenced values in the admin task view only if an owner asks (today the owner sees their own task parameters).
 - [x] Phase 2 (part 1): file handles (`planning/artifacts.py`) for `camera.capture|record`, `screen.capture`; same-device file references into `files.read|stat|copy|move`; path-like parameters take files only, never text.
