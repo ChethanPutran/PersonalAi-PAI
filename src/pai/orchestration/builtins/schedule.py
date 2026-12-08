@@ -200,12 +200,20 @@ def build_schedule_capabilities(
                 },
                 "required": ["title", "repeat"],
             },
+            output={"type": "object", "properties": {
+                "id": {"type": "string"}, "title": {"type": "string"}, "kind": {"type": "string"},
+                "capability": {"type": "string"}, "next_fire_at": {"type": "string"},
+                "requires_consent": {"type": "boolean"}, "message": {"type": "string"}}},
             handler=_create,
         ),
         BuiltinCapability(
             id="schedule.list",
             description="List the user's existing reminders/schedules.",
             parameters={"type": "object", "properties": {}},
+            output={"type": "object", "properties": {"schedules": {"type": "array", "items": {
+                "type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"},
+                                                 "kind": {"type": "string"}, "enabled": {"type": "boolean"},
+                                                 "next_fire_at": {"type": "string"}, "cron": {"type": "string"}}}}}},
             handler=_list,
         ),
         BuiltinCapability(
@@ -216,6 +224,7 @@ def build_schedule_capabilities(
                 "properties": {"schedule_id": {"type": "string"}},
                 "required": ["schedule_id"],
             },
+            output={"type": "object", "properties": {"deleted": {"type": "string"}}},
             handler=_delete,
         ),
     ]
