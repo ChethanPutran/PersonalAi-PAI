@@ -53,6 +53,7 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  late _ProfileTab _tab = widget.account != null ? _ProfileTab.personal : _ProfileTab.preferences;
   UserProfile? _profile;
   List<DeviceInfo> _devices = const [];
   bool _loading = true;
@@ -63,7 +64,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.initState();
     widget.settings.addListener(_onSettings);
     widget.deviceRepository?.addListener(_onPresence);
-    UpdateService.instance.start(api: widget.service.api); // app updates: background checks (Android)
+    UpdateService.instance.start(
+      api: widget.service.api,
+    ); // app updates: background checks (Android)
     _load();
   }
 
@@ -87,7 +90,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void didUpdateWidget(covariant ProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.service != widget.service) UpdateService.instance.attachApi(widget.service.api);
+    if (oldWidget.service != widget.service)
+      UpdateService.instance.attachApi(widget.service.api);
   }
 
   @override
@@ -143,9 +147,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final p = _profile;
     if (p == null) return;
     try {
-      final devices = await widget.service.getDevices(userId: p.id, currentDeviceId: widget.currentDeviceId);
+      final devices = await widget.service.getDevices(
+        userId: p.id,
+        currentDeviceId: widget.currentDeviceId,
+      );
       if (mounted) setState(() => _devices = devices);
-    } catch (_) {/* the saved name is already on the server; the list refreshes on the next pull */}
+    } catch (_) {
+      /* the saved name is already on the server; the list refreshes on the next pull */
+    }
   }
 
   // ---------------------------------------------------------------
@@ -214,7 +223,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: RefreshIndicator(onRefresh: _load, child: _buildBody()),
+      body: RefreshIndicator(onRefresh: _load, notificationPredicate: (_) => true, child: _buildBody()),
     );
   }
 
@@ -227,7 +236,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         builder: (context, box) => ListView(
           children: [
             SizedBox(
-              height: widget.serverSection == null ? box.maxHeight : box.maxHeight * 0.5,
+              height: widget.serverSection == null
+                  ? box.maxHeight
+                  : box.maxHeight * 0.5,
               child: HudErrorState(
                 title: 'Failed to load profile',
                 details: _error,
@@ -248,153 +259,319 @@ class _ProfileScreenState extends State<ProfileScreen> {
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 860),
-        child: ListView(
-      children: [
-        if (_profile != null) _ProfileHeader(profile: _profile!),
-
-        if (widget.account != null) ...[
-          _SectionHeader('About you'),
-          AboutYouSection(service: widget.account!),
-          if (_thisDevice != null) ...[
-            _SectionHeader('This device'),
-            DeviceNameSection(
-              key: ValueKey('device-name-${_thisDevice!.id}'),
-              service: widget.account!,
-              deviceId: _thisDevice!.id,
-              initialName: _thisDevice!.name,
-              onRenamed: _onDeviceRenamed,
+        child: Column(
+          children: [
+            if (_profile != null) _ProfileHeader(profile: _profile!),
+            _ProfileTabBar(
+              tabs: _tabs,
+              selected: _tab,
+              onSelect: (t) => setState(() => _tab = t),
+            ),
+            Expanded(
+              child: ListView(
+                key: PageStorageKey('profile-tab-${_tab.name}'),
+                children: [..._tabContent(_tab), const SizedBox(height: 32)],
+              ),
             ),
           ],
-          _SectionHeader('Personalization'),
-          PersonalizationSection(service: widget.account!),
-        ],
-
-        if (widget.serverSection != null) ...[
-          _SectionHeader('PAI server'),
-          widget.serverSection!,
-        ],
-
-        _SectionHeader('My Devices (${_devices.length})'),
-        if (_devices.isEmpty)
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Text(
-              'No devices registered to this account.',
-              style: TextStyle(color: context.pai.muted),
-            ),
-          )
-        else
-          ..._devices.map((d) => _DeviceTile(
-                device: d,
-                settings: widget.settings,
-                onDisconnect: (!d.isCurrent && d.connected)
-                    ? () => _confirm(
-                          title: 'Disconnect device?',
-                          message:
-                              '"${d.name}" will be signed out of the live '
-                              'WebSocket. The device stays registered and '
-                              'can reconnect later.',
-                          confirmLabel: 'Disconnect',
-                          action: () => widget.service.disconnectDevice(d.id),
-                        )
-                    : null,
-                onRemove: !d.isCurrent
-                    ? () => _confirm(
-                          title: 'Remove device?',
-                          message:
-                              '"${d.name}" will be permanently unregistered '
-                              'from this account. If the app is still running '
-                              'on it, it will re-register under a new id on '
-                              'next launch.',
-                          confirmLabel: 'Remove',
-                          destructive: true,
-                          action: () async {
-                            await widget.service.removeDevice(d.id);
-                            await widget.settings.forgetDevice(d.id);
-                          },
-                        )
-                    : null,
-              )),
-
-        _SectionHeader('Settings'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
-          child: HudPanel(
-            brackets: false,
-            padding: const EdgeInsets.symmetric(vertical: PaiSpacing.xs),
-            child: Column(
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.notifications_outlined),
-                  title: const Text('Notifications'),
-                  subtitle: const Text('Push alerts for task events'),
-                  value: widget.settings.notificationsEnabled,
-                  onChanged: widget.settings.setNotificationsEnabled,
-                ),
-                const Divider(),
-                SwitchListTile(
-                  secondary: const Icon(Icons.sync),
-                  title: const Text('Auto-sync'),
-                  subtitle: const Text('Keep plugins and sessions in sync'),
-                  value: widget.settings.autoSyncEnabled,
-                  onChanged: widget.settings.setAutoSyncEnabled,
-                ),
-                const Divider(),
-                SwitchListTile(
-                  secondary: const Icon(Icons.location_on_outlined),
-                  title: const Text('Background location'),
-                  subtitle: const Text('Allow location-aware capabilities'),
-                  value: widget.settings.backgroundLocationEnabled,
-                  onChanged: widget.settings.setBackgroundLocationEnabled,
-                ),
-                if (UpdateService.supported) ...[
-                  const Divider(),
-                  ListTile(
-                    leading: const Icon(Icons.system_update_outlined),
-                    title: const Text('App updates'),
-                    subtitle: const Text('Check for a new PAI version'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => openUpdatesScreen(context, widget.service.api),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-
-        if (widget.remoteAccess != null) ...[
-          _SectionHeader('Remote access'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
-            child: HudPanel(
-              brackets: false,
-              padding: const EdgeInsets.symmetric(vertical: PaiSpacing.xs),
-              child: _RemoteAccessSwitches(controller: widget.remoteAccess!, logStreaming: widget.logStreaming),
-            ),
-          ),
-        ],
-
-        const SizedBox(height: PaiSpacing.xl),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
-          child: GlowButton(
-            label: 'Sign out',
-            icon: Icons.logout,
-            variant: GlowVariant.danger,
-            expanded: true,
-            onPressed: () => _confirm(
-              title: 'Sign out?',
-              message: 'You will need to sign in again to use PAI.',
-              confirmLabel: 'Sign out',
-              destructive: true,
-              action: widget.onLogout,
-            ),
-          ),
-        ),
-        const SizedBox(height: 32),
-      ],
         ),
       ),
+    );
+  }
+
+  List<_ProfileTab> get _tabs => [
+    if (widget.account != null) _ProfileTab.personal,
+    _ProfileTab.preferences,
+    _ProfileTab.devices,
+    _ProfileTab.security,
+  ];
+
+  List<Widget> _tabContent(_ProfileTab tab) {
+    switch (tab) {
+      case _ProfileTab.personal:
+        return [
+          if (widget.account != null) ...[
+            _CollapsibleSection(
+              title: 'About you',
+              children: [AboutYouSection(service: widget.account!)],
+            ),
+            if (_thisDevice != null)
+              _CollapsibleSection(
+                title: 'This device',
+                children: [
+                  DeviceNameSection(
+                    key: ValueKey('device-name-${_thisDevice!.id}'),
+                    service: widget.account!,
+                    deviceId: _thisDevice!.id,
+                    initialName: _thisDevice!.name,
+                    onRenamed: _onDeviceRenamed,
+                  ),
+                ],
+              ),
+            _CollapsibleSection(
+              title: 'Personalization',
+              children: [PersonalizationSection(service: widget.account!)],
+            ),
+          ],
+        ];
+      case _ProfileTab.preferences:
+        return [
+          _CollapsibleSection(
+            title: 'Settings',
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
+                child: HudPanel(
+                  brackets: false,
+                  padding: const EdgeInsets.symmetric(vertical: PaiSpacing.xs),
+                  child: Column(
+                    children: [
+                      SwitchListTile(
+                        secondary: const Icon(Icons.notifications_outlined),
+                        title: const Text('Notifications'),
+                        subtitle: const Text('Push alerts for task events'),
+                        value: widget.settings.notificationsEnabled,
+                        onChanged: widget.settings.setNotificationsEnabled,
+                      ),
+                      const Divider(),
+                      SwitchListTile(
+                        secondary: const Icon(Icons.sync),
+                        title: const Text('Auto-sync'),
+                        subtitle: const Text(
+                          'Keep plugins and sessions in sync',
+                        ),
+                        value: widget.settings.autoSyncEnabled,
+                        onChanged: widget.settings.setAutoSyncEnabled,
+                      ),
+                      const Divider(),
+                      SwitchListTile(
+                        secondary: const Icon(Icons.location_on_outlined),
+                        title: const Text('Background location'),
+                        subtitle: const Text(
+                          'Allow location-aware capabilities',
+                        ),
+                        value: widget.settings.backgroundLocationEnabled,
+                        onChanged: widget.settings.setBackgroundLocationEnabled,
+                      ),
+                      if (UpdateService.supported) ...[
+                        const Divider(),
+                        ListTile(
+                          leading: const Icon(Icons.system_update_outlined),
+                          title: const Text('App updates'),
+                          subtitle: const Text('Check for a new PAI version'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () =>
+                              openUpdatesScreen(context, widget.service.api),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ];
+      case _ProfileTab.devices:
+        return [
+          _CollapsibleSection(
+            title: 'My Devices (${_devices.length})',
+            children: [
+              if (_devices.isEmpty)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Text(
+                    'No devices registered to this account.',
+                    style: TextStyle(color: context.pai.muted),
+                  ),
+                )
+              else
+                ..._devices.map(
+                  (d) => _DeviceTile(
+                    device: d,
+                    settings: widget.settings,
+                    onDisconnect: (!d.isCurrent && d.connected)
+                        ? () => _confirm(
+                            title: 'Disconnect device?',
+                            message:
+                                '"${d.name}" will be signed out of the live '
+                                'WebSocket. The device stays registered and '
+                                'can reconnect later.',
+                            confirmLabel: 'Disconnect',
+                            action: () => widget.service.disconnectDevice(d.id),
+                          )
+                        : null,
+                    onRemove: !d.isCurrent
+                        ? () => _confirm(
+                            title: 'Remove device?',
+                            message:
+                                '"${d.name}" will be permanently unregistered '
+                                'from this account. If the app is still running '
+                                'on it, it will re-register under a new id on '
+                                'next launch.',
+                            confirmLabel: 'Remove',
+                            destructive: true,
+                            action: () async {
+                              await widget.service.removeDevice(d.id);
+                              await widget.settings.forgetDevice(d.id);
+                            },
+                          )
+                        : null,
+                  ),
+                ),
+            ],
+          ),
+        ];
+      case _ProfileTab.security:
+        return [
+          if (widget.remoteAccess != null)
+            _CollapsibleSection(
+              title: 'Remote access',
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: PaiSpacing.lg,
+                  ),
+                  child: HudPanel(
+                    brackets: false,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: PaiSpacing.xs,
+                    ),
+                    child: _RemoteAccessSwitches(
+                      controller: widget.remoteAccess!,
+                      logStreaming: widget.logStreaming,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          if (widget.serverSection != null)
+            _CollapsibleSection(
+              title: 'PAI server',
+              children: [widget.serverSection!],
+            ),
+          const SizedBox(height: PaiSpacing.xl),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
+            child: GlowButton(
+              label: 'Sign out',
+              icon: Icons.logout,
+              variant: GlowVariant.danger,
+              expanded: true,
+              onPressed: () => _confirm(
+                title: 'Sign out?',
+                message: 'You will need to sign in again to use PAI.',
+                confirmLabel: 'Sign out',
+                destructive: true,
+                action: widget.onLogout,
+              ),
+            ),
+          ),
+        ];
+    }
+  }
+}
+
+enum _ProfileTab {
+  personal('Personal info', Icons.person_outline),
+  preferences('Preferences', Icons.tune),
+  devices('Devices', Icons.devices_other_outlined),
+  security('Security', Icons.shield_outlined);
+
+  const _ProfileTab(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+/// Tabs along the top of the profile page: one section group at a time instead of one long scroll.
+class _ProfileTabBar extends StatelessWidget {
+  const _ProfileTabBar({
+    required this.tabs,
+    required this.selected,
+    required this.onSelect,
+  });
+  final List<_ProfileTab> tabs;
+  final _ProfileTab selected;
+  final ValueChanged<_ProfileTab> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.md),
+        children: [
+          for (final t in tabs)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              child: ChoiceChip(
+                key: ValueKey('profile-tab-chip-${t.name}'),
+                avatar: Icon(
+                  t.icon,
+                  size: 16,
+                  color: t == selected
+                      ? scheme.onPrimary
+                      : scheme.onSurfaceVariant,
+                ),
+                label: Text(t.label),
+                selected: t == selected,
+                showCheckmark: false,
+                onSelected: (_) => onSelect(t),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A section whose header can be tapped to fold it away, so a tall form never traps the screen.
+class _CollapsibleSection extends StatefulWidget {
+  const _CollapsibleSection({required this.title, required this.children});
+  final String title;
+  final List<Widget> children;
+
+  @override
+  State<_CollapsibleSection> createState() => _CollapsibleSectionState();
+}
+
+class _CollapsibleSectionState extends State<_CollapsibleSection> {
+  bool _open = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          key: ValueKey('section-toggle-${widget.title}'),
+          onTap: () => setState(() => _open = !_open),
+          child: Row(
+            children: [
+              Expanded(child: _SectionHeader(widget.title)),
+              Padding(
+                padding: const EdgeInsets.only(right: PaiSpacing.lg),
+                child: AnimatedRotation(
+                  turns: _open ? 0 : -0.25,
+                  duration: const Duration(milliseconds: 150),
+                  child: const Icon(Icons.expand_more),
+                ),
+              ),
+            ],
+          ),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 150),
+          alignment: Alignment.topCenter,
+          child: _open
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: widget.children,
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
     );
   }
 }
@@ -419,7 +596,12 @@ class _ProfileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.lg, PaiSpacing.lg, 0),
+      padding: const EdgeInsets.fromLTRB(
+        PaiSpacing.lg,
+        PaiSpacing.lg,
+        PaiSpacing.lg,
+        0,
+      ),
       child: HudPanel(
         blur: true,
         padding: const EdgeInsets.all(PaiSpacing.lg),
@@ -432,8 +614,17 @@ class _ProfileHeader extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: theme.colorScheme.primaryContainer,
-                border: Border.all(color: theme.colorScheme.primary.withValues(alpha: 0.8), width: 1.5),
-                boxShadow: [BoxShadow(color: theme.colorScheme.primary.withValues(alpha: 0.3), blurRadius: 18, spreadRadius: -2)],
+                border: Border.all(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.8),
+                  width: 1.5,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.3),
+                    blurRadius: 18,
+                    spreadRadius: -2,
+                  ),
+                ],
               ),
               child: Text(
                 profile.initials,
@@ -463,15 +654,23 @@ class _ProfileHeader extends StatelessWidget {
                     children: [
                       if (profile.isAdmin)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: PaiColors.amber.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: PaiColors.amber.withValues(alpha: 0.6)),
+                            border: Border.all(
+                              color: PaiColors.amber.withValues(alpha: 0.6),
+                            ),
                           ),
                           child: Text(
                             'ADMIN',
-                            style: theme.textTheme.labelSmall?.copyWith(color: PaiColors.amber, letterSpacing: 1.6),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: PaiColors.amber,
+                              letterSpacing: 1.6,
+                            ),
                           ),
                         ),
                       if (profile.createdAt != null)
@@ -492,8 +691,18 @@ class _ProfileHeader extends StatelessWidget {
 
   String _fmtDate(DateTime d) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${months[d.month - 1]} ${d.year}';
   }
@@ -528,136 +737,149 @@ class _DeviceTileState extends State<_DeviceTile> {
   Widget build(BuildContext context) {
     final d = widget.device;
     final theme = Theme.of(context);
-    final hasActions =
-        widget.onDisconnect != null || widget.onRemove != null;
+    final hasActions = widget.onDisconnect != null || widget.onRemove != null;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg, vertical: PaiSpacing.xs + 2),
+      padding: const EdgeInsets.symmetric(
+        horizontal: PaiSpacing.lg,
+        vertical: PaiSpacing.xs + 2,
+      ),
       child: HudPanel(
-      brackets: false,
-      padding: EdgeInsets.zero,
-      accent: d.isCurrent ? theme.colorScheme.primary : null,
-      selected: d.isCurrent,
-      child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkWell(
-          onTap: () => setState(() => _expanded = !_expanded),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-            child: Row(
-              children: [
-                _deviceIcon(d, theme),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+        brackets: false,
+        padding: EdgeInsets.zero,
+        accent: d.isCurrent ? theme.colorScheme.primary : null,
+        selected: d.isCurrent,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                child: Row(
+                  children: [
+                    _deviceIcon(d, theme),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Flexible(
-                            child: Text(
-                              d.name,
-                              style: theme.textTheme.titleMedium,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          StatusChip(
-                            status: d.connected ? HudStatus.online : HudStatus.offline,
-                            compact: true,
-                          ),
-                          if (d.isCurrent) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(4),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  d.name,
+                                  style: theme.textTheme.titleMedium,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                              child: Text(
-                                'THIS DEVICE',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 10.5,
-                                  letterSpacing: 1.2,
-                                  color: theme.colorScheme.primary,
+                              const SizedBox(width: 8),
+                              StatusChip(
+                                status: d.connected
+                                    ? HudStatus.online
+                                    : HudStatus.offline,
+                                compact: true,
+                              ),
+                              if (d.isCurrent) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.primaryContainer,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    'THIS DEVICE',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontSize: 10.5,
+                                      letterSpacing: 1.2,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            [
+                              if (d.subtitleParts.isNotEmpty) d.subtitleParts,
+                              d.lastSeenLabel,
+                            ].join(' · '),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      color: theme.colorScheme.outline,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_expanded)
+              Container(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(
+                  alpha: 0.3,
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Column(
+                  children: [
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('Notifications'),
+                      value: widget.settings.getDeviceNotifications(d.id),
+                      onChanged: (v) =>
+                          widget.settings.setDeviceNotifications(d.id, v),
+                    ),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('Auto-connect on startup'),
+                      value: widget.settings.getDeviceAutoConnect(d.id),
+                      onChanged: (v) =>
+                          widget.settings.setDeviceAutoConnect(d.id, v),
+                    ),
+                    if (hasActions) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (widget.onDisconnect != null)
+                            TextButton.icon(
+                              onPressed: widget.onDisconnect,
+                              icon: const Icon(Icons.link_off, size: 18),
+                              label: const Text('Disconnect'),
+                            ),
+                          if (widget.onRemove != null)
+                            TextButton.icon(
+                              onPressed: widget.onRemove,
+                              icon: Icon(
+                                Icons.delete_outline,
+                                size: 18,
+                                color: theme.colorScheme.error,
+                              ),
+                              label: Text(
+                                'Remove',
+                                style: TextStyle(
+                                  color: theme.colorScheme.error,
                                 ),
                               ),
                             ),
-                          ],
                         ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        [
-                          if (d.subtitleParts.isNotEmpty) d.subtitleParts,
-                          d.lastSeenLabel,
-                        ].join(' · '),
-                        style: theme.textTheme.bodySmall,
-                      ),
                     ],
-                  ),
+                  ],
                 ),
-                Icon(
-                  _expanded ? Icons.expand_less : Icons.expand_more,
-                  color: theme.colorScheme.outline,
-                ),
-              ],
-            ),
-          ),
+              ),
+          ],
         ),
-        if (_expanded)
-          Container(
-            color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Column(
-              children: [
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('Notifications'),
-                  value: widget.settings.getDeviceNotifications(d.id),
-                  onChanged: (v) =>
-                      widget.settings.setDeviceNotifications(d.id, v),
-                ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('Auto-connect on startup'),
-                  value: widget.settings.getDeviceAutoConnect(d.id),
-                  onChanged: (v) =>
-                      widget.settings.setDeviceAutoConnect(d.id, v),
-                ),
-                if (hasActions) ...[
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      if (widget.onDisconnect != null)
-                        TextButton.icon(
-                          onPressed: widget.onDisconnect,
-                          icon: const Icon(Icons.link_off, size: 18),
-                          label: const Text('Disconnect'),
-                        ),
-                      if (widget.onRemove != null)
-                        TextButton.icon(
-                          onPressed: widget.onRemove,
-                          icon: Icon(Icons.delete_outline,
-                              size: 18, color: theme.colorScheme.error),
-                          label: Text(
-                            'Remove',
-                            style: TextStyle(color: theme.colorScheme.error),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-      ],
-    ),
       ),
     );
   }
@@ -716,7 +938,9 @@ class _RemoteAccessSwitches extends StatelessWidget {
               key: const ValueKey('remote-install-switch'),
               secondary: const Icon(Icons.download_for_offline_outlined),
               title: const Text('Allow remote plugin install'),
-              subtitle: const Text('Let your other devices install and remove plugins on this one'),
+              subtitle: const Text(
+                'Let your other devices install and remove plugins on this one',
+              ),
               value: controller.value.install,
               onChanged: enabled ? controller.setInstall : null,
             ),
@@ -725,7 +949,9 @@ class _RemoteAccessSwitches extends StatelessWidget {
               key: const ValueKey('remote-invoke-switch'),
               secondary: const Icon(Icons.settings_remote_outlined),
               title: const Text('Allow remote plugin use'),
-              subtitle: const Text('Let your other devices, schedules and agents run plugins on this one'),
+              subtitle: const Text(
+                'Let your other devices, schedules and agents run plugins on this one',
+              ),
               value: controller.value.invoke,
               onChanged: enabled ? controller.setInvoke : null,
             ),
@@ -733,33 +959,56 @@ class _RemoteAccessSwitches extends StatelessWidget {
               const Divider(),
               ListenableBuilder(
                 listenable: logStreaming!,
-                builder: (context, _) => Column(children: [
-                  SwitchListTile(
-                    key: const ValueKey('log-streaming-switch'),
-                    secondary: const Icon(Icons.stream),
-                    title: const Text('Allow log streaming'),
-                    subtitle: const Text(
-                        'Let you watch lines of files on this device live from your other devices. Lines leave this device (common secrets are masked first). Only folders you allowed in the Files plugin can be read.'),
-                    value: logStreaming!.allowed,
-                    onChanged: logStreaming!.saving ? null : logStreaming!.set,
-                  ),
-                  if (logStreaming!.error != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, 0, PaiSpacing.lg, PaiSpacing.sm),
-                      child: Text(logStreaming!.error!,
-                          key: const ValueKey('log-streaming-error'),
-                          style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
+                builder: (context, _) => Column(
+                  children: [
+                    SwitchListTile(
+                      key: const ValueKey('log-streaming-switch'),
+                      secondary: const Icon(Icons.stream),
+                      title: const Text('Allow log streaming'),
+                      subtitle: const Text(
+                        'Let you watch lines of files on this device live from your other devices. Lines leave this device (common secrets are masked first). Only folders you allowed in the Files plugin can be read.',
+                      ),
+                      value: logStreaming!.allowed,
+                      onChanged: logStreaming!.saving
+                          ? null
+                          : logStreaming!.set,
                     ),
-                ]),
+                    if (logStreaming!.error != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          PaiSpacing.lg,
+                          0,
+                          PaiSpacing.lg,
+                          PaiSpacing.sm,
+                        ),
+                        child: Text(
+                          logStreaming!.error!,
+                          key: const ValueKey('log-streaming-error'),
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ],
             if (controller.error != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.xs, PaiSpacing.lg, PaiSpacing.sm),
+                padding: const EdgeInsets.fromLTRB(
+                  PaiSpacing.lg,
+                  PaiSpacing.xs,
+                  PaiSpacing.lg,
+                  PaiSpacing.sm,
+                ),
                 child: Text(
                   controller.error!,
                   key: const ValueKey('remote-access-error'),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: 12,
+                  ),
                 ),
               ),
           ],
