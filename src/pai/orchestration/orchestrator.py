@@ -581,6 +581,8 @@ class TaskOrchestrator(Manager):
                     user_id=user_id,
                     source_device_id=execution_context.source_device_id,
                     prompt_registry=getattr(getattr(self.planner, "goal_decomposer", None), "prompts", None),
+                    plugin_manager=self.plugin_manager,
+                    include_plugins=any(getattr(t, "capability", None) != "chat.reply" for t in task_specs),
                 ))
 
             # ---- Publish plan.created ----
