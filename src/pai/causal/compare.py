@@ -56,6 +56,34 @@ def _state_changes(a: Dict[str, Any], b: Dict[str, Any]) -> List[Change]:
             if da[dev].get(f) != db[dev].get(f):
                 name = db[dev].get("name") or dev
                 out.append(Change("state", f"device {name}: {f}", da[dev].get(f), db[dev].get(f), f"{f} changed on {name}"))
+        out += _plugin_changes(db[dev].get("name") or dev, da[dev].get("plugins"), db[dev].get("plugins"))
+    return out
+
+
+def _plugin_changes(name: str, a: Any, b: Any) -> List[Change]:
+    """Plugin versions, enabled switches and permissions on one device. Skipped when either run did not record them
+    (a plain chat turn, or the list could not be read): unknown is not a change."""
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return []
+    out: List[Change] = []
+    for pid in sorted(set(a) | set(b)):
+        if pid not in a or pid not in b:
+            out.append(Change("state", f"plugin {pid} on {name}", "installed" if pid in a else "absent",
+                              "installed" if pid in b else "absent",
+                              f"{pid} was {'installed on' if pid in b else 'removed from'} {name}"))
+            continue
+        pa, pb = a[pid] or {}, b[pid] or {}
+        if pa.get("version") != pb.get("version"):
+            out.append(Change("state", f"plugin {pid} on {name}: version", pa.get("version"), pb.get("version"),
+                              f"{pid} on {name} was updated"))
+        if pa.get("enabled") != pb.get("enabled"):
+            out.append(Change("state", f"plugin {pid} on {name}: enabled", pa.get("enabled"), pb.get("enabled"),
+                              f"{pid} was {'turned on' if pb.get('enabled') else 'turned off'} on {name}"))
+        qa, qb = pa.get("permissions") or {}, pb.get("permissions") or {}
+        for perm in sorted(set(qa) | set(qb)):
+            if qa.get(perm) != qb.get(perm):
+                out.append(Change("state", f"plugin {pid} on {name}: permission {perm}", qa.get(perm), qb.get(perm),
+                                  f"the {perm} permission of {pid} on {name} changed"))
     return out
 
 

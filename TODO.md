@@ -83,7 +83,7 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 ### Cross-cutting
 - [ ] Privacy review: traces hold user data. Check that `state.snapshot`, `decision` and future `inputs` never carry secrets, and that exports and the viewer apply the same redaction (`observability/redact.py`, `sensitive.py`).
 - [ ] Hot-path cost: measure the `state.snapshot` span and the `decision` record on the fast chat path; skip them for CHAT turns if they show up in latency.
-- [ ] `state.snapshot` today lists devices with the switches the device record carries; add per-device plugin versions and permissions (already in `router.build_index`) so one place holds the state.
+- [x] `state.snapshot` now also lists each device's installed plugins (version, enabled, permissions) and the trace comparison reports their changes; it skips them for a plain chat turn (no capability runs), which also answers part of the hot-path item below.
 - [x] Add a per-step version/changelog note in `src/pai/causal/README.md` and keep `tests/causal` in the always-runnable test notes in `CLAUDE.md`.
 
 ### Task references (separate feature, design: `docs/task-references-design.md`)

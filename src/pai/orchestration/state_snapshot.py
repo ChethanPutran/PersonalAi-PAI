@@ -8,6 +8,7 @@ a device record does not carry are reported as None (unknown), never guessed.
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict, Iterable, List, Optional
 
 from loguru import logger
@@ -16,10 +17,28 @@ from pai.version import RUNTIME_VERSION
 
 PROMPT_IDS = ("planning.goal_decomposition", "chat.reply")
 MAX_DEVICES = 20
+MAX_PLUGINS_PER_DEVICE = 40
 
 
 def _plain(value: Any) -> Any:
     return getattr(value, "value", value)
+
+
+async def _plugins_of(plugin_manager: Any, device_id: str) -> Optional[Dict[str, Any]]:
+    """The installed plugins of one device: version, enabled, and what the user allowed (None = could not be read)."""
+    try:
+        records = await plugin_manager.list_device_plugins(device_id)
+    except Exception as exc:
+        logger.debug("state snapshot: plugins of {} unavailable: {}", device_id, exc)
+        return None
+    out: Dict[str, Any] = {}
+    for rec in records:
+        if not rec.get("is_installed") or len(out) >= MAX_PLUGINS_PER_DEVICE:
+            continue
+        out[str(rec.get("plugin_id"))] = {
+            "version": rec.get("version"), "enabled": bool(rec.get("enabled_on_device")),
+            "permissions": {str(k): str(_plain(v)) for k, v in (rec.get("permissions") or {}).items()}}
+    return out
 
 
 async def capture_state_snapshot(
@@ -29,6 +48,8 @@ async def capture_state_snapshot(
     source_device_id: Optional[str] = None,
     prompt_registry: Any = None,
     prompt_ids: Iterable[str] = PROMPT_IDS,
+    plugin_manager: Any = None,
+    include_plugins: bool = True,
 ) -> Dict[str, Any]:
     snapshot: Dict[str, Any] = {"runtime_version": RUNTIME_VERSION, "source_device_id": source_device_id}
 
@@ -45,6 +66,12 @@ async def capture_state_snapshot(
                 "allow_remote_install": getattr(d, "allow_remote_install", None),
                 "allow_remote_invoke": getattr(d, "allow_remote_invoke", None),
             })
+        if plugin_manager is not None and include_plugins:
+            # One small query per device, all at once. Skipped for a plain chat turn (no capability will run).
+            results = await asyncio.gather(*(_plugins_of(plugin_manager, r["id"]) for r in rows if r["id"]))
+            for row, plugins in zip([r for r in rows if r["id"]], results):
+                if plugins is not None:
+                    row["plugins"] = plugins
         snapshot["devices"] = rows
     except Exception as exc:                                   # a snapshot must never break a request
         logger.debug("state snapshot: devices unavailable: {}", exc)
