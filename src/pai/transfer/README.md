@@ -73,6 +73,10 @@ read-only device locks them all. The destination's own device still re-checks on
   desktop unless the sender names a folder the Files plugin allows. To send FROM a phone's shared storage (Downloads,
   DCIM...) allow that folder in the Files plugin settings and turn on "All files access".
 
+## Staging for task references
+With `orchestration.task_reference_file_staging` on, a task that takes a file from an earlier task but runs on another device
+triggers a real `transfer.send` (approval and all) before it runs; see `staging.py` and docs/task-references-design.md section 21.
+
 ## Not yet
 * One file at a time (zip a folder first), 1 GiB cap, state is in memory (a server restart cancels what was in flight).
 * A phone has no free-space pre-check (a full disk fails the transfer with a plain message); a transfer longer than the
