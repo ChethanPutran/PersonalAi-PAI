@@ -1,0 +1,49 @@
+# Lints the workflow files themselves (syntax, ${{ }} expressions, unknown inputs, wrong `needs`). It only runs when a
+# workflow changes, takes seconds and installs nothing else, so it does not cost a test run for a CI edit.
+# Make `workflow-lint` a REQUIRED status check in the branch ruleset, like `commits` and `pr-title`.
+#
+# The optional shellcheck and pyflakes passes are off: they lint the scripts inside `run:` steps and Python snippets
+# and are a separate cleanup. Turn them on by removing the two flags once the existing workflows pass them.
+name: workflow-lint
+
+on:
+  push:
+    branches: [main, voice-enabled-features]
+    paths:
+      - ".github/workflows/**"
+  pull_request:
+    branches: [main, voice-enabled-features]
+    paths:
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+concurrency:
+  group: workflow-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-lint:
+    name: workflow-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      # sha256 of actionlint_<version>_linux_amd64.tar.gz from the release's checksums file
+      ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint (pinned version, checksum verified)
+        run: |
+          file="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$file" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$file"
+          echo "${ACTIONLINT_SHA256}  $file" | sha256sum -c -
+          tar xzf "$file" actionlint
+
+      - name: Lint the workflows
+        run: ./actionlint -color -shellcheck= -pyflakes=
