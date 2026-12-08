@@ -24,6 +24,7 @@ from collections import OrderedDict
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.capability_select import missing_from, restrict, select_capabilities
 from pai.planning.models import TaskSpec
+from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
 import re
 
 from pai.prompts.registry import PromptRegistry, PromptTemplate
@@ -143,6 +144,9 @@ class GoalDecomposer(Lifecycle):
         # Set by the orchestrator from config (orchestration.capability_retrieval); see planning/capability_select.py.
         self.capability_retrieval = False
         self.capability_retrieval_families = 4
+        # Set by the orchestrator from config (orchestrator.task_references): the planner may pass one task's
+        # output to a later task (planning/references.py). Off: a plan containing a reference is rejected.
+        self.task_references = False
         # Capabilities each session's last plan used (bounded, in memory): the planner keeps showing them on a
         # follow-up ("do that again"), whose words say nothing about what to use.
         self._last_capabilities: "OrderedDict[str, List[str]]" = OrderedDict()
@@ -417,7 +421,7 @@ class GoalDecomposer(Lifecycle):
                 raw_tasks = self._parse_response(response)
                 span.set_attribute("raw_task_count", len(raw_tasks))
 
-                tasks = self._normalize_tasks(raw_tasks, capabilities)
+                tasks = self._normalize_tasks(raw_tasks, capabilities, allow_references=self.task_references)
                 unseen = missing_from((t.capability for t in tasks), shown)
                 if unseen:
                     # The plan used something the planner was not shown its schema for: plan again with all.
@@ -500,6 +504,7 @@ class GoalDecomposer(Lifecycle):
             user_tz=user_tz,
             current_time=datetime.now(timezone.utc).isoformat(),
             chat_capability_id=CHAT_CAPABILITY_ID,
+            task_references=self.task_references,
             source_device=(
                 context.get("source_device_id")
                 or context.get("device_id")
@@ -668,6 +673,7 @@ class GoalDecomposer(Lifecycle):
     def _normalize_tasks(
         raw_tasks: List[Dict[str, Any]],
         available: Dict[str, dict],
+        allow_references: bool = False,
     ) -> List[TaskSpec]:
         """
         Layer 1 — Schema-level validation 
@@ -707,24 +713,31 @@ class GoalDecomposer(Lifecycle):
             schema = available[capability].get("parameters") or {}
             params_raw = raw.get("parameters") or raw.get("params") or {}
             params_in = dict(params_raw) if isinstance(params_raw, dict) else {}
-            params = GoalDecomposer._coerce_params(params_in, schema)
+
+            # References to an earlier task's output are set aside: they have no value yet, so the schema
+            # checks below run on the other parameters, and a referenced one counts as given.
+            refs = GoalDecomposer._task_references(task_id, capability, params_in, schema, allow_references)
+            val_schema = GoalDecomposer._schema_without(schema, set(refs))
+            params_in = {k: v for k, v in params_in.items() if k not in refs}
+            params = GoalDecomposer._coerce_params(params_in, val_schema)
 
             # Missing / invalid required-or-enum values are the user's to decide, not ours to
             # guess: collect them and ask (defaults still win; enum case is forgiven).
             params, found = GoalDecomposer._resolve_parameter_issues(
-                task_id, capability, params, schema)
+                task_id, capability, params, val_schema)
             if found:
                 issues.extend(found)
                 continue
 
             # Validate parameters against the capability schema.
-            GoalDecomposer._validate_params(capability, params, schema)
+            GoalDecomposer._validate_params(capability, params, val_schema)
 
             # Check domain-level preconditions (e.g., shell command prefix).
             plugin_metadata = available[capability].get("metadata") or {}
             GoalDecomposer._check_precondition(
-                capability, params, schema, plugin_metadata
+                capability, params, val_schema, plugin_metadata
             )
+            params.update({k: r.to_dict() for k, r in refs.items()})
 
             # Execution metadata is owned by the capability manifest. Whatever the LLM wrote
             # in "type" / "timeout" is ignored: an adversarial or sloppy plan can neither turn
@@ -745,13 +758,23 @@ class GoalDecomposer(Lifecycle):
             if entry.get("retryable") is not None:
                 spec_kwargs["retryable"] = bool(entry["retryable"])
 
+            depends_on = list(raw.get("depends_on") or [])
+            if refs:
+                # Reading another task's output means waiting for it; and the schema's declared type per
+                # referenced parameter is kept so the value can be checked when it exists. Set here from the
+                # capability schema, never from what the model wrote.
+                depends_on += [t for t in dict.fromkeys(r.task for r in refs.values()) if t not in depends_on]
+                props = (schema.get("properties") if isinstance(schema, dict) else None) or {}
+                spec_kwargs["metadata"] = {EXPECTED_TYPES_KEY: {
+                    k: props[k]["type"] for k in refs if isinstance(props.get(k), dict) and isinstance(props[k].get("type"), str)}}
+
             task = TaskSpec(
                 id=task_id,
                 type=task_type,
                 name=name,
                 capability=capability,
                 parameters=params,
-                depends_on=list(raw.get("depends_on") or []),
+                depends_on=depends_on,
                 **spec_kwargs,
             )
             tasks.append(task)
@@ -768,6 +791,39 @@ class GoalDecomposer(Lifecycle):
                     )
 
         return tasks
+
+    @staticmethod
+    def _task_references(task_id: str, capability: str, params: Dict[str, Any], schema: Dict[str, Any],
+                         allowed: bool) -> Dict[str, TaskRef]:
+        """The references a task's parameters hold, checked. Raises ValueError (the planner's plan is rejected)."""
+        try:
+            refs = find_refs(params)
+        except RefError as exc:
+            raise ValueError(f"Task {task_id}: {exc}") from exc
+        if not refs:
+            return refs
+        if not allowed:
+            raise ValueError(f"Task {task_id}: task references are not enabled; write the value in the plan")
+        props = (schema.get("properties") if isinstance(schema, dict) else None) or {}
+        for param, ref in refs.items():
+            if props and param not in props:
+                raise ValueError(f"{capability}: unknown parameter {param!r} cannot hold a reference")
+            why = ref_denied(capability, param)
+            if why:
+                raise ValueError(f"Task {task_id}: {why}")
+            if ref.task == task_id:
+                raise ValueError(f"Task {task_id}: {param!r} refers to its own output")
+        return refs
+
+    @staticmethod
+    def _schema_without(schema: Dict[str, Any], keys: set) -> Dict[str, Any]:
+        """The parameter schema minus some parameters (those that hold references): not required, not type-checked."""
+        if not keys or not isinstance(schema, dict):
+            return schema
+        out = dict(schema)
+        out["properties"] = {k: v for k, v in (schema.get("properties") or {}).items() if k not in keys}
+        out["required"] = [k for k in (schema.get("required") or []) if k not in keys]
+        return out
 
     @staticmethod
     def _manifest_task_type(entry: Dict[str, Any]) -> TaskType:

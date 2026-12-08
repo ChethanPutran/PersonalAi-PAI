@@ -11,10 +11,14 @@ from pai.orchestration.capability_router import (
     CapabilityNotAvailable,
     CapabilityRouter,
 )
+from pai.planning.references import RefError, find_refs, ref_denied
 from pai.planning.models import Plan, TaskSpec
 
 
 class PlanVerifier(Lifecycle):
+
+    #: Set by the orchestrator from config (orchestrator.task_references). Off: any reference is an issue.
+    task_references = False
 
     def __init__(self, capability_router: CapabilityRouter):
         self.capability_router = capability_router
@@ -64,6 +68,9 @@ class PlanVerifier(Lifecycle):
                 dep_issues = self._validate_dependencies(plan)
                 issues.extend(dep_issues)
                 dep_span.set_attribute("issue_count", len(dep_issues))
+
+            ref_issues = self._validate_references(plan)
+            issues.extend(ref_issues)
 
             if self.capability_router is not None:
                 user_id = (plan.context or {}).get("user_id")
@@ -136,6 +143,33 @@ class PlanVerifier(Lifecycle):
         if self._has_cycle(plan):
             issues.append("Plan contains a cyclic dependency")
 
+        return issues
+
+    def _validate_references(self, plan: Plan) -> List[str]:
+        """Task references (planning/references.py): the structure of every reference, whoever wrote the plan.
+
+        The planner already rejects bad ones; this also covers plans that reach the scheduler another way."""
+        issues: List[str] = []
+        ids = {t.id for t in plan.tasks}
+        for task in plan.tasks:
+            try:
+                refs = find_refs(task.parameters)
+            except RefError as exc:
+                issues.append(f"Task {task.id}: {exc}")
+                continue
+            if refs and not self.task_references:
+                issues.append(f"Task {task.id}: task references are not enabled")
+                continue
+            for param, ref in refs.items():
+                if ref.task == task.id:
+                    issues.append(f"Task {task.id}: {param!r} refers to its own output")
+                elif ref.task not in ids:
+                    issues.append(f"Task {task.id}: {param!r} refers to unknown task {ref.task}")
+                elif ref.task not in task.depends_on:
+                    issues.append(f"Task {task.id}: {param!r} reads {ref.task}, which it does not depend on")
+                why = ref_denied(task.capability, param)
+                if why:
+                    issues.append(f"Task {task.id}: {why}")
         return issues
 
     def _has_cycle(self, plan: Plan) -> bool:

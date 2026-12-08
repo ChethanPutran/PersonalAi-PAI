@@ -1,0 +1,182 @@
+"""Task-to-task references (Phase 1 of docs/task-references-design.md).
+
+A planner may write, as the WHOLE value of a task parameter, a reference to an earlier task's output:
+
+    "content": {"$ref": {"task": "task_2", "path": "/text"}}
+
+`path` is an optional JSON Pointer (RFC 6901) into the output; omitted = the whole output. The DAG scheduler replaces the
+reference with the real value just before the task runs, so authorization, the confirmation dialog and the audit log all
+see the final parameters. This module is pure (no I/O) and never calls a model.
+
+Phase 1 scope: inline values only (text, json, number, boolean, list). Files and raw bytes are refused
+(`reference_kind_unsupported`); they arrive with the artifact store in Phase 2. References are top-level parameter values
+only (no nesting, no string templating).
+"""
+from __future__ import annotations
+
+import json
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
+
+from pai.observability.sensitive import referenced_parameters
+from pai.security.consent.binding import BOUND_PARAMETERS
+from pai.tasks.values import ValueKind, describe_output
+
+REF_KEY = "$ref"
+MAX_REFS_PER_TASK = 8
+MAX_POINTER_LEN = 200
+MAX_INLINE_BYTES = 64 * 1024
+
+#: Control-plane capabilities: what they do is decided by their parameters, so those must be literals the user can see.
+NO_REF_FAMILIES = ("shell.", "input.", "keyboard.", "computer.", "transfer.", "agent.", "chat.", "schedule.", "watch.")
+#: Parameters that choose WHERE something goes: never filled from another task's output.
+NO_REF_PARAMETERS = frozenset({"device", "device_id", "to_device", "from_device", "target_device", "preferred_device"})
+
+_SCHEMA_TYPES = {
+    "string": lambda v: isinstance(v, str),
+    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "boolean": lambda v: isinstance(v, bool),
+    "array": lambda v: isinstance(v, list),
+    "object": lambda v: isinstance(v, dict),
+}
+_SUPPORTED_KINDS = {ValueKind.TEXT, ValueKind.JSON, ValueKind.NUMBER, ValueKind.BOOLEAN, ValueKind.LIST}
+
+#: Metadata key (set by the planner from the capability schema, never by the model) with each referenced parameter's
+#: declared JSON-schema type, so the value can be type-checked when it is known.
+EXPECTED_TYPES_KEY = "ref_param_types"
+
+
+class RefError(ValueError):
+    """A reference that is invalid, refused, or could not be resolved. `code` is stable; the message is for people."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(f"{code}: {message}")
+        self.code = code
+
+
+@dataclass(frozen=True)
+class TaskRef:
+    task: str
+    pointer: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {REF_KEY: {"task": self.task, **({"path": self.pointer} if self.pointer else {})}}
+
+
+def is_ref(value: Any) -> bool:
+    return isinstance(value, dict) and REF_KEY in value
+
+
+def parse_ref(value: Any) -> TaskRef:
+    """`{"$ref": {"task": "<id>", "path": "/json/pointer"}}` exactly; anything else is invalid."""
+    if not isinstance(value, dict) or set(value) != {REF_KEY} or not isinstance(value[REF_KEY], dict):
+        raise RefError("reference_invalid", f'a reference is exactly {{"{REF_KEY}": {{"task": ..., "path": ...}}}}')
+    body = value[REF_KEY]
+    extra = set(body) - {"task", "path"}
+    task, path = body.get("task"), body.get("path", "")
+    if extra or not isinstance(task, str) or not task or not isinstance(path, str):
+        raise RefError("reference_invalid", 'a reference has a "task" id and an optional "path" string only')
+    if path and not path.startswith("/"):
+        raise RefError("reference_invalid", f'path {path!r} must be a JSON Pointer starting with "/"')
+    if len(path) > MAX_POINTER_LEN:
+        raise RefError("reference_invalid", "path is too long")
+    return TaskRef(task=task, pointer=path)
+
+
+def _contains_ref(value: Any, depth: int = 0) -> bool:
+    if depth > 8:
+        return False
+    if isinstance(value, dict):
+        return REF_KEY in value or any(_contains_ref(v, depth + 1) for v in value.values())
+    if isinstance(value, list):
+        return any(_contains_ref(v, depth + 1) for v in value)
+    return False
+
+
+def contains_reference(parameters: Any) -> bool:
+    """True when any parameter value (at any depth) holds a reference. For callers that do not support them."""
+    return isinstance(parameters, Mapping) and any(_contains_ref(v) for v in parameters.values())
+
+
+def find_refs(parameters: Mapping[str, Any]) -> Dict[str, TaskRef]:
+    """The references among a task's top-level parameters. Nested references and too many of them are errors."""
+    refs: Dict[str, TaskRef] = {}
+    for key, value in (parameters or {}).items():
+        if is_ref(value):
+            refs[key] = parse_ref(value)
+        elif _contains_ref(value):
+            raise RefError("reference_invalid", f"parameter {key!r}: a reference must be the whole value, not nested")
+    if len(refs) > MAX_REFS_PER_TASK:
+        raise RefError("reference_invalid", f"at most {MAX_REFS_PER_TASK} references per task")
+    return refs
+
+
+def ref_denied(capability: Optional[str], param: str) -> Optional[str]:
+    """Why a reference may not be used for this parameter (None = allowed)."""
+    cap = capability or ""
+    if cap in BOUND_PARAMETERS or cap.startswith(NO_REF_FAMILIES):
+        return f"{cap} runs only with parameters the user can see in the plan, so it cannot take values from another task"
+    if param in NO_REF_PARAMETERS:
+        return f"parameter {param!r} chooses where something goes, so it must be written in the plan"
+    return None
+
+
+def resolve_pointer(value: Any, pointer: str) -> Any:
+    """Follow a JSON Pointer. Raises RefError(reference_unresolved) when a step does not exist."""
+    if not pointer:
+        return value
+    for raw in pointer.split("/")[1:]:
+        token = raw.replace("~1", "/").replace("~0", "~")
+        if isinstance(value, dict) and token in value:
+            value = value[token]
+        elif isinstance(value, list) and token.isdigit() and int(token) < len(value):
+            value = value[int(token)]
+        else:
+            raise RefError("reference_unresolved", f"path {pointer!r} does not exist in the output (stopped at {token!r})")
+    return value
+
+
+def resolve_parameters(
+    parameters: Mapping[str, Any],
+    outputs: Mapping[str, Any],
+    *,
+    expected_types: Optional[Mapping[str, str]] = None,
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """Replace each reference with the value it points to.
+
+    `outputs` maps a completed task's SPEC id to its output. Returns (resolved parameters, input records). The records
+    say where each value came from and describe it (kind, size, sha256); they never contain the value.
+    Raises RefError on anything that is missing, unsupported, too large or of the wrong type.
+    """
+    refs = find_refs(parameters)
+    resolved = dict(parameters)
+    records: List[Dict[str, Any]] = []
+    for param, ref in refs.items():
+        if ref.task not in outputs:
+            raise RefError("reference_unresolved", f"task {ref.task!r} produced no output to use for {param!r}")
+        value = resolve_pointer(outputs[ref.task], ref.pointer)
+        if value is None or (isinstance(value, (str, list, dict)) and len(value) == 0):
+            raise RefError("reference_unresolved", f"the value for {param!r} from {ref.task!r} is empty")
+        desc = describe_output(value)
+        if desc.kind not in _SUPPORTED_KINDS:
+            raise RefError("reference_kind_unsupported",
+                           f"{param!r} from {ref.task!r} is a {desc.kind.value}; only text, json, numbers, booleans and lists can be passed between tasks")
+        if desc.size_bytes > MAX_INLINE_BYTES:
+            raise RefError("reference_too_large",
+                           f"{param!r} from {ref.task!r} is {desc.size_bytes} bytes (limit {MAX_INLINE_BYTES})")
+        want = (expected_types or {}).get(param)
+        if want in _SCHEMA_TYPES and not _SCHEMA_TYPES[want](value):
+            raise RefError("reference_type_mismatch",
+                           f"{param!r} needs {want} but {ref.task!r}{ref.pointer} is {desc.kind.value}; nothing is converted automatically")
+        resolved[param] = value
+        records.append({"param": param, "from_task": ref.task, "path": ref.pointer, **desc.to_dict()})
+    return resolved, records
+
+
+@contextmanager
+def hide_referenced(params: Iterable[str]) -> Iterator[None]:
+    """While active, traces show these parameter names as a placeholder instead of the value (see observability.sensitive)."""
+    with referenced_parameters(params):
+        yield
