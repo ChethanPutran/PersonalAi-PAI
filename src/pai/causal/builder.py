@@ -18,6 +18,7 @@ from pai.causal.models import CausalEdge, CausalNode, EdgeType, Evidence, NodeKi
 ROOT = "root"
 TASK_PREFIX = "dag.task:"
 DECISION_PREFIXES = ("router.resolve", "orchestrator.route", "device_selector")
+STATE_SPAN = "state.snapshot"
 
 EventLike = Union[Mapping[str, Any], Any]
 
@@ -49,6 +50,8 @@ def _as_dict(ev: EventLike) -> Dict[str, Any]:
 
 
 def _kind_of(name: str) -> NodeKind:
+    if name == STATE_SPAN:
+        return NodeKind.STATE
     if name.startswith(TASK_PREFIX):
         return NodeKind.TASK
     if name.startswith(DECISION_PREFIXES):

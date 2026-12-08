@@ -173,7 +173,7 @@ class CapabilityRouter(Manager):
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
         self._cache.clear()
-        self._rejections.clear()
+        self._rejection_store().clear()
         logger.info("CapabilityRouter shutdown complete")
 
     async def get_status(self,*, user_id: Optional[str] = None) -> Dict[str, Any]:
@@ -191,10 +191,10 @@ class CapabilityRouter(Manager):
         # existing cache-clear logic
         if user_id is None:
             self._cache.clear()
-            self._rejections.clear()
+            self._rejection_store().clear()
         else:
             self._cache.pop(user_id, None)
-            self._rejections.pop(user_id, None)
+            self._rejection_store().pop(user_id, None)
 
         if not self._on_change:
             return
@@ -270,6 +270,11 @@ class CapabilityRouter(Manager):
             )
             return targets
 
+    def _rejection_store(self) -> Dict[str, Dict[str, List[Dict[str, str]]]]:
+        """The trace-only rejection notes. Created on first use so a router built without `__init__` (several tests
+        do that) still works; this store never affects routing."""
+        return self.__dict__.setdefault("_rejections", {})
+
     def _decision_record(
         self, user_id: str, capability: str, ranked: List[CapabilityTarget], preferred_device_id: Optional[str],
     ) -> Dict[str, Any]:
@@ -283,7 +288,7 @@ class CapabilityRouter(Manager):
                  "plugin_version": t.plugin_version, "score": t.score}
                 for i, t in enumerate(ranked[:10])
             ],
-            "rejected": list(self._rejections.get(user_id, {}).get(capability, []))[:10],
+            "rejected": list(self._rejection_store().get(user_id, {}).get(capability, []))[:10],
         }
 
     async def has_capability(self, capability: str, user_id: str) -> bool:
@@ -640,7 +645,7 @@ class CapabilityRouter(Manager):
                 plugin = capable.get(entry["plugin"])
                 for cap in (plugin.capabilities if plugin is not None else []):
                     rejections.setdefault(str(cap), []).append(entry)
-            self._rejections[user_id] = rejections
+            self._rejection_store()[user_id] = rejections
 
             span.set_attribute("capabilities", sorted(index.keys()))
             span.set_attribute(
