@@ -145,7 +145,7 @@ async def test_decompose_returns_clarification_plan(monkeypatch):
 
     class Guard:
         def inspect_request(self, **kw):
-            return SimpleNamespace(memory_block="", history_block="")
+            return SimpleNamespace(user_text=kw.get("user_text", ""), memory_block="", history_block="")
 
         def sanitize_response(self, raw_text, **kw):
             return SimpleNamespace(clean_text=raw_text)

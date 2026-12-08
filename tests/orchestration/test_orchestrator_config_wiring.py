@@ -32,3 +32,8 @@ def test_every_setting_is_consumed_or_listed_as_unused():
         used = f"orchestrator_config.{name}" in src
         assert used or name in KNOWN_UNUSED, f"{name} is not read anywhere: wire it or add it to KNOWN_UNUSED"
         assert not (used and name in KNOWN_UNUSED), f"{name} is used now: remove it from KNOWN_UNUSED"
+
+
+def test_a_setting_nothing_reads_says_so_in_the_settings_editor():
+    for name in KNOWN_UNUSED - {"task_reference_file_staging"}:
+        assert (OrchestratorConfig.model_fields[name].description or "").startswith("No effect"), name

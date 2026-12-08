@@ -12,8 +12,11 @@ import 'package:pai_mobile/ui/plugins/permissions/confirmation_dialog.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../chat/chat_service.dart';
+import '../../chat/chat_attachments.dart';
 import '../../chat/chat_stream.dart';
 import '../../chat/dictation.dart';
+import '../../documents/uploads_api.dart';
+import '../documents/documents_screen.dart' show PickedUpload, browseForDocument;
 import '../../chat/slash_commands.dart';
 import '../shell/pai_shell.dart' show PaiBrandMark;
 import '../theme/theme.dart';
@@ -32,10 +35,18 @@ class ChatScreen extends StatefulWidget {
     required this.deviceId,
     this.statusServiceFactory,
     this.dictation,
+    this.uploads,
+    this.pickAttachment = browseForDocument,
   });
 
   /// Speech-to-text for the mic button. Null uses the device's own recogniser; tests inject a fake.
   final Dictation? dictation;
+
+  /// Where attached files are uploaded first (`POST /documents/uploads`). Null hides the attach button.
+  final DocumentUploadsApi? uploads;
+
+  /// Opens the file browser for one attachment (a fake in tests).
+  final Future<PickedUpload?> Function() pickAttachment;
 
   /// Builds the live-status service for a session. Defaults to the real WebSocket-backed one; tests inject a fake.
   final ChatStatusService Function(ApiClient api, String sessionId)? statusServiceFactory;
@@ -57,6 +68,7 @@ class _ChatScreenState extends State<ChatScreen> {
   late final Dictation _dictation = widget.dictation ?? SpeechDictation();
   bool _dictating = false;
   String _dictationBase = '';
+  ChatAttachmentController? _attachments;
   List<SlashCommand> _commands = kLocalSlashCommands;
   int _commandSel = 0;
   final scrollController = ScrollController();
@@ -76,6 +88,10 @@ void initState() {
   // _initStatusService becomes a no-op.
   _bootstrap();
   controller.addListener(_onInputChanged);
+  final up = widget.uploads;
+  if (up != null) {
+    _attachments = ChatAttachmentController(up)..addListener(_onInputChanged);
+  }
   unawaited(widget.service.listSlashCommands().then((c) {
     if (mounted) setState(() => _commands = c);
   }));
@@ -124,6 +140,8 @@ Future<void> _showConfirmationDialog(PendingConfirmation p) async {
     _dictation.stop();
     scrollController.dispose();
     controller.removeListener(_onInputChanged);
+    _attachments?.removeListener(_onInputChanged);
+    _attachments?.dispose();
     controller.dispose();
     super.dispose();
   }
@@ -281,8 +299,15 @@ Future<void> _loadSessionsAndCurrent() async {
   // -------------------------------------------------------------------
 
   Future<void> _send() async {
-    final text = controller.text.trim();
+    final attach = _attachments;
+    final attached = attach != null && !attach.isEmpty;
+    // Files still uploading, or one that failed (remove it), keep the message from going out half-prepared.
+    if (attached && !attach.readyToSend) return;
+    var text = controller.text.trim();
+    if (text.isEmpty && attached) text = 'Please read the attached file${attach.items.length > 1 ? 's' : ''}.';
     if (text.isEmpty || loading) return;
+    final attachmentIds = attached ? attach.ids : const <String>[];
+    final attachmentNames = attached ? [for (final a in attach.items) a.name] : const <String>[];
 
     controller.clear();
     if (!mounted) return;
@@ -292,6 +317,7 @@ Future<void> _loadSessionsAndCurrent() async {
         role: 'user',
         content: text,
         createdAt: PaiClock.now(),
+        attachments: attachmentNames,
       ));
       loading = true;
     });
@@ -309,7 +335,8 @@ Future<void> _loadSessionsAndCurrent() async {
 
       // The reply streams in token-by-token; `_runTurn` falls back to the
       // plain POST /chat if streaming is unavailable.
-      await _runTurn(text);
+      await _runTurn(text, attachments: attachmentIds);
+      if (attached) await attach.sent();      // the files were for this message: drop the chips and the uploads
 
       // Clear the status bubble now that the reply has arrived. The
       // service also auto-clears after ~800ms if "done" arrives before
@@ -360,7 +387,7 @@ Future<void> _loadSessionsAndCurrent() async {
   /// producing anything; both calls carry the same Idempotency-Key, so the goal
   /// can never run twice. If the stream breaks mid-reply, the partial text stays
   /// and an error note is appended (re-sending would duplicate the turn).
-  Future<void> _runTurn(String text) async {
+  Future<void> _runTurn(String text, {List<String> attachments = const []}) async {
     final key = const Uuid().v4();
     final msgId = 'local-${DateTime.now().microsecondsSinceEpoch}';
     final buf = StringBuffer();
@@ -403,6 +430,7 @@ Future<void> _loadSessionsAndCurrent() async {
         deviceId: widget.deviceId,
         message: text,
         idempotencyKey: key,
+        attachments: attachments,
       )) {
         switch (ev) {
           case ChatStreamStatus():
@@ -438,11 +466,29 @@ Future<void> _loadSessionsAndCurrent() async {
         deviceId: widget.deviceId,
         message: text,
         idempotencyKey: key,
+        attachments: attachments,
       );
       showAssistant(res.message);
     } finally {
       flush?.cancel();
     }
+  }
+
+  Future<void> _attachFile() async {
+    final attach = _attachments;
+    if (attach == null || loading) return;
+    if (!attach.canAddMore) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You can attach up to $kMaxChatAttachments files to a message.')));
+      return;
+    }
+    PickedUpload? f;
+    try {
+      f = await widget.pickAttachment();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the file browser: $e')));
+      return;
+    }
+    if (f != null) await attach.add(f.name, f.bytes);
   }
 
   Future<void> _openVoice() async {
@@ -745,6 +791,12 @@ Future<void> _loadSessionsAndCurrent() async {
           border: Border(top: BorderSide(color: PaiColors.border.withValues(alpha: 0.5))),
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (_attachments != null && !_attachments!.isEmpty)
+            AttachmentChips(
+              key: const Key('attachment-chips'),
+              items: _attachments!.items,
+              onRemove: (a) => _attachments!.remove(a),
+            ),
           SlashCommandMenu(
             key: const Key('slash-menu'),
             commands: _shownCommands,
@@ -753,6 +805,13 @@ Future<void> _loadSessionsAndCurrent() async {
           ),
           Row(
           children: [
+            if (_attachments != null)
+              HudIconButton(
+                key: const Key('attach-file'),
+                tooltip: 'Attach a file',
+                icon: Icons.attach_file,
+                onPressed: loading ? null : _attachFile,
+              ),
             Expanded(
               child: TextField(
                 controller: controller,
@@ -781,10 +840,42 @@ Future<void> _loadSessionsAndCurrent() async {
               icon: Icons.arrow_upward_rounded,
               filled: true,
               active: true,
-              onPressed: loading ? null : _send,
+              onPressed: loading || (_attachments?.uploading ?? false) ? null : _send,
             ),
           ],
         ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The files waiting to be sent with the next message: name, upload progress or failure, and a remove button.
+class AttachmentChips extends StatelessWidget {
+  const AttachmentChips({super.key, required this.items, required this.onRemove});
+  final List<ChatAttachment> items;
+  final ValueChanged<ChatAttachment> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Wrap(spacing: 6, runSpacing: 4, children: [
+          for (final a in items)
+            InputChip(
+              key: Key('attachment-${a.localId}'),
+              avatar: a.uploading
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(a.failed ? Icons.error_outline : Icons.description_outlined,
+                      size: 16, color: a.failed ? scheme.error : null),
+              label: Text(a.failed ? '${a.name}: ${a.error}' : a.name, overflow: TextOverflow.ellipsis),
+              labelStyle: a.failed ? TextStyle(color: scheme.error) : null,
+              onDeleted: () => onRemove(a),
+              deleteButtonTooltipMessage: 'Remove',
+            ),
         ]),
       ),
     );
@@ -904,7 +995,26 @@ class ChatMessageBubble extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                     child: isUser
                         // What the user typed is shown verbatim (never interpreted as markdown).
-                        ? SelectableText(message.content, style: text.bodyLarge)
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SelectableText(message.content, style: text.bodyLarge),
+                              if (message.attachments.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.end, children: [
+                                    for (final n in message.attachments)
+                                      Chip(
+                                        key: Key('sent-attachment-$n'),
+                                        avatar: const Icon(Icons.description_outlined, size: 16),
+                                        label: Text(n, overflow: TextOverflow.ellipsis),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                  ]),
+                                ),
+                            ],
+                          )
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,

@@ -337,7 +337,7 @@ class GoalDecomposer(Lifecycle):
             prompt_parts: Dict[str, str] = {}
             prompt, template = self._render_prompt(
                 sections=prompt_parts,
-                goal=goal,
+                goal=inspection.user_text,        # boundary tokens escaped, like the two blocks below
                 context=context,
                 capabilities=shown,
                 memory_block=inspection.memory_block,

@@ -1397,7 +1397,7 @@ Future<void> _refreshDevicesAfterConnect() async {
 
     // 5. Full app.
     final screens = <Widget>[
-      ChatScreen(service: _chatService!, deviceId: deviceId!),
+      ChatScreen(service: _chatService!, deviceId: deviceId!, uploads: HttpDocumentUploadsApi(api)),
       TasksScreen(
         service: _taskService!,
         live: _taskEventStream,

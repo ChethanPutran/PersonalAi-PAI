@@ -41,13 +41,18 @@ class ChatMessage {
   final String role;  // 'user' | 'assistant'
   final String content;
   final DateTime createdAt;
+  /// Names of the files attached to a user message (the server keeps only names, never the text).
+  final List<String> attachments;
   ChatMessage({required this.id, required this.role,
-    required this.content, required this.createdAt});
+    required this.content, required this.createdAt, this.attachments = const []});
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
     id: j['id'] as String,
     role: j['role'] as String,
     content: j['content'] as String,
     createdAt: DateTime.parse(j['created_at'] as String),
+    attachments: j['attachments'] is List
+        ? [for (final a in j['attachments'] as List) if (a is Map && a['name'] != null) a['name'].toString()]
+        : const [],
   );
 }
 
