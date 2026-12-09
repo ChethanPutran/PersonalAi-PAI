@@ -8,15 +8,24 @@ from pai.tasks.models import TaskStatus
 
 
 _S = {"type": "string"}
+_ALL = {"", "all", "any", "*", "none"}
 _TASK_ROW = {"type": "object", "properties": {"id": _S, "title": _S, "status": _S, "capability": _S, "created_at": _S}}
 
 
 def build_task_capabilities(task_manager) -> list[BuiltinCapability]:
     async def _list(params: Dict[str, Any], *, user_id: str, **_):
-        status = params.get("status")
+        raw = str(params.get("status") or "").strip().lower()
+        if raw in _ALL:
+            status = None                                   # "all" is what a model writes for "no filter"
+        else:
+            try:
+                status = TaskStatus(raw)
+            except ValueError:
+                valid = ", ".join(s.value for s in TaskStatus)
+                raise ValueError(f"unknown task status {raw!r}; use one of: {valid}, or leave it out for all") from None
         tasks = await task_manager.list(
             user_id=user_id,
-            status=TaskStatus(status) if status else None,
+            status=status,
             limit=params.get("limit", 50),
         )
         return {
@@ -45,7 +54,8 @@ def build_task_capabilities(task_manager) -> list[BuiltinCapability]:
             parameters={
                 "type": "object",
                 "properties": {
-                    "status": {"type": "string"},
+                    "status": {"type": "string", "enum": [s.value for s in TaskStatus],
+                               "description": "Only tasks in this state. Leave it out to list every task."},
                     "limit": {"type": "integer", "default": 50},
                 },
             },
