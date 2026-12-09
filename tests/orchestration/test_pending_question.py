@@ -92,3 +92,28 @@ def test_a_question_and_a_failure_replace_each_other_and_need_a_session():
     q.remember_failure(None, "s", "goal", "x")
     q.remember_failure("u", None, "goal", "x")
     assert q.take("u", "s") is None
+
+
+def _orch():
+    o = TaskOrchestrator.__new__(TaskOrchestrator)
+    return o
+
+
+def test_a_failed_run_is_remembered_with_capability_and_status_only():
+    o = _orch()
+    result = {"failed": ["t3"], "results": [
+        {"capability": "browser.navigate", "status": "completed", "output": {"text": "SECRET PAGE"}},
+        {"capability": "files.write", "status": "failed", "error_kind": "denied", "error": "boom"},
+        {"capability": "chat.reply", "status": "completed", "reply": "it failed"}]}
+    o._remember_failed_run(result, "u", "s", "save the page")
+    got = o._pending().take("u", "s")
+    assert got.failed == "browser.navigate completed; files.write failed (denied)" and "SECRET" not in got.failed
+
+
+def test_nothing_is_remembered_for_a_clean_run_a_question_or_a_broken_result():
+    o = _orch()
+    o._remember_failed_run({"failed": [], "results": [{"capability": "files.write", "status": "completed"}]}, "u", "s", "g")
+    o._remember_failed_run({"failed": ["a"], "results": [{"capability": "chat.ask", "awaiting_user": True}]}, "u", "s", "g")
+    o._remember_failed_run({"failed": ["a"], "results": None}, "u", "s", "g")
+    o._remember_failed_run(None, "u", "s", "g")                      # bookkeeping never raises
+    assert o._pending().take("u", "s") is None
