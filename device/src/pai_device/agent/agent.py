@@ -522,7 +522,7 @@ class DeviceAgent:
         # Backend task EVENTS (task.created / started / completed ...) are broadcast to every device of the
         # user. They describe work running ANYWHERE and carry a capability (and sometimes a request_id), so
         # they must never be mistaken for an instruction to run it here.
-        if isinstance(msg_type, str) and msg_type.startswith(("task.", "plan.", "schedule.", "agent.", "transfer.progress")):
+        if isinstance(msg_type, str) and msg_type.startswith(("task.", "plan.", "schedule.", "agent.", "transfer.progress", "managed_server.")):
             logger.debug("Ignoring backend event %s", msg_type)
             return
 
