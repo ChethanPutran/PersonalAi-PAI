@@ -2,7 +2,7 @@
 export const MAX_EVENTS = 500;
 
 export function classifyEvent(type) {
-  if (/failed|error/.test(type)) return 'bad';
+  if (/failed|error|denied|blocked|disconnected/.test(type)) return 'bad';
   if (/completed|finished|done/.test(type)) return 'ok';
   return '';
 }
@@ -17,6 +17,18 @@ export function summarizeEvent(type, data) {
     if (d.status) bits.push(d.status);
     if (d.error) bits.push(`error: ${d.error}`);
     if (d.task_count != null) bits.push(`${d.task_count} nodes`);
+  } else if (/^(device|plugin|managed_server|agent|user|audit)\./.test(type)) {
+    const o = d.operation || {};                       // plugin.operation carries the install/uninstall state in `operation`
+    bits.push(d.name || d.device_name || d.email_domain && `@${d.email_domain}` || '');
+    if (d.device_id || o.device_id) bits.push(`device ${String(d.device_id || o.device_id).slice(0, 8)}`);
+    if (d.user_id) bits.push(`user ${String(d.user_id).slice(0, 8)}`);
+    if (d.plugin_id || o.plugin_id) bits.push(`plugin ${d.plugin_id || o.plugin_id}`);
+    if (o.kind) bits.push(`${o.kind} ${o.status || ''}`.trim());
+    if (d.capability) bits.push(d.capability);
+    if (d.status) bits.push(d.status);
+    if (d.allowed === false || d.allowed === 'deny') bits.push('denied');
+    if (d.reason) bits.push(d.reason);
+    if (d.error || o.error_message) bits.push(`error: ${d.error || o.error_message}`);
   } else {
     bits.push(String(id).slice(0, 8));
     if (d.capability) bits.push(d.capability);

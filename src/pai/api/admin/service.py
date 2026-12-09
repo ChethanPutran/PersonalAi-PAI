@@ -13,6 +13,7 @@ from typing import Any, Awaitable, Dict, List, Optional, Sequence
 from loguru import logger
 
 from pai.api.admin.demos import DEMOS, build_demo
+from pai.api.admin.events import ADMIN_PATTERNS
 from pai.api.admin.models import (
     AdminTask, CapabilityInfo, CapabilityList, DemoKind, DeviceCounts, ExecutorInfo, NodeSpec,
     OverviewResponse, ProcessResources, RunAccepted, RunDagRequest, RunGoalRequest, TaskCounts,
@@ -103,7 +104,7 @@ class AdminService:
     # ------------------------------------------------------------- history
 
     async def start_history(self) -> None:
-        """Record every task.* / dag.* event (from all sessions) to the persistent history, and prune old
+        """Record every admin event (task, DAG, device, plugin, ... from all sessions) to the persistent history, and prune old
         days now and every few hours. Runs for the life of the server whether or not an admin has the page open."""
         if self.history is None or self._history_subs:
             return
@@ -116,7 +117,7 @@ class AdminService:
             except Exception as exc:                    # never let history break the bus
                 logger.debug("admin history record failed: {}", exc)
 
-        self._history_subs = [await bus.subscribe(pattern, record) for pattern in ("task.*", "dag.*")]
+        self._history_subs = [await bus.subscribe(pattern, record) for pattern in ADMIN_PATTERNS]
 
         async def prune_loop() -> None:
             while True:

@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
@@ -93,8 +93,19 @@ def _should_be_admin(email: str, is_first_user: bool) -> bool:
 # Register
 # ============================================================
 
+async def _announce(request: Request, name: str, **data) -> None:
+    """Put a ``user.*`` event on the bus for the admin Events tab. Ids and e-mail domains only, never a password or a
+    full address of an unknown account; best effort, never fails the request."""
+    try:
+        bus = request.app.state.context.orchestrator.event_bus
+        await bus.publish(name, {**data, "client": request.client.host if request.client else None}, distributed=False)
+    except Exception as exc:
+        logger.debug("user event {} not published: {}", name, exc)
+
+
 @router.post("/register", response_model=TokenResponse)
 async def register(
+    request: Request,
     payload: RegisterRequest,
     session: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
@@ -143,6 +154,8 @@ async def register(
         span.set_attribute("user_id", user.id)
         span.set_attribute("is_admin", user.is_admin)
         span.set_attribute("outcome", "created")
+        await _announce(request, "user.registered", user_id=user.id, is_admin=user.is_admin,
+                        email_domain=payload.email.split("@")[-1])
 
         # 5. Issue token
         token = create_access_token(user.id)
@@ -160,6 +173,7 @@ async def register(
 
 @router.post("/login", response_model=TokenResponse)
 async def login(
+    request: Request,
     payload: LoginRequest,
     response: Response,
     session: AsyncSession = Depends(get_db),
@@ -185,6 +199,8 @@ async def login(
             # same 401 as wrong-password — but DO record it in the
             # trace so operators can debug.
             span.set_attribute("outcome", "user_not_found")
+            await _announce(request, "user.login_failed", reason="unknown account",
+                            email_domain=payload.email.split("@")[-1])
             raise HTTPException(401, "Invalid email or password")
 
         span.set_attribute("user_id", user.id)
@@ -193,6 +209,7 @@ async def login(
         matched = await averify_password(payload.password, user.hashed_password)
         if not matched:
             span.set_attribute("outcome", "wrong_password")
+            await _announce(request, "user.login_failed", reason="wrong password", user_id=user.id)
             # Also flag the specific case where the DB row has no hash,
             # which means the seed script wrote to the wrong column.
             if not user.hashed_password:
@@ -208,6 +225,7 @@ async def login(
 
         span.set_attribute("is_admin", user.is_admin)
         span.set_attribute("outcome", "success")
+        await _announce(request, "user.login", user_id=user.id, is_admin=user.is_admin)
 
         token = create_access_token(user.id)
 

@@ -83,7 +83,8 @@
 .ev { display: grid; grid-template-columns: 92px 150px minmax(0, 1fr); gap: var(--s-3); padding: 6px var(--s-5); border-bottom: 1px solid var(--line); align-items: baseline; }
 .ev:hover { background: var(--bg-3); }
 .ev .time { color: var(--text-faint); } .ev .type { font-weight: 600; } .ev .body { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ev .type.task { color: var(--info); } .ev .type.dag { color: var(--accent); } .ev .type.bad { color: var(--danger); } .ev .type.ok { color: var(--ok); }
+.ev .type.task { color: var(--info); } .ev .type.dag { color: var(--accent); } .ev .type.device { color: var(--ok); } .ev .type.plugin { color: var(--warn, var(--info)); } .ev .type.managed_server { color: var(--accent); } .ev .type.user { color: var(--info); } .ev .type.audit { color: var(--text-dim, var(--info)); } .ev .type.agent { color: var(--accent); }
+.ev .type.bad { color: var(--danger); } .ev .type.ok { color: var(--ok); }
 .ev.open .body { white-space: pre-wrap; word-break: break-all; }
 .filter-chip { height: 28px; padding: 0 var(--s-3); border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--bg-2); color: var(--text-dim); font-size: var(--fs-sm); }
 .filter-chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }

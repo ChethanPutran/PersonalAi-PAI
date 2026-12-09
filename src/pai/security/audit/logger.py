@@ -23,7 +23,13 @@ class AuditLogger:
         self,repository, logger_instance=None
     ) -> None:
         self._logger = logger_instance or logger
+        self._listeners: list = []
         self.repository = repository
+
+    def add_listener(self, fn) -> None:
+        """``fn(event)`` is called for every recorded event (e.g. the admin Events tab). It must not raise or block;
+        an exception in a listener is swallowed so auditing never fails because of it."""
+        self._listeners.append(fn)
 
     def record(
         self,
@@ -74,6 +80,11 @@ class AuditLogger:
             event.device_id,
             event.reason,
         )
+        for fn in list(self._listeners):
+            try:
+                fn(event)
+            except Exception:                      # a listener must never break auditing
+                logger.debug("audit listener failed", exc_info=True)
 
         return event
 
