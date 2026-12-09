@@ -52,7 +52,7 @@ export function statusChip(status, label) {
 }
 
 export function btn(label, { variant = '', ic = '', size = '', onclick, title, disabled = false, ariaLabel } = {}) {
-  const el = h('button', { class: `btn ${variant} ${size}`.trim(), type: 'button', title, 'aria-label': ariaLabel || (label ? undefined : title),
+  const el = h('button', { class: `btn ${variant} ${size}${!label && ic ? ' icon' : ''}`.replace(/\s+/g, ' ').trim(), type: 'button', title, 'aria-label': ariaLabel || (label ? undefined : title),
                            disabled, onclick }, ic ? icon(ic) : null, label ? h('span', {}, label) : null);
   return el;
 }

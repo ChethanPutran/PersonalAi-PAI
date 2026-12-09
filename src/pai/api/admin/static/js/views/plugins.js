@@ -22,7 +22,7 @@ export async function mount(container, ctx) {
     if (!data) { body.append(error ? errorState(error, () => ctx.adminData.refresh()) : h('div', { class: 'empty-inline', role: 'status' }, 'Loading…')); return; }
     const plugins = data.plugins || [];
     if (!plugins.length) { body.append(h('div', { class: 'empty-inline' }, 'No plugins in catalog.')); return; }
-    body.append(h('div', { class: 'table-wrap table-scroll' }, h('table', { class: 'data', id: 'plugins-table' },
+    body.append(h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'plugins-table' },
       h('thead', {}, h('tr', {}, ['Plugin', 'Version', 'Platforms', 'Installs', 'Enabled', 'Details'].map((c) => h('th', { scope: 'col', class: c === 'Installs' || c === 'Enabled' ? 'num' : '' }, c)))),
       h('tbody', {}, plugins.map((p) => {
         return h('tr', {}, h('td', {}, h('strong', {}, p.name), h('span', { class: 'sub-line' }, h('code', {}, p.id))),
