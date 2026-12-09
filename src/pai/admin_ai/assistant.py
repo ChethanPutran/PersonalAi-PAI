@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional
 
@@ -28,6 +29,18 @@ MAX_HISTORY_CHARS = 4000
 MAX_OBSERVATION = 6000
 MAX_FORMAT_ERRORS = 2
 MAX_TOKENS = 1500
+
+
+_ANSWER = re.compile(r'"tool"\s*:\s*"answer".*?"text"\s*:\s*"(.*)', re.S)
+
+
+def _salvage_answer(raw: str) -> str:
+    """The answer text out of a reply that is not valid JSON (models put raw newlines and quotes inside a diff)."""
+    m = _ANSWER.search(raw or "")
+    if not m:
+        return ""
+    body = re.sub(r'"(\s*\})+\s*(```)?\s*$', "", m.group(1).rstrip())
+    return body.replace("\\n", "\n").replace('\\"', '"').replace("\\t", "\t").strip()
 
 
 class AdminAssistant:
@@ -82,6 +95,10 @@ class AdminAssistant:
             except ProtocolError as exc:
                 if raw.strip() and "{" not in raw:      # plain prose: take it as the answer rather than loop
                     yield {"type": "answer", "text": self._clean(raw)}
+                    return
+                salvaged = _salvage_answer(raw)         # an answer whose JSON broke on a raw newline/quote (a diff)
+                if salvaged:
+                    yield {"type": "answer", "text": self._clean(salvaged)}
                     return
                 format_errors += 1
                 if format_errors > MAX_FORMAT_ERRORS:

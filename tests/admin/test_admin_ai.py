@@ -209,3 +209,10 @@ def test_a_symlink_out_of_the_source_folders_is_not_followed(tmp_path):
     from pai.admin_ai.source import SourceError
     with pytest.raises(SourceError):
         SourceReader(tmp_path).read({"path": "src/pai/link.py"})
+
+
+def test_an_answer_whose_json_broke_on_a_raw_diff_is_still_delivered():
+    from pai.admin_ai.assistant import _salvage_answer
+    raw = '{"thought": "x", "action": {"tool": "answer", "args": {"text": "Fix:\n```diff\n- a = \\"x\\"\n+ a = 1\n```"}}}'
+    assert _salvage_answer(raw) == 'Fix:\n```diff\n- a = "x"\n+ a = 1\n```'
+    assert _salvage_answer('{"action": {"tool": "search_code"}}') == ""

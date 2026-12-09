@@ -83,7 +83,15 @@ class SourceReader:
         if ".." in Path(base).parts:
             raise SourceError("path must be inside the repository")
         roots = [self.root / base] if base else [self.root / d for d in SOURCE_DIRS] + [self.root / f for f in SOURCE_FILES]
+        words = q.lower().split()
         needle, hits, scanned = q.lower(), [], 0
+        phrase_hits = self._scan(roots, lambda t: needle in t)
+        # No line has the whole phrase: fall back to lines containing every word (a description is not an exact string).
+        found, truncated = phrase_hits if phrase_hits[0] or len(words) < 2 else self._scan(roots, lambda t: all(w in t for w in words))
+        return {"query": q, "matches": found, "truncated": truncated}
+
+    def _scan(self, roots, match) -> tuple:
+        hits, scanned = [], 0
         for r in roots:
             for p in ([r] if r.is_file() else sorted(r.rglob("*")) if r.is_dir() else []):
                 if not p.is_file() or not self._allowed(p):
@@ -95,10 +103,10 @@ class SourceReader:
                     if p.stat().st_size > MAX_FILE_BYTES:
                         continue
                     for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                        if needle in line.lower():
+                        if match(line.lower()):
                             hits.append({"path": p.relative_to(self.root).as_posix(), "line": n, "text": mask(line.strip())[:200]})
                             if len(hits) >= MAX_MATCHES:
-                                return {"query": q, "matches": hits, "truncated": True}
+                                return hits, True
                 except OSError:
                     continue
-        return {"query": q, "matches": hits, "truncated": False}
+        return hits, False
