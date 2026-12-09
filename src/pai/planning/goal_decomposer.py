@@ -143,6 +143,27 @@ class PlanValidationError(ValueError):
     plan again once with the message as feedback."""
 
 
+class DeviceCannotDo(PlanValidationError):
+    """The goal names a device that does not offer a capability the plan needs there.
+
+    Not fixed by planning again: the model would move the step to another device and the result would land somewhere
+    the user did not ask for. The Planner turns it into a question (`chat.ask`) with the alternatives as options."""
+
+    def __init__(self, task_id: str, device: str, capability: str, alternatives: List[str]):
+        self.device = device
+        self.capability = capability
+        self.alternatives = alternatives
+        names = ", ".join(alternatives) or "none"
+        super().__init__(f"Task {task_id}: device {device!r} does not offer {capability}. Devices that do: {names}")
+
+    def question(self) -> str:
+        if self.alternatives:
+            return (f"{self.device} can't do {self.capability} (the plugin that provides it is not installed or enabled "
+                    f"there). Do it on another device instead, or cancel?")
+        return (f"{self.device} can't do {self.capability} and none of your devices offers it (the plugin is not "
+                f"installed or enabled). Enable it and ask again, or cancel?")
+
+
 class ClarificationNeeded(ValueError):
     """Planning is blocked on information only the user can give.
 
@@ -594,9 +615,8 @@ class GoalDecomposer(Lifecycle):
         device = by_name[0]
         offering = {t.get("device_id") for t in targets}
         if offering and device["id"] not in offering:
-            names = ", ".join(sorted(d["name"] for d in devices if d["id"] in offering)) or "none"
-            raise ValueError(f"Task {task_id}: device {device['name']!r} does not offer {capability}. "
-                             f"Devices that do: {names}")
+            alternatives = sorted(d["name"] for d in devices if d["id"] in offering)
+            raise DeviceCannotDo(task_id, device["name"], capability, alternatives)
         return device["id"]
 
     @staticmethod

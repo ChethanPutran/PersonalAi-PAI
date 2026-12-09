@@ -300,3 +300,25 @@ def test_a_schedule_cannot_use_another_tasks_output():
         object(), user_id="u", capability="files.write", plugin_id="files", device_id="d",
         executor_id="device_executor", parameters={"path": "/p", "content": ref("a")}))
     assert pf.effect == "deny" and "another task" in pf.reason
+
+
+# A device answers {"ok": true, "data": {...}}; the manifest outputSchema (and the planner's `result:` line) describe
+# only `data`. Trace 31f34878: the plan said /text, the real output had it at /data/text, and the step failed.
+BROWSER_RESULT = {"ok": True, "data": {"ok": True, "url": "https://github.com/x", "status": 200, "title": "x", "text": "profile page"}}
+
+
+def test_a_reference_reads_inside_the_device_envelope_as_the_manifest_describes_it():
+    resolved, records = resolve_parameters({"text": ref("t1", "/text")}, {"t1": BROWSER_RESULT})
+    assert resolved["text"] == "profile page" and records[0]["path"] == "/text"
+
+
+def test_the_envelope_path_and_a_top_level_key_still_work():
+    assert resolve_parameters({"text": ref("t1", "/data/text")}, {"t1": BROWSER_RESULT})[0]["text"] == "profile page"
+    assert resolve_parameters({"ok": ref("t1", "/ok")}, {"t1": BROWSER_RESULT})[0]["ok"] is True
+
+
+def test_an_output_that_is_not_an_envelope_is_unchanged_and_a_missing_path_still_fails():
+    plain = {"data": "not a dict", "text": "hello"}
+    assert resolve_parameters({"text": ref("t1", "/text")}, {"t1": plain})[0]["text"] == "hello"
+    with pytest.raises(RefError, match="does not exist"):
+        resolve_parameters({"text": ref("t1", "/nope")}, {"t1": BROWSER_RESULT})
