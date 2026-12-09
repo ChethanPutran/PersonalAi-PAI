@@ -115,6 +115,7 @@ async def test_a_live_group_that_fails_leaves_the_running_system_as_it_was(tmp_p
     ctx, new = make(tmp_path)
     router = ctx.orchestrator.planner.llm
     router_before = (router.default_route.model, set(router._routes))
+    new.llm_provider.provider = "airouter"                                                      # a hosted provider (the local one needs no key; config/overrides.yaml may select it)
     new.llm_provider.api_key = None                                                            # the provider cannot be built without a key
     new.llm_routes["planner"] = "x/changed"
     new.admin.history_retention_days = 4                                                       # an unrelated live group still applies
