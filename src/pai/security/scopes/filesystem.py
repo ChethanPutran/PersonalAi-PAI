@@ -10,6 +10,29 @@ def request_paths(parameters) -> list[str]:
     return [str(parameters[k]) for k in PATH_KEYS if parameters.get(k)]
 
 
+def infer_device_home(entries) -> str | None:
+    """The device user's home, read from the owner's OWN settings (never from the request).
+
+    ``~`` in a device's allowed/denied folders means the DEVICE's home, not the backend's (the backend
+    runs as another user, often in a container). When the owner's entries also name an absolute folder
+    under ``/home/<user>`` or ``/Users/<user>``, that user's home is the answer, if it is unambiguous.
+    """
+    homes = set()
+    for e in entries:
+        parts = Path(str(e)).parts
+        if len(parts) >= 3 and parts[0] == "/" and parts[1] in ("home", "Users"):
+            homes.add("/".join(parts[:3]).replace("//", "/"))
+    return homes.pop() if len(homes) == 1 else None
+
+
+def _expand(entry: str, home: str | None) -> Path | None:
+    """Resolve one configured folder; ``~`` is the device's home when known, else (legacy) this process's."""
+    e = str(entry)
+    if home and (e == "~" or e.startswith("~/")):
+        e = home + e[1:]
+    return Path(e).expanduser().resolve(strict=False)
+
+
 class FilesystemScope:
     @staticmethod
     def evaluate(request, permission):
@@ -27,9 +50,17 @@ class FilesystemScope:
         allowed = request.context.get("filesystem_roots", [])
         if not allowed:
             return ScopeResult(False, "No filesystem roots configured", {})
-        roots = [Path(p).expanduser().resolve(strict=False) for p in allowed]
-        targets = [Path(p).expanduser().resolve(strict=False) for p in paths]
-        denied = [Path(p).expanduser().resolve(strict=False) for p in request.context.get("filesystem_denied", [])]
+        denied_in = list(request.context.get("filesystem_denied", []))
+        home = request.context.get("device_home") or infer_device_home([*allowed, *denied_in])
+        roots = [_expand(p, home) for p in allowed]
+        # A '~' folder the user excluded whose home is unknown cannot be placed: exclude every path with that tail.
+        unplaced = [Path(str(d)[2:]).parts for d in denied_in if str(d).startswith("~/") and not home]
+        targets = [_expand(p, home) for p in paths]
+        denied = [_expand(p, home) for p in denied_in]
+        tail_blocked = [t for t in targets for u in unplaced if u and tuple(t.parts[-len(u):]) == tuple(u)]
+        if tail_blocked:
+            return ScopeResult(False, "Path is in a folder you excluded in this plugin's settings",
+                               {"path": str(tail_blocked[0])})
         blocked = [t for t in targets if any(t == d or d in t.parents for d in denied)]
         if blocked:
             return ScopeResult(False, "Path is in a folder you excluded in this plugin's settings",
