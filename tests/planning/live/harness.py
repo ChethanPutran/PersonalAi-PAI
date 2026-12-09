@@ -1,0 +1,173 @@
+"""Builds the REAL planner stack for the live tests: only the model endpoint and the user's devices are supplied.
+
+What is real: the planning model call, the `planning.goal_decomposition` prompt (current version), `GoalDecomposer`
+(parsing, normalizing, parameter checks, clarification), `PlanVerifier` (+ goal coverage), the plugin manifests in
+`plugin_registry/plugins`, the built-in capabilities (a snapshot, `builtin_catalog.json`, made by
+`scripts/export_planner_catalog.py`) and `CapabilityRouter`'s own index and schema code. What is stood in: the device
+list (the layout below mirrors the dev stack) and the per-device "installed and enabled" state.
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import urllib.parse
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace as NS
+from typing import Dict, List, Set
+from unittest.mock import AsyncMock, MagicMock
+
+from pai.common.enums.task import TaskType
+from pai.config.models.llm import LLMProviderConfig
+from pai.config.models.prompts import PromptRegistryConfig, PromptsGuardConfig
+from pai.devices.models import DeviceStatus
+from pai.llm.router import LLMRouter
+from pai.orchestration.builtin_capabilities import BuiltinCapability, BuiltinCapabilityRegistry
+from pai.orchestration.capability_router import CapabilityRouter, _DeviceInstall
+from pai.planning.planner import Planner
+from pai.plugins.manager import PluginManager
+from pai.plugins.packager import PluginPackager
+from pai.plugins.store import LocalArtifactStore
+from pai.prompts.registry import PromptRegistry
+from pai.prompts.tracker import PromptVersionTracker
+from pai.security.guards.llm_guard import PromptGuard
+
+ROOT = Path(__file__).resolve().parents[3]
+USER_ID = "live-user"
+SESSION_ID = "live-session"
+
+LLM_URL = os.environ.get("PAI_LIVE_LLM_URL", "http://127.0.0.1:8001/v1")
+LLM_MODEL = os.environ.get("PAI_LIVE_LLM_MODEL", "Qwen/Qwen3-32B-AWQ")
+
+# The dev stack's devices and what is installed + enabled on each (as in the failing trace e3db6e91).
+LAPTOP = "31eeec7e-e46c-4454-976f-b285f94afd5f"
+CATANZARO = "f18f743e-d37f-4c43-ba38-ff9bd1758500"
+CLOUD = "e5fc7753f1b74fde90d3d9d273c8c858"
+DEVICES = (
+    # id, name, type, enabled plugin ids
+    (LAPTOP, "PAI Chethan-Aspire-A514-53G", "desktop",
+     ("camera_linux", "computer_control_linux", "desktop", "files", "shell")),
+    (CATANZARO, "catanzaro", "server", ("browser_linux", "files_server")),
+    (CLOUD, "My cloud server", "server", ("browser_linux",)),
+)
+USER_ENABLED_PLUGINS = {"agent", "browser_linux", "camera_linux", "computer_control_linux", "desktop", "files", "files_server", "shell"}
+
+
+HISTORY: Dict[str, List[NS]] = {}      # session id -> earlier turns the planner is shown (set by a test)
+
+
+class FakeChatRepo:
+    """Serves canned conversation history by session id; the planner reads it exactly like the real repository."""
+
+    async def recent_messages(self, session_id, *, user_id=None, limit=10):
+        return list(HISTORY.get(session_id, []))[-limit:]
+
+
+def turn(role: str, content: str) -> NS:
+    return NS(role=role, content=content)
+
+
+def llm_reachable(timeout: float = 2.0) -> bool:
+    u = urllib.parse.urlparse(LLM_URL)
+    try:
+        with socket.create_connection((u.hostname, u.port or 80), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _builtin_registry() -> BuiltinCapabilityRegistry:
+    data = json.loads((Path(__file__).with_name("builtin_catalog.json")).read_text())
+    reg = BuiltinCapabilityRegistry()
+
+    async def _never(*_a, **_k):                       # the planner only reads descriptions and schemas
+        raise AssertionError("a live planning test must never run a capability")
+
+    for cap_id, e in data["capabilities"].items():
+        meta = data["meta"].get(cap_id, {})
+        reg.register(BuiltinCapability(
+            id=cap_id, description=e.get("description") or "", parameters=e.get("parameters") or {}, handler=_never,
+            task_type=TaskType(e.get("task_type") or "one_shot"), timeout_seconds=e.get("timeout_seconds"),
+            plugin_id=meta.get("plugin_id", "builtin"), requires_user_enable=bool(e.get("requires_user_enable")),
+            requires_confirmation=bool(meta.get("requires_confirmation")), output=e.get("output")))
+    return reg
+
+
+async def build_router(tmp: Path) -> CapabilityRouter:
+    pkgs = tmp / "pkgs"
+    pkgs.mkdir(exist_ok=True)
+    pm = PluginManager(event_bus=None, plugin_registry_dir=ROOT / "plugin_registry" / "plugins",
+                       artifact_store=LocalArtifactStore(pkgs), packager=PluginPackager(pkgs), session_factory=None)
+    await pm.registry.initialize()
+    versions: Dict[str, str] = {}
+    for info in pm.get_catalog():
+        if not getattr(info, "builtin", False) and "linux" in str(getattr(info, "platform", "linux")):
+            versions[info.id] = info.version
+    devices = [NS(id=i, name=n, device_type=t, platform="linux", status=DeviceStatus.ONLINE, user_id=USER_ID,
+                  app_version=None) for i, n, t, _ in DEVICES]
+    dm = MagicMock()
+    dm.list_devices = AsyncMock(return_value=devices)
+    router = CapabilityRouter(pm, dm, session_factory=None, builtin_registry=_builtin_registry())
+    state = {i: {p: _DeviceInstall(versions[p]) for p in plugins if p in versions} for i, _n, _t, plugins in DEVICES}
+    router._user_enabled_plugin_ids = AsyncMock(return_value=set(USER_ENABLED_PLUGINS))
+    router._device_enabled_plugin_ids = AsyncMock(return_value=state)
+    return router
+
+
+async def build_planner(tmp: Path) -> Planner:
+    cfg = LLMProviderConfig(provider="local", base_url=LLM_URL, model_name=LLM_MODEL, temperature=0.2,
+                            max_tokens=4096, timeout=180, max_retries=1)
+    llm = LLMRouter(default_config=cfg)
+    llm.register_route("planner", llm.default_route.provider, LLM_MODEL)
+    router = await build_router(tmp)
+    planner = Planner(
+        event_bus=None, llm_router=llm, capability_router=router, memory_manager=None, chat_repo=FakeChatRepo(),
+        prompt_registry=PromptRegistry(PromptRegistryConfig(root=str(ROOT / "prompts"), frozen=True)),
+        prompt_tracker=PromptVersionTracker(session_factory=None, enabled=False),
+        prompt_guard=PromptGuard(PromptsGuardConfig()))
+    # The same switches the orchestrator sets from config/overrides.yaml (task references on, retrieval off).
+    planner.goal_decomposer.task_references = True
+    planner.verifier.task_references = True
+    await planner.goal_decomposer.initialize()
+    return planner
+
+
+@dataclass
+class PlanView:
+    """The plan as the tests read it."""
+    plan: object
+
+    @property
+    def tasks(self):
+        return list(self.plan.tasks)
+
+    @property
+    def capabilities(self) -> List[str]:
+        return [t.capability for t in self.tasks]
+
+    @property
+    def tool_capabilities(self) -> List[str]:
+        return [t.capability for t in self.tasks if t.capability not in ("chat.reply", "chat.ask")]
+
+    def tasks_of(self, capability: str):
+        return [t for t in self.tasks if t.capability == capability]
+
+    @property
+    def asks_a_question(self) -> bool:
+        return any(t.capability == "chat.ask" for t in self.tasks)
+
+    def describe(self) -> str:
+        return json.dumps([{"id": t.id, "cap": t.capability, "params": t.parameters, "after": t.depends_on,
+                            "device": t.preferred_device} for t in self.tasks], indent=1, default=str)
+
+    def references(self, task) -> Set[str]:
+        return self.reads_from(task)
+
+    def reads_from(self, task) -> Set[str]:
+        """Ids of the tasks whose output `task` takes through a $ref parameter."""
+        out: Set[str] = set()
+        for v in (task.parameters or {}).values():
+            if isinstance(v, dict) and isinstance(v.get("$ref"), dict) and v["$ref"].get("task"):
+                out.add(v["$ref"]["task"])
+        return out
