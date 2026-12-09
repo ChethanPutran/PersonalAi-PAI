@@ -177,3 +177,41 @@ Three larger pieces of work. Ideas 1 and 3 share the event log: every memory/fac
 - [ ] **Benchmark**: LongMemEval and LoCoMo, plus a small own set on knowledge updates, contradictions and temporal questions; report accuracy by question type, not just overall.
 - [ ] **Link to PAI**: this is PAI's memory layer; map the idea 1 event log onto it (every fact change is an event).
 - [x] Known failing tests: all fixed (stale memory test rewritten, model-name test, admin history cache, consent `conftest` import, leak tests, the Flutter Plugins/voice/chat goldens, analyzer clean). See CLAUDE.md "Tests" for what to avoid.
+
+## What is left (as of 2026-12-09)
+
+### Backend (can be done without a running stack)
+- [ ] Trace privacy: the same check for the future `inputs` record, once it exists.
+- [ ] Request-failure explainer: an optional language-model explainer for "why did this fail". It needs a new versioned prompt, the prompt guard, and counting in the user's usage.
+- [ ] Planner replay: replay the planner step for a recorded request. This needs the planner call, the capability catalog shown to the planner, and the resolved model and route recorded at run time.
+- [ ] Planner prompt size: send full parameter schemas only for the chosen capabilities.
+- [ ] Capability retrieval: an embedding ranker, as a follow-up to the word-matching one. Turning on `capability_retrieval` and comparing traces needs real traffic.
+- [ ] Transfers: transfer state is held in memory, so a server restart cancels in-flight transfers. There is also no free-space check before receiving, and folders and files over 1 GiB are unsupported.
+- [ ] Watches: `watch.create` has no decision yet on whether it should ask for approval.
+- [ ] Task-reference follow-ups:
+  - [ ] tainted text reaching actions that don't ask, such as `notifications.send`
+  - [ ] an `x-pai-no-ref` manifest keyword
+  - [ ] causal data lineage
+  - [ ] shape declarations for `input.*`, which nothing reads, so low priority
+
+### Needs your decision
+- [ ] Saved settings on reconnect: should a device apply the server's saved plugin settings even if a live settings update was refused?
+- [ ] Retrying a cut-off agent call: automatic retry for safe read-only calls? Today the resumed model is only told the call was interrupted.
+
+### Needs a running stack or a phone (cannot be verified in the sandbox)
+- [ ] References flag: turn on the task-references flag and compare real traces.
+- [ ] Real search relevance: with the embedding model on real documents.
+- [ ] PDF extraction on Linux: `pypdf` is not installed in the sandbox, so it is untested.
+- [ ] Android storage writes: shared-folder writes on Android 10 and older.
+- [ ] Reopen prompt and floating button: the overlay behaviour on a real phone.
+- [ ] Android PDF text extraction: needs a native library.
+
+### Frontend (Flutter app)
+- [ ] Notifications and settings: show `untrusted_inputs` in the approval dialog, open the agent screen from a push, and show a corrupt-settings notice from the device.
+- [ ] Reports and chat: a crash-reports screen, a screen for one's own failed requests, and images in the chat box.
+- [ ] Watches: an app screen for them, plus Android and Linux-app support.
+- [ ] Transfers: a "send a file" button with a file picker.
+
+### Larger infrastructure work
+- [ ] Auto-update: a signed webhook with rollback for the server, `pai-device` self-update with crash-loop detection, app updaters, and an `update.available` broadcast.
+- [ ] Release pipeline: extend it to cover the runtime, not just plugins.
