@@ -7,6 +7,7 @@ import re
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+import contextvars
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -127,6 +128,11 @@ def _oa_message(m: LLMMessage) -> Dict[str, Any]:
 def _model_id(model: Any) -> str:
     """Wire id of a model (enum -> its value, anything else -> str)."""
     return str(getattr(model, "value", model))
+
+
+# The admin "LLM test" window sets this to a dict; an OpenAI-compatible provider then stores the request body it really
+# sent and the raw reply there (never headers, so no key). One dict per asyncio task: concurrent calls cannot mix.
+wire_capture: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("llm_wire_capture", default=None)
 
 
 # ---------------------------------------------------------------------------
@@ -1141,6 +1147,9 @@ class OpenRouterProvider(LLMProvider):
             payload["max_tokens"] = request.max_tokens
         payload.update(self._provider_payload())
         payload.update(_extra_kwargs(request))
+        capture = wire_capture.get()
+        if capture is not None:
+            capture["request"] = {"url": self._endpoint, "body": payload}
 
         self._trace_llm(model=model, prompt=prompt)
 
@@ -1184,6 +1193,8 @@ class OpenRouterProvider(LLMProvider):
 
         duration_ms = (time.perf_counter() - t0) * 1000
         data = response.json()
+        if capture is not None:
+            capture["response"] = {"status": response.status_code, "body": data}
         choice = data["choices"][0]
 
         raw_content = choice["message"].get("content")

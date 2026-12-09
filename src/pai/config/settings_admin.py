@@ -187,6 +187,10 @@ def write_overrides(path: str | Path, data: Mapping[str, Any]) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(HEADER)
             yaml.safe_dump(dict(data), f, sort_keys=False, allow_unicode=True, default_flow_style=False)
+        # mkstemp makes the file 0600. In Docker the backend's uid owns it and the config folder is bind-mounted from the
+        # host, so the person (and `pai`, `pai-validate-config`, pytest on the host) could no longer read it. It holds no
+        # secrets (those stay in .env), so make it world-readable like config.yaml.
+        os.chmod(tmp, 0o644)
         os.replace(tmp, p)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)

@@ -233,3 +233,12 @@ def test_unknown_nested_keys_are_refused_but_free_form_maps_and_nested_objects_w
     with pytest.raises(S.SettingsError, match="refused"):                       # a secret smuggled inside an object is still refused
         apply({"voice": {"airouter": {"api_key": "sk-leak"}}})
     assert S.freeform_paths(SCHEMA) >= {"llm_routes", "llm_pricing"}
+
+
+def test_saved_overrides_are_readable_by_other_users(tmp_path):
+    """In Docker the backend (another uid) writes this file into a folder bind-mounted from the host: 0600 would lock the host out."""
+    p = tmp_path / "overrides.yaml"
+    S.write_overrides(p, {"llm_routes": {"planner": "a/b"}})
+    assert (p.stat().st_mode & 0o777) == 0o644
+    S.write_overrides(p, {"llm_routes": {"planner": "c/d"}})            # a rewrite keeps it
+    assert (p.stat().st_mode & 0o777) == 0o644

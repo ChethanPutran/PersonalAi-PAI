@@ -131,3 +131,29 @@ async def test_hosted_providers_do_not_get_the_field():
     seen = attach(p)
     await p.generate(req())
     assert "chat_template_kwargs" not in body(seen)
+
+
+@pytest.mark.asyncio
+async def test_wire_capture_holds_the_real_body_and_raw_reply_but_no_key():
+    from pai.llm.provider import wire_capture
+    p = make(api_key="secret")
+    attach(p)
+    cap: dict = {}
+    token = wire_capture.set(cap)
+    try:
+        await p.generate(req())
+    finally:
+        wire_capture.reset(token)
+    assert cap["request"]["url"].endswith("/v1/chat/completions")
+    assert cap["request"]["body"]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert cap["response"]["status"] == 200 and cap["response"]["body"]["choices"][0]["message"]["content"] == "hello"
+    assert "secret" not in repr(cap)
+
+
+@pytest.mark.asyncio
+async def test_without_a_capture_nothing_is_stored():
+    from pai.llm.provider import wire_capture
+    p = make()
+    attach(p)
+    await p.generate(req())
+    assert wire_capture.get() is None

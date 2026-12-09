@@ -16,14 +16,17 @@ from loguru import logger
 
 from pai.api.admin.events import AdminEventStream, admin_sse
 from pai.api.admin.models import (
-    AdminTask, CapabilityList, DagListResponse, DemoKind, ErrorDetail, KillTaskResponse, LlmTestRequest,
+    AdminTask, CapabilityList, DagListResponse, DemoKind, ErrorDetail, KillTaskResponse, LlmRunRequest, LlmTestRequest,
     NodeKillResponse, OverviewResponse, RunAccepted, RunDagRequest, RunGoalRequest, SttResponse,
     TaskActionResponse, TaskPage, TtsRequest, VoiceStatus,
 )
 from pai.api.admin.service import AdminError, AdminService
 from pai.api.dependencies import get_current_admin
 from pai.app_context import PAIAppContext, get_app_context
+from pai.common.enums.llm import LLMModel
+from pai.llm.cost import current_user
 from pai.llm.models import LLMMessage, LLMRequest
+from pai.llm.provider import wire_capture
 from pai.planning.dag_models import CancelOutcome, DagSnapshot, KillRunResult
 from pai.tasks.lifecycle import InvalidTaskTransition
 from pai.tasks.models import TaskStatus
@@ -339,6 +342,97 @@ async def test_stt(request: Request, sample_rate: int = Query(16000, ge=8000, le
     svc.audit(admin_id, "test_stt", bytes=len(raw), provider=v.stt.name)
     return SttResponse(text=text, audio_seconds=round(len(pcm) / 2 / STT_TARGET_RATE, 2),
                        elapsed_ms=round((time.perf_counter() - t0) * 1000, 1), provider=v.stt.name)
+
+
+_LLM_TEST_ROLES = ("default", "planner", "chat", "agent", "vision")
+_WIRE_LIMIT = 64 * 1024
+
+
+def _bounded(value: Any, limit: int = _WIRE_LIMIT) -> Any:
+    """The JSON as is, unless it is longer than `limit` characters: then its start as text (the window must stay small)."""
+    import json
+    try:
+        text = json.dumps(value, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return {"truncated": True, "text": str(value)[:limit]}
+    return value if len(text) <= limit else {"truncated": True, "text": text[:limit]}
+
+
+@router.get("/test/llm/info")
+async def test_llm_info(admin_id: str = Depends(get_current_admin),
+                        svc: AdminService = Depends(get_admin_service)) -> Dict[str, Any]:
+    """What each role of the LLM test window resolves to right now (provider, model) and whether the provider has a
+    thinking switch. Read-only, no model call."""
+    llm = svc.orchestrator.planner.llm
+    roles = []
+    for role in _LLM_TEST_ROLES:
+        try:
+            r = llm.resolve_route(None if role == "default" else role)
+            provider = str(getattr(r.provider, "value", r.provider))
+            model = str(getattr(r.model, "value", r.model) or "")
+            thinking = getattr(getattr(llm.get_provider(provider), "config", None), "thinking", None)
+            roles.append({"role": role, "provider": provider, "model": model,
+                          "thinking": thinking if provider == "local" else None})
+        except Exception as exc:                          # a half-configured router must not break the page
+            roles.append({"role": role, "provider": "", "model": "", "thinking": None, "error": str(exc)[:200]})
+    return {"roles": roles}
+
+
+@router.post("/test/llm/run")
+async def test_llm_run(req: LlmRunRequest, admin_id: str = Depends(get_current_admin),
+                       svc: AdminService = Depends(get_admin_service)) -> Dict[str, Any]:
+    """One real, non-streaming call through the LLM router, returning what was asked, what the provider put on the wire,
+    the raw reply and the timing, so a model/route/setting can be checked without a chat or a plan.
+
+    Runs as the calling admin (their usage and limit apply, like any call). The wire request has no headers, so no key.
+    A provider failure is a normal 200 answer with `ok: false` and the message, so the window can show it."""
+    import time
+    llm = svc.orchestrator.planner.llm
+    route = None if req.role == "default" else req.role
+    try:
+        resolved = llm.resolve_route(route)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    provider = str(getattr(resolved.provider, "value", resolved.provider))
+    messages = ([LLMMessage(role="system", content=req.system)] if (req.system or "").strip() else []) \
+        + [LLMMessage(role="user", content=req.prompt)]
+    extra: Dict[str, Any] = {}
+    if req.thinking is not None and provider == "local":
+        extra["chat_template_kwargs"] = {"enable_thinking": req.thinking}
+    request = LLMRequest(messages=messages, model=LLMModel(req.model.strip()) if (req.model or "").strip() else None,
+                         temperature=req.temperature, max_tokens=req.max_tokens, extra=extra)
+    svc.audit(admin_id, "test_llm_run", role=req.role, provider=provider, chars=len(req.prompt) + len(req.system or ""))
+
+    captured: Dict[str, Any] = {}
+    cap_token, user_token = wire_capture.set(captured), current_user.set(admin_id)
+    t0 = time.perf_counter()
+    response, error = None, None
+    try:
+        response = await llm.generate_request(request, route=route)
+    except Exception as exc:
+        logger.warning("admin llm run failed: {}", exc)
+        error = f"{type(exc).__name__}: {str(exc)[:800]}"
+    finally:
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
+        for var, token in ((wire_capture, cap_token), (current_user, user_token)):
+            try:
+                var.reset(token)
+            except ValueError:
+                var.set(None)
+    usage = getattr(response, "usage", None)
+    return {
+        "ok": error is None, "error": error, "elapsed_ms": elapsed_ms,
+        "role": req.role, "provider": provider,
+        "model": str(getattr(request.model, "value", request.model) or getattr(resolved.model, "value", resolved.model) or ""),
+        "request": {"messages": [{"role": m.role, "content": m.content} for m in messages], "temperature": request.temperature,
+                    "max_tokens": request.max_tokens, "extra": extra},
+        "response": None if response is None else {
+            "content": response.content, "finish_reason": response.finish_reason,
+            "model": str(getattr(response.model, "value", response.model)),
+            "usage": None if usage is None else {"prompt_tokens": usage.prompt_tokens, "completion_tokens": usage.completion_tokens,
+                                                 "total_tokens": usage.total_tokens, "cost_usd": usage.provider_cost_usd}},
+        "wire": {k: _bounded(v) for k, v in captured.items()} or None,
+    }
 
 
 @router.post("/test/llm")
