@@ -216,3 +216,11 @@
   .set-content { padding: var(--s-3); }
   .set-group { padding-left: var(--s-3); }
 }
+
+/* LLM test window: form on the left, result on the right (stacked on a narrow screen) */
+.llmtest-layout { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+@media (max-width: 900px) { .llmtest-layout { grid-template-columns: 1fr; } }
+.llmtest-page .row.wrap { flex-wrap: wrap; }
+.llmtest-page .row > .field { flex: 1 1 0; min-width: 90px; }
+.llm-section > summary { cursor: pointer; padding: var(--s-2) 0; font-weight: 600; }
+.llm-history-item { justify-content: flex-start; gap: var(--s-2); text-align: left; white-space: normal; height: auto; padding: var(--s-2) var(--s-3); }

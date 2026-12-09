@@ -23,6 +23,7 @@ export const ROUTES = [
   { id: 'settings', label: 'Settings', ic: 'sliders', title: 'Settings', mod: 'settings' },
   { group: 'Develop' },
   { id: 'playground', label: 'Playground', ic: 'flask', title: 'Playground', mod: 'playground' },
+  { id: 'llmtest', label: 'LLM Test', ic: 'chat', title: 'LLM Test', mod: 'llm_test' },
   { id: 'resources', label: 'Resources', ic: 'cpu', title: 'Resources', mod: 'resources' },
   { id: 'raw', label: 'Raw JSON', ic: 'code', title: 'Raw JSON', mod: 'raw' },
 ];

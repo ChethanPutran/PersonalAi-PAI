@@ -234,6 +234,17 @@ class LlmTestRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
 
 
+class LlmRunRequest(BaseModel):
+    """One non-streaming call through the LLM router, for the admin "LLM test" window."""
+    role: str = Field(default="default", pattern="^(default|planner|chat|agent|vision)$")      # which llm_routes entry to use
+    model: Optional[str] = Field(default=None, max_length=200)                                  # overrides the route's model
+    system: Optional[str] = Field(default=None, max_length=8000)
+    prompt: str = Field(min_length=1, max_length=8000)
+    temperature: float = Field(default=0.2, ge=0, le=2)
+    max_tokens: int = Field(default=512, ge=1, le=8192)
+    thinking: Optional[bool] = None                                                             # local provider only; None = the llm_provider.thinking setting
+
+
 class NodeKillResponse(BaseModel):
     request_id: str
     spec_id: str
