@@ -647,6 +647,9 @@ class TaskOrchestrator(Manager):
                 )
                 exec_span.set_attribute("results", result_entries_view(result.get("results"), {t.id: t.capability for t in task_specs}))
 
+            if not agent_id:
+                self._remember_failed_run(result, user_id, execution_context.session_id, planning_goal)
+
             # ---- Persist conversation ----
             async with tracer.span("orchestrator.persist_interaction"):
                 await self.context_manager.record_interaction(
@@ -921,6 +924,22 @@ class TaskOrchestrator(Manager):
         block = profile.block
         if block:
             ctx.user_preferences["profile_block"] = block
+
+    def _remember_failed_run(self, result: Dict[str, Any], user_id: str, session_id: Optional[str], goal: str) -> None:
+        """A run that ended with a failed step and no question is remembered, so a short correction continues it.
+
+        Only capability and status go in (never output values). Bookkeeping: it can never fail the request."""
+        try:
+            rows = [r for r in (result.get("results") or []) if isinstance(r, dict)]
+            if not result.get("failed") or any(r.get("awaiting_user") for r in rows):
+                return
+            steps = "; ".join(
+                f"{r.get('capability')} {r.get('status')}" + (f" ({r.get('error_kind')})" if r.get("error_kind") else "")
+                for r in rows if r.get("capability") and r.get("capability") not in CHAT_CAPABILITY_IDS)
+            if steps:
+                self._pending().remember_failure(user_id, session_id, goal, steps)
+        except Exception as exc:                                    # noqa: BLE001
+            logger.warning("could not remember the failed run: {}", exc)
 
     def _pending(self) -> PendingQuestions:
         """The open-question store (created on first use, so an orchestrator built without __init__ still works)."""

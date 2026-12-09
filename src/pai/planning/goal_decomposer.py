@@ -127,6 +127,15 @@ class ParameterIssue(BaseModel):
 DESTRUCTIVE_PARAMETERS = {"files.delete": ("path",), "files.move": ("source",)}
 
 
+# Text a plan writes into a file. It must come from a task's output (a reference), from words the user or the
+# conversation actually contain, or be something the user asked to be composed ("write a poem into poem.txt"). Anything
+# else is the model making up what the file says: trace 034f5ea2 saved "I have generated a summary" in place of the
+# summary that an earlier request produced. The plan becomes a question instead.
+CONTENT_PARAMETERS = {"files.write": "content", "file.create": "content"}
+_COMPOSE_WORDING = re.compile(
+    r"\b(write|compose|draft|generate|create|make|type|put|add|list|note|jot)\b", re.I)
+
+
 class PlanValidationError(ValueError):
     """The model's plan broke a rule (unknown capability, wrong parameter, bad reference, unknown device ...).
 
@@ -487,7 +496,8 @@ class GoalDecomposer(Lifecycle):
 
                 tasks = self._normalize_tasks(raw_tasks, capabilities, allow_references=self.task_references,
                                               devices=devices)
-                ungrounded = self._ungrounded_destructive(tasks, f"{goal}\n{history_block}")
+                ungrounded = self._ungrounded_destructive(tasks, f"{goal}\n{history_block}") \
+                    or self._ungrounded_content(tasks, goal, history_block)
                 if ungrounded:
                     span.set_attribute("ungrounded_destructive", [(i.capability, i.parameter) for i in ungrounded])
                     return [self._clarification_task(ungrounded)]
@@ -1078,6 +1088,41 @@ class GoalDecomposer(Lifecycle):
                     out.append(ParameterIssue(
                         task_id=t.id, capability=t.capability or "", parameter=param, reason="missing",
                         description=f"the exact path of the {what}; I will not guess it"))
+        return out
+
+    @staticmethod
+    def _ungrounded_content(tasks: List[TaskSpec], goal: str, history: str) -> List[ParameterIssue]:
+        """File steps whose text was neither referenced, quoted, nor asked to be composed.
+
+        Grounded: a reference, text found in the goal or recent conversation, or any value when the goal itself asks to
+        write/compose/generate (checked on the goal alone, so wording in old chat messages cannot excuse it)."""
+        compose = bool(_COMPOSE_WORDING.search(goal or ""))
+        text = f"{goal}\n{history}".casefold()
+        by_id = {t.id: t for t in tasks}
+
+        def has_upstream_work(task: TaskSpec) -> bool:
+            """A step it depends on (directly or not) that does real work: the text should come from its output."""
+            seen, stack = set(), list(task.depends_on or [])
+            while stack:
+                dep = by_id.get(stack.pop())
+                if dep is None or dep.id in seen:
+                    continue
+                seen.add(dep.id)
+                if dep.capability and dep.capability not in CHAT_CAPABILITY_IDS:
+                    return True
+                stack.extend(dep.depends_on or [])
+            return False
+
+        out: List[ParameterIssue] = []
+        for t in tasks:
+            param = CONTENT_PARAMETERS.get(t.capability or "")
+            value = (t.parameters or {}).get(param) if param else None
+            if compose and not has_upstream_work(t):
+                continue                                   # the user asked for text to be composed and nothing feeds it
+            if isinstance(value, str) and value.strip() and value.strip().casefold() not in text:
+                out.append(ParameterIssue(
+                    task_id=t.id, capability=t.capability or "", parameter=param, reason="missing",
+                    description="the text to save; I do not have it. Say it, or tell me which earlier result to save"))
         return out
 
     @staticmethod

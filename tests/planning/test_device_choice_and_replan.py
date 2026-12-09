@@ -263,6 +263,38 @@ def test_references_other_capabilities_and_a_move_source_are_handled():
     assert [i.parameter for i in GoalDecomposer._ungrounded_destructive([move], "move my old file to /b/new.txt")] == ["source"]
 
 
+# ---------------------------------------------------------------- made-up file content (trace 034f5ea2)
+
+def _write(content, deps=(), id="w"):
+    return TaskSpec(id=id, capability="files.write", parameters={"path": "/a/b.txt", "content": content}, depends_on=list(deps))
+
+
+def test_text_the_planner_made_up_is_not_saved_to_a_file():
+    # "folder name is received": the summary came from an earlier request, the plan wrote a sentence of its own.
+    made_up = "I have navigated to the profile and generated a summary."
+    issues = GoalDecomposer._ungrounded_content([_write(made_up)], "folder name is received", "user: summarize x\nassistant: failed")
+    assert len(issues) == 1 and issues[0].parameter == "content" and "text to save" in issues[0].question()
+
+
+def test_a_reference_quoted_text_or_composed_text_is_grounded():
+    ref = {"$ref": {"task": "t1", "path": "/text"}}
+    assert GoalDecomposer._ungrounded_content([_write(ref)], "save it", "") == []
+    assert GoalDecomposer._ungrounded_content([_write("hello world")], "save 'hello world' to b.txt", "") == []
+    assert GoalDecomposer._ungrounded_content([_write("Roses are red")], "write a poem into b.txt", "") == []
+    chat = TaskSpec(id="c", capability="chat.reply", parameters={"answer": "ok"})
+    assert GoalDecomposer._ungrounded_content([chat], "save it", "") == []
+
+
+def test_composing_wording_does_not_excuse_text_that_should_come_from_an_earlier_step():
+    nav = TaskSpec(id="nav", capability="browser.navigate", parameters={"url": "https://x.y"})
+    plan = [nav, _write("A summary the planner invented", deps=["nav"])]
+    assert len(GoalDecomposer._ungrounded_content(plan, "open x.y, generate a summary and save it", "")) == 1
+
+
+def test_old_chat_wording_cannot_excuse_it():
+    hist = "user: write a poem\nassistant: done"
+    assert len(GoalDecomposer._ungrounded_content([_write("invented")], "folder name is received", hist)) == 1
+
 def test_a_named_device_that_cannot_do_the_step_is_asked_about_not_replanned():
     err = DeviceCannotDo("task_3", "catanzaro", "files.write", ["Laptop"])
     dec = _Decomposer(err)
