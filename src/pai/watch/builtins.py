@@ -22,7 +22,8 @@ async def _resolve_device(service: WatchService, user_id: str, wanted: Optional[
             return hit.id
     elif source and any(d.id == source for d in devices):
         return source
-    names = ", ".join(f"{d.name} ({d.type})" for d in devices) or "none"
+    # DeviceInfo.device_type is an enum; an old `d.type` raised AttributeError here and hid the real "which device?" answer.
+    names = ", ".join(f"{d.name} ({getattr(d.device_type, 'value', d.device_type)})" for d in devices) or "none"
     raise ValueError(("Which device should I watch it on? " if not wanted else f"I do not know a device called {wanted!r}. ")
                      + f"Your devices: {names}.")
 

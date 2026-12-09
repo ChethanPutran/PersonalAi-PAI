@@ -30,10 +30,10 @@ class Devices:
         self.sent = []
         self.online = {"srv": True, "phone": True, "locked": True}
         self.table = {
-            "srv": SimpleNamespace(id="srv", name="GPU server", type="server", user_id="u1", allow_remote_invoke=True),
-            "phone": SimpleNamespace(id="phone", name="Phone", type="phone", user_id="u1", allow_remote_invoke=True),
-            "locked": SimpleNamespace(id="locked", name="Locked", type="server", user_id="u1", allow_remote_invoke=False),
-            "theirs": SimpleNamespace(id="theirs", name="Theirs", type="server", user_id="u2", allow_remote_invoke=True),
+            "srv": SimpleNamespace(id="srv", name="GPU server", device_type="server", user_id="u1", allow_remote_invoke=True),
+            "phone": SimpleNamespace(id="phone", name="Phone", device_type="phone", user_id="u1", allow_remote_invoke=True),
+            "locked": SimpleNamespace(id="locked", name="Locked", device_type="server", user_id="u1", allow_remote_invoke=False),
+            "theirs": SimpleNamespace(id="theirs", name="Theirs", device_type="server", user_id="u2", allow_remote_invoke=True),
         }
 
     async def get(self, i): return self.table.get(i)
