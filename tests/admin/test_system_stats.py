@@ -14,7 +14,7 @@ def test_parse_gpus():
 def test_parse_vllm_metrics():
     text = 'vllm:num_requests_running{model_name="m"} 2.0\nvllm:num_requests_waiting{model_name="m"} 0.0\nvllm:gpu_cache_usage_perc{model_name="m"} 0.25\n# HELP x\n'
     m = parse_vllm_metrics(text)
-    assert m == {"requests_running": 2.0, "requests_waiting": 0.0, "kv_cache_percent": 25.0}
+    assert (m["requests_running"], m["requests_waiting"], m["kv_cache_percent"]) == (2.0, 0.0, 25.0)
 
 
 def test_metrics_url():
@@ -67,3 +67,14 @@ def test_llm_server_health_reads_the_probe():
     assert c["status"] == "degraded" and c["details"]["KV cache used"] == "95 %"
     down = next(x for x in asyncio.run(collect_health(SimpleNamespace(), None, {"llm_server": {"reachable": False}})) if x["id"] == "llm_server")
     assert down["status"] == "down"
+
+
+def test_server_cpu_and_memory_come_from_its_metrics():
+    from pai.observability.system_stats import gpu_indexes_from_env
+    m = parse_vllm_metrics("process_resident_memory_bytes 1048576000\nprocess_cpu_seconds_total 12.5\n")
+    assert m["rss_bytes"] == 1048576000 and m["cpu_seconds"] == 12.5
+    s = SystemSampler()
+    first = s._llm_remote(m)
+    assert first["rss_mb"] == 1000.0 and first["cpu_percent"] is None      # needs two samples
+    assert s._llm_remote({**m, "cpu_seconds": 13.5})["cpu_percent"] is not None
+    assert gpu_indexes_from_env("0, 2,x") == [0, 2] and gpu_indexes_from_env(None) == []

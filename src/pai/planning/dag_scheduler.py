@@ -47,6 +47,7 @@ class _DagRun:
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     finished_at: Optional[datetime] = None
     killed: bool = False
+    paused: set = field(default_factory=set)          # spec ids whose task a user has paused (refreshed with the runtime ids)
 
     def init_nodes(self) -> None:
         for tid, spec in self.task_map.items():
@@ -81,8 +82,10 @@ class _DagRun:
         return DagRunStatus.FAILED if any(n.status in bad for n in self.nodes.values()) else DagRunStatus.COMPLETED
 
     def to_snapshot(self, runtime_ids: Optional[Dict[str, str]] = None) -> DagSnapshot:
+        paused = self.paused
         nodes = [n.model_copy(deep=True) for n in self.nodes.values()]
         for n in nodes:
+            n.paused = bool(paused and n.spec_id in paused and n.status == NodeStatus.RUNNING)
             if runtime_ids and not n.runtime_task_id:
                 n.runtime_task_id = runtime_ids.get(n.spec_id)
         counts = DagCounts(**{k: sum(1 for n in nodes if n.status.value == k) for k in DagCounts.model_fields})
@@ -486,7 +489,8 @@ class DAGScheduler(Lifecycle):
     # ------------------------------------------------------------------
 
     async def _runtime_ids(self, run: _DagRun) -> Dict[str, str]:
-        """spec id -> runtime task id for a live run (via the stable idempotency key)."""
+        """spec id -> runtime task id for a live run (via the stable idempotency key). Also records which of the
+        run's tasks a user has paused (`run.paused`), from the same listing."""
         try:
             tasks = await self.task_manager.store.list(
                 user_id=run.context.user_id, session_id=getattr(run.context, "session_id", None))
@@ -494,8 +498,10 @@ class DAGScheduler(Lifecycle):
             logger.debug("runtime id lookup failed: {}", exc)
             return {}
         prefix = f"{run.context.request_id}:"
-        return {t.idempotency_key[len(prefix):]: t.id for t in tasks
-                if t.idempotency_key and t.idempotency_key.startswith(prefix)}
+        mine = [t for t in tasks if t.idempotency_key and t.idempotency_key.startswith(prefix)]
+        run.paused = {t.idempotency_key[len(prefix):] for t in mine
+                      if getattr(getattr(t, "status", None), "value", getattr(t, "status", None)) == "paused"}
+        return {t.idempotency_key[len(prefix):]: t.id for t in mine}
 
     def _persist(self, snap: DagSnapshot) -> None:
         if self._store is None:

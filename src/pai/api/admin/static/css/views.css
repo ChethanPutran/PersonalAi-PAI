@@ -229,3 +229,7 @@
 .llmtest-page .row > .field { flex: 1 1 0; min-width: 90px; }
 .llm-section > summary { cursor: pointer; padding: var(--s-2) 0; font-weight: 600; }
 .llm-history-item { justify-content: flex-start; gap: var(--s-2); text-align: left; white-space: normal; height: auto; padding: var(--s-2) var(--s-3); }
+
+/* a node whose task a user has paused */
+.node-g.paused .node-card { stroke: var(--warn); } .node-g.paused .node-bar { fill: var(--warn); } .node-g.paused .node-status { fill: var(--warn); }
+.mm-node.paused { fill: var(--warn); }

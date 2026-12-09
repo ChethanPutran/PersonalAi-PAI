@@ -39,15 +39,17 @@ export async function mount(container, ctx) {
   function pluginList(u) {                                   // handlers look the plugin up when clicked: the list is refreshed in place
     const items = u.plugins || [];
     if (!items.length) return h('div', { class: 'empty-inline' }, 'No plugins for this user.');
-    return h('ul', { class: 'plugin-devices' }, items.map((p) => h('li', {}, h('code', {}, p.plugin_id), p.is_enabled ? statusChip('enabled') : statusChip('disabled'),
-      btn(p.is_enabled ? 'Disable' : 'Enable', { size: 'sm', onclick: () => { const cur = userById(u.id)?.plugins?.find((x) => x.plugin_id === p.plugin_id); if (cur) toggle(userById(u.id), cur); } }))));
+    return h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'user-plugins-table' },
+      h('thead', {}, h('tr', {}, ['Plugin', 'Status', 'Action'].map((c) => h('th', { scope: 'col' }, c)))),
+      h('tbody', {}, items.map((p) => h('tr', {}, h('td', {}, h('code', {}, p.plugin_id)), h('td', {}, p.is_enabled ? statusChip('enabled') : statusChip('disabled')),
+        h('td', {}, btn(p.is_enabled ? 'Disable' : 'Enable', { size: 'sm', onclick: () => { const cur = userById(u.id)?.plugins?.find((x) => x.plugin_id === p.plugin_id); if (cur) toggle(userById(u.id), cur); } })))))));
   }
   function showPlugins(id) {
     const u = userById(id);
     if (!u) return;
     const el = h('div', {}, pluginList(u));
     detail = { id, el };
-    const m = modal({ title: `Plugins of ${u.email || u.id}`, body: el, onClose: () => { detail = null; }, actions: [btn('Close', { onclick: () => m.close() })] });
+    const m = modal({ title: `Plugins of ${u.email || u.id}`, body: el, wide: true, onClose: () => { detail = null; }, actions: [btn('Close', { onclick: () => m.close() })] });
   }
   async function toggle(u, p) {
     try { await api('POST', `/system/users/${u.id}/plugins/${p.plugin_id}/toggle`, { body: { enabled: !p.is_enabled } }); done(`Plugin ${!p.is_enabled ? 'enabled' : 'disabled'}`); }

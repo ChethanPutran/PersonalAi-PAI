@@ -121,3 +121,15 @@ llm:
 - Cost tracking records 0 for local models (price 0 in `models.yaml`), so usage limits never block them.
 - Voice has its own engines (`voice.tts: piper|espeak`, see `src/pai/voice/README.md`); this page is about the LLM only.
 - Tests: `.venv/bin/python -m pytest tests/llm/test_local_provider.py -q`.
+
+## Resource figures in the admin panel
+
+The admin Resources page shows the LLM server's requests, KV cache, CPU and memory from the server's own `/metrics`. Per-GPU
+usage needs `nvidia-smi` inside the backend container, which a plain container does not have. Add the override file (it asks
+Docker for the read-only `utility` capability, no compute) and name the server's GPU:
+
+```bash
+docker compose -f compose.dev.yaml -f compose.gpu-stats.yaml up -d pai-backend
+```
+
+`PAI_LLM_GPU_INDEXES` (set by that file from `LLM_GPU`; `0,1` for several) says which GPUs belong to the server, so the page can show their usage under "LLM server". When the backend runs on the host, nothing is needed.

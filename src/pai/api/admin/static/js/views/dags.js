@@ -7,8 +7,9 @@ import { layoutDag, edgeState, NODE_W, NODE_H } from '../layout.js';
 import { affectsLists } from '../state.js';
 import { windowLabel } from '../history.js';
 
-const LEGEND = [['running', 'var(--running)'], ['completed', 'var(--ok)'], ['failed', 'var(--danger)'], ['pending', 'var(--pending)'], ['skipped', 'var(--skipped)'], ['cancelled', 'var(--cancelled)']];
+const LEGEND = [['running', 'var(--running)'], ['paused', 'var(--warn)'], ['completed', 'var(--ok)'], ['failed', 'var(--danger)'], ['pending', 'var(--pending)'], ['skipped', 'var(--skipped)'], ['cancelled', 'var(--cancelled)']];
 const MIN_READABLE_ZOOM = 0.62;
+const shown = (n) => (n.paused ? 'paused' : n.status);        // a paused task keeps node status `running`; the view says what the user did
 const COUNT_ORDER = ['running', 'completed', 'failed', 'skipped', 'cancelled', 'pending'];
 
 export async function mount(container, ctx) {
@@ -158,11 +159,11 @@ export async function mount(container, ctx) {
   function updateGraph() {
     for (const n of snap.nodes) {
       const el = nodeEls.get(n.spec_id); if (!el) continue;
-      el.g.setAttribute('class', `node-g ${n.status}${n.spec_id === selectedNode ? ' selected' : ''}`);
-      const ms = n.status === 'running' && n.started_at ? Date.now() - new Date(n.started_at).getTime() : n.duration_ms;
+      el.g.setAttribute('class', `node-g ${shown(n)}${n.spec_id === selectedNode ? ' selected' : ''}`);
+      const ms = n.status === 'running' && !n.paused && n.started_at ? Date.now() - new Date(n.started_at).getTime() : n.duration_ms;
       el.dur.textContent = ms != null ? fmtDuration(ms) : '';
-      el.st.textContent = n.status;
-      el.g.setAttribute('aria-label', `Node ${n.spec_id}, ${n.status}`);
+      el.st.textContent = shown(n);
+      el.g.setAttribute('aria-label', `Node ${n.spec_id}, ${shown(n)}`);
     }
     for (const e of snap.edges) edgeEls.get(`${e.source}>${e.target}`)?.setAttribute('class', `edge ${edgeState(statusOf(e.source), statusOf(e.target))}`);
     drawMinimap();
@@ -175,7 +176,7 @@ export async function mount(container, ctx) {
     const W = 168, H = 104, k = Math.min(W / lay.width, H / lay.height);
     const ox = (W - lay.width * k) / 2, oy = (H - lay.height * k) / 2;
     const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', height: '100%', 'aria-hidden': 'true' });
-    for (const n of snap.nodes) { const p = lay.positions[n.spec_id]; svg.append(s('rect', { class: `mm-node ${n.status}`, x: ox + p.x * k, y: oy + p.y * k, width: NODE_W * k, height: NODE_H * k, rx: 2 })); }
+    for (const n of snap.nodes) { const p = lay.positions[n.spec_id]; svg.append(s('rect', { class: `mm-node ${shown(n)}`, x: ox + p.x * k, y: oy + p.y * k, width: NODE_W * k, height: NODE_H * k, rx: 2 })); }
     const r = canvas.getBoundingClientRect();
     svg.append(s('rect', { class: 'mm-view', x: ox + (-view.x / view.k) * k, y: oy + (-view.y / view.k) * k, width: (r.width / view.k) * k, height: (r.height / view.k) * k, rx: 2 }));
     svg.addEventListener('click', (ev) => {
@@ -228,7 +229,7 @@ export async function mount(container, ctx) {
     if (!n) return;
     const killable = ['running', 'pending'].includes(n.status) && snap.status === 'running';
     const kill = btn('Kill this node', { variant: 'danger', ic: 'stop', onclick: () => killNode(n, kill) });
-    detail.append(h('div', { class: 'card-head' }, h('h2', {}, n.spec_id), statusChip(n.status), h('div', { class: 'right' }, btn('', { variant: 'ghost', size: 'sm', ic: 'close', title: 'Close details', onclick: () => { selectedNode = null; updateGraph(); renderDetail(); } }))),
+    detail.append(h('div', { class: 'card-head' }, h('h2', {}, n.spec_id), statusChip(shown(n)), h('div', { class: 'right' }, btn('', { variant: 'ghost', size: 'sm', ic: 'close', title: 'Close details', onclick: () => { selectedNode = null; updateGraph(); renderDetail(); } }))),
       h('div', { class: 'card-body stack' },
         n.error ? h('div', { class: 'callout danger', role: 'alert' }, icon('alert'), h('div', {}, n.error)) : null,
         h('dl', { class: 'kv' }, h('dt', {}, 'Capability'), h('dd', { class: 'mono' }, n.capability || '—'), h('dt', {}, 'Type'), h('dd', {}, n.task_type),

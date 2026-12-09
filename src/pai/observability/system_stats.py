@@ -19,6 +19,8 @@ _VLLM_GAUGES = {                                    # metric name -> field (name
     "vllm:num_requests_waiting": "requests_waiting",
     "vllm:gpu_cache_usage_perc": "kv_cache_percent",
     "vllm:kv_cache_usage_perc": "kv_cache_percent",
+    "process_resident_memory_bytes": "rss_bytes",     # prometheus_client's own process figures: the server's API process,
+    "process_cpu_seconds_total": "cpu_seconds",       # so it works when the server runs in another container
 }
 _METRIC_LINE = re.compile(r"^([A-Za-z_:][A-Za-z0-9_:]*)(?:\{[^}]*\})?\s+([-+0-9.eE]+|NaN|[+-]Inf)\s*$")
 
@@ -49,7 +51,8 @@ def parse_gpus(csv_text: str) -> List[Dict[str, Any]]:
 
 def parse_vllm_metrics(text: str) -> Dict[str, Optional[float]]:
     """Pull the load figures out of vLLM's Prometheus text. Missing ones stay None."""
-    found: Dict[str, Optional[float]] = {"requests_running": None, "requests_waiting": None, "kv_cache_percent": None}
+    found: Dict[str, Optional[float]] = {"requests_running": None, "requests_waiting": None, "kv_cache_percent": None,
+                                         "rss_bytes": None, "cpu_seconds": None}
     for line in text.splitlines():
         m = _METRIC_LINE.match(line)
         if not m or m.group(1) not in _VLLM_GAUGES:
@@ -194,6 +197,7 @@ class SystemSampler:
 
     def __init__(self) -> None:
         self._cpu: Optional[Tuple[float, float]] = None
+        self._llm_cpu: Optional[Tuple[float, float]] = None               # (server cpu seconds, wall clock)
         self._proc: Dict[int, Tuple[float, float]] = {}                    # pid -> (jiffies, wall clock)
         self._hz = float(os.sysconf("SC_CLK_TCK")) if hasattr(os, "sysconf") else 100.0
 
@@ -228,7 +232,18 @@ class SystemSampler:
             c["details"].sort(key=lambda d: -d["rss_mb"])
         return sorted(agg.values(), key=lambda c: -c["rss_mb"])
 
-    async def sample(self, llm_base_url: Optional[str] = None, llm_model: str = "") -> Dict[str, Any]:
+    def _llm_remote(self, metrics: Optional[Dict[str, Optional[float]]]) -> Optional[Dict[str, Any]]:
+        """CPU % and memory of the LLM server from its own /metrics (works across containers and machines)."""
+        if not metrics or metrics.get("rss_bytes") is None:
+            return None
+        now, cpu_s, pct = time.monotonic(), metrics.get("cpu_seconds"), None
+        prev, self._llm_cpu = self._llm_cpu, (None if cpu_s is None else (cpu_s, now))
+        if prev and cpu_s is not None and now > prev[1] and cpu_s >= prev[0]:
+            pct = round(100 * (cpu_s - prev[0]) / (now - prev[1]), 1)
+        return {"rss_mb": round(metrics["rss_bytes"] / 1048576, 1), "cpu_percent": pct}
+
+    async def sample(self, llm_base_url: Optional[str] = None, llm_model: str = "",
+                     llm_gpu_indexes: Optional[List[int]] = None) -> Dict[str, Any]:
         gpus, gpu_mem, metrics = await asyncio.gather(_gpus(), _gpu_memory_by_pid(), _llm_metrics(llm_base_url) if llm_base_url else asyncio.sleep(0, None))
         try:
             load: Optional[List[float]] = [round(x, 2) for x in os.getloadavg()]
@@ -238,7 +253,17 @@ class SystemSampler:
         llm: Optional[Dict[str, Any]] = None
         if llm_base_url:
             llm = {"base_url_set": True, "model": llm_model, "reachable": metrics is not None,
-                   "metrics": metrics}
+                   "metrics": metrics, "server": self._llm_remote(metrics),
+                   "gpus": [g for g in gpus if g["index"] in (llm_gpu_indexes or [])]}
         return {"cpu": {"percent": self._host_cpu_percent(), "cores": os.cpu_count(), "load": load},
                 "memory": mem, "gpus": gpus, "llm_server": llm,
                 "components": await asyncio.to_thread(self._components, gpu_mem)}
+
+
+def gpu_indexes_from_env(value: Optional[str]) -> List[int]:
+    """`PAI_LLM_GPU_INDEXES="0,1"` -> [0, 1]; anything that is not a number is ignored."""
+    out: List[int] = []
+    for part in (value or "").split(","):
+        if part.strip().isdigit():
+            out.append(int(part.strip()))
+    return out

@@ -55,6 +55,7 @@ export async function mount(container, ctx) {
       const [o, sy] = await Promise.all([get('/admin/overview'), get('/admin/system').catch(() => null)]);
       if (!alive) return;
       sys = sy;
+      withRemoteLlm(sy);
       if (sy?.cpu?.percent != null) { hist.cpu.push(sy.cpu.percent); if (hist.cpu.length > MAX_POINTS) hist.cpu.shift(); }
       const push = (arr, v) => { arr.push(v); if (arr.length > MAX_POINTS) arr.shift(); };
       push(hist.rss, o.process.rss_mb); push(hist.tasks, o.process.asyncio_tasks); push(hist.active, o.active_tasks);
@@ -68,6 +69,16 @@ export async function mount(container, ctx) {
 
   const meter = (pct) => { const m = h('div', { class: `meter${pct >= 90 ? ' hot' : ''}`, role: 'progressbar', 'aria-valuenow': String(Math.round(pct)) }, h('i', {})); m.firstChild.style.width = `${Math.max(0, Math.min(100, pct))}%`; return m; };
   const pctText = (v) => (v == null ? '—' : `${Number(v).toFixed(0)}`);
+
+  /** The LLM server may run in another container: then the process scan cannot see it, but its own /metrics gives CPU and memory. */
+  function withRemoteLlm(sy) {
+    const srv = sy?.llm_server?.server;
+    if (!srv || (sy.components || []).some((c) => c.name === 'LLM server')) return;
+    const mine = sy.llm_server.gpus || [];                                            // GPUs the operator says belong to the server
+    const own = mine.length ? mine.reduce((a, g) => a + (g.memory_used_mb || 0), 0) : null;
+    sy.components = [...(sy.components || []), { name: 'LLM server', processes: 1, threads: null, cpu_percent: srv.cpu_percent ?? 0, rss_mb: srv.rss_mb,
+      gpu_memory_mb: own, source: 'metrics', details: [] }];
+  }
 
   function systemCards() {
     if (!sys) return [];
@@ -182,11 +193,13 @@ export async function mount(container, ctx) {
     const rows = [['Status', l.reachable ? 'reachable' : 'not reachable'], ['Model', l.model || '—'],
       ['Requests running', m.requests_running ?? '—'], ['Requests waiting', m.requests_waiting ?? '—'],
       ['KV cache used', m.kv_cache_percent != null ? `${m.kv_cache_percent.toFixed(0)} %` : '—']];
-    if (pr) rows.push(['Server processes', String(pr.processes)], ['Server CPU', `${pr.cpu_percent} %`], ['Server memory', fmtBytes(pr.rss_mb * 1048576)],
+    if (pr && pr.source === 'metrics') rows.push(['Server CPU', pr.cpu_percent != null ? `${pr.cpu_percent} %` : '—'], ['Server memory', fmtBytes(pr.rss_mb * 1048576)], ['Measured from', 'its own /metrics (API process)']);
+    else if (pr) rows.push(['Server processes', String(pr.processes)], ['Server CPU', `${pr.cpu_percent} %`], ['Server memory', fmtBytes(pr.rss_mb * 1048576)],
       ...(pr.gpu_memory_mb != null ? [['Server GPU memory', fmtBytes(pr.gpu_memory_mb * 1048576)]] : []));
+    for (const g of l.gpus || []) rows.push([`GPU ${g.index} usage`, `${pctText(g.utilization_percent)} % busy`], [`GPU ${g.index} memory`, `${fmtBytes(g.memory_used_mb * 1048576)} / ${fmtBytes(g.memory_total_mb * 1048576)}`]);
     return h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'LLM server'), h('span', { class: `chip ${l.reachable ? 'completed' : 'failed'}` }, l.reachable ? 'up' : 'down')),
       h('div', { class: 'card-body' }, h('dl', { class: 'kv' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])),
-        pr ? null : h('p', { class: 'faint' }, 'Process CPU/memory is only shown when the server runs on the same machine; GPU memory above covers it either way.')));
+        (l.gpus || []).length ? null : h('p', { class: 'faint' }, 'GPU rows need the backend to see the GPUs and PAI_LLM_GPU_INDEXES to name the server\'s (see docs/local-models.md).')));
   }
 
   function render(o) {

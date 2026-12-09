@@ -375,7 +375,9 @@ async def system_stats(svc: AdminService = Depends(get_admin_service)) -> Dict[s
         model = str(getattr(prov.config, "model_name", "") or "")
     except Exception:
         base_url = None
-    view = await sampler.sample(base_url, model)
+    import os
+    from pai.observability.system_stats import gpu_indexes_from_env
+    view = await sampler.sample(base_url, model, gpu_indexes_from_env(os.environ.get("PAI_LLM_GPU_INDEXES")))
     from pai.observability.component_health import collect_health
     view["health"] = await collect_health(svc.orchestrator, svc.voice, view)
     return view

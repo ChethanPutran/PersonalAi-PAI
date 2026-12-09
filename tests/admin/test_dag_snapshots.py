@@ -156,3 +156,17 @@ async def test_history_never_holds_a_running_snapshot_even_if_the_run_is_cancell
         await run
     s = await dag.snapshot("c1")
     assert s is not None and s.status != DagRunStatus.RUNNING and dag.active_run_count() == 0
+
+
+async def test_a_paused_task_shows_its_node_as_paused_and_resuming_clears_it():
+    tm = FakeTM({"a": 0.4})
+    dag = DAGScheduler(event_bus=Bus(), task_manager=tm)
+    run = asyncio.create_task(dag.execute([spec("a")], ctx("rp")))
+    await asyncio.sleep(0.08)
+    assert [n.paused for n in (await dag.snapshot("rp")).nodes] == [False]
+    next(iter(tm.tasks.values())).status = SimpleNamespace(value="paused")
+    snap = await dag.snapshot("rp")
+    assert snap.nodes[0].paused is True and snap.nodes[0].status == NodeStatus.RUNNING
+    next(iter(tm.tasks.values())).status = SimpleNamespace(value="running")
+    assert (await dag.snapshot("rp")).nodes[0].paused is False
+    await run

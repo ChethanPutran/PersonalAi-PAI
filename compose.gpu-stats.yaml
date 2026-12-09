@@ -1,0 +1,15 @@
+# Optional: lets the backend container READ GPU figures (nvidia-smi, no compute) for the admin Resources page.
+#   docker compose -f compose.dev.yaml -f compose.gpu-stats.yaml up -d pai-backend
+# Needs the NVIDIA container toolkit on the host. LLM_GPU is the same index the llm-server service uses.
+services:
+  pai-backend:
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: utility
+      PAI_LLM_GPU_INDEXES: ${LLM_GPU:-0}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [utility]

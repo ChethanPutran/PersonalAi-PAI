@@ -33,10 +33,10 @@ export async function mount(container, ctx) {
 
   function row(t) {
     const live = t.status === 'running';
-    const kill = btn('Kill', { variant: 'danger', size: 'sm', ic: 'stop', onclick: () => act(t, 'kill', kill), ariaLabel: `Kill task ${t.name}` });
+    const kill = btn('', { variant: 'danger', size: 'sm', ic: 'stop', title: 'Kill task', onclick: () => act(t, 'kill', kill), ariaLabel: `Kill task ${t.name}` });
     const pauseBtn = t.status === 'paused'
-      ? btn('Resume', { size: 'sm', ic: 'play', onclick: () => act(t, 'resume', pauseBtn), ariaLabel: `Resume task ${t.name}` })
-      : btn('Pause', { size: 'sm', ic: 'pause', disabled: !live, onclick: () => act(t, 'pause', pauseBtn), ariaLabel: `Pause task ${t.name}` });
+      ? btn('', { size: 'sm', variant: 'ok', ic: 'play', title: 'Resume task', onclick: () => act(t, 'resume', pauseBtn), ariaLabel: `Resume task ${t.name}` })
+      : btn('', { size: 'sm', variant: 'warn', ic: 'pause', title: 'Pause task', disabled: !live, onclick: () => act(t, 'pause', pauseBtn), ariaLabel: `Pause task ${t.name}` });
     return h('tr', {},
       h('td', {}, h('div', { class: 'cell-main' }, h('span', { class: 't', title: t.name }, t.name), h('span', { class: 's' }, t.capability || '—'))),
       h('td', {}, statusChip(t.status)),
