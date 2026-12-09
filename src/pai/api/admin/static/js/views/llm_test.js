@@ -2,6 +2,7 @@
 // was asked, what went over the wire, the raw reply, the timing and the tokens. Non-streaming, admin only.
 import { h, clear } from '../dom.js';
 import { get, post } from '../api.js';
+import { streamAndVoiceCards } from './stream_voice.js';
 import { btn, busy, toast, callout, pageHead, codeBlock, copyTextButton, emptyState } from '../ui.js';
 import { reasoningOf, historyLabel, summaryChips, hintFor, pretty, roleLabel } from '../llm_test_model.js';
 
@@ -14,6 +15,11 @@ export async function mount(container, ctx) {
   try { info = await get('/admin/test/llm/info'); } catch (e) { page.append(pageHead('LLM test', ''), callout('danger', `Could not load the LLM routes: ${e.message}`)); return { unmount() { alive = false; } }; }
   try { names = ((await get('/system/models')).llm || []).map((m) => m.name); } catch { names = []; }          // only for suggestions
   if (!alive) return { unmount() {} };
+
+  let voice = { available: false, reason: 'Voice status could not be read.' };
+  try { voice = await get('/admin/test/voice-status'); } catch { /* the cards say voice is unavailable */ }
+  if (!alive) return { unmount() {} };
+  const extra = streamAndVoiceCards(voice);
 
   const history = [];                                              // newest first, this visit only
   const roleOf = (role) => info.roles.find((r) => r.role === role) || { role, provider: '', model: '' };
@@ -116,6 +122,7 @@ export async function mount(container, ctx) {
   prompt.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } });
 
   page.append(pageHead('LLM test', 'Send one prompt through the real LLM router and see the request, the raw reply, the timing and the tokens. Nothing is saved except the usage count.'),
-    h('div', { class: 'llmtest-layout' }, form, h('div', { class: 'stack' }, resultBox, historyBox)));
-  return { unmount() { alive = false; } };
+    h('div', { class: 'llmtest-layout' }, form, h('div', { class: 'stack' }, resultBox, historyBox)),
+    h('div', { class: 'two-col' }, extra.cards));
+  return { unmount() { alive = false; extra.ctl.abort(); } };
 }
