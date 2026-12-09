@@ -82,6 +82,7 @@ _ALLOWED = (
     ("GET", r"/plugins/updates"),
     ("GET", r"/plugins/versions-info"),
     ("GET", r"/plugins/operations(/[^/]+)?"),
+    ("GET", r"/plugins/[^/]+"),                                  # one catalog entry (packageUrl + checksum): what an install reads
     ("GET", r"/plugins/[^/]+/(manifest\.json|versions)"),
     ("GET", r"/plugins/artifacts/.+"),
     ("POST", r"/plugins/[^/]+/report-(install|uninstall)"),     # device id is in the body: enforce_device_scope
