@@ -738,9 +738,24 @@ async function loadCloudLogs() {
   cloudLogsBusy = true;
   try {
     const { logs } = await api("/servers/me/logs?tail=" + (cloud.live ? 300 : 100));
-    cloud.logs = logs.trim() || "Nothing printed yet.";
+    cloud.raw = logs.trim();
+    cloud.logs = afterCleared(cloud.raw);
     paintCloudLogs();
   } catch (e) { if (!cloud.live) toast(e.message, true); } finally { cloudLogsBusy = false; }
+}
+/** "Clear" only hides what was on screen (the server keeps its output): later reads show just the lines after the last cleared ones. */
+function afterCleared(text) {
+  if (cloud.cleared) {
+    const at = text.lastIndexOf(cloud.cleared);
+    if (at >= 0) text = text.slice(at + cloud.cleared.length).trim();
+  }
+  return text || (cloud.cleared ? "Cleared. New output appears here." : "Nothing printed yet.");
+}
+function clearCloudLogs() {
+  const lines = (cloud.raw || "").split("\n").filter(Boolean);
+  if (lines.length) cloud.cleared = lines.slice(-3).join("\n");
+  cloud.logs = afterCleared("");
+  paintCloudLogs();
 }
 function paintCloudLogs() {
   const pre = $("#cloud-logs-box"), wrap = $("#cloud-logs");
@@ -771,7 +786,7 @@ function renderCloud() {
   if (!cloud.enabled) { box.replaceChildren(); return; }
   const err = cloud.error ? h("div", { class: "op-err", role: "alert" }, cloud.error) : null;
   if (!cloud.server) {
-    stopCloudLive(); cloud.logs = null;
+    stopCloudLive(); cloud.logs = null; cloud.raw = null; cloud.cleared = null;
     if (!cloud.form) {
       box.replaceChildren(h("div", { class: "card", id: "cloud-card", style: "padding:18px 22px;margin-bottom:14px" },
         h("div", { class: "device-name" }, h("b", {}, "Cloud server")),
@@ -815,7 +830,9 @@ function renderCloud() {
       ] : [])),
     h("div", { class: "device-foot" }, ...foot),
     h("div", { id: "cloud-logs", hidden: true, style: "margin:0 22px 18px" },
-      h("div", { style: "display:flex;justify-content:flex-end;margin-bottom:6px" },
+      h("div", { style: "display:flex;justify-content:flex-end;gap:8px;margin-bottom:6px" },
+        h("button", { class: "btn sm", id: "cloud-logs-clear", type: "button", title: "Clear the output on screen", "aria-label": "Clear the output on screen",
+          onclick: () => { clearCloudLogs(); toast("Output cleared"); } }, "Clear"),
         h("button", { class: "btn sm", id: "cloud-logs-copy", type: "button", title: "Copy the output", "aria-label": "Copy the output",
           onclick: async () => { const ok = await copyText($("#cloud-logs-box").textContent); toast(ok ? "Output copied" : "Could not copy: select the text and copy it by hand", !ok); } }, "Copy")),
       h("pre", { id: "cloud-logs-box", style: "margin:0;padding:12px;border-radius:8px;background:var(--surface-2);overflow:auto;max-height:260px;font-size:12px" }))));
