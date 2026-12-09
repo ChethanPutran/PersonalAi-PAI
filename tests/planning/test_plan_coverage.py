@@ -166,3 +166,42 @@ def test_replans_when_the_named_device_is_missing_and_rejects_if_it_still_is():
     dec = Dec(plain(), plain())
     with pytest.raises(ValueError, match='names the device "catanzaro"'):
         asyncio.run(_planner(dec).create_plan("save a note in catanzaro", {"user_id": "u"}))
+
+
+# ---------------------------------------------------------------- the verifier's own issues go back to the model once
+
+def _planner_with_verifier(decomposer, issues_for):
+    p = _planner(decomposer)
+    class V:
+        async def verify(self, plan):
+            issues = issues_for(plan)
+            return {"valid": not issues, "issues": issues}
+    p.verifier = V()
+    return p
+
+
+def _unknown_cap(plan):
+    return [f"Task {x.id}: unknown capability {x.capability}" for x in plan.tasks if x.capability == "nope.do"]
+
+
+def test_a_verifier_rejection_is_sent_back_to_the_planner_once():
+    dec = _Decomposer([t("task_1", "nope.do")], [t("task_1", "time.now")])
+    plan = asyncio.run(_planner_with_verifier(dec, _unknown_cap).create_plan("what time is it", {"user_id": "u"}))
+    assert [x.capability for x in plan.tasks][0] == "time.now"
+    assert len(dec.calls) == 2 and "unknown capability nope.do" in dec.calls[1]["feedback"][0]
+    assert dec.calls[1]["show_all"] is True and "plan_feedback" not in plan.context
+
+
+def test_a_second_verifier_rejection_is_raised_after_one_retry():
+    dec = _Decomposer([t("task_1", "nope.do")], [t("task_1", "nope.do")])
+    with pytest.raises(ValueError, match="unknown capability"):
+        asyncio.run(_planner_with_verifier(dec, _unknown_cap).create_plan("what time is it", {"user_id": "u"}))
+    assert len(dec.calls) == 2
+
+
+def test_policy_denials_are_not_retried():
+    deny = lambda plan: ["Task task_1: shell.exec runs only with parameters the user can see in the plan, so it cannot take values from another task"]
+    dec = _Decomposer([t("task_1", "shell.exec")], [t("task_1", "time.now")])
+    with pytest.raises(ValueError, match="cannot take values"):
+        asyncio.run(_planner_with_verifier(dec, deny).create_plan("run it", {"user_id": "u"}))
+    assert len(dec.calls) == 1

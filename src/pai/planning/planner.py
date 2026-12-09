@@ -29,6 +29,12 @@ from pai.planning.plan_verifier import PlanVerifier
 from pai.storage.repositories.chat import ChatRepository
 
 
+def _is_policy_denial(issue: str) -> bool:
+    """A verifier issue that is a rule the plan must not get around, not a mistake worth correcting."""
+    low = str(issue).lower()
+    return "cannot take values from another task" in low or "must be written in the plan" in low
+
+
 class Planner(Lifecycle):
     def __init__(
         self,
@@ -130,6 +136,25 @@ class Planner(Lifecycle):
                 plan, verification = await self._plan_and_verify(
                     goal, {**context, "plan_feedback": [str(exc)]}, tracer, span, show_all=True)
                 plan.context = context
+
+            # ---- 4b. One re-plan when the verifier itself rejected the plan (unknown capability, parameters that do
+            #          not match the schema ...): hand its issues back to the model so it can correct them. Hard policy
+            #          denials are not retried (the model would only look for a way around them). Counts as THE re-plan:
+            #          step 5 does not run another. Kept only when it is better than the first plan. ----
+            if not replanned and not asked and not verification["valid"]:
+                gap_only = all(i in coverage_issues(goal, plan.tasks) for i in verification["issues"])   # step 5's case
+                fixable = [i for i in verification["issues"] if not _is_policy_denial(i)]
+                if not gap_only and fixable and len(fixable) == len(verification["issues"]):
+                    replanned = True
+                    span.set_attribute("replan_for_verifier", fixable[:5])
+                    logger.info("Plan {} rejected by the verifier; re-planning once: {}", plan.id, fixable)
+                    await self._status(context, "Adjusting the plan...")
+                    retry_plan, retry_verification = await self._plan_and_verify(
+                        goal, {**context, "plan_feedback": fixable}, tracer, span, show_all=True)
+                    span.set_attribute("replan_valid", retry_verification["valid"])
+                    if retry_verification["valid"] or len(retry_verification["issues"]) < len(verification["issues"]):
+                        plan, verification = retry_plan, retry_verification
+                        plan.context = context
 
             # ---- 5. One re-plan when the ONLY problems are things the goal asks for but the plan lacks: a step
             #         (save a file) or a named device ("in catanzaro") that no step runs on ----
