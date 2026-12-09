@@ -254,6 +254,11 @@ def create_app_context(config: Config) -> PAIAppContext:
         ),
     )
 
+    # Audit events (plugin enabled, device switches, cloud servers, terminals, denials, ...) also go on the bus so the
+    # admin Events tab shows them next to task and device events.
+    from pai.api.admin.audit_bridge import attach_audit_bridge
+    attach_audit_bridge(security_manager.audit_logger, event_bus)
+
     # Persistent admin history (events + finished DAG runs) kept for the task cleanup window.
     admin_history = None
     if config.admin.enabled and config.admin.history_enabled:

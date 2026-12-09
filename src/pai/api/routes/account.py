@@ -173,7 +173,8 @@ class PasswordChange(BaseModel):
 
 @router.post("/password")
 async def change_password(payload: PasswordChange, user_id: str = Depends(get_current_user),
-                          session: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+                          session: AsyncSession = Depends(get_db),
+                          context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
     user = await _user(session, user_id)
     if not await averify_password(payload.current_password, user.hashed_password):
         raise HTTPException(403, "Current password is incorrect")
@@ -181,6 +182,10 @@ async def change_password(payload: PasswordChange, user_id: str = Depends(get_cu
         raise HTTPException(422, "Choose a password different from the current one")
     user.hashed_password = await ahash_password(payload.new_password)
     await session.flush()
+    try:                                                   # for the admin Events tab; never fails the change
+        await context.orchestrator.event_bus.publish("user.password_changed", {"user_id": user_id}, distributed=False)
+    except Exception:
+        pass
     return {"ok": True}
 
 

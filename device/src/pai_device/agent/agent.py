@@ -73,6 +73,15 @@ _WS_CLOSE_REGISTER_FAILED = 4500
 INDEX_PLUGIN_ID = "files"          # the Linux files plugin owns the "Index documents" setting
 
 
+def _describe_result(result: Any) -> str:
+    """What a result looks like, never what it says: results can hold file contents or secrets."""
+    if isinstance(result, (str, bytes)):
+        return f"{len(result)} chars"
+    if isinstance(result, (dict, list)):
+        return f"{type(result).__name__} of {len(result)}"
+    return type(result).__name__
+
+
 class DeviceAgent:
     """Top-level device agent.
 
@@ -933,6 +942,7 @@ class DeviceAgent:
                     capability, parameters,
                 )
                 payload = {"ok": True, "data": result}
+                logger.info("Task %s completed (capability=%s, %s)", request_id, capability, _describe_result(result))
             else:
                 refusal = self._enforce_plugin_config(capability, parameters)
                 if refusal:
@@ -945,11 +955,11 @@ class DeviceAgent:
                     return
                 result = await self.plugins.invoke(capability, parameters)
                 payload = {"ok": True, "data": result}
-                logger.info("Task %s completed (capability=%s) result: %s", request_id, capability, result)
+                logger.info("Task %s completed (capability=%s, %s)", request_id, capability, _describe_result(result))
+                logger.debug("Task %s result: %.2000s", request_id, result)
         except Exception as exc:
-            logger.exception("Task %s failed", request_id)
+            logger.exception("Task %s failed (capability=%s)", request_id, capability)
             payload = {"ok": False, "error": str(exc)}
-            logger.info("Task %s failed (capability=%s) error: %s", request_id, capability, str(exc))
 
         run_ms = round((time.perf_counter() - t_run) * 1000, 1)
         await self.ws.send({
@@ -970,6 +980,7 @@ class DeviceAgent:
         traffic); otherwise falls back to the HTTP heartbeat so the backend's
         ``last_seen`` stays fresh during reconnects.
         """
+        heartbeat_failing = False
         while not self._stop.is_set():
             await asyncio.sleep(self.config.heartbeat_interval)
             try:
@@ -982,8 +993,14 @@ class DeviceAgent:
                 else:
                     await self.api.heartbeat(self.device_id)
                     logger.debug("HTTP heartbeat sent")
-            except Exception:
+                if heartbeat_failing:
+                    logger.info("Heartbeat to the backend works again")
+                    heartbeat_failing = False
+            except Exception as exc:
                 logger.debug("Heartbeat failed", exc_info=True)
+                if not heartbeat_failing:               # once per outage, not every beat
+                    logger.warning("Heartbeat to the backend failed (%s); will keep trying", exc)
+                    heartbeat_failing = True
 
     async def _sync_loop(self) -> None:
         """Run :meth:`_sync_once` on a fixed schedule until stopped.
@@ -992,6 +1009,8 @@ class DeviceAgent:
         first reconcile does not race with the initial state push.
         """
         await asyncio.sleep(2.0)
+        logger.info("Plugin sync runs every %gs: enable/disable and install changes made in the app reach "
+                    "this device at the next run", self.config.reconcile_interval)
         while not self._stop.is_set():
             try:
                 async with self._plugin_lock:
@@ -1132,6 +1151,7 @@ class DeviceAgent:
 
             # --- 3. no drift: ensure running ---
             if not running:
+                logger.info("Sync start %s@%s (enabled on backend)", pid, local.version)
                 try:
                     await self.plugins.start(pid)
                 except Exception as exc:

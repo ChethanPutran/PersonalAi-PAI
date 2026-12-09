@@ -57,6 +57,35 @@ class ServerSwitches:
     allow_log_streaming: bool = False
 
 
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+# What the owner may set on the agent inside the server: key -> environment variable. Only the log level: paths, timings
+# and every other agent setting stay under the operator's control (the provisioner refuses any other variable).
+AGENT_SETTINGS: Dict[str, str] = {"log_level": "PAI_LOG_LEVEL"}
+
+
+def normalize_agent_settings(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Validate what the owner chose for the device agent. Unset (None/empty) keys are dropped = the agent's default.
+    Raises ``ManagedServerError('invalid_setting')`` for an unknown key or an invalid value."""
+    out: Dict[str, Any] = {}
+    for key, value in (raw or {}).items():
+        if key not in AGENT_SETTINGS:
+            if value is None or value == "":
+                continue
+            raise ManagedServerError("invalid_setting", f"Unknown server setting '{key}'.")
+        if value is None or value == "":
+            continue
+        level = str(value).strip().upper()
+        if level not in LOG_LEVELS:
+            raise ManagedServerError("invalid_setting", f"Log level must be one of {', '.join(LOG_LEVELS)}.")
+        out[key] = level
+    return out
+
+
+def agent_env(settings: Optional[Dict[str, Any]]) -> Dict[str, str]:
+    """The environment variables for the saved settings (already validated at save time; re-checked here)."""
+    return {AGENT_SETTINGS[k]: str(v) for k, v in normalize_agent_settings(settings).items()}
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -154,6 +183,7 @@ class ManagedServerService(Manager):
             "error": row.error, "device_id": row.device_id, "provider": row.provider,
             "preset": row.preset, "resources": preset.model_dump() if preset else None,
             "idle_timeout_minutes": row.idle_timeout_minutes,
+            "agent_settings": dict(row.agent_settings or {}),
             "device_online": bool(device is not None and device.status == DeviceStatus.ONLINE
                                   and await self._devices.is_connected(row.device_id)),
             "usage": self.usage(row),
@@ -196,7 +226,8 @@ class ManagedServerService(Manager):
     # ------------------------------------------------------------------ create
     async def create(self, user_id: str, *, name: str, preset: Optional[str] = None,
                      idle_timeout_minutes: Optional[int] = None,
-                     switches: Optional[ServerSwitches] = None) -> Dict[str, Any]:
+                     switches: Optional[ServerSwitches] = None,
+                     agent_settings: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         cfg = self.config
         if not cfg.enabled:
             raise ManagedServerError("managed_servers_disabled", "Cloud servers are not available on this PAI.", 503)
@@ -210,8 +241,10 @@ class ManagedServerService(Manager):
         if not 5 <= idle <= cfg.max_idle_timeout_minutes:
             raise ManagedServerError("invalid_idle_timeout", f"Auto-stop must be between 5 and {cfg.max_idle_timeout_minutes} minutes.")
 
+        chosen = normalize_agent_settings(agent_settings)
         sid = uuid4().hex
         row = ManagedServerModel(
+            agent_settings=chosen or None,
             id=sid, user_id=user_id, device_id=uuid4().hex, name=name, provider=self._provider.name, preset=preset,
             container_name=f"pai-srv-{sid[:16]}", volume_name=f"pai-srv-{sid[:16]}-data", status=CREATING,
             idle_timeout_minutes=idle, last_active_at=_now())
@@ -293,7 +326,7 @@ class ManagedServerService(Manager):
         await self._provider.start(ContainerSpec(
             name=row.container_name, volume=row.volume_name, image=cfg.image,
             env={"PAI_BACKEND_URL": self._backend_url, "PAI_ENROLL_TOKEN": secret, "PAI_DEVICE_TYPE": "server",
-                 "PAI_DEVICE_NAME": row.name},
+                 "PAI_DEVICE_NAME": row.name, **agent_env(row.agent_settings)},
             cpus=preset.cpus, memory_mb=preset.memory_mb, disk_gb=preset.disk_gb, pids=preset.pids,
             labels={"pai.managed": "true", "pai.server": row.id}))
         await self._await_online(row.id)
@@ -360,7 +393,8 @@ class ManagedServerService(Manager):
             await self._fail(sid, exc, "Could not remove the server")
 
     async def update(self, user_id: str, *, name: Optional[str] = None,
-                     idle_timeout_minutes: Optional[int] = None) -> Dict[str, Any]:
+                     idle_timeout_minutes: Optional[int] = None,
+                     agent_settings: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         row = await self._need(user_id)
         fields: Dict[str, Any] = {}
         if name is not None:
@@ -371,6 +405,8 @@ class ManagedServerService(Manager):
             if not 5 <= idle_timeout_minutes <= self.config.max_idle_timeout_minutes:
                 raise ManagedServerError("invalid_idle_timeout", f"Auto-stop must be between 5 and {self.config.max_idle_timeout_minutes} minutes.")
             fields["idle_timeout_minutes"] = idle_timeout_minutes
+        if agent_settings is not None:            # replaces the whole set; the agent reads it at its next start
+            fields["agent_settings"] = normalize_agent_settings(agent_settings) or None
         return await self._view(await self._set(row.id, **fields)) if fields else await self._view(row)
 
     async def logs(self, user_id: str, tail: int = 100) -> str:

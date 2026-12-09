@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from pai.api.dependencies import get_current_admin, get_current_user
 from pai.app_context import PAIAppContext, get_app_context
@@ -48,6 +48,14 @@ def _audit(context: PAIAppContext, user_id: str, server: Optional[Dict[str, Any]
         reason=f"cloud server {action}", metadata={"action": action, "server_id": (server or {}).get("id"), **meta})
 
 
+class AgentSettingsBody(BaseModel):
+    """What the owner chooses for the device agent in the container: the log level only (unset = INFO). Paths,
+    timings and the rest are not the owner's to set. Applied when the server starts, so a change to a running server
+    takes effect at its next start. Any other field is refused (422)."""
+    model_config = ConfigDict(extra="forbid")
+    log_level: Optional[str] = Field(default=None, max_length=8)           # DEBUG | INFO | WARNING | ERROR
+
+
 class CreateBody(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     preset: Optional[str] = Field(default=None, max_length=32)
@@ -57,11 +65,13 @@ class CreateBody(BaseModel):
     allow_remote_invoke: bool = True
     allow_terminal: bool = False
     allow_log_streaming: bool = False
+    agent_settings: Optional[AgentSettingsBody] = None
 
 
 class UpdateBody(BaseModel):
     name: Optional[str] = Field(default=None, max_length=80)
     idle_timeout_minutes: Optional[int] = Field(default=None, ge=1, le=100000)
+    agent_settings: Optional[AgentSettingsBody] = None
 
 
 @router.get("/options")
@@ -93,12 +103,14 @@ async def create_server(body: CreateBody, user_id: str = Depends(get_current_use
         server = await svc.create(
             user_id, name=body.name, preset=body.preset, idle_timeout_minutes=body.idle_timeout_minutes,
             switches=ServerSwitches(body.allow_remote_install, body.allow_remote_invoke,
-                                    body.allow_terminal, body.allow_log_streaming))
+                                    body.allow_terminal, body.allow_log_streaming),
+            agent_settings=body.agent_settings.model_dump() if body.agent_settings else None)
     except ManagedServerError as exc:
         _raise(exc)
     _audit(context, user_id, server, "created", preset=server["preset"],
            allow_remote_install=body.allow_remote_install, allow_remote_invoke=body.allow_remote_invoke,
-           allow_terminal=body.allow_terminal, allow_log_streaming=body.allow_log_streaming)
+           allow_terminal=body.allow_terminal, allow_log_streaming=body.allow_log_streaming,
+           agent_settings=server.get("agent_settings"))
     return {"server": server}
 
 
@@ -107,7 +119,9 @@ async def update_my_server(body: UpdateBody, user_id: str = Depends(get_current_
                            context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
     svc = _service(context)
     try:
-        server = await svc.update(user_id, name=body.name, idle_timeout_minutes=body.idle_timeout_minutes)
+        server = await svc.update(
+            user_id, name=body.name, idle_timeout_minutes=body.idle_timeout_minutes,
+            agent_settings=body.agent_settings.model_dump() if body.agent_settings is not None else None)
     except ManagedServerError as exc:
         _raise(exc)
     _audit(context, user_id, server, "updated", **body.model_dump(exclude_none=True))

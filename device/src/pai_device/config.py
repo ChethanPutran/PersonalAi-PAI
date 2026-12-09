@@ -90,6 +90,7 @@ class DeviceConfig:
     )
 
     log_dir: Optional[Path] = None                     # None: <pai home>/logs
+    log_level: str = "INFO"                            # DEBUG | INFO | WARNING | ERROR
 
     heartbeat_interval: float = 20.0
     reconcile_interval: float = 60.0
@@ -174,6 +175,7 @@ class DeviceConfig:
             state_dir=folder("PAI_STATE_DIR", f.paths.state_dir, "state"),
             plugin_dir=folder("PAI_PLUGIN_DIR", f.paths.plugin_dir, "plugins"),
             log_dir=folder("PAI_LOG_DIR", f.paths.log_dir, "logs"),
+            log_level=_level(env.get("PAI_LOG_LEVEL"), f.logging.level),
             heartbeat_interval=f.timing.heartbeat_interval,
             reconcile_interval=f.timing.reconcile_interval,
             reconnect_min=f.timing.reconnect_min,
@@ -184,6 +186,12 @@ class DeviceConfig:
             remote_access_invoke=_flag(env.get("PAI_REMOTE_INVOKE"), f.remote_access.invoke),
             config_file=path,
         )
+
+
+def _level(env_value: Optional[str], file_value: str) -> str:
+    """The log level: $PAI_LOG_LEVEL if it names one, else the file's. A bad env value is ignored, not fatal."""
+    v = (env_value or "").strip().upper()
+    return v if v in ("DEBUG", "INFO", "WARNING", "ERROR") else file_value
 
 
 def _flag(env_value: Optional[str], file_value: Optional[bool]) -> Optional[bool]:

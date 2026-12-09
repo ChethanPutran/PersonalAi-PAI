@@ -14,7 +14,7 @@ export async function mount(container, ctx) {
   const kinds = new Set(); const filter = { text: '' };
   const list = h('div', { class: 'events', role: 'log', 'aria-live': 'off', 'aria-label': 'Live event log' });
   const counter = h('span', { class: 'sub' });
-  const text = h('input', { class: 'input', placeholder: 'Filter (type, task id, capability, error…)', 'aria-label': 'Filter events', oninput: (e) => { filter.text = e.target.value.trim(); paint(); } });
+  const text = h('input', { class: 'input', placeholder: 'Filter (type, id, device, plugin, user, capability, error…)', 'aria-label': 'Filter events', oninput: (e) => { filter.text = e.target.value.trim(); paint(); } });
   const chip = (k, label) => { const b = h('button', { class: 'filter-chip', 'aria-pressed': 'false', onclick: () => { kinds.has(k) ? kinds.delete(k) : kinds.add(k); b.setAttribute('aria-pressed', String(kinds.has(k))); paint(); } }, label); return b; };
   const pause = btn('Pause', { ic: 'pause', onclick: () => { paused = !paused; pause.querySelector('span').textContent = paused ? 'Resume' : 'Pause'; if (!paused) paint(); } });
   const range = h('select', { class: 'select', id: 'events-range', 'aria-label': 'How far back to show',
@@ -23,9 +23,9 @@ export async function mount(container, ctx) {
   fillRange();
   const clr = btn('Clear', { ic: 'trash', onclick: () => { log = []; seen = 0; paint(); } });
 
-  container.append(h('div', { class: 'page' }, pageHead('Events', 'Every task and DAG event from every session: recent history, then live as it happens.', range, pause, clr),
+  container.append(h('div', { class: 'page' }, pageHead('Events', 'Task, DAG, device, plugin, cloud server, agent, user and audit events from every session: recent history, then live as it happens.', range, pause, clr),
     h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Stream'), counter, h('div', { class: 'right' }, h('span', { class: 'conn' }, h('span', { class: 'dot live' }), 'live'))),
-      h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search'), text), chip('task', 'task.*'), chip('dag', 'dag.*')), list)));
+      h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search'), text), ...[['task', 'task.*'], ['dag', 'dag.*'], ['device', 'device.*'], ['plugin', 'plugin.*'], ['managed_server', 'server.*'], ['agent', 'agent.*'], ['user', 'user.*'], ['audit', 'audit.*']].map(([k, l]) => chip(k, l))), list)));
 
   function row(e) {
     const type = e.event; const family = type.split('.')[0]; const body = summarizeEvent(type, e.data);

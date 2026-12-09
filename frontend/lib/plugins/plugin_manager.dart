@@ -885,12 +885,33 @@ class PluginManager extends ChangeNotifier {
       final response = await api.get('/plugins/operations', query: {'active': 'true'});
       final list = response is Map ? response['operations'] : null;
       if (list is! List) return;
+      final active = <String>{};
       for (final raw in list) {
         final op = PluginOperation.tryParse(raw);
-        if (op != null) handleOperation(op);
+        if (op == null) continue;
+        active.add(op.id);
+        handleOperation(op);
       }
+      await _settleMissedOperations(active);
     } catch (e) {
       debugPrint('[PluginManager] loading active operations failed: $e');
+    }
+  }
+
+  /// An install shown as "installing" whose operation is no longer active on the server missed its
+  /// final frame (socket down, server restarted): ask the server how it ended instead of waiting forever.
+  Future<void> _settleMissedOperations(Set<String> active) async {
+    final stale = <String>{
+      for (final r in _remoteOps.values)
+        if (r.phase == RemotePhase.installing && r.operationId != null && !active.contains(r.operationId)) r.operationId!,
+    };
+    for (final id in stale) {
+      try {
+        final op = PluginOperation.tryParse(await api.get('/plugins/operations/$id'));
+        if (op != null) _applyOperation(op);
+      } catch (e) {
+        debugPrint('[PluginManager] settling operation $id failed: $e');
+      }
     }
   }
 

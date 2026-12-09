@@ -54,6 +54,7 @@ button, input, select { font: inherit; color: inherit; }
 .page-title { margin: 0 0 4px; font-size: 26px; letter-spacing: -.025em; }
 .page-sub { margin: 0 0 26px; color: var(--muted); max-width: 62ch; }
 section.panel { scroll-margin-top: 20px; margin-bottom: 42px; }
+section.panel[hidden] { display: none; }
 .panel > h2 { margin: 0 0 4px; font-size: 18px; letter-spacing: -.015em; }
 .panel > p.lead { margin: 0 0 16px; color: var(--muted); }
 
@@ -547,12 +548,18 @@ const SECTIONS = [["profile", "Profile", "user"], ["personal", "Personalization"
 function buildNav() {
   const nav = $("#nav"); nav.replaceChildren();
   for (const [id, label, ic] of SECTIONS) {
-    nav.append(h("a", { href: "#" + id, "data-id": id, onclick: e => { e.preventDefault(); document.getElementById(id).scrollIntoView({ behavior: "smooth" }); history.replaceState(null, "", "#" + id); } }, icon(ic), h("span", {}, label)));
+    nav.append(h("a", { href: "#" + id, "data-id": id, onclick: e => { e.preventDefault(); showSection(id, true); } }, icon(ic), h("span", {}, label)));
   }
-  const io = new IntersectionObserver(es => {
-    for (const e of es) if (e.isIntersecting) for (const a of nav.children) a.setAttribute("aria-current", String(a.dataset.id === e.target.id));
-  }, { rootMargin: "-20% 0px -70% 0px" });
-  SECTIONS.forEach(([id]) => io.observe(document.getElementById(id)));
+  window.addEventListener("hashchange", () => showSection(location.hash.slice(1), false));
+  showSection(location.hash.slice(1), false);
+}
+/** Only the chosen section is on the page: scrolling further never runs into the next one. */
+function showSection(id, toTop) {
+  if (!SECTIONS.some(s => s[0] === id)) id = SECTIONS[0][0];
+  for (const [sid] of SECTIONS) document.getElementById(sid).hidden = sid !== id;
+  for (const a of $("#nav").children) a.setAttribute("aria-current", String(a.dataset.id === id));
+  if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
+  if (toTop) window.scrollTo({ top: 0 });
 }
 
 /* ---- profile ---- */
@@ -672,8 +679,8 @@ function wirePersonal() {
 }
 
 /* ---- cloud server: the one container PAI runs for you (/servers/*; hidden when this PAI does not offer it) ---- */
-const cloud = { enabled: false, server: null, options: null, sw: null, error: "", form: false, draft: null, working: false, device: null };
-let cloudTimer = null;
+const cloud = { logs: null, live: false, enabled: false, server: null, options: null, sw: null, error: "", form: false, draft: null, working: false, device: null };
+let cloudTimer = null, cloudLiveTimer = null, cloudLogsBusy = false;
 const CLOUD_BUSY = ["creating", "starting", "stopping", "destroying"];
 const idleLabel = m => m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : m % 60 === 0 ? `${m / 60} hours` : `${m} minutes`;
 const resLabel = r => r ? `${r.cpus} CPU · ${r.memory_mb % 1024 === 0 ? r.memory_mb / 1024 + " GB" : r.memory_mb + " MB"} RAM · ${r.disk_gb} GB disk` : "";
@@ -686,6 +693,7 @@ function cloudStatus(sv) {
     default: return [{ idle: "Stopped (it was idle)", quota: "Stopped (monthly hours used)", admin: "Stopped by an admin" }[sv.status_reason] || "Stopped", ""];
   }
 }
+const LOG_LEVEL_CHOICES = [["INFO", "Info (default)"], ["DEBUG", "Debug (everything)"], ["WARNING", "Warnings and errors"], ["ERROR", "Errors only"]];
 const cloudIdleChoices = o => [...new Set([15, 30, 60, 120, 240, 480, 1440, o.idle_timeout.default])]
   .filter(m => m >= o.idle_timeout.min && m <= o.idle_timeout.max).sort((a, b) => a - b);
 async function loadCloudSwitches() {
@@ -725,11 +733,61 @@ function cloudSwitch(key, title, desc) {
       cloud.sw[key] = v; toast(`${title}: ${v ? "on" : "off"}`);
     }));
 }
+/** The cloud server's output: one look (Output) or a refresh every 2 s while Live logs is on (paused in a hidden tab or section). */
+async function loadCloudLogs() {
+  if (cloudLogsBusy) return;
+  cloudLogsBusy = true;
+  try {
+    const { logs } = await api("/servers/me/logs?tail=" + (cloud.live ? 300 : 100));
+    cloud.raw = logs.trim();
+    cloud.logs = afterCleared(cloud.raw);
+    paintCloudLogs();
+  } catch (e) { if (!cloud.live) toast(e.message, true); } finally { cloudLogsBusy = false; }
+}
+/** "Clear" only hides what was on screen (the server keeps its output): later reads show just the lines after the last cleared ones. */
+function afterCleared(text) {
+  if (cloud.cleared) {
+    const at = text.lastIndexOf(cloud.cleared);
+    if (at >= 0) text = text.slice(at + cloud.cleared.length).trim();
+  }
+  return text || (cloud.cleared ? "Cleared. New output appears here." : "Nothing printed yet.");
+}
+function clearCloudLogs() {
+  const lines = (cloud.raw || "").split("\n").filter(Boolean);
+  if (lines.length) cloud.cleared = lines.slice(-3).join("\n");
+  cloud.logs = afterCleared("");
+  paintCloudLogs();
+}
+function paintCloudLogs() {
+  const pre = $("#cloud-logs-box"), wrap = $("#cloud-logs");
+  if (!pre || cloud.logs == null) return;
+  const follow = !pre.textContent || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;     // stay at the end unless the user scrolled up
+  if (pre.textContent !== cloud.logs) { pre.textContent = cloud.logs; if (follow) pre.scrollTop = pre.scrollHeight; }
+  wrap.hidden = false;
+}
+function stopCloudLive() { cloud.live = false; clearInterval(cloudLiveTimer); cloudLiveTimer = null; }
+function setCloudLive(on) {
+  stopCloudLive();
+  if (on) {
+    cloud.live = true; loadCloudLogs();
+    cloudLiveTimer = setInterval(() => { if (!document.hidden && $("#cloud-logs-box")?.offsetParent) loadCloudLogs(); }, 2000);
+  }
+  renderCloud();
+}
+/** Copy text to the clipboard. navigator.clipboard needs a secure page (https or localhost); elsewhere fall back to a hidden textarea. */
+async function copyText(text) {
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch { /* try the fallback */ }
+  const ta = h("textarea", { "aria-hidden": "true", readonly: "", style: "position:fixed;left:-9999px;top:0" }, text);
+  document.body.append(ta); ta.select();
+  let ok = false; try { ok = document.execCommand("copy"); } catch { ok = false; }
+  ta.remove(); return ok;
+}
 function renderCloud() {
   const box = $("#cloud-server");
   if (!cloud.enabled) { box.replaceChildren(); return; }
   const err = cloud.error ? h("div", { class: "op-err", role: "alert" }, cloud.error) : null;
   if (!cloud.server) {
+    stopCloudLive(); cloud.logs = null; cloud.raw = null; cloud.cleared = null;
     if (!cloud.form) {
       box.replaceChildren(h("div", { class: "card", id: "cloud-card", style: "padding:18px 22px;margin-bottom:14px" },
         h("div", { class: "device-name" }, h("b", {}, "Cloud server")),
@@ -744,14 +802,19 @@ function renderCloud() {
     ...[...new Set([...(cloud.options ? cloudIdleChoices(cloud.options) : []), sv.idle_timeout_minutes])].sort((a, b) => a - b)
       .map(m => h("option", { value: String(m), selected: m === sv.idle_timeout_minutes }, idleLabel(m))));
   idle.addEventListener("change", () => cloudAct("update", () => api("/servers/me", { method: "PATCH", body: { idle_timeout_minutes: Number(idle.value) } })));
+  const level = (sv.agent_settings || {}).log_level || "INFO";
+  const logLevel = h("select", { class: "input", id: "cloud-log-level", "aria-label": "Log level", disabled: busy, style: "width:auto" },
+    ...LOG_LEVEL_CHOICES.map(([v, t]) => h("option", { value: v, selected: v === level }, t)));
+  logLevel.addEventListener("change", () => cloudAct("update", async () => {
+    await api("/servers/me", { method: "PATCH", body: { agent_settings: { log_level: logLevel.value } } });
+    toast("Log level saved. It applies the next time the server starts.");
+  }));
   const btn = (text, id, cls2, fn, off) => h("button", { class: "btn sm " + cls2, id, type: "button", disabled: off || undefined, onclick: fn }, text);
   const foot = [];
   if (sv.status === "stopped" || sv.status === "failed") foot.push(btn("Start", "cloud-start", "primary", () => cloudAct("start", () => api("/servers/me/start", { method: "POST" })), busy));
   if (sv.status === "running") foot.push(btn("Stop", "cloud-stop", "", () => cloudAct("stop", () => api("/servers/me/stop", { method: "POST" })), busy));
-  foot.push(btn("Output", "cloud-logs", "", async () => {
-    try { const { logs } = await api("/servers/me/logs?tail=100"); const pre = $("#cloud-logs-box"); pre.textContent = logs.trim() || "Nothing printed yet."; pre.hidden = false; }
-    catch (e) { toast(e.message, true); }
-  }));
+  foot.push(btn("Output", "cloud-logs-open", "", () => loadCloudLogs()));
+  foot.push(btn(cloud.live ? "Stop live logs" : "Live logs", "cloud-live", cloud.live ? "primary" : "", () => setCloudLive(!cloud.live)));
   foot.push(h("span", { class: "grow" }), btn("Remove", "cloud-remove", "danger", async () => {
     if (!await confirmDialog("Remove cloud server?", `"${sv.name}" will be deleted together with everything saved on it (files and installed plugins) and its device entry. This cannot be undone.`, "Remove")) return;
     cloudAct("remove", () => api("/servers/me", { method: "DELETE" }));
@@ -767,6 +830,8 @@ function renderCloud() {
     h("div", { class: "device-body" },
       h("div", { class: "setting" }, h("div", { class: "grow" }, h("div", { class: "t" }, "Stop automatically after"),
         h("div", { class: "d" }, "When nothing has run on it for that long. Its files are kept; Start brings it back.")), idle),
+      h("div", { class: "setting" }, h("div", { class: "grow" }, h("div", { class: "t" }, "Log level"),
+        h("div", { class: "d" }, "How much the server writes to its log (Output and Live logs). Applies the next time it starts.")), logLevel),
       ...(cloud.sw ? [
         cloudSwitch("allow_remote_install", "Let PAI install plugins on it", "Remote plugin install from your other devices, schedules and agents."),
         cloudSwitch("allow_remote_invoke", "Let PAI run tasks on it", "Remote plugin use. Off means nothing runs there."),
@@ -774,11 +839,18 @@ function renderCloud() {
         cloudSwitch("allow_log_streaming", "Allow live log streaming", "Lets lines of files on the server leave it, to your app."),
       ] : [])),
     h("div", { class: "device-foot" }, ...foot),
-    h("pre", { id: "cloud-logs-box", hidden: true, style: "margin:0 22px 18px;padding:12px;border-radius:8px;background:var(--surface-2);overflow:auto;max-height:260px;font-size:12px" })));
+    h("div", { id: "cloud-logs", hidden: true, style: "margin:0 22px 18px" },
+      h("div", { style: "display:flex;justify-content:flex-end;gap:8px;margin-bottom:6px" },
+        h("button", { class: "btn sm", id: "cloud-logs-clear", type: "button", title: "Clear the output on screen", "aria-label": "Clear the output on screen",
+          onclick: () => { clearCloudLogs(); toast("Output cleared"); } }, "Clear"),
+        h("button", { class: "btn sm", id: "cloud-logs-copy", type: "button", title: "Copy the output", "aria-label": "Copy the output",
+          onclick: async () => { const ok = await copyText($("#cloud-logs-box").textContent); toast(ok ? "Output copied" : "Could not copy: select the text and copy it by hand", !ok); } }, "Copy")),
+      h("pre", { id: "cloud-logs-box", style: "margin:0;padding:12px;border-radius:8px;background:var(--surface-2);overflow:auto;max-height:260px;font-size:12px" }))));
+  paintCloudLogs();                                              // a re-render (status change) keeps the output on screen
 }
 function renderCloudForm(box, err) {
   const o = cloud.options;
-  const d = cloud.draft = cloud.draft || { name: "My cloud server", preset: o.default_preset, idle: o.idle_timeout.default, ...o.defaults };
+  const d = cloud.draft = cloud.draft || { name: "My cloud server", preset: o.default_preset, idle: o.idle_timeout.default, log_level: "INFO", ...o.defaults };
   const name = h("input", { class: "input", id: "cloud-name", value: d.name, maxlength: "80", "aria-label": "Name" });
   const summary = h("div", { class: "meta", id: "cloud-preset-summary", style: "margin-top:6px" }, resLabel(o.presets[d.preset]));
   const seg = h("div", { class: "seg", role: "group", "aria-label": "Size" }, ...Object.keys(o.presets).map(k => {
@@ -789,6 +861,9 @@ function renderCloudForm(box, err) {
   const idle = h("select", { class: "input", id: "cloud-new-idle", "aria-label": "Stop automatically after", style: "width:auto" },
     ...cloudIdleChoices(o).map(m => h("option", { value: String(m), selected: m === d.idle }, idleLabel(m))));
   idle.addEventListener("change", () => { d.idle = Number(idle.value); });
+  const level = h("select", { class: "input", id: "cloud-new-log-level", "aria-label": "Log level", style: "width:auto" },
+    ...LOG_LEVEL_CHOICES.map(([v, t]) => h("option", { value: v, selected: v === d.log_level }, t)));
+  level.addEventListener("change", () => { d.log_level = level.value; });
   const row = (key, title, desc) => h("div", { class: "setting" }, h("div", { class: "grow" }, h("div", { class: "t" }, title), h("div", { class: "d" }, desc)),
     sw(d[key], title, async v => { d[key] = v; }));
   const create = h("button", { class: "btn primary", id: "cloud-create", type: "button" }, "Create");
@@ -797,7 +872,8 @@ function renderCloudForm(box, err) {
     setBusy(create, true, "Creating…");
     try {
       await api("/servers", { method: "POST", body: { name: d.name, preset: d.preset, idle_timeout_minutes: d.idle, allow_remote_install: d.allow_remote_install,
-        allow_remote_invoke: d.allow_remote_invoke, allow_terminal: d.allow_terminal, allow_log_streaming: d.allow_log_streaming } });
+        allow_remote_invoke: d.allow_remote_invoke, allow_terminal: d.allow_terminal, allow_log_streaming: d.allow_log_streaming,
+        agent_settings: { log_level: d.log_level } } });
       cloud.form = false; cloud.draft = null; toast("Creating your cloud server…"); await loadCloud();
     } catch (e) { cloud.error = e.message; toast(e.message, true); setBusy(create, false); renderCloud(); }
   });
@@ -807,6 +883,7 @@ function renderCloudForm(box, err) {
     h("div", { class: "field" }, h("label", { for: "cloud-name" }, "Name"), name),
     h("div", { class: "field" }, h("label", {}, "Size"), seg, summary),
     h("div", { class: "field" }, h("label", { for: "cloud-new-idle" }, "Stop automatically after"), idle, h("div", { class: "meta", style: "margin-top:4px" }, "Idle time. Its files are kept when it stops.")),
+    h("div", { class: "field" }, h("label", { for: "cloud-new-log-level" }, "Log level"), level, h("div", { class: "meta", style: "margin-top:4px" }, "How much the server writes to its log. Paths and timings are set by the administrator.")),
     h("div", { class: "t", style: "font-weight:600;margin-top:12px" }, "What PAI may do on it"),
     row("allow_remote_install", "Install plugins", "From your other devices, schedules and agents."),
     row("allow_remote_invoke", "Run tasks", "Without this nothing runs on the server."),

@@ -27,9 +27,9 @@ _SRC_DIR = Path(__file__).resolve().parent
 _QUIET_IN_TERMINAL = ("httpx", "httpcore", "urllib3")
 
 
-def _configure_logging(log_dir: Path, verbose_http: bool = False) -> None:
+def _configure_logging(log_dir: Path, verbose_http: bool = False, level: str = "INFO") -> None:
     root = logging.getLogger()
-    root.setLevel(logging.INFO)
+    root.setLevel(getattr(logging, level.upper(), logging.INFO))
     for h in list(root.handlers):
         root.removeHandler(h)
 
@@ -50,6 +50,14 @@ def _configure_logging(log_dir: Path, verbose_http: bool = False) -> None:
         fh = logging.handlers.RotatingFileHandler(
             log_dir / "http.log", maxBytes=10 * 1024 * 1024, backupCount=5,
         )
+        # Everything the console shows (HTTP lines excluded, they have http.log) also goes to agent.log
+        # so it survives a restart or a recreated container.
+        agent_fh = logging.handlers.RotatingFileHandler(
+            log_dir / "agent.log", maxBytes=10 * 1024 * 1024, backupCount=5,
+        )
+        agent_fh.setFormatter(fmt)
+        agent_fh.addFilter(lambda r: not r.name.startswith(_QUIET_IN_TERMINAL))
+        root.addHandler(agent_fh)
     except OSError as exc:       # an unwritable log dir must not stop the agent: log to the console only
         logging.getLogger(__name__).warning(
             "File logging disabled: cannot write %s (%s)", log_dir, exc.strerror or exc)
@@ -146,7 +154,7 @@ def main() -> int:
     )
     p.add_argument(
         "--log-dir", default=None,
-        help="directory for http.log (default: $PAI_HOME/logs, i.e. ~/.pai/logs)",
+        help="directory for agent.log and http.log (default: $PAI_HOME/logs, i.e. ~/.pai/logs)",
     )
     p.add_argument(
         "--config", default=None, metavar="FILE",
@@ -182,7 +190,9 @@ def main() -> int:
         return 2
 
     log_dir = Path(args.log_dir) if args.log_dir else (cfg.log_dir or pai_home() / "logs")
-    _configure_logging(log_dir, verbose_http=args.verbose_http)
+    _configure_logging(log_dir, verbose_http=args.verbose_http, level=cfg.log_level)
+    logger.info("Device '%s' (%s), log level %s, heartbeat %gs, plugin sync %gs, logs in %s",
+                cfg.device_name, cfg.device_type, cfg.log_level, cfg.heartbeat_interval, cfg.reconcile_interval, log_dir)
     if cfg.config_file:
         logger.info("Config file: %s", cfg.config_file)
 

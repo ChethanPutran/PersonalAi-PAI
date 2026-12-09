@@ -25,7 +25,10 @@ from .provider import ContainerSpec, ProviderError
 NAME_RE = re.compile(r"^pai-srv-[0-9a-f]{16}$")
 VOLUME_RE = re.compile(r"^pai-srv-[0-9a-f]{16}-data$")
 SERVER_ID_RE = re.compile(r"^[0-9a-f]{16,64}$")
-ALLOWED_ENV: FrozenSet[str] = frozenset({"PAI_BACKEND_URL", "PAI_ENROLL_TOKEN", "PAI_DEVICE_TYPE", "PAI_DEVICE_NAME"})
+ALLOWED_ENV: FrozenSet[str] = frozenset({"PAI_BACKEND_URL", "PAI_ENROLL_TOKEN", "PAI_DEVICE_TYPE", "PAI_DEVICE_NAME",
+                                         "PAI_LOG_LEVEL"})
+# The one agent setting an owner may choose is checked here too: a compromised backend must not smuggle anything else in.
+_ENV_VALUE_RULES = {"PAI_LOG_LEVEL": re.compile(r"^(DEBUG|INFO|WARNING|ERROR)$")}
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,9 @@ class ProvisionerPolicy:
         extra = sorted(set(spec.env) - self.allowed_env)
         if extra:
             problems.append("env: " + ", ".join(extra))
+        for key, rule in _ENV_VALUE_RULES.items():
+            if key in spec.env and not rule.match(spec.env[key]):
+                problems.append(key)
         url = spec.env.get("PAI_BACKEND_URL", "")
         if url and not re.match(r"^https?://[^\s]+$", url):
             problems.append("PAI_BACKEND_URL")

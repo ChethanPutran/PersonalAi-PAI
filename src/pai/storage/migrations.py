@@ -57,6 +57,8 @@ MIGRATIONS: List[AddColumn] = [
     AddColumn("managed_servers", "usage_month", "VARCHAR(7)"),
     AddColumn("managed_servers", "usage_seconds", "INTEGER NOT NULL DEFAULT 0"),
     AddColumn("managed_servers", "hours_limit", "REAL"),
+    # the owner's choices for the device agent inside the container (log level, intervals)
+    AddColumn("managed_servers", "agent_settings", "JSON"),
 ]
 
 

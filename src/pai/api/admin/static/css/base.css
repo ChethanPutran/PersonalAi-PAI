@@ -1,5 +1,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; }
+/* One fluid root size drives every rem in the console: about 14px on a 1366x768 window, 16px on 1920x1080, never under
+   13px or over 18px, so text follows the window's width AND height. */
+html { font-size: clamp(13px, calc(9px + 0.23vw + 0.23vh), 18px); }
 body {
   margin: 0; background: var(--bg-1); color: var(--text);
   font: 400 var(--fs-md)/var(--lh-normal) var(--font-ui);
@@ -20,11 +23,19 @@ body {
   animation: scan 14s linear infinite; }
 @keyframes scan { to { transform: translateY(calc(100vh + 240px)); } }
 
-h1, h2, h3, h4 { margin: 0; font-family: var(--font-hud); font-weight: 600; line-height: var(--lh-tight); letter-spacing: 0.05em; }
-p { margin: 0; }
+h1, h2, h3, h4, h5, h6 { margin: 0; font-family: var(--font-hud); font-weight: 600; line-height: var(--lh-tight); letter-spacing: 0.05em; }
+h1, .h1 { font-size: var(--fs-h1); }
+h2, .h2 { font-size: var(--fs-h2); }
+h3, .h3 { font-size: var(--fs-h3); }
+h4, .h4 { font-size: var(--fs-h4); }
+h5, h6, .h5 { font-size: var(--fs-h5); }
+p { margin: 0; font-size: var(--fs-md); line-height: var(--lh-normal); }
+.lead { font-size: var(--fs-lg); line-height: var(--lh-normal); }
+.title { font-family: var(--font-hud); font-weight: 600; font-size: var(--fs-title); line-height: var(--lh-tight); }
+.caption, small { font-size: var(--fs-xs); }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
-code, pre, .mono { font-family: var(--font-mono); font-size: 0.9em; }
+code, pre, .mono { font-family: var(--font-mono); font-size: var(--fs-xs); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus { outline: none; }
@@ -32,7 +43,7 @@ button { cursor: pointer; }
 ::selection { background: var(--accent-soft); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .hidden { display: none !important; }
-.skip-link { position: absolute; left: 8px; top: -48px; z-index: 100; background: var(--accent); color: var(--accent-ink); padding: 8px 14px; border-radius: var(--r-sm); font-weight: 600; }
+.skip-link { position: absolute; left: 8px; top: -48px; z-index: 100; background: var(--accent); color: var(--accent-ink); padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); font-weight: 600; }
 .skip-link:focus { top: 8px; }
 
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }

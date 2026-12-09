@@ -6,6 +6,7 @@ Everything the agent used to hardcode or take only from the environment can be s
     account:        who the device signs in as (prefer env vars for the password)
     device:         its name and type
     paths:          where it keeps its state, plugins and logs
+    logging:        the log level
     timing:         heartbeat / reconcile / reconnect intervals
     remote_access:  the STARTING value of the owner's remote-install / remote-use switches
 
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import List, Optional
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +59,22 @@ class PathsSection(_Section):
     home: Optional[str] = None                # root of everything below (default ~/.pai); also $PAI_HOME
     state_dir: Optional[str] = None           # device id and local state (default <home>/state)
     plugin_dir: Optional[str] = None          # downloaded plugins (default <home>/plugins)
-    log_dir: Optional[str] = None             # http.log (default <home>/logs)
+    log_dir: Optional[str] = None             # agent.log and http.log (default <home>/logs)
+
+
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+
+
+class LoggingSection(_Section):
+    level: str = "INFO"                       # DEBUG | INFO | WARNING | ERROR (also $PAI_LOG_LEVEL); DEBUG adds every sync tick and heartbeat
+
+    @field_validator("level")
+    @classmethod
+    def _level(cls, v: str) -> str:
+        v = str(v).strip().upper()
+        if v not in LOG_LEVELS:
+            raise ValueError(f"must be one of {', '.join(LOG_LEVELS)}")
+        return v
 
 
 class TimingSection(_Section):
@@ -88,6 +104,7 @@ class DeviceFile(_Section):
     account: AccountSection = Field(default_factory=AccountSection)
     device: DeviceSection = Field(default_factory=DeviceSection)
     paths: PathsSection = Field(default_factory=PathsSection)
+    logging: LoggingSection = Field(default_factory=LoggingSection)
     timing: TimingSection = Field(default_factory=TimingSection)
     remote_access: RemoteAccessSection = Field(default_factory=RemoteAccessSection)
 
