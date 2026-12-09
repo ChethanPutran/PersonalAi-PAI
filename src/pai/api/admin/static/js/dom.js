@@ -6,7 +6,7 @@ function apply(el, attrs) {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === false || v == null) continue;
     if (k === 'class') el.setAttribute('class', v);
-    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k.startsWith('on') && typeof v === 'function') { const type = k.slice(2).toLowerCase(); el.addEventListener(type, v); (el.__on ||= []).push([type, v]); }
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else if (k === 'text') el.textContent = v;
     else if (k === 'value') el.value = v;
@@ -61,9 +61,9 @@ export function debounce(fn, ms) {
 }
 
 /** Make `oldNode`'s subtree match `newNode`'s by changing only what differs (text, attributes, added/removed children),
- *  so a poll can refresh a page without rebuilding it: scroll, focus, hover and open details survive.
- *  Listeners are NOT copied: elements that are kept keep the listeners they were built with, so a handler must look
- *  up current data when it runs instead of closing over a row. */
+ *  so a poll can refresh a page without rebuilding it: scroll, focus, hover and tooltips survive. Listeners are moved over
+ *  too (kept elements get the new element's listeners), so a handler may close over the row it was built for. An element
+ *  that is busy (`aria-busy`) keeps its disabled state until the action ends. */
 export function morph(oldNode, newNode) {
   if (oldNode.nodeType !== newNode.nodeType || oldNode.nodeName !== newNode.nodeName || oldNode.namespaceURI !== newNode.namespaceURI) {
     oldNode.replaceWith(newNode);
@@ -73,11 +73,24 @@ export function morph(oldNode, newNode) {
     if (oldNode.nodeValue !== newNode.nodeValue) oldNode.nodeValue = newNode.nodeValue;
     return oldNode;
   }
-  for (const a of [...oldNode.attributes]) if (!newNode.hasAttribute(a.name)) oldNode.removeAttribute(a.name);
-  for (const a of newNode.attributes) if (oldNode.getAttribute(a.name) !== a.value) oldNode.setAttribute(a.name, a.value);
+  const busy = oldNode.getAttribute('aria-busy') === 'true';
+  const keep = (name) => name === 'data-label' || (busy && (name === 'disabled' || name === 'aria-busy'));   // data-label is added by the phone-table watcher
+  for (const a of [...oldNode.attributes]) if (!newNode.hasAttribute(a.name) && !keep(a.name)) oldNode.removeAttribute(a.name);
+  for (const a of newNode.attributes) if (!keep(a.name) && oldNode.getAttribute(a.name) !== a.value) oldNode.setAttribute(a.name, a.value);
+  for (const [type, fn] of oldNode.__on || []) oldNode.removeEventListener(type, fn);
+  for (const [type, fn] of newNode.__on || []) oldNode.addEventListener(type, fn);
+  oldNode.__on = newNode.__on;
   const want = [...newNode.childNodes];
   const have = [...oldNode.childNodes];
   want.forEach((w, i) => { if (have[i]) morph(have[i], w); else oldNode.append(w); });
   for (let i = want.length; i < have.length; i++) have[i].remove();
   return oldNode;
+}
+
+/** Refresh `target` in place: `fill(out)` appends the new content to `out` (an empty copy of `target`), then `target` is
+ *  morphed to match. Replaces `clear(target)` + `target.append(...)` in a render function. */
+export function patchInto(target, fill) {
+  const out = target.cloneNode(false);
+  fill(out);
+  morph(target, out);
 }

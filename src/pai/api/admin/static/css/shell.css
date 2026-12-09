@@ -117,7 +117,6 @@
 }
 /* Phone tables: one card per row, "COLUMN  value" lines (labels come from main.js watchTables) */
 @media (max-width: 760px) {
-  .table-wrap.table-scroll { max-height: none; overflow-x: hidden; }
   table.data, table.data tbody, table.data tr, table.data td { display: block; width: 100%; }
   table.data thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }   /* still read by screen readers */
   table.data tr { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }

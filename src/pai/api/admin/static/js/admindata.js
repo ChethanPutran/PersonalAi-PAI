@@ -1,5 +1,6 @@
 // Shared poller for /system/admin/data (the legacy page's single aggregate: summary, devices, plugins, users).
 import { get } from './api.js';
+import { every } from './poll.js';
 
 const INTERVAL_KEY = 'pai_admin_refresh_ms';
 export const DEFAULT_REFRESH_MS = 5000;
@@ -17,7 +18,7 @@ export function fmtInterval(ms) { return !ms ? 'manual' : ms < 1000 ? `${ms}ms` 
 
 export function createAdminData() {
   let state = { data: null, error: null, at: null, loading: false };
-  let timer = null; let ms = loadInterval();
+  let poller = null; let ms = loadInterval();
   const subs = new Set();
   const emit = () => subs.forEach((fn) => fn(state));
 
@@ -38,8 +39,8 @@ export function createAdminData() {
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
     interval: () => ms,
     setInterval(next) { ms = next; saveInterval(next); this.start(); },
-    start() { this.stop(); refresh(); if (ms > 0) timer = setInterval(refresh, ms); },
-    stop() { clearInterval(timer); timer = null; },
+    start() { this.stop(); refresh(); if (ms > 0) poller = every(refresh, ms); },
+    stop() { poller?.stop(); poller = null; },
     reset() { this.stop(); state = { data: null, error: null, at: null, loading: false }; emit(); },
   };
 }

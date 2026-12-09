@@ -1,5 +1,5 @@
 // Users — list + create / edit / delete modals + per-user plugin toggles (same endpoints as the legacy page).
-import { h, clear, morph } from '../dom.js';
+import { h, clear, morph, patchInto } from '../dom.js';
 import { btn, statusChip, confirmDialog, formDialog, errorState, pageHead, modal } from '../ui.js';
 import { api } from '../api.js';
 import { fmtDateTime } from '../format.js';
@@ -57,20 +57,21 @@ export async function mount(container, ctx) {
   }
 
   function render({ data, error }) {
-    clear(body);
-    if (!data) { body.append(error ? errorState(error, () => ctx.adminData.refresh()) : h('div', { class: 'empty-inline', role: 'status' }, 'Loading…')); return; }
-    const users = data.users || [];
-    if (!users.length) { body.append(h('div', { class: 'empty-inline' }, 'No users yet.')); return; }
-    body.append(h('div', { class: 'table-wrap table-scroll' }, h('table', { class: 'data', id: 'users-table' },
-      h('thead', {}, h('tr', {}, ['User', 'Created', 'Enabled', 'Total plugins', 'Details', 'Actions'].map((c) => h('th', { scope: 'col', class: c === 'Enabled' || c === 'Total plugins' ? 'num' : '' }, c)))),
-      h('tbody', {}, users.map((u) => {
-        return h('tr', {},
-          h('td', {}, h('strong', {}, u.email || u.id), ' ', u.is_admin ? statusChip('admin') : null, h('span', { class: 'sub-line' }, h('code', {}, u.id))),
-          h('td', { title: u.created_at || '' }, fmtDateTime(u.created_at)), h('td', { class: 'num' }, String(u.plugins_enabled ?? 0)), h('td', { class: 'num' }, String(u.plugins_total ?? 0)),
-          h('td', {}, btn('', { size: 'sm', ic: 'info', title: 'Plugins of this user', onclick: () => showPlugins(u.id) })),
-          h('td', {}, h('div', { class: 'row-actions' }, btn('', { size: 'sm', ic: 'edit', title: 'Edit user', onclick: () => openEdit(u) }),
-            btn('', { size: 'sm', variant: 'danger', ic: 'trash', title: 'Delete user', onclick: () => del(u) }))));
-      })))));
+    patchInto(body, (body) => {
+      if (!data) { body.append(error ? errorState(error, () => ctx.adminData.refresh()) : h('div', { class: 'empty-inline', role: 'status' }, 'Loading…')); return; }
+      const users = data.users || [];
+      if (!users.length) { body.append(h('div', { class: 'empty-inline' }, 'No users yet.')); return; }
+      body.append(h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'users-table' },
+        h('thead', {}, h('tr', {}, ['User', 'Created', 'Enabled', 'Total plugins', 'Details', 'Actions'].map((c) => h('th', { scope: 'col', class: c === 'Enabled' || c === 'Total plugins' ? 'num' : '' }, c)))),
+        h('tbody', {}, users.map((u) => {
+          return h('tr', {},
+            h('td', {}, h('strong', {}, u.email || u.id), ' ', u.is_admin ? statusChip('admin') : null, h('span', { class: 'sub-line' }, h('code', {}, u.id))),
+            h('td', { title: u.created_at || '' }, fmtDateTime(u.created_at)), h('td', { class: 'num' }, String(u.plugins_enabled ?? 0)), h('td', { class: 'num' }, String(u.plugins_total ?? 0)),
+            h('td', {}, btn('', { size: 'sm', ic: 'info', title: 'Plugins of this user', onclick: () => showPlugins(u.id) })),
+            h('td', {}, h('div', { class: 'row-actions' }, btn('', { size: 'sm', ic: 'edit', title: 'Edit user', onclick: () => openEdit(u) }),
+              btn('', { size: 'sm', variant: 'danger', ic: 'trash', title: 'Delete user', onclick: () => del(u) }))));
+        })))));
+    });
   }
   const renderAll = (state) => {
     render(state);

@@ -1,5 +1,5 @@
 // Plugins — catalog with installs and per-device state, as the legacy page.
-import { h, clear } from '../dom.js';
+import { h, clear, patchInto } from '../dom.js';
 import { btn, statusChip, errorState, pageHead, modal } from '../ui.js';
 
 export async function mount(container, ctx) {
@@ -18,17 +18,18 @@ export async function mount(container, ctx) {
   }
 
   function render({ data, error }) {
-    clear(body);
-    if (!data) { body.append(error ? errorState(error, () => ctx.adminData.refresh()) : h('div', { class: 'empty-inline', role: 'status' }, 'Loading…')); return; }
-    const plugins = data.plugins || [];
-    if (!plugins.length) { body.append(h('div', { class: 'empty-inline' }, 'No plugins in catalog.')); return; }
-    body.append(h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'plugins-table' },
-      h('thead', {}, h('tr', {}, ['Plugin', 'Version', 'Platforms', 'Installs', 'Enabled', 'Details'].map((c) => h('th', { scope: 'col', class: c === 'Installs' || c === 'Enabled' ? 'num' : '' }, c)))),
-      h('tbody', {}, plugins.map((p) => {
-        return h('tr', {}, h('td', {}, h('strong', {}, p.name), h('span', { class: 'sub-line' }, h('code', {}, p.id))),
-          h('td', {}, p.version || ''), h('td', {}, (p.platforms || []).join(', ')), h('td', { class: 'num' }, String(p.installations ?? 0)),
-          h('td', { class: 'num' }, String(p.enabled_on_devices ?? 0)), h('td', {}, btn('', { size: 'sm', ic: 'info', title: `Details for ${p.name}`, onclick: () => showDetails(p) })));
-      })))));
+    patchInto(body, (body) => {
+      if (!data) { body.append(error ? errorState(error, () => ctx.adminData.refresh()) : h('div', { class: 'empty-inline', role: 'status' }, 'Loading…')); return; }
+      const plugins = data.plugins || [];
+      if (!plugins.length) { body.append(h('div', { class: 'empty-inline' }, 'No plugins in catalog.')); return; }
+      body.append(h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'plugins-table' },
+        h('thead', {}, h('tr', {}, ['Plugin', 'Version', 'Platforms', 'Installs', 'Enabled', 'Details'].map((c) => h('th', { scope: 'col', class: c === 'Installs' || c === 'Enabled' ? 'num' : '' }, c)))),
+        h('tbody', {}, plugins.map((p) => {
+          return h('tr', {}, h('td', {}, h('strong', {}, p.name), h('span', { class: 'sub-line' }, h('code', {}, p.id))),
+            h('td', {}, p.version || ''), h('td', {}, (p.platforms || []).join(', ')), h('td', { class: 'num' }, String(p.installations ?? 0)),
+            h('td', { class: 'num' }, String(p.enabled_on_devices ?? 0)), h('td', {}, btn('', { size: 'sm', ic: 'info', title: `Details for ${p.name}`, onclick: () => showDetails(p) })));
+        })))));
+    });
   }
   render(ctx.adminData.get());
   const off = ctx.adminData.subscribe(render);

@@ -1,9 +1,10 @@
-import { h, clear, debounce } from '../dom.js';
+import { h, clear, debounce, patchInto } from '../dom.js';
 import { icon } from '../icons.js';
 import { get, post, ApiError } from '../api.js';
 import { statusChip, btn, busy, toast, confirmDialog, skeletonRows, emptyState, errorState, pageHead } from '../ui.js';
 import { fmtDuration, fmtAgo, shortId, truncate } from '../format.js';
 import { affectsLists } from '../state.js';
+import { every } from '../poll.js';
 
 export async function mount(container, ctx) {
   let alive = true; let items = []; let total = 0; let loading = true; let error = null; let tick = null;
@@ -33,10 +34,10 @@ export async function mount(container, ctx) {
 
   function row(t) {
     const live = t.status === 'running';
-    const kill = btn('', { variant: 'danger', size: 'sm', ic: 'stop', title: 'Kill task', onclick: () => act(t, 'kill', kill), ariaLabel: `Kill task ${t.name}` });
+    const kill = btn('', { variant: 'danger', size: 'sm', ic: 'stop', title: 'Kill task', onclick: (e) => act(t, 'kill', e.currentTarget), ariaLabel: `Kill task ${t.name}` });
     const pauseBtn = t.status === 'paused'
-      ? btn('', { size: 'sm', variant: 'ok', ic: 'play', title: 'Resume task', onclick: () => act(t, 'resume', pauseBtn), ariaLabel: `Resume task ${t.name}` })
-      : btn('', { size: 'sm', variant: 'warn', ic: 'pause', title: 'Pause task', disabled: !live, onclick: () => act(t, 'pause', pauseBtn), ariaLabel: `Pause task ${t.name}` });
+      ? btn('', { size: 'sm', variant: 'ok', ic: 'play', title: 'Resume task', onclick: (e) => act(t, 'resume', e.currentTarget), ariaLabel: `Resume task ${t.name}` })
+      : btn('', { size: 'sm', variant: 'warn', ic: 'pause', title: 'Pause task', disabled: !live, onclick: (e) => act(t, 'pause', e.currentTarget), ariaLabel: `Pause task ${t.name}` });
     return h('tr', {},
       h('td', {}, h('div', { class: 'cell-main' }, h('span', { class: 't', title: t.name }, t.name), h('span', { class: 's' }, t.capability || '—'))),
       h('td', {}, statusChip(t.status)),
@@ -48,15 +49,16 @@ export async function mount(container, ctx) {
   }
 
   function render() {
-    clear(tbody);
-    count.textContent = loading && !items.length ? '' : `${total} task${total === 1 ? '' : 's'}`;
-    if (loading && !items.length) { tbody.append(skeletonRows(6, 6)); return; }
-    if (error && !items.length) { tbody.append(errorState(error, () => load())); return; }
-    if (!items.length) { tbody.append(emptyState('Nothing is running', 'No active tasks right now. Start something from the Playground and it will show up here instantly.', 'tasks',
-      btn('Open Playground', { variant: 'primary', ic: 'flask', onclick: () => ctx.navigate('playground') }))); return; }
-    tbody.append(h('table', { class: 'data' },
-      h('thead', {}, h('tr', {}, ['Task', 'Status', 'User', 'DAG run', 'Elapsed', 'Retries', ''].map((c, i) => h('th', { class: i >= 4 && i < 6 ? 'num' : '' }, c)))),
-      h('tbody', {}, items.map(row))));
+    patchInto(tbody, (tbody) => {
+      count.textContent = loading && !items.length ? '' : `${total} task${total === 1 ? '' : 's'}`;
+      if (loading && !items.length) { tbody.append(skeletonRows(6, 6)); return; }
+      if (error && !items.length) { tbody.append(errorState(error, () => load())); return; }
+      if (!items.length) { tbody.append(emptyState('Nothing is running', 'No active tasks right now. Start something from the Playground and it will show up here instantly.', 'tasks',
+        btn('Open Playground', { variant: 'primary', ic: 'flask', onclick: () => ctx.navigate('playground') }))); return; }
+      tbody.append(h('table', { class: 'data' },
+        h('thead', {}, h('tr', {}, ['Task', 'Status', 'User', 'DAG run', 'Elapsed', 'Retries', ''].map((c, i) => h('th', { class: i >= 4 && i < 6 ? 'num' : '' }, c)))),
+        h('tbody', {}, items.map(row))));
+    });
   }
 
   async function load() {
@@ -73,9 +75,9 @@ export async function mount(container, ctx) {
   ctx.bus.addEventListener('event', onEvent);
   ctx.bus.addEventListener('reconnected', reload);
   render(); load();
-  const poll = setInterval(load, 5000);
-  tick = setInterval(() => { // keep elapsed timers moving without refetching
+  const poll = every(load, 5000);
+  tick = every(() => { // keep elapsed timers moving without refetching
     tbody.querySelectorAll('td[data-started]').forEach((td) => { if (td.dataset.started) td.textContent = fmtDuration(Date.now() - new Date(td.dataset.started).getTime()); });
   }, 1000);
-  return { unmount() { alive = false; clearInterval(poll); clearInterval(tick); reload.cancel(); ctx.bus.removeEventListener('event', onEvent); ctx.bus.removeEventListener('reconnected', reload); } };
+  return { unmount() { alive = false; poll.stop(); tick.stop(); reload.cancel(); ctx.bus.removeEventListener('event', onEvent); ctx.bus.removeEventListener('reconnected', reload); } };
 }

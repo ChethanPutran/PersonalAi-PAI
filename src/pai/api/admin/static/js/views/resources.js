@@ -4,6 +4,7 @@ import { get } from '../api.js';
 import { sparkline, skeletonRows, errorState, pageHead, btn, modal } from '../ui.js';
 import { fmtDuration, fmtNumber } from '../format.js';
 import { resourceGroups, fmtBytes } from '../resources_model.js';
+import { every } from '../poll.js';
 
 const MAX_POINTS = 60;
 const STATUS_ORDER = ['running', 'queued', 'initialized', 'created', 'pending', 'paused', 'retrying', 'completed', 'failed', 'cancelled'];
@@ -166,7 +167,7 @@ export async function mount(container, ctx) {
       ['Requests waiting', String(m.requests_waiting ?? '—')], ['KV cache used', m.kv_cache_percent != null ? `${m.kv_cache_percent.toFixed(0)} %` : '—']);
     return h('div', { class: 'stack' },
       h('dl', { class: 'kv' }, summary.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
-      h('div', { class: 'table-wrap table-scroll' }, h('table', { class: 'data' },
+      h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
         h('thead', {}, h('tr', {}, th('PID', true), th('CPU', true), th('Memory', true), th('Threads', true), th('GPU', true), th('Command'))),
         h('tbody', {}, (c.details || []).map((d) => h('tr', {}, h('td', { class: 'num' }, String(d.pid)), h('td', { class: 'num' }, `${d.cpu_percent.toFixed(1)} %`),
           h('td', { class: 'num' }, fmtBytes(d.rss_mb * 1048576)), h('td', { class: 'num' }, String(d.threads)),
@@ -250,6 +251,6 @@ export async function mount(container, ctx) {
   }
 
   load();
-  timer = setInterval(load, 3000);
-  return { unmount() { alive = false; clearInterval(timer); } };
+  timer = every(load, 3000);
+  return { unmount() { alive = false; timer.stop(); } };
 }

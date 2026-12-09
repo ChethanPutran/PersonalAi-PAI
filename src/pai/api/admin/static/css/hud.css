@@ -57,8 +57,6 @@ table.data td code, .id { font-family: var(--font-mono); }
 .row-actions { display: inline-flex; gap: var(--s-2); justify-content: flex-end; flex-wrap: nowrap; }
 table.data td .sub-line { display: block; color: var(--text-faint); font-size: var(--fs-xs); margin-top: 2px; }
 table.data.dense td, table.data.dense th { padding-top: 7px; padding-bottom: 7px; }
-.table-scroll { overflow: auto; max-height: calc(100vh - 290px); }
-.table-scroll table.data thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-2); }
 
 /* ---- forms & modals ---- */
 .dialog { border-color: var(--accent-line-strong); background: linear-gradient(135deg, var(--bg-2), var(--bg-1)); position: relative; }

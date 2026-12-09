@@ -6,6 +6,7 @@ import { fmtDuration, fmtAgo, fmtTime, shortId, truncate } from '../format.js';
 import { layoutDag, edgeState, NODE_W, NODE_H } from '../layout.js';
 import { affectsLists } from '../state.js';
 import { windowLabel } from '../history.js';
+import { every } from '../poll.js';
 
 const LEGEND = [['running', 'var(--running)'], ['paused', 'var(--warn)'], ['completed', 'var(--ok)'], ['failed', 'var(--danger)'], ['pending', 'var(--pending)'], ['skipped', 'var(--skipped)'], ['cancelled', 'var(--cancelled)']];
 const MIN_READABLE_ZOOM = 0.62;
@@ -244,12 +245,12 @@ export async function mount(container, ctx) {
   const refreshAll = debounce(() => { loadRuns(); if (selectedId) loadSnapshot(); }, 200);
   const onEvent = (e) => { if (affectsLists(e.detail.event)) refreshAll(); };
   ctx.bus.addEventListener('event', onEvent); ctx.bus.addEventListener('reconnected', refreshAll);
-  const poll = setInterval(() => { loadRuns(); if (selectedId && (!snap || snap.status === 'running')) loadSnapshot(); }, 2000);
-  const ticker = setInterval(() => { if (snap && snap.status === 'running') { updateGraph(); if (selectedNode) renderDetail(); } }, 500);
+  const poll = every(() => { loadRuns(); if (selectedId && (!snap || snap.status === 'running')) loadSnapshot(); }, 2000);
+  const ticker = every(() => { if (snap && snap.status === 'running') { updateGraph(); if (selectedNode) renderDetail(); } }, 500);
   const onResize = debounce(() => { if (lay) { drawMinimap(); } }, 150);
   window.addEventListener('resize', onResize);
 
   renderList(); renderStage(); renderDetail();
   loadRuns();
-  return { unmount() { alive = false; clearInterval(poll); clearInterval(ticker); refreshAll.cancel(); window.removeEventListener('resize', onResize); ctx.bus.removeEventListener('event', onEvent); ctx.bus.removeEventListener('reconnected', refreshAll); } };
+  return { unmount() { alive = false; poll.stop(); ticker.stop(); refreshAll.cancel(); window.removeEventListener('resize', onResize); ctx.bus.removeEventListener('event', onEvent); ctx.bus.removeEventListener('reconnected', refreshAll); } };
 }

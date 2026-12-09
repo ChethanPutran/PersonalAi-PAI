@@ -2,6 +2,7 @@
 import { h, s as svg, clear } from './dom.js';
 import { icon } from './icons.js';
 import { session, login, whoAmI, get, openAdminEvents, ApiError, AUTH_EVENT } from './api.js';
+import { every } from './poll.js';
 import { toast, btn, busy } from './ui.js';
 import { initials } from './format.js';
 import { createStore } from './state.js';
@@ -187,10 +188,10 @@ function startLive() {
       store.set({ activeTasks: o.active_tasks, activeDags: o.active_dags, env: o.test_capabilities_enabled ? 'dev · test caps' : 'production' });
     } catch (e) { if (e.status !== 401 && e.status !== 403) console.error('[admin] overview poll failed', e); }
   };
-  poll(); pollTimer = setInterval(poll, 4000);
+  poll(); pollTimer = every(poll, 4000);
 }
 function stopLive() {
-  stream?.close(); stream = null; clearInterval(pollTimer); pollTimer = null; adminData.reset();
+  stream?.close(); stream = null; pollTimer?.stop(); pollTimer = null; adminData.reset();
   current?.unmount?.(); current = null; started = false;
 }
 
