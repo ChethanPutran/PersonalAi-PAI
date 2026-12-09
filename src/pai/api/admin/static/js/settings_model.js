@@ -230,3 +230,24 @@ export function errorsByPath(errors) {
   for (const e of errors || []) (out[e.path] ||= []).push(e.message);
   return out;
 }
+
+
+// ---------------------------------------------------------------------------- provider presets
+// Picking a provider in Settings fills the settings that go with it, so the person only has to review them.
+// `local` is a model served on this machine (docs/local-models.md): the base URL is the compose service `llm-server`
+// (what pai-backend in Docker reaches; on a bare host use http://localhost:8001/v1), the model is the first
+// `provider: local` row of models.yaml, and the planner/chat/agent roles all use it.
+export const LOCAL_BASE_URL = 'http://llm-server:8000/v1';
+export const LOCAL_DEFAULT_MODEL = 'Qwen/Qwen3-32B-AWQ';
+
+/** {path: value} to stage when `provider` is chosen, or null when that provider has no preset. `models` = GET /system/models `llm`. */
+export function providerPreset(provider, models = []) {
+  if (provider !== 'local') return null;
+  const row = (models || []).find((m) => m && m.provider === 'local' && m.name);
+  const model = row ? String(row.name) : LOCAL_DEFAULT_MODEL;
+  return {
+    'llm_provider.base_url': LOCAL_BASE_URL,
+    'llm_provider.model_name': model,
+    'llm_routes': { planner: model, chat: model, agent: model },
+  };
+}
