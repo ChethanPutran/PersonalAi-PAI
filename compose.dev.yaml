@@ -10,17 +10,25 @@
 # pai-device: device/src is mounted and `pai-server --reload` restarts the agent on every save or `git pull`.
 # Needs PAI_SERVER_EMAIL / PAI_SERVER_PASSWORD in .env (an account on this backend). Uses the same named volume as
 # a manual `docker run -v pai-device:...`, so the device keeps its id and plugins.
+#   docker compose -f compose.dev.yaml --profile llm-local up -d     # ALSO a local LLM on one GPU (docs/local-models.md)
+# llm-server (profile llm-local, off by default): vLLM on GPU ${LLM_GPU:-0}; settings in .env: LLM_MODEL, LLM_GPU,
+# LLM_MAX_LEN, LLM_GPU_UTIL, HF_TOKEN, LLM_API_KEY. The backend reaches it at http://llm-server:8000/v1, the host at
+# http://localhost:8001/v1 (set llm_provider.provider: local and base_url in config/overrides.yaml).
 services:
   # ./plugin_registry belongs to you (host uid) but the backend runs as uid 1000, so it could not create the package
   # folder of a new plugin in plugin_registry/.packages and silently skipped it ("Permission denied" in the log).
   # This one-shot job, run as root before the backend starts, makes that folder writable.
+  # Same for ./config: the admin Settings page saves config/overrides.yaml there (a temp file + rename, so the FOLDER must
+  # be writable by uid 1000, else "Permission denied: /app/config/overrides.yaml.xxxx"). Only the folder is opened,
+  # not the files in it. On a shared machine anyone can then replace config.yaml; tighten it if that matters.
   pai-fix-perms:
     image: pai-backend:dev
     user: root
     restart: "no"
-    entrypoint: ["sh", "-c", "mkdir -p /app/plugin_registry/.packages && chmod -R a+rwX /app/plugin_registry/.packages"]
+    entrypoint: ["sh", "-c", "mkdir -p /app/plugin_registry/.packages && chmod -R a+rwX /app/plugin_registry/.packages && chmod a+rwx /app/config"]
     volumes:
       - ./plugin_registry:/app/plugin_registry
+      - ./config:/app/config
 
   pai-backend:
     build:
@@ -67,6 +75,39 @@ services:
       - ./device/src:/app/device/src:ro
       - pai-device:/home/pai/.pai
     command: ["--reload"]
+
+  llm-server:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    container_name: pai-llm-server
+    command: >
+      --model ${LLM_MODEL:-Qwen/Qwen3-32B-AWQ}
+      --port 8000
+      --max-model-len ${LLM_MAX_LEN:-16384}
+      --gpu-memory-utilization ${LLM_GPU_UTIL:-0.90}
+      --enable-auto-tool-choice --tool-call-parser hermes
+      --reasoning-parser qwen3
+      ${LLM_API_KEY:+--api-key ${LLM_API_KEY}}
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - ./models:/root/.cache/huggingface        # weights are downloaded once (about 20 GB)
+    ports: ["127.0.0.1:8001:8000"]               # host only: no auth unless LLM_API_KEY is set
+    ipc: host
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/v1/models')"]
+      interval: 15s
+      timeout: 5s
+      retries: 40
+      start_period: 300s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${LLM_GPU:-0}"]
+              capabilities: [gpu]
+    restart: unless-stopped
+    profiles: [llm-local]
 
 volumes:
   pai-device:

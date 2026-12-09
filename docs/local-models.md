@@ -37,6 +37,24 @@ never reaches replies. Starting by hand: `CUDA_VISIBLE_DEVICES=0 vllm serve Qwen
 
 The first start downloads the weights (about 20 GB).
 
+### Or in Docker
+
+The `llm-server` service (compose profile `llm-local`) runs vLLM in a container on one GPU. It needs the NVIDIA container
+toolkit (`docker info | grep -i nvidia`).
+
+```bash
+# .env (all optional): LLM_GPU=0  LLM_MODEL=Qwen/Qwen3-32B-AWQ  LLM_MAX_LEN=16384  HF_TOKEN=...  LLM_API_KEY=...
+docker compose -f docker/docker-compose.yml --profile llm-local up -d llm-server
+docker compose -f docker/docker-compose.yml logs -f llm-server     # first start downloads about 20 GB
+```
+
+For development use `docker compose -f compose.dev.yaml --profile llm-local up -d` (same service and settings, next to the
+backend and the device agent).
+
+Weights are cached in `./models`. The port is published on `127.0.0.1:8001` only. Use `base_url: "http://localhost:8001/v1"` when
+PAI runs on the host and `base_url: "http://llm-server:8000/v1"` when `pai-api` runs in the same compose project. If you set
+`LLM_API_KEY`, also put it in `.env` as `LLM_PROVIDER__API_KEY`.
+
 ## 2. Point PAI at it
 
 Edit `config/overrides.yaml` (or use Settings in the admin panel):
