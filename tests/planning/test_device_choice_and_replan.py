@@ -129,15 +129,25 @@ def test_a_rule_breaking_plan_is_replanned_once_with_the_message():
     assert "plan_feedback" not in plan.context
 
 
-def test_a_second_rule_break_is_raised_and_other_errors_are_not_retried():
-    dec = _Decomposer(PlanValidationError("first"), PlanValidationError("second"))
-    with pytest.raises(PlanValidationError, match="second"):
+def test_two_corrections_are_allowed_then_the_last_rule_break_is_raised():
+    dec = _Decomposer(PlanValidationError("first"), PlanValidationError("second"), PlanValidationError("third"))
+    with pytest.raises(PlanValidationError, match="third"):
         asyncio.run(_planner(dec).create_plan("x", {"user_id": "u"}))
-    assert len(dec.calls) == 2
+    assert len(dec.calls) == 3 and dec.calls[2]["feedback"] == ["second"]      # each retry gets the latest problem
+    dec = _Decomposer(PlanValidationError("first"), PlanValidationError("second"), ok())
+    plan = asyncio.run(_planner(dec).create_plan("what time is it", {"user_id": "u"}))
+    assert [t.capability for t in plan.tasks] == ["time.now", "chat.reply"] and len(dec.calls) == 3
     dec = _Decomposer(ValueError("Goal cannot be empty"))
     with pytest.raises(ValueError, match="empty") as e:
         asyncio.run(_planner(dec).create_plan("x", {"user_id": "u"}))
     assert not isinstance(e.value, PlanValidationError) and len(dec.calls) == 1
+
+
+def test_broken_json_becomes_a_correction_that_says_what_to_fix():
+    with pytest.raises(PlanValidationError) as e:
+        GoalDecomposer._parse_response('[{"id": "a", "parameters": {"content": "F: {"$ref": {"task": "t"}}"}}]')
+    msg = str(e.value)
+    assert "not valid JSON" in msg and "WHOLE value of a parameter" in msg and "line 1" in msg
 
 
 def test_decompose_wraps_any_validation_failure_as_plan_validation_error():

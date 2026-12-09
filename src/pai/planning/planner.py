@@ -6,7 +6,7 @@ import asyncio
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
@@ -27,6 +27,10 @@ from pai.planning.models import (
 from pai.planning.coverage import coverage_issues, device_issues
 from pai.planning.plan_verifier import PlanVerifier
 from pai.storage.repositories.chat import ChatRepository
+
+
+#: Most model calls a request may spend correcting its plan (validation errors, verifier issues, coverage gaps together).
+MAX_REPLANS = 2
 
 
 def _is_policy_denial(issue: str) -> bool:
@@ -116,36 +120,44 @@ class Planner(Lifecycle):
 
             logger.info("Creating plan for goal: {}", goal)
 
-            replanned = False
+            replans = 0                       # model calls spent correcting a plan; capped at MAX_REPLANS in total
             asked = False
-            try:
-                plan, verification = await self._plan_and_verify(goal, context, tracer, span)
-            except DeviceCannotDo as exc:
-                # The user named a device that cannot do the step. Planning again would move it elsewhere (and cost
-                # another model call): ask instead, with the devices that can as options.
-                span.set_attribute("device_cannot_do", str(exc)[:300])
-                logger.info("Plan needs a device that cannot do it ({}); asking the user", exc)
-                plan, verification, asked = self._question_plan(goal, context, exc), {"valid": True, "issues": []}, True
-            except PlanValidationError as exc:
-                # The model broke a rule (wrong capability for a parameter, unknown device ...): tell it what and
-                # plan once more. A second failure is raised as it is.
-                replanned = True
-                span.set_attribute("replan_for_validation", str(exc)[:300])
-                logger.info("Plan rejected ({}); re-planning once", exc)
-                await self._status(context, "Adjusting the plan...")
-                plan, verification = await self._plan_and_verify(
-                    goal, {**context, "plan_feedback": [str(exc)]}, tracer, span, show_all=True)
-                plan.context = context
+            feedback: List[str] = []
+            while True:
+                try:
+                    plan, verification = await self._plan_and_verify(
+                        goal, {**context, "plan_feedback": feedback} if feedback else context, tracer, span,
+                        show_all=bool(feedback))
+                    if feedback:
+                        plan.context = context
+                    break
+                except DeviceCannotDo as exc:
+                    # The user named a device that cannot do the step. Planning again would move it elsewhere (and cost
+                    # another model call): ask instead, with the devices that can as options.
+                    span.set_attribute("device_cannot_do", str(exc)[:300])
+                    logger.info("Plan needs a device that cannot do it ({}); asking the user", exc)
+                    plan, verification, asked = self._question_plan(goal, context, exc), {"valid": True, "issues": []}, True
+                    break
+                except PlanValidationError as exc:
+                    # The model broke a rule (wrong capability for a parameter, a reference inside text, broken JSON ...):
+                    # tell it what and plan again. After MAX_REPLANS corrections the last failure is raised as it is.
+                    if replans >= MAX_REPLANS:
+                        raise
+                    replans += 1
+                    feedback = [str(exc)]
+                    span.set_attribute(f"replan_for_validation_{replans}", str(exc)[:300])
+                    logger.info("Plan rejected ({}); re-planning ({}/{})", exc, replans, MAX_REPLANS)
+                    await self._status(context, "Adjusting the plan...")
 
             # ---- 4b. One re-plan when the verifier itself rejected the plan (unknown capability, parameters that do
             #          not match the schema ...): hand its issues back to the model so it can correct them. Hard policy
             #          denials are not retried (the model would only look for a way around them). Counts as THE re-plan:
             #          step 5 does not run another. Kept only when it is better than the first plan. ----
-            if not replanned and not asked and not verification["valid"]:
+            if replans < MAX_REPLANS and not asked and not verification["valid"]:
                 gap_only = all(i in coverage_issues(goal, plan.tasks) for i in verification["issues"])   # step 5's case
                 fixable = [i for i in verification["issues"] if not _is_policy_denial(i)]
                 if not gap_only and fixable and len(fixable) == len(verification["issues"]):
-                    replanned = True
+                    replans += 1
                     span.set_attribute("replan_for_verifier", fixable[:5])
                     logger.info("Plan {} rejected by the verifier; re-planning once: {}", plan.id, fixable)
                     await self._status(context, "Adjusting the plan...")
@@ -163,7 +175,8 @@ class Planner(Lifecycle):
             gaps = [] if asked else coverage_issues(goal, plan.tasks)
             device_gaps = [] if asked else device_issues(goal, plan.tasks, devices)
             only_gaps = all(i in gaps for i in verification["issues"])
-            if not replanned and (gaps or device_gaps) and only_gaps:
+            if replans < MAX_REPLANS and (gaps or device_gaps) and only_gaps:
+                replans += 1
                 feedback = [*gaps, *device_gaps]
                 span.set_attribute("replan_for_coverage", feedback)
                 logger.info("Plan {} misses what the goal asks for; re-planning once: {}", plan.id, feedback)
