@@ -82,3 +82,52 @@ async def test_connection_refused_is_a_provider_error_not_a_crash():
     from pai.llm.provider import LLMProviderError
     with pytest.raises(LLMProviderError):
         await p.generate(req())
+
+
+def body(seen) -> dict:
+    import json
+    return json.loads(seen[0].content)
+
+
+@pytest.mark.asyncio
+async def test_thinking_is_off_by_default_on_every_request():
+    p = make()
+    seen = attach(p)
+    await p.generate(req())
+    assert body(seen)["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+@pytest.mark.asyncio
+async def test_thinking_setting_turns_it_on():
+    p = make(thinking=True)
+    seen = attach(p)
+    await p.generate(req())
+    assert body(seen)["chat_template_kwargs"] == {"enable_thinking": True}
+
+
+@pytest.mark.asyncio
+async def test_a_request_can_override_the_setting_through_extra():
+    p = make(thinking=False)
+    seen = attach(p)
+    await p.generate(LLMRequest(messages=[LLMMessage(role="user", content="hi")],
+                                extra={"chat_template_kwargs": {"enable_thinking": True}}))
+    assert body(seen)["chat_template_kwargs"] == {"enable_thinking": True}
+
+
+@pytest.mark.asyncio
+async def test_stream_sends_it_too():
+    p = make()
+    sse = (b'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":null}]}\n\n'
+           b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
+    seen = attach(p, httpx.Response(200, content=sse, headers={"content-type": "text/event-stream"}))
+    chunks = [c async for c in p.stream(req())]
+    assert "".join(c.delta for c in chunks) == "hi"
+    assert body(seen)["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+@pytest.mark.asyncio
+async def test_hosted_providers_do_not_get_the_field():
+    p = create_provider(LLMProviderConfig(provider="airouter", api_key="k", model="x/y"))
+    seen = attach(p)
+    await p.generate(req())
+    assert "chat_template_kwargs" not in body(seen)

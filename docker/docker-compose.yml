@@ -163,7 +163,7 @@ services:
   # Optional: a local LLM on ONE GPU (vLLM) for the `local` provider. Start it with:
   #   docker compose -f docker/docker-compose.yml --profile llm-local up -d llm-server
   # Needs the NVIDIA container toolkit. Env (.env): LLM_GPU (default 0), LLM_MODEL (default Qwen/Qwen3-32B-AWQ),
-  # LLM_MAX_LEN (16384), HF_TOKEN (gated models only), LLM_API_KEY (optional; same value as LLM_PROVIDER__API_KEY).
+  # LLM_MAX_LEN (16384), LLM_THINKING (server default for Qwen3 thinking, false), HF_TOKEN (gated models only), LLM_API_KEY (optional; same value as LLM_PROVIDER__API_KEY).
   # Then point PAI at it (see docs/local-models.md): provider local, model <LLM_MODEL>,
   #   base_url http://llm-server:8000/v1 from pai-api (a container) or http://localhost:8001/v1 from the host.
   llm-server:
@@ -175,6 +175,7 @@ services:
       --gpu-memory-utilization ${LLM_GPU_UTIL:-0.90}
       --enable-auto-tool-choice --tool-call-parser hermes
       --reasoning-parser qwen3
+      --default-chat-template-kwargs '{"enable_thinking": ${LLM_THINKING:-false}}'
       ${LLM_API_KEY:+--api-key ${LLM_API_KEY}}
     environment:
       - HF_TOKEN=${HF_TOKEN:-}

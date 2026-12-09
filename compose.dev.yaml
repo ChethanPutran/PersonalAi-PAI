@@ -12,7 +12,7 @@
 # a manual `docker run -v pai-device:...`, so the device keeps its id and plugins.
 #   docker compose -f compose.dev.yaml --profile llm-local up -d     # ALSO a local LLM on one GPU (docs/local-models.md)
 # llm-server (profile llm-local, off by default): vLLM on GPU ${LLM_GPU:-0}; settings in .env: LLM_MODEL, LLM_GPU,
-# LLM_MAX_LEN, LLM_GPU_UTIL, HF_TOKEN, LLM_API_KEY. The backend reaches it at http://llm-server:8000/v1, the host at
+# LLM_MAX_LEN, LLM_GPU_UTIL, LLM_THINKING (server default for Qwen3 thinking, false), HF_TOKEN, LLM_API_KEY. The backend reaches it at http://llm-server:8000/v1, the host at
 # http://localhost:8001/v1 (set llm_provider.provider: local and base_url in config/overrides.yaml).
 services:
   # ./plugin_registry belongs to you (host uid) but the backend runs as uid 1000, so it could not create the package
@@ -86,6 +86,7 @@ services:
       --gpu-memory-utilization ${LLM_GPU_UTIL:-0.90}
       --enable-auto-tool-choice --tool-call-parser hermes
       --reasoning-parser qwen3
+      --default-chat-template-kwargs '{"enable_thinking": ${LLM_THINKING:-false}}'
       ${LLM_API_KEY:+--api-key ${LLM_API_KEY}}
     environment:
       HF_TOKEN: ${HF_TOKEN:-}

@@ -12,6 +12,8 @@
 #   PORT=8001                   vLLM port                            | Ollama: always 11434
 #   MAX_LEN=16384               vLLM context length (smaller = less KV-cache memory)
 #   GPU_UTIL=0.90               vLLM fraction of the GPU it may use
+#   THINKING=false              vLLM server default for Qwen3 "thinking" (true = think before answering). PAI sends its own
+#                               choice with every request (Settings: llm_provider.thinking), this is for other clients.
 #   VLLM_API_KEY=...            optional; then set LLM_PROVIDER__API_KEY to the same value in .env
 #
 # vLLM is not a PAI dependency (it is large and CUDA-specific): `pip install vllm` in its own venv, or put
@@ -24,6 +26,7 @@ OLLAMA_MODEL="${OLLAMA_MODEL:-qwen3:32b}"
 PORT="${PORT:-8001}"
 MAX_LEN="${MAX_LEN:-16384}"
 GPU_UTIL="${GPU_UTIL:-0.90}"
+THINKING="${THINKING:-false}"
 VLLM_BIN="${VLLM_BIN:-vllm}"
 
 pick_gpu() {
@@ -71,7 +74,9 @@ case "$BACKEND" in
           --gpu-memory-utilization "$GPU_UTIL" --enable-auto-tool-choice --tool-call-parser hermes)
     [[ -n "${VLLM_API_KEY:-}" ]] && args+=(--api-key "$VLLM_API_KEY")
     # Qwen3 thinks by default; strip it from `content` so it never leaks into replies.
-    [[ "$MODEL" == *Qwen3* ]] && args+=(--reasoning-parser qwen3)
+    if [[ "$MODEL" == *Qwen3* ]]; then
+      args+=(--reasoning-parser qwen3 --default-chat-template-kwargs "{\"enable_thinking\": $THINKING}")
+    fi
     CUDA_VISIBLE_DEVICES="$GPU_ID" exec "$VLLM_BIN" "${args[@]}"
     ;;
   ollama)

@@ -39,6 +39,10 @@ class LLMProviderConfig(BaseModel):
     api_url: Optional[str] = Field(default=None)
     base_url: Optional[str] = Field(default=None)
     local_model_path: Optional[str] = Field(default=None)
+    # Local provider only (vLLM / SGLang). Qwen3-style models "think" before answering: slow, and it can use up max_tokens
+    # before any reply or JSON plan is written. false (default) sends chat_template_kwargs.enable_thinking=false with every
+    # request; true lets the model think. Applied live by Reload system. Ollama ignores it (use its own `think` setting).
+    thinking: bool = Field(default=False, description="Local provider: let the model think before it answers (Qwen3 style). Off is faster and keeps the planner's JSON inside max_tokens. Sent as chat_template_kwargs.enable_thinking on every request.")
     temperature: float = Field(default=0.7)
     max_tokens: int = Field(default=2048)
     timeout: float = Field(default=30.0)

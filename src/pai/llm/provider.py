@@ -1094,6 +1094,10 @@ class OpenRouterProvider(LLMProvider):
             headers["Accept"] = accept
         return headers
 
+    def _provider_payload(self) -> Dict[str, Any]:
+        """Fields this provider adds to every request body (a request's own `extra` still wins)."""
+        return {}
+
     def _get_http(self):
         """Lazy-init httpx client so the connection pool (and its TLS
         handshake) is reused across calls."""
@@ -1135,6 +1139,7 @@ class OpenRouterProvider(LLMProvider):
         }
         if request.max_tokens is not None:
             payload["max_tokens"] = request.max_tokens
+        payload.update(self._provider_payload())
         payload.update(_extra_kwargs(request))
 
         self._trace_llm(model=model, prompt=prompt)
@@ -1251,6 +1256,7 @@ class OpenRouterProvider(LLMProvider):
         }
         if request.max_tokens is not None:
             payload["max_tokens"] = request.max_tokens
+        payload.update(self._provider_payload())
         payload.update(_extra_kwargs(request))
 
         async for chunk in self._stream_events(
@@ -1291,7 +1297,7 @@ class LocalProvider(OpenRouterProvider):
     `llm_provider.base_url` is the server's `/v1` root (default `http://localhost:8001/v1`, vLLM started with
     `--port 8001`; Ollama is `http://localhost:11434/v1`). `llm_provider.model` is the name the server serves
     (`vllm serve <name>` / `ollama list`). A key is sent as `Bearer` only if `LLM_PROVIDER__API_KEY` is set
-    (vLLM `--api-key`).
+    (vLLM `--api-key`). `llm_provider.thinking` (default off) is sent as `chat_template_kwargs.enable_thinking`.
     """
     name = LLMProviderName.LOCAL
     _label = "Local LLM"
@@ -1302,6 +1308,11 @@ class LocalProvider(OpenRouterProvider):
         super().__init__(config)
         base = (getattr(config, "base_url", None) or self.DEFAULT_BASE_URL).rstrip("/")
         self._endpoint = f"{base}/chat/completions"
+
+    def _provider_payload(self) -> Dict[str, Any]:
+        # Qwen3-style models think by default; `llm_provider.thinking` (Settings) turns it on or off per request.
+        # Servers that do not know the key ignore it.
+        return {"chat_template_kwargs": {"enable_thinking": bool(getattr(self.config, "thinking", False))}}
 
     @property
     def default_model(self) -> str:
