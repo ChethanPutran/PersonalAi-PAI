@@ -138,6 +138,26 @@ def resolve_pointer(value: Any, pointer: str) -> Any:
     return value
 
 
+def _device_data(output: Any) -> Any:
+    """The result inside a device envelope, else None. Devices answer ``{"ok": true, "data": {...}}`` while a plugin's
+    manifest ``outputSchema`` (and so the planner's ``result:`` line) describes only the inside."""
+    if isinstance(output, dict) and "ok" in output and isinstance(output.get("data"), dict):
+        return output["data"]
+    return None
+
+
+def resolve_in_output(output: Any, pointer: str) -> Any:
+    """`resolve_pointer`, reading a device result the way its manifest describes it: inside the envelope first, then
+    on the whole output, so ``/text`` and ``/data/text`` both reach a device's ``text``."""
+    inner = _device_data(output)
+    if inner is not None:
+        try:
+            return resolve_pointer(inner, pointer)
+        except RefError:
+            pass
+    return resolve_pointer(output, pointer)
+
+
 def resolve_parameters(
     parameters: Mapping[str, Any],
     outputs: Mapping[str, Any],
@@ -156,7 +176,7 @@ def resolve_parameters(
     for param, ref in refs.items():
         if ref.task not in outputs:
             raise RefError("reference_unresolved", f"task {ref.task!r} produced no output to use for {param!r}")
-        value = resolve_pointer(outputs[ref.task], ref.pointer)
+        value = resolve_in_output(outputs[ref.task], ref.pointer)
         if value is None or (isinstance(value, (str, list, dict)) and len(value) == 0):
             raise RefError("reference_unresolved", f"the value for {param!r} from {ref.task!r} is empty")
         desc = describe_output(value)
