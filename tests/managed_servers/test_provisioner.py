@@ -76,13 +76,22 @@ def test_refuses_to_start_without_a_strong_token():
     {"pids": 10**6}, {"name": "postgres"}, {"name": "pai-srv-../../x"}, {"volume": "/etc"},
     {"volume": "pai-srv-ffffffffffffffff-data"},                          # a volume that is not this container's
     {"env": {"LD_PRELOAD": "/x"}}, {"env": {"PAI_ENROLL_TOKEN": "a", "DOCKER_HOST": "tcp://x"}},
-    {"env": {"PAI_BACKEND_URL": "file:///etc/passwd"}}, {"labels": {"pai.server": "../x"}},
+    {"env": {"PAI_BACKEND_URL": "file:///etc/passwd"}},
+    {"env": {"PAI_LOG_LEVEL": "LOUD"}}, {"env": {"PAI_HEARTBEAT_INTERVAL": "1"}}, {"env": {"PAI_RECONCILE_INTERVAL": "1"}},
+    {"env": {"PAI_HOME": "/"}}, {"env": {"PAI_LOG_DIR": "/etc"}}, {"labels": {"pai.server": "../x"}},
 ])
 def test_policy_refuses(kit, change):
     rec, _, c, ok = kit
     r = c.post("/v1/containers", json=body(**change), headers=ok)
     assert r.status_code == 422 and "policy" in r.json()["detail"], r.text
     assert rec.calls == []
+
+
+def test_the_log_level_is_the_one_agent_setting_allowed(kit):
+    rec, _, c, ok = kit
+    env = body()["env"] | {"PAI_LOG_LEVEL": "DEBUG"}
+    assert c.post("/v1/containers", json=body(env=env), headers=ok).status_code == 200
+    assert rec.calls[0][1].env["PAI_LOG_LEVEL"] == "DEBUG"
 
 
 def test_labels_and_image_come_from_the_provisioner_not_the_request(kit):

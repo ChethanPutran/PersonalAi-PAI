@@ -661,4 +661,7 @@ class ManagedServerModel(Base):
     usage_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # an admin's monthly hours limit for this account; NULL = the configured default
     hours_limit: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # what the owner chose for the device agent inside (log_level, heartbeat_interval, ...), passed as environment
+    # variables at every start; NULL = the agent's defaults
+    agent_settings: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
 

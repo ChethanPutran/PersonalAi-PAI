@@ -693,6 +693,7 @@ function cloudStatus(sv) {
     default: return [{ idle: "Stopped (it was idle)", quota: "Stopped (monthly hours used)", admin: "Stopped by an admin" }[sv.status_reason] || "Stopped", ""];
   }
 }
+const LOG_LEVEL_CHOICES = [["INFO", "Info (default)"], ["DEBUG", "Debug (everything)"], ["WARNING", "Warnings and errors"], ["ERROR", "Errors only"]];
 const cloudIdleChoices = o => [...new Set([15, 30, 60, 120, 240, 480, 1440, o.idle_timeout.default])]
   .filter(m => m >= o.idle_timeout.min && m <= o.idle_timeout.max).sort((a, b) => a - b);
 async function loadCloudSwitches() {
@@ -801,6 +802,13 @@ function renderCloud() {
     ...[...new Set([...(cloud.options ? cloudIdleChoices(cloud.options) : []), sv.idle_timeout_minutes])].sort((a, b) => a - b)
       .map(m => h("option", { value: String(m), selected: m === sv.idle_timeout_minutes }, idleLabel(m))));
   idle.addEventListener("change", () => cloudAct("update", () => api("/servers/me", { method: "PATCH", body: { idle_timeout_minutes: Number(idle.value) } })));
+  const level = (sv.agent_settings || {}).log_level || "INFO";
+  const logLevel = h("select", { class: "input", id: "cloud-log-level", "aria-label": "Log level", disabled: busy, style: "width:auto" },
+    ...LOG_LEVEL_CHOICES.map(([v, t]) => h("option", { value: v, selected: v === level }, t)));
+  logLevel.addEventListener("change", () => cloudAct("update", async () => {
+    await api("/servers/me", { method: "PATCH", body: { agent_settings: { log_level: logLevel.value } } });
+    toast("Log level saved. It applies the next time the server starts.");
+  }));
   const btn = (text, id, cls2, fn, off) => h("button", { class: "btn sm " + cls2, id, type: "button", disabled: off || undefined, onclick: fn }, text);
   const foot = [];
   if (sv.status === "stopped" || sv.status === "failed") foot.push(btn("Start", "cloud-start", "primary", () => cloudAct("start", () => api("/servers/me/start", { method: "POST" })), busy));
@@ -822,6 +830,8 @@ function renderCloud() {
     h("div", { class: "device-body" },
       h("div", { class: "setting" }, h("div", { class: "grow" }, h("div", { class: "t" }, "Stop automatically after"),
         h("div", { class: "d" }, "When nothing has run on it for that long. Its files are kept; Start brings it back.")), idle),
+      h("div", { class: "setting" }, h("div", { class: "grow" }, h("div", { class: "t" }, "Log level"),
+        h("div", { class: "d" }, "How much the server writes to its log (Output and Live logs). Applies the next time it starts.")), logLevel),
       ...(cloud.sw ? [
         cloudSwitch("allow_remote_install", "Let PAI install plugins on it", "Remote plugin install from your other devices, schedules and agents."),
         cloudSwitch("allow_remote_invoke", "Let PAI run tasks on it", "Remote plugin use. Off means nothing runs there."),
@@ -840,7 +850,7 @@ function renderCloud() {
 }
 function renderCloudForm(box, err) {
   const o = cloud.options;
-  const d = cloud.draft = cloud.draft || { name: "My cloud server", preset: o.default_preset, idle: o.idle_timeout.default, ...o.defaults };
+  const d = cloud.draft = cloud.draft || { name: "My cloud server", preset: o.default_preset, idle: o.idle_timeout.default, log_level: "INFO", ...o.defaults };
   const name = h("input", { class: "input", id: "cloud-name", value: d.name, maxlength: "80", "aria-label": "Name" });
   const summary = h("div", { class: "meta", id: "cloud-preset-summary", style: "margin-top:6px" }, resLabel(o.presets[d.preset]));
   const seg = h("div", { class: "seg", role: "group", "aria-label": "Size" }, ...Object.keys(o.presets).map(k => {
@@ -851,6 +861,9 @@ function renderCloudForm(box, err) {
   const idle = h("select", { class: "input", id: "cloud-new-idle", "aria-label": "Stop automatically after", style: "width:auto" },
     ...cloudIdleChoices(o).map(m => h("option", { value: String(m), selected: m === d.idle }, idleLabel(m))));
   idle.addEventListener("change", () => { d.idle = Number(idle.value); });
+  const level = h("select", { class: "input", id: "cloud-new-log-level", "aria-label": "Log level", style: "width:auto" },
+    ...LOG_LEVEL_CHOICES.map(([v, t]) => h("option", { value: v, selected: v === d.log_level }, t)));
+  level.addEventListener("change", () => { d.log_level = level.value; });
   const row = (key, title, desc) => h("div", { class: "setting" }, h("div", { class: "grow" }, h("div", { class: "t" }, title), h("div", { class: "d" }, desc)),
     sw(d[key], title, async v => { d[key] = v; }));
   const create = h("button", { class: "btn primary", id: "cloud-create", type: "button" }, "Create");
@@ -859,7 +872,8 @@ function renderCloudForm(box, err) {
     setBusy(create, true, "Creating…");
     try {
       await api("/servers", { method: "POST", body: { name: d.name, preset: d.preset, idle_timeout_minutes: d.idle, allow_remote_install: d.allow_remote_install,
-        allow_remote_invoke: d.allow_remote_invoke, allow_terminal: d.allow_terminal, allow_log_streaming: d.allow_log_streaming } });
+        allow_remote_invoke: d.allow_remote_invoke, allow_terminal: d.allow_terminal, allow_log_streaming: d.allow_log_streaming,
+        agent_settings: { log_level: d.log_level } } });
       cloud.form = false; cloud.draft = null; toast("Creating your cloud server…"); await loadCloud();
     } catch (e) { cloud.error = e.message; toast(e.message, true); setBusy(create, false); renderCloud(); }
   });
@@ -869,6 +883,7 @@ function renderCloudForm(box, err) {
     h("div", { class: "field" }, h("label", { for: "cloud-name" }, "Name"), name),
     h("div", { class: "field" }, h("label", {}, "Size"), seg, summary),
     h("div", { class: "field" }, h("label", { for: "cloud-new-idle" }, "Stop automatically after"), idle, h("div", { class: "meta", style: "margin-top:4px" }, "Idle time. Its files are kept when it stops.")),
+    h("div", { class: "field" }, h("label", { for: "cloud-new-log-level" }, "Log level"), level, h("div", { class: "meta", style: "margin-top:4px" }, "How much the server writes to its log. Paths and timings are set by the administrator.")),
     h("div", { class: "t", style: "font-weight:600;margin-top:12px" }, "What PAI may do on it"),
     row("allow_remote_install", "Install plugins", "From your other devices, schedules and agents."),
     row("allow_remote_invoke", "Run tasks", "Without this nothing runs on the server."),

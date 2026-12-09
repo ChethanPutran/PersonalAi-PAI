@@ -125,6 +125,17 @@ def test_create_stop_start_update_logs_and_remove(world, on):
     assert client.get(f"{API}/devices/{s['device_id']}/remote-access", headers=alice).status_code == 404
 
 
+def test_log_level_is_the_only_agent_setting_a_user_can_send(world, on):
+    _, client, _, (_, alice), _ = world
+    assert client.post(f"{API}/servers", headers=alice, json={"name": "t", "agent_settings": {"reconcile_interval": 5}}).status_code == 422
+    assert client.post(f"{API}/servers", headers=alice, json={"name": "t", "agent_settings": {"log_dir": "/x"}}).status_code == 422
+    assert client.post(f"{API}/servers", headers=alice, json={"name": "t", "agent_settings": {"log_level": "LOUD"}}).status_code == 400
+    r = client.post(f"{API}/servers", headers=alice, json={"name": "t", "agent_settings": {"log_level": "debug"}})
+    assert r.status_code == 202 and r.json()["server"]["agent_settings"] == {"log_level": "DEBUG"}
+    assert client.delete(f"{API}/servers/me", headers=alice).status_code == 202
+    gone(client, alice)
+
+
 def test_one_server_per_user_and_validation_errors_carry_a_code(world, on):
     _, client, _, (_, alice), _ = world
     assert client.post(f"{API}/servers", json={"name": "a"}, headers=alice).status_code == 202

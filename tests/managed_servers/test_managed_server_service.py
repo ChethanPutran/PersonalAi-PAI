@@ -381,3 +381,20 @@ def test_admin_limit_beats_the_default_and_can_be_cleared(kit):
     for bad in (0, -1, 1000):
         with pytest.raises(ManagedServerError):
             go(kit, kit.svc.set_hours_limit, kit.uid, bad)
+
+
+def test_log_level_reaches_the_container_and_nothing_else_is_configurable(kit):
+    create(kit, agent_settings={"log_level": "debug"})
+    assert get(kit)["agent_settings"] == {"log_level": "DEBUG"}
+    assert kit.provider.specs[0].env["PAI_LOG_LEVEL"] == "DEBUG"
+    for bad in ({"log_level": "LOUD"}, {"heartbeat_interval": 5}, {"reconcile_interval": 5}, {"log_dir": "/x"}, {"home": "/x"}):
+        with pytest.raises(ManagedServerError) as e:
+            go(kit, kit.svc.update, kit.uid, agent_settings=bad)
+        assert e.value.code == "invalid_setting"
+
+
+def test_log_level_can_be_changed_and_cleared(kit):
+    create(kit)
+    assert get(kit)["agent_settings"] == {}
+    assert go(kit, kit.svc.update, kit.uid, agent_settings={"log_level": "WARNING"})["agent_settings"] == {"log_level": "WARNING"}
+    assert go(kit, kit.svc.update, kit.uid, agent_settings={"log_level": None})["agent_settings"] == {}

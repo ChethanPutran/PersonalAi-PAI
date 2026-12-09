@@ -44,6 +44,7 @@ in config.yaml; `PAI_PROVISIONER_TOKEN` and `DOCKER_GID` in `.env`; `docker comp
   Defaults: install and invoke on, terminal and log streaming off.
 - **Stop keeps the volume**: stop removes the container; start runs a new one on the same volume with a fresh secret.
   Only destroy removes the volume (and the device and record).
+- **Owner's choices vs the operator's**: the owner sets name, size (from the admin's presets), idle timeout, the four device switches and the agent's **log level** (`managed_servers.agent_settings`, passed as `PAI_LOG_LEVEL` at every start). Paths, timings and every other agent setting are the operator's: `normalize_agent_settings` refuses them (400 `invalid_setting`, 422 for an unknown field) and the provisioner's env allow-list + value rule refuses them again.
 - **Idle** = no invocation sent to the device for `idle_timeout_minutes` (hook: `DeviceManager.note_activity`, called
   by `DeviceExecutor`), and nothing busy: no open terminal, active watch or active transfer.
 - Hardening per container: `--cap-drop ALL`, `no-new-privileges`, CPU / memory / pids limits, no published ports, never
