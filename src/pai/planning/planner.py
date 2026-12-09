@@ -24,6 +24,7 @@ from pai.planning.models import (
     PlanStatus,
     TaskSpec,
 )
+from pai.planning.staging import has_continue
 from pai.planning.coverage import coverage_issues, device_issues
 from pai.planning.plan_verifier import PlanVerifier
 from pai.storage.repositories.chat import ChatRepository
@@ -392,6 +393,8 @@ class Planner(Lifecycle):
         asks for it, but a plan without one would run and then say nothing at all."""
         if not tasks or any(t.capability in CHAT_CAPABILITY_IDS for t in tasks):
             return
+        if has_continue(tasks):
+            return                          # a staged plan: the reply comes with the last stage
         ids = {t.id for t in tasks}
         depended_on = {dep for t in tasks for dep in t.depends_on}
         reply_id = "task_reply"

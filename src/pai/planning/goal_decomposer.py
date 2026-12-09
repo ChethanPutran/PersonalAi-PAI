@@ -26,6 +26,7 @@ from pai.planning.capability_select import missing_from, restrict, select_capabi
 from pai.planning.models import TaskSpec
 from pai.planning.artifacts import file_reference_problem
 from pai.planning.output_shapes import describe_shape, output_reference_problem
+from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
 import re
 
@@ -216,6 +217,9 @@ class GoalDecomposer(Lifecycle):
         # Set by the orchestrator from config (orchestrator.task_references): the planner may pass one task's
         # output to a later task (planning/references.py). Off: a plan containing a reference is rejected.
         self.task_references = False
+        # Set by the orchestrator from config (orchestrator.staged_planning): the planner may end a plan with
+        # `plan.continue` (planning/staging.py). Off: that capability is neither shown nor accepted.
+        self.staged_planning = False
         # Capabilities each session's last plan used (bounded, in memory): the planner keeps showing them on a
         # follow-up ("do that again"), whose words say nothing about what to use.
         self._last_capabilities: "OrderedDict[str, List[str]]" = OrderedDict()
@@ -285,6 +289,11 @@ class GoalDecomposer(Lifecycle):
             capabilities: Dict[str, dict] = dict(router_caps)
             capabilities[CHAT_CAPABILITY_ID] = dict(_CHAT_CAPABILITY_SPEC)
             capabilities[CHAT_ASK_CAPABILITY_ID] = dict(_CHAT_ASK_CAPABILITY_SPEC)
+            # `plan.continue` exists only while staged planning is on, and not in the last allowed stage.
+            stage = int(context.get("stage") or 1)
+            offer_continue = self.staged_planning and stage < int(context.get("max_stages") or 2)
+            if not offer_continue:
+                capabilities.pop(CONTINUE_CAPABILITY_ID, None)
             devices = await self._online_devices(user_id)
             offers: Dict[str, set] = {}
             for cap_id, entry in router_caps.items():
@@ -389,6 +398,8 @@ class GoalDecomposer(Lifecycle):
                 if selection.confident and history_block and not sticky and len(goal.split()) < 4:
                     selection = type(selection)(sorted(capabilities), False, "short_followup")
                 shown = restrict(capabilities, selection)
+                if CONTINUE_CAPABILITY_ID in capabilities:
+                    shown[CONTINUE_CAPABILITY_ID] = capabilities[CONTINUE_CAPABILITY_ID]     # never filtered out
                 span.set_attribute("retrieval", selection.reason)
                 span.set_attribute("retrieval_shown", len(shown))
                 span.set_attribute("retrieval_of", len(capabilities))
@@ -404,7 +415,7 @@ class GoalDecomposer(Lifecycle):
                 user_text=goal,
                 memory_block=memory_block,
                 history_block=history_block,
-                tool_results_block="",
+                tool_results_block=str(context.get("stage_results") or ""),     # staged planning: data, escaped
                 span=span,
             )
 
@@ -423,6 +434,8 @@ class GoalDecomposer(Lifecycle):
                 user_tz=user_tz,
                 plan_feedback=self._plan_feedback_text(context),
                 devices_block=self._devices_block(devices),
+                staged_planning=offer_continue,
+                stage_results=getattr(inspection, "tool_results_block", "") if context.get("stage_results") else "",
             )
             span.set_attribute("prompt_length", len(prompt))
             prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
@@ -648,6 +661,8 @@ class GoalDecomposer(Lifecycle):
         user_tz: str = "UTC",
         plan_feedback: str = "",
         devices_block: str = "",
+        staged_planning: bool = False,
+        stage_results: str = "",
         sections: Optional[Dict[str, str]] = None,
     ) -> tuple[str, "PromptTemplate"]:
         template = self.prompts.get("planning.goal_decomposition")
@@ -669,6 +684,8 @@ class GoalDecomposer(Lifecycle):
             task_references=self.task_references,
             plan_feedback=plan_feedback,
             devices_block=devices_block,
+            staged_planning=staged_planning,
+            stage_results=stage_results,
             source_device=(
                 context.get("source_device_id")
                 or context.get("device_id")

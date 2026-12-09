@@ -29,6 +29,11 @@ class OrchestratorConfig(BaseModel):
     # With task_references on: a value that came from content someone else wrote (web page, file, e-mail...) forces a
     # fresh once-only approval when it reaches an action that asks for approval (planning/taint.py). Leave it on.
     task_reference_taint: bool = Field(default=True)
+    # Let the planner stop at `plan.continue` when a later step depends on what an earlier one finds (which files,
+    # what a page says): the first stage runs, then the planner plans the rest from the real results
+    # (planning/staging.py). Costs one more planner call, only for goals that need it. Off by default.
+    staged_planning: bool = Field(default=False)
+    staged_planning_max_stages: int = Field(default=2, ge=2, le=4)
     fast_route_timeout_seconds: float = Field(default=2.5, gt=0.2)
     # NOT READ ANYWHERE (kept only so existing config files and saved settings still load). Use instead:
     #   max_concurrent_tasks -> executor.max_concurrent_tasks, task_timeout_seconds -> the capability's timeoutSeconds
