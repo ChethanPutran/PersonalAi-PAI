@@ -844,6 +844,15 @@ class TaskOrchestrator(Manager):
                     "error": str(exc),
                 })
 
+        # A run that ended with a failed step and no question: remember the request, so a short correction continues it.
+        if not agent_id and all_failed and not any(r.get("awaiting_user") for r in all_results if isinstance(r, dict)):
+            steps = "; ".join(
+                f"{r.get('capability')} {r.get('status')}" + (f" ({r.get('error_kind')})" if r.get("error_kind") else "")
+                for r in all_results if isinstance(r, dict) and r.get("capability")
+                and r.get("capability") not in CHAT_CAPABILITY_IDS)
+            if steps:
+                self._pending().remember_failure(context.user_id, context.session_id, planning_goal, steps)
+
         # ---------- Phase 3: publish result ----------
         status = "failed" if all_failed else "completed"
         self._explain_failures(all_results)

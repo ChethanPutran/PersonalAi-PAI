@@ -62,3 +62,33 @@ def test_a_plan_with_a_question_and_steps_keeps_only_the_question():
     plain = [TaskSpec(id="a", capability="files.list"), TaskSpec(id="b", capability="chat.reply")]
     Planner._collapse_to_question(plain)
     assert [t.id for t in plain] == ["a", "b"]
+
+
+# ---------------------------------------------------------------- a run that failed, then a short correction
+
+def test_a_short_message_after_a_failed_run_continues_that_request():
+    q = PendingQuestions()
+    q.remember_failure("u", "s", "summarize the profile and save it in catanzaro",
+                       "browser.navigate completed; text.summarize completed; files.write failed (denied)")
+    got = q.take("u", "s")
+    text = resume_goal(got, "folder name is received")
+    assert text.startswith("summarize the profile and save it in catanzaro")
+    assert "files.write failed (denied)" in text and "folder name is received" in text and "COMPLETE original" in text
+    assert q.take("u", "s") is None                                           # consumed
+
+
+def test_a_long_message_after_a_failed_run_is_a_new_request():
+    q = PendingQuestions()
+    q.remember_failure("u", "s", "old goal", "files.write failed")
+    long = " ".join(["word"] * 40)
+    assert resume_goal(q.take("u", "s"), long) == long
+
+
+def test_a_question_and_a_failure_replace_each_other_and_need_a_session():
+    q = PendingQuestions()
+    q.remember("u", "s", "goal", "which?")
+    q.remember_failure("u", "s", "goal", "files.write failed")
+    assert q.take("u", "s").failed == "files.write failed"
+    q.remember_failure(None, "s", "goal", "x")
+    q.remember_failure("u", None, "goal", "x")
+    assert q.take("u", "s") is None

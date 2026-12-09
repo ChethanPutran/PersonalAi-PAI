@@ -18,6 +18,8 @@ from typing import Optional, Tuple
 MAX_GOAL = 1500
 MAX_QUESTION = 300
 MAX_ANSWER = 1000
+MAX_FAILED = 400
+MAX_RETRY_WORDS = 25         # a longer message after a failed run is a new request, not a correction
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,7 @@ class Pending:
     goal: str
     question: str
     at: float
+    failed: str = ""         # set when the request ran and a step failed (no question was asked): what ran and what did not
 
 
 class PendingQuestions:
@@ -42,6 +45,17 @@ class PendingQuestions:
         while len(self._items) > self.max_entries:
             self._items.popitem(last=False)
 
+    def remember_failure(self, user_id: Optional[str], session_id: Optional[str], goal: str, steps: str) -> None:
+        """A request ran and a step failed. The next short message is probably a correction ("the folder is received"):
+        it should continue THIS request, not start a new one with no goal, device or earlier steps."""
+        if not user_id or not session_id or not (goal or "").strip():
+            return
+        self._items.pop((user_id, session_id), None)
+        self._items[(user_id, session_id)] = Pending(goal.strip()[:MAX_GOAL], "", time.monotonic(),
+                                                     " ".join(steps.split())[:MAX_FAILED] or "a step failed")
+        while len(self._items) > self.max_entries:
+            self._items.popitem(last=False)
+
     def take(self, user_id: Optional[str], session_id: Optional[str]) -> Optional[Pending]:
         """The open question of this session, once: it is consumed, so a later message is not read as its answer."""
         item = self._items.pop((user_id or "", session_id or ""), None)
@@ -52,6 +66,16 @@ class PendingQuestions:
 
 def resume_goal(pending: Pending, answer: str) -> str:
     """The request the planner should plan: the original goal, the question and the answer, together."""
+    if pending.failed:
+        if len(answer.split()) > MAX_RETRY_WORDS:
+            return answer                                  # long: a new request
+        return (
+            f"{pending.goal}\n\n"
+            f"[That request was tried and did not finish. What happened: {pending.failed}. The user now says: "
+            f"\"{answer.strip()[:MAX_ANSWER]}\". If this corrects or continues that request, plan the COMPLETE original "
+            "request again (the same devices and every step, nothing of it is kept), with this change applied. If it is "
+            "about something else, treat it as a new request instead.]"
+        )
     return (
         f"{pending.goal}\n\n"
         f"[Earlier the assistant asked: \"{pending.question}\" and the user answered: \"{answer.strip()[:MAX_ANSWER]}\". "
