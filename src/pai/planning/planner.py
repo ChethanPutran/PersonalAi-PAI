@@ -17,7 +17,8 @@ from pai.memory.manager import MemoryManager
 from pai.observability.tracer import get_tracer
 from pai.observability.views import plan_view
 from pai.orchestration.capability_router import CapabilityRouter
-from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS, GoalDecomposer, PlanValidationError
+from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS, DeviceCannotDo, GoalDecomposer, PlanValidationError
+from pai.common.enums.task import TaskType
 from pai.planning.models import (
     Plan,
     PlanStatus,
@@ -110,29 +111,38 @@ class Planner(Lifecycle):
             logger.info("Creating plan for goal: {}", goal)
 
             replanned = False
+            asked = False
             try:
                 plan, verification = await self._plan_and_verify(goal, context, tracer, span)
+            except DeviceCannotDo as exc:
+                # The user named a device that cannot do the step. Planning again would move it elsewhere (and cost
+                # another model call): ask instead, with the devices that can as options.
+                span.set_attribute("device_cannot_do", str(exc)[:300])
+                logger.info("Plan needs a device that cannot do it ({}); asking the user", exc)
+                plan, verification, asked = self._question_plan(goal, context, exc), {"valid": True, "issues": []}, True
             except PlanValidationError as exc:
                 # The model broke a rule (wrong capability for a parameter, unknown device ...): tell it what and
                 # plan once more. A second failure is raised as it is.
                 replanned = True
                 span.set_attribute("replan_for_validation", str(exc)[:300])
                 logger.info("Plan rejected ({}); re-planning once", exc)
+                await self._status(context, "Adjusting the plan...")
                 plan, verification = await self._plan_and_verify(
                     goal, {**context, "plan_feedback": [str(exc)]}, tracer, span, show_all=True)
                 plan.context = context
 
             # ---- 5. One re-plan when the ONLY problems are things the goal asks for but the plan lacks: a step
             #         (save a file) or a named device ("in catanzaro") that no step runs on ----
-            devices = await self.goal_decomposer._online_devices((context or {}).get("user_id")) \
+            devices = [] if asked else await self.goal_decomposer._online_devices((context or {}).get("user_id")) \
                 if hasattr(self.goal_decomposer, "_online_devices") else []
-            gaps = coverage_issues(goal, plan.tasks)
-            device_gaps = device_issues(goal, plan.tasks, devices)
+            gaps = [] if asked else coverage_issues(goal, plan.tasks)
+            device_gaps = [] if asked else device_issues(goal, plan.tasks, devices)
             only_gaps = all(i in gaps for i in verification["issues"])
             if not replanned and (gaps or device_gaps) and only_gaps:
                 feedback = [*gaps, *device_gaps]
                 span.set_attribute("replan_for_coverage", feedback)
                 logger.info("Plan {} misses what the goal asks for; re-planning once: {}", plan.id, feedback)
+                await self._status(context, "Adjusting the plan...")
                 retry_plan, retry_verification = await self._plan_and_verify(
                     goal, {**context, "plan_feedback": feedback}, tracer, span, show_all=True)
                 retry_device_gaps = device_issues(goal, retry_plan.tasks, devices)
@@ -188,6 +198,26 @@ class Planner(Lifecycle):
             )
 
             return plan
+
+    async def _status(self, context: Dict[str, Any], message: str) -> None:
+        """Progress line for the chat stream, so a second model call does not look like a hang."""
+        await self._publish("chat.status", {
+            "session_id": context.get("session_id"), "request_id": context.get("request_id") or "",
+            "stage": "planning", "message": message,
+        })
+
+    @staticmethod
+    def _question_plan(goal: str, context: Dict[str, Any], exc: DeviceCannotDo) -> Plan:
+        """A plan that is only the question (`chat.ask`); nothing runs until the user answers."""
+        task = TaskSpec(
+            id="task_1",
+            name="Ask which device to use",
+            type=TaskType.ONE_SHOT,
+            capability=CHAT_ASK_CAPABILITY_ID,
+            parameters={"question": exc.question(), "options": [*exc.alternatives, "Cancel"]},
+        )
+        return Plan(id=f"plan_{uuid.uuid4().hex[:12]}", goal=goal, tasks=[task], context=context,
+                    metadata={"planner": "default", "asked": "device_cannot_do"})
 
     async def _plan_and_verify(self, goal, context, tracer, span, *, show_all: bool = False):
         """Decompose, normalize, build the Plan and verify it. Returns ``(plan, verification)``."""

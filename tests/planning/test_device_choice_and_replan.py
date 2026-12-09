@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from pai.config.models.prompts import PromptRegistryConfig
-from pai.planning.goal_decomposer import GoalDecomposer, PlanValidationError
+from pai.planning.goal_decomposer import GoalDecomposer, PlanValidationError, DeviceCannotDo
 from pai.planning.models import TaskSpec
 from pai.planning.planner import Planner
 from pai.planning.plan_verifier import PlanVerifier
@@ -261,3 +261,19 @@ def test_references_other_capabilities_and_a_move_source_are_handled():
     assert GoalDecomposer._ungrounded_destructive([_spec("files.write", path="/a/b", content="x")], "save it") == []
     move = _spec("files.move", source="/a/old.txt", destination="/b/new.txt")
     assert [i.parameter for i in GoalDecomposer._ungrounded_destructive([move], "move my old file to /b/new.txt")] == ["source"]
+
+
+def test_a_named_device_that_cannot_do_the_step_is_asked_about_not_replanned():
+    err = DeviceCannotDo("task_3", "catanzaro", "files.write", ["Laptop"])
+    dec = _Decomposer(err)
+    plan = asyncio.run(_planner(dec).create_plan("save it in catanzaro", {"user_id": "u"}))
+    assert len(dec.calls) == 1                                    # no second model call
+    (t,) = plan.tasks
+    assert t.capability == "chat.ask" and plan.status.value == "verified"
+    assert "catanzaro can't do files.write" in t.parameters["question"]
+    assert t.parameters["options"] == ["Laptop", "Cancel"]
+
+
+def test_with_no_device_offering_it_the_question_says_so():
+    err = DeviceCannotDo("task_1", "catanzaro", "files.write", [])
+    assert "none of your devices" in err.question()
