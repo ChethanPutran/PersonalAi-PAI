@@ -152,6 +152,7 @@ llm_routes:
   planner: alibaba/qwen3.7-flash     # goal decomposition: strict JSON plans
   chat: inclusionai/ling-3.0-flash         # replies + voice: latency matters most
   agent: alibaba/qwen3.7-flash       # long-running ReAct agents: JSON actions
+  # admin_ai: <model>   # the admin panel's troubleshooting AI (reads traces; keep it on your own model if traces must not leave); left out = the default model
   # vision: <a model with vision in models.yaml>   # image.describe (photos, screenshots); left out = the default model
 
 # MODEL REGISTRY: which models exist, what they can do (tool_use, reasoning, vision, context) and what they cost.

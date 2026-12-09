@@ -243,3 +243,17 @@
 .edge.hot { stroke: var(--warn); stroke-width: 2.6; opacity: 1; stroke-dasharray: none; }
 .graph-why { padding: var(--s-3) var(--s-4) 0; }
 .dag-stage .dag-toolbar .row { flex-wrap: wrap; gap: var(--s-2); }
+
+/* ---- Ask AI tab (views/ai.js) ---- */
+.ai-card { display: flex; flex-direction: column; height: calc(100vh - 230px); min-height: 420px; }
+.ai-scope { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); min-height: 0; }
+.ai-scope:empty { display: none; }
+.ai-transcript { flex: 1; min-height: 0; overflow: auto; padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
+.ai-empty { margin: auto; text-align: center; max-width: 640px; } .ai-empty .row { display: flex; flex-wrap: wrap; gap: var(--s-2); justify-content: center; }
+.ai-msg { display: flex; } .ai-msg.user { justify-content: flex-end; }
+.ai-bubble { max-width: min(860px, 92%); padding: var(--s-3) var(--s-4); border-radius: 12px; border: 1px solid var(--line); background: var(--bg-1); overflow-wrap: anywhere; }
+.ai-msg.user .ai-bubble { background: var(--accent-soft); border-color: var(--accent-line); white-space: pre-wrap; }
+.ai-answer p, .ai-answer ul, .ai-answer h3 { margin: 0 0 var(--s-2); } .ai-answer ul { padding-left: var(--s-5); } .ai-answer pre { margin: 0 0 var(--s-2); overflow: auto; }
+.ai-steps { margin-bottom: var(--s-2); font-size: var(--fs-xs); color: var(--text-dim); } .ai-steps ul { margin: var(--s-1) 0 0; padding-left: var(--s-4); } .ai-steps li.bad { color: var(--danger); }
+.ai-compose { display: flex; gap: var(--s-2); align-items: flex-end; padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); } .ai-compose textarea { flex: 1; resize: vertical; max-height: 160px; }
+.graph-detail-body { padding: var(--s-4); }

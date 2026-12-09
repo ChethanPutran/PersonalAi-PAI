@@ -76,6 +76,7 @@ class PAIAppContext:
     admin: Optional[AdminService] = None
     agents: Optional[AgentRuntime] = None          # long-running ReAct agents (pai.agent)
     transfers: Optional[Any] = None                # TransferService: relay a file between the user's devices (pai.transfer)
+    admin_ai: Optional[Any] = None                 # AdminAssistant: the admin panel's read-only troubleshooting AI (pai.admin_ai)
     managed_servers: Optional[Any] = None          # ManagedServerService: the user's PAI-run cloud server (pai.managed_servers)
     terminal: Optional[Any] = None                 # TerminalService: live shell on a device, opened by the owner (pai.terminal)
     channels: Optional[Any] = None                 # ChannelService: live log channels, started by the user in the app (pai.channels)
@@ -503,6 +504,12 @@ def create_app_context(config: Config) -> PAIAppContext:
         plugins_dir=config.plugins.plugin_registry_path)
 
     voice = VoiceService.build(config.voice, OrchestratorTurnRunner(orchestrator, database), cost_tracker=cost_tracker)
+    from pai.admin_ai import AdminAssistant, build_tools
+    from pai.admin_ai.devices import make_device_state
+    from pai.observability.tracer import get_tracer as _get_tracer
+    _device_state = make_device_state(device_manager=device_manager, session_factory=database.factory)
+    admin_ai = AdminAssistant(llm_router=llm_router, prompts=prompt_registry, prompt_guard=prompt_guard,
+                              tools=lambda: build_tools(store=_get_tracer().store, device_state=_device_state))
     return PAIAppContext(
         orchestrator=orchestrator,
         database=database,
@@ -511,6 +518,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         voice=voice,
         admin=AdminService(orchestrator, config.admin, voice=voice, history=admin_history) if config.admin.enabled else None,
         agents=agent_runtime,
+        admin_ai=admin_ai,
         watches=watch_service,
         crash_reports=CrashReportStore(_Path("data/crash_reports")),
         transfers=transfer_service,

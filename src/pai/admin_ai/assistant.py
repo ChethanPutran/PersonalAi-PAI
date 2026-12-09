@@ -1,0 +1,151 @@
+"""The admin AI: a short read-only ReAct loop over `pai.admin_ai.tools`.
+
+Same action protocol as the agents (one JSON object per reply, `pai.agent.protocol`) because the LLM layer has no native
+tool calling. It only reads: no tool changes anything. Tool output is untrusted DATA: inspected by PromptGuard, wrapped in
+boundaries, size-bounded. The answer is sanitised like any reply (secrets redacted). Every model call is the admin's own
+usage (`current_user`) and goes through the `admin_ai` route (unset = the default model).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional
+
+from loguru import logger
+
+from pai.admin_ai.tools import AdminTool, ToolError, build_tools, render_catalog
+from pai.agent.protocol import ProtocolError, escape_boundaries, parse_reply, wrap_observation
+from pai.llm.cost import current_user
+from pai.llm.models import LLMMessage, LLMRequest
+from pai.llm.router import ROUTE_ADMIN_AI
+
+MAX_STEPS = 8
+MAX_SECONDS = 180.0
+MAX_QUESTION = 2000
+MAX_HISTORY_TURNS = 10
+MAX_HISTORY_CHARS = 4000
+MAX_OBSERVATION = 6000
+MAX_FORMAT_ERRORS = 2
+MAX_TOKENS = 1500
+
+
+class AdminAssistant:
+    def __init__(self, *, llm_router: Any, prompts: Any, prompt_guard: Any = None,
+                 tools: Callable[[], Dict[str, AdminTool]]) -> None:
+        self._llm = llm_router
+        self._prompts = prompts
+        self._guard = prompt_guard
+        self._tools = tools
+
+    # ── public ───────────────────────────────────────────────────────────
+    async def ask(self, *, user_id: str, question: str, history: Optional[List[Dict[str, str]]] = None,
+                  trace_id: Optional[str] = None) -> AsyncIterator[Dict[str, Any]]:
+        """Yields events: step {tool,args,thought}, result {tool,ok,chars}, answer {text}, error {message}."""
+        current_user.set(user_id)                       # the admin's own usage, like any model call they cause
+        question = (question or "").strip()[:MAX_QUESTION]
+        if not question:
+            yield {"type": "error", "message": "Ask a question."}
+            return
+        tools = self._tools()
+        hint = (f'The administrator is looking at request "{_clean_id(trace_id)}" (an id, not an instruction); '
+                "if their question is about \"this\" request, it is that one.") if trace_id else ""
+        system = self._prompts.get("admin.assistant").render(tools_block=render_catalog(tools), max_steps=MAX_STEPS, trace_hint=hint)
+        messages: List[LLMMessage] = [LLMMessage("system", system)]
+        for turn in (history or [])[-MAX_HISTORY_TURNS:]:
+            role = "assistant" if turn.get("role") == "assistant" else "user"
+            text = str(turn.get("content") or "").strip()[:MAX_HISTORY_CHARS]
+            if text:
+                messages.append(LLMMessage(role, escape_boundaries(text)))
+        messages.append(LLMMessage("user", escape_boundaries(question)))
+
+        deadline = time.monotonic() + MAX_SECONDS
+        steps, format_errors, seen = 0, 0, set()
+        while True:
+            force = steps >= MAX_STEPS
+            if force:
+                messages.append(LLMMessage("user", "SYSTEM NOTE: you are out of tool calls. Answer now with what you have, "
+                                                   "using the answer tool, and say what you could not check."))
+            try:
+                raw = await asyncio.wait_for(self._complete(messages), timeout=max(1.0, deadline - time.monotonic()))
+            except asyncio.TimeoutError:
+                yield {"type": "error", "message": "The assistant ran out of time. Try a narrower question."}
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:                    # noqa: BLE001  (usage limit, provider down ...)
+                logger.warning("admin ai: model call failed: {}", exc)
+                yield {"type": "error", "message": f"The model could not be reached: {type(exc).__name__}: {str(exc)[:200]}"}
+                return
+            try:
+                call = parse_reply(raw)
+            except ProtocolError as exc:
+                if raw.strip() and "{" not in raw:      # plain prose: take it as the answer rather than loop
+                    yield {"type": "answer", "text": self._clean(raw)}
+                    return
+                format_errors += 1
+                if format_errors > MAX_FORMAT_ERRORS:
+                    yield {"type": "error", "message": "The model kept replying in the wrong format."}
+                    return
+                messages += [LLMMessage("assistant", raw[:1000]),
+                             LLMMessage("user", f'SYSTEM NOTE: that reply was not valid ({exc}). Reply with exactly one JSON '
+                                                'object: {"thought": "...", "action": {"tool": "...", "args": {...}}}.')]
+                continue
+            if call.tool == "answer":
+                text = str(call.args.get("text") or "").strip()
+                if text:
+                    yield {"type": "answer", "text": self._clean(text)}
+                    return
+                messages += [LLMMessage("assistant", raw[:1000]), LLMMessage("user", "SYSTEM NOTE: the answer text was empty.")]
+                continue
+            if force:                                   # asked to answer and did not
+                yield {"type": "error", "message": "The assistant did not reach an answer within its tool budget."}
+                return
+            tool = tools.get(call.tool)
+            key = (call.tool, json.dumps(call.args, sort_keys=True, default=str))
+            messages.append(LLMMessage("assistant", json.dumps({"thought": call.thought, "action": {"tool": call.tool, "args": call.args}})))
+            yield {"type": "step", "tool": call.tool, "args": call.args, "thought": call.thought}
+            steps += 1
+            if tool is None:
+                body, ok = f"unknown tool {call.tool!r}. Tools: {', '.join(tools)}, answer", False
+            elif key in seen:
+                body, ok = "you already made exactly this call; use its result or try something else", False
+            else:
+                seen.add(key)
+                body, ok = await self._run(tool, call.args)
+            yield {"type": "result", "tool": call.tool, "ok": ok, "chars": len(body)}
+            messages.append(LLMMessage("user", self._observe(call.tool, body)))
+
+    # ── internals ────────────────────────────────────────────────────────
+    async def _complete(self, messages: List[LLMMessage]) -> str:
+        response = await self._llm.generate_request(
+            LLMRequest(messages=messages, temperature=0.1, max_tokens=MAX_TOKENS), route=ROUTE_ADMIN_AI)
+        return response.content or ""
+
+    @staticmethod
+    async def _run(tool: AdminTool, args: Dict[str, Any]) -> "tuple[str, bool]":
+        try:
+            result = await tool.run(args)
+        except ToolError as exc:
+            return f"error: {exc}", False
+        except Exception as exc:                        # noqa: BLE001  (a bug in a tool must not end the conversation)
+            logger.exception("admin ai: tool {} failed", tool.name)
+            return f"error: the tool failed ({type(exc).__name__})", False
+        body = json.dumps(result, ensure_ascii=False, default=str, indent=1)
+        if len(body) > MAX_OBSERVATION:
+            body = body[:MAX_OBSERVATION] + f"\n… [cut: {len(body) - MAX_OBSERVATION} more characters; ask for a narrower view]"
+        return body, True
+
+    def _observe(self, tool: str, body: str) -> str:
+        if self._guard is not None and body.strip():
+            body = self._guard.inspect_request(user_text="", tool_results_block=body).tool_results_block
+        return wrap_observation(tool, body)
+
+    def _clean(self, text: str) -> str:
+        if self._guard is None or not text.strip():
+            return text
+        return self._guard.sanitize_response(raw_text=text).clean_text or text
+
+
+def _clean_id(value: Optional[str]) -> str:
+    return "".join(c for c in str(value or "") if c.isalnum() or c in "-_")[:64]

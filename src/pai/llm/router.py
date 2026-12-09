@@ -29,7 +29,8 @@ ROUTE_PLANNER = "planner"   # goal decomposition (strict JSON DAG)
 ROUTE_CHAT = "chat"         # conversational replies and voice (latency-sensitive)
 ROUTE_AGENT = "agent"       # long-running ReAct agents (JSON actions)
 ROUTE_VISION = "vision"     # image.describe: needs a model that reads images (llm_routes.vision; unset = the default model)
-WELL_KNOWN_ROUTES = frozenset({ROUTE_PLANNER, ROUTE_CHAT, ROUTE_AGENT, ROUTE_VISION})
+ROUTE_ADMIN_AI = "admin_ai"   # the admin panel's troubleshooting assistant (llm_routes.admin_ai; unset = the default model)
+WELL_KNOWN_ROUTES = frozenset({ROUTE_PLANNER, ROUTE_CHAT, ROUTE_AGENT, ROUTE_VISION, ROUTE_ADMIN_AI})
 
 
 def _as_model(model):

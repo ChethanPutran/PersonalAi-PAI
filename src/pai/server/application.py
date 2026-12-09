@@ -19,6 +19,7 @@ from pai.api.routes.schedules import router as schedules_router
 from pai.api.routes.push_tokens import router as push_tokens_router
 
 from pai.api.routes import observability as observability_routes
+from pai.api.routes import admin_ai as admin_ai_routes
 from pai.api.routes import voice as voice_routes
 from pai.api.routes import admin as admin_routes
 from pai.api.routes import updates as updates_routes
@@ -93,6 +94,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
         app.mount("/admin/static", AdminStaticFiles(directory=str(ADMIN_STATIC_DIR)), name="admin-static")
     app.include_router(system.router, prefix=config.api.prefix)
     app.include_router(observability_routes.router, prefix=config.api.prefix)
+    app.include_router(admin_ai_routes.router, prefix=config.api.prefix)
     app.include_router(documents_routes.router, prefix=config.api.prefix)
     app.include_router(schedules_router, prefix=config.api.prefix)
     app.include_router(push_tokens_router, prefix=config.api.prefix)
