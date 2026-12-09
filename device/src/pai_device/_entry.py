@@ -50,6 +50,14 @@ def _configure_logging(log_dir: Path, verbose_http: bool = False) -> None:
         fh = logging.handlers.RotatingFileHandler(
             log_dir / "http.log", maxBytes=10 * 1024 * 1024, backupCount=5,
         )
+        # Everything the console shows (HTTP lines excluded, they have http.log) also goes to agent.log
+        # so it survives a restart or a recreated container.
+        agent_fh = logging.handlers.RotatingFileHandler(
+            log_dir / "agent.log", maxBytes=10 * 1024 * 1024, backupCount=5,
+        )
+        agent_fh.setFormatter(fmt)
+        agent_fh.addFilter(lambda r: not r.name.startswith(_QUIET_IN_TERMINAL))
+        root.addHandler(agent_fh)
     except OSError as exc:       # an unwritable log dir must not stop the agent: log to the console only
         logging.getLogger(__name__).warning(
             "File logging disabled: cannot write %s (%s)", log_dir, exc.strerror or exc)
@@ -146,7 +154,7 @@ def main() -> int:
     )
     p.add_argument(
         "--log-dir", default=None,
-        help="directory for http.log (default: $PAI_HOME/logs, i.e. ~/.pai/logs)",
+        help="directory for agent.log and http.log (default: $PAI_HOME/logs, i.e. ~/.pai/logs)",
     )
     p.add_argument(
         "--config", default=None, metavar="FILE",

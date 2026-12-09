@@ -58,7 +58,7 @@ class PathsSection(_Section):
     home: Optional[str] = None                # root of everything below (default ~/.pai); also $PAI_HOME
     state_dir: Optional[str] = None           # device id and local state (default <home>/state)
     plugin_dir: Optional[str] = None          # downloaded plugins (default <home>/plugins)
-    log_dir: Optional[str] = None             # http.log (default <home>/logs)
+    log_dir: Optional[str] = None             # agent.log and http.log (default <home>/logs)
 
 
 class TimingSection(_Section):
