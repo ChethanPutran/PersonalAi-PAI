@@ -6,7 +6,7 @@ import pytest
 from pai.common.enums.task import TaskType
 from pai.config.models.prompts import PromptRegistryConfig
 from pai.planning.goal_decomposer import (
-    CHAT_CAPABILITY_ID, ClarificationNeeded, GoalDecomposer, _CHAT_CAPABILITY_SPEC,
+    CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, ClarificationNeeded, GoalDecomposer, _CHAT_CAPABILITY_SPEC,
 )
 from pai.prompts.registry import PromptRegistry
 
@@ -86,8 +86,8 @@ def test_clarification_task_shape():
     with pytest.raises(ClarificationNeeded) as e:
         norm([{"id": "a", "capability": "camera.capture", "parameters": {}}])
     t = GoalDecomposer._clarification_task(e.value.issues)
-    assert t.capability == CHAT_CAPABILITY_ID and t.type == TaskType.ONE_SHOT
-    assert t.parameters["intent"] == "clarify" and t.parameters["options"] == ["front", "back"]
+    assert t.capability == CHAT_ASK_CAPABILITY_ID and t.type == TaskType.ONE_SHOT
+    assert "intent" not in t.parameters and t.parameters["options"] == ["front", "back"]
     assert "front" in t.parameters["question"] and "back" in t.parameters["question"]
 
 
@@ -157,8 +157,8 @@ async def test_decompose_returns_clarification_plan(monkeypatch):
                        PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)),
                        Tracker(), Guard())
     plan = await d.decompose("take a photo", {"user_id": "u1"})
-    assert [t.capability for t in plan] == [CHAT_CAPABILITY_ID]
-    assert plan[0].parameters["intent"] == "clarify"
+    assert [t.capability for t in plan] == [CHAT_ASK_CAPABILITY_ID]
+    assert "intent" not in plan[0].parameters
     assert plan[0].parameters["options"] == ["front", "back"]
     assert "lens: string (required; one of: front, back)" in seen["prompt"]
 

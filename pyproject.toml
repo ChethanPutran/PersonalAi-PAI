@@ -272,9 +272,10 @@ pythonpath = ["."]
 # Available test markers.
 markers = [
     "integration: full kernel tests requiring database and network access",
+    "live_llm: calls the real planning model (tests/planning/live); run with -m live_llm",
 ]
 
 # Keep regular test runs fast.
 # Integration tests must be explicitly requested.
 
-addopts = "-ra -m 'not integration'"
+addopts = "-ra -m 'not integration and not live_llm'"

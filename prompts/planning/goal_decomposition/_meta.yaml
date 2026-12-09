@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.2.2
+current: v1.2.5
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -16,7 +16,10 @@ variables:
   user_tz:            "IANA timezone name, e.g. Asia/Kolkata"
   current_time:       "ISO 8601 UTC timestamp"
   chat_capability_id: "Sentinel id for conversational fallback"
+  chat_ask_capability_id: "Sentinel id of the capability that asks the user one question and waits for the answer"
   source_device:      "Originating device id (optional)"
+  devices_block:      "The user's online devices, one `- name (kind)` line each (optional; omitted when unknown)"
+  plan_feedback:      "Issues the plan checker found in the previous attempt (optional; omitted on a first plan)"
   task_references:    "True when a task may use an earlier task's result as a parameter (optional; off when missing)"
 
 versions:
@@ -66,3 +69,26 @@ versions:
     notes: >
       Task references: a capability may declare its result shape (`result:` line in the capability list); a
       reference path must be one of its fields (docs/task-references-design.md, section 24).
+  v1.2.3:
+    created_at: "2026-12-09"
+    notes: >
+      Optional `plan_feedback` variable: a PLAN CORRECTION section lists what the plan checker rejected (for example
+      "no step writes the file the goal asks for") so the planner can re-plan once. Without it the rendered prompt
+      is the same as v1.2.2.
+  v1.2.4:
+    created_at: "2026-12-09"
+    notes: >
+      Optional `devices_block`: a DEVICES section and the rule for the new optional per-task `device` field (exact
+      device name) that sets TaskSpec.preferred_device, so "in catanzaro" is honored. The correction text also says
+      not to borrow a capability for a purpose it does not have. Without devices the prompt is the same as v1.2.3.
+  v1.2.5:
+    created_at: "2026-12-09"
+    notes: >
+      Questions to the user move from `chat.reply` with intent=clarify to their own capability `chat.ask` (question,
+      options; the plan waits for the answer; no model call behind it). `chat.reply` only tells the user something.
+      A question plan runs nothing else, so the follow-up plan must cover every step of the original request; a
+      delete/move never uses a path the user did not state (it asks; the decomposer also enforces this).
+      `chat.reply` takes `answer` and `raw`: raw=false (default) shows the planner's answer as written, no model call;
+      raw=true (or no answer, or any tool task ran first) lets the system write the reply from the real results.
+      New variable `chat_ask_capability_id`. Old-style plans (chat.reply + intent=clarify) are still accepted and
+      converted to chat.ask by the decomposer.

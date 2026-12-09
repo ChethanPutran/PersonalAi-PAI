@@ -17,12 +17,13 @@ from pai.memory.manager import MemoryManager
 from pai.observability.tracer import get_tracer
 from pai.observability.views import plan_view
 from pai.orchestration.capability_router import CapabilityRouter
-from pai.planning.goal_decomposer import GoalDecomposer
+from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS, GoalDecomposer, PlanValidationError
 from pai.planning.models import (
     Plan,
     PlanStatus,
     TaskSpec,
 )
+from pai.planning.coverage import coverage_issues, device_issues
 from pai.planning.plan_verifier import PlanVerifier
 from pai.storage.repositories.chat import ChatRepository
 
@@ -108,57 +109,43 @@ class Planner(Lifecycle):
 
             logger.info("Creating plan for goal: {}", goal)
 
-            # ---- 1. Decompose (already has its own span) ----
-            t0 = time.perf_counter()
-            task_specs = await self.goal_decomposer.decompose(goal, context)
-            span.set_attribute(
-                "decompose_ms",
-                round((time.perf_counter() - t0) * 1000, 1),
-            )
-            span.set_attribute("task_count", len(task_specs))
+            replanned = False
+            try:
+                plan, verification = await self._plan_and_verify(goal, context, tracer, span)
+            except PlanValidationError as exc:
+                # The model broke a rule (wrong capability for a parameter, unknown device ...): tell it what and
+                # plan once more. A second failure is raised as it is.
+                replanned = True
+                span.set_attribute("replan_for_validation", str(exc)[:300])
+                logger.info("Plan rejected ({}); re-planning once", exc)
+                plan, verification = await self._plan_and_verify(
+                    goal, {**context, "plan_feedback": [str(exc)]}, tracer, span, show_all=True)
+                plan.context = context
 
-            # ---- 2. Normalize dependencies ----
-            t0 = time.perf_counter()
-            self._normalize_dependencies(task_specs)
-            span.set_attribute(
-                "normalize_ms",
-                round((time.perf_counter() - t0) * 1000, 1),
-            )
-
-            # ---- 3. Build Plan ----
-            plan = Plan(
-                id=f"plan_{uuid.uuid4().hex[:12]}",
-                goal=goal,
-                tasks=task_specs,
-                context=context,
-                metadata={"planner": "default"},
-            )
-            span.set_attribute("plan_id", plan.id)
-            span.set_attribute("plan", plan_view(plan))
-
-            logger.info(
-                "Created plan {} with {} tasks",
-                plan.id, len(plan.tasks),
-            )
-
-            # ---- 4. Verify ----
-            async with tracer.span(
-                "planner.verify",
-                plan_id=plan.id,
-                task_count=len(plan.tasks),
-            ) as verify_span:
-                t0 = time.perf_counter()
-                verification = await self.verifier.verify(plan)
-                verify_span.set_attribute(
-                    "verify_ms",
-                    round((time.perf_counter() - t0) * 1000, 1),
-                )
-                verify_span.set_attribute("valid", verification["valid"])
-                verify_span.set_attribute("verification", verification)
-                if not verification["valid"]:
-                    verify_span.set_attribute(
-                        "issues", verification["issues"],
-                    )
+            # ---- 5. One re-plan when the ONLY problems are things the goal asks for but the plan lacks: a step
+            #         (save a file) or a named device ("in catanzaro") that no step runs on ----
+            devices = await self.goal_decomposer._online_devices((context or {}).get("user_id")) \
+                if hasattr(self.goal_decomposer, "_online_devices") else []
+            gaps = coverage_issues(goal, plan.tasks)
+            device_gaps = device_issues(goal, plan.tasks, devices)
+            only_gaps = all(i in gaps for i in verification["issues"])
+            if not replanned and (gaps or device_gaps) and only_gaps:
+                feedback = [*gaps, *device_gaps]
+                span.set_attribute("replan_for_coverage", feedback)
+                logger.info("Plan {} misses what the goal asks for; re-planning once: {}", plan.id, feedback)
+                retry_plan, retry_verification = await self._plan_and_verify(
+                    goal, {**context, "plan_feedback": feedback}, tracer, span, show_all=True)
+                retry_device_gaps = device_issues(goal, retry_plan.tasks, devices)
+                span.set_attribute("replan_valid", retry_verification["valid"] and not retry_device_gaps)
+                before = len(verification["issues"]) + len(device_gaps)
+                after = len(retry_verification["issues"]) + len(retry_device_gaps)
+                # Keep the retry only if it is better; either way the original context is what the plan records.
+                if after < before:
+                    plan, verification, device_gaps = retry_plan, retry_verification, retry_device_gaps
+                    plan.context = context
+            if device_gaps:
+                # Running on the wrong device puts the result where the user did not ask for it: reject, say why.
+                verification = {**verification, "valid": False, "issues": [*verification["issues"], *device_gaps]}
 
             if not verification["valid"]:
                 plan.status = PlanStatus.FAILED
@@ -201,6 +188,65 @@ class Planner(Lifecycle):
             )
 
             return plan
+
+    async def _plan_and_verify(self, goal, context, tracer, span, *, show_all: bool = False):
+        """Decompose, normalize, build the Plan and verify it. Returns ``(plan, verification)``."""
+        # ---- 1. Decompose (already has its own span) ----
+        t0 = time.perf_counter()
+        task_specs = await self.goal_decomposer.decompose(goal, context, _show_all=show_all)
+        span.set_attribute(
+            "decompose_ms",
+            round((time.perf_counter() - t0) * 1000, 1),
+        )
+        span.set_attribute("task_count", len(task_specs))
+
+        # ---- 2. Normalize dependencies ----
+        t0 = time.perf_counter()
+        self._normalize_dependencies(task_specs)
+        self._collapse_to_question(task_specs)
+        self._ensure_final_reply(task_specs)
+        self._mark_reports_raw(task_specs)
+        span.set_attribute(
+            "normalize_ms",
+            round((time.perf_counter() - t0) * 1000, 1),
+        )
+
+        # ---- 3. Build Plan ----
+        plan = Plan(
+            id=f"plan_{uuid.uuid4().hex[:12]}",
+            goal=goal,
+            tasks=task_specs,
+            context=context,
+            metadata={"planner": "default"},
+        )
+        span.set_attribute("plan_id", plan.id)
+        span.set_attribute("plan", plan_view(plan))
+
+        logger.info(
+            "Created plan {} with {} tasks",
+            plan.id, len(plan.tasks),
+        )
+
+        # ---- 4. Verify ----
+        async with tracer.span(
+            "planner.verify",
+            plan_id=plan.id,
+            task_count=len(plan.tasks),
+        ) as verify_span:
+            t0 = time.perf_counter()
+            verification = await self.verifier.verify(plan)
+            verify_span.set_attribute(
+                "verify_ms",
+                round((time.perf_counter() - t0) * 1000, 1),
+            )
+            verify_span.set_attribute("valid", verification["valid"])
+            verify_span.set_attribute("verification", verification)
+            if not verification["valid"]:
+                verify_span.set_attribute(
+                    "issues", verification["issues"],
+                )
+
+        return plan, verification
 
     async def replan(
         self,
@@ -248,6 +294,44 @@ class Planner(Lifecycle):
             plan.status = PlanStatus.CANCELLED
             plan.updated_at = datetime.now(timezone.utc)
         return True
+
+    @staticmethod
+    def _collapse_to_question(tasks: list[TaskSpec]) -> None:
+        """A plan that asks the user a question runs NOTHING else: the request is incomplete, so half of it is not
+        started (the answer comes next turn and the whole request is planned again, see pending_question.py). A model
+        that puts steps and a question in one plan gets the question only."""
+        asks = [t for t in tasks if t.capability == CHAT_ASK_CAPABILITY_ID]
+        if not asks or len(tasks) == 1:
+            return
+        ask = asks[0]
+        ask.depends_on = []
+        tasks[:] = [ask]
+
+    @staticmethod
+    def _mark_reports_raw(tasks: list[TaskSpec]) -> None:
+        """A chat.reply that comes in a plan with tool tasks is written BEFORE they run, so its `answer` cannot report
+        what they did. Mark it raw: the system then writes the reply from the real results (the orchestrator enforces
+        the same rule when it runs the plan)."""
+        if not any(t.capability and t.capability not in CHAT_CAPABILITY_IDS for t in tasks):
+            return
+        for t in tasks:
+            if t.capability == CHAT_CAPABILITY_ID and str((t.parameters or {}).get("answer") or "").strip():
+                t.parameters = {**t.parameters, "raw": True}
+
+    @staticmethod
+    def _ensure_final_reply(tasks: list[TaskSpec]) -> None:
+        """Safety net: a plan that does something ends with the reply that tells the user what happened. The prompt
+        asks for it, but a plan without one would run and then say nothing at all."""
+        if not tasks or any(t.capability in CHAT_CAPABILITY_IDS for t in tasks):
+            return
+        ids = {t.id for t in tasks}
+        depended_on = {dep for t in tasks for dep in t.depends_on}
+        reply_id = "task_reply"
+        while reply_id in ids:
+            reply_id += "_"
+        tasks.append(TaskSpec(
+            id=reply_id, name="Tell the user", capability=CHAT_CAPABILITY_ID, parameters={"tone": "friendly"},
+            depends_on=[t.id for t in tasks if t.id not in depended_on]))
 
     @staticmethod
     def _normalize_dependencies(tasks: list[TaskSpec]) -> None:

@@ -65,7 +65,8 @@ from pai.tasks.manager import TaskManager
 from pai.common.manager import Manager
 import json
 from pydantic import BaseModel, Field
-from pai.planning.goal_decomposer import CHAT_CAPABILITY_ID
+from pai.orchestration.pending_question import PendingQuestions, resume_goal
+from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS
 
 
 import re
@@ -91,6 +92,24 @@ def _clip_clarify(value: Any, limit: int) -> str:
     from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
     text = " ".join(str(value or "").split())[:limit]
     return BOUNDARY_ESCAPE_RE.sub(BOUNDARY_REPLACEMENT, text)
+
+
+def _raw_answer_block(raw: str) -> str:
+    """The planner's draft / raw material for the reply, as DATA: clipped, boundary tokens escaped."""
+    from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
+    return BOUNDARY_ESCAPE_RE.sub(BOUNDARY_REPLACEMENT, (raw or "").strip()[:4000])
+
+
+def _steps_block(prior_results: list) -> str:
+    """One line per step the system really ran: ``capability: status``. The reply may only claim these."""
+    lines = []
+    for r in prior_results or []:
+        if not isinstance(r, dict):
+            continue
+        cap = " ".join(str(r.get("capability") or "unknown").split())[:80]
+        status = " ".join(str(r.get("status") or ("completed" if r.get("success") else "failed")).split())[:20]
+        lines.append(f"- {cap}: {status}")
+    return "\n".join(lines) or "(none)"
 
 
 def _looks_like_retry(text: str) -> bool:
@@ -180,6 +199,7 @@ class TaskOrchestrator(Manager):
         self.chat_reply_temperature = orchestrator_config.chat_reply_temperature
         # Plain conversation skips the planner LLM call (see orchestration/fast_route.py).
         self.documents = None            # DocumentService (wired in app_context); None in bare unit tests
+        self.pending_questions = PendingQuestions()      # chat.ask: the open question of a session and its request
         self.user_profiles = None        # UserProfileService (wired in app_context); None in bare unit tests
         self.fast_router = FastRouter(
             getattr(self.planner, "llm", None), enabled=orchestrator_config.fast_chat_path,
@@ -439,6 +459,12 @@ class TaskOrchestrator(Manager):
             else:
                 execution_context.origin = Origin.USER_DIRECT
 
+        # The previous turn asked a question (chat.ask) and this message answers it: plan the WHOLE original request.
+        planning_goal = goal
+        pending = None if agent_id else self._pending().take(user_id, execution_context.session_id)
+        if pending is not None:
+            planning_goal = resume_goal(pending, goal)
+
         logger.info(
             "Orchestrating request={} user={} goal={!r}",
             execution_context.request_id,
@@ -529,7 +555,7 @@ class TaskOrchestrator(Manager):
 
             # ---- Route: plain conversation skips the planner LLM call ----
             async with tracer.span("orchestrator.route") as route_span:
-                route, route_how = await self.fast_router.decide(goal)
+                route, route_how = await self.fast_router.decide(planning_goal)
                 route_span.set_attribute("route", route.value)
                 route_span.set_attribute("how", route_how)
 
@@ -539,11 +565,11 @@ class TaskOrchestrator(Manager):
                 goal=goal[:200],
             ) as planner_span:
                 if route is TurnRoute.CHAT:
-                    plan = self.planner.chat_only_plan(goal, planning_context)
+                    plan = self.planner.chat_only_plan(planning_goal, planning_context)
                     planner_span.set_attribute("fast_chat_path", True)
                 else:
                     plan = await self.planner.create_plan(
-                        goal,
+                        planning_goal,
                         planning_context,
                     )
                 plan_id = plan.id
@@ -582,7 +608,7 @@ class TaskOrchestrator(Manager):
                     source_device_id=execution_context.source_device_id,
                     prompt_registry=getattr(getattr(self.planner, "goal_decomposer", None), "prompts", None),
                     plugin_manager=self.plugin_manager,
-                    include_plugins=any(getattr(t, "capability", None) != "chat.reply" for t in task_specs),
+                    include_plugins=any(getattr(t, "capability", None) not in CHAT_CAPABILITY_IDS for t in task_specs),
                 ))
 
             # ---- Publish plan.created ----
@@ -774,19 +800,38 @@ class TaskOrchestrator(Manager):
             }
             )
             chat_id = self._get_id(chat_task)
+            chat_cap = self._to_dict(chat_task).get("capability") or CHAT_CAPABILITY_ID
+            asks = chat_cap == CHAT_ASK_CAPABILITY_ID
             try:
-                reply = await self._chat_reply(
-                    goal=plan.goal if hasattr(plan, "goal") else "",
-                    task=chat_task,
-                    context=context,
-                    prior_results=all_results,
-                    reply_sink=reply_sink,
-                )
+                chat_params = self._to_dict(chat_task).get("parameters") or {}
+                answer = str(chat_params.get("answer") or "").strip()
+                raw = chat_params.get("raw") is True or str(chat_params.get("raw")).strip().lower() == "true"
+                tools_ran = bool(tool_tasks)
+                if asks:
+                    # chat.ask: the planner's own question, shown as it is. No model call, nothing to compose.
+                    reply = await self._ask_user(task=chat_task, context=context, reply_sink=reply_sink)
+                    self._pending().remember(context.user_id, context.session_id,
+                                             getattr(plan, "goal", "") or "", reply)
+                elif answer and not raw and not tools_ran:
+                    # chat.reply, raw=false: the planner's answer IS the reply. Not when tools ran: it was written
+                    # before they did, so it cannot say what happened (the reply is composed from their results).
+                    reply = await self._say_directly(answer=answer, context=context, reply_sink=reply_sink)
+                else:
+                    reply = await self._chat_reply(
+                        goal=plan.goal if hasattr(plan, "goal") else "",
+                        task=chat_task,
+                        context=context,
+                        prior_results=all_results,
+                        reply_sink=reply_sink,
+                        raw_answer=answer if (raw or tools_ran) else "",
+                    )
                 all_results.append({
                     "task_id": chat_id,
                     "status": "completed",
-                    "capability": CHAT_CAPABILITY_ID,
+                    "capability": chat_cap,
                     "reply": reply,
+                    # chat.ask: the plan is waiting for the user's answer (their next message continues the request)
+                    **({"awaiting_user": True} if asks else {}),
                 })
                 all_completed.append(chat_id)
             except Exception as exc:
@@ -795,7 +840,7 @@ class TaskOrchestrator(Manager):
                 all_results.append({
                     "task_id": chat_id,
                     "status": "failed",
-                    "capability": CHAT_CAPABILITY_ID,
+                    "capability": chat_cap,
                     "error": str(exc),
                 })
 
@@ -858,7 +903,7 @@ class TaskOrchestrator(Manager):
             else getattr(task, "__dict__", {})
         )
         cap = data.get("capability") or data.get("type")
-        return cap == CHAT_CAPABILITY_ID
+        return cap in CHAT_CAPABILITY_IDS
 
     async def _apply_user_profile(self, ctx: ExecutionContext) -> None:
         """What the user told us about themselves: their time zone for planning ("remind me at 6pm") and
@@ -877,6 +922,75 @@ class TaskOrchestrator(Manager):
         if block:
             ctx.user_preferences["profile_block"] = block
 
+    def _pending(self) -> PendingQuestions:
+        """The open-question store (created on first use, so an orchestrator built without __init__ still works)."""
+        store = getattr(self, "pending_questions", None)
+        if store is None:
+            store = self.pending_questions = PendingQuestions()
+        return store
+
+    async def _deliver_text(self, text: str, *, context: ExecutionContext,
+                            reply_sink: Optional[ReplySink] = None) -> str:
+        """Show text the planner wrote, as it is, with no model call: cleaned like any model text on its way out
+        (secrets, tool-call syntax), then pushed to the reply sink and the event bus like a streamed reply."""
+        sanitizer = StreamingSanitizer(self.prompt_guard)
+        sanitizer.feed(text)
+        sanitizer.flush()
+        reply = sanitizer.fallback_reply if sanitizer.needs_fallback() else sanitizer.text.strip()
+        if reply_sink is not None:
+            try:
+                await reply_sink.on_delta(reply)
+                await reply_sink.on_done(reply)
+            except Exception as exc:                        # a slow/broken consumer must not lose the text
+                logger.warning("reply_sink failed for a direct reply: {}", exc)
+        await self._publish(EventType.CHAT_DELTA, ChatDeltaEvent(
+            session_id=context.session_id, request_id=context.request_id, seq=1, delta=reply
+        ).model_dump(mode="json"))
+        await self._publish(EventType.CHAT_REPLY_DONE, ChatReplyDoneEvent(
+            session_id=context.session_id, request_id=context.request_id, text=reply
+        ).model_dump(mode="json"))
+        return reply
+
+    async def _say_directly(self, *, answer: str, context: ExecutionContext,
+                            reply_sink: Optional[ReplySink] = None) -> str:
+        """``chat.reply`` with raw=false: the planner's own answer goes to the user. No model call."""
+        tracer = get_tracer()
+        async with tracer.span("orchestrator.chat_direct", request_id=context.request_id) as span:
+            reply = await self._deliver_text(answer.strip(), context=context, reply_sink=reply_sink)
+            span.set_attribute("llm_calls", 0)
+            span.set_attribute("reply", reply)
+            return reply
+
+    async def _ask_user(
+        self,
+        *,
+        task: Any,
+        context: ExecutionContext,
+        reply_sink: Optional[ReplySink] = None,
+    ) -> str:
+        """``chat.ask``: put the planner's ONE question to the user, with its options. Calls no model.
+
+        The text is plan output (a model wrote it), so it is cleaned like any model text on its way out (secrets,
+        tool-call syntax) and clipped; options are listed after it so the user can answer in a word. The request is
+        then waiting for the user: their next message answers it and the request is planned again with that answer.
+        """
+        tracer = get_tracer()
+        async with tracer.span("orchestrator.chat_ask", request_id=context.request_id) as span:
+            params = self._to_dict(task).get("parameters") or {}
+            question = " ".join(str(params.get("question") or "").split())[:300]
+            if not question:
+                question = "Could you tell me a bit more about what you would like me to do?"
+            options = params.get("options")
+            if isinstance(options, (list, tuple)):
+                shown = [" ".join(str(o).split())[:60] for o in list(options)[:10] if o is not None and str(o).strip()]
+                if shown:
+                    question = f"{question} Options: {', '.join(shown)}."
+            reply = await self._deliver_text(question, context=context, reply_sink=reply_sink)
+            span.set_attribute("llm_calls", 0)
+            span.set_attribute("reply", reply)
+            span.set_attribute("awaiting_user", True)
+            return reply
+
     async def _chat_reply(
         self,
         *,
@@ -885,6 +999,7 @@ class TaskOrchestrator(Manager):
         context: ExecutionContext,
         prior_results: list,
         reply_sink: Optional[ReplySink] = None,
+        raw_answer: str = "",
     ) -> str:
         """Generate a natural-language reply via the LLM (streamed).
 
@@ -910,18 +1025,6 @@ class TaskOrchestrator(Manager):
             task_dict = self._to_dict(task)
             params = task_dict.get("parameters") or {}
             tone = params.get("tone", "friendly")
-            # Clarification turn: the planner (LLM or its code safety net) asked us to put ONE
-            # question to the user. Params are plan output, so they are sanitized and clipped
-            # here and rendered inside a boundary the template treats as data.
-            clarify = str(params.get("intent") or "") == "clarify"
-            clarify_question, clarify_options = "", ""
-            if clarify:
-                clarify_question = _clip_clarify(params.get("question"), 300)
-                opts = params.get("options")
-                if isinstance(opts, (list, tuple)):
-                    clarify_options = ", ".join(
-                        _clip_clarify(o, 60) for o in list(opts)[:10] if o is not None)
-
             # Retry intent: when the user says "try again" / "what happened"
             # / "why did it fail", we surface the previous attempt from
             # *this* session in the memory block. Otherwise it stays excluded.
@@ -1044,12 +1147,14 @@ class TaskOrchestrator(Manager):
                 memory_block=inspection.memory_block,
                 history_block=inspection.history_block,
                 prior_results_block=inspection.tool_results_block,
+                steps_block=_steps_block(prior_results),
+                raw_answer_block=_raw_answer_block(raw_answer),
                 tone=tone,
                 is_retry=is_retry,
                 modality=modality,
-                intent="clarify" if clarify else "reply",
-                clarify_question=clarify_question,
-                clarify_options=clarify_options,
+                intent="reply",
+                clarify_question="",
+                clarify_options="",
                 user_profile_block=str((context.user_preferences or {}).get("profile_block") or ""),
                 attachments_block=inspection.attachments_block,   # boundary tokens escaped by the guard
             )

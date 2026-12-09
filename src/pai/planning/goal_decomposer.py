@@ -34,53 +34,69 @@ from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import PromptGuard
 from pai.storage.repositories.chat import ChatRepository
 
-# Sentinel used end-to-end. Never gets a DB row; orchestrator handles it.
+# Sentinels used end-to-end. They never get a DB row; the orchestrator handles them.
+#   chat.reply: tell the user something. Needs no answer; the plan is simply finished.
+#   chat.ask:   put ONE question to the user and wait for their answer (the next message continues the request).
 CHAT_CAPABILITY_ID = "chat.reply"
+CHAT_ASK_CAPABILITY_ID = "chat.ask"
+CHAT_CAPABILITY_IDS = (CHAT_CAPABILITY_ID, CHAT_ASK_CAPABILITY_ID)
+
+_CHAT_TARGETS = [
+    {
+        "device_id": "server",
+        "executor_id": "llm_executor",
+        "device_type": "server",
+    },
+]
 
 _CHAT_CAPABILITY_SPEC = {
     "id": CHAT_CAPABILITY_ID,
     "description": (
-        "Respond to the user conversationally, without calling any "
-        "external tool or device. Use for greetings, small talk, "
-        "questions that need no action, clarifications, and summaries "
-        "of prior task results."
+        "Respond to the user conversationally, without calling any external tool or device, and without waiting for "
+        "an answer. `answer` is your reply; with raw=false (the default) it is shown to the user exactly as written, "
+        "so use it for greetings, small talk and questions that need no action. With raw=true `answer` is only raw "
+        "material or notes and the system writes the reply from it and from the results of the earlier tasks; omit "
+        "`answer` (or set raw=true) when the reply must report what the tasks did, because you write `answer` before "
+        "they run."
     ),
     "parameters": {
         "type": "object",
         "properties": {
+            "answer": {"type": "string", "description": "What to tell the user (shown as written when raw is false)."},
+            "raw": {"type": "boolean", "default": False,
+                    "description": "true: `answer` is raw material the system turns into the reply; false: it IS the reply."},
             "tone": {
                 "type": "string",
                 "enum": ["friendly", "brief", "professional"],
                 "default": "friendly",
             },
-            "intent": {
-                "type": "string",
-                "enum": ["reply", "clarify"],
-                "default": "reply",
-                "description": (
-                    "'clarify' = ask the user ONE question because a required value is "
-                    "missing or ambiguous (set question and options)"
-                ),
-            },
-            "question": {
-                "type": "string",
-                "description": "The clarifying question (only with intent=clarify)",
-            },
-            "options": {
-                "type": "array",
-                "description": "Valid answers to offer (only with intent=clarify)",
-            },
         },
     },
     "task_type": TaskType.ONE_SHOT.value,
     "timeout_seconds": None,
-    "targets": [
-        {
-            "device_id": "server",
-            "executor_id": "llm_executor",
-            "device_type": "server",
+    "targets": _CHAT_TARGETS,
+}
+
+# chat.ask has no model behind it: the orchestrator shows the planner's question as written.
+_CHAT_ASK_CAPABILITY_SPEC = {
+    "id": CHAT_ASK_CAPABILITY_ID,
+    "description": (
+        "Ask the user ONE question and wait for their answer. Use only when a required value is missing or the "
+        "request fits several options and the user must choose. The plan ends here: their next message answers it "
+        "and the request is planned again with that answer."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "question": {"type": "string", "description": "The one short question to ask the user."},
+            "options": {"type": "array", "items": {"type": "string"},
+                        "description": "Valid answers to offer, when there is a fixed set."},
         },
-    ],
+        "required": ["question"],
+    },
+    "task_type": TaskType.ONE_SHOT.value,
+    "timeout_seconds": None,
+    "targets": [{"device_id": "server", "executor_id": "builtin_executor", "device_type": "server"}],
 }
 
 
@@ -103,6 +119,19 @@ class ParameterIssue(BaseModel):
                     f"({' / '.join(self.options)})")
         hint = f" ({self.description})" if self.description else ""
         return f"What {label} should I use for {self.capability}?{hint}"
+
+
+# Parameters of destructive capabilities that must come from the user, never from the model: a delete or move that
+# names a path nobody gave is a guess about what to destroy. (Both also ask for approval when they run; this keeps the
+# plan from inventing the target in the first place.)
+DESTRUCTIVE_PARAMETERS = {"files.delete": ("path",), "files.move": ("source",)}
+
+
+class PlanValidationError(ValueError):
+    """The model's plan broke a rule (unknown capability, wrong parameter, bad reference, unknown device ...).
+
+    A ValueError, so callers that treat any invalid plan as fatal are unchanged; the Planner catches this one type to
+    plan again once with the message as feedback."""
 
 
 class ClarificationNeeded(ValueError):
@@ -217,6 +246,16 @@ class GoalDecomposer(Lifecycle):
 
             capabilities: Dict[str, dict] = dict(router_caps)
             capabilities[CHAT_CAPABILITY_ID] = dict(_CHAT_CAPABILITY_SPEC)
+            capabilities[CHAT_ASK_CAPABILITY_ID] = dict(_CHAT_ASK_CAPABILITY_SPEC)
+            devices = await self._online_devices(user_id)
+            offers: Dict[str, set] = {}
+            for cap_id, entry in router_caps.items():
+                for target in entry.get("targets") or []:
+                    if target.get("device_id") not in (None, "self", "server"):
+                        offers.setdefault(target["device_id"], set()).add(cap_id.split(".")[0])
+            for d in devices:
+                d["offers"] = ", ".join(sorted(offers.get(d["id"], ())))
+            span.set_attribute("devices", [d["name"] for d in devices])
 
             # 2. Chat history for this session
             #
@@ -344,6 +383,8 @@ class GoalDecomposer(Lifecycle):
                 history_block=inspection.history_block,
                 is_retry=is_retry,
                 user_tz=user_tz,
+                plan_feedback=self._plan_feedback_text(context),
+                devices_block=self._devices_block(devices),
             )
             span.set_attribute("prompt_length", len(prompt))
             prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
@@ -423,7 +464,12 @@ class GoalDecomposer(Lifecycle):
                 raw_tasks = self._parse_response(response)
                 span.set_attribute("raw_task_count", len(raw_tasks))
 
-                tasks = self._normalize_tasks(raw_tasks, capabilities, allow_references=self.task_references)
+                tasks = self._normalize_tasks(raw_tasks, capabilities, allow_references=self.task_references,
+                                              devices=devices)
+                ungrounded = self._ungrounded_destructive(tasks, f"{goal}\n{history_block}")
+                if ungrounded:
+                    span.set_attribute("ungrounded_destructive", [(i.capability, i.parameter) for i in ungrounded])
+                    return [self._clarification_task(ungrounded)]
                 unseen = missing_from((t.capability for t in tasks), shown)
                 if unseen:
                     # The plan used something the planner was not shown its schema for: plan again with all.
@@ -457,7 +503,9 @@ class GoalDecomposer(Lifecycle):
             except ValueError as exc:
                 logger.error("Plan validation failed: {}", exc)
                 span.set_error(f"validation_failed: {exc}")
-                raise
+                if isinstance(exc, PlanValidationError):
+                    raise
+                raise PlanValidationError(str(exc)) from exc
 
             # 7. Fallback
             fallback_tasks = self._fallback_decompose(
@@ -479,6 +527,77 @@ class GoalDecomposer(Lifecycle):
     # Prompt building
     # ------------------------------------------------------------------
 
+    async def _online_devices(self, user_id: Optional[str]) -> List[Dict[str, str]]:
+        """The user's online devices as ``{id, name, type}``, for naming a device in a plan. Empty when unknown."""
+        dm = getattr(self.capability_router, "device_manager", None)
+        if dm is None or not user_id:
+            return []
+        try:
+            from pai.devices.models import DeviceStatus
+            devices = await dm.list_devices(user_id)
+            return [{"id": str(d.id), "name": str(getattr(d, "name", "") or d.id),
+                     "type": str(getattr(d, "device_type", "") or "")}
+                    for d in devices if getattr(d, "status", None) == DeviceStatus.ONLINE]
+        except Exception as exc:                       # the plan still works without device names
+            logger.warning("GoalDecomposer: could not list devices: {}", exc)
+            return []
+
+    @staticmethod
+    def _devices_block(devices: List[Dict[str, str]]) -> str:
+        """One line per device. Names are the user's own text: single line, clipped, boundary tokens escaped."""
+        from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
+
+        def clean(value: str, limit: int) -> str:
+            return BOUNDARY_ESCAPE_RE.sub(BOUNDARY_REPLACEMENT, " ".join(str(value).split())[:limit])
+
+        lines = []
+        for d in devices[:20]:
+            line = f"- {clean(d['name'], 60)} ({clean(d['type'], 20) or 'device'})"
+            if d.get("offers"):
+                line += f" offers: {clean(d['offers'], 200)}"          # capability families, e.g. "browser, files"
+            lines.append(line)
+        return "\n".join(lines)
+
+    @staticmethod
+    def _resolve_device(task_id: str, capability: str, wanted: Any, entry: Dict[str, Any],
+                        devices: List[Dict[str, str]]) -> Optional[str]:
+        """The device id a task asked for through its optional ``device`` field, or None to let the system pick.
+
+        Only the user's own online devices can match (exact name, case-insensitive, or id), the device must offer the
+        capability, and built-ins (they run on the server) ignore the field. Anything else is a plan error the model
+        gets to fix. Never taken from `parameters`."""
+        if wanted is None or (isinstance(wanted, str) and not wanted.strip()):
+            return None
+        if not isinstance(wanted, str):
+            raise ValueError(f"Task {task_id}: 'device' must be a device name from the DEVICES list")
+        name = " ".join(wanted.split())
+        targets = entry.get("targets") or []
+        if targets and all(t.get("device_id") == "self" for t in targets):
+            return None                                           # a built-in: runs on the server, any device is moot
+        by_id = [d for d in devices if d["id"] == name]
+        by_name = by_id or [d for d in devices if d["name"].casefold() == name.casefold()]
+        if not by_name:
+            known = ", ".join(sorted(d["name"] for d in devices)) or "none known"
+            raise ValueError(f"Task {task_id}: there is no online device named {name!r}. Devices: {known}")
+        if len(by_name) > 1:
+            raise ValueError(f"Task {task_id}: the device name {name!r} matches more than one device; use its exact id")
+        device = by_name[0]
+        offering = {t.get("device_id") for t in targets}
+        if offering and device["id"] not in offering:
+            names = ", ".join(sorted(d["name"] for d in devices if d["id"] in offering)) or "none"
+            raise ValueError(f"Task {task_id}: device {device['name']!r} does not offer {capability}. "
+                             f"Devices that do: {names}")
+        return device["id"]
+
+    @staticmethod
+    def _plan_feedback_text(context: Dict[str, Any]) -> str:
+        """Checker issues from the previous attempt (`context["plan_feedback"]`, written by the Planner, never by a
+        user), one bullet each, single-line and clipped."""
+        issues = context.get("plan_feedback") or []
+        if not isinstance(issues, (list, tuple)):
+            return ""
+        return "\n".join(f"- {' '.join(str(i).split())[:300]}" for i in list(issues)[:5] if i)
+
     def _render_prompt(
         self,
         *,
@@ -489,6 +608,8 @@ class GoalDecomposer(Lifecycle):
         history_block: str = "",
         is_retry: bool = False,
         user_tz: str = "UTC",
+        plan_feedback: str = "",
+        devices_block: str = "",
         sections: Optional[Dict[str, str]] = None,
     ) -> tuple[str, "PromptTemplate"]:
         template = self.prompts.get("planning.goal_decomposition")
@@ -506,7 +627,10 @@ class GoalDecomposer(Lifecycle):
             user_tz=user_tz,
             current_time=datetime.now(timezone.utc).isoformat(),
             chat_capability_id=CHAT_CAPABILITY_ID,
+            chat_ask_capability_id=CHAT_ASK_CAPABILITY_ID,
             task_references=self.task_references,
+            plan_feedback=plan_feedback,
+            devices_block=devices_block,
             source_device=(
                 context.get("source_device_id")
                 or context.get("device_id")
@@ -678,6 +802,7 @@ class GoalDecomposer(Lifecycle):
         raw_tasks: List[Dict[str, Any]],
         available: Dict[str, dict],
         allow_references: bool = False,
+        devices: Optional[List[Dict[str, str]]] = None,
     ) -> List[TaskSpec]:
         """
         Layer 1 — Schema-level validation 
@@ -700,6 +825,10 @@ class GoalDecomposer(Lifecycle):
             capability = raw.get("capability")
             if not capability:
                 raise ValueError(f"Task {index} has no capability")
+            # A model (or an old conversation) may still write the retired form: chat.reply with intent=clarify.
+            if capability == CHAT_CAPABILITY_ID and isinstance(raw.get("parameters"), dict) \
+                    and raw["parameters"].get("intent") == "clarify":
+                capability = CHAT_ASK_CAPABILITY_ID
 
             if capability not in available:
                 raise ValueError(
@@ -717,6 +846,21 @@ class GoalDecomposer(Lifecycle):
             schema = available[capability].get("parameters") or {}
             params_raw = raw.get("parameters") or raw.get("params") or {}
             params_in = dict(params_raw) if isinstance(params_raw, dict) else {}
+            if capability in CHAT_CAPABILITY_IDS:
+                params_in.pop("intent", None)                  # retired parameter: the capability says what it is
+
+            # The reply step is handed every earlier result anyway, and a reference can never fill a chat parameter.
+            # A model that writes one (e.g. `text: {"$ref": ...}`) means "tell the user this": keep the order, drop the
+            # reference, rather than reject a plan whose intent is clear.
+            reply_waits_for: List[str] = []
+            if capability in CHAT_CAPABILITY_IDS and allow_references:
+                try:
+                    chat_refs = find_refs(params_in)
+                except RefError:
+                    chat_refs = {}
+                for pname, r in chat_refs.items():
+                    params_in.pop(pname, None)
+                    reply_waits_for.append(r.task)
 
             # References to an earlier task's output are set aside: they have no value yet, so the schema
             # checks below run on the other parameters, and a referenced one counts as given.
@@ -773,7 +917,12 @@ class GoalDecomposer(Lifecycle):
             if entry.get("retryable") is not None:
                 spec_kwargs["retryable"] = bool(entry["retryable"])
 
+            preferred = GoalDecomposer._resolve_device(task_id, capability, raw.get("device"), entry, devices or [])
+            if preferred:
+                spec_kwargs["preferred_device"] = preferred
+
             depends_on = list(raw.get("depends_on") or [])
+            depends_on += [t for t in dict.fromkeys(reply_waits_for) if t not in depends_on]
             if refs:
                 # Reading another task's output means waiting for it; and the schema's declared type per
                 # referenced parameter is kept so the value can be checked when it exists. Set here from the
@@ -891,17 +1040,36 @@ class GoalDecomposer(Lifecycle):
         return out, issues
 
     @staticmethod
+    def _ungrounded_destructive(tasks: List[TaskSpec], grounding: str) -> List[ParameterIssue]:
+        """Destructive steps whose target the user never stated.
+
+        A value is grounded when it appears in the user's goal or the recent conversation (case-insensitive), or is a
+        reference to an earlier task's output. Anything else (`/tmp/pai/report` for "delete the old report") is the
+        model guessing what to destroy: the plan becomes a question instead."""
+        text = (grounding or "").casefold()
+        out: List[ParameterIssue] = []
+        for t in tasks:
+            for param in DESTRUCTIVE_PARAMETERS.get(t.capability or "", ()):
+                value = (t.parameters or {}).get(param)
+                if isinstance(value, dict) or value is None:           # a reference, or already a missing-value case
+                    continue
+                if str(value).strip().casefold() not in text:
+                    what = "file to delete" if t.capability == "files.delete" else "file to move"
+                    out.append(ParameterIssue(
+                        task_id=t.id, capability=t.capability or "", parameter=param, reason="missing",
+                        description=f"the exact path of the {what}; I will not guess it"))
+        return out
+
+    @staticmethod
     def _clarification_task(issues: List[ParameterIssue]) -> TaskSpec:
-        """A single chat.reply that asks the user the one most important question."""
+        """A single chat.ask that puts the one most important question to the user."""
         first = issues[0]
         return TaskSpec(
             id="task_1",
             name="Ask for missing detail",
             type=TaskType.ONE_SHOT,
-            capability=CHAT_CAPABILITY_ID,
+            capability=CHAT_ASK_CAPABILITY_ID,
             parameters={
-                "tone": "friendly",
-                "intent": "clarify",
                 "question": first.question(),
                 "options": list(first.options),
             },

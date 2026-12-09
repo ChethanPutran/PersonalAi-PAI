@@ -1,0 +1,168 @@
+"""Goal coverage check: a plan must contain a step for 'save it in a file' (trace e3db6e91)."""
+import asyncio
+
+from pai.planning.coverage import coverage_issues
+from pai.planning.models import Plan, TaskSpec
+from pai.planning.plan_verifier import PlanVerifier
+
+GOAL = ("Search for ChethanPutran go to his profile page in the github, generate a summary and save it in a file "
+        "under /home/pai/.pai/recieved in catanzaro")
+
+
+def t(i, cap, **params):
+    return TaskSpec(id=i, capability=cap, parameters=params)
+
+
+def test_navigate_plus_clarify_does_not_cover_a_save():
+    plan = [t("task_1", "browser.navigate", url="https://github.com/x"),
+            t("task_2", "chat.ask", question="proceed?")]
+    issues = coverage_issues(GOAL, plan)
+    assert len(issues) == 1 and "writes a file" in issues[0]
+
+
+def test_plan_with_a_write_step_passes():
+    for cap in ("files.write", "file.create", "transfer.send"):
+        assert coverage_issues(GOAL, [t("a", "browser.navigate"), t("b", cap)]) == []
+
+
+def test_pure_clarification_is_allowed():
+    assert coverage_issues(GOAL, [t("c", "chat.ask", question="which device?")]) == []
+
+
+def test_goals_without_a_save_request_are_untouched():
+    for goal in ("open github.com/x and tell me what is on it", "what is the weather", "take a photo",
+                 "read /etc/hosts to me", "put the kettle on"):
+        assert coverage_issues(goal, [t("a", "browser.navigate")]) == [], goal
+
+
+def test_save_wording_variants_are_caught():
+    for goal in ("save the page text to a file", "write the result to /tmp/pai/out.txt",
+                 "store it in a folder on my server", "Save a summary in the downloads directory"):
+        assert coverage_issues(goal, [t("a", "browser.navigate")]), goal
+
+
+def test_verifier_reports_the_gap():
+    plan = Plan(id="p", goal=GOAL, tasks=[t("task_1", "browser.navigate", url="https://github.com/x")], context={})
+    result = asyncio.run(PlanVerifier(None).verify(plan))
+    assert result["valid"] is False and any("writes a file" in i for i in result["issues"])
+
+
+# ---------------------------------------------------------------- one re-plan with feedback
+
+import pytest
+
+from pai.planning.goal_decomposer import GoalDecomposer
+from pai.planning.planner import Planner
+from pai.prompts.registry import PromptRegistry
+from pai.config.models.prompts import PromptRegistryConfig
+
+
+class _Decomposer:
+    """Returns the scripted task lists in order and records what it was asked."""
+    def __init__(self, *plans):
+        self.plans, self.calls = list(plans), []
+
+    async def decompose(self, goal, context=None, *, _show_all=False):
+        self.calls.append({"feedback": (context or {}).get("plan_feedback"), "show_all": _show_all})
+        return self.plans.pop(0)
+
+
+def _planner(decomposer):
+    p = Planner.__new__(Planner)          # no LLM / router wiring needed for this path
+    p._event_bus = None
+    p.goal_decomposer = decomposer
+    p.verifier = PlanVerifier(None)
+    p.active_plans, p._plan_lock = {}, asyncio.Lock()
+    async def _noop(*a, **k): return None
+    p._publish = _noop
+    return p
+
+
+BAD = lambda: [t("task_1", "browser.navigate", url="https://github.com/x")]
+GOOD = lambda: [t("task_1", "browser.navigate", url="https://github.com/x"),
+                t("task_2", "files.write", path="/home/pai/.pai/recieved/s.md", content="x")]
+
+
+def test_replans_once_with_the_checker_feedback():
+    dec = _Decomposer(BAD(), GOOD())
+    plan = asyncio.run(_planner(dec).create_plan(GOAL, {"user_id": "u"}))
+    assert [x.capability for x in plan.tasks] == ["browser.navigate", "files.write", "chat.reply"]   # reply added
+    assert len(dec.calls) == 2
+    assert dec.calls[0] == {"feedback": None, "show_all": False}
+    assert dec.calls[1]["show_all"] is True and "writes a file" in dec.calls[1]["feedback"][0]
+    assert "plan_feedback" not in plan.context
+
+
+def test_gives_up_after_one_retry():
+    dec = _Decomposer(BAD(), BAD())
+    with pytest.raises(ValueError, match="writes a file"):
+        asyncio.run(_planner(dec).create_plan(GOAL, {"user_id": "u"}))
+    assert len(dec.calls) == 2
+
+
+def test_no_retry_for_a_valid_plan_or_other_issues():
+    dec = _Decomposer(GOOD())
+    asyncio.run(_planner(dec).create_plan(GOAL, {"user_id": "u"}))
+    assert len(dec.calls) == 1
+
+
+def test_prompt_shows_plan_correction_only_when_given():
+    d = GoalDecomposer.__new__(GoalDecomposer)
+    d.prompts = PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True))
+    d.task_references = False
+    kw = dict(goal="g", context={}, capabilities={})
+    assert "PLAN CORRECTION" not in d._render_prompt(**kw)[0]
+    out = d._render_prompt(plan_feedback=GoalDecomposer._plan_feedback_text({"plan_feedback": ["no write step"]}), **kw)[0]
+    assert "PLAN CORRECTION" in out and "- no write step" in out
+
+
+# ---------------------------------------------------------------- a device named in the goal
+
+from pai.planning.coverage import device_issues
+
+CAT = {"id": "dev-cat", "name": "catanzaro"}
+CLOUD = {"id": "dev-cloud", "name": "My cloud server"}
+
+
+def on(cap, device=None, **params):
+    return TaskSpec(id=f"t_{cap}", capability=cap, parameters=params, preferred_device=device)
+
+
+def test_a_named_device_with_no_step_on_it_is_reported():
+    plan = [on("browser.navigate"), on("files.write")]
+    issues = device_issues(GOAL, plan, [CAT, CLOUD])
+    assert len(issues) == 1 and '"catanzaro"' in issues[0] and '"device": "catanzaro"' in issues[0]
+
+
+def test_one_step_on_the_device_is_enough_and_unnamed_devices_are_ignored():
+    assert device_issues(GOAL, [on("browser.navigate"), on("files.write", "dev-cat")], [CAT, CLOUD]) == []
+    assert device_issues("on My cloud server, open github.com/x", [on("browser.navigate")], [CAT, CLOUD])
+    assert device_issues("open github.com/x", [on("browser.navigate")], [CAT, CLOUD]) == []
+
+
+def test_names_only_count_after_a_preposition_as_whole_words():
+    plan = [on("files.write")]
+    for goal in ("catanzaro is a nice name", "write notes about catanzarones", "save it in catanzaro-old"):
+        assert device_issues(goal, plan, [CAT]) == [], goal
+    assert device_issues("Save it ON CATANZARO please", plan, [CAT])
+
+
+def test_no_tool_steps_or_no_devices_means_nothing_to_check():
+    assert device_issues(GOAL, [t("c", "chat.reply", intent="reply")], [CAT]) == []
+    assert device_issues(GOAL, [on("files.write")], []) == []
+
+
+def test_replans_when_the_named_device_is_missing_and_rejects_if_it_still_is():
+    class Dec(_Decomposer):
+        async def _online_devices(self, user_id):
+            return [CAT]
+    plain = lambda: [t("task_1", "files.write", path="/a", content="x")]
+    on_cat = lambda: [TaskSpec(id="task_1", capability="files.write", parameters={"path": "/a", "content": "x"},
+                               preferred_device="dev-cat")]
+    dec = Dec(plain(), on_cat())
+    plan = asyncio.run(_planner(dec).create_plan("save a note in catanzaro", {"user_id": "u"}))
+    assert plan.tasks[0].preferred_device == "dev-cat"
+    assert len(dec.calls) == 2 and "catanzaro" in dec.calls[1]["feedback"][0]
+    dec = Dec(plain(), plain())
+    with pytest.raises(ValueError, match='names the device "catanzaro"'):
+        asyncio.run(_planner(dec).create_plan("save a note in catanzaro", {"user_id": "u"}))

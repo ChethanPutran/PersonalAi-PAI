@@ -301,7 +301,7 @@ class DAGScheduler(Lifecycle):
                                       else f"unknown dependency: {unknown}")
                             skipped[tid] = reason
                             run.mark_done(tid, NodeStatus.SKIPPED, error=reason)
-                            results.append(SkippedTask(task_id=tid, error=reason))
+                            results.append(SkippedTask(task_id=tid, error=reason, capability=t.capability))
                             self._emit_model(EventType.DAG_TASK_FINISHED, DagTaskFinishedEvent(
                                 task_id=tid, status="skipped", error=reason, **routing))
                             changed = True
@@ -356,6 +356,10 @@ class DAGScheduler(Lifecycle):
                             completed.add(tid)
                             status = "submitted"
                         else:
+                            # Say which plan step this result belongs to: TaskResult.task_id is the runtime task's id,
+                            # so nothing downstream (the reply, "what actually ran") could otherwise name the capability.
+                            res.capability = task_map[tid].capability
+                            res.spec_id = tid
                             results.append(res)
                             error = error or getattr(res, "error", None)
                             if res.success:
@@ -707,7 +711,8 @@ class DAGScheduler(Lifecycle):
             reason = "cancelled by user"
             run.skipped[spec_id] = reason
             run.mark_done(spec_id, NodeStatus.CANCELLED, error=reason)
-            run.results.append(SkippedTask(task_id=spec_id, error=reason))
+            run.results.append(SkippedTask(task_id=spec_id, error=reason,
+                                           capability=getattr(run.task_map.get(spec_id), "capability", None)))
             self._emit_model(EventType.DAG_TASK_FINISHED, DagTaskFinishedEvent(
                 task_id=spec_id, status="skipped", error=reason, **routing))
             return CancelOutcome.CANCELLED_PENDING

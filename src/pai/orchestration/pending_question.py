@@ -1,0 +1,60 @@
+"""A question the assistant asked (`chat.ask`) and the request it belongs to, so the answer can resume it.
+
+A plan that asks a question runs nothing else. The next message is the answer, usually a bare value ("/tmp/pai/old.md",
+"the front one"), and by then the original request is only an old chat message the planner may not rebuild: it plans
+just the part the answer is about and the rest of the request is lost. So the question is remembered per
+(user, session), and the next planning round gets the WHOLE original request with the answer filled in.
+
+In memory only, bounded (entries and age): losing it after a restart just means the planner falls back to reading the
+conversation. An answer that is not an answer is still treated as a new request (the text says so).
+"""
+from __future__ import annotations
+
+import time
+from collections import OrderedDict
+from dataclasses import dataclass
+from typing import Optional, Tuple
+
+MAX_GOAL = 1500
+MAX_QUESTION = 300
+MAX_ANSWER = 1000
+
+
+@dataclass(frozen=True)
+class Pending:
+    goal: str
+    question: str
+    at: float
+
+
+class PendingQuestions:
+    def __init__(self, ttl_seconds: float = 1800.0, max_entries: int = 256) -> None:
+        self.ttl = ttl_seconds
+        self.max_entries = max_entries
+        self._items: "OrderedDict[Tuple[str, str], Pending]" = OrderedDict()
+
+    def remember(self, user_id: Optional[str], session_id: Optional[str], goal: str, question: str) -> None:
+        if not user_id or not session_id or not (goal or "").strip():
+            return
+        self._items.pop((user_id, session_id), None)
+        self._items[(user_id, session_id)] = Pending(goal.strip()[:MAX_GOAL], " ".join(question.split())[:MAX_QUESTION],
+                                                     time.monotonic())
+        while len(self._items) > self.max_entries:
+            self._items.popitem(last=False)
+
+    def take(self, user_id: Optional[str], session_id: Optional[str]) -> Optional[Pending]:
+        """The open question of this session, once: it is consumed, so a later message is not read as its answer."""
+        item = self._items.pop((user_id or "", session_id or ""), None)
+        if item is None or time.monotonic() - item.at > self.ttl:
+            return None
+        return item
+
+
+def resume_goal(pending: Pending, answer: str) -> str:
+    """The request the planner should plan: the original goal, the question and the answer, together."""
+    return (
+        f"{pending.goal}\n\n"
+        f"[Earlier the assistant asked: \"{pending.question}\" and the user answered: \"{answer.strip()[:MAX_ANSWER]}\". "
+        "Plan the COMPLETE original request above, every step of it, with this answer filled in. Nothing of it has been "
+        "done yet. If the answer is not an answer to that question, treat it as a new request instead.]"
+    )

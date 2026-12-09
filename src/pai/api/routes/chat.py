@@ -86,6 +86,7 @@ class ChatResponse(BaseModel):
 # ------------------------------------------------------------------
 
 CHAT_CAPABILITY = "chat.reply"
+CHAT_CAPABILITIES = ("chat.reply", "chat.ask")      # a question to the user is also a reply to show
 
 
 def _format_chat_message(
@@ -103,7 +104,7 @@ def _format_chat_message(
         chat_replies = [
             r["reply"]
             for r in results
-            if (r.get("capability") == CHAT_CAPABILITY) and r.get("reply")
+            if (r.get("capability") in CHAT_CAPABILITIES) and r.get("reply")
         ]
         if chat_replies:
             return "\n\n".join(chat_replies)
@@ -121,7 +122,7 @@ def _format_chat_message(
     # A failed plan still gets the reply the assistant wrote for the user (it explains what went
     # wrong); never replace it with a bare "task failed".
     chat_replies = [r["reply"] for r in results
-                    if r.get("capability") == CHAT_CAPABILITY and r.get("reply")]
+                    if r.get("capability") in CHAT_CAPABILITIES and r.get("reply")]
     if chat_replies:
         return "\n\n".join(chat_replies)
 
