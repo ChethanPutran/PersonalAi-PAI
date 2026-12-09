@@ -124,6 +124,7 @@
 | PAI-MEM-006 | [Memory Isolation and Poisoning: Deep Audit](05_memory_and_context/memory_isolation_deep_audit.md) | Approved | Audit of an implemented feature |
 | PAI-MEM-007 | [Prompt Shrinking](05_memory_and_context/prompt_shrinking.md) | Approved | Partially Implemented (planner and reply; agent loop pending) |
 | PAI-MEM-008 | [Rolling Conversation Summary](05_memory_and_context/rolling_conversation_summary.md) | Approved | Implemented, off by default (verified against fakes) |
+| PAI-MEM-009 | [Plan Lessons](05_memory_and_context/plan_lessons.md) | Approved | Implemented, off by default (verified against fakes) |
 
 ### 06 Executors
 | ID | Document | Design status | Implementation status |

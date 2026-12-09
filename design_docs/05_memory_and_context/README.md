@@ -33,6 +33,7 @@ block of it. Also owns the per-request working context (sessions, recent turns).
 | [memory_isolation_deep_audit.md](memory_isolation_deep_audit.md) (PAI-MEM-006) | two-user isolation per read path, guard bypass matrix, recall injection, user deletion | Approved (audit record) | Verified by running; long-term `UNIQUE(key)` bug (High) open |
 | [prompt_shrinking.md](prompt_shrinking.md) (PAI-MEM-007) | what to cut, in what order, when a prompt exceeds its token budget | Approved | Partially Implemented (planner and reply; agent loop pending) |
 | [rolling_conversation_summary.md](rolling_conversation_summary.md) (PAI-MEM-008) | guarded per-session running summary of turns older than the live window | Approved | Implemented, off by default (verified against fakes) |
+| [plan_lessons.md](plan_lessons.md) (PAI-MEM-009) | plan mistakes remembered as closed-set pitfall codes and shown as fixed hints | Approved | Implemented, off by default (verified against fakes) |
 
 ## Related ADRs
 

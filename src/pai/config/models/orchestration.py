@@ -43,6 +43,9 @@ class OrchestratorConfig(BaseModel):
     # With task_references on: a value that came from content someone else wrote (web page, file, e-mail...) forces a
     # fresh once-only approval when it reaches an action that asks for approval (planning/taint.py). Leave it on.
     task_reference_taint: bool = Field(default=True)
+    # When a plan needed correcting and the corrected plan then worked, keep the kind of mistake (a code from a closed
+    # set, never text) with the goal's procedure and warn the planner next time (planning/lessons.py). Off by default.
+    plan_lessons: bool = Field(default=False)
     fast_route_timeout_seconds: float = Field(default=2.5, gt=0.2)
     # NOT READ ANYWHERE (kept only so existing config files and saved settings still load). Use instead:
     #   max_concurrent_tasks -> executor.max_concurrent_tasks, task_timeout_seconds -> the capability's timeoutSeconds
