@@ -27,9 +27,9 @@ _SRC_DIR = Path(__file__).resolve().parent
 _QUIET_IN_TERMINAL = ("httpx", "httpcore", "urllib3")
 
 
-def _configure_logging(log_dir: Path, verbose_http: bool = False) -> None:
+def _configure_logging(log_dir: Path, verbose_http: bool = False, level: str = "INFO") -> None:
     root = logging.getLogger()
-    root.setLevel(logging.INFO)
+    root.setLevel(getattr(logging, level.upper(), logging.INFO))
     for h in list(root.handlers):
         root.removeHandler(h)
 
@@ -190,7 +190,9 @@ def main() -> int:
         return 2
 
     log_dir = Path(args.log_dir) if args.log_dir else (cfg.log_dir or pai_home() / "logs")
-    _configure_logging(log_dir, verbose_http=args.verbose_http)
+    _configure_logging(log_dir, verbose_http=args.verbose_http, level=cfg.log_level)
+    logger.info("Device '%s' (%s), log level %s, heartbeat %gs, plugin sync %gs, logs in %s",
+                cfg.device_name, cfg.device_type, cfg.log_level, cfg.heartbeat_interval, cfg.reconcile_interval, log_dir)
     if cfg.config_file:
         logger.info("Config file: %s", cfg.config_file)
 

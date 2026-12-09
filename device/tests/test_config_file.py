@@ -11,7 +11,7 @@ from pai_device.config_file import ConfigFileError, find_config_file, load_confi
 
 ENV_KEYS = ("PAI_BACKEND_URL", "PAI_SERVER_EMAIL", "PAI_USERNAME", "PAI_SERVER_PASSWORD", "PAI_DEVICE_NAME",
             "PAI_DEVICE_TYPE", "PAI_HOME", "PAI_STATE_DIR", "PAI_PLUGIN_DIR", "PAI_LOG_DIR", "PAI_DEVICE_CONFIG",
-            "PAI_REMOTE_INSTALL", "PAI_REMOTE_INVOKE")
+            "PAI_REMOTE_INSTALL", "PAI_REMOTE_INVOKE", "PAI_LOG_LEVEL", "PAI_HEARTBEAT_INTERVAL")
 
 
 @pytest.fixture(autouse=True)
@@ -145,3 +145,21 @@ def test_the_shipped_default_file_is_valid_and_fail_closed():
     f = load_config_file(shipped)
     assert f.remote_access.install is None and f.remote_access.invoke is None     # follow the owner by default
     assert f.backend.url == "http://localhost:8000" and f.account.password is None
+
+
+def test_log_level_from_file_and_environment(tmp_path, monkeypatch):
+    base = 'backend: {url: "http://b:1"}\naccount: {email: "a@b.c", password: "x"}\n'
+    assert DeviceConfig.load(write(tmp_path / "a.yaml", base)).log_level == "INFO"
+    assert DeviceConfig.load(write(tmp_path / "b.yaml", base + "logging: {level: debug}\n")).log_level == "DEBUG"
+    monkeypatch.setenv("PAI_LOG_LEVEL", "warning")
+    assert DeviceConfig.load(write(tmp_path / "b.yaml", base + "logging: {level: debug}\n")).log_level == "WARNING"
+    monkeypatch.setenv("PAI_LOG_LEVEL", "LOUD")                  # a bad value is ignored, not fatal
+    assert DeviceConfig.load(write(tmp_path / "b.yaml", base)).log_level == "INFO"
+    with pytest.raises(ConfigFileError):
+        DeviceConfig.load(write(tmp_path / "c.yaml", base + "logging: {level: loud}\n"))
+
+
+def test_timings_do_not_come_from_the_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAI_HEARTBEAT_INTERVAL", "1")
+    cfg = DeviceConfig.load(write(tmp_path / "a.yaml", 'backend: {url: "http://b:1"}\naccount: {email: "a@b.c", password: "x"}\n'))
+    assert cfg.heartbeat_interval == 20.0
