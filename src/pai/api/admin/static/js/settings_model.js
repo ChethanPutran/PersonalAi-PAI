@@ -271,3 +271,13 @@ export function readView(storage, sections) {
 export function writeView(storage, view) {
   try { storage?.setItem(VIEW_KEY, JSON.stringify({ section: view.section, scroll: Math.max(0, Math.round(view.scroll || 0)) })); } catch { /* private mode / quota: nothing to remember */ }
 }
+
+/** Icon for a settings section tab (names from icons.js); unknown sections get a neutral one. */
+const SECTION_ICONS = {
+  app: 'logo', api: 'code', server: 'devices', orchestration: 'dags', database: 'empty', redis: 'bolt', event_bus: 'activity', context: 'chat',
+  memory: 'cpu', llm_provider: 'chat', llm_routes: 'dags', llm_reasoning: 'flask', llm_pricing: 'coins', models_file: 'code', llm_cost: 'coins',
+  watch: 'activity', channels: 'chat', executor: 'play', plugins: 'puzzle', devices: 'devices', security: 'lock', storage: 'empty', logging: 'tasks',
+  tracing: 'activity', scheduler: 'clock', tasks: 'tasks', task_events: 'bolt', voice: 'mic', resource_monitor: 'cpu', admin: 'user', update: 'refresh',
+  managed_servers: 'devices', features: 'sliders', prompts: 'edit', secrets: 'lock',
+};
+export function sectionIcon(key) { return SECTION_ICONS[key] || 'sliders'; }

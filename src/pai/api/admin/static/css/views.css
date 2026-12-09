@@ -159,13 +159,16 @@
 .usage-page .voice-card .grid.stats { margin-top: var(--s-3); }
 
 /* ---- Settings page ---- */
-.settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--s-4); align-items: start; }
-@media (max-width: 900px) { .settings-layout { grid-template-columns: 1fr; } }
-.set-nav { display: flex; flex-direction: column; gap: 2px; position: sticky; top: var(--s-3); max-height: calc(100vh - 120px); overflow: auto; }
-.set-nav-item { display: flex; justify-content: space-between; align-items: center; gap: var(--s-2); text-align: left; padding: 7px var(--s-3); border-radius: var(--r-md);
+.settings-layout { display: flex; flex-direction: column; gap: var(--s-4); }
+/* Sections are tabs in one row that scrolls sideways; the row stays in view while the page scrolls. */
+.set-nav { display: flex; flex-direction: row; gap: var(--s-1); position: sticky; top: 0; z-index: 5; overflow-x: auto; overflow-y: hidden;
+  padding: var(--s-2); background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r-md); scrollbar-width: thin; }
+.set-nav-item { display: inline-flex; flex: none; align-items: center; gap: var(--s-2); white-space: nowrap; padding: 8px var(--s-3); border-radius: var(--r-md);
   color: var(--text-dim); border: 1px solid transparent; font-size: var(--fs-sm); }
+.set-nav-item svg { width: 16px; height: 16px; flex: none; }
 .set-nav-item:hover { background: var(--bg-3); color: var(--text); }
 .set-nav-item[aria-current="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
+.set-nav-item .badge { margin-left: var(--s-1); }
 .set-content { min-height: 70vh; padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
 .set-group { border-left: 2px solid var(--line); padding-left: var(--s-4); display: flex; flex-direction: column; gap: var(--s-4); }
 .set-group h4 { font-family: var(--font-hud); letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-dim); font-size: var(--fs-sm); display: flex; gap: var(--s-3); align-items: baseline; }
@@ -195,7 +198,7 @@
 .switch-label { font-size: var(--fs-sm); color: var(--text-dim); }
 #settings-banner:empty { display: none; }
 
-.set-nav-item { background: transparent; cursor: pointer; width: 100%; font: inherit; }
+.set-nav-item { background: transparent; cursor: pointer; font: inherit; }
 .secret-box svg { width: 18px; height: 18px; flex: none; color: var(--text-faint); }
 .page-actions .input[type="search"] { width: 260px; }
 .combo { display: flex; }
@@ -214,10 +217,8 @@
 .routes { display: flex; flex-direction: column; gap: var(--s-3, 12px); }
 .route-row { display: flex; flex-direction: column; gap: 4px; }
 
-/* ---- Phone: settings sections become one swipeable row of chips instead of a tall list ---- */
+/* ---- Phone: tighter settings padding ---- */
 @media (max-width: 760px) {
-  .set-nav { flex-direction: row; position: static; max-height: none; overflow-x: auto; gap: var(--s-2); padding-bottom: var(--s-1); scrollbar-width: none; }
-  .set-nav-item { flex: none; white-space: nowrap; border-color: var(--line); border-radius: var(--r-pill); padding: 8px var(--s-4); }
   .set-content { padding: var(--s-3); }
   .set-group { padding-left: var(--s-3); }
 }
