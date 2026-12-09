@@ -317,7 +317,10 @@ async def _retry_with_backoff(
 class LLMProvider(ABC):
     """Abstract interface implemented by every LLM provider."""
 
-    name: LLMProviderName 
+    name: LLMProviderName
+
+    # Local servers (vLLM, Ollama, llama.cpp) take no key; every hosted provider does.
+    requires_api_key: bool = True
 
     # Set by LLMRouter. Without them tokens are still traced, cost is just not computed/recorded.
     price_book: Optional[PriceBook] = None
@@ -335,7 +338,7 @@ class LLMProvider(ABC):
         raw = getattr(config, "max_retries", None)
         self.max_attempts = 3 if raw is None else max(1, int(raw))
 
-        if not self.api_key:
+        if self.requires_api_key and not self.api_key:
             env_var = f"PAI_LLM_{str(self.name).upper().replace('-', '_')}_KEY"
             raise LLMConfigurationError(
                 f"API key missing for provider '{self.name}'. "
@@ -1082,6 +1085,15 @@ class OpenRouterProvider(LLMProvider):
     def default_model(self) -> str:
         return "openai/gpt-4o-mini"
 
+    def _headers(self, accept: Optional[str] = None) -> Dict[str, str]:
+        """Request headers; `Authorization` is sent only when there is a key (local servers have none)."""
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        if accept:
+            headers["Accept"] = accept
+        return headers
+
     def _get_http(self):
         """Lazy-init httpx client so the connection pool (and its TLS
         handshake) is reused across calls."""
@@ -1112,10 +1124,7 @@ class OpenRouterProvider(LLMProvider):
         prompt = self._prompt_for_trace(request)
         http = self._get_http()
 
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
+        headers = self._headers()
         payload = {
             "model": _model_id(model),
             "messages": [
@@ -1232,11 +1241,7 @@ class OpenRouterProvider(LLMProvider):
 
         model = self._model_for_request(request)
         http = self._get_http()
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-            "Accept": "text/event-stream",
-        }
+        headers = self._headers(accept="text/event-stream")
         payload: Dict[str, Any] = {
             "model": _model_id(model),
             "messages": [_oa_message(m) for m in request.messages],
@@ -1276,6 +1281,31 @@ class AIRouterProvider(OpenRouterProvider):
     @property
     def default_model(self) -> str:
         return "google/gemini-3-flash"
+
+
+class LocalProvider(OpenRouterProvider):
+    """A model served on this machine (or the LAN) through an OpenAI-compatible server: vLLM, Ollama,
+    llama.cpp `llama-server`, LM Studio, SGLang. Same HTTP/SSE implementation as the gateways, but no API key is
+    needed and nothing leaves the host.
+
+    `llm_provider.base_url` is the server's `/v1` root (default `http://localhost:8001/v1`, vLLM started with
+    `--port 8001`; Ollama is `http://localhost:11434/v1`). `llm_provider.model` is the name the server serves
+    (`vllm serve <name>` / `ollama list`). A key is sent as `Bearer` only if `LLM_PROVIDER__API_KEY` is set
+    (vLLM `--api-key`).
+    """
+    name = LLMProviderName.LOCAL
+    _label = "Local LLM"
+    requires_api_key = False
+    DEFAULT_BASE_URL = "http://localhost:8001/v1"
+
+    def __init__(self, config: LLMProviderConfig):
+        super().__init__(config)
+        base = (getattr(config, "base_url", None) or self.DEFAULT_BASE_URL).rstrip("/")
+        self._endpoint = f"{base}/chat/completions"
+
+    @property
+    def default_model(self) -> str:
+        return "Qwen/Qwen3-32B-AWQ"
 
 
 # ---------------------------------------------------------------------------
@@ -1461,6 +1491,7 @@ LLM_PROVIDER_CLASSES: Dict[LLMProviderName, Type[LLMProvider]] = {
     LLMProviderName.GEMINI: GeminiProvider,
     LLMProviderName.OPENROUTER: OpenRouterProvider,
     LLMProviderName.AIROUTER: AIRouterProvider,
+    LLMProviderName.LOCAL: LocalProvider,
     LLMProviderName.KIMI: KimiProvider,
 }
 
