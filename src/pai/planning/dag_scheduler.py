@@ -47,6 +47,7 @@ class _DagRun:
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     finished_at: Optional[datetime] = None
     killed: bool = False
+    interrupted: bool = False                         # the server is shutting down: the run is archived for recovery, not as killed
     paused: set = field(default_factory=set)          # spec ids whose task a user has paused (refreshed with the runtime ids)
 
     def init_nodes(self) -> None:
@@ -121,6 +122,7 @@ class DAGScheduler(Lifecycle):
         # stay viewable for its retention window, beyond the bounded in-memory deque.
         self._store = history_store
         self._stored_cache: Dict[Any, Any] = {}
+        self._recovered_final: Dict[str, DagSnapshot] = {}      # interrupted runs whose recovered tasks have all finished
         # Set by the orchestrator from config (orchestrator.task_references). Off: a task that holds a reference
         # fails with `references_disabled` instead of running with a literal {"$ref": ...} object.
         self.file_staging = False        # copy files between devices when needed (orchestrator.task_reference_file_staging)
@@ -381,6 +383,7 @@ class DAGScheduler(Lifecycle):
                             completed=len(completed), failed=len(failed),
                             skipped=len(skipped), total=len(task_map), **routing))
             except asyncio.CancelledError:
+                run.interrupted = True
                 logger.warning("DAGScheduler cancelled; cancelling {} running task(s)", len(running))
                 for fut in running:
                     fut.cancel()
@@ -391,6 +394,8 @@ class DAGScheduler(Lifecycle):
                 if run.run_status() == DagRunStatus.RUNNING:       # (defensive) never archive as running
                     run.killed = True
                 finished = run.to_snapshot()
+                if run.interrupted and not run.killed:
+                    finished.interrupted, finished.status = True, DagRunStatus.CANCELLED
                 self._history.append(finished)
                 self._runs.pop(context.request_id, None)
                 self._persist(finished)
@@ -530,13 +535,88 @@ class DAGScheduler(Lifecycle):
     def _read_stored(self, *, days: Optional[float], limit: int) -> List[DagSnapshot]:
         out: List[DagSnapshot] = []
         try:
+            latest: Dict[str, DagSnapshot] = {}
             for rec in self._store.read_dags(days=days, limit=limit):
                 try:
-                    out.append(DagSnapshot.model_validate(rec))
+                    snap = DagSnapshot.model_validate(rec)
                 except Exception:
                     continue                          # a record from an older schema is skipped, not fatal
+                old = latest.get(snap.request_id)     # an interrupted run is written twice: keep the later record
+                if old is None or (snap.finished_at or snap.started_at) >= (old.finished_at or old.started_at):
+                    latest[snap.request_id] = snap
+            out = list(latest.values())
         except Exception as exc:
             logger.warning("could not read DAG history: {}", exc)
+        return out
+
+    # ---------------------------------------------------- runs interrupted by a restart
+    _TASK_NODE = {"completed": NodeStatus.COMPLETED, "failed": NodeStatus.FAILED, "cancelled": NodeStatus.CANCELLED}
+
+    async def _overlay_interrupted(self, snap: DagSnapshot) -> DagSnapshot:
+        """A run the server stopped under is archived as interrupted. Its tasks are re-queued on the next start, so the real
+        state is in the task store: show each recovered task as it is now (running, paused, finished). Nodes that never
+        started can no longer start (the graph is gone) and are shown as skipped. Once nothing is left in flight the result
+        is final: it is cached and written to the history."""
+        if not snap.interrupted:
+            return snap
+        done = self._recovered_final.get(snap.request_id)
+        if done is not None:
+            return done
+        try:
+            tasks = await self.task_manager.store.list(user_id=snap.user_id, session_id=snap.session_id)
+        except Exception as exc:                          # a view must never break the scheduler
+            logger.debug("recovered-run lookup failed: {}", exc)
+            return snap
+        prefix = f"{snap.request_id}:"
+        by_spec = {t.idempotency_key[len(prefix):]: t for t in tasks if t.idempotency_key and t.idempotency_key.startswith(prefix)}
+        if any(getattr(getattr(t, "status", None), "value", getattr(t, "status", None)) is None for t in by_spec.values()):
+            return snap                                   # a task without a known state: show the archived run as it was
+        out, inflight = snap.model_copy(deep=True), False
+        for n in out.nodes:
+            t = by_spec.get(n.spec_id)
+            if t is None:
+                if n.status in (NodeStatus.PENDING, NodeStatus.RUNNING):
+                    n.status, n.error = NodeStatus.SKIPPED, "The server restarted before this task started; the run cannot continue."
+                continue
+            word = getattr(getattr(t, "status", None), "value", getattr(t, "status", None))
+            n.runtime_task_id, n.recovered = t.id, bool(getattr(t, "recovery_count", 0))
+            if word in self._TASK_NODE:
+                n.status = self._TASK_NODE[word]
+                n.error = getattr(t, "last_error", None) or getattr(t, "error", None) if word != "completed" else None
+            else:
+                n.status, n.paused, inflight = NodeStatus.RUNNING, word == "paused", True
+            if n.status != NodeStatus.RUNNING and n.finished_at is None:
+                n.finished_at = getattr(t, "completed_at", None) or out.finished_at
+        out.counts = DagCounts(**{k: sum(1 for n in out.nodes if n.status.value == k) for k in DagCounts.model_fields})
+        out.recovered = any(n.recovered for n in out.nodes)
+        if inflight:
+            out.status, out.finished_at = DagRunStatus.RUNNING, None
+            return out
+        bad = {NodeStatus.FAILED, NodeStatus.SKIPPED, NodeStatus.CANCELLED}
+        out.status = DagRunStatus.FAILED if any(n.status in bad for n in out.nodes) else DagRunStatus.COMPLETED
+        out.interrupted = False
+        out.finished_at = max([n.finished_at for n in out.nodes if n.finished_at] or [snap.finished_at or snap.started_at])
+        out.duration_ms = round((out.finished_at - out.started_at).total_seconds() * 1000, 1)
+        self._recovered_final[snap.request_id] = out
+        self._persist(out)
+        return out
+
+    async def _kill_recovered(self, request_id: str, spec_id: Optional[str] = None) -> Optional[KillRunResult]:
+        """Cancel the re-queued tasks of an interrupted run (one node, or all). None if this is not a recovered run."""
+        snap = await self.snapshot(request_id)
+        if snap is None or not snap.recovered or snap.status != DagRunStatus.RUNNING:
+            return None
+        out = KillRunResult(request_id=request_id)
+        for n in snap.nodes:
+            if n.status != NodeStatus.RUNNING or not n.runtime_task_id or spec_id not in (None, n.spec_id):
+                continue
+            try:
+                await self.task_manager.cancel(n.runtime_task_id, reason="Killed from the DAG view (recovered run)")
+                out.cancelled_running += 1
+            except Exception as exc:
+                logger.debug("cancel of recovered task {} failed: {}", n.runtime_task_id, exc)
+                out.not_cancellable += 1
+        self._recovered_final.pop(request_id, None)
         return out
 
     async def snapshot(self, request_id: str) -> Optional[DagSnapshot]:
@@ -546,10 +626,10 @@ class DAGScheduler(Lifecycle):
             return run.to_snapshot(await self._runtime_ids(run))
         mem = next((s for s in reversed(self._history) if s.request_id == request_id), None)
         if mem is not None or self._store is None:
-            return mem
+            return await self._overlay_interrupted(mem) if mem is not None else None
         try:
             rec = self._store.get_dag(request_id)
-            return DagSnapshot.model_validate(rec) if rec else None
+            return await self._overlay_interrupted(DagSnapshot.model_validate(rec)) if rec else None
         except Exception:
             return None
 
@@ -561,13 +641,18 @@ class DAGScheduler(Lifecycle):
         # itself from _runs ("dictionary changed size during iteration").
         live = [r.to_snapshot(await self._runtime_ids(r)) for r in list(self._runs.values())]
         live.sort(key=lambda s: s.started_at)
-        if active_only:
-            return live
         finished = list(reversed(self._history))
         if self._store is not None:
             have = {s.request_id for s in finished} | {s.request_id for s in live}
             finished += [s for s in self._stored(days=days, limit=limit) if s.request_id not in have]
-            finished.sort(key=lambda s: s.finished_at or s.started_at, reverse=True)
+        # Runs the server stopped under: show their re-queued tasks as they are now; one still in flight is listed as live.
+        finished = [await self._overlay_interrupted(s) if s.interrupted else s for s in finished]
+        recovered = sorted((s for s in finished if s.status == DagRunStatus.RUNNING), key=lambda s: s.started_at)
+        live += [s for s in recovered if s.request_id not in {x.request_id for x in live}]
+        if active_only:
+            return live
+        finished = [s for s in finished if s.status != DagRunStatus.RUNNING]
+        finished.sort(key=lambda s: s.finished_at or s.started_at, reverse=True)
         return live + finished[: max(0, limit)]
 
     def active_run_count(self) -> int:
@@ -578,7 +663,7 @@ class DAGScheduler(Lifecycle):
         node can't let a dependent slip in; None if the run is not live."""
         run = self._runs.get(request_id)
         if run is None:
-            return None
+            return await self._kill_recovered(request_id)
         run.killed = True
         out = KillRunResult(request_id=request_id)
         for status in (NodeStatus.PENDING, NodeStatus.RUNNING):
@@ -607,7 +692,12 @@ class DAGScheduler(Lifecycle):
         pending  -> it never starts; its dependents are skipped too.
         """
         run = self._runs.get(request_id)
-        if run is None or spec_id not in run.task_map:
+        if run is None:
+            res = await self._kill_recovered(request_id, spec_id)
+            if res is None:
+                return CancelOutcome.NOT_FOUND
+            return CancelOutcome.CANCELLED_RUNNING if res.cancelled_running else CancelOutcome.NOT_CANCELLABLE
+        if spec_id not in run.task_map:
             return CancelOutcome.NOT_FOUND
         if spec_id in run.finished or spec_id in run.skipped:
             return CancelOutcome.ALREADY_FINISHED

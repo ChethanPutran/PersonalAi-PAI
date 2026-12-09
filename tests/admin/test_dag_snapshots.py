@@ -170,3 +170,62 @@ async def test_a_paused_task_shows_its_node_as_paused_and_resuming_clears_it():
     next(iter(tm.tasks.values())).status = SimpleNamespace(value="running")
     assert (await dag.snapshot("rp")).nodes[0].paused is False
     await run
+
+
+async def _interrupted_run(rid="rr"):
+    """A run the server stopped under (shutdown cancels execute()), with a dependent node that never started."""
+    tm = FakeTM({"a": 30})
+    dag = DAGScheduler(event_bus=Bus(), task_manager=tm)
+    run = asyncio.create_task(dag.execute([spec("a"), spec("b", ["a"])], ctx(rid)))
+    await asyncio.sleep(0.05)
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+    return dag, tm
+
+
+def _recovered_task(tm, spec_id, status, rid="rr", recovery=1):
+    t = SimpleNamespace(id=f"rt-{rid}-{spec_id}", idempotency_key=f"{rid}:{spec_id}", status=SimpleNamespace(value=status),
+                        recovery_count=recovery, last_error=None, completed_at=None)
+    tm.tasks = {t.id: t}
+    return t
+
+
+async def test_an_interrupted_run_shows_its_recovered_task_as_running_and_is_listed_as_live():
+    dag, tm = await _interrupted_run()
+    _recovered_task(tm, "a", "running")
+    snap = await dag.snapshot("rr")
+    nodes = {n.spec_id: n for n in snap.nodes}
+    assert snap.status == DagRunStatus.RUNNING and snap.recovered and snap.finished_at is None
+    assert nodes["a"].status == NodeStatus.RUNNING and nodes["a"].recovered and nodes["a"].runtime_task_id == "rt-rr-a"
+    assert nodes["b"].status == NodeStatus.SKIPPED                         # the graph is gone: it can never start
+    assert [r.request_id for r in await dag.list_runs(active_only=True)] == ["rr"]
+
+
+async def test_a_recovered_task_that_the_user_paused_shows_paused():
+    dag, tm = await _interrupted_run()
+    _recovered_task(tm, "a", "paused")
+    assert [n.paused for n in (await dag.snapshot("rr")).nodes if n.spec_id == "a"] == [True]
+
+
+async def test_a_recovered_run_becomes_final_when_its_task_finishes_and_stays_final():
+    dag, tm = await _interrupted_run()
+    t = _recovered_task(tm, "a", "completed")
+    snap = await dag.snapshot("rr")
+    assert snap.status == DagRunStatus.FAILED and not snap.interrupted and snap.finished_at is not None   # b was skipped
+    assert await dag.list_runs(active_only=True) == []
+    t.status = SimpleNamespace(value="running")                           # a later look does not reopen a final run
+    assert (await dag.snapshot("rr")).status == DagRunStatus.FAILED
+
+
+async def test_killing_a_recovered_run_cancels_its_requeued_tasks():
+    dag, tm = await _interrupted_run()
+    _recovered_task(tm, "a", "running")
+    cancelled = []
+
+    async def cancel(task_id, reason=None):
+        cancelled.append(task_id)
+    tm.cancel = cancel
+    res = await dag.kill_run("rr")
+    assert res.cancelled_running == 1 and cancelled == ["rt-rr-a"]
+    assert await dag.kill_run("nope") is None

@@ -85,7 +85,7 @@ export async function mount(container, ctx) {
     const mk = (r) => h('button', { class: 'run-item', 'aria-selected': String(r.request_id === selectedId), onclick: () => select(r.request_id) },
       h('div', { class: 'run-top' }, statusChip(r.status), h('span', { class: 'mono' }, runLabel(r))),
       h('div', { class: 'counts' }, COUNT_ORDER.filter((k) => r.counts[k]).map((k) => h('span', { class: `count ${k}` }, `${r.counts[k]} ${k}`))),
-      h('div', { class: 'run-meta' }, h('span', {}, `${r.nodes.length} nodes`), h('span', { title: new Date(r.started_at).toLocaleString() }, fmtAgo(r.started_at)), h('span', {}, fmtDuration(r.duration_ms))));
+      h('div', { class: 'run-meta' }, r.recovered ? h('span', { class: 'chip paused', title: 'The server restarted while this run was live; its tasks were re-queued' }, 'recovered') : null, h('span', {}, `${r.nodes.length} nodes`), h('span', { title: new Date(r.started_at).toLocaleString() }, fmtAgo(r.started_at)), h('span', {}, fmtDuration(r.duration_ms))));
     const live = runs.filter((r) => r.status === 'running'); const done = runs.filter((r) => r.status !== 'running');
     if (live.length) listBody.append(h('div', { class: 'nav-label' }, `Live · ${live.length}`), ...live.map(mk));
     if (done.length) listBody.append(h('div', { class: 'nav-label' }, `History · ${done.length} (${windowLabel(WINDOWS[windowIdx][1], retentionDays)})`), ...done.map(mk));
@@ -115,7 +115,7 @@ export async function mount(container, ctx) {
     if (snapError && !snap) { showCanvasMessage(errorState(snapError, loadSnapshot)); return; }
     if (!snap) { showCanvasMessage(h('div', { class: 'state' }, h('div', { class: 'skeleton skel-stat' }))); return; }
     clearCanvasMessage();
-    title.append(statusChip(snap.status), h('span', { class: 'mono' }, runLabel(snap)), h('span', { class: 'faint' }, `${fmtDuration(snap.duration_ms)}`));
+    title.append(statusChip(snap.status), snap.recovered ? h('span', { class: 'chip paused', title: 'The server restarted while this run was live. Its tasks were re-queued and keep running; tasks that had not started cannot start any more.' }, 'recovered after restart') : null, h('span', { class: 'mono' }, runLabel(snap)), h('span', { class: 'faint' }, `${fmtDuration(snap.duration_ms)}`));
     COUNT_ORDER.filter((k) => snap.counts[k]).forEach((k) => toolbarCounts.append(h('span', { class: `count ${k}` }, `${snap.counts[k]} ${k}`)));
     if (snap.status === 'running') {
       const k = btn('Kill run', { variant: 'danger', size: 'sm', ic: 'stop', onclick: () => killRun(k) });
@@ -237,6 +237,7 @@ export async function mount(container, ctx) {
           h('dt', {}, 'Depends on'), h('dd', {}, n.depends_on.length ? n.depends_on.map((d) => h('button', { class: 'id', onclick: () => selectNode(d) }, d)) : h('span', { class: 'faint' }, 'nothing — can start immediately')),
           h('dt', {}, 'Started'), h('dd', {}, fmtTime(n.started_at)), h('dt', {}, 'Finished'), h('dd', {}, fmtTime(n.finished_at)),
           h('dt', {}, 'Duration'), h('dd', {}, n.status === 'running' && n.started_at ? fmtDuration(Date.now() - new Date(n.started_at).getTime()) : fmtDuration(n.duration_ms)),
+          n.recovered ? [h('dt', {}, 'Recovered'), h('dd', {}, 'Re-queued after a server restart')] : null,
           h('dt', {}, 'Task id'), h('dd', {}, n.runtime_task_id ? [h('span', { class: 'mono' }, shortId(n.runtime_task_id, 13)), copyButton(n.runtime_task_id)] : h('span', { class: 'faint' }, 'not created yet'))),
         killable ? kill : h('p', { class: 'hint' }, n.status === 'pending' ? 'Waiting for its dependencies.' : 'This node has finished.')));
   }
