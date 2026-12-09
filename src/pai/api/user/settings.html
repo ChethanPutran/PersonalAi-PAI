@@ -54,6 +54,7 @@ button, input, select { font: inherit; color: inherit; }
 .page-title { margin: 0 0 4px; font-size: 26px; letter-spacing: -.025em; }
 .page-sub { margin: 0 0 26px; color: var(--muted); max-width: 62ch; }
 section.panel { scroll-margin-top: 20px; margin-bottom: 42px; }
+section.panel[hidden] { display: none; }
 .panel > h2 { margin: 0 0 4px; font-size: 18px; letter-spacing: -.015em; }
 .panel > p.lead { margin: 0 0 16px; color: var(--muted); }
 
@@ -547,12 +548,18 @@ const SECTIONS = [["profile", "Profile", "user"], ["personal", "Personalization"
 function buildNav() {
   const nav = $("#nav"); nav.replaceChildren();
   for (const [id, label, ic] of SECTIONS) {
-    nav.append(h("a", { href: "#" + id, "data-id": id, onclick: e => { e.preventDefault(); document.getElementById(id).scrollIntoView({ behavior: "smooth" }); history.replaceState(null, "", "#" + id); } }, icon(ic), h("span", {}, label)));
+    nav.append(h("a", { href: "#" + id, "data-id": id, onclick: e => { e.preventDefault(); showSection(id, true); } }, icon(ic), h("span", {}, label)));
   }
-  const io = new IntersectionObserver(es => {
-    for (const e of es) if (e.isIntersecting) for (const a of nav.children) a.setAttribute("aria-current", String(a.dataset.id === e.target.id));
-  }, { rootMargin: "-20% 0px -70% 0px" });
-  SECTIONS.forEach(([id]) => io.observe(document.getElementById(id)));
+  window.addEventListener("hashchange", () => showSection(location.hash.slice(1), false));
+  showSection(location.hash.slice(1), false);
+}
+/** Only the chosen section is on the page: scrolling further never runs into the next one. */
+function showSection(id, toTop) {
+  if (!SECTIONS.some(s => s[0] === id)) id = SECTIONS[0][0];
+  for (const [sid] of SECTIONS) document.getElementById(sid).hidden = sid !== id;
+  for (const a of $("#nav").children) a.setAttribute("aria-current", String(a.dataset.id === id));
+  if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
+  if (toTop) window.scrollTo({ top: 0 });
 }
 
 /* ---- profile ---- */
@@ -672,8 +679,8 @@ function wirePersonal() {
 }
 
 /* ---- cloud server: the one container PAI runs for you (/servers/*; hidden when this PAI does not offer it) ---- */
-const cloud = { enabled: false, server: null, options: null, sw: null, error: "", form: false, draft: null, working: false, device: null };
-let cloudTimer = null;
+const cloud = { logs: null, live: false, enabled: false, server: null, options: null, sw: null, error: "", form: false, draft: null, working: false, device: null };
+let cloudTimer = null, cloudLiveTimer = null, cloudLogsBusy = false;
 const CLOUD_BUSY = ["creating", "starting", "stopping", "destroying"];
 const idleLabel = m => m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : m % 60 === 0 ? `${m / 60} hours` : `${m} minutes`;
 const resLabel = r => r ? `${r.cpus} CPU · ${r.memory_mb % 1024 === 0 ? r.memory_mb / 1024 + " GB" : r.memory_mb + " MB"} RAM · ${r.disk_gb} GB disk` : "";
@@ -725,11 +732,46 @@ function cloudSwitch(key, title, desc) {
       cloud.sw[key] = v; toast(`${title}: ${v ? "on" : "off"}`);
     }));
 }
+/** The cloud server's output: one look (Output) or a refresh every 2 s while Live logs is on (paused in a hidden tab or section). */
+async function loadCloudLogs() {
+  if (cloudLogsBusy) return;
+  cloudLogsBusy = true;
+  try {
+    const { logs } = await api("/servers/me/logs?tail=" + (cloud.live ? 300 : 100));
+    cloud.logs = logs.trim() || "Nothing printed yet.";
+    paintCloudLogs();
+  } catch (e) { if (!cloud.live) toast(e.message, true); } finally { cloudLogsBusy = false; }
+}
+function paintCloudLogs() {
+  const pre = $("#cloud-logs-box"), wrap = $("#cloud-logs");
+  if (!pre || cloud.logs == null) return;
+  const follow = !pre.textContent || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;     // stay at the end unless the user scrolled up
+  if (pre.textContent !== cloud.logs) { pre.textContent = cloud.logs; if (follow) pre.scrollTop = pre.scrollHeight; }
+  wrap.hidden = false;
+}
+function stopCloudLive() { cloud.live = false; clearInterval(cloudLiveTimer); cloudLiveTimer = null; }
+function setCloudLive(on) {
+  stopCloudLive();
+  if (on) {
+    cloud.live = true; loadCloudLogs();
+    cloudLiveTimer = setInterval(() => { if (!document.hidden && $("#cloud-logs-box")?.offsetParent) loadCloudLogs(); }, 2000);
+  }
+  renderCloud();
+}
+/** Copy text to the clipboard. navigator.clipboard needs a secure page (https or localhost); elsewhere fall back to a hidden textarea. */
+async function copyText(text) {
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch { /* try the fallback */ }
+  const ta = h("textarea", { "aria-hidden": "true", readonly: "", style: "position:fixed;left:-9999px;top:0" }, text);
+  document.body.append(ta); ta.select();
+  let ok = false; try { ok = document.execCommand("copy"); } catch { ok = false; }
+  ta.remove(); return ok;
+}
 function renderCloud() {
   const box = $("#cloud-server");
   if (!cloud.enabled) { box.replaceChildren(); return; }
   const err = cloud.error ? h("div", { class: "op-err", role: "alert" }, cloud.error) : null;
   if (!cloud.server) {
+    stopCloudLive(); cloud.logs = null;
     if (!cloud.form) {
       box.replaceChildren(h("div", { class: "card", id: "cloud-card", style: "padding:18px 22px;margin-bottom:14px" },
         h("div", { class: "device-name" }, h("b", {}, "Cloud server")),
@@ -748,10 +790,8 @@ function renderCloud() {
   const foot = [];
   if (sv.status === "stopped" || sv.status === "failed") foot.push(btn("Start", "cloud-start", "primary", () => cloudAct("start", () => api("/servers/me/start", { method: "POST" })), busy));
   if (sv.status === "running") foot.push(btn("Stop", "cloud-stop", "", () => cloudAct("stop", () => api("/servers/me/stop", { method: "POST" })), busy));
-  foot.push(btn("Output", "cloud-logs", "", async () => {
-    try { const { logs } = await api("/servers/me/logs?tail=100"); const pre = $("#cloud-logs-box"); pre.textContent = logs.trim() || "Nothing printed yet."; pre.hidden = false; }
-    catch (e) { toast(e.message, true); }
-  }));
+  foot.push(btn("Output", "cloud-logs-open", "", () => loadCloudLogs()));
+  foot.push(btn(cloud.live ? "Stop live logs" : "Live logs", "cloud-live", cloud.live ? "primary" : "", () => setCloudLive(!cloud.live)));
   foot.push(h("span", { class: "grow" }), btn("Remove", "cloud-remove", "danger", async () => {
     if (!await confirmDialog("Remove cloud server?", `"${sv.name}" will be deleted together with everything saved on it (files and installed plugins) and its device entry. This cannot be undone.`, "Remove")) return;
     cloudAct("remove", () => api("/servers/me", { method: "DELETE" }));
@@ -774,7 +814,12 @@ function renderCloud() {
         cloudSwitch("allow_log_streaming", "Allow live log streaming", "Lets lines of files on the server leave it, to your app."),
       ] : [])),
     h("div", { class: "device-foot" }, ...foot),
-    h("pre", { id: "cloud-logs-box", hidden: true, style: "margin:0 22px 18px;padding:12px;border-radius:8px;background:var(--surface-2);overflow:auto;max-height:260px;font-size:12px" })));
+    h("div", { id: "cloud-logs", hidden: true, style: "margin:0 22px 18px" },
+      h("div", { style: "display:flex;justify-content:flex-end;margin-bottom:6px" },
+        h("button", { class: "btn sm", id: "cloud-logs-copy", type: "button", title: "Copy the output", "aria-label": "Copy the output",
+          onclick: async () => { const ok = await copyText($("#cloud-logs-box").textContent); toast(ok ? "Output copied" : "Could not copy: select the text and copy it by hand", !ok); } }, "Copy")),
+      h("pre", { id: "cloud-logs-box", style: "margin:0;padding:12px;border-radius:8px;background:var(--surface-2);overflow:auto;max-height:260px;font-size:12px" }))));
+  paintCloudLogs();                                              // a re-render (status change) keeps the output on screen
 }
 function renderCloudForm(box, err) {
   const o = cloud.options;
