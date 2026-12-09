@@ -62,7 +62,14 @@
   --font-hud: "Rajdhani", ui-sans-serif, system-ui, sans-serif;
   --font-ui: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrainsMono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 20px; --fs-2xl: 26px;
+  /* Type scale: every size in the console comes from here (rem; the root size follows the window, see base.css).
+     Roles: 2xs badges and chart axes . xs captions, code, meta . sm labels, table heads, small buttons . md body
+     and buttons . lg lead text . h5..h1 headings . display big numbers. */
+  --fs-2xs: 0.75rem; --fs-xs: 0.85rem; --fs-sm: 0.9rem; --fs-md: 1rem; --fs-lg: 1.125rem;
+  --fs-h5: 0.9rem; --fs-h4: 1rem; --fs-h3: 1.125rem; --fs-h2: 1.25rem; --fs-h1: 1.5rem;
+  --fs-title: 1.1rem;            /* top bar title, brand */
+  --fs-display: 2rem;            /* stat numbers */
+  --fs-xl: var(--fs-h2); --fs-2xl: var(--fs-h1);
   --lh-tight: 1.2; --lh-normal: 1.5;
 
   --s-1: var(--pai-space-xs); --s-2: var(--pai-space-sm); --s-3: var(--pai-space-md); --s-4: var(--pai-space-lg);

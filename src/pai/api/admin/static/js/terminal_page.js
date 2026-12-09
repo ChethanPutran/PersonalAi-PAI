@@ -23,7 +23,7 @@ function setStatus(text, cls) { status.textContent = text; status.className = `c
 function begin() {
   form.classList.add('hidden'); screen.classList.remove('hidden'); reopenBtn.classList.add('hidden'); closeBtn.classList.remove('hidden');
   if (term) term.dispose();
-  term = new window.Terminal({ cursorBlink: true, fontFamily: '"JetBrains Mono", monospace', fontSize: 14, scrollback: 5000, theme: { background: '#05090f' } });
+  term = new window.Terminal({ cursorBlink: true, fontFamily: '"JetBrains Mono", monospace', fontSize: Math.round(parseFloat(getComputedStyle(document.documentElement).fontSize)), scrollback: 5000, theme: { background: '#05090f' } });
   fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);
   screen.replaceChildren();

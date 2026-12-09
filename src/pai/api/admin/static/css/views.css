@@ -38,9 +38,9 @@
 .node-g.cancelled .node-card { stroke: var(--cancelled); }
 .node-g.skipped .node-card { stroke: var(--skipped); stroke-dasharray: 5 4; fill: var(--bg-1); }
 .node-g.pending .node-card { stroke-dasharray: 2 4; fill: var(--bg-1); }
-.node-title { fill: var(--text); font: 600 13px var(--font-ui); }
-.node-sub { fill: var(--text-faint); font: 11px var(--font-mono); }
-.node-dur { fill: var(--text-dim); font: 600 11px var(--font-ui); font-variant-numeric: tabular-nums; }
+.node-title { fill: var(--text); font: 600 var(--fs-sm) var(--font-ui); }
+.node-sub { fill: var(--text-faint); font: var(--fs-2xs) var(--font-mono); }
+.node-dur { fill: var(--text-dim); font: 600 var(--fs-2xs) var(--font-ui); font-variant-numeric: tabular-nums; }
 .node-bar { fill: var(--pending); }
 .node-g.running .node-bar { fill: var(--running); } .node-g.completed .node-bar { fill: var(--ok); } .node-g.failed .node-bar { fill: var(--danger); }
 .node-g.cancelled .node-bar { fill: var(--cancelled); } .node-g.skipped .node-bar { fill: var(--skipped); }
@@ -59,7 +59,7 @@
 .demo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s-3); }
 .demo { padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-1); }
 .demo h3 { font-size: var(--fs-md); } .demo p { color: var(--text-dim); font-size: var(--fs-sm); flex: 1; }
-.editor { display: grid; grid-template-columns: auto 1fr; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--bg-0); overflow: hidden; font-family: var(--font-mono); font-size: 13px; line-height: 20px; }
+.editor { display: grid; grid-template-columns: auto 1fr; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--bg-0); overflow: hidden; font-family: var(--font-mono); font-size: var(--fs-sm); line-height: 20px; }
 .editor:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
 .editor .gutter { margin: 0; padding: var(--s-3) var(--s-3) var(--s-3) var(--s-3); text-align: right; color: var(--text-faint); background: var(--bg-1); border-right: 1px solid var(--line); user-select: none; overflow: hidden; white-space: pre;
   /* The textarea decides the editor's height (320px, resizable). The gutter has one line per JSON line, so its own content made
@@ -79,7 +79,7 @@
 .row { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; }
 
 /* ---- Events ---- */
-.events { font-family: var(--font-mono); font-size: 12.5px; max-height: calc(100vh - 330px); min-height: 320px; overflow: auto; }
+.events { font-family: var(--font-mono); font-size: var(--fs-xs); max-height: calc(100vh - 330px); min-height: 320px; overflow: auto; }
 .ev { display: grid; grid-template-columns: 92px 150px minmax(0, 1fr); gap: var(--s-3); padding: 6px var(--s-5); border-bottom: 1px solid var(--line); align-items: baseline; }
 .ev:hover { background: var(--bg-3); }
 .ev .time { color: var(--text-faint); } .ev .type { font-weight: 600; } .ev .body { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -91,7 +91,7 @@
 
 /* ---- Overview extras ---- */
 .chart { width: 100%; height: 160px; display: block; }
-.chart .grid-line { stroke: var(--line); stroke-width: 1; } .chart .axis { fill: var(--text-faint); font: 10px var(--font-ui); }
+.chart .grid-line { stroke: var(--line); stroke-width: 1; } .chart .axis { fill: var(--text-faint); font: var(--fs-2xs) var(--font-ui); }
 .chart .l1 { fill: none; stroke: var(--accent); stroke-width: 2; } .chart .a1 { fill: var(--accent-soft); }
 .chart .l2 { fill: none; stroke: var(--info); stroke-width: 2; stroke-dasharray: 4 3; }
 .legend-inline { display: flex; gap: var(--s-4); font-size: var(--fs-xs); color: var(--text-dim); }
@@ -109,7 +109,7 @@
 .legend-inline i.l1 { background: var(--accent); } .legend-inline i.l2 { background: var(--info); }
 .dag-toolbar .counts { margin-left: var(--s-2); }
 
-.node-status { fill: var(--text-dim); font: 700 10px var(--font-ui); text-transform: uppercase; letter-spacing: 0.1em; }
+.node-status { fill: var(--text-dim); font: 700 var(--fs-2xs) var(--font-ui); text-transform: uppercase; letter-spacing: 0.1em; }
 .node-g.running .node-status { fill: var(--running); } .node-g.completed .node-status { fill: var(--ok); } .node-g.failed .node-status { fill: var(--danger); }
 .node-g.cancelled .node-status { fill: var(--cancelled); } .node-g.skipped .node-status { fill: var(--skipped); }
 
@@ -145,7 +145,7 @@
 /* ---- charts (js/charts.js) ---- */
 .ch { width: 100%; height: auto; display: block; }
 .ch-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; }
-.ch-axis { fill: var(--text-faint); font-size: 10px; font-family: var(--font-mono); }
+.ch-axis { fill: var(--text-faint); font-size: var(--fs-2xs); font-family: var(--font-mono); }
 .ch-bar.clickable { cursor: pointer; } .ch-bar:hover { filter: brightness(1.25); }
 .ch-s0 { fill: var(--info); stroke: var(--info); } .ch-s1 { fill: var(--tertiary); stroke: var(--tertiary); }
 .ch-s2 { fill: var(--llm); stroke: var(--llm); } .ch-s3 { fill: var(--ok); stroke: var(--ok); }
@@ -178,7 +178,7 @@
 .set-field.secret { opacity: 0.8; }
 .set-head { display: flex; gap: var(--s-3); align-items: baseline; flex-wrap: wrap; }
 .set-label { font-weight: 600; }
-.set-path { font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); }
+.set-path { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-faint); }
 .set-desc { color: var(--text-dim); font-size: var(--fs-sm); }
 .set-default { font-size: var(--fs-xs); color: var(--text-dim); }
 .set-default code { font-family: var(--font-mono); color: var(--text); }
@@ -187,7 +187,7 @@
 .set-badges { display: flex; gap: var(--s-2); flex-wrap: wrap; }
 .set-meta { display: flex; flex-direction: column; gap: var(--s-2); }
 .secret-box { display: flex; align-items: center; gap: var(--s-3); } .secret-box .input { max-width: 200px; }
-.textarea { height: auto; padding: var(--s-2) var(--s-3); resize: vertical; } .textarea.mono { font-family: var(--font-mono); font-size: 12px; }
+.textarea { height: auto; padding: var(--s-2) var(--s-3); resize: vertical; } .textarea.mono { font-family: var(--font-mono); font-size: var(--fs-xs); }
 .multi { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
 .switch { display: inline-flex; align-items: center; gap: var(--s-3); cursor: pointer; }
 .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
