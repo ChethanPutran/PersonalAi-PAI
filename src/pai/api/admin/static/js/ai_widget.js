@@ -1,31 +1,53 @@
-// Ask AI tab: a read-only troubleshooting assistant. It reads traces, plans, graphs, diagnoses and device state through
-// POST /system/ai/ask (SSE) and explains; it cannot change anything. Answers are rendered from parsed markdown DATA with
-// textContent only; no raw HTML is ever built.
-import { h, clear } from '../dom.js';
-import { streamPost } from '../api.js';
-import { btn, pageHead } from '../ui.js';
-import { shortId } from '../format.js';
-import { initialState, begin, reduce, finish, historyFor, stepLabel, parseBlocks, suggestions } from '../ai_chat.js';
+// Ask AI: a floating chat bot available on every admin tab. It reads traces, plans, graphs, diagnoses and device state
+// through POST /system/ai/ask (SSE) and explains; it cannot change anything. The widget lives outside the routed views,
+// so the conversation survives tab changes. Answers are rendered from parsed markdown DATA with textContent only.
+import { h, clear } from './dom.js';
+import { streamPost } from './api.js';
+import { btn } from './ui.js';
+import { icon } from './icons.js';
+import { shortId } from './format.js';
+import { initialState, begin, reduce, finish, historyFor, stepLabel, parseBlocks, suggestions } from './ai_chat.js';
 
-export async function mount(container, ctx) {
-  let alive = true; let state = initialState(); let traceId = ctx.param || null; let abort = null;
+// The request a route is about: #/traces/<id> or #/graph/<id>.
+export function traceFromHash(hash) {
+  const m = /^#\/?(traces|graph)\/([^/?#]+)/.exec(hash || '');
+  return m ? decodeURIComponent(m[2]) : null;
+}
+
+export function mountAiWidget(root, { navigate }) {
+  let state = initialState(); let traceId = traceFromHash(location.hash); let dismissed = null; let abort = null; let open = false;
 
   const transcript = h('div', { class: 'ai-transcript', id: 'ai-transcript', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation' });
   const input = h('textarea', { class: 'input', id: 'ai-input', rows: '2', placeholder: 'Ask about an error, a request or a device…', 'aria-label': 'Your question',
     onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input.value); } } });
   const sendBtn = btn('Send', { ic: 'chat', variant: 'primary', onclick: () => (state.busy ? stop() : send(input.value)) }); sendBtn.id = 'ai-send';
   const scope = h('div', { class: 'ai-scope', id: 'ai-scope' });
-  const clearBtn = btn('New conversation', { size: 'sm', variant: 'ghost', onclick: () => { stop(); state = initialState(); render(); } });
+  const clearBtn = btn('', { ic: 'refresh', size: 'sm', variant: 'ghost', title: 'New conversation', onclick: () => { stop(); state = initialState(); render(); } });
+  const closeBtn = btn('', { ic: 'close', size: 'sm', variant: 'ghost', title: 'Close (Esc)', onclick: () => toggle(false) });
+  const panel = h('section', { class: 'ai-panel hidden', id: 'ai-panel', role: 'dialog', 'aria-label': 'Ask AI' },
+    h('div', { class: 'ai-panel-head' }, h('strong', {}, 'Ask AI'), h('span', { class: 'faint' }, 'read-only'), h('span', { class: 'topbar-spacer' }), clearBtn, closeBtn),
+    scope, transcript, h('div', { class: 'ai-compose' }, input, sendBtn));
+  const fab = h('button', { class: 'ai-fab', id: 'ai-fab', type: 'button', title: 'Ask AI about errors', 'aria-label': 'Ask AI', 'aria-expanded': 'false', onclick: () => toggle(!open) }, icon('chat'));
+  root.append(fab, panel);
 
-  container.append(h('div', { class: 'page' }, pageHead('Ask AI', 'Ask about errors like you would ask a colleague. It reads traces, plans, causal graphs, diagnoses and device state, and explains what it finds. It is read-only: it cannot change, run or approve anything.', clearBtn),
-    h('div', { class: 'card ai-card' }, scope, transcript, h('div', { class: 'ai-compose' }, input, sendBtn))));
+  function toggle(v) {
+    open = v; panel.classList.toggle('hidden', !v); fab.classList.toggle('open', v); fab.setAttribute('aria-expanded', String(v));
+    if (v) { followRoute(); render(); input.focus(); }
+  }
+  // Following the page: opening a request or its graph scopes the bot to it, unless the user dismissed that scope.
+  function followRoute() {
+    const t = traceFromHash(location.hash);
+    if (t && t !== dismissed && t !== traceId) { traceId = t; if (open) render(); }
+  }
+  window.addEventListener('hashchange', followRoute);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !e.defaultPrevented) toggle(false); });
 
   function renderScope() {
     clear(scope);
     if (!traceId) return;
     scope.append(h('span', { class: 'chip info' }, `About request ${shortId(traceId)}`),
-      btn('', { ic: 'close', size: 'sm', title: 'Ask about everything, not this request', onclick: () => { traceId = null; ctx.replace?.('ai'); renderScope(); render(); } }),
-      btn('Open in Graph', { size: 'sm', variant: 'ghost', onclick: () => ctx.navigate(`graph/${traceId}`) }));
+      btn('', { ic: 'close', size: 'sm', title: 'Ask about everything, not this request', onclick: () => { dismissed = traceId; traceId = null; render(); } }),
+      btn('Open in Graph', { size: 'sm', variant: 'ghost', onclick: () => navigate(`graph/${traceId}`) }));
   }
 
   function spans(list) {
@@ -46,7 +68,7 @@ export async function mount(container, ctx) {
       m.status === 'working' && !m.text ? h('div', { class: 'faint' }, (m.steps || []).length ? '' : 'Thinking…') : h('div', { class: m.status === 'error' ? 'callout danger' : 'ai-answer' }, body(m.text))));
   }
   function render() {
-    renderScope(); clear(transcript);
+    renderScope(); clear(transcript); if (!open) return;
     if (!state.messages.length) {
       transcript.append(h('div', { class: 'ai-empty' }, h('p', { class: 'faint' }, 'Try one of these:'),
         h('div', { class: 'row' }, suggestions(traceId).map((q) => h('button', { class: 'filter-chip', type: 'button', onclick: () => send(q) }, q)))));
@@ -64,19 +86,19 @@ export async function mount(container, ctx) {
     abort = new AbortController();
     try {
       await streamPost('/system/ai/ask', { question: q, trace_id: traceId, history }, (ev) => {
-        if (!alive) return;
         const data = typeof ev.data === 'string' ? safeJson(ev.data) : ev.data;
         if (['step', 'result', 'answer', 'error'].includes(ev.event)) { state = reduce(state, ev.event, data); render(); }
       }, abort.signal);
     } catch (e) {
-      if (alive && e?.name !== 'AbortError') state = reduce(state, 'error', { message: e?.message || 'The request failed.' });
+      if (e?.name !== 'AbortError') state = reduce(state, 'error', { message: e?.message || 'The request failed.' });
     } finally {
-      abort = null; if (alive) { state = finish(state); render(); }
+      abort = null; state = finish(state); render();
     }
   }
   function stop() { abort?.abort(); }
   const safeJson = (t) => { try { return JSON.parse(t); } catch { return {}; } };
 
-  render();
-  return { unmount() { alive = false; stop(); } };
+  return {
+    open(id) { if (id) { traceId = id; dismissed = null; } toggle(true); },
+  };
 }

@@ -87,7 +87,7 @@ export async function mount(container, ctx) {
     if (!graph) return;
     title.append(h('code', {}, shortId(id)), h('span', { class: 'chip' }, `${graph.total_nodes} nodes · ${graph.total_edges} edges`),
       graph.failures?.length ? h('span', { class: 'chip failed' }, `${graph.failures.length} failed`) : null,
-      btn('Ask AI', { ic: 'chat', size: 'sm', variant: 'ghost', title: 'Ask the AI about this request', onclick: () => ctx.navigate(`ai/${id}`) }),
+      btn('Ask AI', { ic: 'chat', size: 'sm', variant: 'ghost', title: 'Ask the AI about this request', onclick: () => ctx.openAi(id) }),
       graph.truncated ? h('span', { class: 'chip paused', title: 'The server returns at most 400 nodes and 1200 edges: failures and their causes first, then steps.' }, 'truncated') : null);
     renderDiagnosis();
     canvas.querySelector('.canvas-msg')?.remove();

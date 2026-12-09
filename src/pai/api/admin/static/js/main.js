@@ -9,6 +9,7 @@ import { createStore } from './state.js';
 import { createAdminData, fmtInterval } from './admindata.js';
 import { installSelects } from './select.js';
 
+let aiWidget = null;   // the floating Ask AI bot (js/ai_widget.js), mounted once per signed-in shell
 export const ROUTES = [
   { group: 'Observe' },
   { id: 'overview', label: 'Overview', ic: 'overview', title: 'Overview', mod: 'admin_overview' },
@@ -17,7 +18,6 @@ export const ROUTES = [
   { id: 'tasks', label: 'Tasks', ic: 'clock', title: 'Tasks', mod: 'alltasks', badge: 'tasksTotal' },
   { id: 'traces', label: 'Traces', ic: 'activity', title: 'Traces', mod: 'traces', badge: 'tracesTotal' },
   { id: 'graph', label: 'Graph', ic: 'dags', title: 'Request Graph', mod: 'graph' },
-  { id: 'ai', label: 'Ask AI', ic: 'chat', title: 'Ask AI about errors', mod: 'ai' },
   { id: 'usage', label: 'Usage & Cost', ic: 'coins', title: 'LLM Usage & Cost', mod: 'usage' },
   { id: 'events', label: 'Events', ic: 'bolt', title: 'Live Events', mod: 'events' },
   { group: 'Manage' },
@@ -140,6 +140,7 @@ function renderShell() {
     h('span', { class: 'conn', role: 'status' }, dot, connText), h('div', { class: 'user-menu' }, menuBtn, menu));
   root.append(h('div', { class: 'app', id: 'app' }, sidebar, topbar, h('main', { class: 'main', id: 'view', tabindex: '-1' }), scrim));
   watchTables(document.getElementById('view'));
+  import('./ai_widget.js').then((m) => { aiWidget = m.mountAiWidget(document.getElementById('app'), { navigate }); }).catch((e) => console.error('[admin] Ask AI failed to load', e));
 }
 
 function paintStatus(st) {
@@ -169,7 +170,7 @@ async function route() {
   try {
     const mod = await import(`./views/${def.mod}.js`);
     if (route.ticket !== ticket) return;
-    const view = await mod.mount(container, { bus, store, adminData, navigate, replace: (p) => history.replaceState(null, '', `#/${p}`), param: rest[0] || null, toast });
+    const view = await mod.mount(container, { bus, store, adminData, navigate, replace: (p) => history.replaceState(null, '', `#/${p}`), param: rest[0] || null, toast, openAi: (id) => aiWidget?.open(id) });
     if (route.ticket !== ticket) { view?.unmount?.(); return; }
     current = view;
     container.focus({ preventScroll: true });

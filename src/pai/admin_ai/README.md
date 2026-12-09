@@ -4,7 +4,7 @@ An administrator asks about an error ("why did this fail?") and the assistant in
 the recorded request (plan, what each step did, errors, causal graph, diagnosis, device and plugin state) and explains.
 
 ```
-admin panel  Ask AI tab / "Ask AI" buttons (Traces, Graph)
+admin panel  floating Ask AI bot on every tab / "Ask AI" buttons (Traces, Graph)
    │  POST /system/ai/ask {question, trace_id?, history[]}   (admin only, SSE)
    ▼
 AdminAssistant.ask ── short ReAct loop (≤ 8 tool calls, ≤ 180 s) ── LLMRouter route "admin_ai"
