@@ -17,6 +17,7 @@ from pai.memory.extraction import ExtractedFact, FactExtractor, FactKind
 from pai.memory.knowledge_graph import create_knowledge_graph
 from pai.memory.long_term import create_long_term_memory
 from pai.memory.procedural import ProceduralMemory, ProcedureStep
+from pai.planning.lessons import Pitfall, hints as lesson_hints
 from pai.memory.recall_models import (
     RecalledMemory, RecalledPreference, RecalledProcedure, RecallResult,
 )
@@ -359,6 +360,17 @@ _GRAPH_MAP = {
 }
 
 
+def _valid_pitfalls(codes: Optional[Iterable[str]]) -> List[Pitfall]:
+    """Only members of the closed Pitfall set survive; anything else is dropped (nothing free-form is ever stored)."""
+    out: List[Pitfall] = []
+    for c in codes or []:
+        try:
+            out.append(Pitfall(c))
+        except ValueError:
+            continue
+    return out
+
+
 class MemoryManager(Manager):
     """
     Central memory orchestration layer.
@@ -697,6 +709,7 @@ class MemoryManager(Manager):
         metadata: Optional[Dict[str, Any]] = None,
         success: bool = True,
         capabilities: Optional[Iterable[str]] = None,
+        pitfalls: Optional[Iterable[str]] = None,
     ) -> Optional[str]:
         """Orchestrator-friendly entry point.
 
@@ -723,7 +736,8 @@ class MemoryManager(Manager):
             if steps:
                 try:
                     await self.remember_procedure(
-                        user_id, goal, [ProcedureStep(capability=c) for c in steps], success=True)
+                        user_id, goal, [ProcedureStep(capability=c) for c in steps], success=True,
+                        pitfalls=_valid_pitfalls(pitfalls))
                 except Exception as exc:        # an unusual capability id must not fail the write
                     logger.debug("procedure not stored: {}", exc)
         return episode_id
@@ -830,6 +844,7 @@ class MemoryManager(Manager):
 
     async def remember_procedure(
         self, user_id: str, goal_pattern: str, steps: List[ProcedureStep], *, success: bool = True,
+        pitfalls: Optional[List[Pitfall]] = None,
     ) -> bool:
         await self._ensure_initialized()
         provenance = Provenance(source=MemorySource.USER, user_id=user_id)
@@ -840,7 +855,7 @@ class MemoryManager(Manager):
                 self._quarantine(verdict, provenance=provenance, layer=MemoryLayer.PROCEDURAL)
             return False
         pattern = re.sub(r"\s+", " ", verdict.text.lower()).strip()[:80]
-        await self.procedural.add_workflow(user_id, pattern, steps, success=success)
+        await self.procedural.add_workflow(user_id, pattern, steps, success=success, pitfalls=pitfalls)
         return True
 
     # ------------------------------------------------------------------
@@ -958,7 +973,7 @@ class MemoryManager(Manager):
                 if wf is not None:
                     result.procedural = RecalledProcedure(
                         goal_pattern=wf.goal_pattern, steps=[s.capability for s in wf.steps],
-                        success_rate=wf.success_rate)
+                        success_rate=wf.success_rate, pitfalls=[p.value for p in wf.pitfalls])
             except Exception as exc:
                 logger.warning("procedural read failed: {}", exc)
 
@@ -1052,6 +1067,8 @@ class MemoryManager(Manager):
                 f"KNOWN PROCEDURE for '{proc.goal_pattern}':\n"
                 f"- {len(proc.steps)} steps: {' → '.join(proc.steps)} "
                 f"(success rate {proc.success_rate:.0%})")
+            for hint in lesson_hints(proc.pitfalls):
+                sections.append(f"KNOWN PITFALL: {hint}")
 
         if not sections:
             return ""

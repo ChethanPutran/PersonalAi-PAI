@@ -218,6 +218,7 @@ class TaskOrchestrator(Manager):
             self.dag_scheduler.task_references = orchestrator_config.task_references
             self.dag_scheduler.taint_tracking = orchestrator_config.task_reference_taint
         self.staged_planning = orchestrator_config.staged_planning
+        self.plan_lessons = orchestrator_config.plan_lessons
         self.staged_max_stages = orchestrator_config.staged_planning_max_stages
         self.scheduler_service = scheduler_service
         self.prompt_guard = prompt_guard
@@ -701,6 +702,8 @@ class TaskOrchestrator(Manager):
                     request_id=execution_context.request_id,
                     success=success,
                     capabilities=capabilities,
+                    # what the plan needed corrected (closed-set codes), kept with the goal's procedure on success
+                    pitfalls=list((plan.metadata or {}).get("corrections") or []) if self.plan_lessons else None,
                 ),
                 name=f"store_interaction:{execution_context.request_id}",
             )
@@ -1552,6 +1555,7 @@ class TaskOrchestrator(Manager):
     request_id: Optional[str] = None,
      success: bool = True,
         capabilities: Optional[set[str]] = None,
+        pitfalls: Optional[list[str]] = None,
 ) -> None:
         if self.memory_manager is None:
             raise RuntimeError("Memory manager is not configured")
@@ -1571,6 +1575,7 @@ class TaskOrchestrator(Manager):
                         request_id=request_id,
                         success=success,
                         capabilities=capabilities,
+                        pitfalls=pitfalls,
                     )
             except Exception as exc:
                 logger.warning("Failed to store interaction: {}", exc)

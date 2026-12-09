@@ -24,6 +24,7 @@ from pai.planning.models import (
     PlanStatus,
     TaskSpec,
 )
+from pai.planning.lessons import classify
 from pai.planning.staging import has_continue
 from pai.planning.coverage import coverage_issues, device_issues
 from pai.planning.plan_verifier import PlanVerifier
@@ -124,6 +125,7 @@ class Planner(Lifecycle):
             replans = 0                       # model calls spent correcting a plan; capped at MAX_REPLANS in total
             asked = False
             feedback: List[str] = []
+            corrections: List[str] = []       # every checker message that led to a re-plan (pitfalls, see lessons.py)
             while True:
                 try:
                     plan, verification = await self._plan_and_verify(
@@ -146,6 +148,7 @@ class Planner(Lifecycle):
                         raise
                     replans += 1
                     feedback = list(getattr(exc, "problems", None) or []) or [str(exc)]
+                    corrections += feedback
                     span.set_attribute(f"replan_for_validation_{replans}", str(exc)[:300])
                     logger.info("Plan rejected ({}); re-planning ({}/{})", exc, replans, MAX_REPLANS)
                     await self._status(context, "Adjusting the plan...")
@@ -159,6 +162,7 @@ class Planner(Lifecycle):
                 fixable = [i for i in verification["issues"] if not _is_policy_denial(i)]
                 if not gap_only and fixable and len(fixable) == len(verification["issues"]):
                     replans += 1
+                    corrections += fixable
                     span.set_attribute("replan_for_verifier", fixable[:5])
                     logger.info("Plan {} rejected by the verifier; re-planning once: {}", plan.id, fixable)
                     await self._status(context, "Adjusting the plan...")
@@ -179,6 +183,7 @@ class Planner(Lifecycle):
             if replans < MAX_REPLANS and (gaps or device_gaps) and only_gaps:
                 replans += 1
                 feedback = [*gaps, *device_gaps]
+                corrections += feedback
                 span.set_attribute("replan_for_coverage", feedback)
                 logger.info("Plan {} misses what the goal asks for; re-planning once: {}", plan.id, feedback)
                 await self._status(context, "Adjusting the plan...")
@@ -214,6 +219,9 @@ class Planner(Lifecycle):
                     "Invalid plan: " + "; ".join(verification["issues"])
                 )
 
+            if replans and corrections:
+                # What had to be corrected, as closed-set codes: stored with the goal's procedure if the plan then works.
+                plan.metadata["corrections"] = [c.value for c in classify(corrections)]
             plan.status = PlanStatus.VERIFIED
             plan.updated_at = datetime.now(timezone.utc)
             async with self._plan_lock:

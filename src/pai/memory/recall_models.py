@@ -30,6 +30,7 @@ class RecalledProcedure(BaseModel):
     goal_pattern: str
     steps: List[str]
     success_rate: float
+    pitfalls: List[str] = Field(default_factory=list)      # closed-set codes (planning/lessons.py), never free text
 
 
 class RecallResult(BaseModel):

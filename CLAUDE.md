@@ -341,6 +341,7 @@ Things that bit before, so they do not come back:
 - Reads are per-user: stores raise `ValueError` without a `user_id`; recalled items are re-sanitized and quarantined data is never returned.
 - Use typed models (`RecallResult`, `ToolOutcome`, `Provenance`, `ProcedureStep`) — do not pass raw dicts between memory components.
 - Tests: `.venv/bin/python -m pytest tests/memory -q`.
+- **Plan pitfalls** (`orchestrator.plan_lessons`, default off; `pai/planning/lessons.py`): when a plan needed a correction and the corrected plan then ran successfully, `Planner` leaves `plan.metadata["corrections"]` (codes from the closed `Pitfall` set, mapped from the checker's own messages) and `store_interaction(pitfalls=...)` keeps them on the goal's `Workflow` in procedural memory (validated against the enum: free text is dropped/raises, so nothing a user, tool or model wrote is stored). Recall adds `KNOWN PITFALL: <fixed hint>` lines next to `KNOWN PROCEDURE`. Tests: `.venv/bin/python -m pytest tests/memory/test_memory_pipeline.py tests/planning/test_plan_coverage.py -q`.
 
 ## Voice & streaming
 

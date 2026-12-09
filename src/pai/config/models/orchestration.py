@@ -34,6 +34,9 @@ class OrchestratorConfig(BaseModel):
     # (planning/staging.py). Costs one more planner call, only for goals that need it. Off by default.
     staged_planning: bool = Field(default=False)
     staged_planning_max_stages: int = Field(default=2, ge=2, le=4)
+    # When a plan needed correcting and the corrected plan then worked, keep the kind of mistake (a code from a closed
+    # set, never text) with the goal's procedure and warn the planner next time (planning/lessons.py). Off by default.
+    plan_lessons: bool = Field(default=False)
     fast_route_timeout_seconds: float = Field(default=2.5, gt=0.2)
     # NOT READ ANYWHERE (kept only so existing config files and saved settings still load). Use instead:
     #   max_concurrent_tasks -> executor.max_concurrent_tasks, task_timeout_seconds -> the capability's timeoutSeconds
