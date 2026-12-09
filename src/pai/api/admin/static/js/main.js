@@ -6,6 +6,7 @@ import { toast, btn, busy } from './ui.js';
 import { initials } from './format.js';
 import { createStore } from './state.js';
 import { createAdminData, fmtInterval } from './admindata.js';
+import { installSelects } from './select.js';
 
 export const ROUTES = [
   { group: 'Observe' },
@@ -212,6 +213,8 @@ adminData.subscribe(({ data }) => {
 
 window.addEventListener(AUTH_EVENT, () => { if (started || session.token) { session.clear(); toast('Your session expired — please sign in again.', 'error'); renderLogin('Session expired.'); } });
 window.addEventListener('unhandledrejection', (e) => console.error('[admin] unhandled rejection', e.reason));
+
+installSelects();                                     // styled option lists for every <select class="select"> (the browser's own cannot be styled)
 
 (async function boot() {
   if (!session.load()) { renderLogin(); return; }

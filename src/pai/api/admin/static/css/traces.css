@@ -1,7 +1,7 @@
 /* Traces: split list / LangSmith-style tree + detail, resizable splitters. */
 .traces { display: flex; min-height: 0; height: calc(100vh - var(--topbar-h) - 2 * var(--s-5) - 4px); gap: 0; }
 .traces-list { width: 330px; min-width: 220px; flex: none; display: flex; flex-direction: column; min-height: 0; }
-.traces-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.traces-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }   /* the whole card scrolls when the header, plan and "why" panels leave too little room for the tree */
 .splitter { width: 10px; flex: none; cursor: col-resize; position: relative; touch-action: none; }
 .splitter::after { content: ""; position: absolute; left: 4px; top: 12%; bottom: 12%; width: 2px; border-radius: 2px; background: var(--line); transition: background var(--dur-fast); }
 .splitter:hover::after, .splitter.dragging::after, .splitter:focus-visible::after { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
@@ -26,7 +26,7 @@
 .stat-chip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border-radius: var(--r-pill); border: 1px solid var(--line); font-size: var(--fs-xs); color: var(--text-dim); }
 .stat-chip b { color: var(--text); font-family: var(--font-mono); font-weight: 600; }
 .stat-chip.llm { border-color: rgba(183, 148, 255, 0.5); color: var(--llm); } .stat-chip.tool { border-color: rgba(255, 158, 87, 0.5); color: var(--tool); } .stat-chip.err { border-color: rgba(255, 77, 109, 0.55); color: var(--danger); }
-.trace-body { flex: 1; display: flex; min-height: 0; }
+.trace-body { flex: 1 1 0; display: flex; min-height: 340px; }   /* the tree and its detail keep a usable height; the card scrolls instead of squeezing them */
 .tree-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .tree-toolbar { display: flex; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); }
 .tree-scroll { flex: 1; overflow: auto; min-height: 0; padding: var(--s-1) 0; }
