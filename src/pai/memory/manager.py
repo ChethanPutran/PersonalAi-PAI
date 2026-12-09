@@ -242,6 +242,7 @@ def _looks_like_retry(query: str) -> bool:
 
 _DETAIL_KEYS = ("path", "url", "title", "value", "ok")
 _CHAT_CAPABILITY = "chat.reply"
+_CHAT_CAPABILITIES = ("chat.reply", "chat.ask")
 
 
 _WITHHELD = "[withheld: suspicious tool output]"
@@ -718,7 +719,7 @@ class MemoryManager(Manager):
             metadata=metadata, success=success, capabilities=capabilities, outcomes=outcomes,
         )
         if success and user_id and episode_id:
-            steps = [o.capability for o in outcomes if o.status == "completed" and o.capability != _CHAT_CAPABILITY]
+            steps = [o.capability for o in outcomes if o.status == "completed" and o.capability not in _CHAT_CAPABILITIES]
             if steps:
                 try:
                     await self.remember_procedure(

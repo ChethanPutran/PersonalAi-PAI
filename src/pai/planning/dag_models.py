@@ -19,6 +19,7 @@ class SkippedTask(BaseModel):
     task_id: str                       # spec id
     status: Literal["skipped"] = "skipped"
     error: str
+    capability: Optional[str] = None   # what the skipped step was going to do (for the reply and traces)
 
 
 class DagResult(BaseModel):

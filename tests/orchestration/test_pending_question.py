@@ -1,0 +1,64 @@
+"""chat.ask remembers the request, so the answer on the next turn resumes ALL of it."""
+import time
+
+from pai.orchestration.pending_question import MAX_GOAL, Pending, PendingQuestions, resume_goal
+from pai.orchestration.orchestrator import TaskOrchestrator
+from pai.planning.models import TaskSpec
+from pai.planning.planner import Planner
+
+
+def test_the_question_is_remembered_per_user_and_session_and_taken_once():
+    q = PendingQuestions()
+    q.remember("u1", "s1", "delete the old report and list /tmp", "Which file? Options: a, b.")
+    assert q.take("u2", "s1") is None and q.take("u1", "s2") is None           # someone else's / another session
+    got = q.take("u1", "s1")
+    assert got.goal == "delete the old report and list /tmp" and got.question.startswith("Which file?")
+    assert q.take("u1", "s1") is None                                          # consumed: the next message is not an answer
+
+
+def test_an_old_question_expires_and_the_store_is_bounded():
+    q = PendingQuestions(ttl_seconds=0.01, max_entries=2)
+    q.remember("u", "s", "goal", "question?")
+    time.sleep(0.03)
+    assert q.take("u", "s") is None
+    q = PendingQuestions(max_entries=2)
+    for i in range(3):
+        q.remember("u", f"s{i}", f"goal {i}", "q?")
+    assert q.take("u", "s0") is None and q.take("u", "s2") is not None
+
+
+def test_nothing_is_remembered_without_a_user_session_or_goal():
+    q = PendingQuestions()
+    q.remember("", "s", "g", "q"), q.remember("u", None, "g", "q"), q.remember("u", "s", "  ", "q")
+    assert not q._items
+
+
+def test_the_resume_goal_carries_the_whole_original_request_the_question_and_the_answer():
+    text = resume_goal(Pending("open github and delete the old report", "Which file should I delete?", 0.0),
+                       "/tmp/pai/old-report.md")
+    assert text.startswith("open github and delete the old report")
+    assert '"Which file should I delete?"' in text and '"/tmp/pai/old-report.md"' in text
+    assert "COMPLETE original request" in text and "treat it as a new request" in text
+
+
+def test_a_huge_original_goal_or_answer_is_clipped():
+    q = PendingQuestions()
+    q.remember("u", "s", "x" * 10_000, "q?")
+    assert len(q.take("u", "s").goal) == MAX_GOAL
+    assert len(resume_goal(Pending("g", "q", 0.0), "y" * 5000)) < 1800
+
+
+def test_an_orchestrator_built_without_init_still_has_a_store():
+    o = TaskOrchestrator.__new__(TaskOrchestrator)
+    assert o._pending() is o._pending()
+
+
+def test_a_plan_with_a_question_and_steps_keeps_only_the_question():
+    tasks = [TaskSpec(id="a", capability="files.list"),
+             TaskSpec(id="q", capability="chat.ask", parameters={"question": "which?"}, depends_on=["a"]),
+             TaskSpec(id="r", capability="chat.reply", depends_on=["a"])]
+    Planner._collapse_to_question(tasks)
+    assert [(t.id, t.capability, t.depends_on) for t in tasks] == [("q", "chat.ask", [])]
+    plain = [TaskSpec(id="a", capability="files.list"), TaskSpec(id="b", capability="chat.reply")]
+    Planner._collapse_to_question(plain)
+    assert [t.id for t in plain] == ["a", "b"]

@@ -111,3 +111,14 @@ def test_dag_events_emitted_with_session_for_filtering():
     kinds = [k for k, _ in bus.events]
     assert kinds[0] == EventType.DAG_STARTED.value and kinds[-1] == EventType.DAG_COMPLETED.value
     assert all(d.get("session_id") == "s" for _, d in bus.events), bus.events
+
+
+def test_every_result_says_which_capability_it_belongs_to_even_when_skipped():
+    """TaskResult.task_id is the runtime id, so the capability must travel on the result itself (the reply's
+    'what actually ran' list is built from it)."""
+    specs = [TaskSpec(id="a", name="a", input="a", type="one_shot", capability="files.write"),
+             TaskSpec(id="b", name="b", input="b", type="one_shot", capability="browser.navigate", depends_on=["a"])]
+    out, _bus, _tm = _run(specs, FakeTaskManager(fail={"a"}))
+    dumped = {(r.model_dump(mode="json").get("capability")) for r in out.results}
+    assert dumped == {"files.write", "browser.navigate"}
+    assert any(getattr(r, "spec_id", None) == "a" for r in out.results)

@@ -13,6 +13,7 @@ from pai.orchestration.capability_router import (
 )
 from pai.planning.artifacts import file_reference_problem
 from pai.planning.references import RefError, find_refs, ref_denied
+from pai.planning.coverage import coverage_issues
 from pai.planning.models import Plan, TaskSpec
 
 
@@ -72,6 +73,9 @@ class PlanVerifier(Lifecycle):
 
             ref_issues = self._validate_references(plan)
             issues.extend(ref_issues)
+
+            gap_issues = coverage_issues(plan.goal, plan.tasks)
+            issues.extend(gap_issues)
 
             if self.capability_router is not None:
                 user_id = (plan.context or {}).get("user_id")
@@ -206,7 +210,7 @@ class PlanVerifier(Lifecycle):
         plan: Plan,
         user_id: str | None,
     ) -> List[str]:
-        from pai.planning.goal_decomposer import CHAT_CAPABILITY_ID
+        from pai.planning.goal_decomposer import CHAT_CAPABILITY_IDS
 
         issues: List[str] = []
         router = self.capability_router
@@ -227,7 +231,7 @@ class PlanVerifier(Lifecycle):
                 continue
 
             # Virtual capability, handled by the orchestrator directly
-            if capability == CHAT_CAPABILITY_ID:
+            if capability in CHAT_CAPABILITY_IDS:
                 continue
 
             try:

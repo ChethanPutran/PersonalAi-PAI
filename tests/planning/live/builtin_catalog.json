@@ -1,0 +1,2035 @@
+{
+ "capabilities": {
+  "account.activity": {
+   "description": "Recent plugin installs and removals requested on the user's devices, newest first, and how they went.",
+   "id": "account.activity",
+   "output": {
+    "properties": {
+     "operations": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "default": 10,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "admin.test.echo": {
+   "description": "TEST: return the given message immediately.",
+   "id": "admin.test.echo",
+   "output": null,
+   "parameters": {
+    "properties": {
+     "message": {
+      "default": "hello",
+      "maxLength": 2000,
+      "title": "Message",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "admin.test.fail": {
+   "description": "TEST: fail with an error after N seconds.",
+   "id": "admin.test.fail",
+   "output": null,
+   "parameters": {
+    "properties": {
+     "after_seconds": {
+      "default": 1.0,
+      "maximum": 600.0,
+      "minimum": 0.0,
+      "title": "After Seconds",
+      "type": "number"
+     },
+     "message": {
+      "default": "admin.test.fail: failing on purpose",
+      "maxLength": 500,
+      "title": "Message",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "admin.test.sleep": {
+   "description": "TEST: sleep for N seconds (cancellable \u2014 use it to try kill).",
+   "id": "admin.test.sleep",
+   "output": null,
+   "parameters": {
+    "properties": {
+     "label": {
+      "default": "",
+      "maxLength": 80,
+      "title": "Label",
+      "type": "string"
+     },
+     "seconds": {
+      "default": 5.0,
+      "maximum": 600.0,
+      "minimum": 0.0,
+      "title": "Seconds",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "long_running",
+   "timeout_seconds": null
+  },
+  "admin.test.stream": {
+   "description": "TEST: emit N stream frames (task.stream events), then finish.",
+   "id": "admin.test.stream",
+   "output": null,
+   "parameters": {
+    "properties": {
+     "frames": {
+      "default": 10,
+      "maximum": 200,
+      "minimum": 1,
+      "title": "Frames",
+      "type": "integer"
+     },
+     "interval_ms": {
+      "default": 300,
+      "maximum": 10000,
+      "minimum": 10,
+      "title": "Interval Ms",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "stream",
+   "timeout_seconds": null
+  },
+  "agent.cancel": {
+   "description": "Stop a running agent.",
+   "id": "agent.cancel",
+   "output": {
+    "properties": {
+     "agent_id": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "agent_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "agent_id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "agent.list": {
+   "description": "List the user's agents (running and recently finished).",
+   "id": "agent.list",
+   "output": {
+    "properties": {
+     "agents": {
+      "items": {
+       "properties": {
+        "created_at": {
+         "type": "string"
+        },
+        "goal": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "state": {
+         "type": "string"
+        },
+        "steps": {
+         "type": "integer"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "state": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "agent.message": {
+   "description": "Send a message to a running agent (answer its question or change its course).",
+   "id": "agent.message",
+   "output": {
+    "properties": {
+     "delivered": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "agent_id": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "agent_id",
+     "text"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "agent.start": {
+   "description": "Start a background agent that works step by step toward a goal (looking at the result of each action before choosing the next) using only the capabilities listed in `tools`. Use it for open-ended multi-step tasks that need observing and acting in a loop, e.g. browsing a site for a specific playlist or filling in a web form. The user can talk to the agent while it works. `tools` are capability ids or prefix globs like 'browser.*' that the user actually has.",
+   "id": "agent.start",
+   "output": {
+    "properties": {
+     "agent_id": {
+      "type": "string"
+     },
+     "hint": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "tools": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "device_id": {
+      "description": "Preferred device for the agent's actions.",
+      "type": "string"
+     },
+     "goal": {
+      "description": "What the agent must achieve, in plain words.",
+      "type": "string"
+     },
+     "max_steps": {
+      "description": "Step budget (default 25, max 100).",
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "tools": {
+      "description": "Capability ids or prefix globs the agent may use.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "goal",
+     "tools"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "agent.status": {
+   "description": "Show an agent's state, progress and most recent events.",
+   "id": "agent.status",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "created_at": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     },
+     "goal": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "pending_question": {
+      "type": "string"
+     },
+     "recent_events": {
+      "type": "array"
+     },
+     "result": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "steps": {
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "agent_id": {
+      "type": "string"
+     },
+     "events": {
+      "default": 10,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "agent_id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "calc.eval": {
+   "description": "Exact arithmetic and unit conversion, e.g. '(12.5*8)/3', 'sqrt(144)', '5 km to miles', '72 F to C'. Prefer it to doing sums yourself.",
+   "id": "calc.eval",
+   "output": {
+    "properties": {
+     "expression": {
+      "type": "string"
+     },
+     "result": {
+      "description": "a number, or text for a unit conversion"
+     },
+     "unit": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "expression": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "expression"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "capability.list": {
+   "description": "List every action PAI can perform for this user right now, with a one-line description. Use for 'what can you do' or 'can you <do X>'.",
+   "id": "capability.list",
+   "output": {
+    "properties": {
+     "capabilities": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "count": {
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "query": {
+      "description": "Only capabilities matching this word.",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "device.list": {
+   "description": "List the devices signed in to the user's PAI account (phones, computers, browsers) with whether each is online now, its platform, OS and last seen. Use for 'what devices do I have connected / online'. Not for battery or storage (use device.info).",
+   "id": "device.list",
+   "output": {
+    "properties": {
+     "devices": {
+      "items": {
+       "properties": {
+        "app_version": {
+         "type": "string"
+        },
+        "capability_count": {
+         "type": "integer"
+        },
+        "device_type": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "last_seen": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "online": {
+         "type": "boolean"
+        },
+        "os_version": {
+         "type": "string"
+        },
+        "platform": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "online": {
+      "type": "integer"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "online_only": {
+      "default": false,
+      "description": "Only devices that are online right now.",
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "file.create": {
+   "description": "Make a text file on the server (a report, a script, a list, notes) and keep it for about an hour so later tasks can use it. To get it onto a device, a later files.* task takes it as a reference (e.g. files.copy with source {\"$ref\": {\"task\": \"<id>\"}} and a destination); the user is asked before it is copied there. Not saved anywhere permanent. Text only, up to 256 KiB.",
+   "id": "file.create",
+   "output": {
+    "properties": {
+     "file": {
+      "description": "the file; reference the whole task",
+      "type": "string"
+     },
+     "media_type": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "size_bytes": {
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "content": {
+      "description": "The text to write.",
+      "type": "string"
+     },
+     "name": {
+      "description": "File name, e.g. report.txt.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "content"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "file.inspect": {
+   "description": "Name, size, media type and sha256 of a file an earlier task produced (e.g. a photo) once it is on the server. `file` takes a file from an earlier task: {\"$ref\": {\"task\": \"<id>\"}}.",
+   "id": "file.inspect",
+   "output": null,
+   "parameters": {
+    "properties": {
+     "file": {
+      "description": "A file from an earlier task.",
+      "type": "string",
+      "x-pai-kind": "file"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "files.search": {
+   "description": "Search the user's own documents (PDFs, Word files, text and notes in the folders they allowed on their devices) and return the most relevant excerpts with file name and page. Use it for questions about what a document says, e.g. 'what did my insurance PDF say about flood cover?'. Quote the file name when answering.",
+   "id": "files.search",
+   "output": null,
+   "parameters": {
+    "properties": {
+     "device_id": {
+      "description": "Only search this device (default: all that allow it).",
+      "type": "string"
+     },
+     "limit": {
+      "default": 5,
+      "maximum": 10,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "description": "What to look for, in plain words.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "image.describe": {
+   "description": "Look at a photo or screenshot an earlier task produced and describe it or answer a question about it (vision model). `image` takes the file from camera.capture, screen.capture or another task that made an image: {\"$ref\": {\"task\": \"<id>\"}}. The picture is sent to the AI model, so it asks first.",
+   "id": "image.describe",
+   "output": {
+    "properties": {
+     "media_type": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     },
+     "size_bytes": {
+      "type": "integer"
+     },
+     "text": {
+      "description": "the model's answer",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "image": {
+      "description": "An image file from an earlier task.",
+      "type": "string",
+      "x-pai-kind": "file"
+     },
+     "question": {
+      "description": "What to find out (default: describe the image).",
+      "type": "string"
+     }
+    },
+    "required": [
+     "image"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": 90
+  },
+  "memory.search": {
+   "description": "Search what PAI remembers about the user (saved facts and past conversations). Use for 'what did I tell you about X'.",
+   "id": "memory.search",
+   "output": {
+    "properties": {
+     "note": {
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "default": 8,
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "plugin.list": {
+   "description": "List the plugins: which are enabled for the user and which are installed on which of their devices. Use for 'what plugins do I have', 'is the camera plugin on my phone'.",
+   "id": "plugin.list",
+   "output": {
+    "properties": {
+     "devices": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "plugins": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "device": {
+      "description": "Only this device (name or id).",
+      "type": "string"
+     },
+     "plugin": {
+      "description": "Only plugins whose id or name contains this.",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "request.diagnose": {
+   "description": "Why one of the user's own earlier requests failed (the latest failed one unless trace_id is given). Deterministic analysis of what was recorded; says so when the record does not explain it.",
+   "id": "request.diagnose",
+   "output": {
+    "properties": {
+     "cause": {
+      "properties": {
+       "code": {
+        "type": "string"
+       },
+       "hint": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "confidence": {
+      "type": "number"
+     },
+     "evidence": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "found": {
+      "type": "boolean"
+     },
+     "goal": {
+      "type": "string"
+     },
+     "proposals": {
+      "items": {
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "needs": {
+         "type": "string"
+        },
+        "steps": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "title": {
+         "type": "string"
+        },
+        "where": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "summary": {
+      "type": "string"
+     },
+     "trace_id": {
+      "type": "string"
+     },
+     "unknown": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "trace_id": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "schedule.create": {
+   "description": "Create a reminder or scheduled action. Use for 'remind me at X', 'schedule Y for tomorrow', 'every Monday remind me to Z'. Set 'repeat' to one_shot, interval, or cron. For one_shot: if the user gives a DELAY ('in 5 seconds', 'after 10 minutes') set 'after_seconds' to the number of seconds and do NOT compute a time yourself (the server resolves it when it runs); only for a clock time ('at 12pm', 'tomorrow 9am') set 'when' (ISO 8601 with a UTC offset, e.g. '2026-11-15T12:00:00Z'). For cron, set 'cron' (min hour dom month dow) + 'timezone'. By default it shows a reminder notification. To schedule an ACTION instead (e.g. take a photo every morning) set 'capability' to the capability id and 'parameters' to its parameters; actions that need approval are created waiting for the user to approve them in the Reminders screen (you cannot approve them).",
+   "id": "schedule.create",
+   "output": {
+    "properties": {
+     "capability": {
+      "type": "string"
+     },
+     "duplicate": {
+      "type": "boolean"
+     },
+     "id": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "next_fire_at": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "requires_consent": {
+      "type": "boolean"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "after_seconds": {
+      "description": "Delay from now in seconds (for 'in/after N ...').",
+      "type": "number"
+     },
+     "body": {
+      "type": "string"
+     },
+     "capability": {
+      "type": "string"
+     },
+     "cron": {
+      "type": "string"
+     },
+     "interval_seconds": {
+      "type": "integer"
+     },
+     "parameters": {
+      "type": "object"
+     },
+     "repeat": {
+      "enum": [
+       "one_shot",
+       "interval",
+       "cron"
+      ],
+      "type": "string"
+     },
+     "target_device_id": {
+      "type": "string"
+     },
+     "timezone": {
+      "default": "UTC",
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "when": {
+      "description": "Absolute clock time, ISO 8601 with UTC offset. Not for delays.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "repeat"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "schedule.delete": {
+   "description": "Delete a reminder/schedule by id.",
+   "id": "schedule.delete",
+   "output": {
+    "properties": {
+     "deleted": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "schedule_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "schedule_id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "schedule.list": {
+   "description": "List the user's existing reminders/schedules.",
+   "id": "schedule.list",
+   "output": {
+    "properties": {
+     "schedules": {
+      "items": {
+       "properties": {
+        "cron": {
+         "type": "string"
+        },
+        "enabled": {
+         "type": "boolean"
+        },
+        "id": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "next_fire_at": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {},
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "task.get": {
+   "description": "Get details of a specific task by id.",
+   "id": "task.get",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "capability": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "task_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "task_id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "task.list": {
+   "description": "List the user's existing tasks (past and current).",
+   "id": "task.list",
+   "output": {
+    "properties": {
+     "tasks": {
+      "items": {
+       "properties": {
+        "capability": {
+         "type": "string"
+        },
+        "created_at": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "status": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "default": 50,
+      "type": "integer"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "text.summarize": {
+   "description": "Summarize, shorten or rewrite TEXT that an earlier task produced (page text from browser.navigate, a file read with files.read ...). `text` takes that task's text: {\"$ref\": {\"task\": \"<id>\", \"path\": \"<field>\"}}. Returns {\"text\"}: pass it on the same way, for example as the `content` of files.write. This is the way to \"generate a summary\"; it is not for images.",
+   "id": "text.summarize",
+   "output": {
+    "properties": {
+     "input_chars": {
+      "type": "integer"
+     },
+     "text": {
+      "description": "the summary (or rewritten text)",
+      "type": "string"
+     },
+     "truncated": {
+      "description": "true when the input was longer than the limit and was cut",
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "instruction": {
+      "description": "What to do with it (default: summarize concisely). Example: 'summarize in 5 bullet points'.",
+      "type": "string"
+     },
+     "text": {
+      "description": "The text to work on (normally a reference to an earlier task's text).",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": 90
+  },
+  "time.convert": {
+   "description": "Convert a clock time today from one time zone to another, e.g. 15:00 from Europe/London to Asia/Tokyo.",
+   "id": "time.convert",
+   "output": {
+    "properties": {
+     "from": {
+      "properties": {
+       "abbreviation": {
+        "type": "string"
+       },
+       "display": {
+        "type": "string"
+       },
+       "iso": {
+        "type": "string"
+       },
+       "timezone": {
+        "type": "string"
+       },
+       "utc_offset": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "to": {
+      "properties": {
+       "abbreviation": {
+        "type": "string"
+       },
+       "display": {
+        "type": "string"
+       },
+       "iso": {
+        "type": "string"
+       },
+       "timezone": {
+        "type": "string"
+       },
+       "utc_offset": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "from_timezone": {
+      "type": "string"
+     },
+     "time": {
+      "description": "15:00 or 3:00 pm",
+      "type": "string"
+     },
+     "to_timezone": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "time",
+     "from_timezone",
+     "to_timezone"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "time.now": {
+   "description": "The current date and time, in the user's time zone or a given one (e.g. Asia/Tokyo).",
+   "id": "time.now",
+   "output": {
+    "properties": {
+     "abbreviation": {
+      "type": "string"
+     },
+     "display": {
+      "type": "string"
+     },
+     "iso": {
+      "type": "string"
+     },
+     "timezone": {
+      "type": "string"
+     },
+     "utc_offset": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "timezone": {
+      "description": "IANA name such as Europe/Paris.",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "transfer.cancel": {
+   "description": "Cancel a file transfer that is still in progress.",
+   "id": "transfer.cancel",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "error": {
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "from_device": {
+      "type": "string"
+     },
+     "from_name": {
+      "type": "string"
+     },
+     "hint": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "received": {
+      "type": "integer"
+     },
+     "saved_as": {
+      "description": "path on the destination, or the server-held file id"
+     },
+     "size": {
+      "type": "integer"
+     },
+     "status": {
+      "type": "string"
+     },
+     "summary": {
+      "type": "string"
+     },
+     "to_device": {
+      "type": "string"
+     },
+     "to_name": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "transfer_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "transfer_id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "transfer.send": {
+   "description": "Copy a file from one of the user's devices to another (e.g. a trained model or a log from the server to the phone or the desktop). `path` is the file on the source device; `from_device` is the device that has it (name or id; leave out for the device the request came from) and `to_device` where it should arrive. The file is saved on the destination in 'PAI Transfers' unless `dest_path` (a folder or file path there) is given, and never overwrites an existing file. Both devices must be online. Not for folders: one file at a time.",
+   "id": "transfer.send",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "error": {
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "from_device": {
+      "type": "string"
+     },
+     "from_name": {
+      "type": "string"
+     },
+     "hint": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "received": {
+      "type": "integer"
+     },
+     "saved_as": {
+      "description": "path on the destination, or the server-held file id"
+     },
+     "size": {
+      "type": "integer"
+     },
+     "status": {
+      "type": "string"
+     },
+     "summary": {
+      "type": "string"
+     },
+     "to_device": {
+      "type": "string"
+     },
+     "to_name": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "dest_path": {
+      "description": "Folder or file path on the destination (optional).",
+      "type": "string"
+     },
+     "from_device": {
+      "description": "Source device name or id (default: this request's device).",
+      "type": "string"
+     },
+     "path": {
+      "description": "Absolute path of the file on the source device.",
+      "type": "string"
+     },
+     "to_device": {
+      "description": "Destination device name or id.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "to_device"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "transfer.stage": {
+   "description": "Copy a file from one of the user's devices to the SERVER so a server-side task can use it. Only for that; to move a file to another device use transfer.send. `saved_as` in the result is the id of the server-held file (it expires after about an hour).",
+   "id": "transfer.stage",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "error": {
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "from_device": {
+      "type": "string"
+     },
+     "from_name": {
+      "type": "string"
+     },
+     "hint": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "received": {
+      "type": "integer"
+     },
+     "saved_as": {
+      "description": "path on the destination, or the server-held file id"
+     },
+     "size": {
+      "type": "integer"
+     },
+     "status": {
+      "type": "string"
+     },
+     "summary": {
+      "type": "string"
+     },
+     "to_device": {
+      "type": "string"
+     },
+     "to_name": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "from_device": {
+      "description": "Source device name or id (default: this request's device).",
+      "type": "string"
+     },
+     "path": {
+      "description": "Absolute path of the file on the source device.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "transfer.status": {
+   "description": "How a file transfer between devices is going (uploading, waiting, arrived, failed). With no id: the latest ones.",
+   "id": "transfer.status",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "error": {
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "from_device": {
+      "type": "string"
+     },
+     "from_name": {
+      "type": "string"
+     },
+     "hint": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "received": {
+      "type": "integer"
+     },
+     "saved_as": {
+      "description": "path on the destination, or the server-held file id"
+     },
+     "size": {
+      "type": "integer"
+     },
+     "status": {
+      "type": "string"
+     },
+     "summary": {
+      "type": "string"
+     },
+     "to_device": {
+      "type": "string"
+     },
+     "to_name": {
+      "type": "string"
+     },
+     "transfers": {
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "error": {
+         "type": "string"
+        },
+        "filename": {
+         "type": "string"
+        },
+        "from_device": {
+         "type": "string"
+        },
+        "from_name": {
+         "type": "string"
+        },
+        "hint": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "received": {
+         "type": "integer"
+        },
+        "saved_as": {
+         "description": "path on the destination, or the server-held file id"
+        },
+        "size": {
+         "type": "integer"
+        },
+        "status": {
+         "type": "string"
+        },
+        "summary": {
+         "type": "string"
+        },
+        "to_device": {
+         "type": "string"
+        },
+        "to_name": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "transfer_id": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "usage.get": {
+   "description": "The user's own LLM usage this month and their usage limit (how much is left). scope='server' shows the whole server's usage and credits instead (admin only).",
+   "id": "usage.get",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "scope": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "scope": {
+      "default": "you",
+      "enum": [
+       "you",
+       "server"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "watch.create": {
+   "description": "Watch a long-running job on one of the user's devices (a model training run, a build, a download, a server process) and notify the user when it finishes, fails or gets stuck. Look at a `process` (pid, program name, or part of its command line) and/or a `log` file (patterns that mean done or failed, and an optional progress pattern with named groups like (?P<step>\\d+)/(?P<total>\\d+) so the user can ask how far it is). The device checks it locally every `interval_seconds` (default 30); nothing is polled from here. Use this for 'tell me when X finishes/crashes' and 'keep an eye on X'. `device` is the device's name (or id); leave it out for the device the request came from.",
+   "id": "watch.create",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "condition": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string"
+     },
+     "device_id": {
+      "type": "string"
+     },
+     "eta_seconds": {
+      "type": "number"
+     },
+     "finished_at": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "last_checked_at": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "progress": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "running_for_seconds": {
+      "type": "integer"
+     },
+     "status": {
+      "type": "string"
+     },
+     "summary": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "device": {
+      "description": "Device name or id where the job runs.",
+      "type": "string"
+     },
+     "expires_after_hours": {
+      "default": 72,
+      "type": "integer"
+     },
+     "interval_seconds": {
+      "default": 30,
+      "type": "integer"
+     },
+     "log": {
+      "properties": {
+       "done_patterns": {
+        "description": "Regexes meaning it finished.",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "error_patterns": {
+        "description": "Regexes meaning it failed. Default: Traceback, CUDA out of memory...",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "path": {
+        "description": "Absolute path of the log file.",
+        "type": "string"
+       },
+       "progress_pattern": {
+        "description": "Regex with named groups, for status.",
+        "type": "string"
+       },
+       "stall_seconds": {
+        "description": "Alert if the log is silent this long.",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "path"
+      ],
+      "type": "object"
+     },
+     "name": {
+      "description": "Short label, e.g. 'LLM training'.",
+      "type": "string"
+     },
+     "notify_stall": {
+      "default": true,
+      "type": "boolean"
+     },
+     "process": {
+      "properties": {
+       "cmdline_contains": {
+        "description": "e.g. 'train.py'",
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "pid": {
+        "type": "integer"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "watch.list": {
+   "description": "List the user's watches (active and recently finished).",
+   "id": "watch.list",
+   "output": {
+    "properties": {
+     "summary": {
+      "type": "string"
+     },
+     "watches": {
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "condition": {
+         "type": "string"
+        },
+        "created_at": {
+         "type": "string"
+        },
+        "device_id": {
+         "type": "string"
+        },
+        "eta_seconds": {
+         "type": "number"
+        },
+        "finished_at": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "last_checked_at": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "progress": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "running_for_seconds": {
+         "type": "integer"
+        },
+        "status": {
+         "type": "string"
+        },
+        "summary": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "active_only": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "watch.status": {
+   "description": "How a watched job is going right now (running or not, progress such as step and loss, when the log was last written, any failure). Use it for 'how is my training going?'. With no watch_id it reports all active watches.",
+   "id": "watch.status",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "condition": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string"
+     },
+     "device_id": {
+      "type": "string"
+     },
+     "eta_seconds": {
+      "type": "number"
+     },
+     "finished_at": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "last_checked_at": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "progress": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "running_for_seconds": {
+      "type": "integer"
+     },
+     "status": {
+      "type": "string"
+     },
+     "summary": {
+      "type": "string"
+     },
+     "watches": {
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "condition": {
+         "type": "string"
+        },
+        "created_at": {
+         "type": "string"
+        },
+        "device_id": {
+         "type": "string"
+        },
+        "eta_seconds": {
+         "type": "number"
+        },
+        "finished_at": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "last_checked_at": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "progress": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "running_for_seconds": {
+         "type": "integer"
+        },
+        "status": {
+         "type": "string"
+        },
+        "summary": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "watch_id": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "watch.stop": {
+   "description": "Stop watching a job.",
+   "id": "watch.stop",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "condition": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string"
+     },
+     "device_id": {
+      "type": "string"
+     },
+     "eta_seconds": {
+      "type": "number"
+     },
+     "finished_at": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "last_checked_at": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "progress": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "running_for_seconds": {
+      "type": "integer"
+     },
+     "status": {
+      "type": "string"
+     },
+     "summary": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "watch_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "watch_id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  }
+ },
+ "meta": {
+  "account.activity": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "admin.test.echo": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "admin.test.fail": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "admin.test.sleep": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "admin.test.stream": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "agent.cancel": {
+   "plugin_id": "agent",
+   "requires_confirmation": false
+  },
+  "agent.list": {
+   "plugin_id": "agent",
+   "requires_confirmation": false
+  },
+  "agent.message": {
+   "plugin_id": "agent",
+   "requires_confirmation": false
+  },
+  "agent.start": {
+   "plugin_id": "agent",
+   "requires_confirmation": false
+  },
+  "agent.status": {
+   "plugin_id": "agent",
+   "requires_confirmation": false
+  },
+  "calc.eval": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "capability.list": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "device.list": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "file.create": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "file.inspect": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "files.search": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "image.describe": {
+   "plugin_id": "builtin",
+   "requires_confirmation": true
+  },
+  "memory.search": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "plugin.list": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "request.diagnose": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "schedule.create": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "schedule.delete": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "schedule.list": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "task.get": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "task.list": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "text.summarize": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "time.convert": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "time.now": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "transfer.cancel": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "transfer.send": {
+   "plugin_id": "builtin",
+   "requires_confirmation": true
+  },
+  "transfer.stage": {
+   "plugin_id": "builtin",
+   "requires_confirmation": true
+  },
+  "transfer.status": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "usage.get": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "watch.create": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "watch.list": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "watch.status": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "watch.stop": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  }
+ }
+}

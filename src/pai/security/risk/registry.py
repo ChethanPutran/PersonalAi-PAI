@@ -37,6 +37,7 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
 
     # Builtins
     "chat.reply": RiskLevel.LOW,
+    "chat.ask": RiskLevel.LOW,
     "task.create": RiskLevel.LOW,
     "task.list": RiskLevel.LOW,
     "device.list": RiskLevel.LOW,

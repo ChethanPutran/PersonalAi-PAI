@@ -451,6 +451,10 @@ def create_app_context(config: Config) -> PAIAppContext:
         builtin_registry.register(cap)
     task_manager.confirming_builtins.update({c.id: c.confirmation_reason for c in transfer_caps if c.requires_confirmation})
 
+    from pai.orchestration.builtins.text import build_text_capabilities
+    for cap in build_text_capabilities(llm_router, guard=prompt_guard):
+        builtin_registry.register(cap)
+
     from pai.vision.builtins import build_vision_capabilities
     vision_caps = build_vision_capabilities(llm_router, artifact_store, guard=prompt_guard, registry=model_registry)
     for cap in vision_caps:

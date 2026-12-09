@@ -19,7 +19,7 @@ def test_friendly_no_context():
         prior_results_block="",
         tone="friendly",
         is_retry=False,
-        modality="text", intent="reply", clarify_question="", clarify_options="", user_profile_block="", attachments_block="",
+        modality="text", intent="reply", clarify_question="", clarify_options="", user_profile_block="", attachments_block="", steps_block="", raw_answer_block="",
     )
     # Base instructions
     assert "warm, friendly personal AI assistant" in out
@@ -39,7 +39,7 @@ def test_tone_brief_renders():
     out = registry.get("chat.reply").render(
         goal="Hi", capability_block="", memory_block="",
         history_block="", prior_results_block="",
-        tone="brief", is_retry=False, modality="text", intent="reply", clarify_question="", clarify_options="", user_profile_block="", attachments_block="",
+        tone="brief", is_retry=False, modality="text", intent="reply", clarify_question="", clarify_options="", user_profile_block="", attachments_block="", steps_block="", raw_answer_block="",
     )
     assert "## TONE" in out
     assert "Be concise" in out
@@ -49,7 +49,7 @@ def test_retry_hint_only_when_flagged():
     registry = _registry()
     base = dict(
         goal="x", capability_block="", memory_block="M",
-        history_block="", prior_results_block="", tone="friendly", modality="text", intent="reply", clarify_question="", clarify_options="", user_profile_block="", attachments_block="",
+        history_block="", prior_results_block="", tone="friendly", modality="text", intent="reply", clarify_question="", clarify_options="", user_profile_block="", attachments_block="", steps_block="", raw_answer_block="",
     )
     assert "RETRY" not in registry.get("chat.reply").render(
         is_retry=False, **base,
@@ -65,7 +65,7 @@ def test_prior_results_changes_user_turn():
         goal="take a photo",
         capability_block="", memory_block="", history_block="",
         prior_results_block='{"success": true, "result": {...}}',
-        tone="friendly", is_retry=False, modality="text", intent="reply", clarify_question="", clarify_options="", user_profile_block="", attachments_block="",
+        tone="friendly", is_retry=False, modality="text", intent="reply", clarify_question="", clarify_options="", user_profile_block="", attachments_block="", steps_block="", raw_answer_block="",
     )
     assert "<<<BEGIN_USER_GOAL>>>" in out
     assert "take a photo" in out
@@ -77,7 +77,7 @@ def _render(modality: str, intent: str = "reply", question: str = "", options: s
     return _registry().get("chat.reply").render(
         goal="hi", capability_block="", memory_block="", history_block="",
         prior_results_block="", tone="friendly", is_retry=False, modality=modality,
-        intent=intent, clarify_question=question, clarify_options=options, user_profile_block="", attachments_block="",
+        intent=intent, clarify_question=question, clarify_options=options, user_profile_block="", attachments_block="", steps_block="", raw_answer_block="",
     )
 
 
@@ -103,17 +103,45 @@ def test_failed_tool_results_must_be_reported_not_summarized_as_done():
     registry = _registry()
     kw = dict(goal="take a photo", capability_block="", memory_block="", history_block="",
               tone="friendly", is_retry=False, modality="text", intent="reply",
-              clarify_question="", clarify_options="", user_profile_block="", attachments_block="")
+              clarify_question="", clarify_options="", user_profile_block="", attachments_block="", steps_block="", raw_answer_block="")
     out = registry.get("chat.reply").render(prior_results_block='{"success": false, "user_message": "x"}', **kw)
     assert "REPORTING PROBLEMS" in out and '"user_message"' in out and '"hint"' in out
     assert "did NOT happen" in out
     assert "REPORTING PROBLEMS" not in registry.get("chat.reply").render(prior_results_block="", **kw)   # chat-only turn
 
 
+def test_reply_may_only_claim_steps_that_ran():
+    """Trace e3db6e91: only browser.navigate ran, yet the reply said a summary was saved to a file."""
+    registry = _registry()
+    kw = dict(goal="open the profile, summarize it and save it in a file", capability_block="", memory_block="",
+              history_block="", tone="friendly", is_retry=False, modality="text", intent="reply",
+              clarify_question="", clarify_options="", user_profile_block="", attachments_block="",
+              raw_answer_block="")
+    out = registry.get("chat.reply").render(
+        prior_results_block='{"capability": "browser.navigate", "status": "completed"}',
+        steps_block="- browser.navigate: completed", **kw)
+    assert "WHAT ACTUALLY RAN" in out and "- browser.navigate: completed" in out
+    assert "ONLY REPORT WHAT RAN" in out and "did NOT happen" in out
+    chat_only = registry.get("chat.reply").render(prior_results_block="", steps_block="(none)", **kw)
+    assert "WHAT ACTUALLY RAN" not in chat_only
+    assert "No action ran for this message" in chat_only
+
+
+def test_steps_block_lists_each_result_with_its_status():
+    from pai.orchestration.orchestrator import _steps_block
+    assert _steps_block([]) == "(none)"
+    out = _steps_block([
+        {"capability": "browser.navigate", "status": "completed"},
+        {"capability": "files.write", "status": "failed"},
+        {"capability": "chat.reply", "success": True},
+    ])
+    assert out.splitlines() == ["- browser.navigate: completed", "- files.write: failed", "- chat.reply: completed"]
+
+
 def _render_with_profile(**over):
     base = dict(goal="Suggest something for the weekend", capability_block="", memory_block="", history_block="",
                 prior_results_block="", tone="friendly", is_retry=False, modality="text", intent="reply",
-                clarify_question="", clarify_options="", user_profile_block="", attachments_block="")
+                clarify_question="", clarify_options="", user_profile_block="", attachments_block="", steps_block="", raw_answer_block="")
     base.update(over)
     return _registry().get("chat.reply").render(**base)
 

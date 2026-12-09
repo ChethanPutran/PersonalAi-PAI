@@ -21,7 +21,7 @@ def test_current_version_renders():
         is_retry=False,
         user_tz="Asia/Kolkata",
         current_time="2026-11-14T10:00:00+00:00",
-        chat_capability_id="chat.reply",
+        chat_capability_id="chat.reply", chat_ask_capability_id="chat.ask",
         source_device="dev-1",
     )
     assert "remind me at 3pm" in out
@@ -35,7 +35,7 @@ def test_retry_rule_appears_only_when_is_retry():
     base = dict(
         goal="x", capabilities_block="", memory_block="",
         history_block="", user_tz="UTC",
-        current_time="…", chat_capability_id="chat.reply", source_device="",
+        current_time="…", chat_capability_id="chat.reply", chat_ask_capability_id="chat.ask", source_device="",
     )
     assert "RETRYING" not in t.render(is_retry=False, **base)
     assert "RETRYING" in t.render(is_retry=True, **base)
@@ -52,7 +52,7 @@ def _render_current(**over):
     base = dict(
         goal="take a photo", capabilities_block="- camera.capture", memory_block="",
         history_block="", is_retry=False, user_tz="UTC", current_time="2026-11-24T00:00:00+00:00",
-        chat_capability_id="chat.reply", source_device="",
+        chat_capability_id="chat.reply", chat_ask_capability_id="chat.ask", source_device="",
     )
     base.update(over)
     return _registry().get("planning.goal_decomposition").render(**base)
@@ -61,7 +61,7 @@ def _render_current(**over):
 def test_prompt_does_not_ask_llm_for_type_and_has_ambiguity_rule():
     out = _render_current()
     assert '"type"' not in out.replace('Do NOT output a "type" field', "")
-    assert "AMBIGUITY" in out and '"intent":"clarify"' in out
+    assert "AMBIGUITY" in out and '"capability":"chat.ask"' in out and '"intent"' not in out
     assert "ADDITIONAL CONTEXT" not in out
 
 
@@ -76,7 +76,7 @@ def test_agent_choice_is_a_judgment_call_and_followups_resume_earlier_requests()
     t = _registry().get("planning.goal_decomposition")
     out = t.render(
         goal="x", capabilities_block="", memory_block="", history_block="", is_retry=False,
-        user_tz="UTC", current_time="…", chat_capability_id="chat.reply", source_device="",
+        user_tz="UTC", current_time="…", chat_capability_id="chat.reply", chat_ask_capability_id="chat.ask", source_device="",
     )
     assert "FIXED PLAN OR AGENT" in out and "agent.start" in out
     assert "not from how it is worded" in out         # no keyword rule
