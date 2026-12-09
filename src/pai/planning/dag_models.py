@@ -110,6 +110,8 @@ class DagNodeSnapshot(BaseModel):
     task_type: str = "one_shot"
     status: NodeStatus = NodeStatus.PENDING
     runtime_task_id: _Opt[str] = None      # the TaskManager task backing this node (once it exists)
+    recovered: bool = False                # live view only: the task was re-queued after a server restart
+    paused: bool = False                   # live view only: the backing task is paused by a user (status stays `running`)
     depends_on: List[str] = Field(default_factory=list)
     started_at: _Opt[datetime] = None
     finished_at: _Opt[datetime] = None
@@ -143,6 +145,8 @@ class DagSnapshot(BaseModel):
     nodes: List[DagNodeSnapshot] = Field(default_factory=list)
     edges: List[DagEdge] = Field(default_factory=list)
     counts: DagCounts = Field(default_factory=DagCounts)
+    interrupted: bool = False              # the server stopped while this run was live (its tasks may be re-queued on start)
+    recovered: bool = False                # some of its tasks are being re-run after a restart; the graph itself cannot continue
 
 
 class KillRunResult(BaseModel):

@@ -358,6 +358,31 @@ def _bounded(value: Any, limit: int = _WIRE_LIMIT) -> Any:
     return value if len(text) <= limit else {"truncated": True, "text": text[:limit]}
 
 
+@router.get("/system")
+async def system_stats(svc: AdminService = Depends(get_admin_service)) -> Dict[str, Any]:
+    """Host CPU, memory and GPUs, plus the load of the local LLM server (vLLM `/metrics`) when the `local` provider is
+    configured. Read-only; the only outbound call is to the provider's own base URL."""
+    from pai.llm.provider import LocalProvider
+    from pai.observability.system_stats import SystemSampler
+    sampler = getattr(svc, "_system_sampler", None)
+    if sampler is None:
+        sampler = svc._system_sampler = SystemSampler()
+    base_url, model = None, ""
+    try:
+        llm = svc.orchestrator.planner.llm
+        prov = llm.get_provider("local")
+        base_url = getattr(prov.config, "base_url", None) or LocalProvider.DEFAULT_BASE_URL
+        model = str(getattr(prov.config, "model_name", "") or "")
+    except Exception:
+        base_url = None
+    import os
+    from pai.observability.system_stats import gpu_indexes_from_env
+    view = await sampler.sample(base_url, model, gpu_indexes_from_env(os.environ.get("PAI_LLM_GPU_INDEXES")))
+    from pai.observability.component_health import collect_health
+    view["health"] = await collect_health(svc.orchestrator, svc.voice, view)
+    return view
+
+
 @router.get("/test/llm/info")
 async def test_llm_info(admin_id: str = Depends(get_current_admin),
                         svc: AdminService = Depends(get_admin_service)) -> Dict[str, Any]:

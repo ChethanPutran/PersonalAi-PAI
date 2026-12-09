@@ -1,5 +1,5 @@
 // Tasks — every task (any status) with filters, detail dialog and pause / resume / cancel (legacy /system/tasks API).
-import { h, clear, debounce } from '../dom.js';
+import { h, clear, debounce, patchInto } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { btn, statusChip, confirmDialog, infoDialog, codeBlock, errorState, pageHead, skeletonRows } from '../ui.js';
@@ -57,18 +57,19 @@ export async function mount(container, ctx) {
   }
 
   function render(tasks) {
-    clear(content);
-    if (!tasks.length) { content.append(h('div', { class: 'empty-inline' }, 'No tasks found.')); return; }
-    content.append(h('div', { class: 'table-wrap table-scroll' }, h('table', { class: 'data', id: 'tasks-table' },
-      h('thead', {}, h('tr', {}, ['ID', 'Capability', 'User', 'Status', 'Device', 'Created', 'Actions'].map((c) => h('th', { scope: 'col' }, c)))),
-      h('tbody', {}, tasks.map((t) => h('tr', {},
-        h('td', {}, h('code', {}, t.id.slice(0, 12))), h('td', {}, t.capability || '—'), h('td', {}, h('code', {}, t.user_id ? t.user_id.slice(0, 8) : '—')),
-        h('td', {}, statusChip(t.status || 'unknown')), h('td', {}, h('code', {}, t.device_id || '—')), h('td', { title: t.created_at || '' }, fmtDateTime(t.created_at)),
-        h('td', {}, h('div', { class: 'row-actions' }, btn('View', { size: 'sm', onclick: () => detail(t) }),
-          t.trace_id && t.status === 'failed' ? btn('Trace', { size: 'sm', ic: 'activity', title: 'Open the trace of this request', onclick: () => ctx.navigate(`traces/${t.trace_id}`) }) : null,
-          t.status === 'running' ? btn('Pause', { size: 'sm', variant: 'warn', ic: 'pause', onclick: () => act('pause', t) }) : null,
-          t.status === 'paused' ? btn('Resume', { size: 'sm', variant: 'ok', ic: 'play', onclick: () => act('resume', t) }) : null,
-          ['pending', 'running', 'paused'].includes(t.status) ? btn('Cancel', { size: 'sm', variant: 'danger', ic: 'stop', onclick: () => act('cancel', t) }) : null))))))));
+    patchInto(content, (content) => {
+      if (!tasks.length) { content.append(h('div', { class: 'empty-inline' }, 'No tasks found.')); return; }
+      content.append(h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'tasks-table' },
+        h('thead', {}, h('tr', {}, ['ID', 'Capability', 'User', 'Status', 'Device', 'Created', 'Actions'].map((c) => h('th', { scope: 'col' }, c)))),
+        h('tbody', {}, tasks.map((t) => h('tr', {},
+          h('td', {}, h('code', {}, t.id.slice(0, 12))), h('td', {}, t.capability || '—'), h('td', {}, h('code', {}, t.user_id ? t.user_id.slice(0, 8) : '—')),
+          h('td', {}, statusChip(t.status || 'unknown')), h('td', {}, h('code', {}, t.device_id || '—')), h('td', { title: t.created_at || '' }, fmtDateTime(t.created_at)),
+          h('td', {}, h('div', { class: 'row-actions' }, btn('', { size: 'sm', ic: 'info', title: 'View details', onclick: () => detail(t) }),
+            t.trace_id && t.status === 'failed' ? btn('', { size: 'sm', ic: 'activity', title: 'Open the trace of this request', onclick: () => ctx.navigate(`traces/${t.trace_id}`) }) : null,
+            t.status === 'running' ? btn('', { size: 'sm', variant: 'warn', ic: 'pause', title: 'Pause task', onclick: () => act('pause', t) }) : null,
+            t.status === 'paused' ? btn('', { size: 'sm', variant: 'ok', ic: 'play', title: 'Resume task', onclick: () => act('resume', t) }) : null,
+            ['pending', 'running', 'paused'].includes(t.status) ? btn('', { size: 'sm', variant: 'danger', ic: 'stop', title: 'Cancel task', onclick: () => act('cancel', t) }) : null))))))));
+    });
   }
 
   load();

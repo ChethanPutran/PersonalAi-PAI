@@ -136,3 +136,60 @@ table.data { width: 100%; border-collapse: separate; border-spacing: 0; font-siz
 .toast.success > svg { color: var(--ok); } .toast.error > svg { color: var(--danger); } .toast.info > svg { color: var(--accent); }
 .list-row .dot { flex: none; }
 .card-body.flush { padding: 0; }
+
+/* Dropdown list for <select class="select"> (js/select.js): the browser's own option popup cannot be styled. */
+select.select[aria-expanded="true"], select.input[aria-expanded="true"], input[aria-expanded="true"] { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.dd-pop { position: fixed; z-index: 70; overflow: auto; padding: 4px; background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  box-shadow: var(--shadow-3), 0 0 0 1px var(--accent-soft); transform-origin: top left; animation: dd-in 120ms ease-out both; scrollbar-width: thin; }
+.dd-pop.up { transform-origin: bottom left; }
+.dd-opt { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); padding: 8px var(--s-3); border-radius: var(--r-sm); color: var(--text-dim);
+  font-size: var(--fs-sm); line-height: 1.3; cursor: pointer; white-space: nowrap; user-select: none; }
+.dd-main { overflow: hidden; text-overflow: ellipsis; }
+.dd-sub { margin-left: auto; padding-left: var(--s-4); color: var(--text-faint); font-size: var(--fs-xs); font-family: var(--font-mono); }
+.dd-opt.active .dd-sub { color: var(--text-dim); }
+.dd-empty { padding: 10px var(--s-3); color: var(--text-faint); font-size: var(--fs-sm); }
+.dd-opt.active { background: var(--accent-soft); color: var(--text); }
+.dd-opt[aria-selected="true"] { color: var(--accent); font-weight: 600; }
+.dd-opt[aria-selected="true"]::after { content: ""; flex: none; width: 5px; height: 10px; margin-right: 2px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); }
+.dd-opt[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+.dd-group { padding: 8px var(--s-3) 4px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); }
+.dd-group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--line); }
+@keyframes dd-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dd-pop { animation: none; } }
+
+/* Checkboxes: one look everywhere (the browser's own box does not match the theme). The Settings switch hides its input and draws
+   its own knob (views.css .switch), so it is unaffected. */
+input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0;
+  background: var(--bg-0); border: 1px solid var(--line-strong); border-radius: 4px; cursor: pointer;
+  transition: background var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast); }
+input[type="checkbox"]::after { content: ""; width: 4px; height: 8px; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px) scale(0);
+  transition: transform var(--dur-fast); }
+input[type="checkbox"]:hover { border-color: var(--accent); }
+input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 8px -2px var(--accent-line-strong); }
+input[type="checkbox"]:checked::after { transform: rotate(45deg) translate(-1px, -1px) scale(1); }
+input[type="checkbox"]:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+input[type="checkbox"]:disabled { opacity: 0.45; cursor: not-allowed; }
+label.check { font-size: var(--fs-sm); color: var(--text-dim); transition: color var(--dur-fast); }
+label.check:hover { color: var(--text); }
+@media (prefers-reduced-motion: reduce) { input[type="checkbox"], input[type="checkbox"]::after { transition: none; } }
+
+/* Plugin details modal: one device per line. */
+.plugin-devices { list-style: none; margin: var(--s-3) 0 0; padding: 0; display: grid; gap: var(--s-2); }
+.plugin-devices li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+
+/* Resources: grouped key/value lists and usage bars. */
+.kv-group + .kv-group { margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.kv-title { margin: 0 0 var(--s-2); font-size: var(--fs-xs); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-dim); }
+.kv dd { text-align: right; font-variant-numeric: tabular-nums; word-break: normal; }
+.meter { height: 6px; border-radius: 3px; background: var(--bg-3); overflow: hidden; }
+.meter > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.meter.hot > i { background: var(--warn); }
+.gpu-row { display: grid; gap: var(--s-2); padding: var(--s-3) 0; }
+.gpu-row + .gpu-row { border-top: 1px solid var(--line); }
+.gpu-head { display: flex; justify-content: space-between; gap: var(--s-3); font-size: var(--fs-sm); }
+.gpu-meta { display: flex; flex-wrap: wrap; gap: var(--s-3); color: var(--text-faint); font-size: var(--fs-xs); }
+.card-note { padding: var(--s-2) var(--s-4) var(--s-3); margin: 0; font-size: var(--fs-xs); }
+tr.clickable { cursor: pointer; } tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--bg-3); }
+code.cmd { display: block; max-width: 520px; overflow-wrap: anywhere; white-space: normal; font-size: var(--fs-xs); }
+.list-row.clickable { cursor: pointer; } .list-row.clickable:hover, .list-row.clickable:focus-visible { background: var(--bg-3); }
+.health-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }

@@ -1,13 +1,14 @@
 // LLM usage & cost: credits remaining (settable here), tokens and cost by role / model / prompt part, recent calls.
 // Data: GET /system/llm/usage; credits: PUT|DELETE /system/llm/credits. Prompt-part tokens are an estimated split
 // (providers report one prompt total per call); each call's parts add up to its real prompt tokens.
-import { h, clear } from '../dom.js';
+import { h, clear, patchInto } from '../dom.js';
 import { icon } from '../icons.js';
 import { get, api } from '../api.js';
 import { skeletonRows, errorState, pageHead, btn, toast, busy, callout } from '../ui.js';
 import { fmtCost, fmtTokens, fmtNumber, fmtEpoch, sectionShares, sectionLabel, fmtSize, fmtModelPrice } from '../format.js';
 import { barChart } from '../charts.js';
 import { seriesArrays, goalBars } from '../usage_data.js';
+import { every } from '../poll.js';
 
 const REFRESH_MS = 10000;
 const LIVE_REFRESH_MS = 3000;          // while a voice session is active the voice card updates every 3 s
@@ -141,65 +142,66 @@ export async function mount(container) {
   }
 
   function render(u, series, traces, models) {
-    clear(body);
-    const t = u.total;
-    const stats = h('div', { class: 'grid stats' },
-      statCard('Total cost', 'coins', fmtCost(t.cost_usd), t.unpriced_calls ? `${t.unpriced_calls} call(s) unpriced` : 'priced calls only'),
-      statCard('Tokens', 'cpu', fmtTokens(t.total_tokens), `${fmtTokens(t.prompt_tokens)} prompt · ${fmtTokens(t.completion_tokens)} completion`),
-      statCard('LLM calls', 'chat', fmtNumber(t.calls), `since ${fmtEpoch(u.since)}`));
+    patchInto(body, (body) => {
+      const t = u.total;
+      const stats = h('div', { class: 'grid stats' },
+        statCard('Total cost', 'coins', fmtCost(t.cost_usd), t.unpriced_calls ? `${t.unpriced_calls} call(s) unpriced` : 'priced calls only'),
+        statCard('Tokens', 'cpu', fmtTokens(t.total_tokens), `${fmtTokens(t.prompt_tokens)} prompt · ${fmtTokens(t.completion_tokens)} completion`),
+        statCard('LLM calls', 'chat', fmtNumber(t.calls), `since ${fmtEpoch(u.since)}`));
 
-    const shares = sectionShares(Object.fromEntries(Object.entries(u.by_section || {}).map(([k, v]) => [k, v.tokens])));
-    const sectionCard = h('div', { class: 'card' }, h('h3', { class: 'card-title' }, 'Prompt tokens by part'),
-      h('p', { class: 'faint' }, 'Estimated split of what was sent to the model; each call’s parts add up to its real prompt tokens.'),
-      shares.length ? barRows(shares.map((s) => ({ label: s.label, value: `${fmtTokens(s.tokens)} · ${s.pct.toFixed(0)}%`, pct: s.pct, cls: `sec-${s.name}` })))
-        : h('div', { class: 'empty-inline' }, 'No calls with a breakdown yet'));
+      const shares = sectionShares(Object.fromEntries(Object.entries(u.by_section || {}).map(([k, v]) => [k, v.tokens])));
+      const sectionCard = h('div', { class: 'card' }, h('h3', { class: 'card-title' }, 'Prompt tokens by part'),
+        h('p', { class: 'faint' }, 'Estimated split of what was sent to the model; each call’s parts add up to its real prompt tokens.'),
+        shares.length ? barRows(shares.map((s) => ({ label: s.label, value: `${fmtTokens(s.tokens)} · ${s.pct.toFixed(0)}%`, pct: s.pct, cls: `sec-${s.name}` })))
+          : h('div', { class: 'empty-inline' }, 'No calls with a breakdown yet'));
 
-    const recent = (u.recent || []).slice().reverse();
-    const recentCard = h('div', { class: 'card' }, h('h3', { class: 'card-title' }, 'Recent calls'),
-      recent.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
-        h('thead', {}, h('tr', {}, ['Time', 'Role', 'Model', 'Prompt', 'Completion', 'Cost', 'Largest part'].map((x, i) => h('th', { class: i > 2 && i < 6 ? 'num' : '' }, x)))),
-        h('tbody', {}, recent.map((r) => {
-          const top = sectionShares(r.breakdown)[0];
-          return h('tr', {}, h('td', {}, fmtEpoch(r.ts)), h('td', {}, r.route), h('td', { class: 'mono' }, r.model), r.unit ? h('td', { class: 'num', colspan: '2', title: 'Voice usage is billed per second of audio / per character, not per token' }, `${fmtNumber(Math.round(r.units * 100) / 100)} ${r.unit}`)
-            : [h('td', { class: 'num' }, fmtTokens(r.prompt_tokens)), h('td', { class: 'num' }, fmtTokens(r.completion_tokens))], h('td', { class: 'num' }, fmtCost(r.cost_usd)),
-            h('td', {}, top ? `${sectionLabel(top.name)} (${top.pct.toFixed(0)}%)` : '—'));
-        })))) : h('div', { class: 'empty-inline' }, 'No calls yet'));
+      const recent = (u.recent || []).slice().reverse();
+      const recentCard = h('div', { class: 'card' }, h('h3', { class: 'card-title' }, 'Recent calls'),
+        recent.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
+          h('thead', {}, h('tr', {}, ['Time', 'Role', 'Model', 'Prompt', 'Completion', 'Cost', 'Largest part'].map((x, i) => h('th', { class: i > 2 && i < 6 ? 'num' : '' }, x)))),
+          h('tbody', {}, recent.map((r) => {
+            const top = sectionShares(r.breakdown)[0];
+            return h('tr', {}, h('td', {}, fmtEpoch(r.ts)), h('td', {}, r.route), h('td', { class: 'mono' }, r.model), r.unit ? h('td', { class: 'num', colspan: '2', title: 'Voice usage is billed per second of audio / per character, not per token' }, `${fmtNumber(Math.round(r.units * 100) / 100)} ${r.unit}`)
+              : [h('td', { class: 'num' }, fmtTokens(r.prompt_tokens)), h('td', { class: 'num' }, fmtTokens(r.completion_tokens))], h('td', { class: 'num' }, fmtCost(r.cost_usd)),
+              h('td', {}, top ? `${sectionLabel(top.name)} (${top.pct.toFixed(0)}%)` : '—'));
+          })))) : h('div', { class: 'empty-inline' }, 'No calls yet'));
 
-    const sa = seriesArrays(series);
-    const windowSel = h('select', { class: 'select', id: 'usage-window', 'aria-label': 'Time window',
-      onchange: (e) => { windowIdx = Number(e.target.value); load(); } },
-      WINDOWS.map(([label], i) => h('option', { value: String(i), selected: i === windowIdx }, label)));
-    const overTime = h('div', { class: 'card' }, h('div', { class: 'chart-controls' }, h('h3', { class: 'card-title' }, 'Usage over time'), windowSel),
-      h('div', { class: 'grid two' },
-        h('div', {}, h('div', { class: 'faint' }, 'Tokens per period'),
-          barChart({ labels: sa.labels, titles: sa.titles, ariaLabel: 'Tokens over time', fmt: fmtTokens,
-            series: [{ name: 'Prompt', values: sa.prompt, cls: 'ch-s0' }, { name: 'Completion', values: sa.completion, cls: 'ch-s1' }] }),
-          legend([['ch-s0', 'Prompt'], ['ch-s1', 'Completion']])),
-        h('div', {}, h('div', { class: 'faint' }, 'Cost per period'),
-          barChart({ labels: sa.labels, titles: sa.titles, ariaLabel: 'Cost over time', fmt: fmtCost,
-            series: [{ name: 'Cost', values: sa.cost, cls: 'ch-s3' }] }),
-          legend([['ch-s3', 'Cost (priced calls only)']]))));
-    const gb = goalBars(traces);
-    const perGoal = h('div', { class: 'card' }, h('h3', { class: 'card-title' }, 'Cost and tokens per goal'),
-      h('p', { class: 'faint' }, 'Each bar is one goal (trace) with every LLM call made for it — planner, chat, agents and tool-triggered calls. Hover for the goal; open Traces for the call-by-call view.'),
-      gb.ids.length ? h('div', { class: 'grid side' },
-        h('div', {}, h('div', { class: 'faint' }, 'Cost'), barChart({ labels: gb.labels, titles: gb.titles, ariaLabel: 'Cost per goal', fmt: fmtCost, series: [{ name: 'Cost', values: gb.cost, cls: 'ch-s3' }] })),
-        h('div', {}, h('div', { class: 'faint' }, 'Tokens'), barChart({ labels: gb.labels, titles: gb.titles, ariaLabel: 'Tokens per goal', fmt: fmtTokens, series: [{ name: 'Tokens', values: gb.tokens, cls: 'ch-s0' }] })))
-        : h('div', { class: 'empty-inline' }, 'No goals with LLM usage yet'));
+      const sa = seriesArrays(series);
+      const windowSel = h('select', { class: 'select', id: 'usage-window', 'aria-label': 'Time window',
+        onchange: (e) => { windowIdx = Number(e.target.value); load(); } },
+        WINDOWS.map(([label], i) => h('option', { value: String(i), selected: i === windowIdx }, label)));
+      const overTime = h('div', { class: 'card' }, h('div', { class: 'chart-controls' }, h('h3', { class: 'card-title' }, 'Usage over time'), windowSel),
+        h('div', { class: 'grid two' },
+          h('div', {}, h('div', { class: 'faint' }, 'Tokens per period'),
+            barChart({ labels: sa.labels, titles: sa.titles, ariaLabel: 'Tokens over time', fmt: fmtTokens,
+              series: [{ name: 'Prompt', values: sa.prompt, cls: 'ch-s0' }, { name: 'Completion', values: sa.completion, cls: 'ch-s1' }] }),
+            legend([['ch-s0', 'Prompt'], ['ch-s1', 'Completion']])),
+          h('div', {}, h('div', { class: 'faint' }, 'Cost per period'),
+            barChart({ labels: sa.labels, titles: sa.titles, ariaLabel: 'Cost over time', fmt: fmtCost,
+              series: [{ name: 'Cost', values: sa.cost, cls: 'ch-s3' }] }),
+            legend([['ch-s3', 'Cost (priced calls only)']]))));
+      const gb = goalBars(traces);
+      const perGoal = h('div', { class: 'card' }, h('h3', { class: 'card-title' }, 'Cost and tokens per goal'),
+        h('p', { class: 'faint' }, 'Each bar is one goal (trace) with every LLM call made for it — planner, chat, agents and tool-triggered calls. Hover for the goal; open Traces for the call-by-call view.'),
+        gb.ids.length ? h('div', { class: 'grid side' },
+          h('div', {}, h('div', { class: 'faint' }, 'Cost'), barChart({ labels: gb.labels, titles: gb.titles, ariaLabel: 'Cost per goal', fmt: fmtCost, series: [{ name: 'Cost', values: gb.cost, cls: 'ch-s3' }] })),
+          h('div', {}, h('div', { class: 'faint' }, 'Tokens'), barChart({ labels: gb.labels, titles: gb.titles, ariaLabel: 'Tokens per goal', fmt: fmtTokens, series: [{ name: 'Tokens', values: gb.tokens, cls: 'ch-s0' }] })))
+          : h('div', { class: 'empty-inline' }, 'No goals with LLM usage yet'));
 
-    body.append(creditsCard(u.credits), ...[voiceCard(u.voice)].filter(Boolean), stats, ...[modelsCard(models)].filter(Boolean), overTime, perGoal,
-      h('div', { class: 'grid two' }, totalsTable('By role', u.by_route, 'No calls yet'), totalsTable('By model', u.by_model, 'No calls yet')),
-      sectionCard, recentCard);
+      body.append(creditsCard(u.credits), ...[voiceCard(u.voice)].filter(Boolean), stats, ...[modelsCard(models)].filter(Boolean), overTime, perGoal,
+        h('div', { class: 'grid two' }, totalsTable('By role', u.by_route, 'No calls yet'), totalsTable('By model', u.by_model, 'No calls yet')),
+        sectionCard, recentCard);
+    });
   }
 
   // 10 s normally; 3 s while a voice session is live so the voice cost moves in real time
   function setPace(live) {
     if (!alive || live === liveTimer) return;
-    liveTimer = live; clearInterval(timer);
-    timer = setInterval(load, live ? LIVE_REFRESH_MS : REFRESH_MS);
+    liveTimer = live; timer?.stop();
+    timer = every(load, live ? LIVE_REFRESH_MS : REFRESH_MS);
   }
 
   await load();
-  if (!liveTimer) { clearInterval(timer); timer = setInterval(load, REFRESH_MS); }
-  return { unmount() { alive = false; clearInterval(timer); } };
+  if (!liveTimer) { timer?.stop(); timer = every(load, REFRESH_MS); }
+  return { unmount() { alive = false; timer?.stop(); } };
 }

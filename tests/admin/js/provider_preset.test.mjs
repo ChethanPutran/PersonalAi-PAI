@@ -49,3 +49,10 @@ test('storage that throws is ignored', () => {
   assert.equal(readView(boom, ['a']), null);
   assert.doesNotThrow(() => writeView(boom, { section: 'a', scroll: 1 }));
 });
+
+test('every settings section has a tab icon, with a neutral fallback', async () => {
+  const { sectionIcon } = await import('../../../src/pai/api/admin/static/js/settings_model.js');
+  assert.equal(sectionIcon('voice'), 'mic');
+  assert.equal(sectionIcon('llm_provider'), 'chat');
+  assert.equal(sectionIcon('something_new'), 'sliders');
+});

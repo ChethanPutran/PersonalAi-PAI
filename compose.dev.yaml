@@ -76,6 +76,36 @@ services:
       - pai-device:/home/pai/.pai
     command: ["--reload"]
 
+  # PAI-managed cloud servers (profile cloud-servers, off by default). The ONLY service that holds the Docker socket
+  # (root-equivalent on this machine): the backend asks it over HTTP + PAI_PROVISIONER_TOKEN and it enforces image, limits,
+  # names and env itself. Needs in .env: PAI_PROVISIONER_TOKEN (openssl rand -hex 32) and DOCKER_GID
+  # (stat -c %g /var/run/docker.sock), and in config/overrides.yaml: managed_servers {enabled: true, provider: remote,
+  # provisioner_url: http://pai-provisioner:9000}. The servers use the pai-device:latest image (docker build -f
+  # docker/Dockerfile.device -t pai-device:latest .) and reach this backend at host.docker.internal:${PAI_PORT:-8000}.
+  #   docker compose -f compose.dev.yaml --profile cloud-servers up -d pai-provisioner
+  pai-provisioner:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.provisioner
+    image: pai-provisioner:dev
+    container_name: pai-provisioner
+    environment:
+      - PAI_PROVISIONER_TOKEN=${PAI_PROVISIONER_TOKEN:?set PAI_PROVISIONER_TOKEN in .env (openssl rand -hex 32)}
+      - PAI_PROVISIONER_IMAGE=${PAI_DEVICE_IMAGE:-pai-device:latest}
+      - PAI_PROVISIONER_RUNTIME=${PAI_PROVISIONER_RUNTIME:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:-999}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    profiles: [cloud-servers]    # no published ports: only the backend reaches it, on the compose network
+
   llm-server:
     image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
     container_name: pai-llm-server

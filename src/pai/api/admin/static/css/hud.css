@@ -54,11 +54,9 @@
 /* ---- tables ---- */
 table.data th { font-family: var(--font-hud); font-weight: 600; font-size: 12.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--text-dim); }
 table.data td code, .id { font-family: var(--font-mono); }
-.row-actions { display: inline-flex; gap: var(--s-2); justify-content: flex-end; flex-wrap: wrap; }
+.row-actions { display: inline-flex; gap: var(--s-2); justify-content: flex-end; flex-wrap: nowrap; }
 table.data td .sub-line { display: block; color: var(--text-faint); font-size: var(--fs-xs); margin-top: 2px; }
 table.data.dense td, table.data.dense th { padding-top: 7px; padding-bottom: 7px; }
-.table-scroll { overflow: auto; max-height: calc(100vh - 290px); }
-.table-scroll table.data thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-2); }
 
 /* ---- forms & modals ---- */
 .dialog { border-color: var(--accent-line-strong); background: linear-gradient(135deg, var(--bg-2), var(--bg-1)); position: relative; }
@@ -67,7 +65,6 @@ table.data.dense td, table.data.dense th { padding-top: 7px; padding-bottom: 7px
 .dialog .form-error { color: var(--danger); font-size: var(--fs-sm); min-height: 1.2em; }
 .field > label, label.lbl { font-family: var(--font-hud); font-weight: 600; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim); }
 label.check { display: flex; align-items: center; gap: var(--s-2); color: var(--text); cursor: pointer; }
-input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; }
 .input, .select, .textarea { background: rgba(16, 26, 46, 0.9); border-color: var(--pai-line); }
 .input:focus, .select:focus, .textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .input::placeholder { color: var(--text-faint); }

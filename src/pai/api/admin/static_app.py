@@ -22,7 +22,7 @@ SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-
 
 
 class AdminStaticFiles(StaticFiles):
-    """StaticFiles + security headers + cache policy (HTML revalidates, assets cache briefly)."""
+    """StaticFiles + security headers + cache policy (everything revalidates: a changed script shows on the next load, an unchanged one is a cheap 304)."""
 
     async def get_response(self, path: str, scope: Scope):
         response = await super().get_response(path, scope)
@@ -30,6 +30,5 @@ class AdminStaticFiles(StaticFiles):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
-        is_html = path in ("", ".", "index.html") or path.endswith(".html")
-        response.headers["Cache-Control"] = "no-cache" if is_html else "public, max-age=300"
+        response.headers["Cache-Control"] = "no-cache"          # StaticFiles sends ETag/Last-Modified, so unchanged files cost a 304
         return response

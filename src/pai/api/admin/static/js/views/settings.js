@@ -6,7 +6,7 @@ import { icon } from '../icons.js';
 import { get, post, api } from '../api.js';
 import { btn, busy, toast, confirmDialog, errorState, pageHead, callout, skeletonRows } from '../ui.js';
 import { modelPicker, describe } from '../model_picker.js';
-import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, providerPreset, readView, writeView } from '../settings_model.js';
+import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, providerPreset, readView, writeView, sectionIcon } from '../settings_model.js';
 
 const RISKY = ['security.', 'api.', 'admin.', 'database.', 'redis.'];
 
@@ -210,12 +210,16 @@ export async function mount(container, ctx) {
     return { mod, saved };
   }
   function renderNav() {
+    const navLeft = nav.scrollLeft;                                // the tab row scrolls on its own: rebuilding it must not reset it
     clear(nav);
     for (const s of tree) {
       const { mod, saved } = sectionCounts(s);
       nav.append(h('button', { class: 'set-nav-item', type: 'button', 'aria-current': String(section === s.key), 'data-section': s.key, onclick: () => { const switched = section !== s.key; section = s.key; renderBody(); if (switched) revealContent(); renderNav(); rememberView(); } },
-        h('span', {}, s.label), mod ? h('span', { class: 'badge hot' }, String(mod)) : saved ? h('span', { class: 'badge' }, String(saved)) : null));
+        icon(sectionIcon(s.key)), h('span', { class: 'set-nav-label' }, s.label), mod ? h('span', { class: 'badge hot' }, String(mod)) : saved ? h('span', { class: 'badge' }, String(saved)) : null));
     }
+    nav.scrollLeft = navLeft;
+    const cur = nav.querySelector('[aria-current="true"]');          // keep the open tab in view without moving the page
+    if (cur) { if (cur.offsetLeft < nav.scrollLeft) nav.scrollLeft = cur.offsetLeft - 8; else if (cur.offsetLeft + cur.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = cur.offsetLeft + cur.offsetWidth - nav.clientWidth + 8; }
   }
 
   function renderGroup(children, depth) {
@@ -256,7 +260,7 @@ export async function mount(container, ctx) {
     }
     const s = tree.find((x) => x.key === section);
     if (!s) return;
-    content.append(h('h3', { class: 'card-title' }, s.label), s.description ? h('p', { class: 'faint' }, s.description) : null, ...renderGroup(s.children, 0));
+    content.append(...[h('h3', { class: 'card-title' }, s.label), s.description ? h('p', { class: 'faint' }, s.description) : null, ...renderGroup(s.children, 0)].filter(Boolean));   // native append() would write the text "null"
   }
 
   function renderBanner() {
