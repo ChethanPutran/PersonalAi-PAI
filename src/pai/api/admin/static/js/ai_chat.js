@@ -20,7 +20,7 @@ export function reduce(state, event, data = {}) {
   const last = { ...messages[messages.length - 1], steps: [...(messages[messages.length - 1].steps || [])] };
   if (event === 'step') last.steps.push({ tool: data.tool, args: data.args || {}, thought: data.thought || '', ok: null });
   else if (event === 'result') { const i = last.steps.map((s) => s.ok).lastIndexOf(null); if (i >= 0) last.steps[i] = { ...last.steps[i], ok: !!data.ok, chars: data.chars }; }
-  else if (event === 'answer') { last.text = data.text || ''; last.status = 'done'; }
+  else if (event === 'answer') { last.text = data.text || ''; last.refs = Array.isArray(data.refs) ? data.refs : []; last.status = 'done'; }
   else if (event === 'error') { last.text = data.message || 'Something went wrong.'; last.status = 'error'; }
   messages[messages.length - 1] = last;
   return { messages, busy: event === 'step' || event === 'result' };
@@ -55,6 +55,9 @@ const LABELS = {
 export const stepLabel = (step) => (LABELS[step.tool] ? LABELS[step.tool](step.args || {}) : `Called ${step.tool}`);
 
 // ---- markdown subset: paragraphs, "- " lists, ``` fences, "#" headings, **bold**, `code`
+/** `path:line` for a code reference chip, and the text a Copy button puts on the clipboard. */
+export function refLabel(r) { return r.line ? `${r.path}:${r.line}` : r.path; }
+
 export function inline(text) {
   const out = []; const re = /(\*\*[^*]+\*\*|`[^`]+`)/g; let last = 0; let m;
   while ((m = re.exec(text))) {
@@ -79,4 +82,29 @@ export function parseBlocks(text) {
     blocks.push({ type: 'p', spans: inline(para.join(' ')) });
   }
   return blocks;
+}
+
+// ---- saving the conversation across page reloads (browser localStorage; cleared on sign-out) ----
+export const HISTORY_KEY = 'pai.admin.ai.v1';
+const KEEP_MESSAGES = 40; const KEEP_CHARS = 12000;
+
+/** What gets saved: the last messages, trimmed. Never a turn still working (no answer yet). */
+export function snapshot(state, traceId, open) {
+  const messages = state.messages.filter((m) => m.status !== 'working').slice(-KEEP_MESSAGES).map((m) => ({
+    role: m.role, text: String(m.text || '').slice(0, KEEP_CHARS), status: m.status || (m.role === 'user' ? undefined : 'done'),
+    steps: (m.steps || []).slice(0, 20).map((x) => ({ tool: x.tool, args: x.args || {}, thought: x.thought || '', ok: x.ok === null ? false : x.ok, chars: x.chars })),
+    refs: Array.isArray(m.refs) ? m.refs.slice(0, 12) : undefined }));
+  while (messages.length && messages[0].role !== 'user') messages.shift();       // roles must start with a question
+  while (messages.length && messages[messages.length - 1].role === 'user') messages.pop();   // a question whose answer never came
+  return { v: 1, messages, traceId: traceId || null, open: !!open };
+}
+
+/** Read a saved snapshot back; anything malformed gives a fresh conversation. */
+export function restore(raw) {
+  try {
+    const d = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!d || d.v !== 1 || !Array.isArray(d.messages)) return { state: initialState(), traceId: null, open: false };
+    const messages = d.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string');
+    return { state: { messages, busy: false }, traceId: typeof d.traceId === 'string' ? d.traceId : null, open: !!d.open };
+  } catch { return { state: initialState(), traceId: null, open: false }; }
 }

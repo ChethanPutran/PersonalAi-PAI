@@ -43,3 +43,23 @@ test('markdown becomes data: paragraphs, lists, fences, headings, bold and code;
   assert.deepEqual(b[4].spans, [{ t: 'text', v: '<script>alert(1)</script>' }]);       // plain text; the view uses textContent
   assert.deepEqual(parseBlocks(''), []); assert.deepEqual(inline('a'), [{ t: 'text', v: 'a' }]);
 });
+
+test('an answer keeps its code references, and a reference reads as path:line', async () => {
+  const { refLabel } = await import('../../../src/pai/api/admin/static/js/ai_chat.js');
+  const s = reduce(begin(initialState(), 'q'), 'answer', { text: 'x', refs: [{ path: 'a/b.py', line: 3 }, { path: 'c.md', line: null }] });
+  assert.deepEqual(s.messages[1].refs.map(refLabel), ['a/b.py:3', 'c.md']);
+  assert.deepEqual(reduce(begin(initialState(), 'q'), 'answer', { text: 'x' }).messages[1].refs, []);
+});
+
+test('the conversation survives a reload: saved without unfinished turns, restored as it was, bad data gives a fresh chat', async () => {
+  const { snapshot, restore } = await import('../../../src/pai/api/admin/static/js/ai_chat.js');
+  let s = begin(initialState(), 'why?'); s = reduce(s, 'step', { tool: 'trace_steps', args: { trace_id: 't' } });
+  s = reduce(s, 'answer', { text: 'Because.', refs: [{ path: 'a.py', line: 2 }] }); s = finish(s);
+  s = begin(s, 'and now?');                                        // still working: must not be saved
+  const saved = JSON.parse(JSON.stringify(snapshot(s, 'tr1', true)));
+  assert.equal(saved.messages.length, 2); assert.equal(saved.messages[1].text, 'Because.');
+  const back = restore(JSON.stringify(saved));
+  assert.equal(back.traceId, 'tr1'); assert.equal(back.open, true); assert.equal(back.state.busy, false);
+  assert.equal(back.state.messages[1].refs[0].path, 'a.py'); assert.equal(back.state.messages[1].steps[0].tool, 'trace_steps');
+  for (const bad of ['not json', '{"v":2}', 'null', '{"v":1,"messages":5}']) assert.equal(restore(bad).state.messages.length, 0);
+});

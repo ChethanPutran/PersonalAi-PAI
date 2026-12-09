@@ -15,7 +15,10 @@ tools.py (READ-ONLY): list_traces, trace_steps, trace_errors, trace_graph, diagn
 source.py (READ-ONLY): search_code, read_source
 ```
 
-Events: `step` {tool,args,thought}, `result` {tool,ok,chars}, then `answer` {text} or `error` {message}.
+Events: `step` {tool,args,thought}, `result` {tool,ok,chars}, then `answer` {text, refs?} or `error` {message}.
+`refs` are the `path:line` references in the answer, kept only for source files the assistant really read or found (no invented
+paths); the bot shows them as copyable chips. The bot also has Copy buttons (whole answer, each code block) and keeps the
+conversation in the browser's localStorage (`pai.admin.ai.v1`, last 40 messages) across reloads; sign-out clears it.
 
 ## Rules
 

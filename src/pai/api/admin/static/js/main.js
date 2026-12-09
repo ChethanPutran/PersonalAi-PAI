@@ -198,7 +198,7 @@ function stopLive() {
   current?.unmount?.(); current = null; started = false;
 }
 
-function signOut() { session.clear(); renderLogin('Signed out.'); }
+function signOut() { import('./ai_widget.js').then((m) => m.forgetAiHistory()).catch(() => {}); session.clear(); renderLogin('Signed out.'); }
 
 async function start() {
   if (started) return;

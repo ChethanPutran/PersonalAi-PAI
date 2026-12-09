@@ -43,6 +43,38 @@ def _salvage_answer(raw: str) -> str:
     return body.replace("\\n", "\n").replace('\\"', '"').replace("\\t", "\t").strip()
 
 
+_REF = re.compile(r"(?<![\w/.-])((?:src|device|prompts|plugin_registry|frontend|tests|docs|config)/[\w./-]+\.\w+|CLAUDE\.md|pyproject\.toml)(?::(\d+)(?:-(\d+))?)?")
+
+
+def _note_files(body: str, seen_files: Dict[str, int]) -> None:
+    """Remember which source files a read_source / search_code result showed (the only files an answer may point to)."""
+    try:
+        data = json.loads(body.split("\n… [cut:")[0])
+    except ValueError:
+        return
+    if isinstance(data, dict) and data.get("path"):
+        seen_files[str(data["path"])] = int(data.get("total_lines") or 10 ** 6)
+    for m in (data.get("matches") if isinstance(data, dict) else None) or []:
+        if isinstance(m, dict) and m.get("path"):
+            seen_files.setdefault(str(m["path"]), 10 ** 6)
+
+
+def code_refs(text: str, seen_files: Dict[str, int]) -> List[Dict[str, Any]]:
+    """`path:line` references in an answer, kept only for files the assistant really looked at (no invented paths)."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for m in _REF.finditer(text or ""):
+        path = m.group(1)
+        if path not in seen_files:
+            continue
+        line = int(m.group(2)) if m.group(2) else None
+        if line is not None and not 1 <= line <= seen_files[path]:
+            line = None
+        ref = out.setdefault(path, {"path": path, "line": line})
+        if ref["line"] is None:
+            ref["line"] = line
+    return list(out.values())[:12]
+
+
 class AdminAssistant:
     def __init__(self, *, llm_router: Any, prompts: Any, prompt_guard: Any = None,
                  tools: Callable[[], Dict[str, AdminTool]]) -> None:
@@ -74,6 +106,7 @@ class AdminAssistant:
 
         deadline = time.monotonic() + MAX_SECONDS
         steps, format_errors, seen = 0, 0, set()
+        seen_files: Dict[str, int] = {}                  # source files the tools actually showed -> their line count
         while True:
             force = steps >= MAX_STEPS
             if force:
@@ -94,11 +127,11 @@ class AdminAssistant:
                 call = parse_reply(raw)
             except ProtocolError as exc:
                 if raw.strip() and "{" not in raw:      # plain prose: take it as the answer rather than loop
-                    yield {"type": "answer", "text": self._clean(raw)}
+                    yield self._answer(self._clean(raw), seen_files)
                     return
                 salvaged = _salvage_answer(raw)         # an answer whose JSON broke on a raw newline/quote (a diff)
                 if salvaged:
-                    yield {"type": "answer", "text": self._clean(salvaged)}
+                    yield self._answer(self._clean(salvaged), seen_files)
                     return
                 format_errors += 1
                 if format_errors > MAX_FORMAT_ERRORS:
@@ -111,7 +144,7 @@ class AdminAssistant:
             if call.tool == "answer":
                 text = str(call.args.get("text") or "").strip()
                 if text:
-                    yield {"type": "answer", "text": self._clean(text)}
+                    yield self._answer(self._clean(text), seen_files)
                     return
                 messages += [LLMMessage("assistant", raw[:1000]), LLMMessage("user", "SYSTEM NOTE: the answer text was empty.")]
                 continue
@@ -130,8 +163,15 @@ class AdminAssistant:
             else:
                 seen.add(key)
                 body, ok = await self._run(tool, call.args)
+            if ok and call.tool in ("read_source", "search_code"):
+                _note_files(body, seen_files)
             yield {"type": "result", "tool": call.tool, "ok": ok, "chars": len(body)}
             messages.append(LLMMessage("user", self._observe(call.tool, body)))
+
+    @staticmethod
+    def _answer(text: str, seen_files: Dict[str, int]) -> Dict[str, Any]:
+        refs = code_refs(text, seen_files)
+        return {"type": "answer", "text": text, **({"refs": refs} if refs else {})}
 
     # ── internals ────────────────────────────────────────────────────────
     async def _complete(self, messages: List[LLMMessage]) -> str:

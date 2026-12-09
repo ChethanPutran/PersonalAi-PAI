@@ -216,3 +216,14 @@ def test_an_answer_whose_json_broke_on_a_raw_diff_is_still_delivered():
     raw = '{"thought": "x", "action": {"tool": "answer", "args": {"text": "Fix:\n```diff\n- a = \\"x\\"\n+ a = 1\n```"}}}'
     assert _salvage_answer(raw) == 'Fix:\n```diff\n- a = "x"\n+ a = 1\n```'
     assert _salvage_answer('{"action": {"tool": "search_code"}}') == ""
+
+
+def test_answer_references_are_kept_only_for_files_the_assistant_looked_at():
+    from pai.admin_ai.assistant import code_refs
+    seen = {"src/pai/watch/builtins.py": 120, "src/pai/transfer/builtins.py": 10 ** 6}
+    text = ("Change src/pai/watch/builtins.py:25 and src/pai/transfer/builtins.py. Also src/pai/invented/made_up.py:3, "
+            "and src/pai/watch/builtins.py:9999 (past the end).")
+    refs = code_refs(text, seen)
+    assert {"path": "src/pai/watch/builtins.py", "line": 25} in refs
+    assert {"path": "src/pai/transfer/builtins.py", "line": None} in refs
+    assert all("invented" not in r["path"] for r in refs) and len(refs) == 2

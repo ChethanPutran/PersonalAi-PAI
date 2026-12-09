@@ -6,7 +6,7 @@ import { streamPost } from './api.js';
 import { btn } from './ui.js';
 import { icon } from './icons.js';
 import { shortId } from './format.js';
-import { initialState, begin, reduce, finish, historyFor, stepLabel, parseBlocks, suggestions } from './ai_chat.js';
+import { initialState, begin, reduce, finish, historyFor, stepLabel, parseBlocks, suggestions, refLabel, HISTORY_KEY, snapshot, restore } from './ai_chat.js';
 
 // The request a route is about: #/traces/<id> or #/graph/<id>.
 export function traceFromHash(hash) {
@@ -14,8 +14,32 @@ export function traceFromHash(hash) {
   return m ? decodeURIComponent(m[2]) : null;
 }
 
+// Copy text to the clipboard (the async API needs a secure context; the fallback covers plain http on a LAN).
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
+  const ta = h('textarea', { class: 'ai-copy-buffer', 'aria-hidden': 'true', tabindex: '-1' }); ta.value = text;
+  document.body.append(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove(); return ok;
+}
+function copyBtn(label, getText, title) {
+  const b = btn(label, { size: 'sm', variant: 'ghost', ic: 'code', title: title || 'Copy' }); b.classList.add('ai-copy');
+  b.addEventListener('click', async () => {
+    const span = b.querySelector('span'); const old = span ? span.textContent : '';
+    const ok = await copyText(getText());
+    if (span) { span.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => { span.textContent = old; }, 1500); }
+  });
+  return b;
+}
+
+/** Forget the saved conversation (sign-out: the next person on this browser must not see it). */
+export function forgetAiHistory() { try { localStorage.removeItem(HISTORY_KEY); } catch { /* storage unavailable */ } }
+
 export function mountAiWidget(root, { navigate }) {
-  let state = initialState(); let traceId = traceFromHash(location.hash); let dismissed = null; let abort = null; let open = false;
+  let saved = { state: initialState(), traceId: null, open: false };
+  try { saved = restore(localStorage.getItem(HISTORY_KEY)); } catch { /* storage unavailable */ }
+  let state = saved.state; let traceId = traceFromHash(location.hash) || saved.traceId; let dismissed = null; let abort = null; let open = false;
+  const save = () => { try { localStorage.setItem(HISTORY_KEY, JSON.stringify(snapshot(state, traceId, open))); } catch { /* full or blocked: keep working */ } };
 
   const transcript = h('div', { class: 'ai-transcript', id: 'ai-transcript', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation' });
   const input = h('textarea', { class: 'input', id: 'ai-input', rows: '2', placeholder: 'Ask about an error, a request or a device…', 'aria-label': 'Your question',
@@ -32,7 +56,7 @@ export function mountAiWidget(root, { navigate }) {
 
   function toggle(v) {
     open = v; panel.classList.toggle('hidden', !v); fab.classList.toggle('open', v); fab.setAttribute('aria-expanded', String(v));
-    if (v) { followRoute(); render(); input.focus(); }
+    if (v) { followRoute(); render(); input.focus(); } else save();
   }
   // Following the page: opening a request or its graph scopes the bot to it, unless the user dismissed that scope.
   function followRoute() {
@@ -54,7 +78,7 @@ export function mountAiWidget(root, { navigate }) {
     return list.map((sp) => (sp.t === 'b' ? h('strong', {}, sp.v) : sp.t === 'code' ? h('code', {}, sp.v) : sp.v));
   }
   function body(text) {
-    return parseBlocks(text).map((b) => (b.type === 'code' ? h('pre', { class: 'code' }, b.text)
+    return parseBlocks(text).map((b) => (b.type === 'code' ? h('div', { class: 'ai-code' }, copyBtn('Copy', () => b.text, 'Copy this code'), h('pre', { class: 'code' }, b.text))
       : b.type === 'ul' ? h('ul', {}, b.items.map((it) => h('li', {}, spans(it))))
       : b.type === 'h' ? h('h3', {}, spans(b.spans)) : h('p', {}, spans(b.spans))));
   }
@@ -65,10 +89,13 @@ export function mountAiWidget(root, { navigate }) {
         h('ul', {}, m.steps.map((s) => h('li', { class: s.ok === false ? 'bad' : '' }, `${s.ok === null ? '…' : s.ok ? '✓' : '✕'} ${stepLabel(s)}`, s.thought ? h('span', { class: 'faint' }, ` — ${s.thought}`) : null))))
       : null;
     return h('div', { class: `ai-msg assistant ${m.status || ''}` }, h('div', { class: 'ai-bubble' }, steps,
-      m.status === 'working' && !m.text ? h('div', { class: 'faint' }, (m.steps || []).length ? '' : 'Thinking…') : h('div', { class: m.status === 'error' ? 'callout danger' : 'ai-answer' }, body(m.text))));
+      m.status === 'working' && !m.text ? h('div', { class: 'faint' }, (m.steps || []).length ? '' : 'Thinking…') : h('div', { class: m.status === 'error' ? 'callout danger' : 'ai-answer' }, body(m.text)),
+      m.status === 'done' && (m.refs || []).length ? h('div', { class: 'ai-refs' }, h('span', { class: 'faint' }, 'Code to look at:'),
+        m.refs.map((r) => copyBtn(refLabel(r), () => refLabel(r), 'Copy this reference'))) : null,
+      m.status === 'done' ? h('div', { class: 'ai-actions' }, copyBtn('Copy answer', () => m.text, 'Copy the whole answer as markdown')) : null));
   }
   function render() {
-    renderScope(); clear(transcript); if (!open) return;
+    renderScope(); clear(transcript); if (!state.busy) save(); if (!open) return;
     if (!state.messages.length) {
       transcript.append(h('div', { class: 'ai-empty' }, h('p', { class: 'faint' }, 'Try one of these:'),
         h('div', { class: 'row' }, suggestions(traceId).map((q) => h('button', { class: 'filter-chip', type: 'button', onclick: () => send(q) }, q)))));
@@ -98,6 +125,7 @@ export function mountAiWidget(root, { navigate }) {
   function stop() { abort?.abort(); }
   const safeJson = (t) => { try { return JSON.parse(t); } catch { return {}; } };
 
+  if (saved.open) toggle(true);                       // the panel was open before the reload
   return {
     open(id) { if (id) { traceId = id; dismissed = null; } toggle(true); },
   };
