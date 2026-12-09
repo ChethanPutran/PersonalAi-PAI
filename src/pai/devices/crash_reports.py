@@ -81,7 +81,11 @@ class CrashReportStore:
         now = self._clock()
         rec = {"id": f"crash_{uuid.uuid4().hex[:12]}", "user_id": user_id, "device_id": device_id,
                "received_at": now, **clean_report(raw)}
-        path = folder / f"{int(now * 1000):015d}-{rec['id']}.json"
+        stamp = int(now * 1000)
+        existing = sorted(folder.glob("*.json"))
+        if existing:  # two reports in one millisecond must still sort in arrival order
+            stamp = max(stamp, int(existing[-1].name.split("-", 1)[0]) + 1)
+        path = folder / f"{stamp:015d}-{rec['id']}.json"
         path.write_text(json.dumps(rec))
         path.chmod(0o600)
         self._trim(folder, now)

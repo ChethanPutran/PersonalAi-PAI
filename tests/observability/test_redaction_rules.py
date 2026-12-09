@@ -52,3 +52,31 @@ async def test_the_state_snapshot_copies_only_named_fields_never_a_credential():
         assert leak not in text
     assert set(snap["devices"][0]) == {"id", "name", "status", "platform", "app_version", "allow_remote_install",
                                        "allow_remote_invoke"}
+def test_a_blob_kept_for_view_complete_is_redacted_even_when_a_caller_skips_the_tracer(tmp_path):
+    from pai.observability.store import TraceStore
+    store = TraceStore(persist_dir=str(tmp_path))
+    ref = store.put_blob("tr1", "long output ... password=hunter2 ... Bearer abcdefghijklmnopqrstuvwx ... end")
+    full = store.get_blob("tr1", ref)
+    assert "hunter2" not in full and "abcdefghijklmnop" not in full and full.endswith("end")
+    assert "hunter2" not in next(tmp_path.rglob("*.txt")).read_text()             # nor on disk
+
+
+async def test_the_router_decision_record_has_only_ids_ranks_and_reasons(monkeypatch):
+    from pai.observability.store import TraceStore
+    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    import sys
+    sys.path.insert(0, "tests/orchestration")
+    from test_router_decision_record import _router
+    store = TraceStore(persist_dir=None)
+    previous = get_tracer()
+    set_tracer(Tracer(store))
+    try:
+        with get_tracer().start_trace("t", trace_id="tr"):
+            await _router(monkeypatch).resolve(capability="files.write", user_id="u1")
+    finally:
+        set_tracer(previous)
+    span = next(e for e in store.get_trace("tr") if e.name == "router.resolve" and e.kind == "span.end")
+    decision = span.attributes["decision"]
+    assert set(decision) == {"ranked_by", "preferred_device_id", "candidates", "rejected"}
+    assert set(decision["candidates"][0]) == {"rank", "device_id", "plugin_id", "executor_id", "plugin_version", "score"}
+    assert all(set(r) <= {"device", "plugin", "reason"} for r in decision["rejected"])

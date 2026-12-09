@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 
 from pai.observability.events import TraceEvent, TraceSummary
+from pai.observability.redact import redact_text
 
 
 # Cap the write queue so a slow disk can't grow memory unboundedly.
@@ -365,7 +366,7 @@ class TraceStore:
         """Keep the complete text of a value the event stores cut; returns its reference (None if unsafe id)."""
         if not _SAFE.fullmatch(trace_id or ""):
             return None
-        text = text[:_BLOB_MAX_CHARS]
+        text = redact_text(text[:_BLOB_MAX_CHARS])      # the tracer redacts first; this keeps a direct caller honest too
         ref = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:16]
         key = (trace_id, ref)
         if key in self._blob_cache:
