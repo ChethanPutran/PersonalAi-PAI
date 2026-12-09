@@ -115,7 +115,7 @@ export async function mount(container, ctx) {
     if (snapError && !snap) { showCanvasMessage(errorState(snapError, loadSnapshot)); return; }
     if (!snap) { showCanvasMessage(h('div', { class: 'state' }, h('div', { class: 'skeleton skel-stat' }))); return; }
     clearCanvasMessage();
-    title.append(statusChip(snap.status), snap.recovered ? h('span', { class: 'chip paused', title: 'The server restarted while this run was live. Its tasks were re-queued and keep running; tasks that had not started cannot start any more.' }, 'recovered after restart') : null, h('span', { class: 'mono' }, runLabel(snap)), h('span', { class: 'faint' }, `${fmtDuration(snap.duration_ms)}`));
+    title.append(...[statusChip(snap.status), snap.recovered ? h('span', { class: 'chip paused', title: 'The server restarted while this run was live. Its tasks were re-queued and keep running; tasks that had not started cannot start any more.' }, 'recovered after restart') : null, h('span', { class: 'mono' }, runLabel(snap)), h('span', { class: 'faint' }, `${fmtDuration(snap.duration_ms)}`)].filter(Boolean));
     COUNT_ORDER.filter((k) => snap.counts[k]).forEach((k) => toolbarCounts.append(h('span', { class: `count ${k}` }, `${snap.counts[k]} ${k}`)));
     if (snap.status === 'running') {
       const k = btn('Kill run', { variant: 'danger', size: 'sm', ic: 'stop', onclick: () => killRun(k) });

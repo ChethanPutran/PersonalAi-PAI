@@ -260,7 +260,7 @@ export async function mount(container, ctx) {
     }
     const s = tree.find((x) => x.key === section);
     if (!s) return;
-    content.append(h('h3', { class: 'card-title' }, s.label), s.description ? h('p', { class: 'faint' }, s.description) : null, ...renderGroup(s.children, 0));
+    content.append(...[h('h3', { class: 'card-title' }, s.label), s.description ? h('p', { class: 'faint' }, s.description) : null, ...renderGroup(s.children, 0)].filter(Boolean));   // native append() would write the text "null"
   }
 
   function renderBanner() {
