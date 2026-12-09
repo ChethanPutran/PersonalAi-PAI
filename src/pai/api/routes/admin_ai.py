@@ -18,10 +18,18 @@ class Turn(BaseModel):
     content: str = Field(max_length=8000)
 
 
+class PageContext(BaseModel):
+    """What the admin is looking at: the tab and its visible text (data, never instructions)."""
+    title: str = Field(default="", max_length=120)
+    route: str = Field(default="", max_length=200)
+    text: str = Field(default="", max_length=12000)
+
+
 class AskBody(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     trace_id: Optional[str] = Field(default=None, max_length=80)      # the request the admin is looking at
     history: List[Turn] = Field(default_factory=list, max_length=20)
+    page: Optional[PageContext] = None                                 # the tab on screen right now
 
 
 def _sse(event: str, data: Dict[str, Any]) -> str:
@@ -41,7 +49,8 @@ async def ask(body: AskBody, request: Request, admin_id: str = Depends(get_curre
     async def events() -> AsyncIterator[str]:
         yield "retry: 3000\n\n"
         async for ev in assistant.ask(user_id=admin_id, question=body.question, trace_id=body.trace_id,
-                                      history=[t.model_dump() for t in body.history]):
+                                      history=[t.model_dump() for t in body.history],
+                                      page=body.page.model_dump() if body.page else None):
             yield _sse(ev.pop("type"), ev)
 
     return StreamingResponse(events(), media_type="text/event-stream",
