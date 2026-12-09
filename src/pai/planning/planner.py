@@ -144,7 +144,7 @@ class Planner(Lifecycle):
                     if replans >= MAX_REPLANS:
                         raise
                     replans += 1
-                    feedback = [str(exc)]
+                    feedback = list(getattr(exc, "problems", None) or []) or [str(exc)]
                     span.set_attribute(f"replan_for_validation_{replans}", str(exc)[:300])
                     logger.info("Plan rejected ({}); re-planning ({}/{})", exc, replans, MAX_REPLANS)
                     await self._status(context, "Adjusting the plan...")

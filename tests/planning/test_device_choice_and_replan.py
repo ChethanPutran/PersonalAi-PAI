@@ -150,6 +150,28 @@ def test_broken_json_becomes_a_correction_that_says_what_to_fix():
     assert "not valid JSON" in msg and "WHOLE value of a parameter" in msg and "line 1" in msg
 
 
+def test_every_broken_task_is_reported_in_one_pass_and_a_later_ref_to_one_is_not_blamed_again():
+    raw = [
+        {"id": "a", "capability": "nope.one", "parameters": {}},
+        {"id": "b", "capability": "files.write", "parameters": {"path": "/x", "content": "x", "device": "mars"}},
+        {"id": "c", "capability": "nope.two", "parameters": {}},
+        {"id": "d", "capability": "time.now", "parameters": {}, "depends_on": ["a"]},        # a failed: not "unknown"
+        {"id": "e", "capability": "time.now", "parameters": {}, "depends_on": ["ghost"]},    # truly unknown
+    ]
+    with pytest.raises(PlanValidationError) as e:
+        normalize(raw)
+    problems = e.value.problems
+    assert len(problems) == 3 and "nope.one" in problems[0] and "nope.two" in problems[1] and "ghost" in problems[2]
+    assert "ghost" in str(e.value) and "unknown task 'a'" not in str(e.value)
+
+
+def test_the_planner_hands_every_problem_to_the_next_attempt_separately():
+    err = PlanValidationError("p1; p2", problems=["p1", "p2"])
+    dec = _Decomposer(err, ok())
+    asyncio.run(_planner(dec).create_plan("what time is it", {"user_id": "u"}))
+    assert dec.calls[1]["feedback"] == ["p1", "p2"]
+
+
 def test_decompose_wraps_any_validation_failure_as_plan_validation_error():
     assert issubclass(PlanValidationError, ValueError)
     with pytest.raises(PlanValidationError):

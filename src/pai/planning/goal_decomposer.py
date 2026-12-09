@@ -136,11 +136,19 @@ _COMPOSE_WORDING = re.compile(
     r"\b(write|compose|draft|generate|create|make|type|put|add|list|note|jot)\b", re.I)
 
 
+MAX_PROBLEMS = 6      # problems named in one correction note (the prompt shows at most 5; see _plan_feedback_text)
+
+
 class PlanValidationError(ValueError):
     """The model's plan broke a rule (unknown capability, wrong parameter, bad reference, unknown device ...).
 
     A ValueError, so callers that treat any invalid plan as fatal are unchanged; the Planner catches this one type to
-    plan again once with the message as feedback."""
+    plan again with the message as feedback. `problems` lists each broken point separately (one per task), so the
+    correction note names every one of them."""
+
+    def __init__(self, message: str = "", problems: Optional[List[str]] = None):
+        super().__init__(message)
+        self.problems: List[str] = list(problems or [])
 
 
 class DeviceCannotDo(PlanValidationError):
@@ -854,142 +862,154 @@ class GoalDecomposer(Lifecycle):
         tasks: List[TaskSpec] = []
         issues: List[ParameterIssue] = []
         seen_ids: set[str] = set()
+        problems: List[str] = []              # every broken task, reported together (see MAX_PROBLEMS)
+        failed_ids: set[str] = set()          # tasks that did not make it into `tasks`: refs to them are not checked again
 
         for index, raw in enumerate(raw_tasks):
-            if not isinstance(raw, dict):
-                raise ValueError(f"Invalid task at index {index}")
+            try:
+                if not isinstance(raw, dict):
+                    raise ValueError(f"Invalid task at index {index}")
 
-            capability = raw.get("capability")
-            if not capability:
-                raise ValueError(f"Task {index} has no capability")
-            # A model (or an old conversation) may still write the retired form: chat.reply with intent=clarify.
-            if capability == CHAT_CAPABILITY_ID and isinstance(raw.get("parameters"), dict) \
-                    and raw["parameters"].get("intent") == "clarify":
-                capability = CHAT_ASK_CAPABILITY_ID
+                capability = raw.get("capability")
+                if not capability:
+                    raise ValueError(f"Task {index} has no capability")
+                # A model (or an old conversation) may still write the retired form: chat.reply with intent=clarify.
+                if capability == CHAT_CAPABILITY_ID and isinstance(raw.get("parameters"), dict) \
+                        and raw["parameters"].get("intent") == "clarify":
+                    capability = CHAT_ASK_CAPABILITY_ID
 
-            if capability not in available:
-                raise ValueError(
-                    f"Task {index} ({raw.get('id') or f'task_{index+1}'}) "
-                    f"requested capability {capability!r}, which is not "
-                    f"available for this user. Available: "
-                    f"{sorted(available.keys())}"
+                if capability not in available:
+                    raise ValueError(
+                        f"Task {index} ({raw.get('id') or f'task_{index+1}'}) "
+                        f"requested capability {capability!r}, which is not "
+                        f"available for this user. Available: "
+                        f"{sorted(available.keys())}"
+                    )
+
+                task_id = raw.get("id") or f"task_{index + 1}"
+                if task_id in seen_ids:
+                    raise ValueError(f"Duplicate task id {task_id!r}")
+                seen_ids.add(task_id)
+
+                schema = available[capability].get("parameters") or {}
+                params_raw = raw.get("parameters") or raw.get("params") or {}
+                params_in = dict(params_raw) if isinstance(params_raw, dict) else {}
+                if capability in CHAT_CAPABILITY_IDS:
+                    params_in.pop("intent", None)                  # retired parameter: the capability says what it is
+
+                # The reply step is handed every earlier result anyway, and a reference can never fill a chat parameter.
+                # A model that writes one (e.g. `text: {"$ref": ...}`) means "tell the user this": keep the order, drop the
+                # reference, rather than reject a plan whose intent is clear.
+                reply_waits_for: List[str] = []
+                if capability in CHAT_CAPABILITY_IDS and allow_references:
+                    try:
+                        chat_refs = find_refs(params_in)
+                    except RefError:
+                        chat_refs = {}
+                    for pname, r in chat_refs.items():
+                        params_in.pop(pname, None)
+                        reply_waits_for.append(r.task)
+
+                # References to an earlier task's output are set aside: they have no value yet, so the schema
+                # checks below run on the other parameters, and a referenced one counts as given.
+                refs = GoalDecomposer._task_references(task_id, capability, params_in, schema, allow_references)
+                for param, r in refs.items():
+                    if r.task in failed_ids:
+                        continue                         # its producer was already reported; nothing to compare against
+                    producer = next((t.capability for t in tasks if t.id == r.task), None)
+                    why = file_reference_problem(producer, capability, param, r.pointer)
+                    if why:
+                        raise ValueError(f"Task {task_id}: {why}")
+                    # A producer that declares its result shape: the path must exist there and its type must fit.
+                    shape = (available.get(producer) or {}).get("output") if producer else None
+                    want = ((schema.get("properties") or {}).get(param) or {}).get("type")
+                    why = output_reference_problem(shape, r.pointer, want)
+                    if why:
+                        raise ValueError(f"Task {task_id}: {param!r} reads {r.task}: {why}")
+                val_schema = GoalDecomposer._schema_without(schema, set(refs))
+                params_in = {k: v for k, v in params_in.items() if k not in refs}
+                params = GoalDecomposer._coerce_params(params_in, val_schema)
+
+                # Missing / invalid required-or-enum values are the user's to decide, not ours to
+                # guess: collect them and ask (defaults still win; enum case is forgiven).
+                params, found = GoalDecomposer._resolve_parameter_issues(
+                    task_id, capability, params, val_schema)
+                if found:
+                    issues.extend(found)
+                    continue
+
+                # Validate parameters against the capability schema.
+                GoalDecomposer._validate_params(capability, params, val_schema)
+
+                # Check domain-level preconditions (e.g., shell command prefix).
+                plugin_metadata = available[capability].get("metadata") or {}
+                GoalDecomposer._check_precondition(
+                    capability, params, val_schema, plugin_metadata
                 )
+                params.update({k: r.to_dict() for k, r in refs.items()})
 
-            task_id = raw.get("id") or f"task_{index + 1}"
-            if task_id in seen_ids:
-                raise ValueError(f"Duplicate task id {task_id!r}")
-            seen_ids.add(task_id)
+                # Execution metadata is owned by the capability manifest. Whatever the LLM wrote
+                # in "type" / "timeout" is ignored: an adversarial or sloppy plan can neither turn
+                # a stream into a one-shot nor lift a deadline.
+                if raw.get("type") is not None or raw.get("timeout") is not None:
+                    logger.debug("Planner supplied type/timeout for {}; ignored (manifest wins)",
+                                 capability)
+                entry = available[capability]
+                task_type = GoalDecomposer._manifest_task_type(entry)
 
-            schema = available[capability].get("parameters") or {}
-            params_raw = raw.get("parameters") or raw.get("params") or {}
-            params_in = dict(params_raw) if isinstance(params_raw, dict) else {}
-            if capability in CHAT_CAPABILITY_IDS:
-                params_in.pop("intent", None)                  # retired parameter: the capability says what it is
+                name = raw.get("name")
+                if not name or not isinstance(name, str):
+                    name = f"{capability}_task"
 
-            # The reply step is handed every earlier result anyway, and a reference can never fill a chat parameter.
-            # A model that writes one (e.g. `text: {"$ref": ...}`) means "tell the user this": keep the order, drop the
-            # reference, rather than reject a plan whose intent is clear.
-            reply_waits_for: List[str] = []
-            if capability in CHAT_CAPABILITY_IDS and allow_references:
-                try:
-                    chat_refs = find_refs(params_in)
-                except RefError:
-                    chat_refs = {}
-                for pname, r in chat_refs.items():
-                    params_in.pop(pname, None)
-                    reply_waits_for.append(r.task)
+                spec_kwargs: Dict[str, Any] = {}
+                if entry.get("timeout_seconds"):
+                    spec_kwargs["timeout"] = float(entry["timeout_seconds"])
+                if entry.get("retryable") is not None:
+                    spec_kwargs["retryable"] = bool(entry["retryable"])
 
-            # References to an earlier task's output are set aside: they have no value yet, so the schema
-            # checks below run on the other parameters, and a referenced one counts as given.
-            refs = GoalDecomposer._task_references(task_id, capability, params_in, schema, allow_references)
-            for param, r in refs.items():
-                producer = next((t.capability for t in tasks if t.id == r.task), None)
-                why = file_reference_problem(producer, capability, param, r.pointer)
-                if why:
-                    raise ValueError(f"Task {task_id}: {why}")
-                # A producer that declares its result shape: the path must exist there and its type must fit.
-                shape = (available.get(producer) or {}).get("output") if producer else None
-                want = ((schema.get("properties") or {}).get(param) or {}).get("type")
-                why = output_reference_problem(shape, r.pointer, want)
-                if why:
-                    raise ValueError(f"Task {task_id}: {param!r} reads {r.task}: {why}")
-            val_schema = GoalDecomposer._schema_without(schema, set(refs))
-            params_in = {k: v for k, v in params_in.items() if k not in refs}
-            params = GoalDecomposer._coerce_params(params_in, val_schema)
+                preferred = GoalDecomposer._resolve_device(task_id, capability, raw.get("device"), entry, devices or [])
+                if preferred:
+                    spec_kwargs["preferred_device"] = preferred
 
-            # Missing / invalid required-or-enum values are the user's to decide, not ours to
-            # guess: collect them and ask (defaults still win; enum case is forgiven).
-            params, found = GoalDecomposer._resolve_parameter_issues(
-                task_id, capability, params, val_schema)
-            if found:
-                issues.extend(found)
-                continue
+                depends_on = list(raw.get("depends_on") or [])
+                depends_on += [t for t in dict.fromkeys(reply_waits_for) if t not in depends_on]
+                if refs:
+                    # Reading another task's output means waiting for it; and the schema's declared type per
+                    # referenced parameter is kept so the value can be checked when it exists. Set here from the
+                    # capability schema, never from what the model wrote.
+                    depends_on += [t for t in dict.fromkeys(r.task for r in refs.values()) if t not in depends_on]
+                    props = (schema.get("properties") if isinstance(schema, dict) else None) or {}
+                    spec_kwargs["metadata"] = {EXPECTED_TYPES_KEY: {
+                        k: props[k]["type"] for k in refs if isinstance(props.get(k), dict) and isinstance(props[k].get("type"), str)}}
 
-            # Validate parameters against the capability schema.
-            GoalDecomposer._validate_params(capability, params, val_schema)
-
-            # Check domain-level preconditions (e.g., shell command prefix).
-            plugin_metadata = available[capability].get("metadata") or {}
-            GoalDecomposer._check_precondition(
-                capability, params, val_schema, plugin_metadata
-            )
-            params.update({k: r.to_dict() for k, r in refs.items()})
-
-            # Execution metadata is owned by the capability manifest. Whatever the LLM wrote
-            # in "type" / "timeout" is ignored: an adversarial or sloppy plan can neither turn
-            # a stream into a one-shot nor lift a deadline.
-            if raw.get("type") is not None or raw.get("timeout") is not None:
-                logger.debug("Planner supplied type/timeout for {}; ignored (manifest wins)",
-                             capability)
-            entry = available[capability]
-            task_type = GoalDecomposer._manifest_task_type(entry)
-
-            name = raw.get("name")
-            if not name or not isinstance(name, str):
-                name = f"{capability}_task"
-
-            spec_kwargs: Dict[str, Any] = {}
-            if entry.get("timeout_seconds"):
-                spec_kwargs["timeout"] = float(entry["timeout_seconds"])
-            if entry.get("retryable") is not None:
-                spec_kwargs["retryable"] = bool(entry["retryable"])
-
-            preferred = GoalDecomposer._resolve_device(task_id, capability, raw.get("device"), entry, devices or [])
-            if preferred:
-                spec_kwargs["preferred_device"] = preferred
-
-            depends_on = list(raw.get("depends_on") or [])
-            depends_on += [t for t in dict.fromkeys(reply_waits_for) if t not in depends_on]
-            if refs:
-                # Reading another task's output means waiting for it; and the schema's declared type per
-                # referenced parameter is kept so the value can be checked when it exists. Set here from the
-                # capability schema, never from what the model wrote.
-                depends_on += [t for t in dict.fromkeys(r.task for r in refs.values()) if t not in depends_on]
-                props = (schema.get("properties") if isinstance(schema, dict) else None) or {}
-                spec_kwargs["metadata"] = {EXPECTED_TYPES_KEY: {
-                    k: props[k]["type"] for k in refs if isinstance(props.get(k), dict) and isinstance(props[k].get("type"), str)}}
-
-            task = TaskSpec(
-                id=task_id,
-                type=task_type,
-                name=name,
-                capability=capability,
-                parameters=params,
-                depends_on=depends_on,
-                **spec_kwargs,
-            )
-            tasks.append(task)
-
-        if issues:
-            raise ClarificationNeeded(issues)
+                task = TaskSpec(
+                    id=task_id,
+                    type=task_type,
+                    name=name,
+                    capability=capability,
+                    parameters=params,
+                    depends_on=depends_on,
+                    **spec_kwargs,
+                )
+                tasks.append(task)
+            except (ClarificationNeeded, PlanValidationError):
+                raise                                   # these have their own handling (a question, a device)
+            except ValueError as exc:
+                # Keep going: report EVERY broken task at once, so one correction pass can fix them all.
+                problems.append(str(exc))
+                failed_ids.add(str((raw.get("id") if isinstance(raw, dict) else None) or f"task_{index + 1}"))
 
         task_ids = {t.id for t in tasks}
         for task in tasks:
             for dep in task.depends_on:
-                if dep not in task_ids:
-                    raise ValueError(
-                        f"Task {task.id} depends on unknown task {dep!r}"
-                    )
+                if dep not in task_ids and dep not in failed_ids:
+                    problems.append(f"Task {task.id} depends on unknown task {dep!r}")
+        if problems:
+            # Questions for the user wait: the model must fix its own mistakes first.
+            unique = list(dict.fromkeys(problems))[:MAX_PROBLEMS]
+            raise PlanValidationError("; ".join(unique), problems=unique)
+        if issues:
+            raise ClarificationNeeded(issues)
 
         return tasks
 
