@@ -7,6 +7,10 @@ import pytest
 
 from pai.admin_ai import AdminAssistant, ToolError, build_tools, render_catalog
 from pai.admin_ai.assistant import MAX_STEPS
+from pai.admin_ai.source import SourceReader
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
 from pai.config.models.prompts import PromptRegistryConfig, PromptsGuardConfig
 from pai.prompts.registry import PromptRegistry
 from pai.security.guards.llm_guard import PromptGuard
@@ -46,6 +50,9 @@ def test_the_tools_are_read_only_and_the_catalog_lists_them_and_the_answer_tool(
     tools = build_tools(store=FakeStore())
     assert set(tools) == {"list_traces", "trace_steps", "trace_errors", "trace_graph", "diagnose", "devices"}
     assert not any(v in name for name in tools for v in ("write", "delete", "set", "enable", "retry", "approve", "run", "send"))
+    with_source = build_tools(store=FakeStore(), source=SourceReader(REPO))
+    assert set(with_source) - set(tools) == {"search_code", "read_source"}
+    assert not any(v in name for name in with_source for v in ("write", "delete", "set", "enable", "apply", "patch", "commit"))
     catalog = render_catalog(tools)
     assert "trace_steps" in catalog and "answer(" in catalog
 
@@ -167,3 +174,38 @@ def test_the_route_streams_steps_and_the_answer_for_an_admin_only(harness):
         assert harness.client.post("/api/v1/system/ai/ask", headers=harness.H, json={"question": "x", "history": [{"role": "system", "content": "x"}]}).status_code == 422
     finally:
         harness.ctx.admin_ai = real
+
+
+# ---------------------------------------------------------------- source (for suggested fixes)
+def test_source_search_and_read_are_numbered_bounded_and_stay_in_the_source_folders():
+    src = SourceReader(REPO)
+    hit = src.search({"query": "class FilesystemScope"})
+    assert hit["matches"][0]["path"] == "src/pai/security/scopes/filesystem.py"
+    got = src.read({"path": hit["matches"][0]["path"], "start": hit["matches"][0]["line"], "end": hit["matches"][0]["line"] + 2})
+    assert got["code"].splitlines()[0].startswith(f"{hit['matches'][0]['line']}: class FilesystemScope")
+    assert src.read({"path": "src/pai/security/scopes/filesystem.py"})["end"] - 1 < 160
+
+
+@pytest.mark.parametrize("path", ["../etc/passwd", "/etc/passwd", ".env", "config/overrides.yaml", "data/pai.db",
+                                  "src/pai/../../.env", ".git/config", "pyproject", "uv.lock"])
+def test_source_refuses_secrets_other_folders_and_traversal(path):
+    from pai.admin_ai.source import SourceError
+    with pytest.raises(SourceError):
+        SourceReader(REPO).read({"path": path})
+
+
+def test_secret_looking_values_in_source_are_masked(tmp_path):
+    (tmp_path / "src" / "pai").mkdir(parents=True)
+    (tmp_path / "src" / "pai" / "a.py").write_text('api_key = "sk-abcdefghijklmnop1234"\npassword: hunter2hunter2\nx = 1\n')
+    out = SourceReader(tmp_path).read({"path": "src/pai/a.py"})["code"]
+    assert "hunter2" not in out and "sk-abcdef" not in out and "x = 1" in out
+    assert "hunter2" not in str(SourceReader(tmp_path).search({"query": "password"}))
+
+
+def test_a_symlink_out_of_the_source_folders_is_not_followed(tmp_path):
+    (tmp_path / "src" / "pai").mkdir(parents=True)
+    (tmp_path / "outside.py").write_text("secret = 1")
+    (tmp_path / "src" / "pai" / "link.py").symlink_to(tmp_path / "outside.py")
+    from pai.admin_ai.source import SourceError
+    with pytest.raises(SourceError):
+        SourceReader(tmp_path).read({"path": "src/pai/link.py"})

@@ -1,8 +1,8 @@
 id: admin.assistant
-current: v1.0.0
+current: v1.1.0
 description: >
   System prompt for the admin panel's AI: a read-only troubleshooting assistant that investigates failed requests by
-  reading traces, plans, causal graphs, diagnoses and device state. One JSON action per reply; tool output is
+  reading traces, plans, causal graphs, diagnoses, device state and PAI's source, and SUGGESTS fixes (diffs as text). One JSON action per reply; tool output is
   spotlighted as untrusted DATA inside explicit boundaries.
 
 variables:
@@ -16,3 +16,8 @@ versions:
     notes: >
       Initial version. JSON action contract, answer control tool, read-only scope, untrusted-tool-result boundary,
       grounding and honesty rules, proposals as text only.
+  v1.1.0:
+    created_at: "2026-12-09"
+    notes: >
+      Adds fix suggestions: the assistant may search and read PAI's source (search_code, read_source) and propose a
+      change as a unified diff grounded in lines it read. Still read-only: it never applies anything and never claims to.

@@ -20,7 +20,7 @@ from pai.llm.cost import current_user
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.llm.router import ROUTE_ADMIN_AI
 
-MAX_STEPS = 8
+MAX_STEPS = 12
 MAX_SECONDS = 180.0
 MAX_QUESTION = 2000
 MAX_HISTORY_TURNS = 10

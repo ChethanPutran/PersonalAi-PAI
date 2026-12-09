@@ -507,9 +507,11 @@ def create_app_context(config: Config) -> PAIAppContext:
     from pai.admin_ai import AdminAssistant, build_tools
     from pai.admin_ai.devices import make_device_state
     from pai.observability.tracer import get_tracer as _get_tracer
+    from pai.admin_ai.source import SourceReader
+    _source = SourceReader(_Path(__file__).resolve().parents[2])   # repo root (src/pai/app_context.py -> repo)
     _device_state = make_device_state(device_manager=device_manager, session_factory=database.factory)
     admin_ai = AdminAssistant(llm_router=llm_router, prompts=prompt_registry, prompt_guard=prompt_guard,
-                              tools=lambda: build_tools(store=_get_tracer().store, device_state=_device_state))
+                              tools=lambda: build_tools(store=_get_tracer().store, device_state=_device_state, source=_source))
     return PAIAppContext(
         orchestrator=orchestrator,
         database=database,

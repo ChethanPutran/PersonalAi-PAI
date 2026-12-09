@@ -86,8 +86,10 @@ def _step_view(events: List[Any]) -> Dict[str, Any]:
             "other_outcomes": {k: v for k, v in outcomes.items() if k not in {s["id"] for s in plan}} or None}
 
 
-def build_tools(*, store: Any, device_state: Optional[Callable[[str], Awaitable[Any]]] = None) -> Dict[str, AdminTool]:
-    """`store`: the TraceStore. `device_state(user_id)`: devices and their plugins for one user (optional)."""
+def build_tools(*, store: Any, device_state: Optional[Callable[[str], Awaitable[Any]]] = None,
+                source: Any = None) -> Dict[str, AdminTool]:
+    """`store`: the TraceStore. `device_state(user_id)`: devices and their plugins for one user (optional).
+    `source`: a `SourceReader` over the repository (optional); it adds `search_code` and `read_source`."""
 
     def trace_events(args: Dict[str, Any]) -> List[Any]:
         tid = str(args.get("trace_id") or "").strip()
@@ -161,6 +163,30 @@ def build_tools(*, store: Any, device_state: Optional[Callable[[str], Awaitable[
         AdminTool("devices", "A user's devices: status, connected, and per device the plugins installed/enabled with their "
                   "version and folder settings.", {"trace_id": "(optional) the owner of this trace", "user_id": "(optional)"}, devices),
     ]
+    if source is not None:
+        from .source import SourceError
+
+        async def search_code(args: Dict[str, Any]) -> Any:
+            try:
+                return source.search(args)
+            except SourceError as exc:
+                raise ToolError(str(exc)) from exc
+
+        async def read_source(args: Dict[str, Any]) -> Any:
+            try:
+                return source.read(args)
+            except (SourceError, ValueError) as exc:
+                raise ToolError(str(exc)) from exc
+
+        tools += [
+            AdminTool("search_code", "Find where something is in PAI's source (a function, an error message, a capability id): "
+                      "up to 20 matching lines with file and line number.",
+                      {"query": "text to find (3+ characters, case-insensitive)", "path": "(optional) a folder or file to look in, e.g. src/pai/planning"},
+                      search_code),
+            AdminTool("read_source", "Read lines of one source file (numbered). Read the real code before proposing a change to it.",
+                      {"path": "file relative to the repo root", "start": "(optional) first line", "end": "(optional) last line; at most 160 lines per call"},
+                      read_source),
+        ]
     return {t.name: t for t in tools}
 
 

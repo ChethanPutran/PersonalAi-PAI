@@ -408,7 +408,7 @@ Things that bit before, so they do not come back:
 
 ## Admin AI (ask about errors)
 
-- The admin panel's floating **Ask AI** chat bot (a round button bottom-right on every tab; `js/ai_widget.js`, it follows the open request, plus "Ask AI" buttons on Traces and Graph) is a READ-ONLY troubleshooting assistant: `src/pai/admin_ai/` (see its README), `POST /system/ai/ask` (admin only, SSE). It reads traces, plans, causal graphs, diagnoses and device state through six read-only tools and explains; it cannot change, run or approve anything, and a test fails if a tool name looks like an action.
+- The admin panel's floating **Ask AI** chat bot (a round button bottom-right on every tab; `js/ai_widget.js`, it follows the open request, plus "Ask AI" buttons on Traces and Graph) is a READ-ONLY troubleshooting assistant: `src/pai/admin_ai/` (see its README), `POST /system/ai/ask` (admin only, SSE). It reads traces, plans, causal graphs, diagnoses and device state through six read-only tools, reads PAI's own source (`search_code`, `read_source`, allow-listed folders, no secrets) and explains; it **suggests code fixes as diffs in text** for the admin to review and apply, and cannot change, run or approve anything, and a test fails if a tool name looks like an action.
 - Tool output is untrusted DATA (guarded, boundary-wrapped, bounded). The model is `llm_routes.admin_ai` (unset = the default model): trace contents go to that model, so point it at your own if they must stay local. Prompt: `prompts/admin/assistant`.
 - Tests: `.venv/bin/python -m pytest tests/admin/test_admin_ai.py tests/prompts/test_admin_assistant_prompt.py -q`; `node --test tests/admin/js/ai_chat.test.mjs`.
 
