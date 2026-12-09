@@ -61,7 +61,12 @@
 .demo h3 { font-size: var(--fs-md); } .demo p { color: var(--text-dim); font-size: var(--fs-sm); flex: 1; }
 .editor { display: grid; grid-template-columns: auto 1fr; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--bg-0); overflow: hidden; font-family: var(--font-mono); font-size: 13px; line-height: 20px; }
 .editor:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
-.editor .gutter { margin: 0; padding: var(--s-3) var(--s-3) var(--s-3) var(--s-3); text-align: right; color: var(--text-faint); background: var(--bg-1); border-right: 1px solid var(--line); user-select: none; overflow: hidden; white-space: pre; }
+.editor .gutter { margin: 0; padding: var(--s-3) var(--s-3) var(--s-3) var(--s-3); text-align: right; color: var(--text-faint); background: var(--bg-1); border-right: 1px solid var(--line); user-select: none; overflow: hidden; white-space: pre;
+  /* The textarea decides the editor's height (320px, resizable). The gutter has one line per JSON line, so its own content made
+     the grid row taller than the textarea once the JSON had more than ~16 lines. height:0 takes it out of the row's sizing and
+     min-height:100% then stretches it to the row; it is scrolled along with the textarea. (Not `contain: size`: that would also
+     collapse the width the line-number column needs.) The extra bottom padding is the textarea's horizontal scrollbar. */
+  height: 0; min-height: 100%; padding-bottom: calc(var(--s-3) + 16px); }
 .editor .gutter .bad { color: var(--danger); font-weight: 700; }
 .editor textarea { border: 0; background: transparent; padding: var(--s-3); height: 320px; resize: vertical; font: inherit; line-height: inherit; color: var(--text); white-space: pre; overflow: auto; tab-size: 2; }
 .editor textarea:focus-visible { box-shadow: none; }
