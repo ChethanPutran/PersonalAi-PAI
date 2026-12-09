@@ -235,8 +235,8 @@ export function errorsByPath(errors) {
 // ---------------------------------------------------------------------------- provider presets
 // Picking a provider in Settings fills the settings that go with it, so the person only has to review them.
 // `local` is a model served on this machine (docs/local-models.md): the base URL is the compose service `llm-server`
-// (what pai-backend in Docker reaches; on a bare host use localhost:8001), the model is the first
-// `provider: local` row of models.yaml, and the planner/chat/agent roles all use it.
+// (what pai-backend in Docker reaches; on a bare host use localhost:8001), the model is the one the
+// compose service / run_llm_local.sh serve (else the first `provider: local` row of models.yaml), and the planner/chat/agent roles all use it.
 // Built from parts: tests/admin/test_admin_server_http.py forbids URL literals in the admin scripts (no external hosts).
 export const LOCAL_BASE_URL = ['http', '//llm-server:8000/v1'].join(':');
 export const LOCAL_DEFAULT_MODEL = 'Qwen/Qwen3-32B-AWQ';
@@ -244,11 +244,30 @@ export const LOCAL_DEFAULT_MODEL = 'Qwen/Qwen3-32B-AWQ';
 /** {path: value} to stage when `provider` is chosen, or null when that provider has no preset. `models` = GET /system/models `llm`. */
 export function providerPreset(provider, models = []) {
   if (provider !== 'local') return null;
-  const row = (models || []).find((m) => m && m.provider === 'local' && m.name);
+  const local = (models || []).filter((m) => m && m.provider === 'local' && m.name);      // the registry is sorted by name, so "first" is arbitrary
+  const row = local.find((m) => m.name === LOCAL_DEFAULT_MODEL) || local[0];          // the model docker/compose and run_llm_local.sh serve
   const model = row ? String(row.name) : LOCAL_DEFAULT_MODEL;
   return {
     'llm_provider.base_url': LOCAL_BASE_URL,
     'llm_provider.model_name': model,
     'llm_routes': { planner: model, chat: model, agent: model },
   };
+}
+
+// ---------------------------------------------------------------------------- remembered view (section + scroll)
+// Leaving Settings, reloading the page or a re-login must not put the person back on the first section at the top.
+// Only the section and the scroll offset are kept (per browser tab, sessionStorage); unsaved edits are not.
+export const VIEW_KEY = 'pai.admin.settings.view';
+
+/** {section, scroll} saved earlier, or null (nothing saved, unreadable, or the section no longer exists). */
+export function readView(storage, sections) {
+  try {
+    const v = JSON.parse(storage?.getItem(VIEW_KEY) || 'null');
+    if (!v || typeof v.section !== 'string' || !(sections || []).includes(v.section)) return null;
+    return { section: v.section, scroll: Number.isFinite(v.scroll) && v.scroll > 0 ? Math.round(v.scroll) : 0 };
+  } catch { return null; }
+}
+
+export function writeView(storage, view) {
+  try { storage?.setItem(VIEW_KEY, JSON.stringify({ section: view.section, scroll: Math.max(0, Math.round(view.scroll || 0)) })); } catch { /* private mode / quota: nothing to remember */ }
 }

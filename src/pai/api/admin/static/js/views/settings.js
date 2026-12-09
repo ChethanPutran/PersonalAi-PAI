@@ -6,7 +6,7 @@ import { icon } from '../icons.js';
 import { get, post, api } from '../api.js';
 import { btn, busy, toast, confirmDialog, errorState, pageHead, callout, skeletonRows } from '../ui.js';
 import { modelPicker, describe } from '../model_picker.js';
-import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, providerPreset } from '../settings_model.js';
+import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, providerPreset, readView, writeView } from '../settings_model.js';
 
 const RISKY = ['security.', 'api.', 'admin.', 'database.', 'redis.'];
 
@@ -40,8 +40,10 @@ export async function mount(container, ctx) {
       fields = new Map(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
       start = {};
       for (const f of fields.values()) if (!f.secret) start[f.path] = effective(f, snap);
-      if (!section || !tree.some((s) => s.key === section)) section = tree[0]?.key;
+      const remembered = !section ? readView(sessionStorage, tree.map((s) => s.key)) : null;      // first load of this view: back where the person was
+      if (!section || !tree.some((s) => s.key === section)) section = remembered?.section || tree[0]?.key;
       render();
+      if (remembered && remembered.section === section && remembered.scroll) requestAnimationFrame(() => { if (alive) setScroll(remembered.scroll); });
     } catch (e) { clear(body); body.append(h('div', { class: 'card' }, errorState(e, load))); }
   }
 
@@ -211,7 +213,7 @@ export async function mount(container, ctx) {
     clear(nav);
     for (const s of tree) {
       const { mod, saved } = sectionCounts(s);
-      nav.append(h('button', { class: 'set-nav-item', type: 'button', 'aria-current': String(section === s.key), 'data-section': s.key, onclick: () => { const switched = section !== s.key; section = s.key; renderBody(); if (switched) scrollParents(content).forEach((n) => { n.scrollTop = 0; }); renderNav(); } },
+      nav.append(h('button', { class: 'set-nav-item', type: 'button', 'aria-current': String(section === s.key), 'data-section': s.key, onclick: () => { const switched = section !== s.key; section = s.key; renderBody(); if (switched) revealContent(); renderNav(); rememberView(); } },
         h('span', {}, s.label), mod ? h('span', { class: 'badge hot' }, String(mod)) : saved ? h('span', { class: 'badge' }, String(saved)) : null));
     }
   }
@@ -231,6 +233,15 @@ export async function mount(container, ctx) {
     for (let n = el.parentElement; n; n = n.parentElement) if (n.scrollHeight > n.clientHeight && /auto|scroll/.test(getComputedStyle(n).overflowY)) out.push(n);
     return out;
   }
+  /** After switching section: if the card's top is above the visible area, bring it to the top; otherwise leave the view
+   *  exactly where it is (the section list is sticky, so the item that was clicked stays under the pointer). */
+  function revealContent() {
+    if (content.getBoundingClientRect().top < 0) content.scrollIntoView({ block: 'start' });
+  }
+  const scroller = () => scrollParents(content)[0] || document.scrollingElement;
+  function setScroll(top) { const n = scroller(); if (n) n.scrollTop = top; }
+  function rememberView() { if (section) writeView(sessionStorage, { section, scroll: scroller()?.scrollTop || 0 }); }
+
   function renderBody() {
     const saved = scrollParents(content).map((n) => [n, n.scrollTop]);
     renderBodyNow();
@@ -314,5 +325,5 @@ export async function mount(container, ctx) {
   }
 
   await load();
-  return { unmount() { alive = false; } };
+  return { unmount() { rememberView(); alive = false; } };
 }
