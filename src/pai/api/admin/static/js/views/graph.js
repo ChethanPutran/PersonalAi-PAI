@@ -1,0 +1,181 @@
+// Graph tab: the complete causal graph of one request (GET /system/traces/{id}/graph), plus the diagnosis path
+// (GET /system/traces/{id}/diagnose) lit up when the request failed. Read-only; nothing here runs anything.
+import { h, s, clear } from '../dom.js';
+import { get } from '../api.js';
+import { statusChip, btn, emptyState, errorState, pageHead } from '../ui.js';
+import { fmtDuration, shortId, truncate } from '../format.js';
+import { layoutDag, NODE_W, NODE_H } from '../layout.js';
+import { diagnosisRows } from '../diagnosis.js';
+import { KINDS, DEFAULT_KINDS, visibleGraph, layoutInput, nodeClass, nodeLabel, edgeClass, hotPath, summarize } from '../causal_graph.js';
+
+const MIN_READABLE_ZOOM = 0.5;
+const KIND_LABEL = { goal: 'request', task: 'steps', decision: 'decisions', operation: 'operations (every span)', observation: 'results and errors' };
+
+export async function mount(container, ctx) {
+  let alive = true; let seq = 0;
+  let traces = []; let id = ctx.param || null; let graph = null; let diag = null; let selected = null; let error = null; let loading = false;
+  let kinds = new Set(DEFAULT_KINDS); let lay = null; let vg = null; let view = { x: 0, y: 0, k: 1 }; let drag = null;
+  const nodeEls = new Map(); const edgeEls = new Map();
+
+  // ---- skeleton
+  const list = h('div', { class: 'scroll', role: 'listbox', 'aria-label': 'Requests' });
+  const idInput = h('input', { class: 'input', id: 'graph-id', placeholder: 'request id', 'aria-label': 'Request id',
+    onkeydown: (e) => { if (e.key === 'Enter') open(e.target.value.trim()); } });
+  const listCard = h('div', { class: 'card dag-list' }, h('div', { class: 'card-head' }, h('h2', {}, 'Requests')),
+    h('div', { class: 'traces-filters' }, h('div', { class: 'full' }, idInput)), list);
+  const title = h('div', { class: 'title' });
+  const chips = h('div', { class: 'row' });
+  const canvas = h('div', { class: 'dag-canvas', tabindex: '0', role: 'application', 'aria-label': 'Causal graph. Drag to pan, scroll to zoom, arrow keys to pan.' });
+  const zoom = h('div', { class: 'zoom' }, btn('', { ic: 'plus', size: 'sm', title: 'Zoom in', onclick: () => zoomBy(1.25) }),
+    btn('', { ic: 'minus', size: 'sm', title: 'Zoom out', onclick: () => zoomBy(0.8) }), btn('', { ic: 'fit', size: 'sm', title: 'Fit to view', onclick: () => fit() }));
+  const banner = h('div', { class: 'graph-why hidden', id: 'graph-why', role: 'region', 'aria-label': 'Why did this fail?' });
+  const detail = h('aside', { class: 'dag-detail hidden', id: 'graph-detail', 'aria-label': 'Node details' });
+  const stage = h('div', { class: 'card dag-stage' }, h('div', { class: 'dag-toolbar' }, title, h('div', { class: 'grow' }), chips), banner, canvas, zoom, detail);
+  container.append(h('div', { class: 'page' }, pageHead('Graph', 'The complete causal graph of one request: its steps, the router’s decisions and, optionally, every traced span. Edges point from cause to effect.'),
+    h('div', { class: 'dag-layout' }, listCard, stage)));
+
+  // ---- data
+  async function loadList() {
+    try {
+      const data = await get('/system/traces', { params: { limit: 100 } });
+      if (!alive) return; traces = data.traces || []; renderList();
+    } catch (e) { if (alive) { clear(list); list.append(errorState(e, loadList)); } }
+  }
+  function renderList() {
+    clear(list);
+    if (!traces.length) { list.append(h('div', { class: 'empty-inline' }, 'No requests yet')); return; }
+    for (const t of traces) {
+      list.append(h('button', { class: 'trace-row', type: 'button', role: 'option', 'aria-selected': String(t.trace_id === id), onclick: () => open(t.trace_id) },
+        h('div', { class: 'top' }, statusChip(t.status), h('span', { class: 'time' }, shortId(t.trace_id))),
+        h('div', { class: 'goal' }, (t.goal || t.user_id || '(anonymous)').slice(0, 80))));
+    }
+  }
+  function open(next) {
+    if (!next) return;
+    id = next; ctx.replace?.(`graph/${id}`); idInput.value = id; renderList(); load();
+  }
+  async function load() {
+    const my = ++seq; loading = true; error = null; graph = null; diag = null; selected = null; renderStage();
+    try {
+      const g = await get(`/system/traces/${encodeURIComponent(id)}/graph`);
+      if (!alive || my !== seq) return;
+      graph = g; loading = false; fitted = false; renderStage();
+      if (g.failures?.length) {
+        try { const d = await get(`/system/traces/${encodeURIComponent(id)}/diagnose`); if (alive && my === seq) { diag = d; renderStage(); } } catch { /* the graph is still useful */ }
+      }
+    } catch (e) { if (alive && my === seq) { loading = false; error = e; renderStage(); } }
+  }
+
+  // ---- stage
+  let fitted = false;
+  function message(node) { canvas.querySelector('svg.dag-svg')?.remove(); canvas.querySelector('.canvas-msg')?.remove(); canvas.append(h('div', { class: 'canvas-msg' }, node)); }
+  function renderChips() {
+    clear(chips);
+    const counts = graph ? summarize(graph).kinds : {};
+    for (const k of KINDS) {
+      const b = h('button', { class: 'filter-chip', type: 'button', 'aria-pressed': String(kinds.has(k)), title: `Show or hide ${KIND_LABEL[k]}`,
+        onclick: () => { kinds.has(k) ? kinds.delete(k) : kinds.add(k); renderStage(); } }, `${KIND_LABEL[k]}${counts[k] ? ` · ${counts[k]}` : ''}`);
+      chips.append(b);
+    }
+    chips.append(btn('Show all', { size: 'sm', variant: 'ghost', title: 'Show every node kind', onclick: () => { kinds = new Set(KINDS); renderStage(); } }));
+  }
+  function renderStage() {
+    clear(title); renderChips(); banner.classList.add('hidden'); clear(banner); detail.classList.add('hidden');
+    if (!id) { message(emptyState('Pick a request', 'Choose a request on the left, or paste a request id, to see its graph.', 'dags')); return; }
+    if (loading) { message(h('div', { class: 'state' }, h('div', { class: 'skeleton skel-stat' }))); return; }
+    if (error) { message(errorState(error, load)); return; }
+    if (!graph) return;
+    title.append(h('code', {}, shortId(id)), h('span', { class: 'chip' }, `${graph.total_nodes} nodes · ${graph.total_edges} edges`),
+      graph.failures?.length ? h('span', { class: 'chip failed' }, `${graph.failures.length} failed`) : null,
+      graph.truncated ? h('span', { class: 'chip paused', title: 'The server returns at most 400 nodes and 1200 edges: failures and their causes first, then steps.' }, 'truncated') : null);
+    renderDiagnosis();
+    canvas.querySelector('.canvas-msg')?.remove();
+    vg = visibleGraph(graph, [...kinds]);
+    if (!vg.nodes.length) { message(emptyState('Nothing to show', 'Turn on a node kind above.', 'dags')); return; }
+    build();
+    renderDetail();
+  }
+  const hot = () => hotPath(diagRows()?.path);
+  const diagRows = () => (diag ? diagnosisRows(diag) : null);
+
+  function renderDiagnosis() {
+    const r = diagRows(); if (!r) return;
+    banner.classList.remove('hidden');
+    banner.append(h('div', { class: `callout ${r.tone === 'ok' ? 'info' : r.tone === 'warn' ? 'warn' : ''}` },
+      h('b', {}, 'Why did this fail? '), r.headline, r.hint ? h('div', { class: 'faint' }, r.hint) : null,
+      h('div', { class: 'faint' }, `Confidence: ${r.confidence}${r.path.length ? ' · the cause path is highlighted' : ''}`)));
+  }
+
+  function build() {
+    canvas.querySelector('svg.dag-svg')?.remove(); nodeEls.clear(); edgeEls.clear();
+    const input = layoutInput(vg); lay = layoutDag(input.nodes, input.edges);
+    const path = hot();
+    const svg = s('svg', { class: 'dag-svg', role: 'group', 'aria-label': `Causal graph with ${vg.nodes.length} nodes` });
+    const vp = s('g', { class: 'viewport' }); const edgeLayer = s('g'); const nodeLayer = s('g');
+    for (const e of lay.edges) {
+      const src = vg.edges.find((x) => x.source === e.source && x.target === e.target);
+      const p = s('path', { class: edgeClass(src || {}, path.edges.has(`${e.source}>${e.target}`)), d: e.d });
+      p.append(s('title', {}, `${e.source} → ${e.target} (${src?.type || ''}${src?.via ? ', through hidden nodes' : ''}, ${src?.evidence || ''})`));
+      edgeEls.set(`${e.source}>${e.target}`, p); edgeLayer.append(p);
+    }
+    for (const n of vg.nodes) {
+      const p = lay.positions[n.id]; if (!p) continue;
+      const [t1, t2] = nodeLabel(n);
+      const g = s('g', { class: `node-g ${nodeClass(n)}${path.ids.has(n.id) ? ' hot' : ''}`, transform: `translate(${p.x},${p.y})`, tabindex: '0', role: 'button', 'aria-label': `${n.kind} ${n.name}, ${n.status}` });
+      g.append(s('rect', { class: 'node-card', width: NODE_W, height: NODE_H, rx: 12 }), s('rect', { class: 'node-bar', x: 0, y: 14, width: 4, height: NODE_H - 28, rx: 2 }),
+        s('text', { class: 'node-title', x: 18, y: 26 }, truncate(t1, 22)), s('text', { class: 'node-sub', x: 18, y: 44 }, truncate(t2, 25)),
+        s('text', { class: 'node-status', x: 18, y: 63 }, n.kind === 'task' || n.kind === 'goal' ? n.status : `${n.kind} · ${n.status}`),
+        s('text', { class: 'node-dur', x: NODE_W - 14, y: 63, 'text-anchor': 'end' }, n.duration_ms != null ? fmtDuration(n.duration_ms) : ''));
+      g.addEventListener('click', (ev) => { ev.stopPropagation(); select(n.id); });
+      g.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(n.id); } });
+      nodeEls.set(n.id, g); nodeLayer.append(g);
+    }
+    vp.append(edgeLayer, nodeLayer); svg.append(vp); canvas.prepend(svg);
+    if (!fitted) { fitted = true; requestAnimationFrame(fit); } else applyView();
+  }
+
+  function select(next) {
+    selected = next; nodeEls.forEach((g, k) => g.classList.toggle('selected', k === next)); renderDetail();
+  }
+  function renderDetail() {
+    clear(detail);
+    const n = selected && graph?.nodes.find((x) => x.id === selected);
+    if (!n) { detail.classList.add('hidden'); return; }
+    detail.classList.remove('hidden');
+    const rel = (key, other) => (graph.edges || []).filter((e) => e[key] === n.id).map((e) => h('li', {}, h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); if (nodeEls.has(e[other])) select(e[other]); } }, e[other]), ` · ${e.type}${e.evidence !== 'verified_dependency' ? ` (${e.evidence})` : ''}`));
+    detail.append(h('div', { class: 'card-head' }, h('h2', {}, truncate(n.name, 40)), btn('', { ic: 'close', size: 'sm', title: 'Close', onclick: () => select(null) })),
+      h('div', { class: 'stack', style: 'padding:var(--s-4)' },
+        h('div', {}, h('span', { class: 'chip' }, n.kind), ' ', h('span', { class: `chip ${nodeClass(n)}` }, n.status), n.duration_ms != null ? h('span', { class: 'faint' }, ` ${fmtDuration(n.duration_ms)}`) : null),
+        n.error ? h('div', { class: 'callout danger' }, n.error) : null,
+        h('div', { class: 'section-title' }, 'Caused by'), h('ul', {}, rel('target', 'source')),
+        h('div', { class: 'section-title' }, 'Led to'), h('ul', {}, rel('source', 'target')),
+        h('div', { class: 'section-title' }, 'Attributes'), h('pre', { class: 'code' }, JSON.stringify(n.attributes || {}, null, 2))));
+  }
+
+  // ---- pan / zoom
+  function applyView() { const g = canvas.querySelector('g.viewport'); if (g) g.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`); }
+  function fit() {
+    if (!lay || !lay.width) return;
+    const r = canvas.getBoundingClientRect(); const kFit = Math.min(r.width / lay.width, r.height / lay.height) * 0.96;
+    const k = Math.min(1.15, Math.max(MIN_READABLE_ZOOM, kFit));
+    view = { k, x: kFit >= MIN_READABLE_ZOOM ? (r.width - lay.width * k) / 2 : 8, y: Math.max(8, (r.height - lay.height * k) / 2) }; applyView();
+  }
+  function zoomBy(f, cx, cy) {
+    const r = canvas.getBoundingClientRect(); cx ??= r.width / 2; cy ??= r.height / 2;
+    const k = Math.min(2.2, Math.max(0.15, view.k * f)); view = { k, x: cx - ((cx - view.x) / view.k) * k, y: cy - ((cy - view.y) / view.k) * k }; applyView();
+  }
+  canvas.addEventListener('pointerdown', (e) => { if (e.target.closest('.node-g, .zoom')) return; drag = { x: e.clientX - view.x, y: e.clientY - view.y }; canvas.classList.add('panning'); canvas.setPointerCapture?.(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => { if (!drag) return; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; applyView(); });
+  const endDrag = (e) => { drag = null; canvas.classList.remove('panning'); try { canvas.releasePointerCapture(e.pointerId); } catch { /* not captured */ } };
+  canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); const r = canvas.getBoundingClientRect(); zoomBy(e.deltaY < 0 ? 1.12 : 0.89, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  canvas.addEventListener('keydown', (e) => {
+    const m = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
+    if (m) { e.preventDefault(); view.x += m[0]; view.y += m[1]; applyView(); } else if (e.key === '+' || e.key === '=') zoomBy(1.2); else if (e.key === '-') zoomBy(0.83); else if (e.key === '0') fit();
+  });
+  canvas.addEventListener('click', () => { if (selected) select(null); });
+
+  idInput.value = id || '';
+  renderStage(); loadList(); if (id) load();
+  return { unmount() { alive = false; seq++; } };
+}

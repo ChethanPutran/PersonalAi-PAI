@@ -16,6 +16,7 @@ export const ROUTES = [
   { id: 'active', label: 'Active Tasks', ic: 'tasks', title: 'Active Tasks', mod: 'tasks', badge: 'activeTasks', hot: true },
   { id: 'tasks', label: 'Tasks', ic: 'clock', title: 'Tasks', mod: 'alltasks', badge: 'tasksTotal' },
   { id: 'traces', label: 'Traces', ic: 'activity', title: 'Traces', mod: 'traces', badge: 'tracesTotal' },
+  { id: 'graph', label: 'Graph', ic: 'dags', title: 'Request Graph', mod: 'graph' },
   { id: 'usage', label: 'Usage & Cost', ic: 'coins', title: 'LLM Usage & Cost', mod: 'usage' },
   { id: 'events', label: 'Events', ic: 'bolt', title: 'Live Events', mod: 'events' },
   { group: 'Manage' },

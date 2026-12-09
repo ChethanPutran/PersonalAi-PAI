@@ -235,3 +235,11 @@
 /* a node whose task a user has paused */
 .node-g.paused .node-card { stroke: var(--warn); } .node-g.paused .node-bar { fill: var(--warn); } .node-g.paused .node-status { fill: var(--warn); }
 .mm-node.paused { fill: var(--warn); }
+
+/* ---- Graph tab (views/graph.js): node kinds and edges the Live DAGs palette has no class for ---- */
+.node-g.info .node-card { stroke: var(--info); } .node-g.info .node-bar { fill: var(--info); } .node-g.info .node-status { fill: var(--info); }
+.node-g.hot .node-card { stroke: var(--warn); stroke-width: 2.4; filter: drop-shadow(0 0 8px rgba(255,184,0,.4)); }
+.edge.l1 { stroke: var(--accent-line); }
+.edge.hot { stroke: var(--warn); stroke-width: 2.6; opacity: 1; stroke-dasharray: none; }
+.graph-why { padding: var(--s-3) var(--s-4) 0; }
+.dag-stage .dag-toolbar .row { flex-wrap: wrap; gap: var(--s-2); }
