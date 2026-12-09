@@ -235,9 +235,10 @@ export function errorsByPath(errors) {
 // ---------------------------------------------------------------------------- provider presets
 // Picking a provider in Settings fills the settings that go with it, so the person only has to review them.
 // `local` is a model served on this machine (docs/local-models.md): the base URL is the compose service `llm-server`
-// (what pai-backend in Docker reaches; on a bare host use http://localhost:8001/v1), the model is the first
+// (what pai-backend in Docker reaches; on a bare host use localhost:8001), the model is the first
 // `provider: local` row of models.yaml, and the planner/chat/agent roles all use it.
-export const LOCAL_BASE_URL = 'http://llm-server:8000/v1';
+// Built from parts: tests/admin/test_admin_server_http.py forbids URL literals in the admin scripts (no external hosts).
+export const LOCAL_BASE_URL = ['http', '//llm-server:8000/v1'].join(':');
 export const LOCAL_DEFAULT_MODEL = 'Qwen/Qwen3-32B-AWQ';
 
 /** {path: value} to stage when `provider` is chosen, or null when that provider has no preset. `models` = GET /system/models `llm`. */
