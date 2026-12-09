@@ -80,6 +80,34 @@ speech:
 
 # LLM models
 llm:
+    # Local models (provider "local": vLLM / Ollama on this machine, free). Names are what the server serves.
+    - name: "Qwen/Qwen3-32B-AWQ"
+      provider: "local"
+      tool_use: "enabled"
+      reasoning: "enabled"
+      context_length: 32K
+      max_output_length: 8K
+      input_per_million: 0.0
+      output_per_million: 0.0
+
+    - name: "qwen3:32b"          # the same model under Ollama's name (scripts/run_llm_local.sh ollama)
+      provider: "local"
+      tool_use: "enabled"
+      reasoning: "enabled"
+      context_length: 32K
+      max_output_length: 8K
+      input_per_million: 0.0
+      output_per_million: 0.0
+
+    - name: "Qwen/Qwen3-30B-A3B-GPTQ-Int4"
+      provider: "local"
+      tool_use: "enabled"
+      reasoning: "enabled"
+      context_length: 32K
+      max_output_length: 8K
+      input_per_million: 0.0
+      output_per_million: 0.0
+
     # OpenAI models
     - name: "openai/gpt-5-nano"
       provider: "airouter"

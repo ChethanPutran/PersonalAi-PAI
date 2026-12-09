@@ -6,7 +6,7 @@ import { icon } from '../icons.js';
 import { get, post, api } from '../api.js';
 import { btn, busy, toast, confirmDialog, errorState, pageHead, callout, skeletonRows } from '../ui.js';
 import { modelPicker, describe } from '../model_picker.js';
-import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt } from '../settings_model.js';
+import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, providerPreset } from '../settings_model.js';
 
 const RISKY = ['security.', 'api.', 'admin.', 'database.', 'redis.'];
 
@@ -108,7 +108,7 @@ export async function mount(container, ctx) {
     if (f.kind === 'enum') {
       const known = f.options.map(String);
       const orphan = cur !== undefined && cur !== null && cur !== '' && !known.includes(String(cur));      // never show a different value than the real one
-      return h('select', { class: 'select', id, onchange: (e) => onValue(e.target.value) },
+      return h('select', { class: 'select', id, onchange: (e) => { onValue(e.target.value); if (f.path === 'llm_provider.provider') applyProviderPreset(e.target.value); } },
         f.nullable || cur === undefined || cur === null ? h('option', { value: '' }, '(not set)') : null,
         orphan ? h('option', { value: String(cur), selected: true }, `${cur} (current)`) : null,
         f.options.map((o) => h('option', { value: String(o), selected: String(o) === String(cur) }, String(o))));
@@ -171,6 +171,22 @@ export async function mount(container, ctx) {
     const r = rows.get(f.path);
     if (r) { const next = metaFor(f); r.meta.replaceWith(next); r.meta = next; r.root.classList.toggle('modified', f.path in edits || resets.has(f.path)); }
     updateChrome(); renderNav();
+  }
+
+  /** Choosing a provider fills its base URL, model and the planner/chat/agent routes (staged like any edit: review, Discard, Save). */
+  function applyProviderPreset(provider) {
+    const preset = providerPreset(provider, models);
+    if (!preset) return;
+    const filled = [];
+    for (const [path, value] of Object.entries(preset)) {
+      if (!fields.has(path)) continue;
+      resets.delete(path); delete clientErrors[path]; delete serverErrors[path];
+      if (sameValue(value, start[path])) delete edits[path]; else edits[path] = value;
+      filled.push(path.split('.').pop());
+    }
+    if (!filled.length) return;
+    renderBody(); updateChrome(); renderNav();
+    toast(`Filled ${filled.join(', ')} for ${provider}. Check them, then Save and Reload system.`, 'info');
   }
 
   function useDefault(f) {
