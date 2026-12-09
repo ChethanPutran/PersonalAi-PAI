@@ -59,3 +59,25 @@ export function debounce(fn, ms) {
   wrapped.cancel = () => clearTimeout(t);
   return wrapped;
 }
+
+/** Make `oldNode`'s subtree match `newNode`'s by changing only what differs (text, attributes, added/removed children),
+ *  so a poll can refresh a page without rebuilding it: scroll, focus, hover and open details survive.
+ *  Listeners are NOT copied: elements that are kept keep the listeners they were built with, so a handler must look
+ *  up current data when it runs instead of closing over a row. */
+export function morph(oldNode, newNode) {
+  if (oldNode.nodeType !== newNode.nodeType || oldNode.nodeName !== newNode.nodeName || oldNode.namespaceURI !== newNode.namespaceURI) {
+    oldNode.replaceWith(newNode);
+    return newNode;
+  }
+  if (oldNode.nodeType === 3 || oldNode.nodeType === 8) {
+    if (oldNode.nodeValue !== newNode.nodeValue) oldNode.nodeValue = newNode.nodeValue;
+    return oldNode;
+  }
+  for (const a of [...oldNode.attributes]) if (!newNode.hasAttribute(a.name)) oldNode.removeAttribute(a.name);
+  for (const a of newNode.attributes) if (oldNode.getAttribute(a.name) !== a.value) oldNode.setAttribute(a.name, a.value);
+  const want = [...newNode.childNodes];
+  const have = [...oldNode.childNodes];
+  want.forEach((w, i) => { if (have[i]) morph(have[i], w); else oldNode.append(w); });
+  for (let i = want.length; i < have.length; i++) have[i].remove();
+  return oldNode;
+}

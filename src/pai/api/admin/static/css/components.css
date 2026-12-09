@@ -176,3 +176,20 @@ label.check:hover { color: var(--text); }
 /* Plugin details modal: one device per line. */
 .plugin-devices { list-style: none; margin: var(--s-3) 0 0; padding: 0; display: grid; gap: var(--s-2); }
 .plugin-devices li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+
+/* Resources: grouped key/value lists and usage bars. */
+.kv-group + .kv-group { margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.kv-title { margin: 0 0 var(--s-2); font-size: var(--fs-xs); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-dim); }
+.kv dd { text-align: right; font-variant-numeric: tabular-nums; word-break: normal; }
+.meter { height: 6px; border-radius: 3px; background: var(--bg-3); overflow: hidden; }
+.meter > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.meter.hot > i { background: var(--warn); }
+.gpu-row { display: grid; gap: var(--s-2); padding: var(--s-3) 0; }
+.gpu-row + .gpu-row { border-top: 1px solid var(--line); }
+.gpu-head { display: flex; justify-content: space-between; gap: var(--s-3); font-size: var(--fs-sm); }
+.gpu-meta { display: flex; flex-wrap: wrap; gap: var(--s-3); color: var(--text-faint); font-size: var(--fs-xs); }
+.card-note { padding: var(--s-2) var(--s-4) var(--s-3); margin: 0; font-size: var(--fs-xs); }
+tr.clickable { cursor: pointer; } tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--bg-3); }
+code.cmd { display: block; max-width: 520px; overflow-wrap: anywhere; white-space: normal; font-size: var(--fs-xs); }
+.list-row.clickable { cursor: pointer; } .list-row.clickable:hover, .list-row.clickable:focus-visible { background: var(--bg-3); }
+.health-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
