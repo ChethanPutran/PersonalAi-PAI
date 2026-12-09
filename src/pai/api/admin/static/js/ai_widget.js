@@ -105,6 +105,13 @@ export function mountAiWidget(root, { navigate }) {
     transcript.scrollTop = transcript.scrollHeight;
   }
 
+  // What is on screen: the tab's title, route and visible text, so "what is this?" has an answer.
+  function pageContext() {
+    const view = document.getElementById('view');
+    const text = (view?.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 8000);
+    return { title: document.getElementById('page-title')?.textContent || '', route: location.hash || '', text };
+  }
+
   async function send(text) {
     const q = String(text || '').trim();
     if (!q || state.busy) return;
@@ -112,7 +119,7 @@ export function mountAiWidget(root, { navigate }) {
     input.value = ''; state = begin(state, q); render();
     abort = new AbortController();
     try {
-      await streamPost('/system/ai/ask', { question: q, trace_id: traceId, history }, (ev) => {
+      await streamPost('/system/ai/ask', { question: q, trace_id: traceId, history, page: pageContext() }, (ev) => {
         const data = typeof ev.data === 'string' ? safeJson(ev.data) : ev.data;
         if (['step', 'result', 'answer', 'error'].includes(ev.event)) { state = reduce(state, ev.event, data); render(); }
       }, abort.signal);

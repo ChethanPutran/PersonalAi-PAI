@@ -6,7 +6,7 @@ the recorded request (plan, what each step did, errors, causal graph, diagnosis,
 
 ```
 admin panel  floating Ask AI bot on every tab / "Ask AI" buttons (Traces, Graph)
-   │  POST /system/ai/ask {question, trace_id?, history[]}   (admin only, SSE)
+   │  POST /system/ai/ask {question, trace_id?, history[], page?{title,route,text}}   (admin only, SSE)
    ▼
 AdminAssistant.ask ── short ReAct loop (≤ 12 tool calls, ≤ 180 s) ── LLMRouter route "admin_ai"
    │  one JSON action per reply (same protocol as pai.agent)      (unset = the default model)
@@ -19,6 +19,9 @@ Events: `step` {tool,args,thought}, `result` {tool,ok,chars}, then `answer` {tex
 `refs` are the `path:line` references in the answer, kept only for source files the assistant really read or found (no invented
 paths); the bot shows them as copyable chips. The bot also has Copy buttons (whole answer, each code block) and keeps the
 conversation in the browser's localStorage (`pai.admin.ai.v1`, last 40 messages) across reloads; sign-out clears it.
+
+`page` is the open tab (title, route, visible text up to 8000 characters) sent by the widget on every question; it reaches the
+model as a labelled `SCREEN CONTEXT` data block, so "what is on this page?" has an answer. Untrusted like tool output.
 
 ## Rules
 
