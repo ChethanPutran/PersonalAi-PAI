@@ -87,6 +87,7 @@ export async function mount(container, ctx) {
     if (!graph) return;
     title.append(h('code', {}, shortId(id)), h('span', { class: 'chip' }, `${graph.total_nodes} nodes · ${graph.total_edges} edges`),
       graph.failures?.length ? h('span', { class: 'chip failed' }, `${graph.failures.length} failed`) : null,
+      btn('Ask AI', { ic: 'chat', size: 'sm', variant: 'ghost', title: 'Ask the AI about this request', onclick: () => ctx.openAi(id) }),
       graph.truncated ? h('span', { class: 'chip paused', title: 'The server returns at most 400 nodes and 1200 edges: failures and their causes first, then steps.' }, 'truncated') : null);
     renderDiagnosis();
     canvas.querySelector('.canvas-msg')?.remove();
@@ -144,7 +145,7 @@ export async function mount(container, ctx) {
     detail.classList.remove('hidden');
     const rel = (key, other) => (graph.edges || []).filter((e) => e[key] === n.id).map((e) => h('li', {}, h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); if (nodeEls.has(e[other])) select(e[other]); } }, e[other]), ` · ${e.type}${e.evidence !== 'verified_dependency' ? ` (${e.evidence})` : ''}`));
     detail.append(h('div', { class: 'card-head' }, h('h2', {}, truncate(n.name, 40)), btn('', { ic: 'close', size: 'sm', title: 'Close', onclick: () => select(null) })),
-      h('div', { class: 'stack', style: 'padding:var(--s-4)' },
+      h('div', { class: 'stack graph-detail-body' },
         h('div', {}, h('span', { class: 'chip' }, n.kind), ' ', h('span', { class: `chip ${nodeClass(n)}` }, n.status), n.duration_ms != null ? h('span', { class: 'faint' }, ` ${fmtDuration(n.duration_ms)}`) : null),
         n.error ? h('div', { class: 'callout danger' }, n.error) : null,
         h('div', { class: 'section-title' }, 'Caused by'), h('ul', {}, rel('target', 'source')),

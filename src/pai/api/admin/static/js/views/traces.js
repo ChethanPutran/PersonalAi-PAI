@@ -208,6 +208,7 @@ export async function mount(container, ctx) {
       h('div', { class: 'sub' }, h('span', {}, 'trace ', h('code', {}, summary.trace_id)), h('span', {}, 'user ', h('code', {}, summary.user_id || '—')),
         h('span', {}, fmtEpoch(summary.started_at)), h('span', {}, fmtMs(summary.duration_ms)), h('span', {}, `${summary.event_count} events`),
         (summary.status === 'failed' || summary.error_count > 0 ? (() => { const b = btn('Why did this fail?', { ic: 'search', size: 'sm', variant: 'ghost', title: 'Explain the failure from what was recorded (no model call)' }); b.id = 'btn-trace-why'; b.addEventListener('click', () => showWhy(b)); return b; })() : null),
+        (() => { const b = btn('Ask AI', { ic: 'chat', size: 'sm', variant: 'ghost', title: 'Ask the AI about this request (read-only)' }); b.id = 'btn-trace-ai'; b.addEventListener('click', () => ctx.openAi(summary.trace_id)); return b; })(),
         (() => { const b = btn('Complete graph', { ic: 'dags', size: 'sm', variant: 'ghost', title: 'Open the complete causal graph of this request in the Graph tab' }); b.id = 'btn-trace-graph'; b.addEventListener('click', () => ctx.navigate(`graph/${summary.trace_id}`)); return b; })(),
         (() => { const b = btn('Download', { ic: 'code', size: 'sm', variant: 'ghost', title: 'Download this trace as JSON (full values included)' }); b.id = 'btn-trace-download'; b.addEventListener('click', () => downloadTrace(b)); return b; })()));
   }
