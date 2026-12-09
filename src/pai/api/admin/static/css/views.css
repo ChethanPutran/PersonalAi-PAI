@@ -166,7 +166,7 @@
   color: var(--text-dim); border: 1px solid transparent; font-size: var(--fs-sm); }
 .set-nav-item:hover { background: var(--bg-3); color: var(--text); }
 .set-nav-item[aria-current="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
-.set-content { padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+.set-content { min-height: 70vh; padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
 .set-group { border-left: 2px solid var(--line); padding-left: var(--s-4); display: flex; flex-direction: column; gap: var(--s-4); }
 .set-group h4 { font-family: var(--font-hud); letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-dim); font-size: var(--fs-sm); display: flex; gap: var(--s-3); align-items: baseline; }
 .set-field { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); background: rgba(0, 0, 0, 0.12); }

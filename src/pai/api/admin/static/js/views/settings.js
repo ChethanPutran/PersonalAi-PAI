@@ -210,12 +210,14 @@ export async function mount(container, ctx) {
     return { mod, saved };
   }
   function renderNav() {
+    const navTop = nav.scrollTop;                                  // the list scrolls on its own: rebuilding it must not reset it
     clear(nav);
     for (const s of tree) {
       const { mod, saved } = sectionCounts(s);
       nav.append(h('button', { class: 'set-nav-item', type: 'button', 'aria-current': String(section === s.key), 'data-section': s.key, onclick: () => { const switched = section !== s.key; section = s.key; renderBody(); if (switched) revealContent(); renderNav(); rememberView(); } },
         h('span', {}, s.label), mod ? h('span', { class: 'badge hot' }, String(mod)) : saved ? h('span', { class: 'badge' }, String(saved)) : null));
     }
+    nav.scrollTop = navTop;
   }
 
   function renderGroup(children, depth) {

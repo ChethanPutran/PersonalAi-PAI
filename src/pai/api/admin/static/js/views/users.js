@@ -46,7 +46,7 @@ export async function mount(container, ctx) {
     const users = data.users || [];
     if (!users.length) { body.append(h('div', { class: 'empty-inline' }, 'No users yet.')); return; }
     body.append(h('div', { class: 'table-wrap table-scroll' }, h('table', { class: 'data', id: 'users-table' },
-      h('thead', {}, h('tr', {}, ['User', 'Created', 'Enabled', 'Total plugins', 'Details', 'Actions'].map((c) => h('th', { scope: 'col' }, c)))),
+      h('thead', {}, h('tr', {}, ['User', 'Created', 'Enabled', 'Total plugins', 'Details', 'Actions'].map((c) => h('th', { scope: 'col', class: c === 'Enabled' || c === 'Total plugins' ? 'num' : '' }, c)))),
       h('tbody', {}, users.map((u) => {
         const det = h('details', { class: 'disc', open: open.has(u.id) }, h('summary', {}, 'view'),
           h('ul', {}, (u.plugins || []).map((p) => h('li', {}, h('code', {}, p.plugin_id), p.is_enabled ? statusChip('enabled') : statusChip('disabled'),
@@ -56,8 +56,8 @@ export async function mount(container, ctx) {
           h('td', {}, h('strong', {}, u.email || u.id), ' ', u.is_admin ? statusChip('admin') : null, h('span', { class: 'sub-line' }, h('code', {}, u.id))),
           h('td', { title: u.created_at || '' }, fmtDateTime(u.created_at)), h('td', { class: 'num' }, String(u.plugins_enabled ?? 0)), h('td', { class: 'num' }, String(u.plugins_total ?? 0)),
           h('td', {}, det),
-          h('td', {}, h('div', { class: 'row-actions' }, btn('Edit', { size: 'sm', ic: 'edit', onclick: () => openEdit(u) }),
-            btn('Delete', { size: 'sm', variant: 'danger', ic: 'trash', onclick: () => del(u) }))));
+          h('td', {}, h('div', { class: 'row-actions' }, btn('', { size: 'sm', ic: 'edit', title: 'Edit user', onclick: () => openEdit(u) }),
+            btn('', { size: 'sm', variant: 'danger', ic: 'trash', title: 'Delete user', onclick: () => del(u) }))));
       })))));
   }
   render(ctx.adminData.get());

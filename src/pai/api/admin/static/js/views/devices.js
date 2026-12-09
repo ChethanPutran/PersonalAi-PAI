@@ -36,9 +36,9 @@ export async function mount(container, ctx) {
         h('td', {}, d.connected ? statusChip('online') : h('span', { class: 'faint' }, '—')),
         h('td', { title: d.last_seen || '' }, fmtDateTime(d.last_seen)),
         h('td', {}, h('div', { class: 'row-actions' },
-          d.connected ? btn('Open terminal', { size: 'sm', ic: 'code', onclick: () => openTerminal(d) }) : null,
-          d.connected ? btn('Disconnect', { size: 'sm', variant: 'warn', ic: 'power', onclick: () => act(() => api('POST', `/system/devices/${d.id}/disconnect`), 'Device disconnected') }) : null,
-          btn('Delete', { size: 'sm', variant: 'danger', ic: 'trash', onclick: () => del(d) })))))))));
+          d.connected ? btn('', { size: 'sm', ic: 'code', title: 'Open terminal', onclick: () => openTerminal(d) }) : null,
+          d.connected ? btn('', { size: 'sm', variant: 'warn', ic: 'power', title: 'Disconnect device', onclick: () => act(() => api('POST', `/system/devices/${d.id}/disconnect`), 'Device disconnected') }) : null,
+          btn('', { size: 'sm', variant: 'danger', ic: 'trash', title: 'Delete device', onclick: () => del(d) })))))))));
   }
   render(ctx.adminData.get());
   const off = ctx.adminData.subscribe(render);
