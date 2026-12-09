@@ -109,3 +109,14 @@ def test_device_websocket_accepts_only_its_own_device(world):
     tok = enroll(client, mint(app, client, uid, "dev-ws")).json()["access_token"]
     with client.websocket_connect(f"{API}/devices/other-dev/ws?token={tok}") as ws:
         assert ws.receive_json()["code"] == "invalid_token"
+
+
+def test_a_device_token_may_read_one_catalog_entry_to_install_but_nothing_else_under_plugins():
+    """An install starts with GET /plugins/{id}: refusing it made every install on a cloud server fail with a 403."""
+    from pai.security.tokens.device_scope import device_path_allowed as ok
+    assert ok("GET", f"{API}/plugins/files_server", "d1")
+    assert ok("GET", f"{API}/plugins/files_server/manifest.json", "d1")
+    for method, path in (("POST", "/plugins/files_server/install"), ("DELETE", "/plugins/files_server"),
+                         ("POST", "/plugins/files_server/enable"), ("GET", "/plugins/files_server/config"),
+                         ("GET", "/plugins/system/status")):
+        assert not ok(method, API + path, "d1"), (method, path)
