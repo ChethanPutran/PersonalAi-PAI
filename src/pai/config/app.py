@@ -17,7 +17,9 @@ from pai.config.models.prompts import PromptsConfig
 from pai.config.models.redis import RedisConfig
 from pai.config.models.channels import ChannelsConfig
 from pai.config.models.watch import WatchConfig
+from pai.config.models.generation import GenerationConfig
 from pai.config.models.maps import MapsConfig
+from pai.config.models.ocr import OcrConfig
 from pai.config.models.web_search import NotesConfig, WebSearchConfig
 from pai.config.models.llm import LLMCostConfig, LLMProviderConfig, ModelPrice
 from pai.config.models.memory import MemoryConfig
@@ -118,6 +120,8 @@ class SecretSettings(BaseSettings):
     web_search_serper_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__SERPER_API_KEY", repr=False)
     web_search_serpapi_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__SERPAPI_API_KEY", repr=False)
 
+    generation_gemini_api_key: str | None = Field(default=None, validation_alias="GENERATION__GEMINI_API_KEY", repr=False)
+    generation_api_key: str | None = Field(default=None, validation_alias="GENERATION__API_KEY", repr=False)
     maps_google_api_key: str | None = Field(default=None, validation_alias="MAPS__GOOGLE_API_KEY", repr=False)
     web_search_semanticscholar_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__SEMANTICSCHOLAR_API_KEY", repr=False)
 
@@ -176,6 +180,8 @@ class Config(BaseSettings):
     # The model registry: which models exist, their capabilities and prices (config/models.yaml).
     models_file: str = "config/models.yaml"
     llm_cost: LLMCostConfig = Field(default_factory=LLMCostConfig)
+    generation: GenerationConfig = Field(default_factory=GenerationConfig)  # image/audio/video generation (pai.generation)
+    ocr: OcrConfig = Field(default_factory=OcrConfig)                       # document.ocr (pai.documents.ocr)
     maps: MapsConfig = Field(default_factory=MapsConfig)                    # maps built-in plugin (pai.maps)
     web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)   # web.search built-in plugin (pai.websearch)
     notes: NotesConfig = Field(default_factory=NotesConfig)                 # notes.* built-in plugin (pai.notes)

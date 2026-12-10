@@ -17,7 +17,7 @@ class PickedUpload {
   final List<int> bytes;
 }
 
-const kUploadExtensions = ['txt', 'md', 'csv', 'log', 'json', 'rst', 'docx', 'pdf'];
+const kUploadExtensions = ['txt', 'md', 'csv', 'log', 'json', 'rst', 'docx', 'xlsx', 'pdf'];
 
 /// Opens the system file browser for a document. Returns null when the user cancels.
 Future<PickedUpload?> browseForDocument() async {
@@ -183,7 +183,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Upload a file', style: text.titleSmall),
               const SizedBox(height: 2),
-              Text('PDF, Word (.docx), text, Markdown, CSV, JSON. Up to 25 MB. PAI searches indexed files when you ask about them.',
+              Text('PDF, Word (.docx), Excel (.xlsx), text, Markdown, CSV, JSON. Up to 25 MB. PAI searches indexed files when you ask about them.',
                   style: text.bodySmall?.copyWith(color: context.pai.muted)),
               CheckboxListTile(
                 key: const Key('index-after-upload'),

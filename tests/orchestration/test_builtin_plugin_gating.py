@@ -5,6 +5,7 @@ import pytest
 
 from pai.agent.builtins import build_agent_capabilities
 from pai.agent.plugin import agent_plugin_info
+from pai.documents.builtins import DOCUMENTS_CAPABILITIES, build_document_capabilities, documents_plugin_info
 from pai.maps.plugin import build_maps_capabilities, maps_plugin_info
 from pai.notes.plugin import NOTES_CAPABILITIES, build_notes_capabilities, notes_plugin_info
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
@@ -16,6 +17,7 @@ CASES = {
     "web_search": (lambda: build_web_search_capabilities(object()), web_search_plugin_info),
     "maps": (lambda: build_maps_capabilities(object()), maps_plugin_info),
     "notes": (lambda: build_notes_capabilities(object()), notes_plugin_info),
+    "documents": (lambda: build_document_capabilities(SimpleNamespace(), llm=object(), generation=object()), documents_plugin_info),
 }
 
 
@@ -46,6 +48,7 @@ async def test_hidden_until_enabled_then_offered(pid):
 
 
 def test_plugin_info_matches_capabilities():
+    assert tuple(documents_plugin_info().capabilities) == DOCUMENTS_CAPABILITIES
     assert tuple(notes_plugin_info().capabilities) == NOTES_CAPABILITIES
     for pid, (caps, info) in CASES.items():
         assert info().builtin and sorted(info().capabilities) == sorted(c.id for c in caps())

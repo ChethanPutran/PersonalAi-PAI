@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from pai.api.dependencies import get_current_user, get_source_device_id
@@ -166,6 +166,23 @@ async def get_upload(doc_id: str, user_id: str = Depends(get_current_user), cont
         return _uploads(context).get(user_id, doc_id)
     except UploadError as exc:
         raise _up_err(exc) from None
+
+
+_MEDIA = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "pdf": "application/pdf",
+          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "csv": "text/csv"}
+
+
+@router.get("/uploads/{doc_id}/download")
+async def download_upload(doc_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)):
+    """The file itself, for its owner only (open an Excel log PAI keeps for you). Always a download, never rendered."""
+    try:
+        rec, path = _uploads(context).locate(user_id, doc_id)
+    except UploadError as exc:
+        raise _up_err(exc) from None
+    ascii_name = "".join(c if c.isascii() and c not in '"\\;' else "_" for c in rec["filename"]) or "file"
+    return Response(content=path.read_bytes(), media_type=_MEDIA.get(rec["ext"], "application/octet-stream"),
+                    headers={"Content-Disposition": f'attachment; filename="{ascii_name}"',
+                             "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 def _action(name: str):

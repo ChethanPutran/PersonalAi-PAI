@@ -17,20 +17,23 @@ import asyncio
 import hashlib
 import json
 import re
+import shutil
 import time
 import uuid
 import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from pai.documents.formats import BLOCKED_EXTENSIONS
 from pai.documents.index import (MAX_CHUNKS_PER_FILE, MAX_CHUNKS_PER_USER, SERVER_DEVICE_ID, Chunk, DocumentIndex)
 
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_FILES_PER_USER = 200
 MAX_PARALLEL_JOBS = 2
 BATCH = 32                                           # chunks embedded per step (a Stop/Cancel lands between steps)
-TEXT_EXTENSIONS = {"txt", "md", "csv", "log", "json", "rst"}
-SUPPORTED = TEXT_EXTENSIONS | {"docx", "pdf"}
+TEXT_EXTENSIONS = {"txt", "md", "markdown", "csv", "tsv", "log", "json", "rst", "yaml", "yml", "toml", "ini", "cfg", "xml", "html", "htm", "tex"}
+# Any file type can be stored (a document can be anything); programs and macro files cannot. Only these are READ for search:
+INDEXABLE = TEXT_EXTENSIONS | {"docx", "pdf", "xlsx"}
 ACTIVE = {"queued", "indexing"}
 _ID = re.compile(r"^doc_[0-9a-f]{16}$")
 
@@ -79,6 +82,13 @@ def extract_pages(path: Path, ext: str) -> List[Tuple[Optional[int], str]]:
             return [(None, path.read_bytes()[: 8 * 1024 * 1024].decode("utf-8", "replace"))]
         if ext == "docx":
             return [(None, _docx_text(path))]
+        if ext == "xlsx":
+            from pai.documents.tables import TableError, read_workbook, sheet_as_text
+            try:
+                sheets, _ = read_workbook(path, "xlsx")
+            except TableError as exc:
+                raise UploadError(str(exc)) from None
+            return [(None, sheet_as_text(sheets, max_rows=2000))]
         if ext == "pdf":
             try:
                 from pypdf import PdfReader                     # optional dependency
@@ -92,7 +102,16 @@ def extract_pages(path: Path, ext: str) -> List[Tuple[Optional[int], str]]:
         raise
     except Exception as exc:
         raise UploadError(f"could not read this file ({type(exc).__name__})") from None
-    raise UploadError(f"'.{ext}' files are not supported")
+    try:                                                      # any other type: the format registry, which accepts text only
+        from pai.documents.formats import format_for
+        fmt = format_for(ext)
+        if fmt.kind == "text":
+            return [(None, fmt.text(path, ext, max_chars=8 * 1024 * 1024))]
+    except UploadError:
+        raise
+    except Exception as exc:
+        raise UploadError(str(exc) if exc.__class__.__name__ == "TableError" else f"could not read this file ({type(exc).__name__})") from None
+    raise UploadError(f"'.{ext}' files have no text to index")
 
 
 def chunk_text(text: str, max_chars: int = 1800, overlap: int = 200) -> List[str]:
@@ -139,6 +158,7 @@ class DocumentUploads:
         self._tasks: Dict[str, "asyncio.Task[None]"] = {}
         self._halt: Dict[str, str] = {}
         self._sem = asyncio.Semaphore(MAX_PARALLEL_JOBS)
+        self._locks: Dict[str, asyncio.Lock] = {}          # one edit at a time per file (read-modify-write)
         self._loaded = False
 
     # ---- storage helpers
@@ -207,8 +227,10 @@ class DocumentUploads:
         self._load()
         name = clean_filename(filename)
         ext = extension_of(name)
-        if ext not in SUPPORTED:
-            raise UploadError(f"'.{ext or '?'}' files are not supported. Use: {', '.join(sorted(SUPPORTED))}", 415)
+        if not ext:
+            raise UploadError("give the file a name with an extension, for example notes.txt", 415)
+        if ext in BLOCKED_EXTENSIONS:
+            raise UploadError(f"'.{ext}' files are programs or scripts and are not accepted", 415)
         if not data:
             raise UploadError("the file is empty")
         if len(data) > self._max:
@@ -217,6 +239,8 @@ class DocumentUploads:
             raise UploadError("this does not look like a PDF file", 415)
         if ext == "docx" and not data.startswith(b"PK"):
             raise UploadError("this does not look like a Word (.docx) file", 415)
+        if ext == "xlsx" and not data.startswith(b"PK"):
+            raise UploadError("this does not look like an Excel (.xlsx) file", 415)
         if sum(1 for r in self._recs.values() if r["user_id"] == user_id) >= MAX_FILES_PER_USER:
             raise UploadError(f"you can keep at most {MAX_FILES_PER_USER} uploaded files; delete some first", 409)
         now = self._clock()
@@ -230,6 +254,61 @@ class DocumentUploads:
         self._recs[rec["id"]] = rec
         self._save(rec)
         return self.view(rec)
+
+    def exists(self, user_id: str, filename: str) -> bool:
+        self._load()
+        want = clean_filename(filename).lower()
+        return any(r["user_id"] == user_id and r["filename"].lower() == want for r in self._recs.values())
+
+    async def edit(self, user_id: str, doc_id: str, change) -> Any:
+        """Rewrite one of the user's files: ``change(path) -> (new bytes, result)`` runs in a thread under a per-file lock.
+        The old version is kept as ``<id>.prev`` (one step back), the new one replaces it atomically, and a search index
+        built from the old content is dropped (it would be stale) - the file stays and can be indexed again."""
+        rec = self._own(user_id, doc_id)
+        async with self._locks.setdefault(doc_id, asyncio.Lock()):
+            if rec["status"] in ACTIVE:
+                raise UploadError("this file is being indexed right now; try again in a moment", 409)
+            path = self._blob(rec)
+            if not path.exists():
+                raise UploadError("file not found", 404)
+            data, result = await asyncio.to_thread(change, path)
+            if not data:
+                raise UploadError("the change produced an empty file")
+            if len(data) > self._max:
+                raise UploadError(f"the file would be larger than the {self._max // (1024 * 1024)} MB limit", 413)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            tmp.chmod(0o600)
+            shutil.copy2(path, path.with_suffix(".prev"))
+            tmp.replace(path)
+            if rec["status"] == "indexed" and self._index is not None:
+                await self._index.remove(user_id, SERVER_DEVICE_ID, paths=[self._virtual_path(rec)])
+                rec.update(status="uploaded", error=None, chunks_total=0, chunks_done=0, indexed_at=None)
+            rec.update(size=len(data), sha256=hashlib.sha256(data).hexdigest())
+            self._save(rec)
+            return result
+
+    def locate(self, user_id: str, doc_id: Optional[str] = None, name: Optional[str] = None) -> Tuple[Dict[str, Any], Path]:
+        """(record, file path) of ONE of the user's uploads, by id or by file name (case-insensitive).
+        Someone else's file reads as not found; a name that matches several files is an error that lists them."""
+        self._load()
+        if doc_id:
+            rec = self._own(user_id, str(doc_id))
+        elif name:
+            want = clean_filename(str(name)).lower()
+            hits = [r for r in self._recs.values() if r["user_id"] == user_id and r["filename"].lower() == want]
+            if not hits:
+                raise UploadError(f"You have no uploaded file called '{name}'.", 404)
+            if len(hits) > 1:
+                raise UploadError(f"Several uploaded files are called '{name}'; use the id of one: "
+                                  + ", ".join(h["id"] for h in hits[:5]), 409)
+            rec = hits[0]
+        else:
+            raise UploadError("Say which file: give its id (doc_id) or its file name (name).")
+        path = self._blob(rec)
+        if not path.exists():
+            raise UploadError("file not found", 404)
+        return rec, path
 
     async def read_text(self, user_id: str, doc_id: str, max_chars: int) -> Tuple[str, str, bool]:
         """(file name, text, truncated) of one of the user's uploads, for a chat attachment. Does not index it.
@@ -292,7 +371,7 @@ class DocumentUploads:
         rec = self._own(user_id, doc_id)
         await self._halt_job(rec, "cancel")
         await self._index.remove(user_id, SERVER_DEVICE_ID, paths=[self._virtual_path(rec)])
-        for p in (self._blob(rec), self._user_dir(user_id) / f"{doc_id}.json"):
+        for p in (self._blob(rec), self._blob(rec).with_suffix(".prev"), self._user_dir(user_id) / f"{doc_id}.json"):
             p.unlink(missing_ok=True)
         self._recs.pop(doc_id, None)
         self._tasks.pop(doc_id, None)
