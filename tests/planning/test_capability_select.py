@@ -190,7 +190,7 @@ async def test_llm_selector_mode_narrows_the_planner_prompt_and_replans_on_a_mis
     d = _decomposer(monkeypatch, ['["camera"]', _plan("flashlight.set"), _plan("flashlight.set")], prompts)
     d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
     await d.decompose("snap something for me please", {"user_id": "u"})
-    assert "flashlight.set" in prompts[-1]                               # re-planned with the full list
+    assert "flashlight.set" in prompts[-1]                               # re-planned with the missed family added (not the full list)
 
 
 async def test_hybrid_uses_keywords_when_confident_and_the_model_when_not(monkeypatch):
@@ -248,14 +248,15 @@ async def test_trace_records_how_many_tokens_retrieval_saved(monkeypatch):
     assert 0 < a["retrieval_saved_pct"] < 100 and a["retrieval_select_ms"] >= 0
 
 
-async def test_trace_shows_zero_saved_on_the_full_replan(monkeypatch):
+async def test_trace_shows_the_widened_replan_keeps_most_of_the_saving(monkeypatch):
     prompts: list = []
     d = _decomposer(monkeypatch, [_plan("flashlight.set"), _plan("flashlight.set")], prompts)
     spans = _spans(monkeypatch)
     await d.decompose("take my photo", {"user_id": "u"})
     attrs = [sp.attrs for n, sp in spans if n == "decomposer.decompose"]
     assert attrs[0]["retrieval_tokens_saved"] > 0
-    assert attrs[1]["retrieval"] == "full_replan" and attrs[1]["retrieval_tokens_saved"] == 0
+    assert attrs[1]["retrieval"] == "widened" and "flashlight.set" in attrs[1]["retrieval_shown_ids"]
+    assert 0 < attrs[1]["retrieval_tokens_saved"] and attrs[1]["retrieval_shown"] < attrs[1]["retrieval_of"]
 
 
 async def test_trace_lists_the_shown_capabilities_and_the_selector_spans(monkeypatch):
@@ -279,3 +280,12 @@ async def test_keyword_mode_also_has_a_selector_span(monkeypatch):
     await d.decompose("take my photo", {"user_id": "u"})
     sel = next(sp.attrs for n, sp in spans if n == "capability_selector.select")
     assert sel["mode"] == "keywords" and sel["by"] == "keywords" and sel["reason"] == "ranked"
+
+
+def test_widen_adds_only_the_family_named_by_a_miss():
+    from pai.planning.capability_select import named_in, widen
+    caps = {c: {} for c in ("files.read", "files.create", "transfer.send", "web.search", "maps.geocode")}
+    shown = {"files.read": {}, "transfer.send": {}}
+    wide = widen(shown, caps, ["files.create"])
+    assert set(wide) == {"files.read", "files.create", "transfer.send"}      # no web, no maps
+    assert named_in(["task_2: takes a file from files.create or nothing.known"], caps) == ["files.create"]

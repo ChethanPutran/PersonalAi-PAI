@@ -1,4 +1,4 @@
-"""A file the SERVER makes (file.create) is held in the ArtifactStore and can be copied server -> device."""
+"""A file the SERVER makes (files.create) is held in the ArtifactStore and can be copied server -> device."""
 import asyncio
 import hashlib
 from types import SimpleNamespace
@@ -39,7 +39,7 @@ def run(coro):
 
 def test_file_create_holds_a_file_for_the_owner_only(tmp_path):
     _, store, caps = make(tmp_path)
-    out = run(caps["file.create"].handler({"name": "../etc/report.txt", "content": "hello"}, user_id=USER))
+    out = run(caps["files.create"].handler({"name": "../etc/report.txt", "content": "hello"}, user_id=USER))
     assert out["name"] == "report.txt" and out["size_bytes"] == 5 and out["file"].startswith("art_")
     assert out["sha256"] == hashlib.sha256(b"hello").hexdigest() and out["media_type"] == "text/plain"
     art = store.get(USER, out["file"])
@@ -51,25 +51,25 @@ def test_file_create_holds_a_file_for_the_owner_only(tmp_path):
 def test_file_create_limits(tmp_path):
     _, store, caps = make(tmp_path)
     with pytest.raises(ValueError):
-        run(caps["file.create"].handler({"name": "a.txt", "content": "x" * (256 * 1024 + 1)}, user_id=USER))
+        run(caps["files.create"].handler({"name": "a.txt", "content": "x" * (256 * 1024 + 1)}, user_id=USER))
     with pytest.raises(ValueError):
-        run(caps["file.create"].handler({"name": "a.txt", "content": 5}, user_id=USER))
+        run(caps["files.create"].handler({"name": "a.txt", "content": 5}, user_id=USER))
     for i in range(20):
-        run(caps["file.create"].handler({"name": f"{i}.txt", "content": "x"}, user_id=USER))
+        run(caps["files.create"].handler({"name": f"{i}.txt", "content": "x"}, user_id=USER))
     with pytest.raises(ValueError):
-        run(caps["file.create"].handler({"name": "more.txt", "content": "x"}, user_id=USER))
+        run(caps["files.create"].handler({"name": "more.txt", "content": "x"}, user_id=USER))
     assert not list((tmp_path / "art").glob("art_tmp_*"))          # the failed one left nothing behind
 
 
 def test_the_output_is_a_server_file_handle(tmp_path):
     _, _, caps = make(tmp_path)
-    out = run(caps["file.create"].handler({"name": "r.txt", "content": "hi"}, user_id=USER))
-    fh = file_from_output("file.create", out, "self", "t1")
+    out = run(caps["files.create"].handler({"name": "r.txt", "content": "hi"}, user_id=USER))
+    fh = file_from_output("files.create", out, "self", "t1")
     assert fh.device_id == SERVER_DEVICE and fh.path == out["file"] and fh.name == "r.txt"
     assert is_file_ref_target(fh, "") and is_file_ref_target(fh, "/file") and not is_file_ref_target(fh, "/name")
-    assert file_from_output("file.create", {"file": "/etc/passwd"}, "self", "t1") is None      # only artifact ids
-    assert file_reference_problem("file.create", "files.copy", "source", "") is None
-    assert file_reference_problem("file.create", "calc.eval", "expression", "") is not None
+    assert file_from_output("files.create", {"file": "/etc/passwd"}, "self", "t1") is None      # only artifact ids
+    assert file_reference_problem("files.create", "files.copy", "source", "") is None
+    assert file_reference_problem("files.create", "calc.eval", "expression", "") is not None
 
 
 def test_server_to_device_copy_serves_the_held_file(tmp_path):

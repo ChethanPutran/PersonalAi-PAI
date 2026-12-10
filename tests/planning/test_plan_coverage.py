@@ -21,7 +21,7 @@ def test_navigate_plus_clarify_does_not_cover_a_save():
 
 
 def test_plan_with_a_write_step_passes():
-    for cap in ("files.write", "file.create", "transfer.send"):
+    for cap in ("files.write", "files.create", "transfer.send"):
         assert coverage_issues(GOAL, [t("a", "browser.navigate"), t("b", cap)]) == []
 
 
@@ -89,7 +89,7 @@ def test_replans_once_with_the_checker_feedback():
     assert [x.capability for x in plan.tasks] == ["browser.navigate", "files.write", "chat.reply"]   # reply added
     assert len(dec.calls) == 2
     assert dec.calls[0] == {"feedback": None, "show_all": False}
-    assert dec.calls[1]["show_all"] is True and "writes a file" in dec.calls[1]["feedback"][0]
+    assert dec.calls[1]["show_all"] is False and "writes a file" in dec.calls[1]["feedback"][0]
     assert "plan_feedback" not in plan.context
 
 
@@ -189,7 +189,7 @@ def test_a_verifier_rejection_is_sent_back_to_the_planner_once():
     plan = asyncio.run(_planner_with_verifier(dec, _unknown_cap).create_plan("what time is it", {"user_id": "u"}))
     assert [x.capability for x in plan.tasks][0] == "time.now"
     assert len(dec.calls) == 2 and "unknown capability nope.do" in dec.calls[1]["feedback"][0]
-    assert dec.calls[1]["show_all"] is True and "plan_feedback" not in plan.context
+    assert dec.calls[1]["show_all"] is False and "plan_feedback" not in plan.context
 
 
 def test_a_second_verifier_rejection_is_raised_after_one_retry():

@@ -178,3 +178,23 @@ def restrict(capabilities: Mapping[str, Any], selection: Selection) -> Dict[str,
 def missing_from(task_capabilities: Iterable[Optional[str]], shown: Mapping[str, Any]) -> List[str]:
     """Capabilities a plan names that were not offered (the signal to re-plan with everything)."""
     return sorted({c for c in task_capabilities if c and c not in shown})
+
+
+_CAP_ID = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+")
+
+
+def named_in(texts: Iterable[str], capabilities: Mapping[str, Any]) -> List[str]:
+    """Capability ids from ``capabilities`` that appear in ``texts`` (a verifier or validation message)."""
+    found: Set[str] = set()
+    for text in texts:
+        found.update(m for m in _CAP_ID.findall(text or "") if m in capabilities)
+    return sorted(found)
+
+
+def widen(shown: Mapping[str, Any], capabilities: Mapping[str, Any], extra: Iterable[str]) -> Dict[str, Any]:
+    """``shown`` plus the whole family of every id in ``extra``: the re-plan after a miss keeps the saving
+    instead of falling back to the full list."""
+    families = {_family(c) for c in extra if c in capabilities}
+    out = dict(shown)
+    out.update({cid: e for cid, e in capabilities.items() if _family(cid) in families})
+    return out

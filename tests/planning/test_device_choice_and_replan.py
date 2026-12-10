@@ -125,7 +125,7 @@ def test_a_rule_breaking_plan_is_replanned_once_with_the_message():
     plan = asyncio.run(_planner(dec).create_plan("what time is it", {"user_id": "u"}))
     assert [t.capability for t in plan.tasks] == ["time.now", "chat.reply"]
     assert dec.calls[0] == {"feedback": None, "show_all": False}
-    assert dec.calls[1]["show_all"] is True and "'image' names a file" in dec.calls[1]["feedback"][0]
+    assert dec.calls[1]["show_all"] is False and "'image' names a file" in dec.calls[1]["feedback"][0]
     assert "plan_feedback" not in plan.context
 
 

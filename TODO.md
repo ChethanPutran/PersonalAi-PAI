@@ -102,7 +102,7 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 - [x] Phase 2 (part 2): `x-pai-kind: file` manifest keyword (schema + model); plan-time file checks in planner and verifier; prompt v1.2.1 file guidance.
 - [x] Phase 2 (deferred to Phase 3): the server `ArtifactStore` arrived with staging to the server (Phase 3, part 2).
 - [x] Phase 3 (part 1): cross-device staging through the transfer relay, approval-gated (`transfer/staging.py`, `orchestration.task_reference_file_staging`, off by default).
-- [x] Phase 3 (part 2): staging to the SERVER (`transfer.stage`, `ArtifactStore`, `file.inspect` as the first server-side file consumer).
+- [x] Phase 3 (part 2): staging to the SERVER (`transfer.stage`, `ArtifactStore`, `files.inspect` as the first server-side file consumer).
 - [x] Image input: `LLMMessage.images`, `image.describe` (`src/pai/vision/`, design section 25). Follow-ups: images from the chat box, vision for agents, shrinking big photos before sending.
 - [x] Server-produced files, and files going from the server to a device.
 - [x] `config.orchestration` is passed to `TaskOrchestrator` (`app_context`). Now applied from config.yaml: reply token cap 500 (was 800), memory recall 10 (was 5), larger memory block and goal trace. Still unread (listed in `tests/orchestration/test_orchestrator_config_wiring.py`): `max_concurrent_tasks`, `task_timeout_seconds`, `enable_task_retry`, `retry_delay_seconds`, `max_task_retries`, `enable_reflection`.

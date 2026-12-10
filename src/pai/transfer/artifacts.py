@@ -68,7 +68,7 @@ class ArtifactStore:
         return art
 
     def create(self, user_id: str, data: bytes, *, name: str) -> Artifact:
-        """A file the SERVER made (file.create): written here, then held exactly like one a device staged."""
+        """A file the SERVER made (files.create): written here, then held exactly like one a device staged."""
         import hashlib
         if len(data) > MAX_CREATED_BYTES:
             raise ArtifactError(f"a file made by a task can be at most {MAX_CREATED_BYTES // 1024} KiB")

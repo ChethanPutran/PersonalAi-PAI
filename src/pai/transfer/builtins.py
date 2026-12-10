@@ -126,7 +126,7 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
             id="transfer.cancel", description="Cancel a file transfer that is still in progress.",
             parameters={"type": "object", "properties": tid, "required": ["transfer_id"]}, output=_TRANSFER, handler=_cancel),
     ] + ([BuiltinCapability(
-        id="file.create",
+        id="files.create",
         description=("Make a text file on the server (a report, a script, a list, notes) and keep it for about an hour so "
                      "later tasks can use it. To get it onto a device, a later files.* task takes it as a reference "
                      "(e.g. files.copy with source {\"$ref\": {\"task\": \"<id>\"}} and a destination); the user is "
@@ -138,7 +138,7 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
                                                  "name": {"type": "string"}, "size_bytes": {"type": "integer"},
                                                  "media_type": {"type": "string"}, "sha256": {"type": "string"}}},
         handler=_create), BuiltinCapability(
-        id="file.inspect",
+        id="files.inspect",
         description="Name, size, media type and sha256 of a file an earlier task produced (e.g. a photo) once it is on the server. `file` takes a file from an earlier task: {\"$ref\": {\"task\": \"<id>\"}}.",
         parameters={"type": "object", "properties": {"file": {"type": "string", "x-pai-kind": "file",
                                                                 "description": "A file from an earlier task."}},
