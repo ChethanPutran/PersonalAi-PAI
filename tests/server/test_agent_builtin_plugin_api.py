@@ -25,7 +25,7 @@ def test_listed_as_built_in_and_off_by_default(world):
     agent = next(p for p in plugins if p["id"] == "agent")
     assert agent["builtin"] is True and agent["enabled"] is False
     builtin = {p["id"]: p for p in plugins if p["builtin"]}
-    assert set(builtin) == {"agent", "web_search", "notes"}      # every built-in plugin, and each starts OFF
+    assert set(builtin) == {"agent", "web_search", "maps", "notes"}      # every built-in plugin, and each starts OFF
     assert not any(p["enabled"] for p in builtin.values())
 
 

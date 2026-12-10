@@ -76,6 +76,7 @@ class PAIAppContext:
     admin: Optional[AdminService] = None
     agents: Optional[AgentRuntime] = None          # long-running ReAct agents (pai.agent)
     transfers: Optional[Any] = None                # TransferService: relay a file between the user's devices (pai.transfer)
+    maps: Optional[Any] = None                     # MapsService: the active maps provider (pai.maps)
     web_search: Optional[Any] = None               # WebSearchService: the active search provider (pai.websearch)
     admin_ai: Optional[Any] = None                 # AdminAssistant: the admin panel's read-only troubleshooting AI (pai.admin_ai)
     managed_servers: Optional[Any] = None          # ManagedServerService: the user's PAI-run cloud server (pai.managed_servers)
@@ -166,6 +167,8 @@ def create_app_context(config: Config) -> PAIAppContext:
     from pai.websearch.plugin import web_search_plugin_info
     plugin_manager.register_builtin_plugin(web_search_plugin_info())  # built in, off until the user enables it
     plugin_manager.register_builtin_plugin(notes_plugin_info())
+    from pai.maps.plugin import maps_plugin_info
+    plugin_manager.register_builtin_plugin(maps_plugin_info())
     # SecurityManager is built before these exist; it refuses to initialize without them.
     security_manager.plugin_manager = plugin_manager
     security_manager.device_manager = device_manager
@@ -491,14 +494,18 @@ def create_app_context(config: Config) -> PAIAppContext:
     for cap in build_document_capabilities(document_service):
         builtin_registry.register(cap)
 
-    # Web search (six switchable providers) and notes (database or files): built-in plugins the user must enable.
+    # Web search (six switchable providers), maps (OSM or Google) and notes (database or files): built-in plugins the user must enable.
     from pai.notes.plugin import build_notes_capabilities
     from pai.notes.store import build_note_store
     from pai.websearch.plugin import build_web_search_capabilities
     from pai.websearch.service import WebSearchService
     web_search = WebSearchService(config.web_search, config.secrets)
     note_store = build_note_store(config.notes, database.sessionmaker)
+    from pai.maps.plugin import build_maps_capabilities
+    from pai.maps.service import MapsService
+    maps = MapsService(config.maps, config.secrets)
     for cap in [*build_web_search_capabilities(web_search),
+                *build_maps_capabilities(maps, timezone=str(getattr(config.app.timezone, "value", config.app.timezone))),
                 *build_notes_capabilities(note_store, max_chars=config.notes.max_chars_per_note)]:
         builtin_registry.register(cap)
         if cap.requires_confirmation:
@@ -533,6 +540,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     return PAIAppContext(
         orchestrator=orchestrator,
         web_search=web_search,
+        maps=maps,
         database=database,
         session_manager=session_manager,
         session=session_manager.factory(),

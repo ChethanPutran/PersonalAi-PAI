@@ -5,6 +5,7 @@ import pytest
 
 from pai.agent.builtins import build_agent_capabilities
 from pai.agent.plugin import agent_plugin_info
+from pai.maps.plugin import build_maps_capabilities, maps_plugin_info
 from pai.notes.plugin import NOTES_CAPABILITIES, build_notes_capabilities, notes_plugin_info
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.orchestration.capability_router import CapabilityRouter
@@ -13,6 +14,7 @@ from pai.websearch.plugin import build_web_search_capabilities, web_search_plugi
 CASES = {
     "agent": (lambda: build_agent_capabilities(SimpleNamespace()), agent_plugin_info),
     "web_search": (lambda: build_web_search_capabilities(object()), web_search_plugin_info),
+    "maps": (lambda: build_maps_capabilities(object()), maps_plugin_info),
     "notes": (lambda: build_notes_capabilities(object()), notes_plugin_info),
 }
 
