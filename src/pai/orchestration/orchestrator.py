@@ -1364,7 +1364,7 @@ class TaskOrchestrator(Manager):
                     user_id=user_id,
                 )
                 res_span.set_attribute(
-                    "plugin", plugin_resolution.plugin_id,
+                    "plugin_id", plugin_resolution.plugin_id,
                 )
 
             # Create task specification
@@ -1383,7 +1383,7 @@ class TaskOrchestrator(Manager):
             async with tracer.span(
                 "action.select_device",
                 capability=capability,
-                preferred_device=device_id,
+                preferred_device_id=device_id,
             ) as sel_span:
                 target = await self.device_selector.select(
                     user_id=user_id,

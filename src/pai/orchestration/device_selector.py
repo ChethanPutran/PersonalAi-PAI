@@ -61,7 +61,7 @@ class DeviceSelector(Lifecycle):
             "selector.select",
             user_id=user_id,
             capability=capability,
-            preferred_device=preferred_device,
+            preferred_device_id=preferred_device,
             pre_resolved=targets is not None,
         ) as span:
 

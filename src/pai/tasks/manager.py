@@ -158,12 +158,13 @@ class TaskManager(Manager):
         async with tracer.span(
             "task.create",
             task_id=task_spec.id,
+            runtime_task_id=task_spec.id,
             task_type=task_spec.type,
             user_id=user_id,
             session_id=session_id,
             device_id=device_id,
             executor_id=executor_id,
-            plugin=plugin,
+            plugin_id=plugin,
             capability=task_spec.capability,
             parameters=mask_parameters(task_spec.capability, task_spec.parameters),
             timeout=task_spec.timeout,
@@ -200,6 +201,7 @@ class TaskManager(Manager):
             await self._publish("task.created", task.to_dict())
 
             span.set_attribute("task_id", task.id)
+            span.set_attribute("runtime_task_id", task.id)
 
             logger.info("Task created: {} ({})", task.id, task.type)
             return task
@@ -263,6 +265,7 @@ class TaskManager(Manager):
                 controls=self.controls_for(resolution.capability, resolution.plugin_manifest),
             )
             span.set_attribute("task_id", task.id)
+            span.set_attribute("runtime_task_id", task.id)
             return task
 
     async def find_by_idempotency_key(
@@ -545,7 +548,7 @@ class TaskManager(Manager):
                     task_spec,
                     user_id=context.user_id,
                 )
-                res_span.set_attribute("plugin", resolution.plugin_id)
+                res_span.set_attribute("plugin_id", resolution.plugin_id)
                 res_span.set_attribute(
                     "target_count", len(resolution.targets),
                 )
@@ -554,7 +557,7 @@ class TaskManager(Manager):
                      "requires_device": getattr(t, "requires_device", None)}
                     for t in resolution.targets])
 
-            span.set_attribute("plugin", resolution.plugin_id)
+            span.set_attribute("plugin_id", resolution.plugin_id)
 
             # Retry policy comes from the manifest, never from the plan / LLM.
             # Likewise the task type and timeout: whoever built the spec (planner, scheduler,
@@ -571,7 +574,7 @@ class TaskManager(Manager):
             async with tracer.span(
                 "task_runner.select_device",
                 capability=resolution.capability,
-                preferred_device=preferred,
+                preferred_device_id=preferred,
             ) as sel_span:
                 target = await self.device_selector.select(
                     user_id=context.user_id,
@@ -901,6 +904,7 @@ class TaskManager(Manager):
         async with tracer.span(
             "task.submit",
             task_id=task_id,
+            runtime_task_id=task_id,
             wait=wait,
         ) as span:
 
@@ -1045,6 +1049,7 @@ class TaskManager(Manager):
         async with tracer.span(
             "task.execute",
             task_id=task_id,
+            runtime_task_id=task_id,
         ) as span:
 
             task = await self.store.require(task_id)
@@ -1122,7 +1127,8 @@ class TaskManager(Manager):
                 async with tracer.span(
                     "task.scheduler_call",
                     task_id=task.id,
-                    executor=task.executor_id,
+                    runtime_task_id=task.id,
+                    executor_id=task.executor_id,
                     capability=task.capability,
                     device_id=task.device_id,
                     parameters=mask_parameters(task.capability, task.parameters),

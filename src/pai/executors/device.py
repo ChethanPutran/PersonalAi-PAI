@@ -260,9 +260,10 @@ class DeviceExecutor(BaseExecutor):
         async with tracer.span(
             "executor.device.execute_task",
             task_id=task_id,
+            runtime_task_id=task_id,
             capability=capability,
             device_id=device_id,
-            plugin=task.plugin,
+            plugin_id=task.plugin,
             parameters=mask_parameters(capability, params),
             attempt=task.retry_count + task.recovery_count,
             idempotency_key=task.idempotency_key or task.id,

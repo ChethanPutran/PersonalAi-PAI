@@ -33,7 +33,7 @@ class AuthorizationManager:
             user_id=request.user_id,
             capability=request.capability,
             device_id=request.device_id,
-            plugin=request.plugin_id,
+            plugin_id=request.plugin_id,
         ) as span:
             try:
                 permission = self.permission_validator.validate(

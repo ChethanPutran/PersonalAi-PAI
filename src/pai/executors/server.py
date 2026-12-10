@@ -118,6 +118,7 @@ class ServerExecutor(BaseExecutor):
             capability=capability,
             parameters=mask_parameters(capability, task_dict.get("parameters")),
             task_id=task_dict.get("id"),
+            runtime_task_id=task_dict.get("id"),
         ) as span:
 
             if not self.running:

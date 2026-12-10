@@ -138,6 +138,7 @@ class ExecutorScheduler:
         async with tracer.span(
             "executor_scheduler.schedule_task",
             task_id=task_id,
+            runtime_task_id=task_id,
             task_type=task_type,
             capability=capability,
             executor_id=executor_id,

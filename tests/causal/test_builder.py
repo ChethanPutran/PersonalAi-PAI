@@ -104,3 +104,29 @@ def test_cycle_safe_and_to_dict_roundtrips():
     json.dumps(d)
     assert len(d["nodes"]) == len(g.nodes) and len(d["edges"]) == len(g.edges)
     assert g.ancestors("nope") == []
+
+
+def test_task_creation_is_linked_to_the_task_that_runs_it():
+    """create_task and submit_task are siblings in the call tree; the runtime task id is what ties them together."""
+    e = [ev("trace.start", "root", "orchestrator.run", 0),
+         ev("span.start", "run", "task_runner.run:x", 1, "root"),
+         ev("span.start", "ct", "task_runner.create_task", 2, "run"), ev("span.start", "c", "task.create", 2.1, "ct", {"runtime_task_id": "R1", "task_id": "R1"}),
+         ev("span.end", "c", "task.create", 2.2, "ct", {"runtime_task_id": "R1"}, dur=100), ev("span.end", "ct", "task_runner.create_task", 2.3, "run", dur=300),
+         ev("span.start", "st", "task_runner.submit_task", 3, "run"), ev("span.start", "s", "task.submit", 3.1, "st", {"runtime_task_id": "R1"}),
+         ev("span.start", "x", "task.execute", 3.2, "s", {"runtime_task_id": "R1"}), ev("span.end", "x", "task.execute", 3.5, "s", dur=300),
+         ev("span.end", "s", "task.submit", 3.6, "st", dur=500), ev("span.end", "st", "task_runner.submit_task", 3.7, "run", dur=700),
+         ev("span.end", "run", "task_runner.run:x", 4, "root", dur=3000), ev("trace.end", "root", "orchestrator.run", 5)]
+    from pai.causal import build_graph, EdgeType
+    g = build_graph(e)
+    assert [(a.id, b.id) for a in g.nodes for b in g.children(a.id, [EdgeType.LIFECYCLE])] == [("c", "s")]
+    # an older trace without runtime_task_id: task.* spans carry the runtime id as task_id
+    old = [dict(x, attributes={"task_id": "R2"} if x["name"] in ("task.create", "task.submit") else x["attributes"]) for x in e]
+    g2 = build_graph(old)
+    assert [(a.id, b.id) for a in g2.nodes for b in g2.children(a.id, [EdgeType.LIFECYCLE])] == [("c", "s")]
+
+
+def test_a_task_that_is_created_but_never_run_has_no_lifecycle_edge():
+    from pai.causal import build_graph, EdgeType
+    e = [ev("trace.start", "root", "run", 0), ev("span.start", "c", "task.create", 1, "root", {"runtime_task_id": "R1"}),
+         ev("span.end", "c", "task.create", 1.1, "root", dur=100), ev("trace.end", "root", "run", 2)]
+    assert not [x for x in build_graph(e).edges if x.type == EdgeType.LIFECYCLE]

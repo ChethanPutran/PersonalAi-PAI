@@ -113,10 +113,10 @@ class CapabilityResolver(Lifecycle):
                 )
 
             primary = targets[0]
-            span.set_attribute("plugin", primary.plugin_id)
+            span.set_attribute("plugin_id", primary.plugin_id)
             span.set_attribute("target_count", len(targets))
             span.set_attribute(
-                "chosen_device",
+                "chosen",
                 {"device_id": primary.device_id,
                  "executor_id": primary.executor_id},
             )
