@@ -28,10 +28,10 @@ export async function mount(container, ctx) {
   const title = h('div', { class: 'title' });
   const chips = h('div', { class: 'row' });
   const canvas = h('div', { class: 'dag-canvas', tabindex: '0', role: 'application', 'aria-label': 'Causal graph. Drag to pan, scroll to zoom, arrow keys to pan.' });
-  const zoom = h('div', { class: 'zoom' }, btn('', { ic: 'plus', size: 'sm', title: 'Zoom in', onclick: () => zoomBy(1.25) }),
-    btn('', { ic: 'minus', size: 'sm', title: 'Zoom out', onclick: () => zoomBy(0.8) }), btn('', { ic: 'fit', size: 'sm', title: 'Fit to view', onclick: () => fit() }), fsBtn);
   const fsBtn = btn('', { ic: 'expand', size: 'sm', title: 'Full screen (Esc to leave)', onclick: () => toggleFullscreen(stage, onFullscreenChange) });
   fsBtn.id = 'graph-fullscreen';
+  const zoom = h('div', { class: 'zoom' }, btn('', { ic: 'plus', size: 'sm', title: 'Zoom in', onclick: () => zoomBy(1.25) }),
+    btn('', { ic: 'minus', size: 'sm', title: 'Zoom out', onclick: () => zoomBy(0.8) }), btn('', { ic: 'fit', size: 'sm', title: 'Fit to view', onclick: () => fit() }), fsBtn);
   const banner = h('div', { class: 'graph-why hidden', id: 'graph-why', role: 'region', 'aria-label': 'Why did this fail?' });
   const detail = h('aside', { class: 'dag-detail hidden', id: 'graph-detail', 'aria-label': 'Node details' });
   const stage = h('div', { class: 'card dag-stage' }, h('div', { class: 'dag-toolbar' }, title, h('div', { class: 'grow' }), chips), banner, canvas, zoom, detail);
@@ -99,10 +99,10 @@ export async function mount(container, ctx) {
     if (loading) { message(h('div', { class: 'state' }, h('div', { class: 'skeleton skel-stat' }))); return; }
     if (error) { message(errorState(error, load)); return; }
     if (!graph) return;
-    title.append(h('code', {}, shortId(id)), h('span', { class: 'chip' }, `${graph.total_nodes} nodes · ${graph.total_edges} edges`),
+    title.append(...[h('code', {}, shortId(id)), h('span', { class: 'chip' }, `${graph.total_nodes} nodes · ${graph.total_edges} edges`),
       graph.failures?.length ? h('span', { class: 'chip failed' }, `${graph.failures.length} failed`) : null,
       btn('Ask AI', { ic: 'chat', size: 'sm', variant: 'ghost', title: 'Ask the AI about this request', onclick: () => ctx.openAi(id) }),
-      graph.truncated ? h('span', { class: 'chip paused', title: 'The server returns at most 400 nodes and 1200 edges: failures and their causes first, then steps.' }, 'truncated') : null);
+      graph.truncated ? h('span', { class: 'chip paused', title: 'The server returns at most 400 nodes and 1200 edges: failures and their causes first, then steps.' }, 'truncated') : null].filter(Boolean));    // append(null) would print "null"
     renderDiagnosis();
     canvas.querySelector('.canvas-msg')?.remove();
     vg = visibleGraph(graph, [...kinds]);
