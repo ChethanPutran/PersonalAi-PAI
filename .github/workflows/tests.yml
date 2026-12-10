@@ -11,7 +11,7 @@ name: tests
 
 on:
   push:
-    branches: [main, voice-enabled-features]
+    branches: [main]
     paths:
       - "src/**"
       - "tests/**"
@@ -27,7 +27,7 @@ on:
       - ".github/workflows/tests.yml"
       - "!**/*.md"
   pull_request:
-    branches: [main, voice-enabled-features]
+    branches: [main]
     paths:
       - "src/**"
       - "tests/**"
