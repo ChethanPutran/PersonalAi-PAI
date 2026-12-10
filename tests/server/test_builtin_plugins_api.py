@@ -1,4 +1,4 @@
-"""Built-in plugins (agent, web_search, notes) are switched per USER: enabling from any device (or the
+"""Built-in plugins (agent, web_search, maps, notes) are switched per USER: enabling from any device (or the
 web) turns them on for all the user's devices, the per-device remote switches do not apply, and they cannot be installed."""
 import sys
 from pathlib import Path
@@ -12,7 +12,7 @@ from helpers import isolated_config  # noqa: E402
 from pai.server.factory import create_application  # noqa: E402
 from tests.server.test_account_and_remote_access_api import add_device, signup  # noqa: E402
 
-BUILTINS = ("agent", "web_search", "notes")
+BUILTINS = ("agent", "web_search", "maps", "notes")
 
 
 @pytest.fixture(scope="module")

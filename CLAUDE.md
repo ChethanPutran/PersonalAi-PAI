@@ -364,12 +364,13 @@ Things that bit before, so they do not come back:
 - The agent is a **built-in plugin** (`pai.agent.plugin`, id `agent`): backend-provided, nothing to install, shown in the plugin lists (`builtin: true`), off until the user enables it (`POST /plugins/agent/enable`, Settings page, plugin screens). Its capabilities (`agent.*`) carry `plugin_id="agent"`, `requires_user_enable=True`; `CapabilityRouter._build_index` only offers them to users who enabled it, and `POST /agents` returns 403 `agent_plugin_disabled` otherwise.
 - **Computer control**: the capability contract every platform implements is `src/pai/agent/COMPUTER_CONTROL.md` (`computer.observe/click/type/key/scroll/swipe/long_press/apps.*/status`, reusing the existing `screen` / `input` permissions). The agent perceives through `pai.agent.computer.format_observation` (a compact element list, never raw JSON/base64) and follows the COMPUTER CONTROL rules in `prompts/agent/react` v1.1.0.
 
-## Built-in plugins (web_search, notes, agent)
+## Built-in plugins (web_search, maps, notes, agent)
 
 - Provided by the backend, registered with `plugin_manager.register_builtin_plugin(...)`, switched per USER (`POST /plugins/{id}/enable`, listed at `GET /account/plugins`), OFF by default; it applies to all the user's devices and the per-device remote switches do not apply (`is_builtin_plugin`; install on a device is refused). Their capabilities carry `plugin_id=<id>`, `requires_user_enable=True`.
 - `web_search` (`pai/websearch/`): `web.search*`, `research.search_papers|scholar`, `web.get_page_metadata|resolve_url`. Six providers behind `web_search.provider` (reloadable); keys in `.env` (`WEB_SEARCH__<NAME>_API_KEY`). URL readers fetch from the server through `websearch/fetch.py` (SSRF guard: public addresses only, every redirect hop checked) and ask first.
+- `maps` (`pai/maps/`): `maps.geocode|reverse_geocode|search_places|search_nearby|get_place_details|get_directions|get_route_options|calculate_eta|calculate_distance|get_static_map`. Two interchangeable providers behind `maps.provider` (reloadable): `osm` (no key: Nominatim + Overpass + OSRM; the public servers are rate limited, point `nominatim_url`/`overpass_url`/`osrm_url` at your own) and `google` (`MAPS__GOOGLE_API_KEY`). It never reads a device's GPS: every position is `{lat, lng}` or an address the caller gives (geocoded, first match reported back). Distances/bearings are computed in code (`maps/geo.py`); travel times are typical, no live traffic; `get_static_map` returns an OpenStreetMap link, no image. Place and step text is untrusted map data. Tests: `.venv/bin/python -m pytest tests/maps -q`.
 - `notes` (`pai/notes/`): `notes.*`; storage is config (`notes.storage: database|files`), per-user, quota and size limits.
-- Tests: `.venv/bin/python -m pytest tests/websearch tests/notes tests/orchestration/test_builtin_plugin_gating.py tests/server/test_builtin_plugins_api.py -q`.
+- Tests: `.venv/bin/python -m pytest tests/websearch tests/notes tests/maps tests/orchestration/test_builtin_plugin_gating.py tests/server/test_builtin_plugins_api.py -q`.
 
 ## Causal analysis (why did a request fail?)
 

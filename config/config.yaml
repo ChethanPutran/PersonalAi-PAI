@@ -522,3 +522,18 @@ notes:
   files_dir: data/notes
   max_notes_per_user: 5000
   max_chars_per_note: 20000
+
+# ============================================================
+# MAPS (built-in plugin; each user must enable it in Settings > Plugins)
+# ============================================================
+maps:
+  # osm (no key: Nominatim + Overpass + OSRM) | google (key in .env: MAPS__GOOGLE_API_KEY). Switch without a restart.
+  provider: osm
+  max_results: 5
+  max_radius_m: 10000
+  timeout_seconds: 15
+  language: en
+  # Self-hosted services for the osm provider (null = the public ones: rate limited, light use only)
+  nominatim_url: null
+  overpass_url: null
+  osrm_url: null
