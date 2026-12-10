@@ -501,3 +501,15 @@ update:
 # Watches on long-running jobs (src/pai/watch/README.md).
 watch:
   failure_context_retention_hours: 48   # saved last lines of a failed job (opt-in per watch) are deleted after this
+
+# ============================================================
+# WEB SEARCH (built-in plugin; each user must enable it in Settings > Plugins)
+# ============================================================
+web_search:
+  # duckduckgo (no key) | searxng (needs searxng_url) | brave | tavily | serper | serpapi
+  # Keys go in .env: WEB_SEARCH__BRAVE_API_KEY, WEB_SEARCH__TAVILY_API_KEY, WEB_SEARCH__SERPER_API_KEY, WEB_SEARCH__SERPAPI_API_KEY
+  provider: duckduckgo
+  max_results: 5
+  timeout_seconds: 10
+  safe_search: true
+  searxng_url: null

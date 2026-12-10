@@ -17,6 +17,7 @@ from pai.config.models.prompts import PromptsConfig
 from pai.config.models.redis import RedisConfig
 from pai.config.models.channels import ChannelsConfig
 from pai.config.models.watch import WatchConfig
+from pai.config.models.web_search import WebSearchConfig
 from pai.config.models.llm import LLMCostConfig, LLMProviderConfig, ModelPrice
 from pai.config.models.memory import MemoryConfig
 from pai.config.models.plugin import PluginConfig
@@ -111,6 +112,13 @@ class SecretSettings(BaseSettings):
         repr=False,
     )
 
+    web_search_brave_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__BRAVE_API_KEY", repr=False)
+    web_search_tavily_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__TAVILY_API_KEY", repr=False)
+    web_search_serper_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__SERPER_API_KEY", repr=False)
+    web_search_serpapi_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__SERPAPI_API_KEY", repr=False)
+
+    web_search_semanticscholar_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__SEMANTICSCHOLAR_API_KEY", repr=False)
+
     # Shared secret with the pai-provisioner sidecar (managed cloud servers). Only needed when managed_servers is enabled
     # with provider "remote". `openssl rand -hex 32`.
     provisioner_token: str = Field(default="", validation_alias="PAI_PROVISIONER_TOKEN", repr=False)
@@ -166,6 +174,7 @@ class Config(BaseSettings):
     # The model registry: which models exist, their capabilities and prices (config/models.yaml).
     models_file: str = "config/models.yaml"
     llm_cost: LLMCostConfig = Field(default_factory=LLMCostConfig)
+    web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)   # web.search built-in plugin (pai.websearch)
     watch: WatchConfig = Field(default_factory=WatchConfig)     # watches on long-running jobs (pai.watch)
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)     # live log channels (pai.channels)
     executor: ExecutorConfig

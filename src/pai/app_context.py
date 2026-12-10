@@ -76,6 +76,7 @@ class PAIAppContext:
     admin: Optional[AdminService] = None
     agents: Optional[AgentRuntime] = None          # long-running ReAct agents (pai.agent)
     transfers: Optional[Any] = None                # TransferService: relay a file between the user's devices (pai.transfer)
+    web_search: Optional[Any] = None               # WebSearchService: the active search provider (pai.websearch)
     admin_ai: Optional[Any] = None                 # AdminAssistant: the admin panel's read-only troubleshooting AI (pai.admin_ai)
     managed_servers: Optional[Any] = None          # ManagedServerService: the user's PAI-run cloud server (pai.managed_servers)
     terminal: Optional[Any] = None                 # TerminalService: live shell on a device, opened by the owner (pai.terminal)
@@ -161,6 +162,8 @@ def create_app_context(config: Config) -> PAIAppContext:
     plugin_manager.attach_operations(device_manager)
     from pai.agent.plugin import agent_plugin_info
     plugin_manager.register_builtin_plugin(agent_plugin_info())      # the user enables it (Settings / Plugins)
+    from pai.websearch.plugin import web_search_plugin_info
+    plugin_manager.register_builtin_plugin(web_search_plugin_info())  # built in, off until the user enables it
     # SecurityManager is built before these exist; it refuses to initialize without them.
     security_manager.plugin_manager = plugin_manager
     security_manager.device_manager = device_manager
@@ -486,6 +489,15 @@ def create_app_context(config: Config) -> PAIAppContext:
     for cap in build_document_capabilities(document_service):
         builtin_registry.register(cap)
 
+    # Web search (six switchable providers): built-in plugin the user must enable.
+    from pai.websearch.plugin import build_web_search_capabilities
+    from pai.websearch.service import WebSearchService
+    web_search = WebSearchService(config.web_search, config.secrets)
+    for cap in [*build_web_search_capabilities(web_search)]:
+        builtin_registry.register(cap)
+        if cap.requires_confirmation:
+            task_manager.confirming_builtins[cap.id] = cap.confirmation_reason
+
     from pai.orchestration.builtins.assist import build_assist_capabilities
     for cap in build_assist_capabilities(
             plugin_manager=plugin_manager, capability_router=capability_router, device_manager=device_manager,
@@ -514,6 +526,7 @@ def create_app_context(config: Config) -> PAIAppContext:
                               tools=lambda: build_tools(store=_get_tracer().store, device_state=_device_state, source=_source))
     return PAIAppContext(
         orchestrator=orchestrator,
+        web_search=web_search,
         database=database,
         session_manager=session_manager,
         session=session_manager.factory(),

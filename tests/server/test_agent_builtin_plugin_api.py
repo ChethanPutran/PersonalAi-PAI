@@ -24,7 +24,9 @@ def test_listed_as_built_in_and_off_by_default(world):
     plugins = client.get("/api/v1/account/plugins", headers=auth).json()["plugins"]
     agent = next(p for p in plugins if p["id"] == "agent")
     assert agent["builtin"] is True and agent["enabled"] is False
-    assert not any(p["builtin"] for p in plugins if p["id"] != "agent")
+    builtin = {p["id"]: p for p in plugins if p["builtin"]}
+    assert set(builtin) == {"agent", "web_search"}      # every built-in plugin, and each starts OFF
+    assert not any(p["enabled"] for p in builtin.values())
 
 
 def test_starting_an_agent_needs_the_plugin_enabled(world):
