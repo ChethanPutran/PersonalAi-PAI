@@ -42,7 +42,7 @@ from pai.documents.uploads import UploadError
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 # Total time we allow a synchronous chat request to spend in the orchestrator.
-CHAT_TIMEOUT_SECONDS = float(os.getenv("PAI_CHAT_TIMEOUT_SECONDS", "120.0"))
+CHAT_TIMEOUT_SECONDS = float(os.getenv("PAI_CHAT_TIMEOUT_SECONDS", "600.0"))
 
 
 # ------------------------------------------------------------------

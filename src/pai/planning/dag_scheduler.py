@@ -26,7 +26,7 @@ from pai.planning.dag_models import (
 )
 from pai.planning.models import TaskSpec
 from pai.planning.artifacts import (FILE_REFS_KEY, PATH_LIKE_PARAMETERS, FileHandle, file_from_output,
-                                    is_file_param, is_file_ref_target)
+                                    is_file_param, is_file_ref_target, listing_entry_handle, LIST_PRODUCERS)
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_untrusted, tainted_inputs
 from pai.planning.references import RefError, find_refs, hide_referenced, ref_denied, resolve_parameters, EXPECTED_TYPES_KEY
 
@@ -463,7 +463,12 @@ class DAGScheduler(Lifecycle):
         files: Dict[str, FileHandle] = {}
         for param, ref in refs.items():
             handle = handles.get(ref.task)
-            if handle is not None and is_file_ref_target(handle, ref.pointer):
+            entry = listing_entry_handle(handle, outputs.get(ref.task), ref.pointer) if handle is not None else None
+            if entry is not None:
+                handle = entry                           # one entry of a listing: a file on the device that listed it
+            elif handle is not None and handle.capability in LIST_PRODUCERS:
+                handle = None                            # the listing itself (or text out of it) is not a file
+            if handle is not None and (entry is not None or is_file_ref_target(handle, ref.pointer)):
                 if not is_file_param(spec.capability, param):
                     raise RefError("reference_kind_unsupported",
                                    f"{param!r} of {spec.capability} does not take a file; {ref.task!r} produced one")

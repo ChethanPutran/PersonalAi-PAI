@@ -12,12 +12,12 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.2.6"
+    assert t.version == "v1.3.0"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)                           # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
     assert "USING ONE TASK'S RESULT" in on and '"$ref"' in on
-    assert "shell commands, input control, file transfers" in on and "camera.capture" in on and "never put text into a parameter that names a file" in on.lower()
+    assert "shell commands, input control, file transfers" in on and "camera.capture" in on and "never put text into a parameter" in on.lower()
 
 
 def test_with_the_feature_off_the_prompt_is_the_previous_one():
@@ -34,8 +34,35 @@ def test_the_reference_section_tells_the_planner_to_use_the_result_line():
 
 def test_v126_rules_for_inline_references_path_parameters_and_sending_a_created_file():
     on = _get().render(task_references=True, **BASE)
-    assert "WHOLE value of a parameter" in on and "Never write one inside a string" in on
-    assert "NEVER takes text from another task's" in on and "files.list" in on and "`chat.ask`" in on
-    assert "`files.write` at a path written" in on and "`transfer.send` never takes" in on
+    assert "WHOLE value of a parameter" in on and "never inside a string" in on
+    assert "It NEVER takes other text" in on and "files.list" in on and "`chat.ask`" in on
+    assert "`files.write` it at a path written" in on and "(never a reference)" in on
     off = _get().render(task_references=False, **BASE)
-    assert "NEVER takes text" not in off and "WHOLE value of a parameter" not in off
+    assert "NEVER takes other text" not in off and "WHOLE value of a parameter" not in off
+
+
+def test_v130_has_the_three_questions_the_mistakes_and_the_choose_by_arguments_advice():
+    on = _get().render(task_references=True, **BASE)
+    assert "Before you write a `$ref`, answer three questions" in on and "WHAT does the parameter hold" in on
+    assert "`content_2`" in on and "inside a list" in on                      # several results into one text
+    assert "`sort`" in on and "`files.grep`" in on and "`agent.start`" in on                    # choose by arguments, else ask
+    assert "`notifications.send`" in on and "never `schedule.create`" in on                     # tell the user it arrived
+    assert "Mistakes seen in real plans" in on and "files.search" not in on                    # renamed to document.search
+    assert "never a reference to the transfer" in on
+    off = _get().render(task_references=False, **BASE)
+    assert "three questions" not in off and "Mistakes seen" not in off
+
+
+def test_the_previous_version_is_still_available_unchanged():
+    old = _get("v1.2.6").render(task_references=True, **BASE)
+    assert "three questions" not in old and "NEVER takes text from another task's" in old
+
+
+def test_v130_shows_grep_choosing_its_own_files():
+    on = _get().render(task_references=True, **BASE)
+    assert '"sort": "size", "max_files": 3' in on and "ONE `files.grep`" in on
+
+
+def test_v130_allows_one_entry_of_a_listing_as_a_file():
+    on = _get().render(task_references=True, **BASE)
+    assert '"/entries/0"' in on and "ONE ENTRY of a `files.list`" in on
