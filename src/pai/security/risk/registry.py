@@ -87,6 +87,17 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "schedule.delete": RiskLevel.LOW,
     "document.search": RiskLevel.MEDIUM,      # reveals file contents; gated by the user's 'Index documents' switch
 
+    # Built-ins that ASK FIRST. Each is classified on purpose (tests/security/test_builtin_safety_consistency.py fails for
+    # a new asking built-in with no entry); MEDIUM is the level they always had by default.
+    "document.generate_image": RiskLevel.MEDIUM,   # outside service, costs money
+    "document.generate_audio": RiskLevel.MEDIUM,
+    "document.generate_video": RiskLevel.MEDIUM,
+    "image.describe": RiskLevel.MEDIUM,            # sends the picture to the vision model
+    "notes.delete": RiskLevel.MEDIUM,
+    "notes.organize": RiskLevel.MEDIUM,            # can rename / retag many notes
+    "web.get_page_metadata": RiskLevel.MEDIUM,     # server fetches a URL
+    "web.resolve_url": RiskLevel.MEDIUM,
+
     # Network
     "network.request": RiskLevel.MEDIUM,
 
