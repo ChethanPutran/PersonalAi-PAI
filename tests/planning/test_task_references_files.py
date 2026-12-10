@@ -172,3 +172,13 @@ def test_the_listing_itself_or_a_missing_entry_is_not_a_file(pointer):
               TaskSpec(id="g", capability="files.grep", depends_on=["a"],
                        parameters={"path": ref("a", pointer), "pattern": "x"})], tm)
     assert out.status != "completed" and "g" not in tm.ran
+
+
+def test_a_listing_entry_is_plain_text_for_a_text_parameter_and_refused_for_a_path_parameter():
+    tm = TM({"a": LISTING}, device="srv")
+    out = go([TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"}),
+              TaskSpec(id="s", capability="text.summarize", depends_on=["a"], parameters={"text": ref("a", "/entries/0")})], tm)
+    assert out.status == "completed" and tm.ran["s"].parameters == {"text": "a.log"}
+    out = go([TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"}),
+              TaskSpec(id="w", capability="files.write", depends_on=["a"], parameters={"path": ref("a", "/entries/0"), "content": "x"})], TM({"a": LISTING}, device="srv"))
+    assert out.status != "completed"
