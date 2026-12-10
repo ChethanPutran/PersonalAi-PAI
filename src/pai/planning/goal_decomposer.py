@@ -26,6 +26,7 @@ from pai.planning.capability_select import missing_from, named_in, restrict, sel
 from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.artifacts import file_reference_problem
+from pai.planning.device_hint import device_named_in
 from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
 import re
@@ -132,7 +133,7 @@ DESTRUCTIVE_PARAMETERS = {"files.delete": ("path",), "files.move": ("source",)}
 # conversation actually contain, or be something the user asked to be composed ("write a poem into poem.txt"). Anything
 # else is the model making up what the file says: trace 034f5ea2 saved "I have generated a summary" in place of the
 # summary that an earlier request produced. The plan becomes a question instead.
-CONTENT_PARAMETERS = {"files.write": "content", "files.create": "content"}
+CONTENT_PARAMETERS = {"files.write": "content", "artifact.create": "content"}
 _COMPOSE_WORDING = re.compile(
     r"\b(write|compose|draft|generate|create|make|type|put|add|list|note|jot)\b", re.I)
 
@@ -541,7 +542,7 @@ class GoalDecomposer(Lifecycle):
                 span.set_attribute("raw_task_count", len(raw_tasks))
 
                 tasks = self._normalize_tasks(raw_tasks, capabilities, allow_references=self.task_references,
-                                              devices=devices)
+                                              devices=devices, default_device=device_named_in(goal, devices))
                 ungrounded = self._ungrounded_destructive(tasks, f"{goal}\n{history_block}") \
                     or self._ungrounded_content(tasks, goal, history_block)
                 if ungrounded:
@@ -913,6 +914,7 @@ class GoalDecomposer(Lifecycle):
         available: Dict[str, dict],
         allow_references: bool = False,
         devices: Optional[List[Dict[str, str]]] = None,
+        default_device: Optional[str] = None,
     ) -> List[TaskSpec]:
         """
         Layer 1 — Schema-level validation 
@@ -1028,6 +1030,12 @@ class GoalDecomposer(Lifecycle):
                 spec_kwargs["retryable"] = bool(entry["retryable"])
 
             preferred = GoalDecomposer._resolve_device(task_id, capability, raw.get("device"), entry, devices or [])
+            if not preferred and default_device and not raw.get("device"):
+                # The goal said where the work runs ("on my server") and the model left the device out: use that device
+                # for every task it can run (built-ins run on the backend and ignore it).
+                offering = {t.get("device_id") for t in entry.get("targets") or []}
+                if default_device in offering:
+                    preferred = default_device
             if preferred:
                 spec_kwargs["preferred_device"] = preferred
 
@@ -1082,7 +1090,7 @@ class GoalDecomposer(Lifecycle):
         for param, ref in refs.items():
             if props and param not in props:
                 raise ValueError(f"{capability}: unknown parameter {param!r} cannot hold a reference")
-            why = ref_denied(capability, param)
+            why = ref_denied(capability, param, lenient_server_file=True)
             if why:
                 raise ValueError(f"Task {task_id}: {why}")
             if ref.task == task_id:

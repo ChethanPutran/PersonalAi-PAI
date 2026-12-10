@@ -41,7 +41,37 @@ def device_timing(frame: DeviceFrame, round_trip_ms: float) -> Dict[str, Any]:
 NON_RETRYABLE_DEVICE_ERRORS = frozenset({
     "stale_element", "not_editable", "no_text_field", "password_field",
     "invalid_parameter", "unsupported", "accessibility_not_enabled", "permission_denied",
+    # Files: the path, the folder rules or the file itself decide; the same call fails the same way (and every retry
+    # would ask the user to approve again).
+    "file_not_found", "not_a_file", "not_a_directory", "is_a_directory", "already_exists", "exists",
+    "path_outside_allowed_roots", "path_denied", "bad_parameter", "missing_required_param", "binary_file",
+    "file_too_large", "content_too_large", "cannot_delete_root", "unknown_capability",
 })
+
+
+def plugin_failure(result: Any) -> Optional[dict]:
+    """The plugin's own ``{"ok": false, ...}`` answer, or None when the action worked.
+
+    Android and the other native apps put it at the top of the reply. ``pai-device`` wraps every plugin result in an
+    envelope, ``{"ok": true, "data": <what the plugin returned>}``, so a Python plugin's failure sits one level down:
+    reading only the top level counted a missing folder as a success (trace a701556a: ``files.list`` "completed" with
+    ``file_not_found`` inside, and the steps after it ran on that)."""
+    if not isinstance(result, dict):
+        return None
+    if result.get("ok") is False:
+        return result
+    inner = result.get("data")
+    if "ok" in result and isinstance(inner, dict) and inner.get("ok") is False:
+        return inner
+    return None
+
+
+def device_result_retryable(result: dict) -> Optional[bool]:
+    """What a failed plugin result says about trying again: the plugin's own ``retryable`` flag, else False for an
+    error that depends on the request (see NON_RETRYABLE_DEVICE_ERRORS), else None (nothing known: transient, retry)."""
+    if "retryable" in result and result["retryable"] is not None:
+        return bool(result["retryable"])
+    return False if result.get("error") in NON_RETRYABLE_DEVICE_ERRORS else None
 
 
 class DeviceExecutor(BaseExecutor):
@@ -328,20 +358,19 @@ class DeviceExecutor(BaseExecutor):
                     task_result.success = False
                     task_result.error = frame.error or "Device reported failure"
                     task_result.output = frame.result
-                elif isinstance(frame.result, dict) and frame.result.get("ok") is False:
+                elif plugin_failure(frame.result) is not None:
                     # The device answered, but the plugin says the action did not happen (e.g. Android
                     # refused a gesture: {"ok": false, "error": "gesture_failed", "message": ...}).
-                    res = frame.result
+                    res = plugin_failure(frame.result)
                     span.set_error("action_failed")
                     task_result.success = False
                     task_result.error = str(res.get("message") or res.get("error") or "Device action failed")
                     task_result.output = res
                     # Re-sending the identical call cannot fix these: the caller must change the
                     # request (observe again, pick another element). The plugin may also say so itself.
-                    if "retryable" in res:
-                        task_result.retryable = bool(res["retryable"])
-                    elif res.get("error") in NON_RETRYABLE_DEVICE_ERRORS:
-                        task_result.retryable = False
+                    retryable = device_result_retryable(res)
+                    if retryable is not None:
+                        task_result.retryable = retryable
                 else:
                     span.set_attribute("status", "completed")
                     task_result.success = True

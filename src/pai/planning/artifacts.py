@@ -30,7 +30,7 @@ PRODUCERS: Dict[str, str] = {
 #: server-side producers: capability -> JSON pointer of the artifact id (`art_...`) in its output. The file is held by
 #: the SERVER (device id "self"); a device task that takes it gets a copy through `transfer.send` (server -> device).
 SERVER_PRODUCERS: Dict[str, str] = {
-    "files.create": "/file",
+    "artifact.create": "/file",
 }
 SERVER_DEVICE = "self"
 
@@ -52,7 +52,8 @@ FILE_PARAMETERS: Dict[str, frozenset] = {
     "files.copy": frozenset({"source"}),
     "files.move": frozenset({"source"}),
     "image.describe": frozenset({"image"}),   # server-side too: staged on the server first, then sent to a vision model
-    "files.inspect": frozenset({"file"}),      # server-side: the file is staged on the server first (transfer.stage)
+    "transfer.send": frozenset({"path"}),      # only a SERVER producer's file (artifact.create); see file_reference_problem
+    "artifact.inspect": frozenset({"file"}),      # server-side: the file is staged on the server first (transfer.stage)
 }
 
 #: parameter names that hold a path: a text reference may not fill them (only a file handle may).
@@ -119,6 +120,10 @@ def file_reference_problem(producer: Optional[str], consumer: str, param: str, p
             return None                                   # a plain text parameter reads the entry as text
         return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted({*PRODUCERS, *SERVER_PRODUCERS}))}) or one entry of a files.list, not other text"
     path = PRODUCERS.get(producer or "", SERVER_PRODUCERS.get(producer or ""))
+    if consumer == "transfer.send" and param == "path":
+        if producer in SERVER_PRODUCERS and pointer in ("", SERVER_PRODUCERS[producer]):
+            return None
+        return "'path' of transfer.send takes a file made by artifact.create (the whole task result), nothing else; write other paths in the plan"
     if path is not None and pointer in ("", path):
         return None if is_file_param(consumer, param) else \
             f"{param!r} of {consumer} does not take a file, but {producer} produces one"

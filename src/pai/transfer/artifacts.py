@@ -15,7 +15,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 ID_RE = re.compile(r"^art_[0-9a-f]{16}$")
 DEFAULT_TTL_SECONDS = 3600.0
@@ -37,6 +37,7 @@ class Artifact:
     media_type: str
     path: Path
     expires_at: float
+    origin: Optional[Dict[str, Any]] = None      # who made it: capability, task_id, spec_id, request_id (admin view only)
 
 
 class ArtifactStore:
@@ -52,7 +53,8 @@ class ArtifactStore:
         for f in self._dir.glob("art_*"):              # nobody can own these after a restart
             f.unlink(missing_ok=True)
 
-    def add(self, user_id: str, blob: Path, *, name: str, sha256: str, size: int) -> Artifact:
+    def add(self, user_id: str, blob: Path, *, name: str, sha256: str, size: int,
+            origin: Optional[Dict[str, Any]] = None) -> Artifact:
         """Take ownership of `blob` (moved, not copied)."""
         self.sweep()
         if sum(1 for a in self._items.values() if a.user_id == user_id) >= MAX_PER_USER:
@@ -63,12 +65,12 @@ class ArtifactStore:
         os.chmod(dest, 0o600)
         art = Artifact(id=art_id, user_id=user_id, name=name, size=size, sha256=sha256,
                        media_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
-                       path=dest, expires_at=self._clock() + self._ttl)
+                       path=dest, expires_at=self._clock() + self._ttl, origin=origin)
         self._items[art_id] = art
         return art
 
-    def create(self, user_id: str, data: bytes, *, name: str) -> Artifact:
-        """A file the SERVER made (files.create): written here, then held exactly like one a device staged."""
+    def create(self, user_id: str, data: bytes, *, name: str, origin: Optional[Dict[str, Any]] = None) -> Artifact:
+        """A file the SERVER made (artifact.create): written here, then held exactly like one a device staged."""
         import hashlib
         if len(data) > MAX_CREATED_BYTES:
             raise ArtifactError(f"a file made by a task can be at most {MAX_CREATED_BYTES // 1024} KiB")
@@ -78,7 +80,7 @@ class ArtifactStore:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         try:
-            return self.add(user_id, tmp, name=name, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+            return self.add(user_id, tmp, name=name, sha256=hashlib.sha256(data).hexdigest(), size=len(data), origin=origin)
         except Exception:
             tmp.unlink(missing_ok=True)
             raise
@@ -89,6 +91,14 @@ class ArtifactStore:
         if art is None or art.user_id != user_id or not art.path.exists():
             raise ArtifactError("that file is not available (it may have expired)")
         return art
+
+    def snapshot(self) -> list:
+        """Every held file as METADATA ONLY (admin panel): never the content, never the server path."""
+        self.sweep()
+        now = self._clock()
+        return [{"id": a.id, "user_id": a.user_id, "name": a.name, "size_bytes": a.size, "media_type": a.media_type,
+                 "sha256": a.sha256, "origin": a.origin, "expires_in_seconds": max(0, int(a.expires_at - now))}
+                for a in sorted(self._items.values(), key=lambda a: a.expires_at, reverse=True)]
 
     def remove(self, user_id: str, art_id: str) -> None:
         art = self._items.get(art_id)

@@ -182,3 +182,34 @@ def test_a_listing_entry_is_plain_text_for_a_text_parameter_and_refused_for_a_pa
     out = go([TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"}),
               TaskSpec(id="w", capability="files.write", depends_on=["a"], parameters={"path": ref("a", "/entries/0"), "content": "x"})], TM({"a": LISTING}, device="srv"))
     assert out.status != "completed"
+
+
+ART = "art_0123456789abcdef"
+
+
+def _created():
+    return TaskSpec(id="m", capability="artifact.create", parameters={"name": "r.txt", "content": "x"})
+
+
+@pytest.mark.parametrize("pointer", ["", "/file"])
+def test_a_files_create_file_goes_straight_to_transfer_send_and_always_asks(pointer):
+    tm = TM({"m": {"file": ART, "name": "r.txt"}}, device="self")
+    send = TaskSpec(id="s", capability="transfer.send", parameters={"path": ref("m", pointer), "to_device": "phone"})
+    out = go([_created(), send], tm)
+    assert out.status == "completed"
+    s = tm.ran["s"]
+    assert s.parameters == {"path": ART, "from_device": "server", "to_device": "phone"}
+    assert s.metadata.get("tainted_inputs") == ["path"]       # once-only approval, no remembered grant
+    assert FILE_REFS_KEY not in (s.metadata or {})
+
+
+def test_transfer_send_takes_no_other_reference():
+    from pai.planning.artifacts import file_reference_problem
+    from pai.planning.references import ref_denied
+    assert ref_denied("transfer.send", "path", producer="artifact.create", pointer="/file") is None
+    assert ref_denied("transfer.send", "path", producer="camera.capture", pointer="") is not None
+    assert ref_denied("transfer.send", "to_device", producer="artifact.create", pointer="/file") is not None
+    assert ref_denied("transfer.send", "path", producer="artifact.create", pointer="/name") is not None
+    assert file_reference_problem("artifact.create", "transfer.send", "path", "/file") is None
+    assert file_reference_problem("camera.capture", "transfer.send", "path", "") is not None
+    assert file_reference_problem("web.search", "transfer.send", "path", "/x") is not None

@@ -23,6 +23,7 @@ export const ROUTES = [
   { group: 'Manage' },
   { id: 'devices', label: 'Devices', ic: 'devices', title: 'Devices', mod: 'devices', badge: 'devicesTotal' },
   { id: 'plugins', label: 'Plugins', ic: 'puzzle', title: 'Plugins', mod: 'plugins', badge: 'pluginsTotal' },
+  { id: 'artifacts', label: 'Artifacts', ic: 'code', title: 'Held files (artifacts)', mod: 'artifacts' },
   { id: 'users', label: 'Users', ic: 'users', title: 'Users', mod: 'users', badge: 'usersTotal' },
   { id: 'settings', label: 'Settings', ic: 'sliders', title: 'Settings', mod: 'settings' },
   { group: 'Develop' },

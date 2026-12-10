@@ -172,10 +172,10 @@ class PlanVerifier(Lifecycle):
                     issues.append(f"Task {task.id}: {param!r} refers to unknown task {ref.task}")
                 elif ref.task not in task.depends_on:
                     issues.append(f"Task {task.id}: {param!r} reads {ref.task}, which it does not depend on")
-                why = ref_denied(task.capability, param)
+                producer = next((t.capability for t in plan.tasks if t.id == ref.task), None)
+                why = ref_denied(task.capability, param, producer=producer, pointer=ref.pointer)
                 if why:
                     issues.append(f"Task {task.id}: {why}")
-                producer = next((t.capability for t in plan.tasks if t.id == ref.task), None)
                 why = file_reference_problem(producer, task.capability, param, ref.pointer)
                 if why:
                     issues.append(f"Task {task.id}: {why}")

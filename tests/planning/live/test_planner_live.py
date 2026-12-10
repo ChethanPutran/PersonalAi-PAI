@@ -15,7 +15,7 @@ from tests.planning.live.harness import CATANZARO, CLOUD, LAPTOP
 
 pytestmark = pytest.mark.live_llm
 
-WRITERS = {"files.write", "files.create"}
+WRITERS = {"files.write", "artifact.create"}
 GITHUB = "https://github.com/ChethanPutran"
 FAILING_GOAL = ("Search for ChethanPutran go to his profile page in the github, generate a summary and save it in a file "
                 "under /home/pai/.pai/recieved in catanzaro")        # the request of trace e3db6e91

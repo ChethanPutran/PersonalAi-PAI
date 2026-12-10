@@ -1,4 +1,4 @@
-"""A file the SERVER makes (files.create) is held in the ArtifactStore and can be copied server -> device."""
+"""A file the SERVER makes (artifact.create) is held in the ArtifactStore and can be copied server -> device."""
 import asyncio
 import hashlib
 from types import SimpleNamespace
@@ -39,7 +39,7 @@ def run(coro):
 
 def test_file_create_holds_a_file_for_the_owner_only(tmp_path):
     _, store, caps = make(tmp_path)
-    out = run(caps["files.create"].handler({"name": "../etc/report.txt", "content": "hello"}, user_id=USER))
+    out = run(caps["artifact.create"].handler({"name": "../etc/report.txt", "content": "hello"}, user_id=USER))
     assert out["name"] == "report.txt" and out["size_bytes"] == 5 and out["file"].startswith("art_")
     assert out["sha256"] == hashlib.sha256(b"hello").hexdigest() and out["media_type"] == "text/plain"
     art = store.get(USER, out["file"])
@@ -51,25 +51,25 @@ def test_file_create_holds_a_file_for_the_owner_only(tmp_path):
 def test_file_create_limits(tmp_path):
     _, store, caps = make(tmp_path)
     with pytest.raises(ValueError):
-        run(caps["files.create"].handler({"name": "a.txt", "content": "x" * (256 * 1024 + 1)}, user_id=USER))
+        run(caps["artifact.create"].handler({"name": "a.txt", "content": "x" * (256 * 1024 + 1)}, user_id=USER))
     with pytest.raises(ValueError):
-        run(caps["files.create"].handler({"name": "a.txt", "content": 5}, user_id=USER))
+        run(caps["artifact.create"].handler({"name": "a.txt", "content": 5}, user_id=USER))
     for i in range(20):
-        run(caps["files.create"].handler({"name": f"{i}.txt", "content": "x"}, user_id=USER))
+        run(caps["artifact.create"].handler({"name": f"{i}.txt", "content": "x"}, user_id=USER))
     with pytest.raises(ValueError):
-        run(caps["files.create"].handler({"name": "more.txt", "content": "x"}, user_id=USER))
+        run(caps["artifact.create"].handler({"name": "more.txt", "content": "x"}, user_id=USER))
     assert not list((tmp_path / "art").glob("art_tmp_*"))          # the failed one left nothing behind
 
 
 def test_the_output_is_a_server_file_handle(tmp_path):
     _, _, caps = make(tmp_path)
-    out = run(caps["files.create"].handler({"name": "r.txt", "content": "hi"}, user_id=USER))
-    fh = file_from_output("files.create", out, "self", "t1")
+    out = run(caps["artifact.create"].handler({"name": "r.txt", "content": "hi"}, user_id=USER))
+    fh = file_from_output("artifact.create", out, "self", "t1")
     assert fh.device_id == SERVER_DEVICE and fh.path == out["file"] and fh.name == "r.txt"
     assert is_file_ref_target(fh, "") and is_file_ref_target(fh, "/file") and not is_file_ref_target(fh, "/name")
-    assert file_from_output("files.create", {"file": "/etc/passwd"}, "self", "t1") is None      # only artifact ids
-    assert file_reference_problem("files.create", "files.copy", "source", "") is None
-    assert file_reference_problem("files.create", "calc.eval", "expression", "") is not None
+    assert file_from_output("artifact.create", {"file": "/etc/passwd"}, "self", "t1") is None      # only artifact ids
+    assert file_reference_problem("artifact.create", "files.copy", "source", "") is None
+    assert file_reference_problem("artifact.create", "calc.eval", "expression", "") is not None
 
 
 def test_server_to_device_copy_serves_the_held_file(tmp_path):
@@ -140,8 +140,26 @@ def test_the_stager_copies_from_the_server_to_the_task_device(tmp_path):
 
 def test_files_create_joins_content_parts_after_a_blank_line(tmp_path):
     _, store, caps = make(tmp_path)
-    out = run(caps["files.create"].handler(
+    out = run(caps["artifact.create"].handler(
         {"name": "r.txt", "content": "one", "content_2": "two", "content_3": "three"}, user_id=USER))
     assert store.get(USER, out["file"]).path.read_bytes() == b"one\n\ntwo\n\nthree"
     with pytest.raises(ValueError):
-        run(caps["files.create"].handler({"name": "r.txt", "content": "a", "content_2": 5}, user_id=USER))
+        run(caps["artifact.create"].handler({"name": "r.txt", "content": "a", "content_2": 5}, user_id=USER))
+
+
+def test_the_admin_snapshot_has_metadata_only(tmp_path):
+    from pai.transfer.artifacts import ArtifactStore
+    store = ArtifactStore(tmp_path / "a"); store.start()
+    art = store.create(USER, b"secret text", name="r.txt")
+    (item,) = store.snapshot()
+    assert item["id"] == art.id and item["user_id"] == USER and item["size_bytes"] == 11
+    assert "secret" not in str(item) and str(tmp_path) not in str(item) and 0 < item["expires_in_seconds"] <= 3600
+
+
+def test_a_created_file_records_the_task_and_request_that_made_it(tmp_path):
+    svc, store, caps = make(tmp_path)
+    task = SimpleNamespace(id="rt-1", name="Write the report", idempotency_key="req-42:task_3")
+    run(caps["artifact.create"].handler({"name": "r.txt", "content": "x"}, user_id=USER, task=task))
+    (item,) = store.snapshot()
+    assert item["origin"] == {"capability": "artifact.create", "task_id": "rt-1", "task_name": "Write the report",
+                              "spec_id": "task_3", "request_id": "req-42"}
