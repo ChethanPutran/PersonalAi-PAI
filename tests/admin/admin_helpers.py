@@ -104,6 +104,24 @@ class AdminHarness:
             time.sleep(0.05)
         raise AssertionError(f"DAG {rid} did not reach the expected state; last={snap}")
 
+    def wait_task_status(self, tid: str, status: str, *, timeout: float = 10.0) -> dict:
+        """Wait until the TASK itself (not the DAG node) reports `status`.
+
+        A DAG node is marked running when the scheduler dispatches it, while the task manager may still list
+        its backing task as queued for a moment; assert on the task only after this returns.
+        """
+        import time
+        end = time.time() + timeout
+        body: dict = {}
+        while time.time() < end:
+            r = self.client.get(f"/api/v1/system/tasks/{tid}", headers=self.H)
+            if r.status_code == 200:
+                body = r.json()
+                if body.get("status") == status:
+                    return body
+            time.sleep(0.05)
+        raise AssertionError(f"task {tid} did not reach {status!r}; last={body}")
+
     def audit_events(self):
         repo = self.ctx.orchestrator.security_manager.audit_logger.repository
         return [e for e in repo.events if e.event_type.value == "admin_action"]
