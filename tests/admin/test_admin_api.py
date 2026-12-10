@@ -212,10 +212,11 @@ def test_retry_pause_resume_endpoints_report_state_errors_cleanly(harness):
     rid = harness.run_dag([sleep_node("p", 30)])
     snap = harness.wait_dag(rid, until=lambda s: s["counts"]["running"] == 1 and s["nodes"][0]["runtime_task_id"])
     tid = snap["nodes"][0]["runtime_task_id"]
+    harness.wait_task_status(tid, "running")                                      # the DAG node runs before its task leaves "queued"
     assert harness.post(f"/tasks/{tid}/retry").status_code == 409                 # running tasks can't be retried
     assert harness.post(f"/tasks/{tid}/resume").status_code == 409                # not paused
     assert harness.post("/tasks/nope/kill").status_code == 404
-    assert harness.client.get(f"/api/v1/system/tasks/{tid}", headers=harness.H).json()["status"] == "running"   # existing endpoint
+    assert harness.client.get(f"/api/v1/system/tasks/{tid}", headers=harness.H).json()["status"] == "running"   # still running: the 409s changed nothing
     harness.post(f"/dags/{rid}/kill")
     harness.wait_dag(rid)
 
