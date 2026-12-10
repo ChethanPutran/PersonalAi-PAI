@@ -5,8 +5,12 @@ Why: the old flow answered "install requested" and left every client to poll
 tell "the device never answered" from "still working", and surfaces raw errors. Here the server
 owns an *operation*:
 
-    requested -> delivered -> downloading -> verifying -> installing [-> awaiting_permission]
+    [queued ->] requested -> delivered -> downloading -> verifying -> installing [-> awaiting_permission]
               -> succeeded | failed(code, message, hint)
+
+* A device does ONE install/uninstall at a time. A request that arrives while another operation of that device is
+  still running is ``queued`` (the command is NOT sent yet); when the running one finishes (any way), the oldest
+  queued one is sent and moves on to ``requested``. Queued operations never time out for waiting.
 
 * The target device reports progress (WebSocket ``plugin.progress`` frames; the final result also
   arrives through ``POST /plugins/{id}/report-install``). Status only moves forward; a finished
@@ -22,7 +26,7 @@ import asyncio
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
 from loguru import logger
 from sqlalchemy import select
@@ -30,11 +34,13 @@ from sqlalchemy import select
 from pai.event_bus.events import EventType
 from pai.storage.models import PluginOperationModel
 
+QUEUED = "queued"
 REQUESTED, DELIVERED, DOWNLOADING, VERIFYING, INSTALLING = (
     "requested", "delivered", "downloading", "verifying", "installing")
 AWAITING_PERMISSION, SUCCEEDED, FAILED = "awaiting_permission", "succeeded", "failed"
 
-ACTIVE_STATUSES = (REQUESTED, DELIVERED, DOWNLOADING, VERIFYING, INSTALLING, AWAITING_PERMISSION)
+RUNNING_STATUSES = (REQUESTED, DELIVERED, DOWNLOADING, VERIFYING, INSTALLING, AWAITING_PERMISSION)
+ACTIVE_STATUSES = (QUEUED,) + RUNNING_STATUSES
 TERMINAL_STATUSES = (SUCCEEDED, FAILED)
 _EARLY = (REQUESTED, DELIVERED)        # a device that already started never goes back to these
 
@@ -115,6 +121,9 @@ class PluginOperations:
         self._bus = event_bus
         self._watchers: Dict[str, asyncio.Task] = {}
         self._offline_since: Dict[str, float] = {}
+        self._held: Dict[str, Callable[[], Awaitable[None]]] = {}     # queued op id -> sends its command
+        self._released_at: Dict[str, datetime] = {}                   # when a queued op left the queue
+        self._queue_lock = asyncio.Lock()
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> None:
@@ -156,6 +165,14 @@ class PluginOperations:
                     PluginOperationModel.plugin_id == plugin_id,
                     PluginOperationModel.status.in_(ACTIVE_STATUSES)))).scalars():
                 self._finish(old, FAILED, "superseded", "A newer request replaced this one.", "", None)
+                self._held.pop(old.id, None)
+            await s.flush()
+            # One operation at a time per device: wait behind whatever is still running there.
+            busy = (await s.execute(select(PluginOperationModel.id).where(
+                PluginOperationModel.device_id == device_id,
+                PluginOperationModel.status.in_(RUNNING_STATUSES)).limit(1))).first()
+            if busy is not None:
+                row.status = QUEUED
             s.add(row)
             await s.flush()
             return view_of(row)
@@ -192,7 +209,7 @@ class PluginOperations:
             row = (await s.execute(select(PluginOperationModel).where(
                 PluginOperationModel.device_id == device_id,
                 PluginOperationModel.plugin_id == plugin_id,
-                PluginOperationModel.status.in_(ACTIVE_STATUSES))
+                PluginOperationModel.status.in_(RUNNING_STATUSES))          # a queued one has not started
                 .order_by(PluginOperationModel.created_at.desc()).limit(1))).scalars().first()
             return row.id if row else None
         return await self._run(_do)
@@ -203,14 +220,14 @@ class PluginOperations:
                        version: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """Apply a report from the target device. Reports about someone else's operation, or
         for a finished one, are ignored (``None``)."""
-        if status not in ACTIVE_STATUSES + TERMINAL_STATUSES:
+        if status == QUEUED or status not in ACTIVE_STATUSES + TERMINAL_STATUSES:
             logger.warning("PluginOperations: unknown status {!r} from {}", status, device_id)
             return None
 
         async def _do(s):
             row = await s.get(PluginOperationModel, op_id)
-            if row is None or row.device_id != device_id or row.status in TERMINAL_STATUSES:
-                return None
+            if row is None or row.device_id != device_id or row.status in TERMINAL_STATUSES or row.status == QUEUED:
+                return None                                   # (a queued operation has not been sent: nothing to report)
             if status == FAILED:
                 code, message, hint = describe_failure(error)
                 self._finish(row, FAILED, error_code or code, message, hint, error)
@@ -230,6 +247,8 @@ class PluginOperations:
             return None
         view, user_id = out
         await self._notify(user_id, view)
+        if view["terminal"]:
+            await self._release_next(view["device_id"])
         return view
 
     async def mark_delivered(self, op_id: str) -> None:
@@ -248,7 +267,63 @@ class PluginOperations:
         if out is None:
             return None
         await self._notify(out[1], out[0])
+        await self._release_next(out[0]["device_id"])
         return out[0]
+
+    # ------------------------------------------------------------------ queue
+    def hold(self, op_id: str, sender: Callable[[], Awaitable[None]]) -> None:
+        """Keep what sends a QUEUED operation's command to its device; called when its turn comes."""
+        self._held[op_id] = sender
+
+    async def _release_next(self, device_id: str) -> None:
+        """Send the oldest queued operation of this device when nothing else is running there."""
+        async with self._queue_lock:
+            while True:
+                async def _do(s):
+                    if (await s.execute(select(PluginOperationModel.id).where(
+                            PluginOperationModel.device_id == device_id,
+                            PluginOperationModel.status.in_(RUNNING_STATUSES)).limit(1))).first():
+                        return None
+                    row = (await s.execute(select(PluginOperationModel).where(
+                        PluginOperationModel.device_id == device_id,
+                        PluginOperationModel.status == QUEUED)
+                        .order_by(PluginOperationModel.created_at.asc()).limit(1))).scalars().first()
+                    if row is None:
+                        return None
+                    row.status, row.updated_at = REQUESTED, _now()
+                    await s.flush()
+                    return view_of(row), row.user_id
+                out = await self._run(_do)
+                if out is None:
+                    return
+                view, user_id = out
+                self._released_at[view["id"]] = _now()
+                await self._notify(user_id, view)
+                sender = self._held.pop(view["id"], None)
+                try:
+                    if sender is None:
+                        raise RuntimeError("the queued request was lost")
+                    await sender()
+                    await self.mark_delivered(view["id"])
+                    return
+                except Exception as exc:
+                    code, message, hint = describe_failure("device offline")
+                    await self._fail_no_release(view["id"], code, message, hint, str(exc))
+                    # the next queued operation (if any) is tried on the next pass of this loop
+
+    async def _fail_no_release(self, op_id: str, code: str, message: str, hint: str, detail: str):
+        async def _do(s):
+            row = await s.get(PluginOperationModel, op_id)
+            if row is None or row.status in TERMINAL_STATUSES:
+                return None
+            self._finish(row, FAILED, code, message, hint, detail)
+            await s.flush()
+            return view_of(row), row.user_id
+        out = await self._run(_do)
+        if out is not None:
+            await self._notify(out[1], out[0])
+            return out[0]
+        return None                                                   # loop again for the next queued one
 
     async def _advance(self, op_id: str, status: str) -> None:
         async def _do(s):
@@ -296,7 +371,8 @@ class PluginOperations:
     def _watch(self, op_id: str, user_id: str) -> None:
         task = asyncio.create_task(self._watchdog(op_id, user_id), name=f"plugin-op:{op_id[:8]}")
         self._watchers[op_id] = task
-        task.add_done_callback(lambda _t, k=op_id: self._watchers.pop(k, None))
+        task.add_done_callback(lambda _t, k=op_id: (self._watchers.pop(k, None), self._released_at.pop(k, None),
+                                                    self._held.pop(k, None)))
 
     async def _watchdog(self, op_id: str, user_id: str) -> None:
         loop = asyncio.get_running_loop()
@@ -309,8 +385,10 @@ class PluginOperations:
                     return
                 device_id = view["device_id"]
                 now = _now()
-                age = (now - _aware(datetime.fromisoformat(view["created_at"]))).total_seconds()
+                started = self._released_at.get(op_id) or _aware(datetime.fromisoformat(view["created_at"]))
+                age = (now - started).total_seconds()
                 idle = (now - _aware(datetime.fromisoformat(view["updated_at"]))).total_seconds()
+                waiting = view["status"] == QUEUED                    # behind another operation: nothing to time out
 
                 connected = False
                 try:
@@ -327,7 +405,7 @@ class PluginOperations:
                     await self.fail(op_id, code=code, message=message, hint=hint,
                                     detail="device disconnected while the operation was running")
                     return
-                if age >= self.HARD_LIMIT_SECONDS or idle >= self.STALL_SECONDS:
+                if not waiting and (age >= self.HARD_LIMIT_SECONDS or idle >= self.STALL_SECONDS):
                     await self.fail(
                         op_id, code="device_unresponsive",
                         message="The device stopped responding before the installation finished.",

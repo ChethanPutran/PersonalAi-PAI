@@ -38,12 +38,15 @@ class RemoteOp {
   /// What to do about the failure.
   final String? hint;
 
-  /// While installing: requested | delivered | downloading | verifying | installing |
+  /// While installing: queued | requested | delivered | downloading | verifying | installing |
   /// awaiting_permission (see [remoteStageLabel]).
   final String? stage;
 
   /// The backend operation this tracks.
   final String? operationId;
+
+  /// install | uninstall.
+  final String kind;
 
   const RemoteOp({
     this.phase = RemotePhase.idle,
@@ -51,9 +54,10 @@ class RemoteOp {
     this.hint,
     this.stage,
     this.operationId,
+    this.kind = 'install',
   });
 
-  String get stageLabel => remoteStageLabel(stage);
+  String get stageLabel => remoteStageLabel(stage, kind: kind);
 }
 
 // ---------------------------------------------------------------------------
@@ -786,6 +790,29 @@ class PluginManager extends ChangeNotifier {
     }
   }
 
+  /// Removes a plugin from another device (the backend queues it behind any other install/uninstall of that
+  /// device). Progress arrives as `plugin.operation` frames, like an install.
+  Future<void> uninstallOnDevice(String pluginId, String targetDeviceId) async {
+    final key = _remoteKey(targetDeviceId, pluginId);
+    _remoteOps[key] = const RemoteOp(phase: RemotePhase.installing, stage: 'requested', kind: 'uninstall');
+    notifyListeners();
+    try {
+      final response = await api.post('/plugins/$pluginId/uninstall', {'device_id': targetDeviceId});
+      final op = PluginOperation.tryParse(response is Map ? response['operation'] : null);
+      if (op != null) handleOperation(op);
+    } catch (e) {
+      final text = describeRemoteRequestError(e is ApiException ? e.body : null);
+      _remoteOps[key] = RemoteOp(
+        phase: RemotePhase.failed,
+        kind: 'uninstall',
+        error: e is ApiException ? text.message : "Couldn't reach the server. Check your connection and try again.",
+        hint: e is ApiException ? text.hint : null,
+      );
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   /// The settings sent with the last install request per (device, plugin), reused by Retry.
   final Map<String, Map<String, dynamic>> _remoteConfigs = {};
 
@@ -801,7 +828,7 @@ class PluginManager extends ChangeNotifier {
   /// Moves the remote-install state for (device, plugin) to what the backend reports.
   /// Only installs on OTHER devices are tracked here; a finished operation never goes back.
   void handleOperation(PluginOperation op) {
-    if (op.kind != 'install' || op.deviceId == deviceId) return;
+    if (op.deviceId == deviceId) return;      // this device's own installs are tracked by the local flow
     final key = _remoteKey(op.deviceId, op.pluginId);
     if (stageHold == Duration.zero) {
       _applyOperation(op);
@@ -853,16 +880,31 @@ class PluginManager extends ChangeNotifier {
       _remoteOps[key] = RemoteOp(
         phase: RemotePhase.failed,
         operationId: op.id,
-        error: op.errorMessage ?? "The device couldn't finish the installation.",
+        kind: op.kind,
+        error: op.errorMessage ?? (op.kind == 'uninstall' ? "The device couldn't remove the plugin." : "The device couldn't finish the installation."),
         hint: op.errorHint,
       );
     } else if (op.succeeded) {
-      _remoteOps[key] = RemoteOp(phase: RemotePhase.succeeded, operationId: op.id);
-      if (_settledOps.add(op.id)) unawaited(_afterRemoteInstall(op));
+      _remoteOps[key] = RemoteOp(phase: RemotePhase.succeeded, operationId: op.id, kind: op.kind);
+      if (_settledOps.add(op.id)) unawaited(op.kind == 'uninstall' ? _afterRemoteUninstall(op) : _afterRemoteInstall(op));
     } else {
-      _remoteOps[key] = RemoteOp(phase: RemotePhase.installing, stage: op.status, operationId: op.id);
+      _remoteOps[key] = RemoteOp(phase: RemotePhase.installing, stage: op.status, operationId: op.id, kind: op.kind);
     }
     notifyListeners();
+  }
+
+  /// The plugin is gone from that device: re-read its state, then drop the finished marker so the tile shows "Install".
+  Future<void> _afterRemoteUninstall(PluginOperation op) async {
+    try {
+      await refreshDevicePlugins(op.deviceId);
+      await loadCatalog();
+    } catch (e) {
+      debugPrint('[PluginManager] post-uninstall refresh failed: $e');
+    } finally {
+      final key = _remoteKey(op.deviceId, op.pluginId);
+      if (_remoteOps[key]?.operationId == op.id) _remoteOps.remove(key);
+      notifyListeners();
+    }
   }
 
   Future<void> _afterRemoteInstall(PluginOperation op) async {

@@ -479,20 +479,26 @@ async def install_plugin(
         "config": config_state["effective"],
     }
 
-    try:
+    async def _deliver() -> None:
         await device_manager.send(payload.device_id, command)
-    except RuntimeError as exc:
-        await plugin_manager.operations.fail(
-            operation["id"], code="device_offline",
-            message="The device went offline before the request reached it.",
-            hint="Open the PAI app on that device and try again.", detail=str(exc))
-        raise HTTPException(409, str(exc)) from exc
 
-    await plugin_manager.operations.mark_delivered(operation["id"])
+    if operation["status"] == "queued":
+        # Another install/uninstall is running on this device: this one is sent when that finishes.
+        plugin_manager.operations.hold(operation["id"], _deliver)
+    else:
+        try:
+            await _deliver()
+        except RuntimeError as exc:
+            await plugin_manager.operations.fail(
+                operation["id"], code="device_offline",
+                message="The device went offline before the request reached it.",
+                hint="Open the PAI app on that device and try again.", detail=str(exc))
+            raise HTTPException(409, str(exc)) from exc
+        await plugin_manager.operations.mark_delivered(operation["id"])
     context.orchestrator.security_manager.audit_logger.record(
         AuditEventType.REMOTE_INSTALL_REQUESTED, user_id=user_id, plugin_id=plugin_id,
         capability="plugin.install", device_id=payload.device_id, allowed=True,
-        reason="remote plugin install requested",
+        reason="remote plugin install requested" + (" (queued)" if operation["status"] == "queued" else ""),
         metadata={"version": version, "source_device_id": source_device_id,
                   "operation_id": operation["id"]})
 
@@ -547,15 +553,21 @@ async def uninstall_plugin(
     command = await pm.build_uninstall_request(plugin_id, payload.device_id)
     command["operation_id"] = operation["id"]
     command["requested_by_device"] = source_device_id
-    try:
+    async def _deliver() -> None:
         await dm.send(payload.device_id, command)
-    except RuntimeError as exc:
-        await pm.operations.fail(
-            operation["id"], code="device_offline",
-            message="The device went offline before the request reached it.",
-            hint="Open the PAI app on that device and try again.", detail=str(exc))
-        raise HTTPException(409, str(exc)) from exc
-    await pm.operations.mark_delivered(operation["id"])
+
+    if operation["status"] == "queued":
+        pm.operations.hold(operation["id"], _deliver)
+    else:
+        try:
+            await _deliver()
+        except RuntimeError as exc:
+            await pm.operations.fail(
+                operation["id"], code="device_offline",
+                message="The device went offline before the request reached it.",
+                hint="Open the PAI app on that device and try again.", detail=str(exc))
+            raise HTTPException(409, str(exc)) from exc
+        await pm.operations.mark_delivered(operation["id"])
 
     return {
         "success": True,
