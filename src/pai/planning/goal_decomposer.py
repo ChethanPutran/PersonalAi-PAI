@@ -10,7 +10,7 @@ from loguru import logger
 
 from pai.core.lifecycle import Lifecycle
 from pai.utils.structured import parse_structured
-from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, USER_PROMPT, prompt_breakdown
+from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, USER_PROMPT, estimate_tokens, prompt_breakdown
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.llm.provider import LLMProvider
 from pai.llm.router import LLMRouter
@@ -23,6 +23,7 @@ from collections import OrderedDict
 
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.capability_select import missing_from, restrict, select_capabilities
+from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.artifacts import file_reference_problem
 from pai.planning.output_shapes import describe_shape, output_reference_problem
@@ -205,6 +206,8 @@ class GoalDecomposer(Lifecycle):
         # Set by the orchestrator from config (orchestration.capability_retrieval); see planning/capability_select.py.
         self.capability_retrieval = False
         self.capability_retrieval_families = 4
+        self.capability_selector_hybrid = False      # True: keywords first, the model only when they are not confident
+        self.capability_selector: Optional[LLMCapabilitySelector] = None     # set => the model selects (mode "llm")
         # Set by the orchestrator from config (orchestrator.task_references): the planner may pass one task's
         # output to a later task (planning/references.py). Off: a plan containing a reference is rejected.
         self.task_references = False
@@ -371,10 +374,19 @@ class GoalDecomposer(Lifecycle):
             # the FULL set, so a plan that names a capability we did not show is detected and re-planned.
             shown = capabilities
             if self.capability_retrieval and not _show_all and not is_retry:
+                select_t0 = time.perf_counter()
                 sticky = list(context.get("last_capabilities") or self._last_capabilities.get(session_id or "", ()))
-                selection = select_capabilities(
-                    goal or "", capabilities, top_families=self.capability_retrieval_families, sticky=sticky,
-                )
+                selection = None
+                by = "keywords"
+                if self.capability_selector is None or self.capability_selector_hybrid:
+                    selection = select_capabilities(
+                        goal or "", capabilities, top_families=self.capability_retrieval_families, sticky=sticky,
+                    )
+                if self.capability_selector is not None and (selection is None or not selection.confident):
+                    # keywords could not tell (or are not used): ask the model, which also reads the history
+                    by = "llm"
+                    selection = await self.capability_selector.select(
+                        goal or "", capabilities, history=history_block, sticky=sticky)
                 span.set_attribute("retrieval_sticky", sticky)
                 # A short follow-up ("and another one") means what the history says, not what it spells. With the
                 # last plan's capabilities kept, that is covered; without them, show everything.
@@ -384,6 +396,12 @@ class GoalDecomposer(Lifecycle):
                 span.set_attribute("retrieval", selection.reason)
                 span.set_attribute("retrieval_shown", len(shown))
                 span.set_attribute("retrieval_of", len(capabilities))
+                self._record_retrieval_savings(span, capabilities, shown, by=by,
+                                               select_ms=(time.perf_counter() - select_t0) * 1000)
+            elif self.capability_retrieval:
+                # retry or the re-plan after a miss: the full list is shown, nothing saved (visible in the trace)
+                self._record_retrieval_savings(span, capabilities, capabilities, by="none",
+                                               select_ms=0.0, reason="full_replan" if _show_all else "retry")
 
             user_tz = (
                 context.get("timezone")
@@ -668,6 +686,23 @@ class GoalDecomposer(Lifecycle):
         )
         return rendered, template
     
+    def _record_retrieval_savings(self, span: Any, full: Dict[str, dict], shown: Dict[str, dict], *, by: str,
+                                  select_ms: float, reason: Optional[str] = None) -> None:
+        """Trace how much capability text the planner was spared, so the effect of retrieval can be judged:
+        `retrieval_tokens_full` / `_shown` / `_saved` (estimated, the capability block only), `retrieval_saved_pct`,
+        `retrieval_by` (keywords | llm | none) and `retrieval_select_ms` (what choosing cost in time)."""
+        full_tokens = estimate_tokens(self._render_capabilities(full))
+        shown_tokens = full_tokens if shown is full else estimate_tokens(self._render_capabilities(shown))
+        saved = max(0, full_tokens - shown_tokens)
+        span.set_attribute("retrieval_by", by)
+        span.set_attribute("retrieval_select_ms", round(select_ms, 1))
+        span.set_attribute("retrieval_tokens_full", full_tokens)
+        span.set_attribute("retrieval_tokens_shown", shown_tokens)
+        span.set_attribute("retrieval_tokens_saved", saved)
+        span.set_attribute("retrieval_saved_pct", round(100.0 * saved / full_tokens, 1) if full_tokens else 0.0)
+        if reason:
+            span.set_attribute("retrieval", reason)
+
     @staticmethod
     def _render_capabilities(capabilities: Dict[str, dict]) -> str:
         lines: list[str] = []

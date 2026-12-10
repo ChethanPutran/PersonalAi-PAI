@@ -174,3 +174,84 @@ def test_watching_a_job_reaches_the_watch_capabilities():
                  "keep an eye on the build and let me know if it fails"):
         s = select_capabilities(goal, caps, min_total=5)
         assert s.confident and {"watch.create", "watch.status", "watch.stop"} <= set(s.ids), goal
+
+
+async def test_llm_selector_mode_narrows_the_planner_prompt_and_replans_on_a_miss(monkeypatch):
+    from pai.planning.llm_capability_select import LLMCapabilitySelector
+    prompts: list = []
+    # replies are consumed in order: selector (families), planner, [planner again after a miss]
+    d = _decomposer(monkeypatch, ['["camera"]', _plan("camera.capture")], prompts)
+    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    tasks = await d.decompose("snap something for me please", {"user_id": "u"})
+    assert [t.capability for t in tasks] == ["camera.capture"]
+    assert len(prompts) == 2 and "flashlight.set" not in prompts[1]      # prompts[0] was the selector's
+
+    prompts.clear()
+    d = _decomposer(monkeypatch, ['["camera"]', _plan("flashlight.set"), _plan("flashlight.set")], prompts)
+    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    await d.decompose("snap something for me please", {"user_id": "u"})
+    assert "flashlight.set" in prompts[-1]                               # re-planned with the full list
+
+
+async def test_hybrid_uses_keywords_when_confident_and_the_model_when_not(monkeypatch):
+    from pai.planning.llm_capability_select import LLMCapabilitySelector
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)          # no selector reply queued: it must not be called
+    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    d.capability_selector_hybrid = True
+    await d.decompose("take my photo", {"user_id": "u"})
+    assert len(prompts) == 1 and "flashlight.set" not in prompts[0]
+
+    prompts.clear()
+    d = _decomposer(monkeypatch, ['["contacts"]', _plan("contacts.search")], prompts)
+    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    d.capability_selector_hybrid = True
+    await d.decompose("zzz qqq www", {"user_id": "u"})                          # keywords match nothing -> model
+    assert len(prompts) == 2 and "Families" in prompts[0] and "flashlight.set" not in prompts[1]
+
+
+class _RecSpan(_Span):
+    def __init__(self):
+        self.attrs = {}
+
+    def set_attribute(self, k, v):
+        self.attrs[k] = v
+
+
+def _spans(monkeypatch):
+    spans: list = []
+
+    class T(_Tracer):
+        def span(self, name, **kw):
+            sp = _RecSpan()
+            spans.append((name, sp))
+            return _Ctx(sp)
+    monkeypatch.setattr(gd, "get_tracer", lambda: T())
+    return spans
+
+
+class _Ctx:
+    def __init__(self, sp): self.sp = sp
+    async def __aenter__(self): return self.sp
+    async def __aexit__(self, *a): return False
+
+
+async def test_trace_records_how_many_tokens_retrieval_saved(monkeypatch):
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)
+    spans = _spans(monkeypatch)
+    await d.decompose("take my photo", {"user_id": "u"})
+    a = next(sp.attrs for n, sp in spans if n == "decomposer.decompose")
+    assert a["retrieval_by"] == "keywords" and a["retrieval_tokens_saved"] > 0
+    assert a["retrieval_tokens_full"] == a["retrieval_tokens_shown"] + a["retrieval_tokens_saved"]
+    assert 0 < a["retrieval_saved_pct"] < 100 and a["retrieval_select_ms"] >= 0
+
+
+async def test_trace_shows_zero_saved_on_the_full_replan(monkeypatch):
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("flashlight.set"), _plan("flashlight.set")], prompts)
+    spans = _spans(monkeypatch)
+    await d.decompose("take my photo", {"user_id": "u"})
+    attrs = [sp.attrs for n, sp in spans if n == "decomposer.decompose"]
+    assert attrs[0]["retrieval_tokens_saved"] > 0
+    assert attrs[1]["retrieval"] == "full_replan" and attrs[1]["retrieval_tokens_saved"] == 0
