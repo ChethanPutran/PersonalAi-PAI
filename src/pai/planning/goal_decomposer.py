@@ -23,6 +23,7 @@ from collections import OrderedDict
 
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.capability_select import missing_from, restrict, select_capabilities
+from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.artifacts import file_reference_problem
 from pai.planning.output_shapes import describe_shape, output_reference_problem
@@ -205,6 +206,7 @@ class GoalDecomposer(Lifecycle):
         # Set by the orchestrator from config (orchestration.capability_retrieval); see planning/capability_select.py.
         self.capability_retrieval = False
         self.capability_retrieval_families = 4
+        self.capability_selector: Optional[LLMCapabilitySelector] = None     # set => the model selects (mode "llm")
         # Set by the orchestrator from config (orchestrator.task_references): the planner may pass one task's
         # output to a later task (planning/references.py). Off: a plan containing a reference is rejected.
         self.task_references = False
@@ -372,9 +374,13 @@ class GoalDecomposer(Lifecycle):
             shown = capabilities
             if self.capability_retrieval and not _show_all and not is_retry:
                 sticky = list(context.get("last_capabilities") or self._last_capabilities.get(session_id or "", ()))
-                selection = select_capabilities(
-                    goal or "", capabilities, top_families=self.capability_retrieval_families, sticky=sticky,
-                )
+                if self.capability_selector is not None:
+                    selection = await self.capability_selector.select(
+                        goal or "", capabilities, history=history_block, sticky=sticky)
+                else:
+                    selection = select_capabilities(
+                        goal or "", capabilities, top_families=self.capability_retrieval_families, sticky=sticky,
+                    )
                 span.set_attribute("retrieval_sticky", sticky)
                 # A short follow-up ("and another one") means what the history says, not what it spells. With the
                 # last plan's capabilities kept, that is covered; without them, show everything.

@@ -174,3 +174,20 @@ def test_watching_a_job_reaches_the_watch_capabilities():
                  "keep an eye on the build and let me know if it fails"):
         s = select_capabilities(goal, caps, min_total=5)
         assert s.confident and {"watch.create", "watch.status", "watch.stop"} <= set(s.ids), goal
+
+
+async def test_llm_selector_mode_narrows_the_planner_prompt_and_replans_on_a_miss(monkeypatch):
+    from pai.planning.llm_capability_select import LLMCapabilitySelector
+    prompts: list = []
+    # replies are consumed in order: selector (families), planner, [planner again after a miss]
+    d = _decomposer(monkeypatch, ['["camera"]', _plan("camera.capture")], prompts)
+    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    tasks = await d.decompose("snap something for me please", {"user_id": "u"})
+    assert [t.capability for t in tasks] == ["camera.capture"]
+    assert len(prompts) == 2 and "flashlight.set" not in prompts[1]      # prompts[0] was the selector's
+
+    prompts.clear()
+    d = _decomposer(monkeypatch, ['["camera"]', _plan("flashlight.set"), _plan("flashlight.set")], prompts)
+    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    await d.decompose("snap something for me please", {"user_id": "u"})
+    assert "flashlight.set" in prompts[-1]                               # re-planned with the full list

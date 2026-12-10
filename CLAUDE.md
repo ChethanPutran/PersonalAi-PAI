@@ -387,6 +387,11 @@ Things that bit before, so they do not come back:
 - `src/pai/causal/` (see its README; stdlib only, offline, read-only) builds a graph from a stored trace, finds the root cause with deterministic rules (no model), replays the router's recorded decisions with counterfactual probes, and proposes fixes as TEXT for the user. Nothing in it executes a capability or changes a switch; replay is admin only; `/why` explains only the caller's own requests.
 - Surfaces: admin `GET /system/traces/{id}/graph|diagnose|replay` and `/system/traces/proposals`, the `/why` slash command (`request.diagnose`), the admin Traces "Why did this fail?" button. Tests: `.venv/bin/python -m pytest tests/causal -q`.
 
+## Capability retrieval (what the planner is shown)
+
+- `orchestration.capability_retrieval` (default off) shows the planner only the capabilities that fit the goal; `capability_retrieval_mode` picks how: `keywords` (`planning/capability_select.py`, no model) or `llm` (`planning/llm_capability_select.py`): a small model (`capability_selector_route`, default `chat`) picks FAMILIES from a one-line-per-family list, then the tools of each family with more than 6 capabilities. Always offered: `chat.`, `schedule.`, `task.`, `shell.` + the last plan's capabilities.
+- Any failure (timeout, error, unparsable/empty/unknown names) = the FULL list, and a plan naming an unshown capability is re-planned with everything. The trace's `retrieval` attribute on `decomposer.decompose` says what happened (`llm:<families>`, `llm_failed`, ...). Tests: `.venv/bin/python -m pytest tests/planning/test_llm_capability_select.py tests/planning/test_capability_select.py -q`.
+
 ## Task references (plan output -> later task)
 
 - Behind `orchestrator.task_references` (default off). A plan parameter may be `{"$ref": {"task": "<id>", "path": "/pointer"}}`; `DAGScheduler` replaces it with the earlier task's output just before `TaskManager.run`, so authorization, the confirmation dialog and the audit log see the real value. Design and limits: `docs/task-references-design.md` (section 18); code: `pai/planning/references.py`.

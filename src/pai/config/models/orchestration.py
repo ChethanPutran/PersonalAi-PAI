@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -18,6 +20,12 @@ class OrchestratorConfig(BaseModel):
     # with the full list. Off by default until it has been compared against real traffic.
     capability_retrieval: bool = Field(default=False)
     capability_retrieval_families: int = Field(default=4, ge=1, le=12)
+    # How capability_retrieval chooses: "keywords" (planning/capability_select.py, no model) or "llm" (planning/
+    # llm_capability_select.py: a small model picks the families, then the tools of each large family; any failure shows
+    # the full list). The model is capability_selector_route; a timeout means the full list.
+    capability_retrieval_mode: Literal["keywords", "llm"] = Field(default="keywords")
+    capability_selector_route: str = Field(default="chat")
+    capability_selector_timeout_seconds: float = Field(default=4.0, gt=0.2)
     # Let a plan pass one task's output to a later task as a parameter ({"$ref": {"task": ..., "path": ...}}; see
     # planning/references.py and docs/task-references-design.md). Inline values only (text, json, numbers, lists);
     # never into shell/input/transfer/agent/schedule/watch capabilities or device-choosing parameters. Off by default.
