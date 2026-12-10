@@ -108,6 +108,9 @@ pre.jt-multi { margin: var(--s-0) 0 var(--s-0) 0; padding: var(--s-2); border-le
 
 /* ---- plan versus what happened ---- */
 .plan-table { padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); max-height: 220px; overflow: auto; }
+/* .traces-detail is a fixed-height column: an overflow:auto child has min-height 0 and was squeezed to nothing on short screens.
+   Everything above the span tree keeps its own height; the tree keeps its min-height and the card scrolls. */
+.traces-detail > :not(.trace-body) { flex: none; }
 .plan-table.hidden { display: none; }
 .plan-rows { width: 100%; font-size: var(--fs-sm); }
 .plan-rows tr.clickable { cursor: pointer; } .plan-rows tr.clickable:hover { background: rgba(255, 255, 255, 0.04); }
