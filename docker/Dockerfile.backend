@@ -28,7 +28,7 @@ COPY src/ ./src/
 COPY device/src/ ./device/src/
 # voice-local = Piper text-to-speech + Vosk speech-to-text (free, offline). Only here, in the last step, so the
 # big dependency layer above stays cached. The voice models themselves download on first use into data/voice_models.
-RUN uv sync --frozen --no-dev --extra voice-local --extra postgres
+RUN uv sync --frozen --no-dev --extra voice-local
 
 
 FROM python:3.12-slim

@@ -23,6 +23,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
     { name = "argcomplete" },
+    { name = "asyncpg" },
     { name = "chromadb" },
     { name = "croniter" },
     { name = "fastapi" },
@@ -52,9 +53,6 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-postgres = [
-    { name = "asyncpg" },
-]
 voice-local = [
     { name = "piper-tts" },
     { name = "vosk" },
@@ -73,7 +71,7 @@ dev = [
 requires-dist = [
     { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "argcomplete", specifier = ">=3.7.2" },
-    { name = "asyncpg", marker = "extra == 'postgres'", specifier = ">=0.29" },
+    { name = "asyncpg", specifier = ">=0.29" },
     { name = "chromadb", specifier = "==0.5.5" },
     { name = "croniter", specifier = "==7.0.0" },
     { name = "fastapi", specifier = "==0.110.3" },
@@ -103,7 +101,7 @@ requires-dist = [
     { name = "uvicorn", specifier = "==0.27.1" },
     { name = "vosk", marker = "extra == 'voice-local'", specifier = ">=0.3.45" },
 ]
-provides-extras = ["voice-local", "postgres"]
+provides-extras = ["voice-local"]
 
 [package.metadata.requires-dev]
 dev = [
