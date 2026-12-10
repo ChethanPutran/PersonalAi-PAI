@@ -33,11 +33,21 @@ SERVER_PRODUCERS: Dict[str, str] = {
     "files.create": "/file",
 }
 SERVER_DEVICE = "self"
+
+#: listing producers: capability -> pointer of the list of names in its output. One ENTRY of the list (`/entries/0`) is a
+#: file on the device that listed it (a name is resolved against the output's `path`). The names come from the device's
+#: own folder, never from model text, and the consumer's device re-checks its folder rules on every path it opens.
+LIST_PRODUCERS: Dict[str, str] = {
+    "files.list": "/entries",
+}
+_ENTRY = re.compile(r"^/entries/(\d+)$")
 _ART_ID = re.compile(r"^art_[0-9a-f]{16}$")
 
 #: consumer capability -> parameters that name a file ON THE EXECUTING DEVICE (and take nothing else from a reference).
 FILE_PARAMETERS: Dict[str, frozenset] = {
     "files.read": frozenset({"path"}),
+    "files.grep": frozenset({"path"}),
+    "files.hash": frozenset({"path"}),
     "files.stat": frozenset({"path"}),
     "files.copy": frozenset({"source"}),
     "files.move": frozenset({"source"}),
@@ -102,6 +112,9 @@ def is_file_param(capability: Optional[str], param: str) -> bool:
 
 def file_reference_problem(producer: Optional[str], consumer: str, param: str, pointer: str) -> Optional[str]:
     """Plan-time check of one reference using only capability ids (the scheduler re-checks with the real result)."""
+    if producer in LIST_PRODUCERS and _ENTRY.match(pointer or ""):
+        return None if is_file_param(consumer, param) else \
+            f"{param!r} of {consumer} does not take a file, but {producer} lists them"
     path = PRODUCERS.get(producer or "", SERVER_PRODUCERS.get(producer or ""))
     if path is not None and pointer in ("", path):
         return None if is_file_param(consumer, param) else \
@@ -121,6 +134,12 @@ def file_from_output(capability: str, output: Any, device_id: Optional[str], tas
         name = str(output.get("name") or "file")
         return FileHandle(task=task, capability=capability, device_id=SERVER_DEVICE, path=art, name=name,
                           media_type=mimetypes.guess_type(name)[0] or "application/octet-stream")
+    if capability in LIST_PRODUCERS and device_id and isinstance(output, Mapping):
+        base = output.get("path")
+        if isinstance(base, str) and base.startswith("/") and isinstance(output.get(LIST_PRODUCERS[capability].lstrip("/")), list):
+            return FileHandle(task=task, capability=capability, device_id=device_id, path=base,
+                              name=posixpath.basename(base) or "folder", media_type="inode/directory")
+        return None
     pointer = PRODUCERS.get(capability)
     if not pointer or not device_id or not isinstance(output, Mapping):
         return None
@@ -132,10 +151,28 @@ def file_from_output(capability: str, output: Any, device_id: Optional[str], tas
                       media_type=mimetypes.guess_type(name)[0] or "application/octet-stream")
 
 
+def listing_entry_handle(handle: FileHandle, output: Any, pointer: str) -> Optional[FileHandle]:
+    """The file one `/entries/N` of a listing points at (same device), or None when it is not an entry of a listing."""
+    m = _ENTRY.match(pointer or "")
+    if handle.capability not in LIST_PRODUCERS or not m or not isinstance(output, Mapping):
+        return None
+    entries = output.get(LIST_PRODUCERS[handle.capability].lstrip("/"))
+    idx = int(m.group(1))
+    if not isinstance(entries, list) or idx >= len(entries) or not isinstance(entries[idx], str) or not entries[idx]:
+        return None
+    name = entries[idx]
+    path = posixpath.normpath(name if name.startswith("/") else posixpath.join(handle.path, name))
+    if not name.startswith("/") and not (path == handle.path or path.startswith(handle.path.rstrip("/") + "/")):
+        return None                                   # a relative name never leaves the listed folder
+    return FileHandle(task=handle.task, capability=handle.capability, device_id=handle.device_id, path=path,
+                      name=posixpath.basename(path) or "file",
+                      media_type=mimetypes.guess_type(path)[0] or "application/octet-stream")
+
+
 def is_file_ref_target(handle: FileHandle, pointer: str) -> bool:
     """A reference to the whole output, or to its path field, means the file itself."""
     return pointer in ("", PRODUCERS.get(handle.capability, SERVER_PRODUCERS.get(handle.capability, "")))
 
 
-__all__ = ["FileHandle", "PRODUCERS", "SERVER_PRODUCERS", "SERVER_DEVICE", "FILE_PARAMETERS", "PATH_LIKE_PARAMETERS", "FILE_REFS_KEY", "REF_KEY",
+__all__ = ["FileHandle", "PRODUCERS", "SERVER_PRODUCERS", "LIST_PRODUCERS", "listing_entry_handle", "SERVER_DEVICE", "FILE_PARAMETERS", "PATH_LIKE_PARAMETERS", "FILE_REFS_KEY", "REF_KEY",
            "is_file_param", "file_reference_problem", "load_manifest", "register_file_params", "reset", "file_from_output", "is_file_ref_target"]

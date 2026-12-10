@@ -149,3 +149,26 @@ def test_the_verifier_applies_the_same_rule():
     a = TaskSpec(id="a", capability="web.search", parameters={"query": "q"})
     b = TaskSpec(id="b", capability="files.stat", parameters={"path": ref("a", "/text")}, depends_on=["a"])
     assert any("takes a file" in i for i in v._validate_references(Plan(goal="g", tasks=[a, b])))
+
+
+LISTING = {"ok": True, "path": "/data/pai", "entries": ["a.log", "b.log", "c.log"]}
+
+
+def test_a_listing_entry_becomes_a_path_on_the_device_that_listed():
+    tm = TM({"a": LISTING}, device="srv")
+    specs = [TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"})]
+    specs += [TaskSpec(id=f"g{i}", capability="files.grep", depends_on=["a"],
+                       parameters={"path": ref("a", f"/entries/{i}"), "pattern": "error"}) for i in range(3)]
+    out = go(specs, tm)
+    assert out.status == "completed"
+    assert [tm.ran[f"g{i}"].parameters["path"] for i in range(3)] == ["/data/pai/a.log", "/data/pai/b.log", "/data/pai/c.log"]
+    assert all(tm.ran[f"g{i}"].preferred_device == "srv" for i in range(3))
+
+
+@pytest.mark.parametrize("pointer", ["", "/entries", "/path", "/entries/7"])
+def test_the_listing_itself_or_a_missing_entry_is_not_a_file(pointer):
+    tm = TM({"a": LISTING}, device="srv")
+    out = go([TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"}),
+              TaskSpec(id="g", capability="files.grep", depends_on=["a"],
+                       parameters={"path": ref("a", pointer), "pattern": "x"})], tm)
+    assert out.status != "completed" and "g" not in tm.ran
