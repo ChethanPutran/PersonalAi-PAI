@@ -1126,7 +1126,7 @@ function renderPlugins() {
 }
 
 /* ---- activity ---- */
-const STATUS = { requested: ["Requested", ""], delivered: ["Sent to device", "accent"], downloading: ["Downloading", "accent"], verifying: ["Verifying", "accent"],
+const STATUS = { queued: ["Queued", "warn"], requested: ["Requested", ""], delivered: ["Sent to device", "accent"], downloading: ["Downloading", "accent"], verifying: ["Verifying", "accent"],
   installing: ["Installing", "accent"], awaiting_permission: ["Needs permission", "warn"], succeeded: ["Done", "ok"], failed: ["Failed", "bad"] };
 async function loadActivity() {
   const box = $("#activity-list"); box.replaceChildren(...skeleton(1));

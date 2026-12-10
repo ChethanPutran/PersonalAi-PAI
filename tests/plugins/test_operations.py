@@ -135,3 +135,68 @@ async def test_operations_left_by_a_previous_run_are_closed_on_start(make):
 def test_describe_failure_has_a_generic_fallback():
     code, message, hint = describe_failure("something odd")
     assert code == "install_failed" and message and hint
+
+
+async def _sender(log, name, fail=False):
+    async def send():
+        if fail:
+            raise RuntimeError("device gone")
+        log.append(name)
+    return send
+
+
+@pytest.mark.asyncio
+async def test_a_second_install_on_the_same_device_is_queued_and_sent_when_the_first_finishes(make):
+    ops = make(FakeDevices(["B"], connected=["B"]))
+    sent = []
+    first = await ops.create(user_id="u1", device_id="B", plugin_id="camera", version="1", kind="install")
+    second = await ops.create(user_id="u1", device_id="B", plugin_id="files", version="1", kind="install")
+    third = await ops.create(user_id="u1", device_id="B", plugin_id="shell", version="1", kind="install")
+    assert (first["status"], second["status"], third["status"]) == ("requested", "queued", "queued")
+    ops.hold(second["id"], await _sender(sent, "files"))
+    ops.hold(third["id"], await _sender(sent, "shell"))
+    assert sent == []                                                  # nothing sent yet
+
+    # a device cannot move a queued operation, and a queued one is not "the open operation" of its plugin
+    assert await ops.progress(second["id"], device_id="B", status="downloading") is None
+    assert await ops.active_for("B", "files") is None
+
+    await ops.progress(first["id"], device_id="B", status="succeeded")
+    assert sent == ["files"]                                           # the oldest queued one, in order
+    assert (await ops.get(second["id"], user_id="u1"))["status"] == "delivered"
+    assert (await ops.get(third["id"], user_id="u1"))["status"] == "queued"
+    await ops.progress(second["id"], device_id="B", status="failed", error="boom")   # a failure also frees the device
+    assert sent == ["files", "shell"] and (await ops.get(third["id"], user_id="u1"))["status"] == "delivered"
+    await ops.stop()
+
+
+@pytest.mark.asyncio
+async def test_other_devices_are_not_held_up_and_a_dead_queued_send_moves_on(make):
+    ops = make(FakeDevices(["A", "B"], connected=["A", "B"]))
+    a = await ops.create(user_id="u1", device_id="A", plugin_id="camera", version="1", kind="install")
+    b = await ops.create(user_id="u1", device_id="B", plugin_id="camera", version="1", kind="install")
+    assert a["status"] == b["status"] == "requested"                   # different devices: both run
+
+    sent = []
+    q1 = await ops.create(user_id="u1", device_id="A", plugin_id="files", version="1", kind="install")
+    q2 = await ops.create(user_id="u1", device_id="A", plugin_id="shell", version="1", kind="install")
+    ops.hold(q1["id"], await _sender(sent, "files", fail=True))
+    ops.hold(q2["id"], await _sender(sent, "shell"))
+    await ops.progress(a["id"], device_id="A", status="succeeded")
+    first = await ops.get(q1["id"], user_id="u1")
+    assert first["status"] == "failed" and first["error"]["code"] == "device_offline"
+    assert sent == ["shell"] and (await ops.get(q2["id"], user_id="u1"))["status"] == "delivered"
+    await ops.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_queued_operation_does_not_time_out_while_it_waits(make):
+    ops = make(FakeDevices(["B"], connected=["B"]))
+    ops.STALL_SECONDS = 0.1
+    first = await ops.create(user_id="u1", device_id="B", plugin_id="camera", version="1", kind="install")
+    queued = await ops.create(user_id="u1", device_id="B", plugin_id="files", version="1", kind="install")
+    ops.hold(queued["id"], await _sender([], "files"))
+    ops._watchers[first["id"]].cancel()                   # only the queued one is watched: the running one stays "running"
+    await asyncio.sleep(0.4)                              # four times the stall limit, silent the whole time
+    assert (await ops.get(queued["id"], user_id="u1"))["status"] == "queued"
+    await ops.stop()
