@@ -158,3 +158,16 @@ def test_admin_can_be_disabled_entirely(tmp_path):
         assert r.status_code in (401, 404)                                           # (401 from auth middleware first)
         assert c.get("/openapi.json").status_code == 200
         assert not any(p.startswith("/api/v1/admin/") for p in c.get("/openapi.json").json()["paths"])
+
+
+@pytest.mark.asyncio
+async def test_admin_test_capabilities_return_what_their_declared_output_says():
+    import jsonschema
+    from types import SimpleNamespace
+    from pai.api.admin.test_capabilities import StreamResult, build_admin_test_capabilities
+    caps = {c.id: c for c in build_admin_test_capabilities(SimpleNamespace())}
+    for cap_id, params in {"admin.test.sleep": {"seconds": 0, "label": "x"}, "admin.test.echo": {"message": "hi"}}.items():
+        out = await caps[cap_id].handler(params, user_id="a")
+        jsonschema.validate(out, caps[cap_id].output)
+    jsonschema.validate(StreamResult(frames=3).model_dump(), caps["admin.test.stream"].output)
+    assert caps["admin.test.fail"].output == {"type": "object"}

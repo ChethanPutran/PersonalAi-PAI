@@ -28,6 +28,36 @@ def documents_plugin_info() -> PluginInfo:
         capabilities=list(DOCUMENTS_CAPABILITIES), requiresConfirmation=False, builtin=True)
 
 
+_S = {"type": "string"}
+_FILE = {"type": "object", "properties": {"file": _S}, "additionalProperties": True}
+# `size` is left untyped on purpose: the provider's detail overrides it (an image reports "1024x1024")
+_SAVED = {"type": "object", "properties": {"id": _S, "name": _S, "type": _S, "mime": _S, "model": _S, "note": _S},
+          "additionalProperties": True}
+#: What each handler returns. Open (`additionalProperties`) where the result depends on the file's format. Checked against
+#: the real handlers in tests/documents/test_document_output_shapes.py (OCR is not run there: it needs an engine).
+OUTPUTS = {
+    "document.search": {"type": "object", "properties": {"message": _S, "results": {"type": "array", "items": {
+        "type": "object", "properties": {"file": _S}, "additionalProperties": True}}}},
+    "document.list": {"type": "object", "properties": {"total": {"type": "integer"}, "truncated": {"type": "boolean"}, "documents": {
+        "type": "array", "items": {"type": "object", "properties": {"id": _S, "name": _S, "type": _S, "size": {"type": "integer"},
+                                                                      "indexed": {"type": "boolean"}, "status": _S}}}}},
+    "document.create": {"type": "object", "properties": {"id": _S, "name": _S, "type": _S, "kind": _S, "size": {"type": "integer"}, "note": _S}},
+    "document.read": _FILE,
+    "document.parse": {**_FILE, "properties": {"file": _S, "preview_only": {"type": "boolean"}}},
+    "document.extract_tables": {"type": "object", "properties": {"file": _S, "tables": {"type": "array"}}},
+    "document.query_table": _FILE,
+    "document.write": {"type": "object", "properties": {"file": _S, "id": _S, "note": _S}, "additionalProperties": True},
+    "document.summarize": _FILE,
+    "document.index": {"type": "object", "properties": {"message": _S, "documents": {"type": "array"}}, "additionalProperties": True},
+    "document.unindex": {"type": "object", "properties": {"id": _S, "name": _S, "status": _S}, "additionalProperties": True},
+    "document.ask": {"type": "object", "properties": {"answer": _S, "message": _S, "note": _S, "sources": {"type": "array", "items": {
+        "type": "object", "properties": {"file": _S, "excerpt": _S}, "additionalProperties": True}}}},
+    "document.ocr": {"type": "object", "properties": {"file": _S, "id": _S, "engine": _S, "chars": {"type": "integer"}, "text": _S,
+                                                      "truncated": {"type": "boolean"}}, "additionalProperties": True},
+    "document.generate_image": _SAVED, "document.generate_audio": _SAVED, "document.generate_video": _SAVED,
+}
+
+
 def build_document_capabilities(service: DocumentService, *, llm: Any = None, guard: Any = None,
                                 timezone: str = "UTC", generation: Any = None, ocr: Any = None) -> list[BuiltinCapability]:
     async def _search(params: Dict[str, Any], *, user_id: str, task: Any = None, **_):
@@ -67,7 +97,7 @@ def build_document_capabilities(service: DocumentService, *, llm: Any = None, gu
     tools = [*build_tools(service, llm=llm, guard=guard, timezone=timezone),
              *build_ai_tools(service, llm=llm, guard=guard, generation=generation),
              *build_ocr_tools(service, ocr or OcrConfig(), llm=llm, guard=guard)]
-    return [*_search_caps, *tools]
+    return [replace(c, output=OUTPUTS.get(c.id, c.output)) for c in [*_search_caps, *tools]]
 
 from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
 

@@ -196,3 +196,28 @@ async def test_capabilities_match_the_plugin_and_are_user_gated_builtins():
     assert out["distance_m"] == 12345
     view = await h["maps.get_static_map"]({"location": {"lat": 1, "lng": 2}, "zoom": 99}, user_id="u1")
     assert view["zoom"] == 19 and "mlat=1.000000" in view["map_link"]
+
+
+@pytest.mark.asyncio
+async def test_every_maps_capability_returns_what_its_declared_output_says():
+    """Output shapes are promises the planner relies on: run each handler against the mocked provider and validate."""
+    import jsonschema
+    els = {"elements": [{"type": "node", "id": 5, "lat": 12.98, "lon": 77.6, "tags": {"name": "Far", "amenity": "cafe"}}]}
+    s = svc({"/search": [NOM, NOM2], "/reverse": NOM, "/lookup": [{**NOM2, "extratags": {"phone": "+91 1"}}], "/route/v1": OSRM,
+             "overpass": lambda r: httpx.Response(200, json=els)})
+    caps = {c.id: c for c in build_maps_capabilities(s)}
+    a, b = {"lat": 12.9716, "lng": 77.5946}, {"lat": 13.0, "lng": 77.6}
+    calls = {
+        "maps.geocode": {"address": "bengaluru"}, "maps.reverse_geocode": a, "maps.search_places": {"query": "cafe", "near": a},
+        "maps.search_nearby": {"location": a, "category": "cafe"}, "maps.get_place_details": {"place_id": "way/2"},
+        "maps.get_directions": {"origin": a, "destination": b}, "maps.get_route_options": {"origin": a, "destination": b},
+        "maps.calculate_eta": {"origin": a, "destination": b}, "maps.calculate_distance": {"origin": a, "destination": b},
+        "maps.get_static_map": {"location": a},
+    }
+    assert set(calls) == set(caps)
+    for cap_id, params in calls.items():
+        out = await caps[cap_id].handler(params, user_id="u1")
+        assert caps[cap_id].output is not None, cap_id
+        jsonschema.validate(out, caps[cap_id].output)
+    by_route = await caps["maps.calculate_distance"].handler({"origin": a, "destination": b, "by_route": True}, user_id="u1")
+    jsonschema.validate(by_route, caps["maps.calculate_distance"].output)

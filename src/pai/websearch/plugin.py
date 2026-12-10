@@ -29,6 +29,16 @@ OUTPUT = {"type": "object", "properties": {"provider": {"type": "string"}, "quer
               "title": {"type": "string"}, "url": {"type": "string"}, "snippet": {"type": "string"}}}}}}
 
 
+_S = {"type": "string"}
+_PAPER = {"type": "object", "properties": {"title": _S, "url": _S, "authors": {"type": "array", "items": _S}}, "additionalProperties": True}
+_RESEARCH_OUT = {"type": "object", "properties": {"source": _S, "query": _S, "note": _S,
+                                                  "results": {"type": "array", "items": _PAPER}}}
+_PAGE_OUT = {"type": "object", "properties": {"url": _S, "final_url": _S, "status": {"type": "integer"}, "content_type": _S,
+                                              "title": _S, "description": _S, "canonical_url": _S}, "additionalProperties": True}
+_RESOLVE_OUT = {"type": "object", "properties": {"url": _S, "final_url": _S, "canonical_url": _S, "status": {"type": "integer"},
+                                                 "redirects": {"type": "array", "items": {"type": "object", "properties": {"url": _S, "status": {"type": "integer"}}}}}}
+
+
 def _q(extra=None):
     props = {"query": {"type": "string", "description": "What to search for."},
              "limit": {"type": "integer", "minimum": 1, "maximum": 20}, **(extra or {})}
@@ -67,11 +77,11 @@ def build_web_search_capabilities(service: Any) -> List[BuiltinCapability]:
         cap("web.search_videos", "Find videos on the web (link, channel, duration).", _q(), kind_handler("videos"), OUTPUT),
         cap("web.search_places", "Find businesses and places by name or kind (address, rating, coordinates when the provider gives them).",
             _q(), kind_handler("places"), OUTPUT),
-        cap("research.search_papers", "Search academic preprints on arXiv (title, authors, abstract, PDF link).", _q(), _papers),
-        cap("research.search_scholar", "Search scholarly publications on Semantic Scholar (venue, year, citations, abstract).", _q(), _scholar),
+        cap("research.search_papers", "Search academic preprints on arXiv (title, authors, abstract, PDF link).", _q(), _papers, _RESEARCH_OUT),
+        cap("research.search_scholar", "Search scholarly publications on Semantic Scholar (venue, year, citations, abstract).", _q(), _scholar, _RESEARCH_OUT),
         cap("web.get_page_metadata", "Read a web page's title, description, canonical link, author, language and date WITHOUT opening a browser.",
-            url_param, _meta, confirm=ask),
-        cap("web.resolve_url", "Follow a link's redirects and return its final and canonical address.", url_param, _resolve, confirm=ask),
+            url_param, _meta, _PAGE_OUT, confirm=ask),
+        cap("web.resolve_url", "Follow a link's redirects and return its final and canonical address.", url_param, _resolve, _RESOLVE_OUT, confirm=ask),
     ]
 
 from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)

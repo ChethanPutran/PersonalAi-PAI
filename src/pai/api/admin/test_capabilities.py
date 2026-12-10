@@ -102,14 +102,14 @@ def build_admin_test_capabilities(task_manager: Any) -> List[BuiltinCapability]:
 
     return [
         BuiltinCapability("admin.test.sleep", "TEST: sleep for N seconds (cancellable — use it to try kill).",
-                          _schema(SleepParams), _sleep, PAUSABLE,
+                          _schema(SleepParams), _sleep, PAUSABLE, output=_schema(SleepResult),
                           task_type=TaskType.LONG_RUNNING),       # runs for N seconds: no deadline
         BuiltinCapability("admin.test.echo", "TEST: return the given message immediately.",
-                          _schema(EchoParams), _echo),
+                          _schema(EchoParams), _echo, output=_schema(EchoResult)),
         BuiltinCapability("admin.test.fail", "TEST: fail with an error after N seconds.",
-                          _schema(FailParams), _fail),
+                          _schema(FailParams), _fail, output={"type": "object"}),      # always fails: there is no result
         BuiltinCapability("admin.test.stream", "TEST: emit N stream frames (task.stream events), then finish.",
-                          _schema(StreamParams), _stream, PAUSABLE,
+                          _schema(StreamParams), _stream, PAUSABLE, output=_schema(StreamResult),
                           task_type=TaskType.STREAM),
     ]
 
