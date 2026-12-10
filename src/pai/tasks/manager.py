@@ -158,6 +158,7 @@ class TaskManager(Manager):
         async with tracer.span(
             "task.create",
             task_id=task_spec.id,
+            runtime_task_id=task_spec.id,
             task_type=task_spec.type,
             user_id=user_id,
             session_id=session_id,
@@ -200,6 +201,7 @@ class TaskManager(Manager):
             await self._publish("task.created", task.to_dict())
 
             span.set_attribute("task_id", task.id)
+            span.set_attribute("runtime_task_id", task.id)
 
             logger.info("Task created: {} ({})", task.id, task.type)
             return task
@@ -263,6 +265,7 @@ class TaskManager(Manager):
                 controls=self.controls_for(resolution.capability, resolution.plugin_manifest),
             )
             span.set_attribute("task_id", task.id)
+            span.set_attribute("runtime_task_id", task.id)
             return task
 
     async def find_by_idempotency_key(
@@ -901,6 +904,7 @@ class TaskManager(Manager):
         async with tracer.span(
             "task.submit",
             task_id=task_id,
+            runtime_task_id=task_id,
             wait=wait,
         ) as span:
 
@@ -1045,6 +1049,7 @@ class TaskManager(Manager):
         async with tracer.span(
             "task.execute",
             task_id=task_id,
+            runtime_task_id=task_id,
         ) as span:
 
             task = await self.store.require(task_id)
@@ -1122,6 +1127,7 @@ class TaskManager(Manager):
                 async with tracer.span(
                     "task.scheduler_call",
                     task_id=task.id,
+                    runtime_task_id=task.id,
                     executor=task.executor_id,
                     capability=task.capability,
                     device_id=task.device_id,

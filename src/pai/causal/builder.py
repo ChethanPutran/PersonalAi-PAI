@@ -19,6 +19,7 @@ ROOT = "root"
 TASK_PREFIX = "dag.task:"
 DECISION_PREFIXES = ("router.resolve", "orchestrator.route", "device_selector")
 STATE_SPAN = "state.snapshot"
+RUNTIME_STAGE = ("task.create", "task.submit", "task.execute")     # spans whose `task_id` is the RUNTIME task id
 
 EventLike = Union[Mapping[str, Any], Any]
 
@@ -99,6 +100,7 @@ class GraphBuilder:
 
         self._add_plan_edges(graph, starts, ends, node_of, attempts)
         self._add_lineage_edges(graph, attempts)
+        self._add_lifecycle_edges(graph, starts, ends, node_of)
         self._add_point_events(graph, point_events, node_of)
         return graph
 
@@ -191,6 +193,30 @@ class GraphBuilder:
                     producer = attempts.get(str((item or {}).get("from_task"))) if isinstance(item, dict) else None
                     if producer:
                         graph.add_edge(CausalEdge(producer[-1], node_id, EdgeType.CONSUMED))
+
+    def _add_lifecycle_edges(self, graph: CausalGraph, starts: Dict[str, Any], ends: Dict[str, Any],
+                             node_of: Dict[str, str]) -> None:
+        """Creating a runtime task and running it happen in two different branches of the call tree (task_runner.create_task
+        and task_runner.submit_task are siblings), so the call stack alone never links them. Both carry the runtime task id
+        (`runtime_task_id`; older traces: `task_id` on task.* spans): task.create -> task.submit (or task.execute when it
+        was never submitted separately). Same id = verified identity, evidence verified_dependency."""
+        created: Dict[str, List[str]] = {}
+        submitted: Dict[str, List[str]] = {}
+        executed: Dict[str, List[str]] = {}
+        for span_id in set(starts) | set(ends):
+            base = ends.get(span_id) or starts[span_id]
+            name = base.get("name") or ""
+            attrs = {**((starts.get(span_id) or {}).get("attributes") or {}), **((ends.get(span_id) or {}).get("attributes") or {})}
+            rid = attrs.get("runtime_task_id") or (attrs.get("task_id") if name in RUNTIME_STAGE else None)
+            if not rid or span_id not in node_of:
+                continue
+            bucket = {"task.create": created, "task.submit": submitted, "task.execute": executed}.get(name)
+            if bucket is not None:
+                bucket.setdefault(str(rid), []).append(node_of[span_id])
+        for rid, sources in created.items():
+            for target in (submitted.get(rid) or executed.get(rid) or []):
+                for source in sources:
+                    graph.add_edge(CausalEdge(source, target, EdgeType.LIFECYCLE))
 
     def _add_point_events(self, graph: CausalGraph, events: List[Dict[str, Any]], node_of: Dict[str, str]) -> None:
         for i, ev in enumerate(events):

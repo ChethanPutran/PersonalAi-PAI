@@ -32,6 +32,7 @@ class EdgeType(StrEnum):
     TRIGGERED = "TRIGGERED"      # the call stack: parent span started child span
     DEPENDS_ON = "DEPENDS_ON"    # plan edge: dependency -> dependent (TaskSpec.depends_on)
     PRODUCED = "PRODUCED"        # a node produced this observation / data
+    LIFECYCLE = "LIFECYCLE"      # the runtime task created here is the one submitted / executed there (same runtime_task_id)
     CONSUMED = "CONSUMED"        # reserved for data lineage (Step 2)
     EXECUTED_ON = "EXECUTED_ON"  # reserved: operation ran on a device (Step 2)
     FAILED_BECAUSE = "FAILED_BECAUSE"  # reserved: analyzer output (Step 3)

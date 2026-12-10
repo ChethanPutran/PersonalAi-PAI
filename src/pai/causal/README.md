@@ -15,7 +15,7 @@ for failure in g.failures():
   `orchestrator.route`), `operation` (other spans, LLM calls), `observation` (tool results, error events).
   Planned tasks that never ran are `skipped` with the reason.
 - Edges: `TRIGGERED` (call stack), `DEPENDS_ON` (`TaskSpec.depends_on`, dependency -> dependent), `PRODUCED` (span -> its
-  observation). Every edge has an `evidence` level (`temporal | verified_dependency | hypothesis | verified_causal`);
+  observation). `LIFECYCLE` (task.create -> task.submit/execute of the same `runtime_task_id`: creating and running a runtime task are sibling branches of the call tree). Every edge has an `evidence` level (`temporal | verified_dependency | hypothesis | verified_causal`);
   Step 1 only creates `verified_dependency` edges. Time order alone is never recorded as a cause.
 - Not yet (needs new events from the runtime, Step 2): routing alternatives, data lineage (`CONSUMED`), device/state
   snapshots (`EXECUTED_ON`, `state` nodes). Root-cause ranking is Step 3.

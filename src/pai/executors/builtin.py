@@ -70,6 +70,7 @@ class BuiltinExecutor(BaseExecutor):
         async with tracer.span(
             "executor.builtin.execute_task",
             task_id=get("id"),
+            runtime_task_id=get("id"),
             capability=capability,
             parameters=mask_parameters(capability, get("parameters")),
         ) as span:
