@@ -31,7 +31,27 @@ export function visibleGraph(graph, kinds = DEFAULT_KINDS) {
       for (const next of out.get(e.target) || []) stack.push({ e: next, via: true });
     }
   }
-  return { nodes, edges };
+  return { nodes, edges: reduceEdges(edges) };
+}
+
+/** Transitive reduction of the BRIDGED edges: drop A->B (via hidden spans) when B is also reachable from A through another visible node. Bridging joins the
+ *  request to every step (through the hidden `dag.execute` span), so without this each step hangs off the root AND off
+ *  its dependency. After it each node keeps only its nearest parents: a clean parent -> child structure. */
+export function reduceEdges(edges) {
+  const out = new Map();
+  for (const e of edges) { if (!out.has(e.source)) out.set(e.source, []); out.get(e.source).push(e); }
+  const reach = (start, skip) => {          // nodes reachable from `start` without using the edge `skip`
+    const seen = new Set(); const stack = [start];
+    while (stack.length) {
+      const id = stack.pop();
+      for (const e of out.get(id) || []) {
+        if (e === skip || seen.has(e.target)) continue;
+        seen.add(e.target); stack.push(e.target);
+      }
+    }
+    return seen;
+  };
+  return edges.filter((e) => !e.via || !reach(e.source, e).has(e.target));   // real edges always stay
 }
 
 /** The shape `layoutDag` (layout.js) wants: nodes keyed by `spec_id`. */

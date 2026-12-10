@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import time
 import uuid
 from typing import Any, Dict
 
 from loguru import logger
 
 from pai.executors.base import BaseExecutor
+from pai.observability.sensitive import mask_parameters, mask_result
+from pai.observability.tracer import get_tracer
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 
 
@@ -60,7 +63,33 @@ class BuiltinExecutor(BaseExecutor):
     # ------------------------------------------------------------------
 
     async def execute_task(self, task: Any) -> Dict[str, Any]:
-        """Entry point called by ExecutorScheduler."""
+        """Entry point called by ExecutorScheduler. Traced as `executor.builtin.execute_task`."""
+        get = (lambda k: task.get(k)) if isinstance(task, dict) else (lambda k: getattr(task, k, None))
+        capability = get("capability") or get("type")
+        tracer = get_tracer()
+        async with tracer.span(
+            "executor.builtin.execute_task",
+            task_id=get("id"),
+            capability=capability,
+            parameters=mask_parameters(capability, get("parameters")),
+        ) as span:
+            plugin = "executor:builtin"
+            t0 = time.perf_counter()
+            result = await self._execute_task(task)
+            ms = (time.perf_counter() - t0) * 1000
+            if result.get("status") == "success":
+                masked = mask_result(capability, result.get("output"))
+                span.set_attribute("result", masked)
+                tracer.log_tool_call(capability=capability, plugin=plugin, device_id="server",
+                                     result=masked, duration_ms=ms)
+            else:
+                err = str(result.get("error") or "failed")
+                span.set_error(err)
+                tracer.log_tool_call(capability=capability, plugin=plugin, device_id="server",
+                                     error=err, duration_ms=ms)
+            return result
+
+    async def _execute_task(self, task: Any) -> Dict[str, Any]:
         cap_id = (
             getattr(task, "capability", None)
             or getattr(task, "type", None)
