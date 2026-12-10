@@ -15,8 +15,19 @@ export function retrievalRows(a = {}) {
     rows.push(['Capability tokens', `${fmtTokens(a.retrieval_tokens_shown)} shown of ${fmtTokens(a.retrieval_tokens_full)} (estimated)`]);
     rows.push(['Tokens saved', `${fmtTokens(saved)}${pct(a.retrieval_saved_pct)}`, saved > 0 ? 'good' : '']);
   }
+  const groups = shownGroups(a);
+  if (groups.length) rows.push(['Families shown', groups.map((g) => `${g.family} (${g.ids.length})`).join(', ')]);
+  if (Array.isArray(a.retrieval_hidden_families) && a.retrieval_hidden_families.length) rows.push(['Families left out', a.retrieval_hidden_families.join(', ')]);
   if (num(a.retrieval_select_ms) != null) rows.push(['Selection time', fmtMs(a.retrieval_select_ms)]);
   return rows;
+}
+
+/** The capabilities the planner was offered (`retrieval_shown_ids`), grouped by family: [{family, ids}]. */
+export function shownGroups(a = {}) {
+  const ids = Array.isArray(a.retrieval_shown_ids) ? a.retrieval_shown_ids.map(String) : [];
+  const by = new Map();
+  for (const id of ids) { const f = id.split('.')[0]; if (!by.has(f)) by.set(f, []); by.get(f).push(id); }
+  return [...by].map(([family, list]) => ({ family, ids: list })).sort((x, y) => x.family.localeCompare(y.family));
 }
 
 /** Guard findings on a span (PromptGuard): only what is NOT clean, so a normal span adds no row. */

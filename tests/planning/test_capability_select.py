@@ -224,6 +224,7 @@ def _spans(monkeypatch):
     class T(_Tracer):
         def span(self, name, **kw):
             sp = _RecSpan()
+            sp.attrs.update(kw)
             spans.append((name, sp))
             return _Ctx(sp)
     monkeypatch.setattr(gd, "get_tracer", lambda: T())
@@ -255,3 +256,26 @@ async def test_trace_shows_zero_saved_on_the_full_replan(monkeypatch):
     attrs = [sp.attrs for n, sp in spans if n == "decomposer.decompose"]
     assert attrs[0]["retrieval_tokens_saved"] > 0
     assert attrs[1]["retrieval"] == "full_replan" and attrs[1]["retrieval_tokens_saved"] == 0
+
+
+async def test_trace_lists_the_shown_capabilities_and_the_selector_spans(monkeypatch):
+    from pai.planning.llm_capability_select import LLMCapabilitySelector
+    prompts: list = []
+    d = _decomposer(monkeypatch, ['["camera"]', _plan("camera.capture")], prompts)
+    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    spans = _spans(monkeypatch)
+    await d.decompose("snap something for me please", {"user_id": "u"})
+    a = next(sp.attrs for n, sp in spans if n == "decomposer.decompose")
+    assert "camera.capture" in a["retrieval_shown_ids"] and "flashlight.set" not in a["retrieval_shown_ids"]
+    assert "flashlight" in a["retrieval_hidden_families"] and "camera" not in a["retrieval_hidden_families"]
+    sel = next(sp.attrs for n, sp in spans if n == "capability_selector.select")
+    assert sel["by"] == "llm" and sel["mode"] == "llm" and sel["confident"] is True and sel["selected"] > 0
+
+
+async def test_keyword_mode_also_has_a_selector_span(monkeypatch):
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)
+    spans = _spans(monkeypatch)
+    await d.decompose("take my photo", {"user_id": "u"})
+    sel = next(sp.attrs for n, sp in spans if n == "capability_selector.select")
+    assert sel["mode"] == "keywords" and sel["by"] == "keywords" and sel["reason"] == "ranked"

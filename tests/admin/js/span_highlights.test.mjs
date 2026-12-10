@@ -41,3 +41,12 @@ test('retrievalSummary rolls up the planner spans of one trace', () => {
   const s = retrievalSummary([end(RET), end({ ...RET, retrieval: 'full_replan', retrieval_by: 'none', retrieval_tokens_saved: 0 })]);
   assert.equal(s.saved, 5672); assert.equal(s.replans, 1); assert.equal(s.by, 'keywords');
 });
+
+test('shown capabilities are grouped by family and the left-out families are named', async () => {
+  const { shownGroups } = await import('../../../src/pai/api/admin/static/js/span_highlights.js');
+  const a = { ...RET, retrieval_shown_ids: ['research.search_papers', 'chat.reply', 'research.search_scholar'], retrieval_hidden_families: ['camera', 'files'] };
+  assert.deepEqual(shownGroups(a), [{ family: 'chat', ids: ['chat.reply'] }, { family: 'research', ids: ['research.search_papers', 'research.search_scholar'] }]);
+  const rows = Object.fromEntries(retrievalRows(a).map(([k, v]) => [k, v]));
+  assert.equal(rows['Families shown'], 'chat (1), research (2)'); assert.equal(rows['Families left out'], 'camera, files');
+  assert.deepEqual(shownGroups({}), []);
+});

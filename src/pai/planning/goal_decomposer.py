@@ -376,17 +376,27 @@ class GoalDecomposer(Lifecycle):
             if self.capability_retrieval and not _show_all and not is_retry:
                 select_t0 = time.perf_counter()
                 sticky = list(context.get("last_capabilities") or self._last_capabilities.get(session_id or "", ()))
-                selection = None
-                by = "keywords"
-                if self.capability_selector is None or self.capability_selector_hybrid:
-                    selection = select_capabilities(
-                        goal or "", capabilities, top_families=self.capability_retrieval_families, sticky=sticky,
-                    )
-                if self.capability_selector is not None and (selection is None or not selection.confident):
-                    # keywords could not tell (or are not used): ask the model, which also reads the history
-                    by = "llm"
-                    selection = await self.capability_selector.select(
-                        goal or "", capabilities, history=history_block, sticky=sticky)
+                mode = ("hybrid" if self.capability_selector_hybrid else "llm") if self.capability_selector else "keywords"
+                # One span for the whole choice; the model calls (families, tools of a family) are its children.
+                async with tracer.span("capability_selector.select", mode=mode, total=len(capabilities),
+                                       sticky=sticky, goal=(goal or "")[:200]) as sel_span:
+                    selection = None
+                    by = "keywords"
+                    if self.capability_selector is None or self.capability_selector_hybrid:
+                        selection = select_capabilities(
+                            goal or "", capabilities, top_families=self.capability_retrieval_families, sticky=sticky,
+                        )
+                        sel_span.set_attribute("keywords_confident", selection.confident)
+                        sel_span.set_attribute("keywords_reason", selection.reason)
+                    if self.capability_selector is not None and (selection is None or not selection.confident):
+                        # keywords could not tell (or are not used): ask the model, which also reads the history
+                        by = "llm"
+                        selection = await self.capability_selector.select(
+                            goal or "", capabilities, history=history_block, sticky=sticky)
+                    sel_span.set_attribute("by", by)
+                    sel_span.set_attribute("reason", selection.reason)
+                    sel_span.set_attribute("confident", selection.confident)
+                    sel_span.set_attribute("selected", len(selection.ids))
                 span.set_attribute("retrieval_sticky", sticky)
                 # A short follow-up ("and another one") means what the history says, not what it spells. With the
                 # last plan's capabilities kept, that is covered; without them, show everything.
@@ -694,6 +704,9 @@ class GoalDecomposer(Lifecycle):
         full_tokens = estimate_tokens(self._render_capabilities(full))
         shown_tokens = full_tokens if shown is full else estimate_tokens(self._render_capabilities(shown))
         saved = max(0, full_tokens - shown_tokens)
+        shown_families = {cid.split(".", 1)[0] for cid in shown}
+        span.set_attribute("retrieval_shown_ids", sorted(shown))           # exactly what the planner was offered
+        span.set_attribute("retrieval_hidden_families", sorted({cid.split(".", 1)[0] for cid in full} - shown_families))
         span.set_attribute("retrieval_by", by)
         span.set_attribute("retrieval_select_ms", round(select_ms, 1))
         span.set_attribute("retrieval_tokens_full", full_tokens)
