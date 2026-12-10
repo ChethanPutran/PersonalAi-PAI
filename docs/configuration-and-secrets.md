@@ -75,7 +75,7 @@ yet, so applying it would sign users out every 30 minutes. `refresh_token_expira
 |---|---|---|
 | `PAI_ADMIN_EMAILS` | empty | comma-separated emails promoted to admin on login |
 | `PAI_ADMIN_TEST_CAPABILITIES` | off | `1`/`true` turns on the admin tester's test capabilities (development only) |
-| `PAI_CHAT_TIMEOUT_SECONDS` | `120` | how long a chat request may run |
+| `PAI_CHAT_TIMEOUT_SECONDS` | `600` | how long a chat request may run |
 | `PAI_JWT_EXPIRES_MINUTES` | `10080` | token lifetime, see above |
 | `PAI_EMBED_AGENT` | unset | `true` runs a device agent inside the backend process; also starts if `PAI_BACKEND_URL`, `PAI_EMAIL` and `PAI_PASSWORD` are all set |
 | `OPENAI_API_KEY` | unset | fallback key for OpenAI voice engines |
