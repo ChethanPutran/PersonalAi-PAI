@@ -131,6 +131,9 @@ class Event:
     timestamp: datetime = field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
+    # (trace id, span id) of the code that published it, so a slow or failing handler can be traced under that request.
+    # Local only: never serialized.
+    trace: Optional[tuple] = field(default=None, compare=False, repr=False)
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize the event into a JSON-compatible dictionary."""
