@@ -266,3 +266,7 @@
 .ai-copy-buffer { position: fixed; left: -9999px; top: 0; }
 .ai-compose { display: flex; gap: var(--s-2); align-items: flex-end; padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); } .ai-compose textarea { flex: 1; resize: vertical; max-height: 160px; }
 .graph-detail-body { padding: var(--s-4); }
+
+/* ---- graph tab: full screen (Fullscreen API, or the fixed-window fallback) ---- */
+.dag-stage:fullscreen { background: var(--bg-1); width: 100vw; height: 100vh; border-radius: 0; }
+.dag-stage.is-fullscreen { position: fixed; inset: 0; z-index: 1000; height: auto; border-radius: 0; background: var(--bg-1); }

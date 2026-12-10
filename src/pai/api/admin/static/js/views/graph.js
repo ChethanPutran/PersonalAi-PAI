@@ -1,11 +1,13 @@
 // Graph tab: the complete causal graph of one request (GET /system/traces/{id}/graph), plus the diagnosis path
 // (GET /system/traces/{id}/diagnose) lit up when the request failed. Read-only; nothing here runs anything.
 import { h, s, clear } from '../dom.js';
+import { icon } from '../icons.js';
 import { get } from '../api.js';
 import { statusChip, btn, emptyState, errorState, pageHead } from '../ui.js';
 import { fmtDuration, shortId, truncate } from '../format.js';
 import { layoutDag, NODE_W, NODE_H } from '../layout.js';
 import { diagnosisRows } from '../diagnosis.js';
+import { isFullscreen, toggleFullscreen, exitFullscreen } from '../fullscreen.js';
 import { KINDS, DEFAULT_KINDS, visibleGraph, layoutInput, nodeClass, nodeLabel, edgeClass, hotPath, summarize } from '../causal_graph.js';
 
 const MIN_READABLE_ZOOM = 0.5;
@@ -27,12 +29,24 @@ export async function mount(container, ctx) {
   const chips = h('div', { class: 'row' });
   const canvas = h('div', { class: 'dag-canvas', tabindex: '0', role: 'application', 'aria-label': 'Causal graph. Drag to pan, scroll to zoom, arrow keys to pan.' });
   const zoom = h('div', { class: 'zoom' }, btn('', { ic: 'plus', size: 'sm', title: 'Zoom in', onclick: () => zoomBy(1.25) }),
-    btn('', { ic: 'minus', size: 'sm', title: 'Zoom out', onclick: () => zoomBy(0.8) }), btn('', { ic: 'fit', size: 'sm', title: 'Fit to view', onclick: () => fit() }));
+    btn('', { ic: 'minus', size: 'sm', title: 'Zoom out', onclick: () => zoomBy(0.8) }), btn('', { ic: 'fit', size: 'sm', title: 'Fit to view', onclick: () => fit() }), fsBtn);
+  const fsBtn = btn('', { ic: 'expand', size: 'sm', title: 'Full screen (Esc to leave)', onclick: () => toggleFullscreen(stage, onFullscreenChange) });
+  fsBtn.id = 'graph-fullscreen';
   const banner = h('div', { class: 'graph-why hidden', id: 'graph-why', role: 'region', 'aria-label': 'Why did this fail?' });
   const detail = h('aside', { class: 'dag-detail hidden', id: 'graph-detail', 'aria-label': 'Node details' });
   const stage = h('div', { class: 'card dag-stage' }, h('div', { class: 'dag-toolbar' }, title, h('div', { class: 'grow' }), chips), banner, canvas, zoom, detail);
   container.append(h('div', { class: 'page' }, pageHead('Graph', 'The complete causal graph of one request: its steps, the router’s decisions and, optionally, every traced span. Edges point from cause to effect.'),
     h('div', { class: 'dag-layout' }, listCard, stage)));
+
+  // ---- full screen (the whole stage: toolbar, canvas, zoom buttons and the node detail)
+  function onFullscreenChange() {
+    const on = isFullscreen(stage);
+    fsBtn.replaceChildren(icon(on ? 'shrink' : 'expand'));
+    fsBtn.title = on ? 'Leave full screen (Esc)' : 'Full screen (Esc to leave)'; fsBtn.setAttribute('aria-label', fsBtn.title);
+    fsBtn.setAttribute('aria-pressed', String(on));
+    requestAnimationFrame(() => (graph ? fit() : null));         // the canvas changed size: fit the graph to it
+  }
+  document.addEventListener('fullscreenchange', onFullscreenChange);
 
   // ---- data
   async function loadList() {
@@ -178,5 +192,5 @@ export async function mount(container, ctx) {
 
   idInput.value = id || '';
   renderStage(); loadList(); if (id) load();
-  return { unmount() { alive = false; seq++; } };
+  return { unmount() { alive = false; seq++; document.removeEventListener('fullscreenchange', onFullscreenChange); if (isFullscreen(stage)) exitFullscreen(stage); } };
 }
