@@ -4,6 +4,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
+
+from pai.common.provider import ProviderError
 from urllib.parse import quote
 
 EARTH_RADIUS_M = 6_371_008.8
@@ -12,7 +14,7 @@ MODES = ("driving", "walking", "cycling")
 _FALLBACK_KMH = {"driving": 40.0, "walking": 5.0, "cycling": 15.0}
 
 
-class MapsError(RuntimeError):
+class MapsError(ProviderError):
     """A maps request could not be answered. The message is safe to show the user."""
 
 

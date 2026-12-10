@@ -5,13 +5,14 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from pai.common.provider import ProviderError, ServiceProvider
 from pai.observability.tracer import get_tracer
 from pai.observability.outbound import host_of
 
 KINDS = ("web", "news", "images", "videos", "places")
 
 
-class SearchError(RuntimeError):
+class SearchError(ProviderError):
     """A provider could not answer (missing key, HTTP error, bad reply). The message is safe to show the user."""
 
 
@@ -30,9 +31,12 @@ class SearchResult:
         return out
 
 
-class SearchProvider:
+class SearchProvider(ServiceProvider):
     name = ""
     needs_key = False
+    kind = "search"
+    env_group = "WEB_SEARCH"
+    error_class = SearchError
     kinds: frozenset = frozenset({"web"})          # what this provider can search; a subclass lists more
 
     def __init__(self, *, api_key: Optional[str] = None, timeout: float = 10.0, safe_search: bool = True,
@@ -42,11 +46,6 @@ class SearchProvider:
         self.safe_search = safe_search
         self.base_url = base_url
         self._client = client
-
-    def check(self) -> None:
-        if self.needs_key and not self.api_key:
-            raise SearchError(f"The '{self.name}' search provider has no API key. Set it in .env "
-                              f"(WEB_SEARCH__{self.name.upper()}_API_KEY) or pick another provider in Settings.")
 
     async def search(self, query: str, limit: int, kind: str = "web") -> List[SearchResult]:
         async with get_tracer().span("web_search.search", provider=self.name, kind=kind, limit=limit) as span:
@@ -62,10 +61,8 @@ class SearchProvider:
             return (await getattr(self, f"_{kind}")(query, limit))[:limit]
         except SearchError:
             raise
-        except httpx.HTTPStatusError as exc:
-            raise SearchError(f"The '{self.name}' provider answered HTTP {exc.response.status_code}.") from None
         except httpx.HTTPError as exc:
-            raise SearchError(f"The '{self.name}' provider could not be reached ({type(exc).__name__}).") from None
+            raise SearchError(self.describe_http_error(exc)) from None
         except (ValueError, KeyError, TypeError, AttributeError):
             raise SearchError(f"The '{self.name}' provider returned a reply that could not be read.") from None
 

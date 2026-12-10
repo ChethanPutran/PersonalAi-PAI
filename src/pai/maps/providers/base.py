@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from pai.common.provider import ServiceProvider
 from pai.observability.tracer import get_tracer
 from pai.observability.outbound import host_of
 
@@ -53,20 +54,18 @@ class Route:
     summary: str = ""
 
 
-class MapsProvider:
+class MapsProvider(ServiceProvider):
     """One place that talks to one map service. Subclasses fill the five coroutines they support (``caps``)."""
     name = ""
     needs_key = False
+    kind = "maps"
+    env_group = "MAPS"
+    error_class = MapsError
     caps: frozenset = frozenset({"geocode", "reverse", "search", "nearby", "details", "route"})
 
     def __init__(self, *, api_key: Optional[str] = None, timeout: float = 10.0, urls: Optional[Dict[str, str]] = None,
                  language: str = "en", client: Optional[httpx.AsyncClient] = None) -> None:
         self.api_key, self.timeout, self.urls, self.language, self._client = api_key, timeout, urls or {}, language, client
-
-    def check(self) -> None:
-        if self.needs_key and not self.api_key:
-            raise MapsError(f"The '{self.name}' maps provider has no API key. Set it in .env "
-                            f"(MAPS__{self.name.upper()}_API_KEY) or pick another provider in Settings.")
 
     async def _request(self, method: str, url: str, **kw: Any) -> httpx.Response:
         try:
@@ -79,10 +78,8 @@ class MapsProvider:
                 span.set_attribute("status_code", resp.status_code)
                 resp.raise_for_status()
                 return resp
-        except httpx.HTTPStatusError as exc:
-            raise MapsError(f"The '{self.name}' maps provider answered HTTP {exc.response.status_code}.") from None
         except httpx.HTTPError as exc:
-            raise MapsError(f"The '{self.name}' maps provider could not be reached ({type(exc).__name__}).") from None
+            raise MapsError(self.describe_http_error(exc)) from None
 
     async def call(self, op: str, *a: Any, **kw: Any) -> Any:
         async with get_tracer().span("maps.call", provider=self.name, operation=op):
