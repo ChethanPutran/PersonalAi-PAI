@@ -537,3 +537,31 @@ maps:
   nominatim_url: null
   overpass_url: null
   osrm_url: null
+
+# ============================================================
+# DOCUMENTS: OCR and file generation (document.ocr, document.generate_*)
+# ============================================================
+ocr:
+  # document.ocr: text from images and scanned PDFs. tesseract = local program (apt install tesseract-ocr; nothing leaves the
+  # server) | vision = the vision model (asks the user first; the pictures leave the server). Changing the engine needs a restart.
+  engine: tesseract
+  languages: eng          # tesseract codes, e.g. eng+hin (the language data must be installed)
+  tesseract_cmd: tesseract
+  max_pages: 20
+  timeout_seconds: 90
+  max_image_mb: 10
+  min_text_chars: 25
+
+generation:
+  # Models that make files (document.generate_image | generate_audio | generate_video). Each kind picks its own provider:
+  #   openai = any OpenAI-compatible service (key GENERATION__API_KEY; an OpenAI LLM key is reused for the default base_url)
+  #   gemini = Google Imagen / Gemini image, Gemini speech, Veo (key GENERATION__GEMINI_API_KEY; a Gemini LLM key is reused
+  #            for the default gemini_base_url). model / voice null = that provider's default.
+  base_url: https://api.openai.com/v1
+  gemini_base_url: https://generativelanguage.googleapis.com/v1beta
+  timeout_seconds: 120
+  max_prompt_chars: 4000
+  max_output_mb: 24
+  image: {enabled: true, provider: openai, model: null, size: 1024x1024, cost_per_image_usd: null}
+  audio: {enabled: true, provider: openai, model: null, voice: null, format: mp3, max_chars: 4000, cost_per_1k_chars_usd: null}
+  video: {enabled: true, provider: openai, model: null, size: 1280x720, seconds: 4, max_seconds: 12, poll_timeout_seconds: 600, cost_per_second_usd: null}

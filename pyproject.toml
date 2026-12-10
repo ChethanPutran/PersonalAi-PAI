@@ -46,6 +46,10 @@ dependencies = [
     "pydantic-settings>=2.15.0",
     "jsonschema>=4.26.0",
     "packaging>=24.0",
+    "python-docx>=1.1",            # create/read/edit .docx (document.* tools)
+    "pypdf>=4.0",                 # read .pdf (document.* tools)
+    "Pillow>=10.0",               # take scanned page pictures out of PDFs (document.ocr)
+    "openpyxl>=3.1",              # read .xlsx for the documents plugin (document.* tools)
 
     # Authentication and integrations
     "pyjwt>=2.15.1",

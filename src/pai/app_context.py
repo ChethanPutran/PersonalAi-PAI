@@ -76,6 +76,7 @@ class PAIAppContext:
     admin: Optional[AdminService] = None
     agents: Optional[AgentRuntime] = None          # long-running ReAct agents (pai.agent)
     transfers: Optional[Any] = None                # TransferService: relay a file between the user's devices (pai.transfer)
+    generation: Optional[Any] = None                # GenerationService: image/audio/video generation (pai.generation)
     maps: Optional[Any] = None                     # MapsService: the active maps provider (pai.maps)
     web_search: Optional[Any] = None               # WebSearchService: the active search provider (pai.websearch)
     admin_ai: Optional[Any] = None                 # AdminAssistant: the admin panel's read-only troubleshooting AI (pai.admin_ai)
@@ -169,6 +170,8 @@ def create_app_context(config: Config) -> PAIAppContext:
     plugin_manager.register_builtin_plugin(notes_plugin_info())
     from pai.maps.plugin import maps_plugin_info
     plugin_manager.register_builtin_plugin(maps_plugin_info())
+    from pai.documents.builtins import documents_plugin_info
+    plugin_manager.register_builtin_plugin(documents_plugin_info())
     # SecurityManager is built before these exist; it refuses to initialize without them.
     security_manager.plugin_manager = plugin_manager
     security_manager.device_manager = device_manager
@@ -491,8 +494,14 @@ def create_app_context(config: Config) -> PAIAppContext:
                                        uploads=DocumentUploads(_Path("data/documents"), document_index))
     orchestrator.documents = document_service
     orchestrator.usage_guard = usage_guard
-    for cap in build_document_capabilities(document_service):
+    from pai.generation.service import GenerationService
+    generation = GenerationService(config.generation, config.secrets, llm_provider=str(getattr(config.llm_provider.provider, "value", config.llm_provider.provider)),
+                                   cost_tracker=cost_tracker, usage_guard=usage_guard)
+    for cap in build_document_capabilities(document_service, llm=llm_router, guard=prompt_guard, generation=generation, ocr=config.ocr,
+                                           timezone=str(getattr(config.app.timezone, "value", config.app.timezone))):
         builtin_registry.register(cap)
+        if cap.requires_confirmation:
+            task_manager.confirming_builtins[cap.id] = cap.confirmation_reason
 
     # Web search (six switchable providers), maps (OSM or Google) and notes (database or files): built-in plugins the user must enable.
     from pai.notes.plugin import build_notes_capabilities
@@ -541,6 +550,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         orchestrator=orchestrator,
         web_search=web_search,
         maps=maps,
+        generation=generation,
         database=database,
         session_manager=session_manager,
         session=session_manager.factory(),

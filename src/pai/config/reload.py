@@ -30,6 +30,7 @@ LIVE_GROUPS: Dict[str, Tuple[str, ...]] = {
     "history": ("admin.history_retention_days",),
     "web_search": ("web_search",),
     "maps": ("maps",),
+    "generation": ("generation",),
 }
 
 
@@ -116,10 +117,18 @@ def _reload_maps(context: Any, config: Any) -> str:
     return svc.reconfigure(config.maps)
 
 
+def _reload_generation(context: Any, config: Any) -> str:
+    svc = getattr(context, "generation", None)
+    if svc is None:
+        return "generation is not set up"
+    return svc.reconfigure(config.generation)
+
+
 _RELOADERS: Dict[str, Callable[[Any, Any], str]] = {
     "llm": _reload_llm, "voice": _reload_voice, "credits": _reload_credits, "history": _reload_history,
     "web_search": _reload_web_search,
     "maps": _reload_maps,
+    "generation": _reload_generation,
 }
 
 
