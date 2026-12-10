@@ -208,3 +208,50 @@ async def test_hybrid_uses_keywords_when_confident_and_the_model_when_not(monkey
     d.capability_selector_hybrid = True
     await d.decompose("zzz qqq www", {"user_id": "u"})                          # keywords match nothing -> model
     assert len(prompts) == 2 and "Families" in prompts[0] and "flashlight.set" not in prompts[1]
+
+
+class _RecSpan(_Span):
+    def __init__(self):
+        self.attrs = {}
+
+    def set_attribute(self, k, v):
+        self.attrs[k] = v
+
+
+def _spans(monkeypatch):
+    spans: list = []
+
+    class T(_Tracer):
+        def span(self, name, **kw):
+            sp = _RecSpan()
+            spans.append((name, sp))
+            return _Ctx(sp)
+    monkeypatch.setattr(gd, "get_tracer", lambda: T())
+    return spans
+
+
+class _Ctx:
+    def __init__(self, sp): self.sp = sp
+    async def __aenter__(self): return self.sp
+    async def __aexit__(self, *a): return False
+
+
+async def test_trace_records_how_many_tokens_retrieval_saved(monkeypatch):
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)
+    spans = _spans(monkeypatch)
+    await d.decompose("take my photo", {"user_id": "u"})
+    a = next(sp.attrs for n, sp in spans if n == "decomposer.decompose")
+    assert a["retrieval_by"] == "keywords" and a["retrieval_tokens_saved"] > 0
+    assert a["retrieval_tokens_full"] == a["retrieval_tokens_shown"] + a["retrieval_tokens_saved"]
+    assert 0 < a["retrieval_saved_pct"] < 100 and a["retrieval_select_ms"] >= 0
+
+
+async def test_trace_shows_zero_saved_on_the_full_replan(monkeypatch):
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("flashlight.set"), _plan("flashlight.set")], prompts)
+    spans = _spans(monkeypatch)
+    await d.decompose("take my photo", {"user_id": "u"})
+    attrs = [sp.attrs for n, sp in spans if n == "decomposer.decompose"]
+    assert attrs[0]["retrieval_tokens_saved"] > 0
+    assert attrs[1]["retrieval"] == "full_replan" and attrs[1]["retrieval_tokens_saved"] == 0
