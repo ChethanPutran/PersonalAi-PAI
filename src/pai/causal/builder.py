@@ -102,6 +102,7 @@ class GraphBuilder:
         self._add_lineage_edges(graph, attempts)
         self._add_lifecycle_edges(graph, starts, ends, node_of)
         self._add_point_events(graph, point_events, node_of)
+        self._mark_side_effects(graph, starts, ends, node_of, (trace_end or {}).get("timestamp"))
         return graph
 
     # ---- pieces ----
@@ -193,6 +194,34 @@ class GraphBuilder:
                     producer = attempts.get(str((item or {}).get("from_task"))) if isinstance(item, dict) else None
                     if producer:
                         graph.add_edge(CausalEdge(producer[-1], node_id, EdgeType.CONSUMED))
+
+    def _mark_side_effects(self, graph: CausalGraph, starts: Dict[str, Any], ends: Dict[str, Any],
+                           node_of: Dict[str, str], trace_end_at: Optional[float]) -> None:
+        """Flag work done for its effect only (publish, persist, store): nothing reads its result, so it is not part of the
+        flow that produced the reply. Sets `attributes.side_effect` and `attributes.side_effect_by`:
+        `marked` (the span says `side_effect=True`), `after_trace_end` (it started after the request ended; also covers
+        traces written before the mark existed) or `parent` (a child of a side effect)."""
+        def reason(span_id: str, parent: Optional[str]) -> Optional[str]:
+            ev = starts.get(span_id) or ends.get(span_id) or {}
+            if any((e.get(span_id, {}).get("attributes") or {}).get("side_effect") is True for e in (starts, ends)):
+                return "marked"
+            if parent in found:
+                return "parent"
+            ts = ev.get("timestamp")
+            if trace_end_at is not None and ts is not None and ts > trace_end_at:
+                return "after_trace_end"
+            return None
+
+        found: Dict[str, str] = {}
+        for span_id in sorted(set(starts) | set(ends), key=lambda s: (starts.get(s) or ends[s]).get("timestamp") or 0.0):
+            why = reason(span_id, (starts.get(span_id) or ends[span_id]).get("parent_span_id"))
+            if why:
+                found[span_id] = why
+        for span_id, why in found.items():
+            node = graph.node(node_of.get(span_id, ""))
+            if node is not None:
+                node.attributes["side_effect"] = True
+                node.attributes["side_effect_by"] = why
 
     def _add_lifecycle_edges(self, graph: CausalGraph, starts: Dict[str, Any], ends: Dict[str, Any],
                              node_of: Dict[str, str]) -> None:

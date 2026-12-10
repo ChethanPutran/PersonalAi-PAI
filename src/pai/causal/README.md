@@ -91,3 +91,5 @@ admin `GET /system/traces/proposals`. Nothing reports acceptance yet (`mark_acce
 ## Versions
 Step 1 graph builder, Step 2 runtime records (`decision`, `state.snapshot`), Step 3 analyzer, compare and patterns, Step 4 API,
 `/why` and admin button, Step 5 replay and counterfactuals, Step 6 proposals. Run `.venv/bin/python -m pytest tests/causal -q`.
+
+**Side effects.** `attributes.side_effect` / `side_effect_by` (`marked` | `parent` | `after_trace_end`) flag work whose result nothing reads (publish, persist, store). The builder sets them; the admin Graph tab dims them, leaves them out of the time layers and can hide them.

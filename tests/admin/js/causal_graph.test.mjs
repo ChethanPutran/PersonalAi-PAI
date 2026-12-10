@@ -76,3 +76,14 @@ test('without timing the layout is unchanged, and constraints never draw edges',
   const lay = layoutDag([{ spec_id: 'a' }, { spec_id: 'b' }], [], { constraints: [{ source: 'a', target: 'b' }] });
   assert.equal(lay.positions.b.layer, 1); assert.equal(lay.edges.length, 0);
 });
+
+test('side effects are dimmed data on the node, can be hidden and never move a real step to a later level', async () => {
+  const { isSideEffect, timeConstraints } = await import('../../../src/pai/api/admin/static/js/causal_graph.js');
+  const n = (id, t, d, side) => ({ id, kind: 'task', status: 'ok', started_at: t, duration_ms: d, attributes: side ? { side_effect: true } : {} });
+  const g = { nodes: [n('r', 0, 10), n('a', 1, 1000), n('pub', 1.2, 10, true), n('b', 3, 1000)],
+    edges: ['a', 'pub', 'b'].map((t) => ({ source: 'r', target: t, type: 'TRIGGERED', evidence: 'verified_dependency' })) };
+  assert.equal(isSideEffect(g.nodes[2]), true);
+  assert.deepEqual(visibleGraph(g, ['task'], { sideEffects: false }).nodes.map((x) => x.id), ['r', 'a', 'b']);
+  assert.equal(visibleGraph(g, ['task']).nodes.length, 4);
+  assert.deepEqual(timeConstraints(visibleGraph(g, ['task'])).map((c) => `${c.source}>${c.target}`), ['a>b']);
+});

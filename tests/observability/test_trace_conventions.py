@@ -48,3 +48,13 @@ def test_the_convention_page_exists_and_names_the_dependent_spans():
     text = (SRC / "observability" / "TRACING.md").read_text(encoding="utf-8")
     for name in ("dag.execute", "router.resolve", "task.create", "capability_selector.select", "runtime_task_id"):
         assert name in text
+
+
+SIDE_EFFECT_SPANS = {"orchestrator.publish_goal", "orchestrator.publish_plan_created", "orchestrator.persist_interaction",
+                     "orchestrator.store_interaction", "memory.remember_interaction", "procedural.add_workflow"}
+
+
+def test_side_effect_spans_say_so():
+    """The graph dims these and keeps them out of the time layers; it only knows because the span carries `side_effect=True`."""
+    seen = {name for _, _, name, kws, _ in _span_calls() if name in SIDE_EFFECT_SPANS and "side_effect" in kws}
+    assert seen == SIDE_EFFECT_SPANS, f"missing side_effect=True on: {sorted(SIDE_EFFECT_SPANS - seen)}"

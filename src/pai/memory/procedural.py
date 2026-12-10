@@ -87,7 +87,7 @@ class ProceduralMemory:
             raise ValueError(f"a workflow needs 1..{_MAX_STEPS} steps")
 
         tracer = get_tracer()
-        async with tracer.span("procedural.add_workflow", step_count=len(steps), success=success) as span:
+        async with tracer.span("procedural.add_workflow", side_effect=True, step_count=len(steps), success=success) as span:
             t0 = time.perf_counter()
             async with self._lock:
                 mine = self.data.users.setdefault(user_id, {})
