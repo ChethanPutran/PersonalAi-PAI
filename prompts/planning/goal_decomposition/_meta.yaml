@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.2.6
+current: v1.2.7
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -100,3 +100,14 @@ versions:
       files.list / files.search / shell.exec result (list, then ask or report, do not guess paths); to send a created
       file, files.write at a written path then transfer.send with the same written path (transfer.send never takes a
       reference). Only the task-reference section changes; with references off the prompt is the same as v1.2.5.
+  v1.2.7:
+    created_at: "2026-12-10"
+    notes: >
+      Task-reference section rewritten in detail (traces 806d83bf, 2f6c16c1, fdd8b216: the planner took paths out of
+      files.list text and, with a $ref, inside strings). Three questions to ask before any $ref (what the parameter
+      holds, where the value comes from, whether the capability may take one), rules, how to put several results into
+      one text (files.create content_2..content_5, or append steps), paths (written, or a file handed over; choose by
+      files.list sort/limit/pattern or files.grep instead of reading paths), sending a file to another device (files.write
+      then transfer.send with the written path, then notifications.send), a list of mistakes seen in real plans, and
+      two worked examples. Names document.search (was files.search). Only the task-reference section changes; with
+      references off the prompt is the same as v1.2.6.

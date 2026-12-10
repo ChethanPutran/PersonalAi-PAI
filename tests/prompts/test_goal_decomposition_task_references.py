@@ -12,7 +12,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.2.6"
+    assert t.version == "v1.2.7"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)                           # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
@@ -39,3 +39,20 @@ def test_v126_rules_for_inline_references_path_parameters_and_sending_a_created_
     assert "`files.write` at a path written" in on and "`transfer.send` never takes" in on
     off = _get().render(task_references=False, **BASE)
     assert "NEVER takes text" not in off and "WHOLE value of a parameter" not in off
+
+
+def test_v127_has_the_three_questions_the_mistakes_and_the_choose_by_arguments_advice():
+    on = _get().render(task_references=True, **BASE)
+    assert "Before you write a `$ref`, answer three questions" in on and "WHAT does the parameter hold" in on
+    assert "`content_2`" in on and "never inside a list or object" in on                      # several results into one text
+    assert "`sort`" in on and "`files.grep`" in on and "`agent.start`" in on                    # choose by arguments, else ask
+    assert "`notifications.send`" in on and "never `schedule.create`" in on                     # tell the user it arrived
+    assert "Mistakes seen in real plans" in on and "files.search" not in on                    # renamed to document.search
+    assert "never a reference to the transfer" in on
+    off = _get().render(task_references=False, **BASE)
+    assert "three questions" not in off and "Mistakes seen" not in off
+
+
+def test_the_previous_version_is_still_available_unchanged():
+    old = _get("v1.2.6").render(task_references=True, **BASE)
+    assert "three questions" not in old and "NEVER takes text from another task's" in old
