@@ -35,3 +35,9 @@ def test_a_built_in_with_bound_parameters_asks_first():
     for cap_id in BOUND_PARAMETERS:
         if cap_id in CAPS:
             assert CAPS[cap_id].requires_confirmation, f"{cap_id} pins parameters, so it must ask"
+
+
+def test_the_generation_capabilities_spend_money_so_they_are_high_risk():
+    from pai.common.enums.permission import RiskLevel
+    for cap_id in ("document.generate_image", "document.generate_audio", "document.generate_video"):
+        assert CAPABILITY_RISK_REGISTRY[cap_id] == RiskLevel.HIGH
