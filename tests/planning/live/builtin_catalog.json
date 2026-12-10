@@ -544,9 +544,9 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
-  "files.search": {
+  "document.search": {
    "description": "Search the user's own documents (PDFs, Word files, text and notes in the folders they allowed on their devices) and return the most relevant excerpts with file name and page. Use it for questions about what a document says, e.g. 'what did my insurance PDF say about flood cover?'. Quote the file name when answering.",
-   "id": "files.search",
+   "id": "document.search",
    "output": null,
    "parameters": {
     "properties": {
@@ -1943,7 +1943,7 @@
    "plugin_id": "builtin",
    "requires_confirmation": false
   },
-  "files.search": {
+  "document.search": {
    "plugin_id": "builtin",
    "requires_confirmation": false
   },

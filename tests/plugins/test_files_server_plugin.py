@@ -15,7 +15,7 @@ from pai.plugins.packager import PluginPackager
 from pai.plugins.registry import PluginRegistry
 
 REGISTRY = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins"
-PLUGIN_DIR = REGISTRY / "files_server" / "1.0.0" / "linux"
+PLUGIN_DIR = REGISTRY / "files_server" / "1.1.0" / "linux"
 
 
 def load_module():
@@ -103,7 +103,7 @@ def test_write_read_stat_list_round_trip(box):
     assert s["exists"] and s["is_file"] and not s["is_dir"] and s["size"] == 21 and isinstance(s["modified_epoch"], int)
     assert box("files.stat", path=str(box.root / "nope")) == {"ok": True, "exists": False, "path": str(box.root / "nope")}
     ls = box("files.list", path=str(box.root / "runs"))
-    assert ls["ok"] and ls["count"] == 1 and ls["entries"] == "train.log\tfile\t21\n" and ls["truncated"] is False
+    assert ls["ok"] and ls["count"] == 1 and ls["entries"].startswith("train.log\tfile\t21\t20") and ls["truncated"] is False
     deep = box("files.list", path=str(box.root), recursive=True)
     assert {line.split("\t")[1] for line in deep["entries"].splitlines()} == {"dir", "file"}
 
@@ -231,3 +231,32 @@ def test_the_device_agents_result_contract_accepts_what_it_returns(box):
     good = contract_result(box("files.stat", path=str(box.root)))
     bad = contract_result(box("files.read", path="/etc/hostname"))
     assert good["ok"] is True and bad["ok"] is False and bad["error"] and bad["message"]
+
+
+def _names(out):
+    return [line.split("\t")[0] for line in out["entries"].splitlines()]
+
+
+def test_list_sorts_by_size_time_and_other_keys(box):
+    import os
+    for name, size, mtime in (("a.log", 10, 300), ("b.log", 300, 100), ("c.txt", 50, 200), ("d.log", 100, 400)):
+        f = box.root / name
+        f.write_text("x" * size)
+        os.utime(f, (mtime, mtime))
+    (box.root / "sub").mkdir()
+    p = str(box.root)
+    assert _names(box("files.list", path=p, sort="size", type="file")) == ["b.log", "d.log", "c.txt", "a.log"]   # biggest first
+    assert _names(box("files.list", path=p, sort="size", order="asc", type="file"))[0] == "a.log"
+    assert _names(box("files.list", path=p, sort="modified", type="file")) == ["d.log", "a.log", "c.txt", "b.log"]  # newest first
+    assert _names(box("files.list", path=p, sort="extension", type="file"))[-1] == "c.txt"
+    top = box("files.list", path=p, sort="size", limit=2, pattern="*.LOG")                 # the 2 biggest logs, ONE call
+    assert _names(top) == ["b.log", "d.log"] and top["truncated"] is True
+    assert _names(box("files.list", path=p, type="dir")) == ["sub"]
+    assert box("files.list", path=p, sort="colour")["error"] == "bad_parameter"
+    assert box("files.list", path=p, order="sideways")["error"] == "bad_parameter"
+
+
+def test_list_without_sort_keeps_the_name_order_and_early_stop(box):
+    for n in ("b", "a", "c"):
+        (box.root / n).write_text("x")
+    assert _names(box("files.list", path=str(box.root), limit=2)) == ["a", "b"]

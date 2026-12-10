@@ -28,7 +28,7 @@ _COMMAND_RE = re.compile(r"^/(?P<name>[A-Za-z][A-Za-z0-9_-]{0,31})(?:\s+(?P<args
 # The only capabilities a slash command may invoke.
 ALLOWED = frozenset({
     "device.list", "task.list", "schedule.list", "plugin.list", "capability.list", "account.activity", "usage.get",
-    "memory.search", "files.search", "calc.eval", "time.now", "time.convert", "request.diagnose",
+    "memory.search", "document.search", "calc.eval", "time.now", "time.convert", "request.diagnose",
 })
 
 
@@ -345,7 +345,7 @@ COMMANDS: List[SlashCommand] = [
                  _why_params, format_why, aliases=("whyfail",)),
     SlashCommand("memory", "Search what PAI remembers about you", "/memory <what>", "memory.search",
                  _text_param("query", "/memory <what>"), format_memory, aliases=("recall",)),
-    SlashCommand("docs", "Search your indexed documents", "/docs <what>", "files.search",
+    SlashCommand("docs", "Search your indexed documents", "/docs <what>", "document.search",
                  _text_param("query", "/docs <what>"), format_docs, aliases=("files",)),
     SlashCommand("calc", "Calculate or convert units", "/calc <expression>", "calc.eval",
                  _text_param("expression", "/calc 12*7  or  /calc 5 km to miles"), format_calc, aliases=("math",)),

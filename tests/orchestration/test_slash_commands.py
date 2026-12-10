@@ -99,7 +99,7 @@ async def _run(msg, result=None, *, raises=None):
     ("/usage", "usage.get", {}),
     ("/usage server", "usage.get", {"scope": "server"}),
     ("/memory my trip", "memory.search", {"query": "my trip"}),
-    ("/docs flood cover", "files.search", {"query": "flood cover"}),
+    ("/docs flood cover", "document.search", {"query": "flood cover"}),
     ("/calc 5 km to miles", "calc.eval", {"expression": "5 km to miles"}),
     ("/time", "time.now", {}),
     ("/time Asia/Tokyo", "time.now", {"timezone": "Asia/Tokyo"}),
