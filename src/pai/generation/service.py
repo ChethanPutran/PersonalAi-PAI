@@ -16,6 +16,9 @@ from typing import Any, Dict, Optional
 
 import httpx
 
+from pai.observability.tracer import get_tracer
+from pai.observability.outbound import host_of
+
 from pai.config.models.generation import GenerationConfig
 
 DEFAULT_BASE = "https://api.openai.com/v1"
@@ -142,11 +145,15 @@ class GenerationService:
         headers.update(kw.pop("headers", {}))
         timeout = kw.pop("timeout", self.cfg.timeout_seconds)
         try:
-            if self._client is not None:
-                resp = await self._client.request(method, url, headers=headers, timeout=timeout, **kw)
-            else:
-                async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as c:
-                    resp = await c.request(method, url, headers=headers, **kw)
+            async with get_tracer().span("generation.request", provider=prov, method=method, host=host_of(url), path=path) as span:
+                if self._client is not None:
+                    resp = await self._client.request(method, url, headers=headers, timeout=timeout, **kw)
+                else:
+                    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as c:
+                        resp = await c.request(method, url, headers=headers, **kw)
+                span.set_attribute("status_code", resp.status_code)
+                if resp.status_code >= 400:
+                    span.set_error(f"HTTP {resp.status_code}")
         except httpx.TimeoutException:
             raise GenerationError("The generation service took too long to answer.") from None
         except httpx.HTTPError as exc:

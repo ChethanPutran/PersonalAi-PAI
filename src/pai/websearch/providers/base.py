@@ -5,6 +5,9 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from pai.observability.tracer import get_tracer
+from pai.observability.outbound import host_of
+
 KINDS = ("web", "news", "images", "videos", "places")
 
 
@@ -46,6 +49,12 @@ class SearchProvider:
                               f"(WEB_SEARCH__{self.name.upper()}_API_KEY) or pick another provider in Settings.")
 
     async def search(self, query: str, limit: int, kind: str = "web") -> List[SearchResult]:
+        async with get_tracer().span("web_search.search", provider=self.name, kind=kind, limit=limit) as span:
+            results = await self._search(query, limit, kind)
+            span.set_attribute("result_count", len(results))
+            return results
+
+    async def _search(self, query: str, limit: int, kind: str) -> List[SearchResult]:
         self.check()
         if kind not in self.kinds:
             raise SearchError(f"The '{self.name}' provider cannot search {kind}.")
@@ -61,10 +70,13 @@ class SearchProvider:
             raise SearchError(f"The '{self.name}' provider returned a reply that could not be read.") from None
 
     async def _request(self, method: str, url: str, **kw: Any) -> httpx.Response:
-        if self._client is not None:
-            resp = await self._client.request(method, url, timeout=self.timeout, **kw)
-        else:
-            async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as c:
-                resp = await c.request(method, url, **kw)
-        resp.raise_for_status()
-        return resp
+        # host only: the URL carries the query and sometimes the key
+        async with get_tracer().span("web_search.request", provider=self.name, method=method, host=host_of(url)) as span:
+            if self._client is not None:
+                resp = await self._client.request(method, url, timeout=self.timeout, **kw)
+            else:
+                async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as c:
+                    resp = await c.request(method, url, **kw)
+            span.set_attribute("status_code", resp.status_code)
+            resp.raise_for_status()
+            return resp

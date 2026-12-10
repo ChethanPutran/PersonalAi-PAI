@@ -85,6 +85,27 @@ Lower snake case. Same thing = same key everywhere.
 - [ ] if other spans touch the same entity, they share its id key
 - [ ] if the admin UI or `pai.causal` reads it, add it to the list in section 1 and extend their tests
 
+## 6. What is traced (coverage)
+
+A trace starts where work starts: `orchestrator.run` (chat, voice), `orchestrator.command`, `orchestrator.execute_action`,
+`scheduler.run` (one per scheduled firing) and `agent.run` (one per agent run). Work that has no trace active records nothing.
+
+| Component | Spans |
+|---|---|
+| Confirmation gate | `task.confirm`: `outcome` (`pre_approved`, `grant` + `grant_id`, `approved`, `cancelled`, `waiting`), `wait_ms` (how long the person took), `tainted_inputs`. Only when the task needs confirmation. |
+| LLM | `router.generate_request`, `router.generate`, `router.complete`, `router.stream_request` (streamed replies: `first_token_ms`, `chunk_count`, tokens, cost, `finish_reason` = `cancelled` when the consumer left early; recorded when the stream ends) |
+| Agents | trace `agent.run`; spans `agent.model_call`, `agent.tool_call` (`call_id` is the id of the action's own trace), `agent.ask_user` (`wait_ms`, `outcome`) |
+| Schedules | trace `scheduler.run` (`schedule_id`, `capability`, `approved`; status follows the run) |
+| Web search | `web_search.search` (`provider`, `kind`, `result_count`), `web_search.request`, `web_fetch.fetch` (`status_code`, `redirect_count`, `truncated`) |
+| Maps | `maps.call` (`operation`), `maps.request` |
+| Generation | `generation.request` (`provider`, `path`, `status_code`) |
+
+**Outside services: the host, never the URL.** A URL carries the query and sometimes an API key. Use `observability.outbound.host_of`.
+A 4xx/5xx marks the span failed.
+
+Not traced yet (add when touched): transfer chunks, watch reports, terminal sessions, event bus delivery, notes, document parsing/OCR, the
+voice providers themselves (`voice.*` spans exist per turn), managed-server provisioning.
+
 ## Known deviations (legacy, migrate when touched)
 
 Renamed in the span attributes already (old traces on disk still have the old keys; readers of old traces must accept both):
