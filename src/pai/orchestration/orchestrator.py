@@ -38,6 +38,7 @@ from pai.orchestration.capability_resolver import CapabilityResolver
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.orchestration.device_selector import DeviceSelector
 from pai.orchestration.fast_route import FastRouter, TurnRoute
+from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.orchestration.state_snapshot import capture_state_snapshot
 from pai.orchestration.execution_context import (
     ContextManager,
@@ -208,6 +209,11 @@ class TaskOrchestrator(Manager):
         if decomposer is not None:
             decomposer.capability_retrieval = orchestrator_config.capability_retrieval
             decomposer.capability_retrieval_families = orchestrator_config.capability_retrieval_families
+            if orchestrator_config.capability_retrieval_mode in ("llm", "hybrid"):
+                decomposer.capability_selector_hybrid = orchestrator_config.capability_retrieval_mode == "hybrid"
+                decomposer.capability_selector = LLMCapabilitySelector(
+                    getattr(decomposer, "llm", None), route=orchestrator_config.capability_selector_route,
+                    timeout_seconds=orchestrator_config.capability_selector_timeout_seconds)
             decomposer.task_references = orchestrator_config.task_references
         verifier = getattr(self.planner, "verifier", None)
         if verifier is not None:
