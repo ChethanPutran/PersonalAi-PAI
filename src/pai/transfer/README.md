@@ -79,7 +79,7 @@ triggers a real `transfer.send` (approval and all) before it runs; see `staging.
 
 ## Files held for server-side tasks
 `transfer.stage` (asks first) copies a device's file to the server's `ArtifactStore` (`artifacts.py`, `data/artifacts/`, 1 h, owner only);
-the transfer is the upload leg only. Used by task references when a server-side capability (`file.inspect`) takes a file.
+the transfer is the upload leg only. Used by task references when a server-side capability (`files.inspect`) takes a file.
 
 ## Not yet
 * One file at a time (zip a folder first), 1 GiB cap, state is in memory (a server restart cancels what was in flight).

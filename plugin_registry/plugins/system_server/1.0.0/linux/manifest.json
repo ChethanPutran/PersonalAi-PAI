@@ -1,0 +1,437 @@
+{
+  "schemaVersion": 2,
+  "id": "system_server",
+  "name": "System (server)",
+  "version": "1.0.0",
+  "type": "python",
+  "author": "PAI",
+  "license": "MIT",
+  "description": "See what this server is doing: CPU, memory, disks, processes and services, and stop a runaway process.",
+  "runtime": {
+    "kind": "server",
+    "nativeModule": "pai.system.server",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/system_server_plugin.py",
+      "entrypoint": "create_plugin"
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "server"
+  ],
+  "permissions": [
+    "network",
+    "process",
+    "server"
+  ],
+  "capabilities": [
+    {
+      "id": "system.info",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": false,
+      "description": "Hostname, operating system, kernel, CPU model and core count, uptime of this server.",
+      "permissions": [
+        "server"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "kernel": {
+            "type": "string"
+          },
+          "architecture": {
+            "type": "string"
+          },
+          "cpu_model": {
+            "type": "string"
+          },
+          "cores": {
+            "type": "integer"
+          },
+          "uptime_seconds": {
+            "type": "integer"
+          },
+          "python": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "system.cpu",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": false,
+      "description": "CPU load right now: usage percent, core count and the 1, 5 and 15 minute load averages.",
+      "permissions": [
+        "server"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "cores": {
+            "type": "integer"
+          },
+          "usage_percent": {
+            "type": "number"
+          },
+          "load_1m": {
+            "type": "number"
+          },
+          "load_5m": {
+            "type": "number"
+          },
+          "load_15m": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "id": "system.memory",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": false,
+      "description": "Memory and swap: total, used and available in MB and the used percent.",
+      "permissions": [
+        "server"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "total_mb": {
+            "type": "number"
+          },
+          "available_mb": {
+            "type": "number"
+          },
+          "used_mb": {
+            "type": "number"
+          },
+          "used_percent": {
+            "type": "number"
+          },
+          "swap_total_mb": {
+            "type": "number"
+          },
+          "swap_used_mb": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "id": "system.disk",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": false,
+      "description": "Disk space of every mounted disk (or of one path): mount, type, total, used, free in GB and used percent.",
+      "permissions": [
+        "server"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Measure only the disk that holds this absolute path."
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "entries": {
+            "type": "string",
+            "description": "one line per disk: mount, filesystem, total GB, used GB, free GB, used percent separated by tabs"
+          }
+        }
+      }
+    },
+    {
+      "id": "process.list",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "The running processes, biggest first. Sort by memory (default), cpu, pid or name; filter by name or user. Command lines have secrets blanked.",
+      "permissions": [
+        "server"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sort": {
+            "type": "string",
+            "enum": [
+              "memory",
+              "cpu",
+              "pid",
+              "name"
+            ],
+            "default": "memory"
+          },
+          "limit": {
+            "type": "integer",
+            "default": 20
+          },
+          "name": {
+            "type": "string",
+            "description": "Only processes whose name or command contains this."
+          },
+          "user": {
+            "type": "string",
+            "description": "Only processes of this user."
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "string",
+            "description": "one line per process: pid, user, cpu percent, memory MB, state, name, command separated by tabs"
+          }
+        }
+      }
+    },
+    {
+      "id": "process.kill",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": true,
+      "description": "Stop one process of the agent's own user with TERM (default), KILL, HUP or INT. Never PID 1 or the PAI agent. Always asks first.",
+      "permissions": [
+        "process"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pid": {
+            "type": "integer"
+          },
+          "signal": {
+            "type": "string",
+            "enum": [
+              "TERM",
+              "KILL",
+              "HUP",
+              "INT"
+            ],
+            "default": "TERM"
+          }
+        },
+        "required": [
+          "pid"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "signal": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "network.check",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": true,
+      "description": "Check that this server can reach a host and TCP port: name lookup, then a connection that is closed at once (nothing is sent). Reports reachable and the latency.",
+      "permissions": [
+        "network"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "default": 443
+          },
+          "timeout": {
+            "type": "integer",
+            "default": 5,
+            "description": "Seconds, at most 10."
+          }
+        },
+        "required": [
+          "host"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "resolved": {
+            "type": "boolean"
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reachable": {
+            "type": "boolean"
+          },
+          "latency_ms": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "service.status",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": false,
+      "description": "State of a systemd service (active, failed, since when, main PID). Without a name: the services that have failed.",
+      "permissions": [
+        "server"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Service name, e.g. nginx or docker.service."
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "sub_state": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "main_pid": {
+            "type": "integer"
+          },
+          "result": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "failed_count": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "Read-only server health (CPU, memory, disks, processes, services), a network reachability check and a guarded process stop.",
+    "features": [
+      "system.info",
+      "system.cpu",
+      "system.memory",
+      "system.disk",
+      "process.list",
+      "process.kill",
+      "network.check",
+      "service.status"
+    ],
+    "fixes": [],
+    "breaking": []
+  }
+}

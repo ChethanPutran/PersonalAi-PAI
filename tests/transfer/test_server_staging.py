@@ -77,11 +77,11 @@ def test_artifacts_belong_to_their_owner_and_expire(tmp_path):
 def test_file_inspect_reads_only_the_callers_artifacts(tmp_path):
     svc, store = make(tmp_path)
     caps = {c.id: c for c in build_transfer_capabilities(svc, store)}
-    assert {"transfer.stage", "file.inspect"} <= set(caps) and caps["transfer.stage"].requires_confirmation
-    assert "file.inspect" not in {c.id for c in build_transfer_capabilities(svc)}
+    assert {"transfer.stage", "files.inspect"} <= set(caps) and caps["transfer.stage"].requires_confirmation
+    assert "files.inspect" not in {c.id for c in build_transfer_capabilities(svc)}
     view = asyncio.run(caps["transfer.stage"].handler({"path": "/data/IMG_1.jpg", "from_device": "phone"}, user_id=USER))
     art_id = upload(svc, view["id"])["saved_as"]
-    out = asyncio.run(caps["file.inspect"].handler({"file": art_id}, user_id=USER))
+    out = asyncio.run(caps["files.inspect"].handler({"file": art_id}, user_id=USER))
     assert out == {"name": "IMG_1.jpg", "size_bytes": len(DATA), "media_type": "image/jpeg", "sha256": SHA}
     with pytest.raises(ValueError):
-        asyncio.run(caps["file.inspect"].handler({"file": art_id}, user_id="other"))
+        asyncio.run(caps["files.inspect"].handler({"file": art_id}, user_id="other"))

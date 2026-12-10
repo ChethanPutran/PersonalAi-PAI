@@ -60,9 +60,11 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
 
     async def _create(params: Dict[str, Any], *, user_id: str, **_):
         name = clean_filename(str(params.get("name") or ""))
-        content = params.get("content")
-        if not isinstance(content, str):
+        parts = [params.get("content")] + [params.get(f"content_{i}") for i in range(2, 6)]
+        parts = [p for p in parts if p is not None]
+        if not parts or not all(isinstance(p, str) for p in parts):
             raise ValueError("content must be text")
+        content = "\n\n".join(parts)                 # content_2..content_5 are appended after a blank line
         try:
             art = artifacts.create(user_id, content.encode("utf-8"), name=name)
         except ArtifactError as exc:
@@ -126,19 +128,23 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
             id="transfer.cancel", description="Cancel a file transfer that is still in progress.",
             parameters={"type": "object", "properties": tid, "required": ["transfer_id"]}, output=_TRANSFER, handler=_cancel),
     ] + ([BuiltinCapability(
-        id="file.create",
+        id="files.create",
         description=("Make a text file on the server (a report, a script, a list, notes) and keep it for about an hour so "
                      "later tasks can use it. To get it onto a device, a later files.* task takes it as a reference "
                      "(e.g. files.copy with source {\"$ref\": {\"task\": \"<id>\"}} and a destination); the user is "
                      "asked before it is copied there. Not saved anywhere permanent. Text only, up to 256 KiB."),
         parameters={"type": "object", "properties": {
             "name": {"type": "string", "description": "File name, e.g. report.txt."},
-            "content": {"type": "string", "description": "The text to write."}}, "required": ["name", "content"]},
+            "content": {"type": "string", "description": "The text to write."},
+            **{f"content_{i}": {"type": "string", "description": (
+                "More text, added after a blank line. Use it to build one file from several earlier results: each "
+                "of content, content_2 ... content_5 may be its own whole-value {\"$ref\": ...} (never put a $ref "
+                "inside a longer string).")} for i in range(2, 6)}}, "required": ["name", "content"]},
         output={"type": "object", "properties": {"file": {"type": "string", "description": "the file; reference the whole task"},
                                                  "name": {"type": "string"}, "size_bytes": {"type": "integer"},
                                                  "media_type": {"type": "string"}, "sha256": {"type": "string"}}},
         handler=_create), BuiltinCapability(
-        id="file.inspect",
+        id="files.inspect",
         description="Name, size, media type and sha256 of a file an earlier task produced (e.g. a photo) once it is on the server. `file` takes a file from an earlier task: {\"$ref\": {\"task\": \"<id>\"}}.",
         parameters={"type": "object", "properties": {"file": {"type": "string", "x-pai-kind": "file",
                                                                 "description": "A file from an earlier task."}},

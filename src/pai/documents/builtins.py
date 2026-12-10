@@ -1,4 +1,4 @@
-"""``files.search``: ask a question about the user's own documents (device-indexed, boundary-checked)."""
+"""``document.search``: ask a question about the user's own documents (device-indexed, boundary-checked)."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -12,7 +12,7 @@ from pai.plugins.manifest_models import PluginRuntime
 from pai.version import RUNTIME_VERSION
 
 DOCUMENTS_PLUGIN_ID = "documents"
-DOCUMENTS_CAPABILITIES = ("files.search", "document.list", "document.create", "document.read", "document.write", "document.parse",
+DOCUMENTS_CAPABILITIES = ("document.search", "document.list", "document.create", "document.read", "document.write", "document.parse",
                           "document.extract_tables", "document.query_table", "document.summarize", "document.index", "document.unindex",
                           "document.ask", "document.generate_image", "document.generate_audio", "document.generate_video", "document.ocr")
 
@@ -33,7 +33,7 @@ def build_document_capabilities(service: DocumentService, *, llm: Any = None, gu
     async def _search(params: Dict[str, Any], *, user_id: str, task: Any = None, **_):
         query = str(params.get("query") or "").strip()
         if not query:
-            raise ValueError("files.search needs a query")
+            raise ValueError("document.search needs a query")
         source = getattr(getattr(task, "authorization", None), "source_device_id", None)
         limit = max(1, min(int(params.get("limit") or 5), 10))
         results = await service.search(user_id, query, source_device_id=source, limit=limit,
@@ -48,7 +48,7 @@ def build_document_capabilities(service: DocumentService, *, llm: Any = None, gu
 
 
     _search_caps = [BuiltinCapability(
-        id="files.search",
+        id="document.search",
         description=("Search the user's own documents (PDFs, Word files, text and notes in the folders they allowed on "
                      "their devices) and return the most relevant excerpts with file name and page. Use it for questions "
                      "about what a document says, e.g. 'what did my insurance PDF say about flood cover?'. "

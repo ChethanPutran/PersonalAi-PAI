@@ -478,9 +478,9 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
-  "file.create": {
+  "files.create": {
    "description": "Make a text file on the server (a report, a script, a list, notes) and keep it for about an hour so later tasks can use it. To get it onto a device, a later files.* task takes it as a reference (e.g. files.copy with source {\"$ref\": {\"task\": \"<id>\"}} and a destination); the user is asked before it is copied there. Not saved anywhere permanent. Text only, up to 256 KiB.",
-   "id": "file.create",
+   "id": "files.create",
    "output": {
     "properties": {
      "file": {
@@ -523,9 +523,9 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
-  "file.inspect": {
+  "files.inspect": {
    "description": "Name, size, media type and sha256 of a file an earlier task produced (e.g. a photo) once it is on the server. `file` takes a file from an earlier task: {\"$ref\": {\"task\": \"<id>\"}}.",
-   "id": "file.inspect",
+   "id": "files.inspect",
    "output": null,
    "parameters": {
     "properties": {
@@ -544,9 +544,9 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
-  "files.search": {
+  "document.search": {
    "description": "Search the user's own documents (PDFs, Word files, text and notes in the folders they allowed on their devices) and return the most relevant excerpts with file name and page. Use it for questions about what a document says, e.g. 'what did my insurance PDF say about flood cover?'. Quote the file name when answering.",
-   "id": "files.search",
+   "id": "document.search",
    "output": null,
    "parameters": {
     "properties": {
@@ -1935,15 +1935,15 @@
    "plugin_id": "builtin",
    "requires_confirmation": false
   },
-  "file.create": {
+  "files.create": {
    "plugin_id": "builtin",
    "requires_confirmation": false
   },
-  "file.inspect": {
+  "files.inspect": {
    "plugin_id": "builtin",
    "requires_confirmation": false
   },
-  "files.search": {
+  "document.search": {
    "plugin_id": "builtin",
    "requires_confirmation": false
   },

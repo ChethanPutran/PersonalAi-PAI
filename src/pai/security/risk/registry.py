@@ -20,6 +20,37 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "files.read": RiskLevel.LOW,
     "files.list": RiskLevel.LOW,
     "files.stat": RiskLevel.LOW,
+    "files.grep": RiskLevel.LOW,          # reads like files.read, but only returns matching lines
+    "files.read_many": RiskLevel.LOW,
+    "files.hash": RiskLevel.LOW,
+    "files.diff": RiskLevel.LOW,
+    "files.du": RiskLevel.LOW,
+    "files.mkdir": RiskLevel.MEDIUM,
+    "files.archive": RiskLevel.MEDIUM,
+    "files.extract": RiskLevel.HIGH,      # writes many files at once
+
+    # Server health and containers (system_server, git_server, docker_server plugins). Stopping a process or a container
+    # asks every time and is pinned to that pid / container (consent.binding.BOUND_PARAMETERS).
+    "system.info": RiskLevel.LOW,
+    "system.cpu": RiskLevel.LOW,
+    "system.memory": RiskLevel.LOW,
+    "system.disk": RiskLevel.LOW,
+    "service.status": RiskLevel.LOW,
+    "process.list": RiskLevel.MEDIUM,     # command lines (secrets are blanked, but still private)
+    "process.kill": RiskLevel.HIGH,
+    "network.check": RiskLevel.MEDIUM,    # makes this server open a connection
+    "git.status": RiskLevel.LOW,
+    "git.branch": RiskLevel.LOW,
+    "git.log": RiskLevel.LOW,
+    "git.diff": RiskLevel.LOW,
+    "git.show": RiskLevel.LOW,
+    "docker.ps": RiskLevel.LOW,
+    "docker.stats": RiskLevel.LOW,
+    "docker.logs": RiskLevel.MEDIUM,
+    "docker.inspect": RiskLevel.MEDIUM,
+    "docker.start": RiskLevel.HIGH,
+    "docker.stop": RiskLevel.HIGH,
+    "docker.restart": RiskLevel.HIGH,
 
     # Camera / media
     "camera.capture": RiskLevel.MEDIUM,
@@ -54,7 +85,7 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "schedule.create": RiskLevel.LOW,
     "schedule.list": RiskLevel.LOW,
     "schedule.delete": RiskLevel.LOW,
-    "files.search": RiskLevel.MEDIUM,      # reveals file contents; gated by the user's 'Index documents' switch
+    "document.search": RiskLevel.MEDIUM,      # reveals file contents; gated by the user's 'Index documents' switch
 
     # Network
     "network.request": RiskLevel.MEDIUM,

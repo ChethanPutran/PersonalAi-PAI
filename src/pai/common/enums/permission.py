@@ -76,6 +76,7 @@ class PermissionResource(StrEnum):
     DEVICE = "device"
     PROCESS = "process"
     SYSTEM = "system"
+    SERVER = "server"          # read what a server device is doing (load, disks, processes, containers)
     STORAGE = "storage"
 
     MEMORY = "memory"

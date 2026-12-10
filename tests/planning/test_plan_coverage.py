@@ -21,7 +21,7 @@ def test_navigate_plus_clarify_does_not_cover_a_save():
 
 
 def test_plan_with_a_write_step_passes():
-    for cap in ("files.write", "file.create", "transfer.send"):
+    for cap in ("files.write", "files.create", "transfer.send"):
         assert coverage_issues(GOAL, [t("a", "browser.navigate"), t("b", cap)]) == []
 
 
@@ -89,7 +89,7 @@ def test_replans_once_with_the_checker_feedback():
     assert [x.capability for x in plan.tasks] == ["browser.navigate", "files.write", "chat.reply"]   # reply added
     assert len(dec.calls) == 2
     assert dec.calls[0] == {"feedback": None, "show_all": False}
-    assert dec.calls[1]["show_all"] is True and "writes a file" in dec.calls[1]["feedback"][0]
+    assert dec.calls[1]["show_all"] is False and "writes a file" in dec.calls[1]["feedback"][0]
     assert "plan_feedback" not in plan.context
 
 
@@ -205,3 +205,29 @@ def test_policy_denials_are_not_retried():
     with pytest.raises(ValueError, match="cannot take values"):
         asyncio.run(_planner_with_verifier(dec, deny).create_plan("run it", {"user_id": "u"}))
     assert len(dec.calls) == 1
+
+
+def test_a_json_mistake_is_corrected_without_showing_the_full_capability_list():
+    from pai.planning.goal_decomposer import PlanValidationError
+    class D(_Decomposer):
+        async def decompose(self, goal, context=None, *, _show_all=False):
+            self.calls.append({"feedback": (context or {}).get("plan_feedback"), "show_all": _show_all})
+            if len(self.calls) == 1:
+                raise PlanValidationError("The reply was not valid JSON (Expecting ',' delimiter at line 74)")
+            return self.plans[0]
+    dec = D([t("task_1", "time.now")])
+    asyncio.run(_planner_with_verifier(dec, _unknown_cap).create_plan("what time is it", {"user_id": "u"}))
+    assert [c["show_all"] for c in dec.calls] == [False, False]
+
+
+def test_a_path_taken_from_a_listing_is_hinted_once_then_the_user_is_asked():
+    from pai.planning.goal_decomposer import PlanValidationError
+    class D(_Decomposer):
+        async def decompose(self, goal, context=None, *, _show_all=False):
+            self.calls.append({"feedback": (context or {}).get("plan_feedback"), "show_all": _show_all})
+            raise PlanValidationError("Task task_2: 'path' names a file, so it takes a file from an earlier task (x), not text")
+    dec = D()
+    plan = asyncio.run(_planner_with_verifier(dec, _unknown_cap).create_plan("read the 3 biggest logs", {"user_id": "u"}))
+    assert len(dec.calls) == 2                                          # not three identical rejections
+    assert "ask the user for the exact paths" in dec.calls[1]["feedback"][0]
+    assert [x.capability for x in plan.tasks] == ["chat.ask"] and plan.metadata["asked"] == "file_choice"

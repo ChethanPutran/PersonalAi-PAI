@@ -30,7 +30,7 @@ PRODUCERS: Dict[str, str] = {
 #: server-side producers: capability -> JSON pointer of the artifact id (`art_...`) in its output. The file is held by
 #: the SERVER (device id "self"); a device task that takes it gets a copy through `transfer.send` (server -> device).
 SERVER_PRODUCERS: Dict[str, str] = {
-    "file.create": "/file",
+    "files.create": "/file",
 }
 SERVER_DEVICE = "self"
 _ART_ID = re.compile(r"^art_[0-9a-f]{16}$")
@@ -42,11 +42,11 @@ FILE_PARAMETERS: Dict[str, frozenset] = {
     "files.copy": frozenset({"source"}),
     "files.move": frozenset({"source"}),
     "image.describe": frozenset({"image"}),   # server-side too: staged on the server first, then sent to a vision model
-    "file.inspect": frozenset({"file"}),      # server-side: the file is staged on the server first (transfer.stage)
+    "files.inspect": frozenset({"file"}),      # server-side: the file is staged on the server first (transfer.stage)
 }
 
 #: parameter names that hold a path: a text reference may not fill them (only a file handle may).
-PATH_LIKE_PARAMETERS = frozenset({"path", "source", "destination", "src", "dest", "file", "filename", "directory", "dir"})
+PATH_LIKE_PARAMETERS = frozenset({"path", "source", "destination", "src", "dest", "file", "filename", "directory", "dir", "other", "paths"})
 
 FILE_REFS_KEY = "file_refs"      # spec.metadata: {param: device_id}, set by the scheduler, read by TaskManager
 

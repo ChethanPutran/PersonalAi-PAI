@@ -16,12 +16,13 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional
 
-PATH_PARAMS = ("path", "source", "destination", "outputPath")
+PATH_PARAMS = ("path", "source", "destination", "outputPath", "other", "paths")      # "paths" is a list
 POLICY_KEYS = ("allowedPaths", "deniedPaths", "readOnly")
 # Mirrors pai.plugins.config_schema.READ_ONLY_BLOCKED (this package imports nothing from `pai`).
-READ_ONLY_BLOCKED = ("files.write", "files.delete", "files.move", "files.copy")
+READ_ONLY_BLOCKED = ("files.write", "files.delete", "files.move", "files.copy", "files.mkdir", "files.archive",
+                     "files.extract")
 # plugin id -> environment variable holding the native upper bound (";"-separated)
-ROOTS_ENV = {"files": "PAI_FILES_ROOTS", "files_server": "PAI_FILES_ROOTS"}
+ROOTS_ENV = {"files": "PAI_FILES_ROOTS", "files_server": "PAI_FILES_ROOTS", "git_server": "PAI_GIT_ROOTS"}
 
 
 def resolve(raw: str) -> str:

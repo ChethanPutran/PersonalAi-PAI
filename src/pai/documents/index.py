@@ -6,7 +6,7 @@ Design rules
   * The BOUNDARY is enforced at query time too, from the device's CURRENT plugin settings (allowed / denied
     folders), so a stale chunk of a folder the user later removed can never be returned.
   * Chunk text is untrusted data: it is only ever shown to the model inside a boundary-wrapped block
-    (see files.search) and never becomes memory, a preference or an instruction.
+    (see document.search) and never becomes memory, a preference or an instruction.
 """
 from __future__ import annotations
 

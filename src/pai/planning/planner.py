@@ -31,6 +31,7 @@ from pai.storage.repositories.chat import ChatRepository
 
 #: Most model calls a request may spend correcting its plan (validation errors, verifier issues, coverage gaps together).
 MAX_REPLANS = 2
+FILE_FROM_TEXT = "names a file, so it takes a file from an earlier task"    # artifacts.file_reference_problem
 
 
 def _is_policy_denial(issue: str) -> bool:
@@ -127,7 +128,7 @@ class Planner(Lifecycle):
                 try:
                     plan, verification = await self._plan_and_verify(
                         goal, {**context, "plan_feedback": feedback} if feedback else context, tracer, span,
-                        show_all=bool(feedback))
+                        show_all=False)
                     if feedback:
                         plan.context = context
                     break
@@ -143,6 +144,21 @@ class Planner(Lifecycle):
                     # tell it what and plan again. After MAX_REPLANS corrections the last failure is raised as it is.
                     if replans >= MAX_REPLANS:
                         raise
+                    if FILE_FROM_TEXT in str(exc):
+                        # A path cannot come from a listing's text. Saying the same thing again does not change the
+                        # model's mind (trace fdd8b216: three identical rejections, 75 s): one hint, then ask the user.
+                        if replans >= 1:
+                            span.set_attribute("file_choice_asked", True)
+                            plan, verification, asked = self._ask_for_paths(goal, context), {"valid": True, "issues": []}, True
+                            break
+                        replans += 1
+                        feedback = [f"{exc} A path cannot be taken from a listing or from text. Do not pass files.list or "
+                                    "files.read output as a path. If the files depend on what a listing returns "
+                                    "(\"the 3 largest\", \"every log\") use agent.start when it is available, "
+                                    "otherwise ask the user for the exact paths with chat.ask."]
+                        span.set_attribute("replan_for_validation_1", feedback[0][:300])
+                        await self._status(context, "Adjusting the plan...")
+                        continue
                     replans += 1
                     feedback = [str(exc)]
                     span.set_attribute(f"replan_for_validation_{replans}", str(exc)[:300])
@@ -162,7 +178,8 @@ class Planner(Lifecycle):
                     logger.info("Plan {} rejected by the verifier; re-planning once: {}", plan.id, fixable)
                     await self._status(context, "Adjusting the plan...")
                     retry_plan, retry_verification = await self._plan_and_verify(
-                        goal, {**context, "plan_feedback": fixable}, tracer, span, show_all=True)
+                        goal, {**context, "plan_feedback": fixable}, tracer, span,
+                        show_all=any("unknown capability" in i for i in fixable))
                     span.set_attribute("replan_valid", retry_verification["valid"])
                     if retry_verification["valid"] or len(retry_verification["issues"]) < len(verification["issues"]):
                         plan, verification = retry_plan, retry_verification
@@ -182,7 +199,7 @@ class Planner(Lifecycle):
                 logger.info("Plan {} misses what the goal asks for; re-planning once: {}", plan.id, feedback)
                 await self._status(context, "Adjusting the plan...")
                 retry_plan, retry_verification = await self._plan_and_verify(
-                    goal, {**context, "plan_feedback": feedback}, tracer, span, show_all=True)
+                    goal, {**context, "plan_feedback": feedback}, tracer, span, show_all=False)
                 retry_device_gaps = device_issues(goal, retry_plan.tasks, devices)
                 span.set_attribute("replan_valid", retry_verification["valid"] and not retry_device_gaps)
                 before = len(verification["issues"]) + len(device_gaps)
@@ -243,6 +260,18 @@ class Planner(Lifecycle):
             "session_id": context.get("session_id"), "request_id": context.get("request_id") or "",
             "stage": "planning", "message": message,
         })
+
+    @staticmethod
+    def _ask_for_paths(goal: str, context: Dict[str, Any]) -> Plan:
+        """A plan that is only a question: the files depend on a listing, which plans cannot read."""
+        task = TaskSpec(
+            id="task_1", name="Ask which files", type=TaskType.ONE_SHOT, capability=CHAT_ASK_CAPABILITY_ID,
+            parameters={"question": "I cannot choose files by what a folder listing returns. Which exact file paths "
+                                    "should I use? (Or turn on the Agent plugin, which can look at the folder and decide.)",
+                        "options": ["Cancel"]},
+        )
+        return Plan(id=f"plan_{uuid.uuid4().hex[:12]}", goal=goal, tasks=[task], context=context,
+                    metadata={"planner": "default", "asked": "file_choice"})
 
     @staticmethod
     def _question_plan(goal: str, context: Dict[str, Any], exc: DeviceCannotDo) -> Plan:

@@ -50,8 +50,20 @@ SYNONYMS: Dict[str, str] = {
                 "model checkpoint log from to between",
     "watch": "watch monitor keep eye training train finish finished finishes crash crashed fail failed breaks stuck "
              "stalled progress status running job build download model notify tell alert inform log process",
+    "system": "server health cpu memory ram disk space storage uptime load usage hostname kernel info resources busy slow",
+    "process": "process processes pid kill stop terminate running program hog heavy top ps task",
+    "network": "network connect connection reachable ping port host dns internet online latency check",
+    "service": "service services systemd systemctl daemon running active failed status nginx",
+    "git": "git repo repository commit commits branch branches diff changes changed log history status uncommitted pull push merge",
+    "docker": "docker container containers image compose logs restart stop start running stats",
     "phone": "phone call dial sms text message ring",
     "desktop": "desktop wallpaper window windows workspace",
+}
+
+# Words that always bring a family in, however it ranks: "notify me when it arrives" ends many plans, and a family that
+# loses the top-N race would leave the planner to misuse schedule.create for it.
+ALSO_WHEN: Dict[str, str] = {
+    "notifications": "notify notified notification alert",
 }
 
 _WORD = re.compile(r"[a-z0-9]+")
@@ -160,6 +172,10 @@ def select_capabilities(
     for cid in all_ids:
         if cid.startswith(ALWAYS_PREFIXES):
             chosen.add(cid)
+    goal_stems = set(goal_tokens)
+    for fam, words in ALSO_WHEN.items():
+        if goal_stems & set(tokens(words)):
+            chosen.update(c for c in all_ids if _family(c) == fam)
     chosen.update(c for c in sticky if c in capabilities)
 
     if len(chosen) >= len(all_ids) - 2:
@@ -178,3 +194,23 @@ def restrict(capabilities: Mapping[str, Any], selection: Selection) -> Dict[str,
 def missing_from(task_capabilities: Iterable[Optional[str]], shown: Mapping[str, Any]) -> List[str]:
     """Capabilities a plan names that were not offered (the signal to re-plan with everything)."""
     return sorted({c for c in task_capabilities if c and c not in shown})
+
+
+_CAP_ID = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+")
+
+
+def named_in(texts: Iterable[str], capabilities: Mapping[str, Any]) -> List[str]:
+    """Capability ids from ``capabilities`` that appear in ``texts`` (a verifier or validation message)."""
+    found: Set[str] = set()
+    for text in texts:
+        found.update(m for m in _CAP_ID.findall(text or "") if m in capabilities)
+    return sorted(found)
+
+
+def widen(shown: Mapping[str, Any], capabilities: Mapping[str, Any], extra: Iterable[str]) -> Dict[str, Any]:
+    """``shown`` plus the whole family of every id in ``extra``: the re-plan after a miss keeps the saving
+    instead of falling back to the full list."""
+    families = {_family(c) for c in extra if c in capabilities}
+    out = dict(shown)
+    out.update({cid: e for cid, e in capabilities.items() if _family(cid) in families})
+    return out

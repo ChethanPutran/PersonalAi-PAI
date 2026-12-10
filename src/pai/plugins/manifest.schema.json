@@ -65,7 +65,7 @@
   "$defs": {
     "permissionResource": {
       "enum": ["camera", "microphone", "speaker", "filesystem", "network", "shell", "notifications", "location", "contacts",
-               "calendar", "screen", "clipboard", "input", "device", "process", "system", "storage", "memory", "personal_data"]
+               "calendar", "screen", "clipboard", "input", "device", "process", "system", "server", "storage", "memory", "personal_data"]
     },
     "runtime": {
       "type": "object",
