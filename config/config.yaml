@@ -52,7 +52,14 @@ orchestration:
 # ============================================================
 
 database:
-  url: "sqlite+aiosqlite:///./data/pai.db"
+  # sqlite or postgresql (`backend` follows the URL scheme). PostgreSQL runs as the `pai-database` container (compose files).
+  # The password is never written here: DATABASE__PASSWORD in .env is added to the URL at startup.
+  # Running outside Docker without PostgreSQL: set backend: sqlite and url: "sqlite+aiosqlite:///./data/pai.db"
+  # (or DATABASE__URL in .env). The memory stores (memory.long_term / memory.episodic) stay SQLite.
+  backend: postgresql
+  url: "postgresql+asyncpg://pai@pai-database:5432/pai"
+  # Link behind the admin panel's "Database admin" button (Adminer, service pai-database-admin; port DATABASE_ADMIN_PORT, default 8082).
+  admin_url: "http://localhost:8082/?pgsql=pai-database&username=pai&db=pai"
   echo: false
   pool_size: 5
 

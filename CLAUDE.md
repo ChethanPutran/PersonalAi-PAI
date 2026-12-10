@@ -180,7 +180,7 @@ Wraps every LLM call: inspects request (memory/history blocks) for injection, sa
 |-------|-----------|
 | Framework | FastAPI 0.110 + Uvicorn |
 | Language | Python 3.12 |
-| Database | SQLAlchemy 2.0 + aiosqlite (SQLite default) |
+| Database | SQLAlchemy 2.0 + asyncpg: PostgreSQL (`pai-database` container, default in config.yaml); SQLite still supported (aiosqlite) |
 | LLM | OpenAI / Gemini / Anthropic (router selects) |
 | Vector DB | ChromaDB 0.5 + Sentence Transformers |
 | Knowledge Graph | Neo4j 5.22 |
@@ -201,7 +201,8 @@ Main config: `config/config.yaml`; settings saved from the admin panel go to `co
 
 Key env vars (`.env` or environment):
 ```
-DATABASE__URL=sqlite+aiosqlite:///./pai.db
+DATABASE__URL=postgresql+asyncpg://pai@pai-database:5432/pai   # password comes from DATABASE__PASSWORD
+DATABASE__PASSWORD=...
 LLM_PROVIDER__PROVIDER=openai
 LLM_PROVIDER__API_KEY=sk-...
 LLM_PROVIDER__MODEL=gpt-4o
@@ -220,6 +221,14 @@ PAI_PASSWORD=...
 ```
 
 ---
+
+### Main database (PostgreSQL)
+
+- The main DB is PostgreSQL in the `pai-database` container (`docker/Dockerfile.database`, service in `compose.yaml`, `compose.dev.yaml`, `docker/docker-compose.yml`, volume `pai-db-data`, not published on the host). `DATABASE__PASSWORD` (.env) is both the container's password and appended to `database.url` at startup (`Config.model_post_init`). `database.backend` is derived from the URL scheme (`DatabaseConfig`), so only the URL decides.
+- Schema: `create_all` + `storage/migrations.py` (`upgrade_schema`, add-column, SQLite or PostgreSQL). The memory stores (`long_term.db`, `episodic.db`) stay SQLite.
+- One-time copy of an old SQLite file: stop the backend, copy `pai.db` out of the data volume, then `python -m pai.storage.sqlite_to_postgres --source <copy> [--force]` inside the backend image on the compose network (`pai-migrate-sqlite-to-postgres`). One transaction, sequences reset, counts checked.
+- Admin panel: Resources page has a Database card (`GET /admin/database`, `Database.health()`: reachable, round trip, version, size, connections, pool) with a "Database admin" button to `database.admin_url` (Adminer, container `pai-database-admin`, host port `DATABASE_ADMIN_PORT` default 8082, localhost only).
+- SQLite without Docker: `DATABASE__URL=sqlite+aiosqlite:///./data/pai.db`.
 
 ### Settings editor and reload (admin panel)
 

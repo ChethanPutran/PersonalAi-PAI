@@ -40,7 +40,7 @@ function lineChart(series, { width = 640, height = 160, pad = 28 } = {}) {
 
 export async function mount(container, ctx) {
   const hist = { rss: [], tasks: [], active: [], cpu: [] };
-  let sys = null;
+  let sys = null; let db = null;
   const page = h('div', { class: 'page' });
   container.append(page);
   let timer = null; let alive = true;
@@ -53,9 +53,9 @@ export async function mount(container, ctx) {
 
   async function load(force = false) {
     try {
-      const [o, sy] = await Promise.all([get('/admin/overview'), get('/admin/system').catch(() => null)]);
+      const [o, sy, dbh] = await Promise.all([get('/admin/overview'), get('/admin/system').catch(() => null), get('/admin/database').catch(() => null)]);
       if (!alive) return;
-      sys = sy;
+      sys = sy; db = dbh;
       withRemoteLlm(sy);
       if (sy?.cpu?.percent != null) { hist.cpu.push(sy.cpu.percent); if (hist.cpu.length > MAX_POINTS) hist.cpu.shift(); }
       const push = (arr, v) => { arr.push(v); if (arr.length > MAX_POINTS) arr.shift(); };
@@ -144,6 +144,24 @@ export async function mount(container, ctx) {
   }
   const showHealth = (id) => openDetail(healthById(id)?.name || id, () => { const c = healthById(id); return c ? healthBody(c) : null; });
   const STATE_CHIP = { ok: 'completed', degraded: 'paused', down: 'failed', unknown: 'neutral' };
+
+  /** Main database: reachable, round trip, version, size, connections, and the link to its admin page (http/https only). */
+  function databaseCard() {
+    if (!db) return null;
+    const link = /^https?:\/\//i.test(db.admin_url || '') ? db.admin_url : null;
+    const rows = [['Engine', db.backend === 'postgresql' ? 'PostgreSQL' : db.backend === 'sqlite' ? 'SQLite' : db.backend], ['Version', db.version || '—'],
+      ['Location', db.backend === 'sqlite' ? db.database : `${db.host || '—'}${db.port ? `:${db.port}` : ''} / ${db.database || '—'}`],
+      ['Round trip', db.latency_ms != null ? `${db.latency_ms} ms` : '—'], ['Size', db.size_bytes != null ? fmtBytes(db.size_bytes) : '—']];
+    if (db.max_connections != null) rows.push(['Server connections', `${db.connections} / ${db.max_connections}`]);
+    if (db.pool) rows.push(['App pool', `${db.pool.in_use} in use of ${db.pool.size}${db.pool.overflow > 0 ? ` (+${db.pool.overflow} overflow)` : ''}`]);
+    return h('div', { class: 'card', id: 'database-card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Database'),
+      h('span', { class: `chip ${db.ok ? 'completed' : 'failed'}` }, db.ok ? 'healthy' : 'down'),
+      h('div', { class: 'right' }, link
+        ? h('a', { class: 'btn', id: 'database-admin-link', href: link, target: '_blank', rel: 'noopener noreferrer', title: 'Open the database admin page in a new tab' }, icon('code'), h('span', {}, 'Database admin'))
+        : h('span', { class: 'faint', title: 'Set database.admin_url in config.yaml' }, 'no admin page linked'))),
+      h('div', { class: 'card-body' }, db.error ? h('div', { class: 'callout danger', role: 'alert' }, db.error) : null,
+        h('dl', { class: 'kv' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))]))));
+  }
 
   function healthCard() {
     const items = sys?.health || [];
@@ -245,7 +263,7 @@ export async function mount(container, ctx) {
         ...resourceGroups(o.resources).map((g) => h('div', { class: 'kv-group' }, h('h3', { class: 'kv-title' }, g.title),
           h('dl', { class: 'kv' }, g.rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))))));
 
-    fresh.append(stats, ...[healthCard()].filter(Boolean), h('div', { class: 'grid two' }, chart, dist), h('div', { class: 'grid two' }, [componentsCard(), llmCard()].filter(Boolean)), h('div', { class: 'grid two' }, [gpuCard()].filter(Boolean)), h('div', { class: 'grid two' }, comps, vit));
+    fresh.append(stats, ...[databaseCard(), healthCard()].filter(Boolean), h('div', { class: 'grid two' }, chart, dist), h('div', { class: 'grid two' }, [componentsCard(), llmCard()].filter(Boolean)), h('div', { class: 'grid two' }, [gpuCard()].filter(Boolean)), h('div', { class: 'grid two' }, comps, vit));
     morph(body, fresh);
     refreshDetail();
   }

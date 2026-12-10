@@ -383,6 +383,29 @@ async def system_stats(svc: AdminService = Depends(get_admin_service)) -> Dict[s
     return view
 
 
+@router.get("/database")
+async def database_health(request: Request, admin_id: str = Depends(get_current_admin),
+                          context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    """Main database health (reachable, round trip, version, size, connections, pool) and the link to its admin
+    page. Read-only; no credentials in the answer. A link that points at this machine (localhost) is rewritten to
+    the host the admin used to reach THIS server, so it also works over a VPN or from another computer."""
+    out = await context.database.health()
+    out["admin_url"] = _reachable_admin_url(out.get("admin_url"), request.url.hostname)
+    return out
+
+
+def _reachable_admin_url(url: Optional[str], host: Optional[str]) -> Optional[str]:
+    """`http://localhost:8082/..` -> `http://<host the browser used>:8082/..`. Other hosts are left alone."""
+    from urllib.parse import urlsplit, urlunsplit
+    if not url or not host:
+        return url
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or parts.hostname not in ("localhost", "127.0.0.1", "::1"):
+        return url
+    shown = f"[{host}]" if ":" in host else host
+    return urlunsplit(parts._replace(netloc=f"{shown}:{parts.port}" if parts.port else shown))
+
+
 @router.get("/test/llm/info")
 async def test_llm_info(admin_id: str = Depends(get_current_admin),
                         svc: AdminService = Depends(get_admin_service)) -> Dict[str, Any]:

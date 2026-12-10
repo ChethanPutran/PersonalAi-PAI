@@ -15,6 +15,37 @@
 # LLM_MAX_LEN, LLM_GPU_UTIL, LLM_THINKING (server default for Qwen3 thinking, false), HF_TOKEN, LLM_API_KEY. The backend reaches it at http://llm-server:8000/v1, the host at
 # http://localhost:8001/v1 (set llm_provider.provider: local and base_url in config/overrides.yaml).
 services:
+  # PostgreSQL main database (image built from docker/Dockerfile.database). Not published on the host; the backend
+  # reaches it as pai-database:5432. The password is DATABASE__PASSWORD from .env (the same value the backend uses).
+  pai-database:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.database
+    image: pai-database:latest
+    container_name: pai-database
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DATABASE__PASSWORD:?set DATABASE__PASSWORD in .env}
+    volumes:
+      - pai-db-data:/var/lib/postgresql/data
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "3" }
+
+  # Database admin page (Adminer): the admin panel's "Database admin" button opens it. Port is on this machine only (DATABASE_ADMIN_BIND=<VPN/LAN ip> to reach it from elsewhere); log in with
+  # System PostgreSQL, server pai-database, user pai, the DATABASE__PASSWORD from .env, database pai.
+  pai-database-admin:
+    image: adminer:4
+    container_name: pai-database-admin
+    restart: unless-stopped
+    depends_on:
+      pai-database:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: pai-database
+    ports:
+      - "${DATABASE_ADMIN_BIND:-127.0.0.1}:${DATABASE_ADMIN_PORT:-8082}:8080"
+
   # ./plugin_registry belongs to you (host uid) but the backend runs as uid 1000, so it could not create the package
   # folder of a new plugin in plugin_registry/.packages and silently skipped it ("Permission denied" in the log).
   # This one-shot job, run as root before the backend starts, makes that folder writable.
@@ -40,6 +71,8 @@ services:
     depends_on:
       pai-fix-perms:
         condition: service_completed_successfully
+      pai-database:
+        condition: service_healthy
     ports: ["${PAI_PORT:-8000}:${PAI_PORT:-8000}"]
     env_file: .env
     volumes:
@@ -141,6 +174,8 @@ services:
     profiles: [llm-local]
 
 volumes:
+  pai-db-data:
+    name: personalai-pai_pai-db-data
   pai-device:
     name: pai-device
   pai-data:

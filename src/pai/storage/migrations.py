@@ -1,4 +1,4 @@
-"""Lightweight, idempotent schema upgrades for existing SQLite databases.
+"""Lightweight, idempotent schema upgrades for existing databases (SQLite and PostgreSQL).
 
 ``Base.metadata.create_all`` creates missing TABLES but never adds a COLUMN to a table that
 already exists, so a database created by an older release would crash on the new ORM
@@ -10,14 +10,14 @@ from __future__ import annotations
 from typing import List, NamedTuple
 
 from loguru import logger
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 
 class AddColumn(NamedTuple):
     table: str
     column: str
-    ddl: str          # SQLite column definition; NOT NULL columns must carry a DEFAULT
+    ddl: str          # column definition written in SQLite spelling (see _ddl_for); NOT NULL columns must carry a DEFAULT
 
 
 MIGRATIONS: List[AddColumn] = [
@@ -64,18 +64,34 @@ MIGRATIONS: List[AddColumn] = [
 ]
 
 
-async def upgrade_sqlite_schema(conn: AsyncConnection) -> List[str]:
+def _ddl_for(ddl: str, dialect: str) -> str:
+    """Translate the SQLite spelling used in MIGRATIONS to the dialect's own types."""
+    if dialect == "sqlite":
+        return ddl
+    if dialect == "postgresql":
+        return (ddl.replace("DEFAULT 0", "DEFAULT FALSE")
+                   .replace("DATETIME", "TIMESTAMP")
+                   .replace("REAL", "DOUBLE PRECISION"))
+    raise ValueError(f"no schema upgrade support for dialect {dialect!r}")
+
+
+async def upgrade_schema(conn: AsyncConnection) -> List[str]:
     """Add every missing column. Returns "table.column" for each one added."""
+    dialect = conn.dialect.name
+    tables = set(await conn.run_sync(lambda c: inspect(c).get_table_names()))
     added: List[str] = []
     for m in MIGRATIONS:
+        if m.table not in tables:          # create_all makes it with all columns
+            continue
+        cols = await conn.run_sync(lambda c, t=m.table: {x["name"] for x in inspect(c).get_columns(t)})
+        if m.column in cols:
+            continue
         # Table names/DDL come from the constant list above, never from input.
-        rows = (await conn.execute(text(f"PRAGMA table_info({m.table})"))).fetchall()
-        if not rows:                       # table does not exist (create_all makes it with all columns)
-            continue
-        if m.column in {r[1] for r in rows}:
-            continue
-        await conn.execute(text(f"ALTER TABLE {m.table} ADD COLUMN {m.column} {m.ddl}"))
+        await conn.execute(text(f"ALTER TABLE {m.table} ADD COLUMN {m.column} {_ddl_for(m.ddl, dialect)}"))
         added.append(f"{m.table}.{m.column}")
     if added:
         logger.info("Database upgraded: added columns {}", ", ".join(added))
     return added
+
+
+upgrade_sqlite_schema = upgrade_schema      # old name

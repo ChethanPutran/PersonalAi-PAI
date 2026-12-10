@@ -3,6 +3,37 @@
 #   docker compose logs -f pai-backend
 # Secrets come from .env (SECURITY__JWT_SECRET, SECURITY__ENCRYPTION_KEY, LLM_PROVIDER__API_KEY, ...).
 services:
+  # PostgreSQL main database (image built from docker/Dockerfile.database). Not published on the host; the backend
+  # reaches it as pai-database:5432. The password is DATABASE__PASSWORD from .env (the same value the backend uses).
+  pai-database:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.database
+    image: pai-database:latest
+    container_name: pai-database
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DATABASE__PASSWORD:?set DATABASE__PASSWORD in .env}
+    volumes:
+      - pai-db-data:/var/lib/postgresql/data
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "3" }
+
+  # Database admin page (Adminer): the admin panel's "Database admin" button opens it. Port is on this machine only (DATABASE_ADMIN_BIND=<VPN/LAN ip> to reach it from elsewhere); log in with
+  # System PostgreSQL, server pai-database, user pai, the DATABASE__PASSWORD from .env, database pai.
+  pai-database-admin:
+    image: adminer:4
+    container_name: pai-database-admin
+    restart: unless-stopped
+    depends_on:
+      pai-database:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: pai-database
+    ports:
+      - "${DATABASE_ADMIN_BIND:-127.0.0.1}:${DATABASE_ADMIN_PORT:-8082}:8080"
+
   pai-backend:
     build:
       context: .
@@ -11,6 +42,9 @@ services:
     container_name: pai-backend
     ports: ["8000:8000"]
     env_file: .env
+    depends_on:
+      pai-database:
+        condition: service_healthy
     restart: unless-stopped
     logging:               # cap Docker's console log (json-file is unlimited by default)
       driver: json-file
@@ -26,5 +60,6 @@ services:
       start_period: 90s      # first start takes about a minute
 
 volumes:
+  pai-db-data:
   pai-data:
   pai-logs:

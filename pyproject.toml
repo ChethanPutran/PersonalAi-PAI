@@ -79,6 +79,12 @@ voice-local = [
     "piper-tts>=1.3",
 ]
 
+# PostgreSQL for the main database (database.backend: postgresql).
+# Install using: uv sync --extra postgres
+postgres = [
+    "asyncpg>=0.29",
+]
+
 
 # =============================================================================
 # CLI ENTRY POINTS
@@ -100,6 +106,7 @@ pai-check-plugin-versions = "pai.plugins.versioning:check_main"
 
 # Configuration management
 pai-validate-config = "pai.config.strict:main"
+pai-migrate-sqlite-to-postgres = "pai.storage.sqlite_to_postgres:main"
 
 
 # =============================================================================

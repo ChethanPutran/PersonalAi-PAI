@@ -233,3 +233,21 @@ def test_every_mutating_action_is_audited_with_the_admin_id(harness):
     assert all(e.user_id == harness.admin["id"] for e in new)
     kill = [e for e in new if e.metadata["action"] == "dag_node_kill"][0]
     assert kill.metadata["request_id"] == rid and kill.metadata["spec_id"] == "z"
+
+
+def test_database_health_is_admin_only_and_has_no_secrets(harness):
+    c = harness.client
+    assert c.get("/api/v1/admin/database").status_code == 401
+    assert c.get("/api/v1/admin/database", headers=harness.user["h"]).status_code == 403
+    d = harness.get("/database").json()
+    assert d["ok"] is True and d["backend"] == "sqlite" and d["latency_ms"] >= 0 and d["version"]
+    assert "password" not in json.dumps(d).lower()
+
+
+def test_database_admin_link_follows_the_host_used_to_reach_the_server():
+    from pai.api.routes.admin import _reachable_admin_url as f
+    u = "http://localhost:8082/?pgsql=pai-database&username=pai&db=pai"
+    assert f(u, "100.115.191.34") == "http://100.115.191.34:8082/?pgsql=pai-database&username=pai&db=pai"
+    assert f(u, "pai.example.org").startswith("http://pai.example.org:8082/")
+    assert f("https://dbadmin.example.org/x", "100.1.1.1") == "https://dbadmin.example.org/x"
+    assert f(None, "h") is None and f(u, None) == u

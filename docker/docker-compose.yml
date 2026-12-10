@@ -1,24 +1,36 @@
 version: '3.8'
 
 services:
-  # PostgreSQL for relational data (production)
-  postgres:
-    image: postgres:15-alpine
+  # PostgreSQL main database (image built from docker/Dockerfile.database); reached as pai-database:5432.
+  pai-database:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.database
+    image: pai-database:latest
+    container_name: pai-database
     environment:
-      POSTGRES_DB: pai_db
-      POSTGRES_USER: pai_user
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-pai_secure_password}
+      POSTGRES_PASSWORD: ${DATABASE__PASSWORD:?set DATABASE__PASSWORD in .env}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+      - pai_db_data:/var/lib/postgresql/data
     networks:
       - pai_network
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pai_user"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+    restart: unless-stopped
+
+  # Database admin page (Adminer): the admin panel's "Database admin" button opens it. Port is on this machine only (DATABASE_ADMIN_BIND=<VPN/LAN ip> to reach it from elsewhere); log in with
+  # System PostgreSQL, server pai-database, user pai, the DATABASE__PASSWORD from .env, database pai.
+  pai-database-admin:
+    image: adminer:4
+    container_name: pai-database-admin
+    restart: unless-stopped
+    depends_on:
+      pai-database:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: pai-database
+    networks:
+      - pai_network
+    ports:
+      - "${DATABASE_ADMIN_BIND:-127.0.0.1}:${DATABASE_ADMIN_PORT:-8082}:8080"
 
   # Redis for cache & pub/sub
   redis:
@@ -88,7 +100,8 @@ services:
       dockerfile: docker/Dockerfile.backend
     environment:
       - PAI_ENV=production
-      - DATABASE_URL=postgresql+asyncpg://pai_user:${DB_PASSWORD:-pai_secure_password}@postgres:5432/pai_db
+      - DATABASE__URL=postgresql+asyncpg://pai@pai-database:5432/pai
+      - DATABASE__PASSWORD=${DATABASE__PASSWORD:?set DATABASE__PASSWORD in .env}
       - REDIS_HOST=redis
       - REDIS_PASSWORD=${REDIS_PASSWORD:-redis_pass}
       - NATS_SERVERS=nats://nats:4222
@@ -108,7 +121,7 @@ services:
     depends_on:
       config-perms:
         condition: service_completed_successfully
-      postgres:
+      pai-database:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -235,13 +248,13 @@ services:
 networks:
   pai_network:
     driver: bridge
-  # Where managed cloud-server containers live: they can reach pai-api, not postgres / redis / nats / chroma.
+  # Where managed cloud-server containers live: they can reach pai-api, not pai-database / redis / nats / chroma.
   pai_servers:
     name: pai-servers
     driver: bridge
 
 volumes:
-  postgres_data:
+  pai_db_data:
   redis_data:
   nats_data:
   chroma_data:
