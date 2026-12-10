@@ -42,3 +42,11 @@ test('hot path and summary', () => {
   assert.ok(p.ids.has('task:b')); assert.ok(p.edges.has('task:a>task:b') && p.edges.has('task:b>task:c')); assert.equal(hotPath(null).ids.size, 0);
   assert.deepEqual(summarize(G), { kinds: { goal: 1, operation: 2, task: 2, observation: 1 }, status: { ok: 5, failed: 1 } });
 });
+
+test('each step keeps its nearest parent only: no root edge on a step that already has a dependency', () => {
+  const g = { nodes: [n('goal', 'goal'), n('dag', 'operation'), n('task:t1', 'task'), n('task:t2', 'task'), n('task:t3', 'task')],
+    edges: [e('goal', 'dag'), e('dag', 'task:t1'), e('dag', 'task:t2'), e('dag', 'task:t3'),
+      e('task:t1', 'task:t2', 'DEPENDS_ON'), e('task:t2', 'task:t3', 'DEPENDS_ON')] };
+  const v = visibleGraph(g, DEFAULT_KINDS);
+  assert.deepEqual(v.edges.map((x) => `${x.source}>${x.target}`).sort(), ['goal>task:t1', 'task:t1>task:t2', 'task:t2>task:t3']);
+});
