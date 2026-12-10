@@ -665,3 +665,18 @@ class ManagedServerModel(Base):
     # variables at every start; NULL = the agent's defaults
     agent_settings: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
 
+
+
+class NoteModel(Base):
+    """A note the user wrote (pai.notes, used when ``notes.storage: database``)."""
+
+    __tablename__ = "notes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    links: Mapped[list] = mapped_column(JSON, default=list)       # ids of related notes (two-way)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

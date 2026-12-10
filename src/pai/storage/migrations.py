@@ -39,6 +39,8 @@ MIGRATIONS: List[AddColumn] = [
     AddColumn("device_plugins", "permissions_reported_at", "DATETIME"),
     # the user's configuration of the plugin on that device (configSchema values)
     AddColumn("device_plugins", "config", "JSON"),
+    # notes: ids of linked notes
+    AddColumn("notes", "links", "JSON"),
     # user profile
     AddColumn("users", "display_name", "VARCHAR(80)"),
     AddColumn("users", "timezone", "VARCHAR(64)"),

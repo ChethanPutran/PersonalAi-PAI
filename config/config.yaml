@@ -513,3 +513,12 @@ web_search:
   timeout_seconds: 10
   safe_search: true
   searxng_url: null
+
+# ============================================================
+# NOTES (built-in plugin; each user must enable it in Settings > Plugins)
+# ============================================================
+notes:
+  storage: database        # database | files (changing it needs a restart; existing notes are not copied)
+  files_dir: data/notes
+  max_notes_per_user: 5000
+  max_chars_per_note: 20000

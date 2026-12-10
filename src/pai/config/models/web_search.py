@@ -1,4 +1,4 @@
-"""``web_search:`` settings (pai.websearch). API keys are NOT here: they live in .env."""
+"""``web_search:`` and ``notes:`` settings (pai.websearch, pai.notes). API keys are NOT here: they live in .env."""
 from enum import StrEnum
 from typing import Optional
 
@@ -21,3 +21,15 @@ class WebSearchConfig(BaseModel):
     timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     safe_search: bool = True
     searxng_url: Optional[str] = None     # e.g. http://localhost:8080 (only for provider: searxng)
+
+
+class NotesStorage(StrEnum):
+    DATABASE = "database"   # one table (`notes`) in the PAI database
+    FILES = "files"         # one JSON file per note under files_dir/<user>/
+
+
+class NotesConfig(BaseModel):
+    storage: NotesStorage = NotesStorage.DATABASE       # changing it needs a restart; notes are not copied across
+    files_dir: str = "data/notes"
+    max_notes_per_user: int = Field(default=5000, ge=1)
+    max_chars_per_note: int = Field(default=20_000, ge=100)
