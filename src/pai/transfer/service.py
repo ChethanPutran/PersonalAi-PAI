@@ -115,6 +115,11 @@ def _traced(name: str):
 
 
 class TransferService:
+    @property
+    def artifacts(self) -> Any:
+        """The ArtifactStore (files the server holds for tasks), or None."""
+        return self._artifacts
+
     def __init__(self, *, directory: Path, devices: Any, notifier: Optional[Notifier] = None,
                  clock: Callable[[], datetime] = utcnow, max_bytes: int = MAX_BYTES,
                  has_files_plugin: Optional[Callable[[str], Awaitable[bool]]] = None,
@@ -463,7 +468,8 @@ class TransferService:
             # The relay copy becomes a server-held file for tasks; there is no second leg.
             from pai.transfer.artifacts import ArtifactError
             try:
-                art = self._artifacts.add(user_id, blob, name=rec["filename"], sha256=rec["sha256"], size=rec["size"])
+                art = self._artifacts.add(user_id, blob, name=rec["filename"], sha256=rec["sha256"], size=rec["size"],
+                                       origin={"capability": "transfer.stage", "from_device": rec.get("from_device"), "transfer_id": rec.get("id")})
             except ArtifactError as exc:
                 await self._finish(rec, "failed", str(exc), notify=False)
                 raise TransferError(str(exc), 409) from exc

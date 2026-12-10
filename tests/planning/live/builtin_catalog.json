@@ -478,9 +478,9 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
-  "files.create": {
+  "artifact.create": {
    "description": "Make a text file on the server (a report, a script, a list, notes) and keep it for about an hour so later tasks can use it. To get it onto a device, a later files.* task takes it as a reference (e.g. files.copy with source {\"$ref\": {\"task\": \"<id>\"}} and a destination); the user is asked before it is copied there. Not saved anywhere permanent. Text only, up to 256 KiB.",
-   "id": "files.create",
+   "id": "artifact.create",
    "output": {
     "properties": {
      "file": {
@@ -523,9 +523,9 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
-  "files.inspect": {
+  "artifact.inspect": {
    "description": "Name, size, media type and sha256 of a file an earlier task produced (e.g. a photo) once it is on the server. `file` takes a file from an earlier task: {\"$ref\": {\"task\": \"<id>\"}}.",
-   "id": "files.inspect",
+   "id": "artifact.inspect",
    "output": null,
    "parameters": {
     "properties": {
@@ -1935,11 +1935,11 @@
    "plugin_id": "builtin",
    "requires_confirmation": false
   },
-  "files.create": {
+  "artifact.create": {
    "plugin_id": "builtin",
    "requires_confirmation": false
   },
-  "files.inspect": {
+  "artifact.inspect": {
    "plugin_id": "builtin",
    "requires_confirmation": false
   },

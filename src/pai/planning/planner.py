@@ -40,6 +40,23 @@ def _is_policy_denial(issue: str) -> bool:
     return "cannot take values from another task" in low or "must be written in the plan" in low
 
 
+def _is_reference_denial(issue: str) -> bool:
+    """transfer.* given a value from another task. The model can fix it by writing the path in the plan (save with
+    files.write, send that path), which is what the rule asks for. Other denials (shell, input, schedules ...) stay
+    final: a plan that tries them again would only be looking for a way around the rule."""
+    low = str(issue).lower()
+    return "cannot take values from another task" in low and " transfer." in f" {low}"
+
+
+#: Said once, with the rejected plan's issues, when a reference was refused (trace a701556a: artifact.create, then
+#: transfer.send with a reference to it, was rejected and never corrected).
+REFERENCE_DENIED_HINT = (
+    "A step that moves or runs something takes only values written in the plan. To send a file to a device: save it "
+    "with files.write at a path you write (for several results, one files.write per result with append: true), then "
+    "transfer.send with that same written path and to_device. (A artifact.create file may be sent: transfer.send path = the whole "
+    "artifact.create result as a reference, to_device written.) transfer.send takes no other reference.")
+
+
 class Planner(Lifecycle):
     def __init__(
         self,
@@ -171,14 +188,15 @@ class Planner(Lifecycle):
             #          step 5 does not run another. Kept only when it is better than the first plan. ----
             if replans < MAX_REPLANS and not asked and not verification["valid"]:
                 gap_only = all(i in coverage_issues(goal, plan.tasks) for i in verification["issues"])   # step 5's case
-                fixable = [i for i in verification["issues"] if not _is_policy_denial(i)]
+                fixable = [i for i in verification["issues"] if not _is_policy_denial(i) or _is_reference_denial(i)]
                 if not gap_only and fixable and len(fixable) == len(verification["issues"]):
                     replans += 1
                     span.set_attribute("replan_for_verifier", fixable[:5])
                     logger.info("Plan {} rejected by the verifier; re-planning once: {}", plan.id, fixable)
                     await self._status(context, "Adjusting the plan...")
+                    feedback_issues = [*fixable, REFERENCE_DENIED_HINT] if any(_is_reference_denial(i) for i in fixable) else fixable
                     retry_plan, retry_verification = await self._plan_and_verify(
-                        goal, {**context, "plan_feedback": fixable}, tracer, span,
+                        goal, {**context, "plan_feedback": feedback_issues}, tracer, span,
                         show_all=any("unknown capability" in i for i in fixable))
                     span.set_attribute("replan_valid", retry_verification["valid"])
                     if retry_verification["valid"] or len(retry_verification["issues"]) < len(verification["issues"]):

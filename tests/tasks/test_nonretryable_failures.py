@@ -26,3 +26,28 @@ async def test_unknown_builtin_capability_is_not_retried(task_manager):
 def test_retryable_defaults_to_true_and_travels_with_the_result():
     assert TaskResult(task_id="x").retryable is True
     assert TaskResult(task_id="x", retryable=False).retryable is False
+
+
+@pytest.mark.parametrize("code", ["file_not_found", "not_a_file", "path_outside_allowed_roots", "already_exists",
+                                  "bad_parameter", "permission_denied"])
+def test_a_file_error_that_the_same_call_will_repeat_is_not_retried(code):
+    from pai.executors.device import device_result_retryable
+    assert device_result_retryable({"ok": False, "error": code}) is False
+
+
+def test_the_plugins_own_flag_wins_and_an_unknown_error_stays_retryable():
+    from pai.executors.device import device_result_retryable
+    assert device_result_retryable({"ok": False, "error": "file_not_found", "retryable": True}) is True
+    assert device_result_retryable({"ok": False, "error": "x", "retryable": False}) is False
+    assert device_result_retryable({"ok": False, "error": "list_failed"}) is None          # transient: keep retrying
+    assert device_result_retryable({"ok": False}) is None
+
+
+def test_a_failure_inside_the_pai_device_envelope_is_a_failure():
+    from pai.executors.device import plugin_failure
+    inner = {"ok": False, "error": "file_not_found", "message": "'/data/pai' does not exist."}
+    assert plugin_failure({"ok": True, "data": inner}) == inner                 # pai-device wraps plugin results
+    assert plugin_failure(inner) == inner                                        # native apps answer at the top
+    assert plugin_failure({"ok": True, "data": {"ok": True, "entries": []}}) is None
+    assert plugin_failure({"ok": True, "data": {"entries": []}}) is None
+    assert plugin_failure({"ok": True}) is None and plugin_failure("x") is None and plugin_failure(None) is None

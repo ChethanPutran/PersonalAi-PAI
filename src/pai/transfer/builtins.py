@@ -58,7 +58,14 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
             raise ValueError(str(exc)) from exc
         return {"name": art.name, "size_bytes": art.size, "media_type": art.media_type, "sha256": art.sha256}
 
-    async def _create(params: Dict[str, Any], *, user_id: str, **_):
+    def _origin(task: Any, capability: str) -> Dict[str, Any]:
+        """Which task (and request) made a file, for the admin view. The scheduler's key is `<request_id>:<spec id>`."""
+        key = str(getattr(task, "idempotency_key", None) or "")
+        request_id, _, spec_id = key.partition(":")
+        return {"capability": capability, "task_id": getattr(task, "id", None), "task_name": getattr(task, "name", None),
+                "spec_id": spec_id or None, "request_id": request_id or None}
+
+    async def _create(params: Dict[str, Any], *, user_id: str, task: Any = None, **_):
         name = clean_filename(str(params.get("name") or ""))
         parts = [params.get("content")] + [params.get(f"content_{i}") for i in range(2, 6)]
         parts = [p for p in parts if p is not None]
@@ -66,7 +73,7 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
             raise ValueError("content must be text")
         content = "\n\n".join(parts)                 # content_2..content_5 are appended after a blank line
         try:
-            art = artifacts.create(user_id, content.encode("utf-8"), name=name)
+            art = artifacts.create(user_id, content.encode("utf-8"), name=name, origin=_origin(task, "artifact.create"))
         except ArtifactError as exc:
             raise ValueError(str(exc)) from exc
         return {"file": art.id, "name": art.name, "size_bytes": art.size, "media_type": art.media_type, "sha256": art.sha256,
@@ -128,11 +135,12 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
             id="transfer.cancel", description="Cancel a file transfer that is still in progress.",
             parameters={"type": "object", "properties": tid, "required": ["transfer_id"]}, output=_TRANSFER, handler=_cancel),
     ] + ([BuiltinCapability(
-        id="files.create",
+        id="artifact.create",
         description=("Make a text file on the server (a report, a script, a list, notes) and keep it for about an hour so "
                      "later tasks can use it. To get it onto a device, a later files.* task takes it as a reference "
                      "(e.g. files.copy with source {\"$ref\": {\"task\": \"<id>\"}} and a destination); the user is "
-                     "asked before it is copied there. Not saved anywhere permanent. Text only, up to 256 KiB."),
+                     "asked before it is copied there. To send it to another device, transfer.send takes it as `path`: "
+                     "{\"$ref\": {\"task\": \"<id>\"}} with `to_device` written in the plan (the user is asked every time). Not saved anywhere permanent. Text only, up to 256 KiB."),
         parameters={"type": "object", "properties": {
             "name": {"type": "string", "description": "File name, e.g. report.txt."},
             "content": {"type": "string", "description": "The text to write."},
@@ -144,7 +152,7 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
                                                  "name": {"type": "string"}, "size_bytes": {"type": "integer"},
                                                  "media_type": {"type": "string"}, "sha256": {"type": "string"}}},
         handler=_create), BuiltinCapability(
-        id="files.inspect",
+        id="artifact.inspect",
         description="Name, size, media type and sha256 of a file an earlier task produced (e.g. a photo) once it is on the server. `file` takes a file from an earlier task: {\"$ref\": {\"task\": \"<id>\"}}.",
         parameters={"type": "object", "properties": {"file": {"type": "string", "x-pai-kind": "file",
                                                                 "description": "A file from an earlier task."}},

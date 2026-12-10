@@ -30,6 +30,7 @@ SYNONYMS: Dict[str, str] = {
     "screen": "screenshot screen capture display",
     "files": "file folder directory document documents download downloads path copy move delete rename "
              "save read write list pdf txt home desktop",
+    "artifact": "create make write generate compose draft report summary summarize notes text file save produce",
     "browser": "web website url link google search internet page navigate site online book fill form",
     "app": "application launch open start close quit program run viewer",
     "audio": "sound music play speak say volume loud quiet mute voice",

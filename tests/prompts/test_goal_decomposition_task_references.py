@@ -12,7 +12,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.3.0"
+    assert t.version == "v1.3.1"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)                           # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
@@ -36,7 +36,7 @@ def test_v126_rules_for_inline_references_path_parameters_and_sending_a_created_
     on = _get().render(task_references=True, **BASE)
     assert "WHOLE value of a parameter" in on and "never inside a string" in on
     assert "It NEVER takes other text" in on and "files.list" in on and "`chat.ask`" in on
-    assert "`files.write` it at a path written" in on and "(never a reference)" in on
+    assert "`files.write` it at a path written" in on and "`artifact.create`" in on
     off = _get().render(task_references=False, **BASE)
     assert "NEVER takes other text" not in off and "WHOLE value of a parameter" not in off
 

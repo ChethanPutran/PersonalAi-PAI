@@ -24,11 +24,12 @@ from pai.planning.dag_models import (
     DagSnapshot, KillRunResult, NodeStatus, DagFinishedEvent, DagResult, DagStartedEvent, DagStatus,
     DagTaskFinishedEvent, DagTaskStartedEvent, SkippedTask,
 )
+from pai.planning.llm_tasks import is_llm_task
 from pai.planning.models import TaskSpec
 from pai.planning.artifacts import (FILE_REFS_KEY, PATH_LIKE_PARAMETERS, FileHandle, file_from_output,
                                     is_file_param, is_file_ref_target, listing_entry_handle, LIST_PRODUCERS)
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_untrusted, tainted_inputs
-from pai.planning.references import RefError, find_refs, hide_referenced, ref_denied, resolve_parameters, EXPECTED_TYPES_KEY
+from pai.planning.references import RefError, find_refs, hide_referenced, ref_denied, resolve_parameters, server_file_to_transfer, EXPECTED_TYPES_KEY
 
 
 @dataclass
@@ -260,7 +261,7 @@ class DAGScheduler(Lifecycle):
                                 inputs = mark_inputs(inputs, tainted)
                                 if bad:
                                     task_spec = dataclasses.replace(
-                                        task_spec, metadata={**(task_spec.metadata or {}), TAINTED_INPUTS_KEY: bad})
+                                        task_spec, metadata={**(task_spec.metadata or {}), TAINTED_INPUTS_KEY: sorted({*((task_spec.metadata or {}).get(TAINTED_INPUTS_KEY) or []), *bad})})
                                     task_span.set_attribute("tainted_inputs", bad)
                             if inputs:
                                 # Where each value came from and what it is (kind, size, sha256): never the value.
@@ -327,6 +328,7 @@ class DAGScheduler(Lifecycle):
                         break
 
                     done, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
+                    new_failure: str | None = None
                     for fut in done:
                         tid = running.pop(fut)
                         run.futures.pop(tid, None)
@@ -386,6 +388,17 @@ class DAGScheduler(Lifecycle):
                             task_id=tid, status=status, error=error,
                             completed=len(completed), failed=len(failed),
                             skipped=len(skipped), total=len(task_map), **routing))
+                        if status == "failed" and error != "Task cancelled":
+                            new_failure = tid
+                    if new_failure is not None and self.cancel_llm_on_failure:
+                        # A step failed: the plan has already lost. Stop the model calls still running (they would only
+                        # spend time and tokens for a result nothing can use) and let the plan end as failed.
+                        for other_fut, other in list(running.items()):
+                            if other_fut.done() or not is_llm_task(task_map[other].capability):
+                                continue
+                            logger.info("DAG: {} failed; cancelling the running model call {}", new_failure, other)
+                            await self.cancel(context.request_id, other,
+                                              reason=f"cancelled because {new_failure} failed")
             except asyncio.CancelledError:
                 run.interrupted = True
                 logger.warning("DAGScheduler cancelled; cancelling {} running task(s)", len(running))
@@ -455,14 +468,19 @@ class DAGScheduler(Lifecycle):
         if not self.task_references:
             raise RefError("references_disabled", "task references are turned off (orchestrator.task_references)")
         for param, ref in refs.items():
-            why = ref_denied(spec.capability, param)
+            h = handles.get(ref.task)
+            why = ref_denied(spec.capability, param, producer=h.capability if h else None, pointer=ref.pointer)
             if why:
                 raise RefError("reference_not_allowed", why)
             if ref.task not in spec.depends_on:
                 raise RefError("reference_unresolved", f"{param!r} reads {ref.task!r}, which this task does not depend on")
         files: Dict[str, FileHandle] = {}
+        server_send: Optional[FileHandle] = None
         for param, ref in refs.items():
             handle = handles.get(ref.task)
+            if handle is not None and server_file_to_transfer(spec.capability, param, handle.capability, ref.pointer):
+                server_send = handle                      # a file the server holds, sent on by transfer.send (see below)
+                continue
             entry = listing_entry_handle(handle, outputs.get(ref.task), ref.pointer) if handle is not None else None
             if entry is not None and not is_file_param(spec.capability, param):
                 entry = None                             # not a file parameter: the entry is plain text (path-like ones refuse below)
@@ -479,10 +497,17 @@ class DAGScheduler(Lifecycle):
             elif param in PATH_LIKE_PARAMETERS:
                 raise RefError("reference_not_allowed",
                                f"{param!r} names a file, so it takes a file from an earlier task, not text")
-        rest = {k: v for k, v in spec.parameters.items() if k not in files}
+        rest = {k: v for k, v in spec.parameters.items() if k not in files and not (server_send and k == "path")}
         resolved, records = resolve_parameters(
             rest, outputs, expected_types=(spec.metadata or {}).get(EXPECTED_TYPES_KEY))
         metadata = dict(spec.metadata or {})
+        if server_send is not None:
+            # transfer.send of a file the server holds: the source is the server, and the transfer ALWAYS asks the user
+            # again, once only (tainted_inputs: no remembered approval or pre-approval covers it).
+            resolved["path"] = server_send.path
+            resolved["from_device"] = "server"
+            records.append(server_send.describe("path"))
+            metadata[TAINTED_INPUTS_KEY] = sorted({*(metadata.get(TAINTED_INPUTS_KEY) or []), "path"})
         preferred = spec.preferred_device
         if files:
             devices = [h.device_id for h in files.values()]
@@ -696,7 +721,10 @@ class DAGScheduler(Lifecycle):
         run = self._runs.get(request_id)
         return run.context.user_id if run else None
 
-    async def cancel(self, request_id: str, spec_id: str) -> CancelOutcome:
+    #: stop running model calls (text.summarize, llm_reason ...) as soon as another step has failed
+    cancel_llm_on_failure: bool = True
+
+    async def cancel(self, request_id: str, spec_id: str, *, reason: str = "cancelled by user") -> CancelOutcome:
         """Kill ONE task of a running DAG without touching independent tasks.
 
         running  -> that task's runtime task is cancelled (device told to stop);
@@ -716,7 +744,6 @@ class DAGScheduler(Lifecycle):
 
         routing = self._routing(run.context)
         if spec_id not in run.started:
-            reason = "cancelled by user"
             run.skipped[spec_id] = reason
             run.mark_done(spec_id, NodeStatus.CANCELLED, error=reason)
             run.results.append(SkippedTask(task_id=spec_id, error=reason,
@@ -737,7 +764,7 @@ class DAGScheduler(Lifecycle):
             return CancelOutcome.NOT_FOUND
         for task in live:
             try:
-                await self.task_manager.cancel(task.id, reason="Cancelled by user")
+                await self.task_manager.cancel(task.id, reason=reason[:1].upper() + reason[1:])
             except TaskControlError as exc:
                 if exc.code == "control_not_supported":
                     # Same rule as everywhere else: this action can't be cancelled once started.

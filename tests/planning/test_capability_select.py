@@ -284,11 +284,11 @@ async def test_keyword_mode_also_has_a_selector_span(monkeypatch):
 
 def test_widen_adds_only_the_family_named_by_a_miss():
     from pai.planning.capability_select import named_in, widen
-    caps = {c: {} for c in ("files.read", "files.create", "transfer.send", "web.search", "maps.geocode")}
+    caps = {c: {} for c in ("files.read", "artifact.create", "transfer.send", "web.search", "maps.geocode")}
     shown = {"files.read": {}, "transfer.send": {}}
-    wide = widen(shown, caps, ["files.create"])
-    assert set(wide) == {"files.read", "files.create", "transfer.send"}      # no web, no maps
-    assert named_in(["task_2: takes a file from files.create or nothing.known"], caps) == ["files.create"]
+    wide = widen(shown, caps, ["artifact.create"])
+    assert set(wide) == {"files.read", "artifact.create", "transfer.send"}      # no web, no maps
+    assert named_in(["task_2: takes a file from artifact.create or nothing.known"], caps) == ["artifact.create"]
 
 
 def test_notify_always_brings_the_notifications_family_in():
