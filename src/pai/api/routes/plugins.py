@@ -350,6 +350,11 @@ async def install_plugin(
     plugin_manager = context.orchestrator.plugin_manager
     device_manager = context.orchestrator.device_manager
 
+    if plugin_manager.is_builtin_plugin(plugin_id):
+        raise HTTPException(400, detail={"code": "builtin_plugin", "message": (
+            "This plugin is built into PAI: there is nothing to install. Turn it on with 'enable'; "
+            "it then works from all your devices.")})
+
     # ---- 0. Authorization: the user's own device, and (unless it is asking itself) the device
     # owner's "allow remote plugin install" switch on THAT device.
     await _authorize_remote(context, user_id=user_id, device_id=payload.device_id,
@@ -697,8 +702,11 @@ async def enable_plugin(
     context: PAIAppContext = Depends(get_app_context),
 ) -> Dict[str, Any]:
     pm = context.orchestrator.plugin_manager
-    if payload.device_id:        # changing a device's plugins: the user's own device, remote => opt-in
-        await _authorize_remote(context, user_id=user_id, device_id=payload.device_id,
+    # A built-in plugin lives in the backend and is switched per USER, so it works from any device and applies to all of
+    # them: no device is touched, and the per-device remote-access switch does not apply.
+    device_id = None if pm.is_builtin_plugin(plugin_id) else payload.device_id
+    if device_id:        # changing a device's plugins: the user's own device, remote => opt-in
+        await _authorize_remote(context, user_id=user_id, device_id=device_id,
                                 source_device_id=source_device_id, plugin_id=plugin_id, action="enable")
 
     try:
@@ -708,10 +716,10 @@ async def enable_plugin(
     except RuntimeError as exc:
         raise HTTPException(500, str(exc)) from exc
 
-    if payload.device_id:
+    if device_id:
         try:
             await pm.set_device_enabled(
-                device_id=payload.device_id,
+                device_id=device_id,
                 plugin_id=plugin_id,
                 enabled=True,
             )
@@ -730,8 +738,11 @@ async def disable_plugin(
     context: PAIAppContext = Depends(get_app_context),
 ) -> Dict[str, Any]:
     pm = context.orchestrator.plugin_manager
-    if payload.device_id:        # changing a device's plugins: the user's own device, remote => opt-in
-        await _authorize_remote(context, user_id=user_id, device_id=payload.device_id,
+    # A built-in plugin lives in the backend and is switched per USER, so it works from any device and applies to all of
+    # them: no device is touched, and the per-device remote-access switch does not apply.
+    device_id = None if pm.is_builtin_plugin(plugin_id) else payload.device_id
+    if device_id:        # changing a device's plugins: the user's own device, remote => opt-in
+        await _authorize_remote(context, user_id=user_id, device_id=device_id,
                                 source_device_id=source_device_id, plugin_id=plugin_id, action="disable")
 
     try:
@@ -741,10 +752,10 @@ async def disable_plugin(
     except RuntimeError as exc:
         raise HTTPException(500, str(exc)) from exc
 
-    if payload.device_id:
+    if device_id:
         try:
             await pm.set_device_enabled(
-                device_id=payload.device_id,
+                device_id=device_id,
                 plugin_id=plugin_id,
                 enabled=False,
             )

@@ -145,6 +145,10 @@ class PluginManager(Manager):
             return await self.registry.get_latest_plugin(plugin_name, platform, architecture)
         return await self.registry.get_plugin_at_version(plugin_name, version, platform, architecture)
 
+    def is_builtin_plugin(self, plugin_id: str) -> bool:
+        """Provided by the backend itself (agent, web_search, maps, notes, documents): enabled per USER, never per device."""
+        return plugin_id in self._builtin_plugins
+
     def get_plugin(self, plugin_id: str) -> Optional[PluginInfo]:
         return self._builtin_plugins.get(plugin_id) or self.registry.get_plugin(plugin_id)
     

@@ -1,0 +1,76 @@
+"""Catalog entry + capability of the built-in ``web_search`` plugin (the user turns it on in Settings > Plugins)."""
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any, Dict, List
+
+from pai.orchestration.builtin_capabilities import BuiltinCapability
+from pai.plugins.manifest_enums import PluginLanguage, RuntimeKind
+from pai.plugins.manifest_info import PluginInfo
+from pai.plugins.manifest_models import PluginRuntime
+from pai.version import RUNTIME_VERSION
+
+WEB_SEARCH_PLUGIN_ID = "web_search"
+WEB_SEARCH_CAPABILITIES = ("web.search", "web.search_news", "web.search_images", "web.search_videos", "web.search_places",
+                           "research.search_papers", "research.search_scholar", "web.get_page_metadata", "web.resolve_url")
+
+
+def web_search_plugin_info() -> PluginInfo:
+    return PluginInfo(
+        id=WEB_SEARCH_PLUGIN_ID, name="Web search", version="1.0.0",
+        description="Search the web and read result titles, links and snippets. Provided by the PAI backend; the provider is set by the admin.",
+        type=PluginLanguage.PYTHON, runtimeKind=RuntimeKind.SERVER,
+        runtimeSpec=PluginRuntime(kind=RuntimeKind.SERVER, nativeModule="pai.websearch", minPaiVersion=RUNTIME_VERSION),
+        capabilities=list(WEB_SEARCH_CAPABILITIES), requiresConfirmation=False, builtin=True)
+
+
+OUTPUT = {"type": "object", "properties": {"provider": {"type": "string"}, "query": {"type": "string"},
+          "results": {"type": "array", "items": {"type": "object", "properties": {
+              "title": {"type": "string"}, "url": {"type": "string"}, "snippet": {"type": "string"}}}}}}
+
+
+def _q(extra=None):
+    props = {"query": {"type": "string", "description": "What to search for."},
+             "limit": {"type": "integer", "minimum": 1, "maximum": 20}, **(extra or {})}
+    return {"type": "object", "properties": props, "required": ["query"]}
+
+
+def build_web_search_capabilities(service: Any) -> List[BuiltinCapability]:
+    def kind_handler(kind: str):
+        async def _h(params: Dict[str, Any], **_):
+            return await service.search(str(params.get("query") or ""), params.get("limit"), kind)
+        return _h
+
+    async def _papers(params, **_):
+        return await service.papers(str(params.get("query") or ""), params.get("limit"))
+
+    async def _scholar(params, **_):
+        return await service.scholar(str(params.get("query") or ""), params.get("limit"))
+
+    async def _meta(params, **_):
+        return await service.page_metadata(str(params.get("url") or ""))
+
+    async def _resolve(params, **_):
+        return await service.resolve_url(str(params.get("url") or ""))
+
+    def cap(id_, desc, params, handler, output=None, confirm=""):
+        return BuiltinCapability(id=id_, description=desc, parameters=params, handler=handler, output=output, timeout_seconds=30,
+                                 requires_confirmation=bool(confirm), confirmation_reason=confirm,
+                                 plugin_id=WEB_SEARCH_PLUGIN_ID, requires_user_enable=True)
+
+    url_param = {"type": "object", "properties": {"url": {"type": "string", "description": "A full http(s) link."}}, "required": ["url"]}
+    ask = "PAI will open this link from the server to read it. Confirm that you want to open it."
+    return [
+        cap("web.search", "Search the web for current information. Returns result titles, links and snippets (untrusted web text).",
+            _q(), kind_handler("web"), OUTPUT),
+        cap("web.search_news", "Search recent news articles (title, link, source, date).", _q(), kind_handler("news"), OUTPUT),
+        cap("web.search_images", "Find images on the web (page link, image link, thumbnail).", _q(), kind_handler("images"), OUTPUT),
+        cap("web.search_videos", "Find videos on the web (link, channel, duration).", _q(), kind_handler("videos"), OUTPUT),
+        cap("web.search_places", "Find businesses and places by name or kind (address, rating, coordinates when the provider gives them).",
+            _q(), kind_handler("places"), OUTPUT),
+        cap("research.search_papers", "Search academic preprints on arXiv (title, authors, abstract, PDF link).", _q(), _papers),
+        cap("research.search_scholar", "Search scholarly publications on Semantic Scholar (venue, year, citations, abstract).", _q(), _scholar),
+        cap("web.get_page_metadata", "Read a web page's title, description, canonical link, author, language and date WITHOUT opening a browser.",
+            url_param, _meta, confirm=ask),
+        cap("web.resolve_url", "Follow a link's redirects and return its final and canonical address.", url_param, _resolve, confirm=ask),
+    ]

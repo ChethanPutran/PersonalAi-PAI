@@ -364,6 +364,12 @@ Things that bit before, so they do not come back:
 - The agent is a **built-in plugin** (`pai.agent.plugin`, id `agent`): backend-provided, nothing to install, shown in the plugin lists (`builtin: true`), off until the user enables it (`POST /plugins/agent/enable`, Settings page, plugin screens). Its capabilities (`agent.*`) carry `plugin_id="agent"`, `requires_user_enable=True`; `CapabilityRouter._build_index` only offers them to users who enabled it, and `POST /agents` returns 403 `agent_plugin_disabled` otherwise.
 - **Computer control**: the capability contract every platform implements is `src/pai/agent/COMPUTER_CONTROL.md` (`computer.observe/click/type/key/scroll/swipe/long_press/apps.*/status`, reusing the existing `screen` / `input` permissions). The agent perceives through `pai.agent.computer.format_observation` (a compact element list, never raw JSON/base64) and follows the COMPUTER CONTROL rules in `prompts/agent/react` v1.1.0.
 
+## Built-in plugins (web_search, agent)
+
+- Provided by the backend, registered with `plugin_manager.register_builtin_plugin(...)`, switched per USER (`POST /plugins/{id}/enable`, listed at `GET /account/plugins`), OFF by default; it applies to all the user's devices and the per-device remote switches do not apply (`is_builtin_plugin`; install on a device is refused). Their capabilities carry `plugin_id=<id>`, `requires_user_enable=True`.
+- `web_search` (`pai/websearch/`): `web.search*`, `research.search_papers|scholar`, `web.get_page_metadata|resolve_url`. Six providers behind `web_search.provider` (reloadable); keys in `.env` (`WEB_SEARCH__<NAME>_API_KEY`). URL readers fetch from the server through `websearch/fetch.py` (SSRF guard: public addresses only, every redirect hop checked) and ask first.
+- Tests: `.venv/bin/python -m pytest tests/websearch tests/orchestration/test_builtin_plugin_gating.py tests/server/test_builtin_plugins_api.py -q`.
+
 ## Causal analysis (why did a request fail?)
 
 - `src/pai/causal/` (see its README; stdlib only, offline, read-only) builds a graph from a stored trace, finds the root cause with deterministic rules (no model), replays the router's recorded decisions with counterfactual probes, and proposes fixes as TEXT for the user. Nothing in it executes a capability or changes a switch; replay is admin only; `/why` explains only the caller's own requests.
