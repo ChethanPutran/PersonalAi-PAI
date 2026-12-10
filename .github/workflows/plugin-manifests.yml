@@ -7,7 +7,7 @@ name: plugin-manifests
 
 on:
   push:
-    branches: [main, voice-enabled-features]
+    branches: [main]
     paths:
       - "plugin_registry/**"
       - "src/pai/plugins/**"
@@ -17,7 +17,7 @@ on:
       - ".github/requirements-tools.txt"
       - ".github/workflows/plugin-manifests.yml"
   pull_request:
-    branches: [main, voice-enabled-features]
+    branches: [main]
     paths:
       - "plugin_registry/**"
       - "src/pai/plugins/**"

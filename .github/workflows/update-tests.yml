@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ["device/src/pai_update/**", "device/tests/update/**", ".github/workflows/*update*", "frontend/test/updates/**"]
   push:
-    branches: [main, voice-enabled-features]
+    branches: [main]
     paths: ["device/src/pai_update/**", "device/tests/update/**"]
 jobs:
   python:

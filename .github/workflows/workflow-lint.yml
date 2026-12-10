@@ -8,11 +8,11 @@ name: workflow-lint
 
 on:
   push:
-    branches: [main, voice-enabled-features]
+    branches: [main]
     paths:
       - ".github/workflows/**"
   pull_request:
-    branches: [main, voice-enabled-features]
+    branches: [main]
     paths:
       - ".github/workflows/**"
   workflow_dispatch:

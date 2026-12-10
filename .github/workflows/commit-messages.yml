@@ -4,7 +4,7 @@ name: commit-messages
 
 on:
   pull_request:
-    branches: [main, voice-enabled-features]
+    branches: [main]
     types: [opened, edited, synchronize, reopened]
 
 permissions:
