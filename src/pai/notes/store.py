@@ -11,6 +11,8 @@ from sqlalchemy import delete, func, select
 
 from pai.storage.models import NoteModel
 
+from pai.observability.decorators import traced
+
 
 class NoteError(ValueError):
     """A request the store refuses (not found, too big, over quota)."""
@@ -48,6 +50,7 @@ class DatabaseNoteStore:
         return {"id": m.id, "title": m.title, "body": m.body, "tags": list(m.tags or []), "links": list(m.links or []),
                 "created_at": m.created_at.isoformat(), "updated_at": m.updated_at.isoformat()}
 
+    @traced("notes.create", attrs=lambda self, user_id, title, body, tags: {"storage": type(self).__name__, "body_chars": len(body or ""), "tag_count": len(tags or [])})
     async def create(self, user_id, title, body, tags):
         async with self.sf() as s:
             count = (await s.execute(select(func.count()).select_from(NoteModel).where(NoteModel.user_id == user_id))).scalar_one()
@@ -65,10 +68,12 @@ class DatabaseNoteStore:
             raise NoteError("Note not found.")
         return m
 
+    @traced("notes.get", attrs=lambda self, *a, **k: {"storage": type(self).__name__})
     async def get(self, user_id, note_id):
         async with self.sf() as s:
             return self._d(await self._own(s, user_id, note_id))
 
+    @traced("notes.update", attrs=lambda self, user_id, note_id, fields: {"storage": type(self).__name__, "fields": sorted(fields)})
     async def update(self, user_id, note_id, fields):
         async with self.sf() as s:
             m = await self._own(s, user_id, note_id)
@@ -84,12 +89,14 @@ class DatabaseNoteStore:
             await s.refresh(m)
             return self._d(m)
 
+    @traced("notes.delete", attrs=lambda self, *a, **k: {"storage": type(self).__name__})
     async def delete(self, user_id, note_id):
         async with self.sf() as s:
             await self._own(s, user_id, note_id)
             await s.execute(delete(NoteModel).where(NoteModel.id == note_id, NoteModel.user_id == user_id))
             await s.commit()
 
+    @traced("notes.list", attrs=lambda self, user_id, *, query="", tag="", limit=20: {"storage": type(self).__name__, "has_query": bool(query), "has_tag": bool(tag), "limit": limit}, result=lambda out: {"result_count": len(out)})
     async def list(self, user_id, *, query="", tag="", limit=20):
         async with self.sf() as s:
             stmt = select(NoteModel).where(NoteModel.user_id == user_id).order_by(NoteModel.updated_at.desc())
@@ -120,6 +127,7 @@ class FileNoteStore:
         n.setdefault("links", [])
         return n
 
+    @traced("notes.create", attrs=lambda self, user_id, title, body, tags: {"storage": type(self).__name__, "body_chars": len(body or ""), "tag_count": len(tags or [])})
     async def create(self, user_id, title, body, tags):
         d = self._dir(user_id)
         if len(list(d.glob("*.json"))) >= self.max_notes:
@@ -129,9 +137,11 @@ class FileNoteStore:
         (d / f"{n['id']}.json").write_text(json.dumps(n, ensure_ascii=False), "utf-8")
         return n
 
+    @traced("notes.get", attrs=lambda self, *a, **k: {"storage": type(self).__name__})
     async def get(self, user_id, note_id):
         return self._read(self._path(user_id, note_id))
 
+    @traced("notes.update", attrs=lambda self, user_id, note_id, fields: {"storage": type(self).__name__, "fields": sorted(fields)})
     async def update(self, user_id, note_id, fields):
         p = self._path(user_id, note_id)
         n = self._read(p)
@@ -146,11 +156,13 @@ class FileNoteStore:
         p.write_text(json.dumps(n, ensure_ascii=False), "utf-8")
         return n
 
+    @traced("notes.delete", attrs=lambda self, *a, **k: {"storage": type(self).__name__})
     async def delete(self, user_id, note_id):
         p = self._path(user_id, note_id)
         self._read(p)
         p.unlink()
 
+    @traced("notes.list", attrs=lambda self, user_id, *, query="", tag="", limit=20: {"storage": type(self).__name__, "has_query": bool(query), "has_tag": bool(tag), "limit": limit}, result=lambda out: {"result_count": len(out)})
     async def list(self, user_id, *, query="", tag="", limit=20):
         notes = [self._read(p) for p in self._dir(user_id).glob("*.json")]
         notes.sort(key=lambda n: n["updated_at"], reverse=True)

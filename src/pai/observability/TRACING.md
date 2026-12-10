@@ -88,7 +88,12 @@ Lower snake case. Same thing = same key everywhere.
 ## 6. What is traced (coverage)
 
 A trace starts where work starts: `orchestrator.run` (chat, voice), `orchestrator.command`, `orchestrator.execute_action`,
-`scheduler.run` (one per scheduled firing) and `agent.run` (one per agent run). Work that has no trace active records nothing.
+`scheduler.run` (one per scheduled firing) and `agent.run` (one per agent run). Work with no trace active records nothing.
+
+**Work that outlives a request gets a lifecycle trace** (`Tracer.open_lifecycle` / `resume` / `close_lifecycle`, id from
+`lifecycle_trace_id(kind, id)`): one trace per transfer, watch and terminal session, written from every request that touches it. The
+trace ends with the entity (`completed` / `failed` / `cancelled`). Close it AFTER the last span of the closing call has ended.
+**Managed servers** get one trace per state change (`managed_server.provision|start|stop|destroy|resume`), linked by `server_id`.
 
 | Component | Spans |
 |---|---|
@@ -96,6 +101,13 @@ A trace starts where work starts: `orchestrator.run` (chat, voice), `orchestrato
 | LLM | `router.generate_request`, `router.generate`, `router.complete`, `router.stream_request` (streamed replies: `first_token_ms`, `chunk_count`, tokens, cost, `finish_reason` = `cancelled` when the consumer left early; recorded when the stream ends) |
 | Agents | trace `agent.run`; spans `agent.model_call`, `agent.tool_call` (`call_id` is the id of the action's own trace), `agent.ask_user` (`wait_ms`, `outcome`) |
 | Schedules | trace `scheduler.run` (`schedule_id`, `capability`, `approved`; status follows the run) |
+| File transfer | trace `transfer.run`; spans `transfer.begin`, `finish_upload`, `complete`, `fail`, `cancel`. Chunks are counted (`chunk_count`), never spans. No paths. |
+| Watches | trace `watch.run`; spans `watch.create`, `watch.stop`, `watch.sync_device`, `watch.event` (only state changes: finished, failed, lost, expired), `watch.notify`. Samples are counted (`report_count`). No process name or log path. |
+| Terminal | trace `terminal.run`; spans `terminal.attach`, `terminal.ready`. Only SIZES and COUNTS of what flows (`input_bytes`, `output_bytes`); nothing typed or printed is ever recorded. |
+| Event bus | `event_bus.handler` under the publishing span, only for handlers that failed, ran >= 250 ms, or whose event waited >= 1 s in the queue (a span per handler would be hundreds per request) |
+| Managed servers | traces `managed_server.<op>`; spans `provider_start|stop|destroy`, `await_online`, `fail` (headline + code, never the provider's message: it can quote the command) |
+| Notes | `notes.create|get|update|delete|list` (`storage`, sizes, counts; never title or body) |
+| Documents | `document.format_read|write|create|text|tables` (format, file size), `document.search`, `document_index.search|replace_files|append_chunks|remove`, `document.load_pages`, `document.ocr`, `document.ocr_page` |
 | Web search | `web_search.search` (`provider`, `kind`, `result_count`), `web_search.request`, `web_fetch.fetch` (`status_code`, `redirect_count`, `truncated`) |
 | Maps | `maps.call` (`operation`), `maps.request` |
 | Generation | `generation.request` (`provider`, `path`, `status_code`) |
@@ -103,8 +115,12 @@ A trace starts where work starts: `orchestrator.run` (chat, voice), `orchestrato
 **Outside services: the host, never the URL.** A URL carries the query and sometimes an API key. Use `observability.outbound.host_of`.
 A 4xx/5xx marks the span failed.
 
-Not traced yet (add when touched): transfer chunks, watch reports, terminal sessions, event bus delivery, notes, document parsing/OCR, the
-voice providers themselves (`voice.*` spans exist per turn), managed-server provisioning.
+**Content never goes into a span**: not what a person typed or a terminal printed, not note text, document text or OCR text, not
+file or log paths, not secrets. Sizes, counts, ids, kinds. Use `observability.decorators.traced(name, attrs=..., result=...)` for
+a method: its two functions return only those, and a mistake in them never breaks the call.
+
+Still not traced (add when touched): voice providers themselves (`voice.*` spans exist per turn), HTTP routes that never go
+through the orchestrator (plugin install operations have their own operation records), notifications delivery.
 
 ## Known deviations (legacy, migrate when touched)
 

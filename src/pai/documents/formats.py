@@ -15,6 +15,7 @@ read as data; sizes and counts are capped.
 from __future__ import annotations
 
 import csv
+import functools
 import io
 import json
 import re
@@ -25,6 +26,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from pai.documents import sheet_write as W
 from pai.documents import tables as T
 from pai.documents.tables import TableError
+from pai.observability.tracer import get_tracer
 
 MAX_CREATE_CHARS = 1_000_000
 MAX_READ_CHARS = 20_000
@@ -100,9 +102,33 @@ def _content(spec: Dict[str, Any], ext: str) -> str:
     return c.replace("\r\n", "\n")
 
 
+def _traced_format(cls: type, op: str, fn):
+    """A span per read/write/create/text/tables on a document: format, file size, time. Never the content."""
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        attrs: Dict[str, Any] = {"format": type(self).__name__, "operation": op}
+        target = args[0] if args and isinstance(args[0], Path) else None
+        if target is not None:
+            try:
+                attrs["size_bytes"] = target.stat().st_size
+            except OSError:
+                pass
+        with get_tracer().span(f"document.format_{op}", **attrs):
+            return fn(self, *args, **kwargs)
+    wrapper._traced = True
+    return wrapper
+
+
 class Format:
     name = "?"
     kind = "binary"
+
+    def __init_subclass__(cls, **kw: Any) -> None:
+        super().__init_subclass__(**kw)
+        for op in ("read", "write", "create", "text", "tables"):
+            fn = cls.__dict__.get(op)
+            if fn is not None and not getattr(fn, "_traced", False):
+                setattr(cls, op, _traced_format(cls, op, fn))
 
     def create(self, spec: Dict[str, Any], ext: str) -> bytes:
         raise TableError(f"'.{ext}' files cannot be created here.")

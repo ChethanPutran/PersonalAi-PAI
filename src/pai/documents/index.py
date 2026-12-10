@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from pai.plugins.config_schema import path_policy
+from pai.observability.decorators import traced
 
 MAX_CHUNK_CHARS = 2000
 MAX_CHUNKS_PER_FILE = 2000
@@ -89,6 +90,7 @@ class DocumentIndex:
 
     # ---------------------------------------------------------------- write
 
+    @traced("document_index.replace_files", attrs=lambda self, user_id, device_id, files, *a, **k: {"device_id": device_id, "file_count": len(files)})
     async def replace_files(self, user_id: str, device_id: str, files: Sequence[IndexedFile],
                             *, policy: Optional[Mapping[str, Any]] = None) -> Dict[str, int]:
         """Replace each file's chunks (or, with ``start`` > 0, append the next part of one). Files outside the
@@ -123,6 +125,7 @@ class DocumentIndex:
             stored += len(texts)
         return {"chunks_stored": stored, "files_skipped": skipped}
 
+    @traced("document_index.append_chunks", attrs=lambda self, user_id, device_id, path, start, chunks, *a, **k: {"device_id": device_id, "chunk_count": len(chunks)})
     async def append_chunks(self, user_id: str, device_id: str, path: str, start: int, chunks: Sequence[Chunk],
                             *, mtime: float = 0.0, size: int = 0) -> int:
         """Add chunks number ``start``... of one file WITHOUT touching the ones already there (long files are
@@ -140,6 +143,7 @@ class DocumentIndex:
             ids.append(chunk_id(user_id, device_id, path, i))
         return await self.store.add_documents(texts, metas, ids)
 
+    @traced("document_index.remove", attrs=lambda self, user_id, device_id, *, paths=(), **k: {"device_id": device_id, "path_count": len(paths)})
     async def remove(self, user_id: str, device_id: str, *, paths: Sequence[str] = (),
                      prefix: Optional[str] = None) -> int:
         """Remove files' chunks (exact paths, a folder prefix, or everything of that device)."""
@@ -180,6 +184,7 @@ class DocumentIndex:
         return {r["metadata"]["path"]: {"mtime": r["metadata"].get("mtime", 0), "size": r["metadata"].get("size", 0)}
                 for r in rows if r["metadata"].get("path")}
 
+    @traced("document_index.search", attrs=lambda self, user_id, query, *, limit=5, **k: {"limit": limit, "query_chars": len(query or "")}, result=lambda out: {"result_count": len(out)})
     async def search(self, user_id: str, query: str, *, limit: int = 5,
                      policies: Mapping[str, Mapping[str, Any]]) -> List[Dict[str, Any]]:
         """Top matches among the user's devices in ``policies`` (device_id -> current path policy).
