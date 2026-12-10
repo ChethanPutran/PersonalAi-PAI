@@ -13,7 +13,9 @@ import 'channels/log_streaming.dart';
 import 'terminal/terminal_api.dart';
 import 'ui/terminal/open_terminal.dart';
 import 'ui/channels/start_log_sheet.dart';
+import 'ui/notes/notes_screen.dart';
 import 'ui/watches/watches_screen.dart';
+import 'notes/notes_api.dart';
 import 'watch/watch_api.dart';
 import 'ui/transfers/transfers_screen.dart';
 import 'ui/documents/documents_screen.dart';
@@ -231,6 +233,13 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => WatchesScreen(
             api: HttpWatchApi(api), channels: channelApi, devices: () => _deviceRepository?.devices ?? const [])));
+  }
+
+  /// The user's notes (read-only; adding one is done by asking PAI).
+  void _openNotes() {
+    final context = _navigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => NotesScreen(api: HttpNotesApi(api))));
   }
 
   void _openTransfers() {
@@ -1406,7 +1415,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         service: _taskService!,
         live: _taskEventStream,
       ),
-      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments, onOpenLiveLog: _openLiveLog, onOpenTerminal: _openTerminal, onOpenWatches: _openWatches),
+      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments, onOpenLiveLog: _openLiveLog, onOpenTerminal: _openTerminal, onOpenWatches: _openWatches, onOpenNotes: _openNotes),
       PluginsScreen(
         manager: _pluginManager!,
         deviceRepository: _deviceRepository!,
