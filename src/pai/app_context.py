@@ -84,6 +84,7 @@ class PAIAppContext:
     terminal: Optional[Any] = None                 # TerminalService: live shell on a device, opened by the owner (pai.terminal)
     channels: Optional[Any] = None                 # ChannelService: live log channels, started by the user in the app (pai.channels)
     crash_reports: Optional[Any] = None            # CrashReportStore: redacted tracebacks devices upload after a crash
+    notes: Optional[Any] = None                    # NoteStore: the user's notes, read-only through GET /notes (pai.notes)
     watches: Optional[Any] = None                  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
     updates: Optional[object] = None               # pai.updates.UpdateService (automatic updates)
     model_registry: Optional[ModelRegistry] = None  # config/models.yaml (capabilities + prices)
@@ -559,6 +560,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         agents=agent_runtime,
         admin_ai=admin_ai,
         watches=watch_service,
+        notes=note_store,
         crash_reports=CrashReportStore(_Path("data/crash_reports")),
         transfers=transfer_service,
         channels=channel_service,
