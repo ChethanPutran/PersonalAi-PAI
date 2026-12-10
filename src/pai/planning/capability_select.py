@@ -54,6 +54,12 @@ SYNONYMS: Dict[str, str] = {
     "desktop": "desktop wallpaper window windows workspace",
 }
 
+# Words that always bring a family in, however it ranks: "notify me when it arrives" ends many plans, and a family that
+# loses the top-N race would leave the planner to misuse schedule.create for it.
+ALSO_WHEN: Dict[str, str] = {
+    "notifications": "notify notified notification alert",
+}
+
 _WORD = re.compile(r"[a-z0-9]+")
 _STOP = frozenset(
     "a an the to of in on at for and or is it me my i you your do does did can could would please "
@@ -160,6 +166,10 @@ def select_capabilities(
     for cid in all_ids:
         if cid.startswith(ALWAYS_PREFIXES):
             chosen.add(cid)
+    goal_stems = set(goal_tokens)
+    for fam, words in ALSO_WHEN.items():
+        if goal_stems & set(tokens(words)):
+            chosen.update(c for c in all_ids if _family(c) == fam)
     chosen.update(c for c in sticky if c in capabilities)
 
     if len(chosen) >= len(all_ids) - 2:

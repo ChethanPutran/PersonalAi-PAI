@@ -218,3 +218,16 @@ def test_a_json_mistake_is_corrected_without_showing_the_full_capability_list():
     dec = D([t("task_1", "time.now")])
     asyncio.run(_planner_with_verifier(dec, _unknown_cap).create_plan("what time is it", {"user_id": "u"}))
     assert [c["show_all"] for c in dec.calls] == [False, False]
+
+
+def test_a_path_taken_from_a_listing_is_hinted_once_then_the_user_is_asked():
+    from pai.planning.goal_decomposer import PlanValidationError
+    class D(_Decomposer):
+        async def decompose(self, goal, context=None, *, _show_all=False):
+            self.calls.append({"feedback": (context or {}).get("plan_feedback"), "show_all": _show_all})
+            raise PlanValidationError("Task task_2: 'path' names a file, so it takes a file from an earlier task (x), not text")
+    dec = D()
+    plan = asyncio.run(_planner_with_verifier(dec, _unknown_cap).create_plan("read the 3 biggest logs", {"user_id": "u"}))
+    assert len(dec.calls) == 2                                          # not three identical rejections
+    assert "ask the user for the exact paths" in dec.calls[1]["feedback"][0]
+    assert [x.capability for x in plan.tasks] == ["chat.ask"] and plan.metadata["asked"] == "file_choice"

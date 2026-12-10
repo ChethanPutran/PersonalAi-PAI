@@ -289,3 +289,13 @@ def test_widen_adds_only_the_family_named_by_a_miss():
     wide = widen(shown, caps, ["files.create"])
     assert set(wide) == {"files.read", "files.create", "transfer.send"}      # no web, no maps
     assert named_in(["task_2: takes a file from files.create or nothing.known"], caps) == ["files.create"]
+
+
+def test_notify_always_brings_the_notifications_family_in():
+    from pai.planning.capability_select import select_capabilities
+    caps = {c: {"description": "x"} for c in (
+        [f"files.op{i}" for i in range(6)] + [f"transfer.op{i}" for i in range(4)] + [f"watch.op{i}" for i in range(4)]
+        + [f"text.op{i}" for i in range(3)] + ["notifications.send", "notifications.read", "maps.geocode", "web.search",
+                                               "calc.eval", "time.now", "chat.reply", "schedule.create"])}
+    sel = select_capabilities("send the file to my phone and notify me when it arrives", caps, top_families=2)
+    assert "notifications.send" in sel.ids
