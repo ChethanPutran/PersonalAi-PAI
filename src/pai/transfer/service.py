@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
+import inspect
 import os
 import re
 import shutil
@@ -13,6 +15,8 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol, Tuple
 
 from loguru import logger
+
+from pai.observability.tracer import get_tracer, lifecycle_trace_id
 
 MAX_BYTES = 1024 ** 3                        # 1 GiB per file
 MAX_CHUNK = 16 * 1024 * 1024                 # one PUT
@@ -80,6 +84,34 @@ def _sha256_file(path: Path) -> str:
         for block in iter(lambda: f.read(1024 * 1024), b""):
             h.update(block)
     return h.hexdigest()
+
+
+def _traced(name: str):
+    """Run a transfer command as a span of that transfer's own trace (no-op when the transfer is unknown)."""
+    def deco(fn):
+        sig = inspect.signature(fn)
+
+        @functools.wraps(fn)
+        async def wrapper(self, *args, **kwargs):
+            rec = self._t.get(sig.bind(self, *args, **kwargs).arguments.get("tid"))
+            if rec is None:
+                return await fn(self, *args, **kwargs)
+            tracer = get_tracer()
+            rec["_in_span"] = True
+            try:
+                with tracer.resume(lifecycle_trace_id("transfer", rec["id"])):
+                    async with tracer.span(name, transfer_id=rec["id"]) as span:
+                        try:
+                            return await fn(self, *args, **kwargs)
+                        finally:
+                            span.set_attribute("transfer_status", rec["status"])
+                            span.set_attribute("received_bytes", rec.get("received"))
+                            span.set_attribute("chunk_count", rec.get("_chunks", 0))
+            finally:
+                rec.pop("_in_span", None)
+                self._close_trace(rec)
+        return wrapper
+    return deco
 
 
 class TransferService:
@@ -224,6 +256,23 @@ class TransferService:
         self._tick(rec, "down", sent)
         await self._push(rec)
 
+    def _open_trace(self, rec: Dict[str, Any], route: str) -> None:
+        """One trace per transfer, across every request the two devices and the app make about it."""
+        rec["_trace_at"] = get_tracer().open_lifecycle(
+            lifecycle_trace_id("transfer", rec["id"]), "transfer.run",
+            {"user_id": rec["user_id"], "transfer_id": rec["id"], "from_device_id": rec["from_device"],
+             "to_device_id": rec["to_device"], "route": route})
+
+    def _close_trace(self, rec: Dict[str, Any]) -> None:
+        closing = rec.pop("_closing", None)
+        if closing is None:
+            return
+        get_tracer().close_lifecycle(
+            lifecycle_trace_id("transfer", rec["id"]), "transfer.run", started_at=rec.get("_trace_at"),
+            error=closing["error"], status=closing["status"],
+            attributes={"transfer_status": closing["transfer_status"], "size_bytes": rec.get("size"),
+                        "received_bytes": rec.get("received"), "chunk_count": rec.get("_chunks", 0)})
+
     def _own(self, user_id: str, tid: str) -> Dict[str, Any]:
         rec = self._t.get(tid)
         if rec is None or rec["user_id"] != user_id:
@@ -288,6 +337,7 @@ class TransferService:
                    "created_at": now, "updated_at": now, "started_at": now, "finished_at": None,
                    "down_sent": 0, "speed": None, "_win": None, "_pushed_at": None}
             self._t[rec["id"]] = rec
+            self._open_trace(rec, "device_to_server" if to_server else "device_to_device")
         try:
             await self._devices.send(from_device, {"type": "transfer.upload", "transfer_id": rec["id"], "path": path,
                                                    "max_bytes": self._max})
@@ -332,6 +382,7 @@ class TransferService:
                    "received": art.size, "saved_as": None, "error": None, "created_at": now, "updated_at": now,
                    "started_at": now, "finished_at": None, "down_sent": 0, "speed": None, "_win": None, "_pushed_at": None}
             self._t[rec["id"]] = rec
+            self._open_trace(rec, "server_to_device")
         try:
             await asyncio.to_thread(shutil.copyfile, art.path, self._blob(rec["id"]))   # the artifact stays for its TTL
             os.chmod(self._blob(rec["id"]), 0o600)
@@ -350,6 +401,7 @@ class TransferService:
         if device_id != want:
             raise TransferError("this transfer is not for this device", 403)
 
+    @_traced("transfer.begin")
     async def begin(self, user_id: str, device_id: Optional[str], tid: str, *, size: int, sha256: str, filename: str) -> Dict[str, Any]:
         rec = self._own(user_id, tid)
         self._role(rec, device_id, "source")
@@ -388,11 +440,13 @@ class TransferService:
         with open(blob, "ab") as f:
             f.write(data)
         rec["received"] = have + len(data)
+        rec["_chunks"] = rec.get("_chunks", 0) + 1            # counted, not traced one by one (thousands per file)
         rec["updated_at"] = self._clock()
         self._tick(rec, "up", rec["received"])
         await self._push(rec)
         return rec["received"]
 
+    @_traced("transfer.finish_upload")
     async def finish_upload(self, user_id: str, device_id: Optional[str], tid: str) -> Dict[str, Any]:
         rec = self._own(user_id, tid)
         self._role(rec, device_id, "source")
@@ -442,6 +496,7 @@ class TransferService:
             raise TransferError("the file is no longer available", 410)
         return blob, rec["size"]
 
+    @_traced("transfer.complete")
     async def complete(self, user_id: str, device_id: Optional[str], tid: str, saved_as: Optional[str]) -> Dict[str, Any]:
         rec = self._own(user_id, tid)
         self._role(rec, device_id, "destination")
@@ -451,6 +506,7 @@ class TransferService:
         await self._finish(rec, "done", None)
         return self.view(rec)
 
+    @_traced("transfer.fail")
     async def fail(self, user_id: str, device_id: Optional[str], tid: str, reason: str) -> Dict[str, Any]:
         rec = self._own(user_id, tid)
         if device_id not in (rec["from_device"], rec["to_device"]):
@@ -460,6 +516,7 @@ class TransferService:
         await self._finish(rec, "failed", (reason or "the device reported a failure")[:300])
         return self.view(rec)
 
+    @_traced("transfer.cancel")
     async def cancel(self, user_id: str, tid: str) -> Dict[str, Any]:
         rec = self._own(user_id, tid)
         if rec["status"] in ACTIVE:
@@ -469,6 +526,10 @@ class TransferService:
     # ------------------------------------------------------------------ housekeeping
     async def _finish(self, rec: Dict[str, Any], status: str, error: Optional[str], *, notify: bool = True) -> None:
         rec.update(status=status, error=error, updated_at=self._clock(), finished_at=self._clock())
+        rec["_closing"] = {"error": error, "status": {"done": "completed", "cancelled": "cancelled"}.get(status, "failed"),
+                           "transfer_status": status}
+        if not rec.get("_in_span"):                    # inside a command's span the trace is closed after the span ends
+            self._close_trace(rec)
         await self._push(rec, force=True)
         try:
             self._blob(rec["id"]).unlink(missing_ok=True)                # the relay copy never outlives the transfer

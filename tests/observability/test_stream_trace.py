@@ -99,3 +99,4 @@ async def test_outside_a_trace_nothing_is_recorded_and_the_stream_still_works():
     set_tracer(Tracer(store))
     got = [c async for c in _router(FakeProvider([LLMStreamChunk(delta="x")])).stream_request(_req())]
     assert [c.delta for c in got] == ["x"] and store.get_trace("tr") == []
+

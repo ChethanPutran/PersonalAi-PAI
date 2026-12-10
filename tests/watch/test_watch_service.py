@@ -382,3 +382,50 @@ async def test_a_failing_store_delete_does_not_break_the_sweep():
     svc._store.delete = boom
     clock.advance(days=31)
     await svc.sweep()                                         # must not raise
+
+
+# ---------------------------------------------------------------- one trace per watch
+
+@pytest.fixture
+def traces():
+    from pai.observability.store import TraceStore
+    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    before, store = get_tracer(), TraceStore(persist_dir=None)
+    set_tracer(Tracer(store))
+    yield store
+    set_tracer(before)
+
+
+@pytest.mark.asyncio
+async def test_a_watch_is_one_trace_that_records_changes_not_every_sample(traces):
+    svc, _, _, _ = make()
+    w = await svc.create("u1", device_id="srv", name="LLM training", spec=SPEC)
+    for _ in range(5):
+        await svc.on_report("srv", {"watch_id": w["id"], "condition": "ok"})          # routine samples
+    await svc.on_report("srv", {"watch_id": w["id"], "condition": "finished", "detail": "the process exited"})
+    ev = traces.get_trace(f"watch_{w['id']}")
+    assert (ev[0].kind, ev[0].name) == ("trace.start", "watch.run")
+    assert ev[0].attributes["watches_log"] is True and "train.log" not in repr([e.attributes for e in ev])    # never the path
+    spans = [e.name for e in ev if e.kind == "span.end"]
+    assert spans.count("watch.event") == 1 and "watch.notify" in spans and "watch.create" in spans
+    end = ev[-1]
+    assert end.kind == "trace.end" and end.attributes["status"] == "completed"
+    assert end.attributes["watch_status"] == "finished" and end.attributes["report_count"] == 6
+
+
+@pytest.mark.asyncio
+async def test_stopping_a_watch_ends_its_trace_cancelled(traces):
+    svc, *_ = make()
+    w = await svc.create("u1", device_id="srv", name="x", spec=SPEC)
+    await svc.stop("u1", w["id"])
+    assert traces.get_summary(f"watch_{w['id']}").status == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_a_lost_device_is_a_span_of_the_watch_trace(traces):
+    svc, _, _, clock = make()
+    w = await svc.create("u1", device_id="srv", name="x", spec=SPEC)
+    clock.advance(seconds=300)
+    await svc.sweep()
+    lost = [e for e in traces.get_trace(f"watch_{w['id']}") if e.kind == "span.end" and e.name == "watch.event"]
+    assert [e.attributes["event"] for e in lost] == ["lost"] and traces.get_summary(f"watch_{w['id']}").status == "running"

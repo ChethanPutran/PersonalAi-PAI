@@ -438,3 +438,50 @@ async def test_both_devices_need_the_files_plugin_before_a_transfer_starts(env, 
     assert "Files plugin" in str(e.value) and not devs.sent
     have["phone"] = True
     assert (await start(svc))["status"] == "requested"
+
+
+# ------------------------------------------------------------------ one trace per transfer
+
+@pytest.fixture
+def traces():
+    from pai.observability.store import TraceStore
+    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    before, store = get_tracer(), TraceStore(persist_dir=None)
+    set_tracer(Tracer(store))
+    yield store
+    set_tracer(before)
+
+
+@pytest.mark.asyncio
+async def test_a_transfer_is_one_trace_across_all_its_requests(env, traces):
+    svc, devs, note, _, d = env
+    v = await start(svc)
+    await upload(svc, v["id"])
+    await svc.complete("u1", "phone", v["id"], "/home/me/x")
+    ev = traces.get_trace(f"transfer_{v['id']}")
+    assert (ev[0].kind, ev[0].name) == ("trace.start", "transfer.run")
+    assert ev[0].attributes["from_device_id"] == "srv" and ev[0].attributes["route"] == "device_to_device"
+    spans = [e.name for e in ev if e.kind == "span.end"]
+    assert spans == ["transfer.begin", "transfer.finish_upload", "transfer.complete"]          # chunks are counted, not spans
+    end = ev[-1]
+    assert end.kind == "trace.end" and end.attributes["status"] == "completed" and end.attributes["transfer_status"] == "done"
+    assert end.attributes["chunk_count"] == 1 and end.attributes["received_bytes"] == len(DATA)
+    assert "/home/me" not in repr([e.attributes for e in ev])                                  # no paths in the trace
+
+
+@pytest.mark.asyncio
+async def test_a_checksum_failure_ends_the_trace_failed_with_the_reason(env, traces):
+    svc, *_ = env
+    v = await start(svc)
+    with pytest.raises(TransferError):
+        await upload(svc, v["id"], sha="0" * 64)
+    s = traces.get_summary(f"transfer_{v['id']}")
+    assert s.status == "failed" and s.error_count >= 1
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_transfer_ends_the_trace_cancelled(env, traces):
+    svc, *_ = env
+    v = await start(svc)
+    await svc.cancel("u1", v["id"])
+    assert traces.get_summary(f"transfer_{v['id']}").status == "cancelled"
