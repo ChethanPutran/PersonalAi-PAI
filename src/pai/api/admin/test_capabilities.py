@@ -112,3 +112,8 @@ def build_admin_test_capabilities(task_manager: Any) -> List[BuiltinCapability]:
                           _schema(StreamParams), _stream, PAUSABLE,
                           task_type=TaskType.STREAM),
     ]
+
+from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
+
+PLUGIN = BuiltinPlugin(id="admin_test", title="Admin test helpers", prefixes=("admin.test.",), requires=("admin_test_task_manager",),
+                       build=lambda deps: build_admin_test_capabilities(deps["admin_test_task_manager"]))

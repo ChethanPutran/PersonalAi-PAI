@@ -124,3 +124,8 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
             parameters={"type": "object", "properties": watch_id, "required": ["watch_id"]},
             output=_view, handler=_stop),
     ]
+
+from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
+
+PLUGIN = BuiltinPlugin(id="watch", title="Watchers", requires=("watch_service",),
+                       build=lambda deps: build_watch_capabilities(deps["watch_service"]))

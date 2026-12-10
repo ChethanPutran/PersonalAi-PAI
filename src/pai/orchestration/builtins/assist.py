@@ -251,3 +251,14 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
             output={"type": "object", "properties": {"from": _MOMENT, "to": _MOMENT}},
             handler=_time_convert),
     ]
+
+from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
+
+PLUGIN = BuiltinPlugin(
+    id="assist", title="Assistant helpers",
+    prefixes=("plugin.", "capability.", "account.", "usage.", "request.", "memory.", "calc.", "time."),
+    requires=("plugin_manager", "capability_router", "device_manager", "memory_manager", "session_factory"),
+    build=lambda deps: build_assist_capabilities(
+        plugin_manager=deps["plugin_manager"], capability_router=deps["capability_router"], device_manager=deps["device_manager"],
+        memory_manager=deps["memory_manager"], session_factory=deps["session_factory"],
+        get_cost_tracker=deps.get("get_cost_tracker") or (lambda: None), get_usage_guard=deps.get("get_usage_guard") or (lambda: None)))

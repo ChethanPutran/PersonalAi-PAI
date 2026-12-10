@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from pai.orchestration.builtin_capabilities import BuiltinCapability
+from pai.orchestration.builtin_plugins import BuiltinPlugin
 
 
 def build_device_capabilities(device_manager) -> list[BuiltinCapability]:
@@ -51,3 +52,7 @@ def build_device_capabilities(device_manager) -> list[BuiltinCapability]:
             handler=_list,
         ),
     ]
+
+
+PLUGIN = BuiltinPlugin(id="device", title="Devices", requires=("device_manager",),
+                       build=lambda deps: build_device_capabilities(deps["device_manager"]))

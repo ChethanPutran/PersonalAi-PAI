@@ -69,3 +69,10 @@ def build_vision_capabilities(llm: Any, artifacts: Optional[ArtifactStore], *, g
         output=OUTPUT, handler=_describe, timeout_seconds=90,
         requires_confirmation=True,
         confirmation_reason="Send this image to the AI model so it can describe it")]
+
+from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
+
+PLUGIN = BuiltinPlugin(
+    id="vision", title="Vision", prefixes=("image.",), requires=("llm", "artifact_store"),
+    build=lambda deps: build_vision_capabilities(deps["llm"], deps["artifact_store"], guard=deps.get("prompt_guard"),
+                                                 registry=deps.get("model_registry")))

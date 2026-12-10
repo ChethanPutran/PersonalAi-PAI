@@ -9,7 +9,6 @@ from typing import Any, AsyncIterator, Callable, Optional
 from fastapi import FastAPI, Request, WebSocket
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pai.agent.builtins import build_agent_capabilities
 from pai.agent.runtime import AgentRuntime
 from pai.agent.store import SqlAgentStore
 from pai.agent.sources import OrchestratorCapabilitySource, RouterLLMClient, guard_filters
@@ -20,11 +19,9 @@ from pai.executors.builtin import BuiltinExecutor
 from pai.executors.builtin import BuiltinExecutor
 from pai.notifications.push_service import PushService
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
-from pai.orchestration.builtins.schedule import build_schedule_capabilities
-from pai.orchestration.builtins.tasks import build_task_capabilities
-from pai.orchestration.builtins.devices import build_device_capabilities
+from pai.orchestration.builtin_plugins import BuiltinPluginSet
+from pai.orchestration.builtin_plugin_list import ALL_BUILTIN_PLUGINS
 from pai.scheduler.validation import ScheduleValidator
-from pai.orchestration.builtins.schedule import build_schedule_capabilities
 from pai.orchestration.execution_context import ContextManager
 from pai.orchestration.device_selector import DeviceSelector
 from pai.planning.planner import Planner
@@ -301,26 +298,6 @@ def create_app_context(config: Config) -> PAIAppContext:
     )
 
     
-    for cap in build_schedule_capabilities(
-        session_factory=database.sessionmaker,
-        scheduler_service=scheduler_service,
-        validator=schedule_validator,
-    ):
-        builtin_registry.register(cap)
-
-    for cap in build_task_capabilities(task_manager):
-        builtin_registry.register(cap)
-
-    for cap in build_device_capabilities(device_manager):
-        builtin_registry.register(cap)
-
-    # Device-free admin.test.* capabilities (sleep/echo/fail/stream) — dev/test environments only.
-    if config.admin.test_capabilities:
-        from pai.api.admin.test_capabilities import build_admin_test_capabilities
-        for cap in build_admin_test_capabilities(task_manager):
-            builtin_registry.register(cap)
-
-        
     # Executor — registered under the name the router will route to
     builtin_executor = BuiltinExecutor(builtin_registry)
     executor_manager.register(builtin_executor)
@@ -375,12 +352,9 @@ def create_app_context(config: Config) -> PAIAppContext:
         # a push when an agent asks something, finishes or fails (the app may be closed)
         notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager),
     )
-    for cap in build_agent_capabilities(agent_runtime):     # lets the planner start/steer agents
-        builtin_registry.register(cap)
 
     # Watchers: "tell me when my training finishes or breaks". The device checks locally; the server keeps the
     # latest sample, answers "how is it going?" and sends the push notifications.
-    from pai.watch.builtins import build_watch_capabilities
     from pai.watch.service import WatchService
     from pai.watch.store import SqlWatchStore
     watch_service = WatchService(
@@ -388,12 +362,9 @@ def create_app_context(config: Config) -> PAIAppContext:
         context_retention_hours=config.watch.failure_context_retention_hours,
         finished_retention_days=config.watch.finished_retention_days,
         notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager))
-    for cap in build_watch_capabilities(watch_service):
-        builtin_registry.register(cap)
 
     # File transfer between the user's devices (relayed, resumable, checked on both ends). Asks the user first.
     from pathlib import Path as _Path
-    from pai.transfer.builtins import build_transfer_capabilities
     from pai.transfer.service import TransferService
     from pai.documents.index import FILES_PLUGIN_IDS
 
@@ -459,20 +430,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         provider=_server_provider(ms_cfg, config.secrets.provisioner_token))
     device_manager.on_activity(managed_servers.touch)
 
-    transfer_caps = build_transfer_capabilities(transfer_service, artifact_store)
-    for cap in transfer_caps:
-        builtin_registry.register(cap)
-    task_manager.confirming_builtins.update({c.id: c.confirmation_reason for c in transfer_caps if c.requires_confirmation})
 
-    from pai.orchestration.builtins.text import build_text_capabilities
-    for cap in build_text_capabilities(llm_router, guard=prompt_guard):
-        builtin_registry.register(cap)
-
-    from pai.vision.builtins import build_vision_capabilities
-    vision_caps = build_vision_capabilities(llm_router, artifact_store, guard=prompt_guard, registry=model_registry)
-    for cap in vision_caps:
-        builtin_registry.register(cap)
-    task_manager.confirming_builtins.update({c.id: c.confirmation_reason for c in vision_caps if c.requires_confirmation})
 
     # File staging for task references (orchestration.task_reference_file_staging) needs the transfer service built above.
     refs_cfg = config.orchestration
@@ -483,7 +441,6 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     # Document search (RAG over the folders the user allowed in the files plugin): devices upload text chunks,
     # the backend embeds and searches them (own collection; never mixed into memory).
-    from pai.documents.builtins import build_document_capabilities
     from pai.documents.index import DocumentIndex
     from pai.documents.service import DocumentService
     from pai.documents.uploads import DocumentUploads
@@ -498,36 +455,33 @@ def create_app_context(config: Config) -> PAIAppContext:
     from pai.generation.service import GenerationService
     generation = GenerationService(config.generation, config.secrets, llm_provider=str(getattr(config.llm_provider.provider, "value", config.llm_provider.provider)),
                                    cost_tracker=cost_tracker, usage_guard=usage_guard)
-    for cap in build_document_capabilities(document_service, llm=llm_router, guard=prompt_guard, generation=generation, ocr=config.ocr,
-                                           timezone=str(getattr(config.app.timezone, "value", config.app.timezone))):
-        builtin_registry.register(cap)
-        if cap.requires_confirmation:
-            task_manager.confirming_builtins[cap.id] = cap.confirmation_reason
 
     # Web search (six switchable providers), maps (OSM or Google) and notes (database or files): built-in plugins the user must enable.
-    from pai.notes.plugin import build_notes_capabilities
     from pai.notes.store import build_note_store
-    from pai.websearch.plugin import build_web_search_capabilities
     from pai.websearch.service import WebSearchService
     web_search = WebSearchService(config.web_search, config.secrets)
     note_store = build_note_store(config.notes, database.sessionmaker)
-    from pai.maps.plugin import build_maps_capabilities
     from pai.maps.service import MapsService
     maps = MapsService(config.maps, config.secrets)
-    for cap in [*build_web_search_capabilities(web_search),
-                *build_maps_capabilities(maps, timezone=str(getattr(config.app.timezone, "value", config.app.timezone))),
-                *build_notes_capabilities(note_store, max_chars=config.notes.max_chars_per_note)]:
-        builtin_registry.register(cap)
-        if cap.requires_confirmation:
-            task_manager.confirming_builtins[cap.id] = cap.confirmation_reason
-
-    from pai.orchestration.builtins.assist import build_assist_capabilities
-    for cap in build_assist_capabilities(
-            plugin_manager=plugin_manager, capability_router=capability_router, device_manager=device_manager,
-            memory_manager=memory_manager, session_factory=database.sessionmaker,
-            get_cost_tracker=lambda: getattr(orchestrator.planner.llm, "cost_tracker", None),
-            get_usage_guard=lambda: usage_guard):
-        builtin_registry.register(cap)
+    # Every family of backend capabilities, registered in one place (pai.orchestration.builtin_plugins). A family whose
+    # service is missing is skipped and logged.
+    builtin_plugins = BuiltinPluginSet(ALL_BUILTIN_PLUGINS)
+    builtin_report = builtin_plugins.install({
+        "session_factory": database.sessionmaker, "scheduler_service": scheduler_service,
+        "schedule_validator": schedule_validator, "task_manager": task_manager, "device_manager": device_manager,
+        "llm": llm_router, "prompt_guard": prompt_guard, "agent_runtime": agent_runtime, "watch_service": watch_service,
+        "artifact_store": artifact_store, "transfer_service": transfer_service, "model_registry": model_registry, "document_service": document_service,
+        "generation": generation, "ocr": config.ocr, "web_search": web_search, "maps": maps,
+        "note_store": note_store, "notes_max_chars": config.notes.max_chars_per_note,
+        "timezone": str(getattr(config.app.timezone, "value", config.app.timezone)),
+        "plugin_manager": plugin_manager, "capability_router": capability_router, "memory_manager": memory_manager,
+        "get_cost_tracker": lambda: getattr(orchestrator.planner.llm, "cost_tracker", None),
+        "get_usage_guard": lambda: usage_guard,
+        # device-free admin.test.* capabilities: dev/test environments only
+        "admin_test_task_manager": task_manager if config.admin.test_capabilities else None,
+    }, builtin_registry)
+    task_manager.confirming_builtins.update(
+        {c.id: c.confirmation_reason for c in builtin_registry.list_all() if c.requires_confirmation})
 
     session_manager = SessionManager(session_factory=database.factory)
 

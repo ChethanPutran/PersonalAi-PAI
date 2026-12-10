@@ -214,3 +214,8 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> Li
                                "format": {"type": "string", "enum": ["markdown", "json"], "default": "markdown"}}), _export),
     ]
     return [replace(c, plugin_id=NOTES_PLUGIN_ID, requires_user_enable=True) for c in caps]
+
+from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
+
+PLUGIN = BuiltinPlugin(id="notes", title="Notes", requires=("note_store",),
+                       build=lambda deps: build_notes_capabilities(deps["note_store"], max_chars=deps.get("notes_max_chars", 20_000)))

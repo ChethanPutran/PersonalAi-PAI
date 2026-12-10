@@ -158,3 +158,19 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
                                                                 "description": "A file from an earlier task."}},
                     "required": ["file"]},
         handler=_inspect)] if artifacts is not None else [])
+
+
+from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
+
+
+def _only(prefix: str):
+    def build(deps):
+        return [c for c in build_transfer_capabilities(deps["transfer_service"], deps.get("artifact_store")) if c.id.startswith(prefix)]
+    return build
+
+
+# Two families from one factory: moving files between devices, and files the server holds for tasks.
+TRANSFER_PLUGIN = BuiltinPlugin(id="transfer", title="File transfer", requires=("transfer_service",), build=_only("transfer."))
+ARTIFACT_PLUGIN = BuiltinPlugin(id="artifact", title="Server-held files", requires=("transfer_service", "artifact_store"),
+                                build=_only("artifact."))
+

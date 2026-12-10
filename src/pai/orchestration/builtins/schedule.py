@@ -7,6 +7,7 @@ from typing import Any, Dict
 from zoneinfo import ZoneInfo
 
 from pai.orchestration.builtin_capabilities import BuiltinCapability
+from pai.orchestration.builtin_plugins import BuiltinPlugin
 from pai.scheduler.validation import (
     REMINDER_CAPABILITY, ScheduleSpec, ScheduleValidationError, ScheduleValidator,
 )
@@ -267,3 +268,9 @@ def build_schedule_capabilities(
             handler=_delete,
         ),
     ]
+
+
+PLUGIN = BuiltinPlugin(
+    id="schedule", title="Schedules", requires=("session_factory", "scheduler_service"),
+    build=lambda deps: build_schedule_capabilities(
+        session_factory=deps["session_factory"], scheduler_service=deps["scheduler_service"], validator=deps.get("schedule_validator")))
