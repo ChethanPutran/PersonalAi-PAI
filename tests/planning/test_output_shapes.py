@@ -146,7 +146,8 @@ def test_the_shipped_plugins_declare_shapes_that_the_planner_can_check(plugin, c
 def test_the_android_files_plugin_reads_text_not_content():
     # The two Files plugins differ here (android: `text`, server/linux: `content`); each declares what it returns.
     android = Path("plugin_registry/plugins/files")
-    newest = sorted(android.iterdir(), key=lambda p: tuple(int(x) for x in p.name.split(".")))[-1]
+    versions = [p for p in android.iterdir() if (p / "android" / "manifest.json").exists()]     # a version may be Linux-only
+    newest = sorted(versions, key=lambda p: tuple(int(x) for x in p.name.split(".")))[-1]
     droid = PluginManifest.model_validate(json.loads((newest / "android" / "manifest.json").read_text()))
     shape = droid.capability_schemas["files.read"]["output"]
     assert output_reference_problem(shape, "/text", "string") is None

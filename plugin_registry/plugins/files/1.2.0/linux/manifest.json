@@ -1,0 +1,844 @@
+{
+  "schemaVersion": 1,
+  "id": "files",
+  "name": "Files",
+  "type": "native",
+  "version": "1.2.0",
+  "description": "Read, write, and manage files within allowed roots.",
+  "author": "PAI",
+  "license": "MIT",
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.files",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/libpai_files.so",
+      "entrypoint": "pai_plugin_module_create"
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "desktop"
+  ],
+  "permissions": [
+    "filesystem"
+  ],
+  "metadata": {
+    "allowedRoots": [
+      "~/Documents",
+      "~/Downloads",
+      "~/Pictures",
+      "~/Videos",
+      "~/Desktop",
+      "/tmp/pai",
+      "/data/pai"
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "files.list",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "List directory contents. Returns one entry per line: path\\ttype\\tsize\\tmodified. To pick files (the largest, the newest, only logs) use sort, order, pattern, type and limit here instead of listing everything: sort size with limit 3 returns the 3 biggest, and the result is the answer.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean",
+            "default": false
+          },
+          "limit": {
+            "type": "integer",
+            "default": 500
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "name",
+              "size",
+              "modified",
+              "changed",
+              "type",
+              "extension"
+            ],
+            "description": "Sort the entries by this. Without it, entries come by name."
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "description": "Default: desc for size, modified and changed (biggest / newest first), asc otherwise."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Only names matching this glob, case-insensitive, e.g. *.log."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "any",
+              "file",
+              "dir"
+            ],
+            "default": "any"
+          },
+          "min_size": {
+            "type": "integer",
+            "description": "Only files at least this many bytes."
+          },
+          "max_size": {
+            "type": "integer",
+            "description": "Only files at most this many bytes."
+          },
+          "modified_after": {
+            "type": "string",
+            "description": "Only entries modified after this: 2026-12-01, 2026-12-01T10:30:00 (UTC) or epoch seconds."
+          },
+          "modified_before": {
+            "type": "string",
+            "description": "Only entries modified before this (same formats)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "string",
+            "description": "one line per entry: name, type, size in bytes and modified time (UTC) separated by tabs. Text to read, not a list to take paths from."
+          }
+        }
+      }
+    },
+    {
+      "id": "files.read",
+      "permissions": [
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "description": "Read a file's contents as text. Max 1 MB (10 MB hard cap). For a big file use tail (last N lines), head (first N lines) or offset + length instead of reading it all.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "maxBytes": {
+            "type": "integer",
+            "default": 1048576
+          },
+          "tail": {
+            "type": "integer",
+            "description": "Only the last N lines (works on files too big to read whole, e.g. logs)."
+          },
+          "head": {
+            "type": "integer",
+            "description": "Only the first N lines."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Start at this byte; use with length."
+          },
+          "length": {
+            "type": "integer",
+            "description": "Read this many bytes from offset."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "content": {
+            "type": "string"
+          },
+          "encoding": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.write",
+      "description": "Write content to a file. Creates parent dirs.",
+      "requireConfirmation": true,
+      "confirmationReason": "Writing to files can be sensitive. Please confirm that you want to write to a file.",
+      "precondition": {
+        "type": "pathInRoots",
+        "field": "path",
+        "allowedRootsRef": "metadata.allowedRoots"
+      },
+      "permissions": [
+        "filesystem"
+      ],
+      "confirmationPreview": {
+        "fields": [
+          "command"
+        ],
+        "maxChars": 500
+      },
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "append": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      }
+    },
+    {
+      "id": "files.stat",
+      "permissions": [
+        "filesystem"
+      ],
+      "description": "Get file metadata (size, modified time, is_dir, is_file).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "exists": {
+            "type": "boolean"
+          },
+          "is_dir": {
+            "type": "boolean"
+          },
+          "is_file": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "modified_epoch": {
+            "type": "integer"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "owner_uid": {
+            "type": "integer"
+          },
+          "changed_epoch": {
+            "type": "integer"
+          },
+          "modified": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.delete",
+      "permissions": [
+        "filesystem"
+      ],
+      "description": "Delete a file or directory. Use recursive=true for non-empty dirs.",
+      "requireConfirmation": true,
+      "confirmationReason": "Deleting files can be sensitive. Please confirm that you want to delete this file or directory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "id": "files.copy",
+      "permissions": [
+        "filesystem"
+      ],
+      "taskType": "one_shot",
+      "timeoutSeconds": 120,
+      "description": "Copy a file or directory. Creates destination dirs.",
+      "requireConfirmation": true,
+      "confirmationReason": "Copying files can be sensitive. Please confirm that you want to copy this file or directory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      }
+    },
+    {
+      "id": "files.move",
+      "permissions": [
+        "filesystem"
+      ],
+      "taskType": "one_shot",
+      "timeoutSeconds": 120,
+      "description": "Move/rename a file or directory.",
+      "requireConfirmation": true,
+      "confirmationReason": "Moving or renaming files can be sensitive. Please confirm that you want to move or rename this file or directory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      }
+    },
+    {
+      "id": "files.grep",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Search INSIDE a file, or every file under a folder, for text or a regular expression, on the device: only the matching lines come back (file:line: text), with optional context lines. Use it instead of reading logs to find errors.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Text to find (or a regular expression when regex is true)."
+          },
+          "regex": {
+            "type": "boolean"
+          },
+          "ignore_case": {
+            "type": "boolean"
+          },
+          "glob": {
+            "type": "string",
+            "description": "Only files whose name matches, e.g. *.log."
+          },
+          "context": {
+            "type": "integer",
+            "description": "Lines before and after each match, 0 to 5."
+          },
+          "max_matches": {
+            "type": "integer",
+            "default": 200
+          }
+        },
+        "required": [
+          "path",
+          "pattern"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "matches": {
+            "type": "integer"
+          },
+          "files_with_matches": {
+            "type": "integer"
+          },
+          "files_scanned": {
+            "type": "integer"
+          },
+          "files_skipped": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "description": "matching lines, one per line: file:line: text"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.mkdir",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Create a folder (and its parents unless parents is false). Succeeds when it already exists.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "parents": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.hash",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "The sha256 checksum of a file. Use it to check that a copy or a transfer is intact.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "sha256"
+            ],
+            "default": "sha256"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.diff",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Compare two files: whether they are identical and, for text files, a short unified diff of what changed.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "other": {
+            "type": "string",
+            "description": "The second file."
+          }
+        },
+        "required": [
+          "path",
+          "other"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "identical": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "other_size": {
+            "type": "integer"
+          },
+          "diff": {
+            "type": "string"
+          },
+          "diff_truncated": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.du",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "How much space a folder uses: total bytes, file and folder counts, and its biggest children (name, type, bytes, files).",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "top": {
+            "type": "integer",
+            "default": 20
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "total_bytes": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "folders": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "string",
+            "description": "one line per child: name, type, bytes, file count separated by tabs"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.archive",
+      "taskType": "one_shot",
+      "timeoutSeconds": 300,
+      "requireConfirmation": true,
+      "description": "Pack a file or folder into a tar.gz archive. Never overwrites: the destination must not exist. (tar.gz only on this device.)",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "tar.gz"
+            ],
+            "default": "tar.gz"
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.extract",
+      "taskType": "one_shot",
+      "timeoutSeconds": 300,
+      "requireConfirmation": true,
+      "description": "Unpack a tar.gz into a folder. Existing files are never overwritten; links, absolute and '..' names are skipped; size and file count are capped. (tar.gz only on this device.)",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "extracted": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "skipped_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "files.list sorts and filters by size and time; files.read takes tail, head, offset and length; files.stat reports more; new files.grep, files.mkdir, files.hash, files.diff, files.du, files.archive (tar.gz) and files.extract (tar.gz).",
+    "features": [
+      "files.list: sort, order, pattern, type, min_size, max_size, modified_after, modified_before; modified time column",
+      "files.read: tail, head, offset, length (big logs)",
+      "files.grep, files.du",
+      "files.mkdir, files.archive, files.extract (tar.gz)",
+      "files.hash (sha256), files.diff",
+      "files.stat: media type, mode, owner, changed and modified time"
+    ],
+    "fixes": [],
+    "breaking": []
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "allowedPaths": {
+        "type": "array",
+        "title": "Folders PAI may use",
+        "description": "PAI can list, read and (unless read-only) change files only inside these folders.",
+        "items": {
+          "type": "string"
+        },
+        "default": [
+          "~/Documents",
+          "~/Downloads",
+          "~/Pictures",
+          "~/Videos",
+          "~/Desktop",
+          "/tmp/pai",
+          "/data/pai"
+        ],
+        "maxItems": 50,
+        "x-pai": {
+          "widget": "paths",
+          "suggestions": [
+            {
+              "label": "Documents",
+              "path": "~/Documents"
+            },
+            {
+              "label": "Downloads",
+              "path": "~/Downloads"
+            },
+            {
+              "label": "Pictures",
+              "path": "~/Pictures"
+            },
+            {
+              "label": "Videos",
+              "path": "~/Videos"
+            },
+            {
+              "label": "Music",
+              "path": "~/Music"
+            },
+            {
+              "label": "Desktop",
+              "path": "~/Desktop"
+            },
+            {
+              "label": "Home folder",
+              "path": "~"
+            }
+          ]
+        }
+      },
+      "deniedPaths": {
+        "type": "array",
+        "title": "Folders PAI must never touch",
+        "description": "Always off limits, even inside an allowed folder.",
+        "items": {
+          "type": "string"
+        },
+        "default": [
+          "~/.ssh",
+          "~/.gnupg",
+          "~/.config",
+          "~/.local/share/keyrings"
+        ],
+        "maxItems": 50,
+        "x-pai": {
+          "widget": "paths"
+        }
+      },
+      "readOnly": {
+        "type": "boolean",
+        "title": "Read-only",
+        "description": "PAI may look at and read files but not write, copy, move or delete them.",
+        "default": false
+      },
+      "indexDocuments": {
+        "type": "boolean",
+        "title": "Index documents for search",
+        "description": "Lets PAI answer questions about what is in your documents. Text from files inside the allowed folders is read on this device and sent to your PAI server, which stores it for search. Off by default.",
+        "default": false
+      },
+      "indexMaxFileMb": {
+        "type": "integer",
+        "title": "Largest file to index (MB)",
+        "description": "Bigger files are skipped.",
+        "default": 20,
+        "minimum": 1,
+        "maximum": 200
+      }
+    }
+  }
+}

@@ -26,6 +26,17 @@ Not started. Items are grouped by area; nothing here is a known regression.
 
 
 
+## Plugin capabilities: what is still missing
+
+Done: `files_server` 1.1.0 and `files` 1.2.0 (Linux native) have `files.list` sort and filters, `files.read` tail/head/offset/length, `files.stat` extras, `files.grep|mkdir|hash|diff|du|archive|extract`; `system_server`, `git_server`, `docker_server` exist (see CLAUDE.md).
+
+- [ ] **Android Files plugin** (`plugin_registry/plugins/files/1.1.2/android`, Kotlin; needs a new `files@1.3.0` android manifest and a gradle build on a machine that has the Android SDK). It still lists by name only and has none of the new capabilities. Port, in this order: `files.read` tail/head/offset/length, `files.list` sort/order/pattern/type/min_size/max_size/modified_after/modified_before + the 4th `modified` column, `files.grep`, `files.stat` extras, `files.mkdir`, `files.du`, `files.hash` (sha256), `files.diff`, `files.archive`/`files.extract` (zip and tar.gz with the same unsafe-member rules as `files_server`: no `..`, no absolute names, no links, never overwrite, size and count caps). Keep every path inside the existing `FileJail`/`SharedStorage` rules, and add Kotlin tests next to `FileOpsTest.kt`.
+- [ ] Linux native `files` 1.2.0: `files.read_many` (the string-only plugin ABI cannot pass a list; needs a JSON-encoded `paths` string or an ABI change), `files.hash` sha1/md5, zip in `files.archive`/`files.extract` (tar.gz only, through the `tar` program), regex `files.grep` uses `std::regex` (ECMAScript, slow on pathological patterns; lines are cut at 2000 characters and the search stops after 15 s).
+- [ ] Add the new capabilities to the frontend where they are listed by name (permission/consent dialogs, if any hard-code `files.*`).
+- [ ] Server-side `files.search` was renamed `document.search`; the planner prompt (`prompts/planning/goal_decomposition` v1.2.6) still names `files.search` in one sentence. Fix it with the next prompt version.
+- [ ] Other plugins from the gap table, not started: `desktop` (`clipboard.history`, `window.list|focus`, `power.lock|sleep`, `display.brightness`, wifi status), `phone` (`sms.*`, `call.dial`, `battery.status`, `alarm.set`, `timer.set`, `do_not_disturb.set`, `share.send`), `contacts` create/update/delete, `camera` (`camera.list`, settings, `camera.scan_qr`), `screen` (`screen.record`, `screen.ocr`, `screen.list_displays`), `input` (`mouse.drag`, `keyboard.shortcut`), `computer_control` (`computer.wait_for`, `computer.read_text`), `browser` (`browser.extract|click|screenshot|download|tabs`), notes (`notes.attach_file|pin`), documents (`document.convert|merge|diff|redact`), web search (`web.read_page|download`), and new plugins `calendar.*`, `email.*`, `package.*`, `db.*` (read-only queries).
+- [ ] `docker_server` needs a server device that can run `docker`; the managed `pai-srv-*` container has no Docker socket on purpose (only `pai-provisioner` holds it).
+
 ## Auto-update after a code fix (deferred: "step 4")
 Goal: push a fix to git and have the server and every device pick it up without logging in to each one.
 - [ ] **Server (Python):** a signed webhook on push (or a systemd timer) runs `git pull`, `uv sync`, restarts, then a health check, and rolls back to the previous version if the new one does not start. Only a pinned branch or tag, never "whatever is on main".
