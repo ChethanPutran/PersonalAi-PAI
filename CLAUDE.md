@@ -387,6 +387,8 @@ Things that bit before, so they do not come back:
 - `src/pai/causal/` (see its README; stdlib only, offline, read-only) builds a graph from a stored trace, finds the root cause with deterministic rules (no model), replays the router's recorded decisions with counterfactual probes, and proposes fixes as TEXT for the user. Nothing in it executes a capability or changes a switch; replay is admin only; `/why` explains only the caller's own requests.
 - Surfaces: admin `GET /system/traces/{id}/graph|diagnose|replay` and `/system/traces/proposals`, the `/why` slash command (`request.diagnose`), the admin Traces "Why did this fail?" button. Tests: `.venv/bin/python -m pytest tests/causal -q`.
 
+- **Tool results in the reply prompt** (`orchestration.tool_summary_block_max_size`, default 4000) are fitted by `orchestration/result_block.fit_json`: compact JSON, long text fields shortened step by step so EVERY list item keeps a place; trailing items are dropped (and counted) only when short fields still do not fit. Never cut the JSON string (a plain `[:N]` once left the reply seeing 1 of 5 papers). Tests: `tests/orchestration/test_result_block.py`.
+
 ## Task references (plan output -> later task)
 
 - Behind `orchestrator.task_references` (default off). A plan parameter may be `{"$ref": {"task": "<id>", "path": "/pointer"}}`; `DAGScheduler` replaces it with the earlier task's output just before `TaskManager.run`, so authorization, the confirmation dialog and the audit log see the real value. Design and limits: `docs/task-references-design.md` (section 18); code: `pai/planning/references.py`.
