@@ -8,7 +8,7 @@ class OrchestratorConfig(BaseModel):
     goal_tokens_trace_size: int = Field(default=200)
     memory_recall_limit: int = Field(default=5)
     memory_block_max_size: int = Field(default=800)
-    tool_summary_block_max_size: int = Field(default=800)
+    tool_summary_block_max_size: int = Field(default=4000)
     prompt_trace_max_size: int = Field(default=800)
     chat_reply_max_tokens: int = Field(default=800)
     chat_reply_temperature: float = Field(default=0.7)

@@ -38,6 +38,7 @@ from pai.orchestration.capability_resolver import CapabilityResolver
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.orchestration.device_selector import DeviceSelector
 from pai.orchestration.fast_route import FastRouter, TurnRoute
+from pai.orchestration.result_block import fit_json
 from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.orchestration.state_snapshot import capture_state_snapshot
 from pai.orchestration.execution_context import (
@@ -1138,9 +1139,7 @@ class TaskOrchestrator(Manager):
             # ── 4. Tool results ──
             prior_results_block = ""
             if prior_results:
-                prior_results_block = json.dumps(
-                    prior_results, indent=2, default=str,
-                )[:self.tool_summary_block_max_size]
+                prior_results_block = fit_json(prior_results, self.tool_summary_block_max_size)
 
 
             # ── 4a. Attached files (untrusted data, text only; chat route resolved + clipped them) ──

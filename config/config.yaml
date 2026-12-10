@@ -42,7 +42,7 @@ orchestration:
   goal_tokens_trace_size: 300
   memory_recall_limit: 10
   memory_block_max_size: 1000
-  tool_summary_block_max_size: 800
+  tool_summary_block_max_size: 4000
   prompt_trace_max_size: 800
   chat_reply_max_tokens: 500
   chat_reply_temperature: 0.7 
