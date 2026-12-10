@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, Optional
 
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from ..config import (
     DeviceConfig,
@@ -396,6 +396,11 @@ class DeviceAgent:
 
                 logger.warning("WS closed (code=%s): %s", code, exc)
 
+            except (OSError, EOFError, asyncio.TimeoutError, WebSocketException) as exc:
+                # The backend is restarting or unreachable (its port answers before the web server is ready, so the
+                # handshake gets no HTTP reply). Expected and temporary: one line, not a traceback.
+                logger.warning("Backend not reachable yet (%s: %s)", type(exc).__name__, exc)
+
             except Exception:
                 logger.exception("WS loop error")
 
@@ -538,6 +543,10 @@ class DeviceAgent:
         # Only an explicit invoke (or the legacy ``task`` envelope) runs a capability on this device.
         if msg_type in ("invoke", "task") and message.get("request_id") and message.get("capability"):
             await self._handle_task(message)
+            return
+
+        if msg_type == "device.presence":                 # another of the user's devices went online / offline
+            logger.debug("Device presence: %s", message)
             return
 
         logger.warning("Unhandled WS message: %s", message)

@@ -15,7 +15,7 @@ from pai.plugins.packager import PluginPackager
 from pai.plugins.registry import PluginRegistry
 
 REGISTRY = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins"
-PLUGIN_DIR = REGISTRY / "files_server" / "1.1.0" / "linux"
+PLUGIN_DIR = REGISTRY / "files_server" / "1.1.2" / "linux"
 
 
 def load_module():
@@ -104,9 +104,9 @@ def test_write_read_stat_list_round_trip(box):
     assert s["exists"] and s["is_file"] and not s["is_dir"] and s["size"] == 21 and isinstance(s["modified_epoch"], int)
     assert box("files.stat", path=str(box.root / "nope")) == {"ok": True, "exists": False, "path": str(box.root / "nope")}
     ls = box("files.list", path=str(box.root / "runs"))
-    assert ls["ok"] and ls["count"] == 1 and ls["entries"].startswith("train.log\tfile\t21\t20") and ls["truncated"] is False
+    assert ls["ok"] and ls["count"] == 1 and ls["details"].startswith("train.log\tfile\t21\t20") and ls["truncated"] is False
     deep = box("files.list", path=str(box.root), recursive=True)
-    assert {line.split("\t")[1] for line in deep["entries"].splitlines()} == {"dir", "file"}
+    assert {line.split("\t")[1] for line in deep["details"].splitlines()} == {"dir", "file"}
 
 
 def test_list_limit_and_truncation(box):
@@ -194,7 +194,7 @@ def test_a_recursive_listing_never_enters_a_symlinked_folder(box, tmp_path):
     (other / "hidden.txt").write_text("x")
     (box.root / "toother").symlink_to(other)
     out = box("files.list", path=str(box.root), recursive=True)
-    assert "hidden.txt" not in out["entries"] and "toother" in out["entries"]
+    assert "hidden.txt" not in out["details"] and "toother" in out["details"]
 
 
 def test_system_and_secret_folders_stay_closed_even_when_the_whole_disk_is_allowed(monkeypatch, tmp_path):
@@ -235,7 +235,7 @@ def test_the_device_agents_result_contract_accepts_what_it_returns(box):
 
 
 def _names(out):
-    return [line.split("\t")[0] for line in out["entries"].splitlines()]
+    return [line.split("\t")[0] for line in out["details"].splitlines()]
 
 
 def test_list_sorts_by_size_time_and_other_keys(box):
@@ -371,3 +371,22 @@ def test_archive_and_extract_round_trip_and_refuse_unsafe_members(box):
         t.addfile(tarfile.TarInfo("real.txt"), data) if False else None
     assert box("files.extract", source=str(link), destination=str(box.root / "l"))["extracted"] == 0
     assert box("files.extract", source=str(a_text := box.root / "proj" / "a.txt"), destination=str(box.root / "z"))["error"] == "bad_parameter"
+
+
+def test_grep_can_choose_the_biggest_or_newest_files_in_one_call(box):
+    import os
+    for name, size, mtime in (("a.log", 10, 300), ("b.log", 300, 100), ("c.log", 50, 200), ("d.txt", 999, 400)):
+        f = box.root / name
+        f.write_text("ERROR x\n" + "y" * size)
+        os.utime(f, (mtime, mtime))
+    p = str(box.root)
+    big = box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="size", max_files=2)
+    assert big["files_scanned"] == 2 and big["searched"].splitlines() == [str(box.root / "b.log"), str(box.root / "c.log")]
+    assert [l.split(":")[0] for l in big["text"].splitlines()] == [str(box.root / "b.log"), str(box.root / "c.log")]
+    new = box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="modified", max_files=1)
+    assert new["searched"].splitlines() == [str(box.root / "a.log")]
+    small = box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="size", order="asc", max_files=1)
+    assert small["searched"].splitlines() == [str(box.root / "a.log")]
+    assert box("files.grep", path=p, pattern="ERROR", glob="*.log", max_files=1)["files_scanned"] == 1
+    assert box("files.grep", path=p, pattern="ERROR", sort="colour")["error"] == "bad_parameter"
+    assert box("files.grep", path=p, pattern="ERROR", max_files="many")["error"] == "bad_parameter"
