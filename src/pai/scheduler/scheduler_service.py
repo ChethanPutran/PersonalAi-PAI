@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
@@ -12,6 +13,7 @@ from croniter import croniter
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from pai.observability.tracer import get_tracer
 from pai.devices.manager import DeviceManager
 from pai.executors.manager import ExecutorManager
 from pai.notifications.push_service import PushService, PushTokenRepository
@@ -443,20 +445,31 @@ class SchedulerService:
             pre_approved=job.approved,       # server-decided, from a valid standing consent
             metadata={"allowed_devices": [job.device_id]},   # the validated, user-owned target
         )
-        try:
-            result = await asyncio.wait_for(
-                self.task_manager.run(spec, ctx, wait=True), timeout=spec.timeout + _RUN_GRACE_SECONDS)
-            if result is not None and not result.success:
-                status, error = "failed", (result.error or "the action failed")[:500]
-        except asyncio.CancelledError:
-            raise
-        except PermissionError as exc:
-            status, error = "denied", str(exc)[:500]
-        except asyncio.TimeoutError:
-            status, error = "failed", "timed out"
-        except Exception as exc:
-            logger.exception("Scheduled run %s failed", job.schedule_id)
-            status, error = "failed", f"{type(exc).__name__}: {exc}"[:500]
+        # A scheduled run has no request to hang its work on: it gets its own trace (the id must be filesystem-safe,
+        # so the readable `schedule:<id>:<due>` request id is an attribute).
+        with get_tracer().start_trace(
+            "scheduler.run", trace_id=f"sched_{uuid.uuid4().hex[:24]}",
+            attributes={"user_id": job.user_id, "schedule_id": job.schedule_id, "schedule_kind": job.kind,
+                        "capability": job.capability, "device_id": job.device_id, "plugin_id": job.plugin_id,
+                        "executor_id": job.executor_id, "request_id": job.request_id, "approved": job.approved,
+                        "origin": "scheduled"},
+        ) as trace:
+            try:
+                result = await asyncio.wait_for(
+                    self.task_manager.run(spec, ctx, wait=True), timeout=spec.timeout + _RUN_GRACE_SECONDS)
+                if result is not None and not result.success:
+                    status, error = "failed", (result.error or "the action failed")[:500]
+            except asyncio.CancelledError:
+                raise
+            except PermissionError as exc:
+                status, error = "denied", str(exc)[:500]
+            except asyncio.TimeoutError:
+                status, error = "failed", "timed out"
+            except Exception as exc:
+                logger.exception("Scheduled run %s failed", job.schedule_id)
+                status, error = "failed", f"{type(exc).__name__}: {exc}"[:500]
+            trace.set_status("completed" if status == "ok" else "failed")
+
         try:
             existing = await self.task_manager.find_by_idempotency_key(
                 f"{job.request_id}:{spec.id}", user_id=ctx.user_id, session_id=ctx.session_id)

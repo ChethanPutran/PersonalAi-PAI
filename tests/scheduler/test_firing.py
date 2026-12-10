@@ -219,3 +219,27 @@ async def test_classic_reminders_still_use_the_reminder_path_without_consent(sch
     assert spec.capability == "system.notifications.show" and spec.name == "Call Mom"
     assert spec.parameters["body"] == "at noon" and kw["executor_id"] == "device_executor"
     assert (await load(session_factory, sid)).last_run_status == "ok"
+
+
+# --------------------------------------------------------------- a scheduled run has a trace
+
+async def test_a_scheduled_run_gets_its_own_trace_with_the_schedule_and_its_outcome(scheduler, tm, session_factory):
+    from pai.observability.store import TraceStore
+    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    before, store = get_tracer(), TraceStore(persist_dir=None)
+    set_tracer(Tracer(store))
+    try:
+        ok = await make_row(session_factory, capability="lights.on", parameters={"level": 7})
+        tm.succeed = True
+        await tick(scheduler)
+        tm.succeed = False
+        bad = await make_row(session_factory, capability="lights.on", parameters={"level": 1})
+        await tick(scheduler)
+    finally:
+        set_tracer(before)
+    traces = {t["attributes"]["schedule_id"]: t for t in (
+        {"id": s.trace_id, "name": s.name, "status": s.status, "attributes": next(
+            e.attributes for e in store.get_trace(s.trace_id) if e.kind == "trace.start")} for s in store.list_traces())}
+    assert traces[ok]["name"] == "scheduler.run" and traces[ok]["attributes"]["capability"] == "lights.on"
+    assert traces[ok]["attributes"]["origin"] == "scheduled" and traces[ok]["status"] == "completed"
+    assert traces[bad]["status"] == "failed"

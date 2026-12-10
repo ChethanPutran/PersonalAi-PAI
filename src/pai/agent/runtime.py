@@ -23,6 +23,7 @@ from pai.agent.run import AgentRun
 from pai.agent.store import AgentStore
 from pai.llm.cost import current_user
 from pai.llm.limits import UsageLimitExceeded
+from pai.observability.tracer import get_tracer
 from pai.agent.tools import (DENY_PREFIXES, CapabilitySource, CapabilityTool, ToolRegistry,
                             resolve_tool_patterns)
 from pai.common.manager import Manager
@@ -224,15 +225,25 @@ class AgentRuntime(Manager):
 
     async def _supervise(self, run: AgentRun, *, resume: bool = False) -> None:
         current_user.set(run.user_id)        # this task is the agent's own context: its LLM calls are the user's usage
+        # One trace per run (a resumed run gets its own): `agent.model_call` / `agent.tool_call` / `agent.ask_user` spans
+        # come from the loop. Each tool call is ALSO traced by the orchestrator under its own id, named in `call_id`.
+        trace_id = f"agent_{run.id}" + (f"_resumed_{int(time.time())}" if resume else "")
         try:
-            await self._loop.run(run, resume=resume)
-        except asyncio.CancelledError:
-            await run.mark_cancelled()
-        except UsageLimitExceeded:
-            await run.fail("usage_limit_reached")           # the owner's monthly limit: not a crash
-        except Exception as exc:
-            logger.exception("agent {} crashed", run.id)
-            await run.fail(f"internal_error: {type(exc).__name__}")
+            with get_tracer().start_trace(
+                "agent.run", trace_id="".join(c if c.isalnum() or c in "_-" else "_" for c in trace_id)[:80],
+                attributes={"user_id": run.user_id, "agent_id": run.id, "session_id": run.session_id, "name": run.name,
+                            "tool_count": len(run.tools.names()), "max_steps": run.spec.limits.max_steps, "resumed": resume},
+            ) as trace:
+                try:
+                    await self._loop.run(run, resume=resume)
+                except asyncio.CancelledError:
+                    await run.mark_cancelled()
+                except UsageLimitExceeded:
+                    await run.fail("usage_limit_reached")           # the owner's monthly limit: not a crash
+                except Exception as exc:
+                    logger.exception("agent {} crashed", run.id)
+                    await run.fail(f"internal_error: {type(exc).__name__}")
+                trace.set_status("failed" if run.state == AgentState.FAILED else run.state.value)
         finally:
             if not run.state.terminal:
                 await run.fail("ended unexpectedly")
