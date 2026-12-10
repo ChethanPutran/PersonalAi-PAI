@@ -196,3 +196,28 @@ def test_all_nine_capabilities_and_the_two_url_readers_ask_first():
     assert tuple(caps) == WEB_SEARCH_CAPABILITIES and len(caps) == 9
     assert {i for i, c in caps.items() if c.requires_confirmation} == {"web.get_page_metadata", "web.resolve_url"}
     assert all(c.plugin_id == WEB_SEARCH_PLUGIN_ID and c.requires_user_enable for c in caps.values())
+
+
+@pytest.mark.asyncio
+async def test_research_and_url_capabilities_return_what_their_declared_output_says(monkeypatch):
+    """Output shapes are promises the planner relies on: run the handlers (network mocked) and validate the results."""
+    import jsonschema
+    from pai.websearch import fetch as page_fetch, research, service as service_mod
+    orig_papers, orig_scholar = research.search_papers, research.search_scholar
+    data = {"data": [{"title": "S", "year": 2020, "authors": [{"name": "Bo"}], "citationCount": 7, "externalIds": {"DOI": "10/x"}, "url": "https://s"}]}
+
+    async def papers(q, n, **k): return await orig_papers(q, n, client=_client(lambda r: httpx.Response(200, text=ARXIV)))
+    async def scholar(q, n, **k): return await orig_scholar(q, n, client=_client(lambda r: httpx.Response(200, json=data)))
+    async def fetch(url, **k):
+        return page_fetch.Fetched(final_url="https://x.test/final", status=200, chain=[{"url": url, "status": 301}],
+                                  content_type="text/html", text="<html><head><title>T</title><meta name='description' content='D'>"
+                                  "<link rel='canonical' href='/c'></head></html>")
+    monkeypatch.setattr(service_mod.research, "search_papers", papers)
+    monkeypatch.setattr(service_mod.research, "search_scholar", scholar)
+    monkeypatch.setattr(service_mod.page_fetch, "fetch", fetch)
+    caps = {c.id: c for c in build_web_search_capabilities(WebSearchService(WebSearchConfig(), type("S", (), {})()))}
+    for cap_id, params in {"research.search_papers": {"query": "x"}, "research.search_scholar": {"query": "x"},
+                           "web.get_page_metadata": {"url": "https://x.test/a"}, "web.resolve_url": {"url": "https://x.test/a"}}.items():
+        out = await caps[cap_id].handler(params, user_id="u1")
+        assert caps[cap_id].output is not None, cap_id
+        jsonschema.validate(out, caps[cap_id].output)

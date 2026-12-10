@@ -35,6 +35,24 @@ _ROUTE_OUT = {"type": "object", "properties": {"distance_m": {"type": "number"},
                                                "distance": {"type": "string"}, "duration": {"type": "string"}}}
 
 
+_N = {"type": "number"}
+_S = {"type": "string"}
+_LATLNG = {"type": "object", "properties": {"lat": _N, "lng": _N}}
+_PLACE_ANY = {"type": "object", "properties": {"name": _S, "address": _S, "lat": _N, "lng": _N, "id": _S}, "additionalProperties": True}
+#: results of the capabilities that had no declared shape (checked against the real service in tests/maps/test_maps.py)
+_EXTRA_OUTPUTS = {
+    "maps.reverse_geocode": {"type": "object", "properties": {"provider": _S, "point": _LATLNG,
+                                                              "place": {"description": "the nearest place (object), or null when there is none"}}},
+    "maps.get_place_details": {"type": "object", "properties": {"provider": _S, "place": {**_PLACE_ANY, "properties": {**_PLACE_ANY["properties"], "map_link": _S}}, "note": _S}},
+    "maps.get_route_options": {"type": "object", "properties": {"provider": _S, "mode": _S, "origin": _PLACE_ANY, "destination": _PLACE_ANY,
+                                                                "routes": {"type": "array", "items": {"type": "object", "properties": {
+                                                                    "option": {"type": "integer"}, "distance_m": _N, "distance": _S, "duration_s": _N, "duration": _S, "via": _S}}}}},
+    "maps.calculate_distance": {"type": "object", "properties": {"straight_line_m": _N, "straight_line": _S, "bearing": _S, "mode": _S, "note": _S,
+                                                                 "rough_duration": _S, "route_distance_m": _N, "route_distance": _S, "duration": _S, "provider": _S}},
+    "maps.get_static_map": {"type": "object", "properties": {"center": _LATLNG, "address": _S, "zoom": {"type": "integer"}, "map_link": _S, "note": _S}},
+}
+
+
 def _obj(props: Dict[str, Any], required: List[str]) -> Dict[str, Any]:
     return {"type": "object", "properties": props, "required": required}
 
@@ -47,7 +65,7 @@ def build_maps_capabilities(service: Any, *, timezone: str = "UTC") -> List[Buil
         tz = ZoneInfo("UTC")
 
     def cap(id_, desc, params, handler, output=None):
-        return BuiltinCapability(id=id_, description=desc, parameters=params, handler=handler, output=output, timeout_seconds=40)
+        return BuiltinCapability(id=id_, description=desc, parameters=params, handler=handler, output=output or _EXTRA_OUTPUTS.get(id_), timeout_seconds=40)
 
     async def geocode(p, **_):
         return await service.geocode(p.get("address") or p.get("query") or "", p.get("limit"))

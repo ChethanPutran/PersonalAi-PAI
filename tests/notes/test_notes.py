@@ -150,3 +150,28 @@ def test_new_capabilities_that_change_many_notes_ask_first():
     caps = {c.id: c for c in build_notes_capabilities(object())}
     assert caps["notes.organize"].requires_confirmation and caps["notes.delete"].requires_confirmation
     assert not caps["notes.search"].requires_confirmation and not caps["notes.export"].requires_confirmation
+
+
+@pytest.mark.asyncio
+async def test_every_notes_capability_returns_what_its_declared_output_says(store):
+    """Output shapes are promises the planner relies on: run each handler for real and validate its result."""
+    import jsonschema
+    caps = {c.id: c for c in build_notes_capabilities(store, max_chars=1000)}
+
+    async def run(cap_id, params):
+        out = await caps[cap_id].handler(params, user_id="u1")
+        jsonschema.validate(out, caps[cap_id].output)
+        return out
+
+    a = await run("notes.create", {"title": "Trip", "body": "pack passport", "tags": ["travel"]})
+    b = await run("notes.create", {"title": "Misc", "body": "passport photo"})
+    await run("notes.get", {"id": a["id"]})
+    await run("notes.update", {"id": a["id"], "body": "pack passport and charger"})
+    await run("notes.list", {})
+    await run("notes.search", {"query": "passport"})
+    await run("notes.tag", {"id": a["id"], "add": ["x"]})
+    await run("notes.link", {"id": a["id"], "to": b["id"]})
+    await run("notes.organize", {"action": "list_tags"})
+    await run("notes.organize", {"action": "rename_tag", "tag": "x", "to": "y"})
+    await run("notes.export", {})
+    await run("notes.delete", {"id": b["id"]})

@@ -27,6 +27,30 @@ def notes_plugin_info() -> PluginInfo:
         capabilities=list(NOTES_CAPABILITIES), requiresConfirmation=False, builtin=True)
 
 
+_S = {"type": "string"}
+_STRINGS = {"type": "array", "items": _S}
+_NOTE = {"type": "object", "properties": {"id": _S, "title": _S, "body": _S, "tags": _STRINGS, "links": _STRINGS,
+                                          "created_at": _S, "updated_at": _S}, "additionalProperties": True}
+_BRIEF = {"type": "object", "properties": {"id": _S, "title": _S, "tags": _STRINGS, "updated_at": _S, "preview": _S},
+          "additionalProperties": True}
+#: what each handler returns (checked against the real handlers in tests/notes/test_notes.py)
+OUTPUTS = {
+    "notes.create": _NOTE, "notes.get": _NOTE, "notes.update": _NOTE,
+    "notes.list": {"type": "object", "properties": {"notes": {"type": "array", "items": _BRIEF}}},
+    "notes.delete": {"type": "object", "properties": {"deleted": _S}},
+    "notes.search": {"type": "object", "properties": {"results": {"type": "array", "items": {
+        "type": "object", "properties": {**_BRIEF["properties"], "score": {"type": "number"}, "snippet": _S},
+        "additionalProperties": True}}}},
+    "notes.tag": {"type": "object", "properties": {"id": _S, "tags": _STRINGS}},
+    "notes.link": {"type": "object", "properties": {"id": _S, "to": _S, "action": _S}},
+    # list_tags returns `tags`; the other actions return `action` and `notes_changed`
+    "notes.organize": {"type": "object", "properties": {
+        "tags": {"type": "array", "items": {"type": "object", "properties": {"tag": _S, "notes": {"type": "integer"}}}},
+        "action": _S, "notes_changed": {"type": "integer"}}},
+    "notes.export": {"type": "object", "properties": {"format": _S, "filename": _S, "count": {"type": "integer"},
+                                                      "content": _S, "truncated": {"type": "boolean"}}},
+}
+
 MAX_LINKS = 50
 MAX_EXPORT_CHARS = 200_000
 
@@ -213,7 +237,7 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> Li
                           obj({"ids": {"type": "array", "items": {"type": "string"}}, "tag": {"type": "string"},
                                "format": {"type": "string", "enum": ["markdown", "json"], "default": "markdown"}}), _export),
     ]
-    return caps
+    return [replace(c, output=OUTPUTS[c.id]) for c in caps]
 
 from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
 

@@ -157,6 +157,7 @@ def build_transfer_capabilities(service: TransferService, artifacts: Optional[Ar
         parameters={"type": "object", "properties": {"file": {"type": "string", "x-pai-kind": "file",
                                                                 "description": "A file from an earlier task."}},
                     "required": ["file"]},
+        output={"type": "object", "properties": {"name": _S, "size_bytes": {"type": "integer"}, "media_type": _S, "sha256": _S}},
         handler=_inspect)] if artifacts is not None else [])
 
 

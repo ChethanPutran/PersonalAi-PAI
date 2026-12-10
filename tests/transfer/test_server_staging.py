@@ -83,5 +83,7 @@ def test_file_inspect_reads_only_the_callers_artifacts(tmp_path):
     art_id = upload(svc, view["id"])["saved_as"]
     out = asyncio.run(caps["artifact.inspect"].handler({"file": art_id}, user_id=USER))
     assert out == {"name": "IMG_1.jpg", "size_bytes": len(DATA), "media_type": "image/jpeg", "sha256": SHA}
+    import jsonschema
+    jsonschema.validate(out, caps["artifact.inspect"].output)
     with pytest.raises(ValueError):
         asyncio.run(caps["artifact.inspect"].handler({"file": art_id}, user_id="other"))
