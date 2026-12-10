@@ -1,5 +1,6 @@
 """Capability retrieval: the planner is shown the capabilities that fit the request, or everything."""
 import json
+import pai.orchestration.builtin_plugin_list  # noqa: F401  (built-in families declare their taint/keyword metadata)
 from types import SimpleNamespace
 
 import pytest

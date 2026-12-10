@@ -72,3 +72,11 @@ def test_every_family_is_declared_and_registers_the_known_capabilities():
     for pid, caps in report.items():
         plugin = next(p for p in ALL_BUILTIN_PLUGINS if p.id == pid)
         assert caps and all(plugin.owns(c) for c in caps)
+
+
+def test_metadata_is_declared_on_the_family_and_read_by_the_planner_side_code():
+    import pai.orchestration.builtin_plugin_list  # noqa: F401  (declaring a family registers its metadata)
+    from pai.orchestration.builtin_metadata import family_keywords, output_trusted
+    assert all(output_trusted(c) for c in ("calc.eval", "time.now", "task.list", "schedule.list", "watch.status", "device.list", "usage.get"))
+    assert not any(output_trusted(c) for c in ("web.search", "notes.get", "document.read", "text.summarize", "artifact.create"))
+    assert {"transfer", "watch", "agent", "artifact"} <= set(family_keywords())

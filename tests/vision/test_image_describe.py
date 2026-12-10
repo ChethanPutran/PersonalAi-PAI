@@ -1,6 +1,7 @@
 """Image input: ImagePart, provider message shapes, the `image.describe` builtin (pai.vision)."""
 import asyncio
 import hashlib
+import pai.orchestration.builtin_plugin_list  # noqa: F401  (built-in families declare their taint/keyword metadata)
 from types import SimpleNamespace
 
 import pytest

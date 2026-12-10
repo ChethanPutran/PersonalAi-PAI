@@ -1,6 +1,7 @@
 """Taint tracking for task references (planning/taint.py, DAGScheduler, TaskManager, ConfirmationInfo)."""
 import asyncio
 import uuid
+import pai.orchestration.builtin_plugin_list  # noqa: F401  (built-in families declare their taint/keyword metadata)
 from types import SimpleNamespace
 
 import pytest

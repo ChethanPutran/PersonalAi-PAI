@@ -127,5 +127,6 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
 
 from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
 
-PLUGIN = BuiltinPlugin(id="watch", title="Watchers", requires=("watch_service",),
+PLUGIN = BuiltinPlugin(id="watch", title="Watchers", requires=("watch_service",), trusted_output=("watch.",),
+                       keywords="watch monitor keep eye training train finish finished finishes crash crashed fail failed breaks stuck stalled progress status running job build download model notify tell alert inform log process",
                        build=lambda deps: build_watch_capabilities(deps["watch_service"]))

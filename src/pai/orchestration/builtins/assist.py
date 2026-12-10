@@ -258,6 +258,7 @@ PLUGIN = BuiltinPlugin(
     id="assist", title="Assistant helpers",
     prefixes=("plugin.", "capability.", "account.", "usage.", "request.", "memory.", "calc.", "time."),
     requires=("plugin_manager", "capability_router", "device_manager", "memory_manager", "session_factory"),
+    trusted_output=("calc.eval", "capability.list", "plugin.list", "account.activity", "usage.get", "time."),
     build=lambda deps: build_assist_capabilities(
         plugin_manager=deps["plugin_manager"], capability_router=deps["capability_router"], device_manager=deps["device_manager"],
         memory_manager=deps["memory_manager"], session_factory=deps["session_factory"],
