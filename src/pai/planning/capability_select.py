@@ -19,6 +19,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set
 
+from pai.orchestration.builtin_metadata import family_keywords
+
 # Always offered: replying, the things any request may end with ("remind me", "what's running"), and the shell,
 # which plans use as the generic way to open or run anything a dedicated capability does not cover.
 ALWAYS_PREFIXES = ("chat.", "schedule.", "task.", "shell.")
@@ -30,7 +32,6 @@ SYNONYMS: Dict[str, str] = {
     "screen": "screenshot screen capture display",
     "files": "file folder directory document documents download downloads path copy move delete rename "
              "save read write list pdf txt home desktop",
-    "artifact": "create make write generate compose draft report summary summarize notes text file save produce",
     "browser": "web website url link google search internet page navigate site online book fill form",
     "app": "application launch open start close quit program run viewer",
     "audio": "sound music play speak say volume loud quiet mute voice",
@@ -46,11 +47,6 @@ SYNONYMS: Dict[str, str] = {
     "input": "input control keyboard mouse remote",
     "shell": "shell terminal command run script bash exec execute install process xdg viewer",
     "computer": "click tap type swipe scroll screen control ui interface press",
-    "agent": "agent background autonomous long running monitor watch keep working",
-    "transfer": "transfer send move copy file files share deliver upload download sync phone laptop desktop server device "
-                "model checkpoint log from to between",
-    "watch": "watch monitor keep eye training train finish finished finishes crash crashed fail failed breaks stuck "
-             "stalled progress status running job build download model notify tell alert inform log process",
     "system": "server health cpu memory ram disk space storage uptime load usage hostname kernel info resources busy slow",
     "process": "process processes pid kill stop terminate running program hog heavy top ps task",
     "network": "network connect connection reachable ping port host dns internet online latency check",
@@ -99,7 +95,8 @@ def _capability_words(cap_id: str, entry: Mapping[str, Any]) -> Dict[str, float]
             words[t] = max(words.get(t, 0.0), weight)
 
     add(cap_id.replace(".", " ").replace("_", " "), 3.0)
-    add(SYNONYMS.get(cap_id, "") + " " + SYNONYMS.get(_family(cap_id), ""), 2.0)
+    synonyms = {**SYNONYMS, **family_keywords()}      # built-in families bring their own words (BuiltinPlugin.keywords)
+    add(synonyms.get(cap_id, "") + " " + synonyms.get(_family(cap_id), ""), 2.0)
     add(str(entry.get("description") or ""), 1.0)
     params = entry.get("parameters")
     props = params.get("properties") if isinstance(params, dict) else None

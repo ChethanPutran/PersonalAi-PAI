@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from loguru import logger
 
 from pai.orchestration.builtin_capabilities import BuiltinCapability, BuiltinCapabilityRegistry
+from pai.orchestration.builtin_metadata import register_keywords, register_trusted_output
 
 
 class BuiltinPluginError(ValueError):
@@ -27,6 +28,13 @@ class BuiltinPlugin:
     build: Callable[[Mapping[str, Any]], Sequence[BuiltinCapability]]
     requires: Tuple[str, ...] = ()                       # deps that must be present (not None) or the plugin is skipped
     prefixes: Tuple[str, ...] = ()                       # capability id prefixes it may own (default: "<id>.")
+    trusted_output: Tuple[str, ...] = ()                 # ids / "prefix." whose RESULT is the user's own data (taint allow-list)
+    keywords: str = ""                                   # extra words that point the capability selector at this family
+
+    def __post_init__(self) -> None:
+        register_trusted_output(self.trusted_output)
+        if self.keywords:
+            register_keywords(self.id, self.keywords)
 
     def owns(self, capability_id: str) -> bool:
         prefixes = self.prefixes or (f"{self.id}.",)

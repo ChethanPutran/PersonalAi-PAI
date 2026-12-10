@@ -271,6 +271,6 @@ def build_schedule_capabilities(
 
 
 PLUGIN = BuiltinPlugin(
-    id="schedule", title="Schedules", requires=("session_factory", "scheduler_service"),
+    id="schedule", title="Schedules", requires=("session_factory", "scheduler_service"), trusted_output=("schedule.",),
     build=lambda deps: build_schedule_capabilities(
         session_factory=deps["session_factory"], scheduler_service=deps["scheduler_service"], validator=deps.get("schedule_validator")))

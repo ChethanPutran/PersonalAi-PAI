@@ -127,5 +127,5 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
 
 from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
 
-PLUGIN = BuiltinPlugin(id="agent", title="Agents", requires=("agent_runtime",),
+PLUGIN = BuiltinPlugin(id="agent", title="Agents", requires=("agent_runtime",), keywords="agent background autonomous long running monitor watch keep working",
                        build=lambda deps: build_agent_capabilities(deps["agent_runtime"]))
