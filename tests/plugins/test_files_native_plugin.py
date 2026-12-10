@@ -12,8 +12,8 @@ import ctypes
 from ctypes import CFUNCTYPE, POINTER, Structure, c_char_p, c_int, c_size_t, c_void_p
 
 DIR = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "files"
-LIB = DIR / "1.2.0" / "linux" / "artifact" / "libpai_files.so"
-pytestmark = pytest.mark.skipif(not LIB.exists(), reason="libpai_files.so 1.2.0 is not built (plugin_registry/shared/build_linux.sh files@1.2.0)")
+LIB = DIR / "1.2.1" / "linux" / "artifact" / "libpai_files.so"
+pytestmark = pytest.mark.skipif(not LIB.exists(), reason="libpai_files.so 1.2.1 is not built (plugin_registry/shared/build_linux.sh files@1.2.1)")
 
 
 class _KV(Structure):
@@ -84,11 +84,11 @@ def logfile(box, name, lines):
 
 
 def test_the_manifest_matches_what_the_library_offers():
-    m = json.loads((DIR / "1.2.0" / "linux" / "manifest.json").read_text())
+    m = json.loads((DIR / "1.2.1" / "linux" / "manifest.json").read_text())
     ids = {c["id"] for c in m["capabilities"]}
-    assert m["version"] == "1.2.0" and {"files.grep", "files.du", "files.hash", "files.diff", "files.mkdir",
+    assert m["version"] == "1.2.1" and {"files.grep", "files.du", "files.hash", "files.diff", "files.mkdir",
                                          "files.archive", "files.extract"} <= ids
-    src = (DIR / "1.2.0" / "linux" / "src" / "files_plugin.cpp").read_text()
+    src = (DIR / "1.2.1" / "linux" / "src" / "files_plugin.cpp").read_text()
     for cid in ids:
         assert f'"{cid}"' in src, cid
 
@@ -196,3 +196,19 @@ def test_archive_and_extract_tar_gz_and_refuse_unsafe_members(box, tmp_path):
         assert out["error"] == "unsafe_archive", name
     assert not (box.root / "escape.txt").exists()
     assert box("files.extract", source=str(box.root / "proj" / "a.txt"), destination=str(box.root / "z"))["error"] == "bad_parameter"
+
+
+def test_grep_can_choose_the_biggest_or_newest_files_in_one_call(box):
+    for name, size, mtime in (("a.log", 10, 300), ("b.log", 300, 100), ("c.log", 50, 200), ("d.txt", 999, 400)):
+        f = box.root / name
+        f.write_text("ERROR x\n" + "y" * size)
+        os.utime(f, (mtime, mtime))
+    p = str(box.root)
+    big = box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="size", max_files=2)
+    assert str(big["files_scanned"]) == "2" and big["searched"].splitlines() == [str(box.root / "b.log"), str(box.root / "c.log")]
+    assert [l.split(":")[0] for l in big["text"].splitlines()] == [str(box.root / "b.log"), str(box.root / "c.log")]
+    assert box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="modified", max_files=1)["searched"].splitlines() == [str(box.root / "a.log")]
+    assert box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="size", order="asc", max_files=1)["searched"].splitlines() == [str(box.root / "a.log")]
+    assert str(box("files.grep", path=p, pattern="ERROR", glob="*.log", max_files=1)["files_scanned"]) == "1"
+    assert box("files.grep", path=p, pattern="ERROR", sort="colour")["error"] == "bad_parameter"
+    assert box("files.grep", path=p, pattern="ERROR", max_files="many")["error"] == "bad_parameter"

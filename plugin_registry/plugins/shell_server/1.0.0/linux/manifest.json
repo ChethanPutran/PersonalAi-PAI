@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 2,
+  "type": "python",
+  "author": "PAI",
+  "license": "MIT",
+  "runtime": {
+    "kind": "server",
+    "nativeModule": "pai.shell.server",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/shell_server_plugin.py",
+      "entrypoint": "create_plugin"
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "server"
+  ],
+  "id": "shell_server",
+  "name": "Shell (server)",
+  "version": "1.0.0",
+  "description": "Run a whitelisted command on this server (no shell: arguments are executed directly).",
+  "permissions": [
+    "shell"
+  ],
+  "metadata": {
+    "allowedPrefixes": [
+      "ls",
+      "pwd",
+      "whoami",
+      "date",
+      "uptime",
+      "hostname",
+      "uname",
+      "df",
+      "du",
+      "free",
+      "ps",
+      "vmstat",
+      "iostat",
+      "cat",
+      "head",
+      "tail",
+      "wc",
+      "grep",
+      "find",
+      "stat",
+      "file",
+      "echo",
+      "git status",
+      "git log",
+      "git diff",
+      "git branch",
+      "git show",
+      "systemctl status",
+      "systemctl list-units",
+      "docker ps",
+      "docker images",
+      "docker logs"
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "shell.exec",
+      "description": "Run a whitelisted command on this server. Shell metacharacters (; & | > < $ `) are rejected and the command is run without a shell. Read-only by default (ls, cat, grep, find, df, ps, git status, docker ps ...); PAI_SHELL_WHITELIST on the device replaces the list.",
+      "permissions": [
+        "shell"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "Executing shell commands can be dangerous. Please confirm that you want to run this command.",
+      "precondition": {
+        "type": "commandPrefix",
+        "field": "command",
+        "allowedPrefixesRef": "metadata.allowed_prefixes"
+      },
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command to run, e.g. 'ls -la /tmp'"
+          },
+          "timeout_sec": {
+            "type": "integer",
+            "default": 30,
+            "description": "Hard timeout in seconds (1-300)"
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Working folder; must be inside the device's allowed shell folders (default: the agent's home)."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          }
+        }
+      },
+      "taskType": "one_shot",
+      "timeoutSeconds": 300
+    }
+  ],
+  "changelog": {
+    "summary": "Shell for server devices: shell.exec on a whitelist, run without a shell.",
+    "features": [
+      "shell.exec"
+    ],
+    "fixes": [],
+    "breaking": []
+  }
+}
