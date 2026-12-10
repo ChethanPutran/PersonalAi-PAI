@@ -191,3 +191,20 @@ async def test_llm_selector_mode_narrows_the_planner_prompt_and_replans_on_a_mis
     d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
     await d.decompose("snap something for me please", {"user_id": "u"})
     assert "flashlight.set" in prompts[-1]                               # re-planned with the full list
+
+
+async def test_hybrid_uses_keywords_when_confident_and_the_model_when_not(monkeypatch):
+    from pai.planning.llm_capability_select import LLMCapabilitySelector
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)          # no selector reply queued: it must not be called
+    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    d.capability_selector_hybrid = True
+    await d.decompose("take my photo", {"user_id": "u"})
+    assert len(prompts) == 1 and "flashlight.set" not in prompts[0]
+
+    prompts.clear()
+    d = _decomposer(monkeypatch, ['["contacts"]', _plan("contacts.search")], prompts)
+    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    d.capability_selector_hybrid = True
+    await d.decompose("zzz qqq www", {"user_id": "u"})                          # keywords match nothing -> model
+    assert len(prompts) == 2 and "Families" in prompts[0] and "flashlight.set" not in prompts[1]

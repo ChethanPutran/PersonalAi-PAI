@@ -206,6 +206,7 @@ class GoalDecomposer(Lifecycle):
         # Set by the orchestrator from config (orchestration.capability_retrieval); see planning/capability_select.py.
         self.capability_retrieval = False
         self.capability_retrieval_families = 4
+        self.capability_selector_hybrid = False      # True: keywords first, the model only when they are not confident
         self.capability_selector: Optional[LLMCapabilitySelector] = None     # set => the model selects (mode "llm")
         # Set by the orchestrator from config (orchestrator.task_references): the planner may pass one task's
         # output to a later task (planning/references.py). Off: a plan containing a reference is rejected.
@@ -374,13 +375,15 @@ class GoalDecomposer(Lifecycle):
             shown = capabilities
             if self.capability_retrieval and not _show_all and not is_retry:
                 sticky = list(context.get("last_capabilities") or self._last_capabilities.get(session_id or "", ()))
-                if self.capability_selector is not None:
-                    selection = await self.capability_selector.select(
-                        goal or "", capabilities, history=history_block, sticky=sticky)
-                else:
+                selection = None
+                if self.capability_selector is None or self.capability_selector_hybrid:
                     selection = select_capabilities(
                         goal or "", capabilities, top_families=self.capability_retrieval_families, sticky=sticky,
                     )
+                if self.capability_selector is not None and (selection is None or not selection.confident):
+                    # keywords could not tell (or are not used): ask the model, which also reads the history
+                    selection = await self.capability_selector.select(
+                        goal or "", capabilities, history=history_block, sticky=sticky)
                 span.set_attribute("retrieval_sticky", sticky)
                 # A short follow-up ("and another one") means what the history says, not what it spells. With the
                 # last plan's capabilities kept, that is covered; without them, show everything.

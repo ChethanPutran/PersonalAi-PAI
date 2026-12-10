@@ -209,7 +209,8 @@ class TaskOrchestrator(Manager):
         if decomposer is not None:
             decomposer.capability_retrieval = orchestrator_config.capability_retrieval
             decomposer.capability_retrieval_families = orchestrator_config.capability_retrieval_families
-            if orchestrator_config.capability_retrieval_mode == "llm":
+            if orchestrator_config.capability_retrieval_mode in ("llm", "hybrid"):
+                decomposer.capability_selector_hybrid = orchestrator_config.capability_retrieval_mode == "hybrid"
                 decomposer.capability_selector = LLMCapabilitySelector(
                     getattr(decomposer, "llm", None), route=orchestrator_config.capability_selector_route,
                     timeout_seconds=orchestrator_config.capability_selector_timeout_seconds)

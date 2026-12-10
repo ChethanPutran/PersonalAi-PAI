@@ -389,7 +389,7 @@ Things that bit before, so they do not come back:
 
 ## Capability retrieval (what the planner is shown)
 
-- `orchestration.capability_retrieval` (default off) shows the planner only the capabilities that fit the goal; `capability_retrieval_mode` picks how: `keywords` (`planning/capability_select.py`, no model) or `llm` (`planning/llm_capability_select.py`): a small model (`capability_selector_route`, default `chat`) picks FAMILIES from a one-line-per-family list, then the tools of each family with more than 6 capabilities. Always offered: `chat.`, `schedule.`, `task.`, `shell.` + the last plan's capabilities.
+- `orchestration.capability_retrieval` (default off) shows the planner only the capabilities that fit the goal; `capability_retrieval_mode` picks how: `hybrid` (keywords first; the model only when they are not confident: no model call for obvious goals), `keywords` (`planning/capability_select.py`, no model) or `llm` (`planning/llm_capability_select.py`): a small model (`capability_selector_route`, default `chat`) picks FAMILIES from a one-line-per-family list, then the tools of each family with more than 6 capabilities. Always offered: `chat.`, `schedule.`, `task.`, `shell.` + the last plan's capabilities.
 - Any failure (timeout, error, unparsable/empty/unknown names) = the FULL list, and a plan naming an unshown capability is re-planned with everything. The trace's `retrieval` attribute on `decomposer.decompose` says what happened (`llm:<families>`, `llm_failed`, ...). Tests: `.venv/bin/python -m pytest tests/planning/test_llm_capability_select.py tests/planning/test_capability_select.py -q`.
 
 ## Task references (plan output -> later task)
