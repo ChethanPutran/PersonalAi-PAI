@@ -365,7 +365,6 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     # File transfer between the user's devices (relayed, resumable, checked on both ends). Asks the user first.
     from pathlib import Path as _Path
-    from pai.transfer.builtins import build_transfer_capabilities
     from pai.transfer.service import TransferService
     from pai.documents.index import FILES_PLUGIN_IDS
 
@@ -431,10 +430,6 @@ def create_app_context(config: Config) -> PAIAppContext:
         provider=_server_provider(ms_cfg, config.secrets.provisioner_token))
     device_manager.on_activity(managed_servers.touch)
 
-    transfer_caps = build_transfer_capabilities(transfer_service, artifact_store)
-    for cap in transfer_caps:
-        builtin_registry.register(cap)
-    task_manager.confirming_builtins.update({c.id: c.confirmation_reason for c in transfer_caps if c.requires_confirmation})
 
 
     # File staging for task references (orchestration.task_reference_file_staging) needs the transfer service built above.
@@ -469,13 +464,13 @@ def create_app_context(config: Config) -> PAIAppContext:
     from pai.maps.service import MapsService
     maps = MapsService(config.maps, config.secrets)
     # Every family of backend capabilities, registered in one place (pai.orchestration.builtin_plugins). A family whose
-    # service is missing is skipped and logged. transfer.* / artifact.* above still register through their own loop.
+    # service is missing is skipped and logged.
     builtin_plugins = BuiltinPluginSet(ALL_BUILTIN_PLUGINS)
     builtin_report = builtin_plugins.install({
         "session_factory": database.sessionmaker, "scheduler_service": scheduler_service,
         "schedule_validator": schedule_validator, "task_manager": task_manager, "device_manager": device_manager,
         "llm": llm_router, "prompt_guard": prompt_guard, "agent_runtime": agent_runtime, "watch_service": watch_service,
-        "artifact_store": artifact_store, "model_registry": model_registry, "document_service": document_service,
+        "artifact_store": artifact_store, "transfer_service": transfer_service, "model_registry": model_registry, "document_service": document_service,
         "generation": generation, "ocr": config.ocr, "web_search": web_search, "maps": maps,
         "note_store": note_store, "notes_max_chars": config.notes.max_chars_per_note,
         "timezone": str(getattr(config.app.timezone, "value", config.app.timezone)),

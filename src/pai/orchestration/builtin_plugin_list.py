@@ -14,10 +14,11 @@ from pai.orchestration.builtins.devices import PLUGIN as DEVICE
 from pai.orchestration.builtins.schedule import PLUGIN as SCHEDULE
 from pai.orchestration.builtins.tasks import PLUGIN as TASK
 from pai.text.builtins import PLUGIN as TEXT
+from pai.transfer.builtins import ARTIFACT_PLUGIN, TRANSFER_PLUGIN
 from pai.vision.builtins import PLUGIN as VISION
 from pai.watch.builtins import PLUGIN as WATCH
 from pai.websearch.plugin import PLUGIN as WEB_SEARCH
 
 ALL_BUILTIN_PLUGINS: List[BuiltinPlugin] = [
-    SCHEDULE, TASK, DEVICE, TEXT, ASSIST, AGENT, WATCH, VISION, DOCUMENT, WEB_SEARCH, MAPS, NOTES, ADMIN_TEST,
+    SCHEDULE, TASK, DEVICE, TEXT, ASSIST, AGENT, WATCH, TRANSFER_PLUGIN, ARTIFACT_PLUGIN, VISION, DOCUMENT, WEB_SEARCH, MAPS, NOTES, ADMIN_TEST,
 ]

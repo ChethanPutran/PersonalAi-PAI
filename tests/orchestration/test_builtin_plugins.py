@@ -53,22 +53,22 @@ def test_a_plugin_id_cannot_be_declared_twice():
 
 
 def test_every_family_is_declared_and_registers_the_known_capabilities():
-    """Snapshot of ALL families (transfer.* / artifact.* still register through their own loop)."""
+    """Snapshot of ALL families."""
     from unittest.mock import MagicMock
     from pai.orchestration.builtin_plugin_list import ALL_BUILTIN_PLUGINS
     deps = {k: MagicMock() for k in (
         "session_factory", "scheduler_service", "task_manager", "device_manager", "llm", "agent_runtime", "watch_service",
         "artifact_store", "document_service", "web_search", "maps", "note_store", "plugin_manager", "capability_router",
-        "memory_manager", "admin_test_task_manager", "generation")}
+        "memory_manager", "admin_test_task_manager", "generation", "transfer_service")}
     deps["ocr"] = None
     reg = BuiltinCapabilityRegistry()
     report = BuiltinPluginSet(ALL_BUILTIN_PLUGINS).install(deps, reg)
-    assert list(report) == ["schedule", "task", "device", "text", "assist", "agent", "watch", "vision", "document",
+    assert list(report) == ["schedule", "task", "device", "text", "assist", "agent", "watch", "transfer", "artifact", "vision", "document",
                             "web_search", "maps", "notes", "admin_test"]
     ids = {c for caps in report.values() for c in caps}
     assert {"schedule.create", "task.get", "device.list", "text.summarize", "calc.eval", "time.convert", "agent.start",
             "watch.create", "image.describe", "document.search", "document.ask", "document.generate_video", "web.search",
-            "research.search_papers", "maps.geocode", "notes.create", "admin.test.echo"} <= ids
+            "research.search_papers", "maps.geocode", "notes.create", "admin.test.echo", "transfer.send", "transfer.cancel", "artifact.create", "artifact.inspect"} <= ids
     for pid, caps in report.items():
         plugin = next(p for p in ALL_BUILTIN_PLUGINS if p.id == pid)
         assert caps and all(plugin.owns(c) for c in caps)
