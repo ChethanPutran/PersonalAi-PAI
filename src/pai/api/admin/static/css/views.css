@@ -281,3 +281,5 @@
 .edge.hl { stroke: var(--accent); stroke-width: 2.4; opacity: 1; stroke-dasharray: none; }
 .explore { display: flex; flex-direction: column; gap: var(--s-2); }
 .explore-row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.lvl-label { fill: var(--text-faint); font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em; }
+.lvl-line { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 6; }

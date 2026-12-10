@@ -9,7 +9,7 @@ import { layoutDag, NODE_W, NODE_H } from '../layout.js';
 import { diagnosisRows } from '../diagnosis.js';
 import { isFullscreen, toggleFullscreen, exitFullscreen } from '../fullscreen.js';
 import { computeDisabled, toggleBranch, branchEffect, sharedKept, highlightSets } from '../graph_focus.js';
-import { KINDS, DEFAULT_KINDS, visibleGraph, layoutInput, nodeClass, nodeLabel, edgeClass, hotPath, summarize } from '../causal_graph.js';
+import { KINDS, DEFAULT_KINDS, visibleGraph, layoutInput, nodeClass, nodeLabel, edgeClass, hotPath, summarize, timeConstraints, levelLabels } from '../causal_graph.js';
 
 // Element.append(null) would print "null": always go through this.
 const put = (el, ...nodes) => { for (const n of nodes.flat()) if (n != null && n !== false) el.append(n); return el; };
@@ -131,7 +131,7 @@ export async function mount(container, ctx) {
 
   function build() {
     canvas.querySelector('svg.dag-svg')?.remove(); nodeEls.clear(); edgeEls.clear();
-    const input = layoutInput(vg); lay = layoutDag(input.nodes, input.edges);
+    const input = layoutInput(vg); lay = layoutDag(input.nodes, input.edges, { constraints: timeConstraints(vg) });
     const path = hot();
     const svg = s('svg', { class: 'dag-svg', role: 'group', 'aria-label': `Causal graph with ${vg.nodes.length} nodes` });
     const vp = s('g', { class: 'viewport' }); const edgeLayer = s('g'); const nodeLayer = s('g');
@@ -153,7 +153,13 @@ export async function mount(container, ctx) {
       g.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(n.id); } });
       nodeEls.set(n.id, g); nodeLayer.append(g);
     }
-    vp.append(edgeLayer, nodeLayer); svg.append(vp); canvas.prepend(svg);
+    // level headers: level number and when the first node of that level started (relative to the first node)
+    const levelLayer = s('g', { class: 'levels' });
+    for (const l of levelLabels(vg, lay.positions)) {
+      levelLayer.append(s('line', { class: 'lvl-line', x1: l.x - 12, x2: l.x - 12, y1: 6, y2: Math.max(lay.height - 6, 40) }),
+        s('text', { class: 'lvl-label', x: l.x, y: 22 }, `L${l.layer}${l.offset_ms != null ? ` · +${fmtDuration(l.offset_ms)}` : ''}`));
+    }
+    vp.append(levelLayer, edgeLayer, nodeLayer); svg.append(vp); canvas.prepend(svg);
     if (!fitted) { fitted = true; requestAnimationFrame(fit); } else applyView();
     applyFocus();
   }

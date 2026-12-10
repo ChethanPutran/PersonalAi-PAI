@@ -97,3 +97,52 @@ export function summarize(graph) {
   for (const n of graph?.nodes || []) { kinds[n.kind] = (kinds[n.kind] || 0) + 1; status[n.status] = (status[n.status] || 0) + 1; }
   return { kinds, status };
 }
+
+// ---- depth = when a node ran --------------------------------------------------------------------------------------
+
+const SIBLING_PAIR_LIMIT = 2500;
+
+/** Pairs {source, target} that put the nodes of one parent on successive levels in TIME order: siblings that overlap in
+ *  time (they ran in parallel) share a level, a sibling that started after another one ended goes one level lower.
+ *  Siblings = visible nodes with the same set of visible parents. Used only to choose levels, never drawn. */
+export function timeConstraints(vg) {
+  const nodes = vg?.nodes || [];
+  const parents = new Map(nodes.map((n) => [n.id, new Set()]));
+  for (const e of vg?.edges || []) if (parents.has(e.target) && parents.has(e.source) && e.source !== e.target) parents.get(e.target).add(e.source);
+  const groups = new Map();
+  for (const n of nodes) {
+    if (n.started_at == null) continue;
+    const key = [...parents.get(n.id)].sort().join('|');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(n);
+  }
+  const out = []; let budget = SIBLING_PAIR_LIMIT;
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => a.started_at - b.started_at || String(a.id).localeCompare(String(b.id)));
+    const endOf = (n) => (n.status === 'unfinished' || n.duration_ms == null ? Infinity : n.started_at + n.duration_ms / 1000);
+    const waves = []; let waveEnd = -Infinity;
+    for (const n of list) {
+      if (!waves.length || n.started_at >= waveEnd) { waves.push([n]); waveEnd = endOf(n); }       // started after everything so far ended
+      else { waves[waves.length - 1].push(n); waveEnd = Math.max(waveEnd, endOf(n)); }                // overlaps: ran in parallel
+    }
+    for (let w = 1; w < waves.length && budget > 0; w++) {
+      for (const a of waves[w - 1]) for (const b of waves[w]) { if (budget-- <= 0) break; out.push({ source: a.id, target: b.id }); }
+    }
+  }
+  return out;
+}
+
+/** One label per level: {layer, started_at (earliest node of the level), offset_ms from the first node of the graph, count}. */
+export function levelLabels(vg, positions) {
+  const first = Math.min(...(vg?.nodes || []).map((n) => n.started_at).filter((t) => t != null));
+  const byLayer = new Map();
+  for (const n of vg?.nodes || []) {
+    const p = positions?.[n.id]; if (!p) continue;
+    const e = byLayer.get(p.layer) || { layer: p.layer, x: p.x, w: p.w, started_at: null, count: 0 };
+    e.count++; if (n.started_at != null && (e.started_at == null || n.started_at < e.started_at)) e.started_at = n.started_at;
+    byLayer.set(p.layer, e);
+  }
+  return [...byLayer.values()].sort((a, b) => a.layer - b.layer)
+    .map((e) => ({ ...e, offset_ms: e.started_at != null && Number.isFinite(first) ? Math.round((e.started_at - first) * 1000) : null }));
+}
