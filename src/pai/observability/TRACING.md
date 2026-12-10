@@ -75,6 +75,12 @@ Lower snake case. Same thing = same key everywhere.
    the canonical key above on EVERY span that touches it.
 4. A plan step's dependencies are read from the `tasks` attribute of `dag.execute` (`depends_on`), nothing else needed.
 
+5. **Side effects are marked on the span.** Work done only for its effect (publish an event, persist or store something) whose
+   result nothing reads gets `side_effect=True` at the call site. It is a fact about the code, stable across runs. "Critical path" is
+   NOT stored: it depends on the run, so the graph derives it. `pai.causal` also flags a span as a side effect when it is a child of
+   one (`side_effect_by: parent`) or started after `trace.end` (`after_trace_end`, which also covers old traces), and the Graph tab
+   dims these nodes, keeps them out of the time layers and offers a switch to hide them. Do not mark work the reply or a later step reads.
+
 ## 5. Checklist for a new span
 
 - [ ] name is `<component>.<operation>` (test checks this)
@@ -83,6 +89,7 @@ Lower snake case. Same thing = same key everywhere.
 - [ ] payloads masked (`mask_parameters`, `mask_result`)
 - [ ] failure uses `set_error`; a fallback is an attribute
 - [ ] if other spans touch the same entity, they share its id key
+- [ ] if nothing reads its result (publish, persist, store), `side_effect=True`; add it to `SIDE_EFFECT_SPANS` in the convention test
 - [ ] if the admin UI or `pai.causal` reads it, add it to the list in section 1 and extend their tests
 
 ## Known deviations (legacy, migrate when touched)

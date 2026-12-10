@@ -272,6 +272,8 @@
 .dag-stage.is-fullscreen { position: fixed; inset: 0; z-index: 1000; height: auto; border-radius: 0; background: var(--bg-1); }
 
 /* ---- graph tab: highlight / disable a node's upstream or downstream ---- */
+.node-g.side { opacity: .55; }
+.node-g.side .node-card { stroke-dasharray: 4 3; }
 .node-g.off { opacity: .28; filter: grayscale(1); }
 .edge.off { opacity: .12; }
 .node-g.hl-dim { opacity: .35; } .edge.hl-dim { opacity: .15; }

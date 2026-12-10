@@ -541,6 +541,7 @@ class TaskOrchestrator(Manager):
             async with tracer.span(
                 "orchestrator.publish_goal",
                 event="agent.goal",
+                side_effect=True,
                 goal=goal,
                 **{k: v for k, v in goal_event.items() if k != "goal"},
             ):
@@ -627,7 +628,7 @@ class TaskOrchestrator(Manager):
                 "goal": goal,
                 "task_count": len(task_specs),
             }
-            async with tracer.span("orchestrator.publish_plan_created", event="plan.created", **plan_event):
+            async with tracer.span("orchestrator.publish_plan_created", event="plan.created", side_effect=True, **plan_event):
                 await self._publish("plan.created", plan_event)
 
             # ---- Execute plan ----
@@ -658,7 +659,7 @@ class TaskOrchestrator(Manager):
                 self._remember_failed_run(result, user_id, execution_context.session_id, planning_goal)
 
             # ---- Persist conversation ----
-            async with tracer.span("orchestrator.persist_interaction"):
+            async with tracer.span("orchestrator.persist_interaction", side_effect=True):
                 await self.context_manager.record_interaction(
                     user_id=user_id,
                     user_message=goal,
@@ -1512,6 +1513,7 @@ class TaskOrchestrator(Manager):
         tracer = get_tracer()
         async with tracer.span(
             "orchestrator.store_interaction",
+            side_effect=True,
             user_id=user_id,
             success=success,
         ):

@@ -130,3 +130,27 @@ def test_a_task_that_is_created_but_never_run_has_no_lifecycle_edge():
     e = [ev("trace.start", "root", "run", 0), ev("span.start", "c", "task.create", 1, "root", {"runtime_task_id": "R1"}),
          ev("span.end", "c", "task.create", 1.1, "root", dur=100), ev("trace.end", "root", "run", 2)]
     assert not [x for x in build_graph(e).edges if x.type == EdgeType.LIFECYCLE]
+
+
+def side_effect_trace():
+    return [
+        ev("trace.start", "root", "chat", 0),
+        ev("span.start", "pub", "orchestrator.publish_goal", 0.1, "root", {"side_effect": True}),
+        ev("span.end", "pub", "orchestrator.publish_goal", 0.2, "root", {"side_effect": True}, dur=100),
+        ev("span.start", "work", "orchestrator.plan", 0.3, "root"),
+        ev("span.end", "work", "orchestrator.plan", 1, "root", dur=700),
+        ev("span.start", "st", "orchestrator.store_interaction", 1.5, "root", {"side_effect": True}),
+        ev("span.start", "mem", "memory.add", 1.6, "st"),
+        ev("span.end", "mem", "memory.add", 1.7, "st", dur=100),
+        ev("span.end", "st", "orchestrator.store_interaction", 1.8, "root", {"side_effect": True}, dur=300),
+        ev("trace.end", "root", "chat", 1.2, dur=1200),
+        ev("span.start", "old", "legacy.save", 1.9, "root"),
+        ev("span.end", "old", "legacy.save", 2.0, "root", dur=100),
+    ]
+
+
+def test_marked_spans_their_children_and_work_after_the_request_ended_are_side_effects():
+    g = build_graph(side_effect_trace())
+    by = {n: g.node(n).attributes.get("side_effect_by") for n in ("pub", "work", "st", "mem", "old")}
+    assert by == {"pub": "marked", "work": None, "st": "marked", "mem": "parent", "old": "after_trace_end"}
+    assert not g.node("root").attributes.get("side_effect")

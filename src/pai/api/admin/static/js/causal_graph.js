@@ -8,9 +8,13 @@ const BRIDGE_LIMIT = 4000;                                      // bridged edges
 
 /** Nodes of the chosen kinds. A hidden node is bridged: each visible cause is joined to each visible effect it reached
  *  only through hidden nodes, so hiding spans never cuts the picture in pieces. Bridged edges are flagged `via`. */
-export function visibleGraph(graph, kinds = DEFAULT_KINDS) {
+/** A side effect: work done for its effect only (publish, persist, store). Nothing reads its result, so it is not part of the flow
+ *  that produced the reply. Set by the server (`attributes.side_effect`). */
+export const isSideEffect = (n) => n?.attributes?.side_effect === true;
+
+export function visibleGraph(graph, kinds = DEFAULT_KINDS, { sideEffects = true } = {}) {
   const want = new Set(kinds);
-  const nodes = (graph?.nodes || []).filter((n) => want.has(n.kind));
+  const nodes = (graph?.nodes || []).filter((n) => want.has(n.kind) && (sideEffects || !isSideEffect(n)));
   const show = new Set(nodes.map((n) => n.id));
   const out = new Map();
   for (const e of graph?.edges || []) { if (!out.has(e.source)) out.set(e.source, []); out.get(e.source).push(e); }
@@ -106,8 +110,8 @@ const SIBLING_PAIR_LIMIT = 2500;
  *  time (they ran in parallel) share a level, a sibling that started after another one ended goes one level lower.
  *  Siblings = visible nodes with the same set of visible parents. Used only to choose levels, never drawn. */
 export function timeConstraints(vg) {
-  const nodes = vg?.nodes || [];
-  const parents = new Map(nodes.map((n) => [n.id, new Set()]));
+  const nodes = (vg?.nodes || []).filter((n) => !isSideEffect(n));       // side effects never push a real step to a later level
+  const parents = new Map((vg?.nodes || []).map((n) => [n.id, new Set()]));
   for (const e of vg?.edges || []) if (parents.has(e.target) && parents.has(e.source) && e.source !== e.target) parents.get(e.target).add(e.source);
   const groups = new Map();
   for (const n of nodes) {

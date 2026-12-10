@@ -589,7 +589,7 @@ class MemoryManager(Manager):
 
         tracer = get_tracer()
         async with tracer.span(
-            "memory.remember_interaction", user_id=user_id, query_length=len(query),
+            "memory.remember_interaction", side_effect=True, user_id=user_id, query_length=len(query),
             has_session=bool(session_id), success=success,
         ) as span:
             by_user = Provenance(source=MemorySource.USER, user_id=user_id,

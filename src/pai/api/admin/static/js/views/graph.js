@@ -9,7 +9,7 @@ import { layoutDag, NODE_W, NODE_H } from '../layout.js';
 import { diagnosisRows } from '../diagnosis.js';
 import { isFullscreen, toggleFullscreen, exitFullscreen } from '../fullscreen.js';
 import { computeDisabled, toggleBranch, branchEffect, sharedKept, highlightSets } from '../graph_focus.js';
-import { KINDS, DEFAULT_KINDS, visibleGraph, layoutInput, nodeClass, nodeLabel, edgeClass, hotPath, summarize, timeConstraints, levelLabels } from '../causal_graph.js';
+import { KINDS, DEFAULT_KINDS, isSideEffect, visibleGraph, layoutInput, nodeClass, nodeLabel, edgeClass, hotPath, summarize, timeConstraints, levelLabels } from '../causal_graph.js';
 
 // Element.append(null) would print "null": always go through this.
 const put = (el, ...nodes) => { for (const n of nodes.flat()) if (n != null && n !== false) el.append(n); return el; };
@@ -19,7 +19,7 @@ const KIND_LABEL = { goal: 'request', task: 'steps', decision: 'decisions', oper
 export async function mount(container, ctx) {
   let alive = true; let seq = 0;
   let traces = []; let id = ctx.param || null; let graph = null; let diag = null; let selected = null; let error = null; let loading = false;
-  let kinds = new Set(DEFAULT_KINDS); let lay = null; let vg = null; let view = { x: 0, y: 0, k: 1 }; let drag = null;
+  let kinds = new Set(DEFAULT_KINDS); let showSide = true; let lay = null; let vg = null; let view = { x: 0, y: 0, k: 1 }; let drag = null;
   const nodeEls = new Map(); const edgeEls = new Map();
   // exploring: highlight one node's upstream/downstream, switch whole branches off (dimmed). View only, nothing is run.
   const focusBox = h('span', { class: 'row', id: 'focus-chips' });
@@ -98,7 +98,11 @@ export async function mount(container, ctx) {
         onclick: () => { kinds.has(k) ? kinds.delete(k) : kinds.add(k); renderStage(); } }, `${KIND_LABEL[k]}${counts[k] ? ` · ${counts[k]}` : ''}`);
       chips.append(b);
     }
-    chips.append(btn('Show all', { size: 'sm', variant: 'ghost', title: 'Show every node kind', onclick: () => { kinds = new Set(KINDS); renderStage(); } }));
+    const nSide = (graph?.nodes || []).filter(isSideEffect).length;
+    if (nSide) chips.append(h('button', { class: 'filter-chip', type: 'button', 'aria-pressed': String(showSide),
+      title: 'Work done only for its effect (publish, persist, store): nothing reads its result. Shown dimmed; hide it to see the main flow only.',
+      onclick: () => { showSide = !showSide; renderStage(); } }, `side effects · ${nSide}`));
+    chips.append(btn('Show all', { size: 'sm', variant: 'ghost', title: 'Show every node kind', onclick: () => { kinds = new Set(KINDS); showSide = true; renderStage(); } }));
   }
   function renderStage() {
     clear(title); renderChips(); banner.classList.add('hidden'); clear(banner); detail.classList.add('hidden');
@@ -113,7 +117,7 @@ export async function mount(container, ctx) {
       graph.truncated ? h('span', { class: 'chip paused', title: 'The server returns at most 400 nodes and 1200 edges: failures and their causes first, then steps.' }, 'truncated') : null].filter(Boolean));    // append(null) would print "null"
     renderDiagnosis();
     canvas.querySelector('.canvas-msg')?.remove();
-    vg = visibleGraph(graph, [...kinds]);
+    vg = visibleGraph(graph, [...kinds], { sideEffects: showSide });
     if (!vg.nodes.length) { message(emptyState('Nothing to show', 'Turn on a node kind above.', 'dags')); return; }
     build();
     renderDetail();
@@ -144,7 +148,7 @@ export async function mount(container, ctx) {
     for (const n of vg.nodes) {
       const p = lay.positions[n.id]; if (!p) continue;
       const [t1, t2] = nodeLabel(n);
-      const g = s('g', { class: `node-g ${nodeClass(n)}${path.ids.has(n.id) ? ' hot' : ''}`, transform: `translate(${p.x},${p.y})`, tabindex: '0', role: 'button', 'aria-label': `${n.kind} ${n.name}, ${n.status}` });
+      const g = s('g', { class: `node-g ${nodeClass(n)}${isSideEffect(n) ? ' side' : ''}${path.ids.has(n.id) ? ' hot' : ''}`, transform: `translate(${p.x},${p.y})`, tabindex: '0', role: 'button', 'aria-label': `${n.kind} ${n.name}, ${n.status}` });
       g.append(s('rect', { class: 'node-card', width: NODE_W, height: NODE_H, rx: 12 }), s('rect', { class: 'node-bar', x: 0, y: 14, width: 4, height: NODE_H - 28, rx: 2 }),
         s('text', { class: 'node-title', x: 18, y: 26 }, truncate(t1, 22)), s('text', { class: 'node-sub', x: 18, y: 44 }, truncate(t2, 25)),
         s('text', { class: 'node-status', x: 18, y: 63 }, n.kind === 'task' || n.kind === 'goal' ? n.status : `${n.kind} · ${n.status}`),
