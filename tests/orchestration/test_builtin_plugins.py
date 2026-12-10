@@ -8,7 +8,7 @@ from pai.orchestration.builtin_plugins import BuiltinPlugin, BuiltinPluginError,
 from pai.orchestration.builtins.devices import PLUGIN as DEVICE
 from pai.orchestration.builtins.schedule import PLUGIN as SCHEDULE
 from pai.orchestration.builtins.tasks import PLUGIN as TASK
-from pai.orchestration.builtins.text import PLUGIN as TEXT
+from pai.text.builtins import PLUGIN as TEXT
 
 DEPS = {"session_factory": object(), "scheduler_service": object(), "schedule_validator": None,
         "task_manager": object(), "device_manager": object(), "llm": object(), "prompt_guard": None}
@@ -50,3 +50,25 @@ def test_a_plugin_id_cannot_be_declared_twice():
     p = BuiltinPlugin(id="x", title="X", build=lambda d: [])
     with pytest.raises(BuiltinPluginError):
         BuiltinPluginSet([p, p])
+
+
+def test_every_family_is_declared_and_registers_the_known_capabilities():
+    """Snapshot of ALL families (transfer.* / artifact.* still register through their own loop)."""
+    from unittest.mock import MagicMock
+    from pai.orchestration.builtin_plugin_list import ALL_BUILTIN_PLUGINS
+    deps = {k: MagicMock() for k in (
+        "session_factory", "scheduler_service", "task_manager", "device_manager", "llm", "agent_runtime", "watch_service",
+        "artifact_store", "document_service", "web_search", "maps", "note_store", "plugin_manager", "capability_router",
+        "memory_manager", "admin_test_task_manager", "generation")}
+    deps["ocr"] = None
+    reg = BuiltinCapabilityRegistry()
+    report = BuiltinPluginSet(ALL_BUILTIN_PLUGINS).install(deps, reg)
+    assert list(report) == ["schedule", "task", "device", "text", "assist", "agent", "watch", "vision", "document",
+                            "web_search", "maps", "notes", "admin_test"]
+    ids = {c for caps in report.values() for c in caps}
+    assert {"schedule.create", "task.get", "device.list", "text.summarize", "calc.eval", "time.convert", "agent.start",
+            "watch.create", "image.describe", "document.search", "document.ask", "document.generate_video", "web.search",
+            "research.search_papers", "maps.geocode", "notes.create", "admin.test.echo"} <= ids
+    for pid, caps in report.items():
+        plugin = next(p for p in ALL_BUILTIN_PLUGINS if p.id == pid)
+        assert caps and all(plugin.owns(c) for c in caps)

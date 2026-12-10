@@ -125,3 +125,7 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
     # Provided by the built-in `agent` plugin: offered to a user only once they enable it.
     return [replace(c, plugin_id=AGENT_PLUGIN_ID, requires_user_enable=True) for c in caps]
 
+from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
+
+PLUGIN = BuiltinPlugin(id="agent", title="Agents", requires=("agent_runtime",),
+                       build=lambda deps: build_agent_capabilities(deps["agent_runtime"]))

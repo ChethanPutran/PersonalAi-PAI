@@ -105,3 +105,8 @@ def build_maps_capabilities(service: Any, *, timezone: str = "UTC") -> List[Buil
         cap("maps.get_static_map", "A link that opens the map at a place (no image is produced).",
             _obj({"location": _POINT, "zoom": {"type": "integer", "minimum": 1, "maximum": 19}}, ["location"]), view),
     ]
+
+from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
+
+PLUGIN = BuiltinPlugin(id="maps", title="Maps", requires=("maps",),
+                       build=lambda deps: build_maps_capabilities(deps["maps"], timezone=deps.get("timezone", "UTC")))
