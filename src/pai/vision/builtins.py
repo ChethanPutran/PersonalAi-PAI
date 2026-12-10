@@ -4,7 +4,8 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from pai.llm.router import ROUTE_VISION
-from pai.llm.models import IMAGE_TYPES, MAX_IMAGE_BYTES, ImagePart, LLMMessage, LLMRequest
+from pai.llm.guarded_call import ask_about_untrusted
+from pai.llm.models import IMAGE_TYPES, MAX_IMAGE_BYTES, ImagePart
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.transfer.artifacts import ArtifactError, ArtifactStore
 from pai.vision.images import sniff_image_type
@@ -47,15 +48,9 @@ def build_vision_capabilities(llm: Any, artifacts: Optional[ArtifactStore], *, g
             raise ValueError("That file is not a PNG, JPEG, WebP or GIF image.")
         question = (str(params.get("question") or "").strip() or "Describe this image.")[:MAX_QUESTION]
         model = _check_model()
-        request = LLMRequest(
-            messages=[LLMMessage(role="system", content=SYSTEM),
-                      LLMMessage(role="user", content=question, images=[ImagePart(kind, data)])],
-            temperature=0.2, max_tokens=700)
-        response = await llm.generate_request(request, route=ROUTE)
-        text = (response.content or "").strip()
-        if guard is not None and text:                     # the answer is model output about untrusted pixels
-            text = guard.sanitize_response(raw_text=text).clean_text
-        return {"text": text, "media_type": kind, "size_bytes": len(data), "model": str(model or response.model)}
+        answer = await ask_about_untrusted(llm, guard, system=SYSTEM, heading="Question", instruction=question,
+                                           images=[ImagePart(kind, data)], route=ROUTE)   # the answer is model output about untrusted pixels
+        return {"text": answer.text, "media_type": kind, "size_bytes": len(data), "model": str(model or answer.response.model)}
 
     return [BuiltinCapability(
         id="image.describe",
