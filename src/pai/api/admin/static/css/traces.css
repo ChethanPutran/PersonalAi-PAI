@@ -118,3 +118,5 @@ pre.jt-multi { margin: var(--s-0) 0 var(--s-0) 0; padding: var(--s-2); border-le
 .why-warn { color: var(--warn); }
 .why-muted { color: var(--text-dim); }
 .why-evidence { margin: var(--s-2) 0; padding-left: var(--s-5); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.stat-chip.good { border-color: rgba(61, 220, 151, 0.5); color: var(--ok); }
+.hl-good { color: var(--ok); font-weight: 600; } .hl-warn { color: var(--warn, var(--danger)); font-weight: 600; }
