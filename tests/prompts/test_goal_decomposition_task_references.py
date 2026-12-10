@@ -12,7 +12,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.2.5"
+    assert t.version == "v1.2.6"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)                           # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
@@ -30,3 +30,12 @@ def test_with_the_feature_off_the_prompt_is_the_previous_one():
 def test_the_reference_section_tells_the_planner_to_use_the_result_line():
     on = _get().render(task_references=True, **BASE)
     assert "`result:` line" in on and "/iso" in on
+
+
+def test_v126_rules_for_inline_references_path_parameters_and_sending_a_created_file():
+    on = _get().render(task_references=True, **BASE)
+    assert "WHOLE value of a parameter" in on and "Never write one inside a string" in on
+    assert "NEVER takes text from another task's" in on and "files.list" in on and "`chat.ask`" in on
+    assert "`files.write` at a path written" in on and "`transfer.send` never takes" in on
+    off = _get().render(task_references=False, **BASE)
+    assert "NEVER takes text" not in off and "WHOLE value of a parameter" not in off

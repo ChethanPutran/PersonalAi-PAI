@@ -726,7 +726,14 @@ class GoalDecomposer(Lifecycle):
         if not text:
             return []
 
-        parsed = json.loads(text)
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            # Becomes the planner's correction note, so say what usually causes it, not just the parser's position.
+            raise PlanValidationError(
+                f"The reply was not valid JSON ({exc.msg} at line {exc.lineno}). Reply with ONLY one JSON array. A "
+                '{"$ref": ...} must be the WHOLE value of a parameter, never written inside a string or mixed with '
+                "other text; quotes inside a string must be escaped.") from exc
         if not isinstance(parsed, list):
             raise ValueError("Planner response must be a JSON array")
         return parsed
