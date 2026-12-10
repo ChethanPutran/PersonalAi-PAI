@@ -22,7 +22,7 @@ POLICY_KEYS = ("allowedPaths", "deniedPaths", "readOnly")
 READ_ONLY_BLOCKED = ("files.write", "files.delete", "files.move", "files.copy", "files.mkdir", "files.archive",
                      "files.extract")
 # plugin id -> environment variable holding the native upper bound (";"-separated)
-ROOTS_ENV = {"files": "PAI_FILES_ROOTS", "files_server": "PAI_FILES_ROOTS"}
+ROOTS_ENV = {"files": "PAI_FILES_ROOTS", "files_server": "PAI_FILES_ROOTS", "git_server": "PAI_GIT_ROOTS"}
 
 
 def resolve(raw: str) -> str:

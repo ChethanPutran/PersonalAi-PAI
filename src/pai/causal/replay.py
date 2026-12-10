@@ -24,7 +24,7 @@ from pai.causal.models import CausalEdge, CausalNode, EdgeType, Evidence, NodeKi
 
 #: Capabilities a replay must only describe (they act on the world), by prefix. Probing the router for them is still
 #: pure data, but nothing about them is ever executed.
-SIDE_EFFECT_PREFIXES = ("shell.", "files.write", "files.delete", "files.move", "files.copy", "files.mkdir", "files.archive", "files.extract", "transfer.", "input.",
+SIDE_EFFECT_PREFIXES = ("shell.", "files.write", "files.delete", "files.move", "files.copy", "files.mkdir", "files.archive", "files.extract", "process.kill", "docker.start", "docker.stop", "docker.restart", "transfer.", "input.",
                         "keyboard.", "computer.", "schedule.", "watch.", "agent.", "notification.", "camera.", "screen.")
 
 KINDS = {

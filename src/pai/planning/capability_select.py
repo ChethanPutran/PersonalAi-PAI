@@ -50,6 +50,12 @@ SYNONYMS: Dict[str, str] = {
                 "model checkpoint log from to between",
     "watch": "watch monitor keep eye training train finish finished finishes crash crashed fail failed breaks stuck "
              "stalled progress status running job build download model notify tell alert inform log process",
+    "system": "server health cpu memory ram disk space storage uptime load usage hostname kernel info resources busy slow",
+    "process": "process processes pid kill stop terminate running program hog heavy top ps task",
+    "network": "network connect connection reachable ping port host dns internet online latency check",
+    "service": "service services systemd systemctl daemon running active failed status nginx",
+    "git": "git repo repository commit commits branch branches diff changes changed log history status uncommitted pull push merge",
+    "docker": "docker container containers image compose logs restart stop start running stats",
     "phone": "phone call dial sms text message ring",
     "desktop": "desktop wallpaper window windows workspace",
 }

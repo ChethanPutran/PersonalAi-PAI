@@ -87,6 +87,8 @@ class PermissionRegistry:
             PermissionDeclaration("screen.read", "Capture the screen", ("read",), "high", ("device",)),
             PermissionDeclaration("input.control", "Type and click on the user's behalf", ("control",), "high", ("device",)),
             PermissionDeclaration("clipboard.read", "Access the clipboard", ("read",), "medium", ("generic",)),
+            PermissionDeclaration("server.read", "See what a server is doing", ("read",), "low", ("device",)),
+            PermissionDeclaration("process.control", "Stop or restart processes and containers", ("control",), "high", ("device",)),
             PermissionDeclaration("notifications.send", "Send notifications", ("send",), "medium", ("generic",)),
         ]
         for item in defaults:

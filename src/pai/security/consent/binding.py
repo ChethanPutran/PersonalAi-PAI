@@ -84,6 +84,11 @@ BOUND_PARAMETERS: dict[str, tuple[str, ...]] = {
     # Approving "send report.pdf to my phone" for a session must never approve "send ~/.bashrc to any device".
     "transfer.send": ("path", "to_device"),
     "transfer.stage": ("path", "from_device"),
+    # Stopping one process or container must never approve stopping another.
+    "process.kill": ("pid",),
+    "docker.start": ("container",),
+    "docker.stop": ("container",),
+    "docker.restart": ("container",),
 }
 
 
