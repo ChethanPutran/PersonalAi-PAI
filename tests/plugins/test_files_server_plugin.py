@@ -41,12 +41,13 @@ def test_it_is_a_python_plugin_for_server_devices_only():
     assert (PLUGIN_DIR / "artifact" / "files_server_plugin.py").is_file()
 
 
-def test_it_offers_exactly_the_desktop_files_capabilities_with_the_same_confirmation_rules():
+def test_it_offers_the_desktop_files_capabilities_with_the_same_confirmation_rules_and_more():
     desktop = {c["id"]: c for c in manifest(REGISTRY / "files" / "1.1.1" / "linux" / "manifest.json")["capabilities"]}
     server = {c["id"]: c for c in manifest()["capabilities"]}
-    assert set(server) == set(desktop) == set(MOD.CAPABILITIES)
+    assert set(server) == set(MOD.CAPABILITIES) and set(desktop) < set(server)     # the server device does more (grep, du ...)
     for cid, cap in server.items():
-        assert bool(cap.get("requireConfirmation")) == bool(desktop[cid].get("requireConfirmation")), cid
+        if cid in desktop:
+            assert bool(cap.get("requireConfirmation")) == bool(desktop[cid].get("requireConfirmation")), cid
         assert cap["permissions"] == ["filesystem"]
 
 
@@ -260,3 +261,113 @@ def test_list_without_sort_keeps_the_name_order_and_early_stop(box):
     for n in ("b", "a", "c"):
         (box.root / n).write_text("x")
     assert _names(box("files.list", path=str(box.root), limit=2)) == ["a", "b"]
+
+
+# ------------------------------------------------------------------------------------- inside files, size, compare, pack
+
+def _log(box, name, lines):
+    f = box.root / name
+    f.write_text("".join(f"{x}\n" for x in lines))
+    return f
+
+
+def test_read_tail_head_and_byte_range_on_a_big_file(box):
+    f = _log(box, "big.log", [f"line {i}" for i in range(1, 2001)])
+    assert box("files.read", path=str(f), tail=3, maxBytes=1000)["content"] == "line 1998\nline 1999\nline 2000\n"
+    assert box("files.read", path=str(f), head=2)["content"] == "line 1\nline 2\n"
+    assert box("files.read", path=str(f), offset=0, length=6)["content"] == "line 1"
+    assert box("files.read", path=str(f), tail=2, head=2)["error"] == "bad_parameter"
+    assert box("files.read", path=str(f), tail="x")["error"] == "bad_parameter"
+    assert box("files.read", path=str(f), maxBytes=10)["error"] == "file_too_large"             # whole read still limited
+
+
+def test_grep_finds_lines_in_one_file_and_across_a_folder(box):
+    _log(box, "a.log", ["ok", "ERROR disk full", "ok"])
+    _log(box, "b.log", ["fine", "error: timeout", "ERROR again"])
+    _log(box, "c.txt", ["ERROR in a text file"])
+    (box.root / "bin.dat").write_bytes(b"\x00ERROR\x00")
+    one = box("files.grep", path=str(box.root / "a.log"), pattern="ERROR", context=1)
+    assert one["matches"] == 1 and "a.log:2: ERROR disk full" in one["text"] and "a.log:1- ok" in one["text"]
+    many = box("files.grep", path=str(box.root), pattern="error", ignore_case=True, glob="*.log")
+    assert many["matches"] == 3 and many["files_with_matches"] == 2 and many["files_skipped"] == 0
+    assert box("files.grep", path=str(box.root), pattern="ERROR")["files_skipped"] == 1           # the binary file
+    assert box("files.grep", path=str(box.root), pattern=r"ERR\w+ (disk|again)", regex=True, glob="*.log")["matches"] == 2
+    assert box("files.grep", path=str(box.root), pattern="(", regex=True)["error"] == "bad_parameter"
+    capped = box("files.grep", path=str(box.root), pattern="ERROR", ignore_case=True, max_matches=1)
+    assert capped["matches"] == 1 and capped["truncated"] is True
+
+
+def test_list_filters_by_size_and_time(box):
+    import os
+    for name, size, mtime in (("old.log", 500, 1000000000), ("new.log", 5, 1700000000), ("big.log", 900, 1750000000)):
+        f = box.root / name
+        f.write_text("x" * size)
+        os.utime(f, (mtime, mtime))
+    p = str(box.root)
+    assert _names(box("files.list", path=p, min_size=100, sort="size")) == ["big.log", "old.log"]
+    assert _names(box("files.list", path=p, modified_after="2023-01-01", sort="name")) == ["big.log", "new.log"]
+    assert _names(box("files.list", path=p, modified_before=1500000000)) == ["old.log"]
+    assert box("files.list", path=p, modified_after="last tuesday")["error"] == "bad_parameter"
+
+
+def test_mkdir_hash_diff_du_and_stat_extras(box):
+    import hashlib
+    d = box.root / "x" / "y"
+    assert box("files.mkdir", path=str(d))["ok"] and d.is_dir() and box("files.mkdir", path=str(d))["ok"]
+    assert box("files.mkdir", path=str(box.root / "p" / "q"), parents=False)["error"] == "file_not_found"
+    a, b = _log(box, "a.txt", ["one", "two", "three"]), _log(box, "b.txt", ["one", "TWO", "three"])
+    h = box("files.hash", path=str(a))
+    assert h["hash"] == hashlib.sha256(a.read_bytes()).hexdigest() and h["algorithm"] == "sha256" and h["size"] == a.stat().st_size
+    assert box("files.hash", path=str(a), algorithm="sha512")["error"] == "bad_parameter"
+    same = box("files.diff", path=str(a), other=str(a))
+    assert same["identical"] is True and "diff" not in same
+    diff = box("files.diff", path=str(a), other=str(b))
+    assert diff["identical"] is False and "-two" in diff["diff"] and "+TWO" in diff["diff"]
+    (box.root / "sub").mkdir()
+    (box.root / "sub" / "f").write_text("x" * 100)
+    du = box("files.du", path=str(box.root))
+    assert du["total_bytes"] >= 100 and du["entries"].splitlines()[0].startswith("sub\tdir\t100\t1")
+    st = box("files.stat", path=str(a))
+    assert st["media_type"] == "text/plain" and st["mode"].startswith("0o") and st["modified"].endswith("Z")
+
+
+def test_read_many_checks_every_path_and_reports_failures(box):
+    a, b = _log(box, "a.txt", ["alpha"]), _log(box, "b.txt", ["beta"])
+    out = box("files.read_many", paths=[str(a), str(b), str(box.root / "missing.txt")])
+    assert out["count"] == 2 and "alpha" in out["text"] and "beta" in out["text"] and out["failed"][0]["error"] == "file_not_found"
+    assert box("files.read_many", paths=[str(a), "/etc/passwd"])["error"] == "path_denied"        # nothing is read
+    assert box("files.read_many", paths=[])["error"] == "missing_required_param"
+    assert box("files.read_many", paths=[str(a)] * 21)["error"] == "bad_parameter"
+
+
+def test_archive_and_extract_round_trip_and_refuse_unsafe_members(box):
+    import tarfile, zipfile, io
+    src = box.root / "proj"
+    (src / "sub").mkdir(parents=True)
+    (src / "a.txt").write_text("A")
+    (src / "sub" / "b.txt").write_text("B")
+    for fmt, name in (("zip", "out.zip"), ("tar.gz", "out.tar.gz")):
+        made = box("files.archive", source=str(src), destination=str(box.root / name), format=fmt)
+        assert made["ok"] and made["files"] == 2
+        assert box("files.archive", source=str(src), destination=str(box.root / name))["error"] == "already_exists"
+        done = box("files.extract", source=str(box.root / name), destination=str(box.root / f"un_{fmt}"))
+        assert done["extracted"] == 2 and (box.root / f"un_{fmt}" / "proj" / "sub" / "b.txt").read_text() == "B"
+        again = box("files.extract", source=str(box.root / name), destination=str(box.root / f"un_{fmt}"))
+        assert again["extracted"] == 0 and again["skipped"] == 2                                   # never overwrites
+    evil = box.root / "evil.zip"
+    with zipfile.ZipFile(evil, "w") as z:
+        z.writestr("../escape.txt", "no")
+        z.writestr("/abs.txt", "no")
+        z.writestr("fine.txt", "yes")
+    out = box("files.extract", source=str(evil), destination=str(box.root / "safe"))
+    assert out["extracted"] == 1 and out["skipped"] == 2
+    assert not (box.root / "escape.txt").exists() and (box.root / "safe" / "fine.txt").read_text() == "yes"
+    link = box.root / "link.tar"
+    with tarfile.open(link, "w") as t:
+        info = tarfile.TarInfo("ln")
+        info.type, info.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        t.addfile(info)
+        data = io.BytesIO(b"ok")
+        t.addfile(tarfile.TarInfo("real.txt"), data) if False else None
+    assert box("files.extract", source=str(link), destination=str(box.root / "l"))["extracted"] == 0
+    assert box("files.extract", source=str(a_text := box.root / "proj" / "a.txt"), destination=str(box.root / "z"))["error"] == "bad_parameter"

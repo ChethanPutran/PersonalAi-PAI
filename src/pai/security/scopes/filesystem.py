@@ -3,11 +3,15 @@ from .evaluator import ScopeResult
 
 # Every parameter that names a place on disk. ALL of them are checked, so `files.copy`/`files.move`
 # cannot smuggle a destination outside the roots and a camera `outputPath` is scoped like a `path`.
-PATH_KEYS = ("path", "outputPath", "source", "destination")
+PATH_KEYS = ("path", "outputPath", "source", "destination", "other")
 
 
 def request_paths(parameters) -> list[str]:
-    return [str(parameters[k]) for k in PATH_KEYS if parameters.get(k)]
+    paths = [str(parameters[k]) for k in PATH_KEYS if parameters.get(k)]
+    many = parameters.get("paths")                              # files.read_many: every entry is checked too
+    if isinstance(many, (list, tuple)):
+        paths += [str(p) for p in many if p]
+    return paths
 
 
 def infer_device_home(entries) -> str | None:

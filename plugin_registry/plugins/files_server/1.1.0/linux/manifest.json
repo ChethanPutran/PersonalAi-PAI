@@ -89,6 +89,22 @@
               "dir"
             ],
             "default": "any"
+          },
+          "min_size": {
+            "type": "integer",
+            "description": "Only files at least this many bytes."
+          },
+          "max_size": {
+            "type": "integer",
+            "description": "Only files at most this many bytes."
+          },
+          "modified_after": {
+            "type": "string",
+            "description": "Only entries modified after this: 2026-12-01, 2026-12-01T10:30:00 (UTC) or epoch seconds."
+          },
+          "modified_before": {
+            "type": "string",
+            "description": "Only entries modified before this (same formats)."
           }
         },
         "required": [
@@ -123,7 +139,7 @@
         "filesystem"
       ],
       "requireConfirmation": true,
-      "description": "Read a file's contents as text. Max 1 MB (10 MB hard cap).",
+      "description": "Read a file's contents as text. Max 1 MB (10 MB hard cap). For a big file use tail (last N lines), head (first N lines) or offset + length instead of reading it all.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -137,6 +153,22 @@
           "binary": {
             "type": "boolean",
             "default": false
+          },
+          "tail": {
+            "type": "integer",
+            "description": "Only the last N lines (works on files too big to read whole, e.g. logs)."
+          },
+          "head": {
+            "type": "integer",
+            "description": "Only the first N lines."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Start at this byte; use with length."
+          },
+          "length": {
+            "type": "integer",
+            "description": "Read this many bytes from offset."
           }
         },
         "required": [
@@ -257,6 +289,21 @@
           },
           "modified_epoch": {
             "type": "integer"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "owner_uid": {
+            "type": "integer"
+          },
+          "changed_epoch": {
+            "type": "integer"
+          },
+          "modified": {
+            "type": "string"
           }
         }
       }
@@ -336,13 +383,427 @@
           "destination"
         ]
       }
+    },
+    {
+      "id": "files.grep",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Search INSIDE a file, or every file under a folder, for text or a regular expression, on the device: only the matching lines come back (file:line: text), with optional context lines. Use it instead of reading logs to find errors.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Text to find (or a regular expression when regex is true)."
+          },
+          "regex": {
+            "type": "boolean"
+          },
+          "ignore_case": {
+            "type": "boolean"
+          },
+          "glob": {
+            "type": "string",
+            "description": "Only files whose name matches, e.g. *.log."
+          },
+          "context": {
+            "type": "integer",
+            "description": "Lines before and after each match, 0 to 5."
+          },
+          "max_matches": {
+            "type": "integer",
+            "default": 200
+          }
+        },
+        "required": [
+          "path",
+          "pattern"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "matches": {
+            "type": "integer"
+          },
+          "files_with_matches": {
+            "type": "integer"
+          },
+          "files_scanned": {
+            "type": "integer"
+          },
+          "files_skipped": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "description": "matching lines, one per line: file:line: text"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.mkdir",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Create a folder (and its parents unless parents is false). Succeeds when it already exists.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "parents": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.hash",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "The checksum of a file (sha256 by default, or sha1, md5). Use it to check that a copy or a transfer is intact.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "sha256",
+              "sha1",
+              "md5"
+            ],
+            "default": "sha256"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.diff",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Compare two files: whether they are identical and, for text files, a short unified diff of what changed.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "other": {
+            "type": "string",
+            "description": "The second file."
+          }
+        },
+        "required": [
+          "path",
+          "other"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "identical": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "other_size": {
+            "type": "integer"
+          },
+          "diff": {
+            "type": "string"
+          },
+          "diff_truncated": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.du",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "How much space a folder uses: total bytes, file and folder counts, and its biggest children (name, type, bytes, files).",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "top": {
+            "type": "integer",
+            "default": 20
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "total_bytes": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "folders": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "string",
+            "description": "one line per child: name, type, bytes, file count separated by tabs"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.read_many",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Read several small text files in one call (at most 20, 2 MB in all). Each is headed by its path. Use it instead of one files.read per file.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files to read."
+          }
+        },
+        "required": [
+          "paths"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.archive",
+      "taskType": "one_shot",
+      "timeoutSeconds": 300,
+      "requireConfirmation": true,
+      "description": "Pack a file or folder into a zip or tar.gz archive. Never overwrites: the destination must not exist.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "zip",
+              "tar.gz"
+            ],
+            "description": "Default: from the destination name, else zip."
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.extract",
+      "taskType": "one_shot",
+      "timeoutSeconds": 300,
+      "requireConfirmation": true,
+      "description": "Unpack a zip or tar.gz into a folder. Existing files are never overwritten; links, absolute and '..' names are skipped; size and file count are capped.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "extracted": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "skipped_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        }
+      }
     }
   ],
   "changelog": {
-    "summary": "files.list can sort (name, size, modified, changed, type, extension), filter by name pattern and type, and reports each entry's modified time.",
+    "summary": "New files.grep, files.mkdir, files.hash, files.diff, files.du, files.read_many, files.archive and files.extract; files.list sorts and filters by size and time; files.read takes tail, head, offset and length; files.stat reports more.",
     "features": [
-      "files.list: sort, order, pattern, type",
-      "files.list: fourth column, modified time (UTC)"
+      "files.list: sort, order, pattern, type, min_size, max_size, modified_after, modified_before; modified time column",
+      "files.read: tail, head, offset, length (big logs)",
+      "files.grep, files.du, files.read_many (read side)",
+      "files.mkdir, files.archive, files.extract (write side)",
+      "files.hash, files.diff",
+      "files.stat: media type, mode, owner, changed and modified time"
     ],
     "fixes": [],
     "breaking": []

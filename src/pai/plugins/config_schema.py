@@ -131,4 +131,5 @@ def path_policy(values: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
-READ_ONLY_BLOCKED: List[str] = ["files.write", "files.delete", "files.move", "files.copy"]
+READ_ONLY_BLOCKED: List[str] = ["files.write", "files.delete", "files.move", "files.copy", "files.mkdir", "files.archive",
+                                "files.extract"]

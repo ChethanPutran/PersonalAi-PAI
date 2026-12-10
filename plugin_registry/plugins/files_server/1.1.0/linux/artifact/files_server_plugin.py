@@ -17,8 +17,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import errno
+import difflib
 import fnmatch
+import hashlib
+import mimetypes
 import os
+import re
+import tarfile
+import zipfile
 import shutil
 import stat
 import time
@@ -37,7 +43,9 @@ MAX_WRITE_BYTES = 50 * 1024 * 1024
 DEFAULT_LIST = 500
 MAX_LIST = 10000
 
-CAPABILITIES = ("files.list", "files.read", "files.write", "files.stat", "files.delete", "files.copy", "files.move")
+CAPABILITIES = ("files.list", "files.read", "files.write", "files.stat", "files.delete", "files.copy", "files.move",
+                "files.grep", "files.mkdir", "files.hash", "files.diff", "files.du", "files.read_many",
+                "files.archive", "files.extract")
 
 
 def _fail(code: str, message: str, hint: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
@@ -159,10 +167,23 @@ def _list(params: Dict[str, Any]) -> Dict[str, Any]:
     if pattern is not None and (not isinstance(pattern, str) or not pattern.strip() or len(pattern) > 200):
         return _fail("bad_parameter", "'pattern' must be a short name pattern such as *.log.")
     pattern = pattern.lower() if pattern else None
+    bounds = {}
+    for key in ("min_size", "max_size"):
+        if params.get(key) is not None:
+            try:
+                bounds[key] = int(params[key])
+            except (TypeError, ValueError):
+                return _fail("bad_parameter", f"'{key}' must be a number of bytes.")
+    for key in ("modified_after", "modified_before"):
+        if params.get(key) is not None:
+            stamp = _parse_time(params[key])
+            if stamp is None:
+                return _fail("bad_parameter", f"'{key}' must be a date such as 2026-12-01, a date and time, or epoch seconds.")
+            bounds[key] = stamp
     rows: List[Dict[str, Any]] = []
     truncated = False
     # Without a sort the first `limit` entries (by name) are enough; with one every entry has to be seen.
-    keep_all = sort is not None
+    keep_all = sort is not None or bool(bounds)
     cap = MAX_SCAN if keep_all else limit
 
     def take(entry: "os.DirEntry[str]", label: str) -> bool:
@@ -172,10 +193,16 @@ def _list(params: Dict[str, Any]) -> Dict[str, Any]:
             return True
         if want in ("file", "dir") and _kind(entry) != want:
             return True
+        row = _row(entry, label)
+        if bounds and (("min_size" in bounds and row["size"] < bounds["min_size"])
+                       or ("max_size" in bounds and row["size"] > bounds["max_size"])
+                       or ("modified_after" in bounds and row["mtime"] < bounds["modified_after"])
+                       or ("modified_before" in bounds and row["mtime"] > bounds["modified_before"])):
+            return True
         if len(rows) >= cap:
             truncated = True
             return False
-        rows.append(_row(entry, label))
+        rows.append(row)
         return True
 
     try:
@@ -199,12 +226,78 @@ def _list(params: Dict[str, Any]) -> Dict[str, Any]:
     except OSError as exc:
         return _fail("list_failed", f"Could not list the folder: {exc.strerror or exc}")
     if keep_all:
-        rows.sort(key=_sort_key(sort), reverse=(order == "desc"))
+        rows.sort(key=_sort_key(sort or "name"), reverse=(order == "desc"))
         if len(rows) > limit:
             rows, truncated = rows[:limit], True
     lines = [f"{r['label']}\t{r['kind']}\t{r['size']}\t{_stamp(r['mtime'])}" for r in rows]
     return {"ok": True, "path": real, "count": len(lines), "truncated": truncated,
             "entries": "".join(line + "\n" for line in lines)}     # path\ttype\tsize\tmodified per line
+
+
+def _parse_time(value: Any) -> Optional[float]:
+    """Epoch seconds from a number, ``2026-12-01`` or ``2026-12-01T10:30:00`` (UTC)."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if re.fullmatch(r"\d+(\.\d+)?", text):
+        return float(text)
+    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            import calendar
+            return float(calendar.timegm(time.strptime(text, fmt)))
+        except ValueError:
+            continue
+    return None
+
+
+def _positive(value: Any, name: str, maximum: int) -> Optional[int]:
+    if value is None:
+        return None
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise _Refused(_fail("bad_parameter", f"'{name}' must be a whole number."))
+    if n < 0:
+        raise _Refused(_fail("bad_parameter", f"'{name}' cannot be negative."))
+    return min(n, maximum)
+
+
+def _read_part(real: str, params: Dict[str, Any], size: int, max_bytes: int) -> Dict[str, Any]:
+    """A piece of a big file: ``head`` / ``tail`` lines, or ``offset`` + ``length`` bytes. Never reads the rest."""
+    head = _positive(params.get("head"), "head", 100000)
+    tail = _positive(params.get("tail"), "tail", 100000)
+    offset = _positive(params.get("offset"), "offset", 1 << 62)
+    length = _positive(params.get("length"), "length", max_bytes)
+    if sum(x is not None for x in (head, tail)) + (offset is not None or length is not None) > 1:
+        return _fail("bad_parameter", "Use only one of head, tail, or offset with length.")
+    with open(real, "rb") as f:
+        if tail is not None:
+            block, pos, data = 65536, size, b""
+            while pos > 0 and data.count(b"\n") <= tail and len(data) < max_bytes:
+                step = min(block, pos)
+                pos -= step
+                f.seek(pos)
+                data = f.read(step) + data
+            lines = data.splitlines(keepends=True)[-tail:] if tail else []
+            data = b"".join(lines)
+        elif head is not None:
+            lines = []
+            for line in f:
+                lines.append(line)
+                if len(lines) >= head or sum(map(len, lines)) >= max_bytes:
+                    break
+            data = b"".join(lines)
+        else:
+            f.seek(offset or 0)
+            data = f.read(min(length if length is not None else max_bytes, max_bytes))
+    if len(data) > max_bytes:
+        data = data[-max_bytes:] if tail is not None else data[:max_bytes]
+    if b"\x00" in data:
+        return _fail("binary_file", "This is a binary file.", path=real, size=size)
+    return {"ok": True, "path": real, "size": size, "content": data.decode("utf-8", "replace"), "encoding": "raw",
+            "part": True, "returned_bytes": len(data)}
 
 
 def _read(params: Dict[str, Any]) -> Dict[str, Any]:
@@ -220,9 +313,14 @@ def _read(params: Dict[str, Any]) -> Dict[str, Any]:
         return _fail("file_not_found", f"'{params.get('path')}' does not exist.")
     if not stat.S_ISREG(st.st_mode):
         return _fail("not_a_file", f"'{params.get('path')}' is not a regular file.")
+    if any(params.get(k) is not None for k in ("head", "tail", "offset", "length")):
+        try:
+            return _read_part(real, params, st.st_size, max_bytes)
+        except PermissionError:
+            return _fail("permission_denied", f"PAI may not read '{params.get('path')}' (the device's own permissions).")
     if st.st_size > max_bytes:
         return _fail("file_too_large", f"The file is {st.st_size} bytes; the limit for this read is {max_bytes}.",
-                     "Ask for a larger maxBytes (at most 10 MB) or read part of it another way.",
+                     "Ask for a larger maxBytes (at most 10 MB), or read part of it with tail, head, or offset and length.",
                      size=st.st_size, max_bytes=max_bytes)
     try:
         with open(real, "rb") as f:
@@ -274,6 +372,11 @@ def _stat(params: Dict[str, Any]) -> Dict[str, Any]:
                            "is_file": stat.S_ISREG(st.st_mode), "modified_epoch": int(st.st_mtime)}
     if stat.S_ISREG(st.st_mode):
         out["size"] = st.st_size
+        out["media_type"] = mimetypes.guess_type(real)[0] or "application/octet-stream"
+    out["mode"] = oct(stat.S_IMODE(st.st_mode))
+    out["owner_uid"] = st.st_uid
+    out["changed_epoch"] = int(st.st_ctime)
+    out["modified"] = _stamp(st.st_mtime)
     return out
 
 
@@ -353,8 +456,340 @@ def _move(params: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "source": src, "destination": dst}
 
 
+# ------------------------------------------------------------------------------------------------ search, size, compare
+
+GREP_FILE_MAX = 50 * 1024 * 1024          # bigger files are skipped (and counted), not read
+GREP_LINE_MAX = 2000                       # characters of a line that are looked at
+GREP_BUDGET_SECONDS = 15.0
+DEFAULT_MATCHES, MAX_MATCHES = 200, 1000
+
+
+def _walk_files(root: str, glob: Optional[str], limit: int):
+    """Regular files under ``root`` (never following symlinks), by name order, at most ``limit``."""
+    if os.path.isfile(root):
+        yield root
+        return
+    seen, stack = 0, [root]
+    while stack:
+        here = stack.pop()
+        try:
+            with os.scandir(here) as it:
+                entries = sorted(it, key=lambda e: e.name)
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False):
+                stack.append(entry.path)
+            elif entry.is_file(follow_symlinks=False) and (not glob or fnmatch.fnmatchcase(entry.name.lower(), glob)):
+                seen += 1
+                if seen > limit:
+                    return
+                yield entry.path
+
+
+def _grep(params: Dict[str, Any]) -> Dict[str, Any]:
+    """Matching lines of a file or of every file in a folder, found ON the device: only the matches travel back."""
+    real = check_path(params.get("path"))
+    needle = params.get("pattern")
+    if not isinstance(needle, str) or not needle or len(needle) > 200:
+        return _fail("bad_parameter", "'pattern' is required (at most 200 characters).")
+    if not os.path.exists(real):
+        return _fail("file_not_found", f"'{params.get('path')}' does not exist.")
+    flags = re.IGNORECASE if params.get("ignore_case") in (True, "true") else 0
+    try:
+        rx = re.compile(needle if params.get("regex") in (True, "true") else re.escape(needle), flags)
+    except re.error as exc:
+        return _fail("bad_parameter", f"'pattern' is not a valid regular expression: {exc}")
+    try:
+        context = min(max(int(params.get("context", 0)), 0), 5)
+        cap = max(1, min(int(params.get("max_matches", DEFAULT_MATCHES)), MAX_MATCHES))
+    except (TypeError, ValueError):
+        return _fail("bad_parameter", "'context' and 'max_matches' must be whole numbers.")
+    glob = str(params["glob"]).lower() if params.get("glob") else None
+    out: List[str] = []
+    matches = files_with = scanned = skipped = 0
+    truncated = False
+    deadline = time.monotonic() + GREP_BUDGET_SECONDS
+    for path in _walk_files(real, glob, MAX_SCAN):
+        if time.monotonic() > deadline or matches >= cap:
+            truncated = True
+            break
+        try:
+            if os.path.getsize(path) > GREP_FILE_MAX:
+                skipped += 1
+                continue
+            with open(path, "rb") as f:
+                head = f.read(4096)
+                if b"\x00" in head:
+                    skipped += 1                              # binary
+                    continue
+                f.seek(0)
+                lines = [raw.decode("utf-8", "replace").rstrip("\r\n")[:GREP_LINE_MAX] for raw in f]
+        except OSError:
+            skipped += 1
+            continue
+        scanned += 1
+        hit = [i for i, line in enumerate(lines) if rx.search(line)]
+        if not hit:
+            continue
+        files_with += 1
+        label = path if os.path.isdir(real) else os.path.basename(path)
+        shown = set()
+        for i in hit:
+            if matches >= cap:
+                truncated = True
+                break
+            matches += 1
+            for j in range(max(0, i - context), min(len(lines), i + context + 1)):
+                if j in shown:
+                    continue
+                shown.add(j)
+                out.append(f"{label}:{j + 1}{':' if j == i else '-'} {lines[j]}")
+            if context:
+                out.append("--")
+    return {"ok": True, "path": real, "matches": matches, "files_with_matches": files_with, "files_scanned": scanned,
+            "files_skipped": skipped, "truncated": truncated,
+            "text": "".join(line + "\n" for line in out)}       # file:line: text, one per line
+
+
+def _mkdir(params: Dict[str, Any]) -> Dict[str, Any]:
+    real = check_path(params.get("path"))
+    if os.path.isfile(real):
+        return _fail("not_a_directory", f"'{params.get('path')}' is a file.")
+    if params.get("parents") in (False, "false") and not os.path.isdir(os.path.dirname(real)):
+        return _fail("file_not_found", "The parent folder does not exist.", "Set parents=true to create it too.")
+    try:
+        os.makedirs(real, exist_ok=True)
+    except PermissionError:
+        return _fail("permission_denied", f"PAI may not create '{params.get('path')}' (the device's own permissions).")
+    except OSError as exc:
+        return _fail("mkdir_failed", f"Could not create the folder: {exc.strerror or exc}")
+    return {"ok": True, "path": real}
+
+
+HASHES = ("sha256", "sha1", "md5")
+
+
+def _digest(real: str, algorithm: str) -> Tuple[str, int]:
+    h, size = hashlib.new(algorithm), 0
+    with open(real, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+            size += len(block)
+    return h.hexdigest(), size
+
+
+def _hash(params: Dict[str, Any]) -> Dict[str, Any]:
+    real = check_path(params.get("path"))
+    algorithm = params.get("algorithm") or "sha256"
+    if algorithm not in HASHES:
+        return _fail("bad_parameter", f"'algorithm' must be one of {', '.join(HASHES)}.")
+    if not os.path.isfile(real):
+        return _fail("file_not_found", f"'{params.get('path')}' is not a file that exists.")
+    try:
+        digest, size = _digest(real, algorithm)
+    except PermissionError:
+        return _fail("permission_denied", f"PAI may not read '{params.get('path')}' (the device's own permissions).")
+    return {"ok": True, "path": real, "algorithm": algorithm, "hash": digest, "size": size}
+
+
+DIFF_MAX = 1024 * 1024
+DIFF_LINES = 200
+
+
+def _diff(params: Dict[str, Any]) -> Dict[str, Any]:
+    a = check_path(params.get("path"))
+    b = check_path(params.get("other"), "other")
+    for raw, real in ((params.get("path"), a), (params.get("other"), b)):
+        if not os.path.isfile(real):
+            return _fail("file_not_found", f"'{raw}' is not a file that exists.")
+    try:
+        (ha, sa), (hb, sb) = _digest(a, "sha256"), _digest(b, "sha256")
+    except PermissionError:
+        return _fail("permission_denied", "PAI may not read one of the files (the device's own permissions).")
+    out: Dict[str, Any] = {"ok": True, "path": a, "other": b, "identical": ha == hb, "size": sa, "other_size": sb}
+    if ha != hb and sa <= DIFF_MAX and sb <= DIFF_MAX:
+        try:
+            ta = open(a, "rb").read()
+            tb = open(b, "rb").read()
+        except OSError:
+            return out
+        if b"\x00" not in ta and b"\x00" not in tb:
+            lines = list(difflib.unified_diff(ta.decode("utf-8", "replace").splitlines(), tb.decode("utf-8", "replace").splitlines(),
+                                              fromfile=os.path.basename(a), tofile=os.path.basename(b), lineterm="", n=2))
+            out["diff"] = "".join(line + "\n" for line in lines[:DIFF_LINES])
+            out["diff_truncated"] = len(lines) > DIFF_LINES
+    return out
+
+
+def _du(params: Dict[str, Any]) -> Dict[str, Any]:
+    """Size of a folder and of its biggest children, without listing everything."""
+    real = check_path(params.get("path"))
+    if not os.path.isdir(real):
+        return _fail("not_a_directory", f"'{params.get('path')}' is not a folder.") if os.path.exists(real) \
+            else _fail("file_not_found", f"'{params.get('path')}' does not exist.")
+    try:
+        top = max(1, min(int(params.get("top", 20)), 200))
+    except (TypeError, ValueError):
+        top = 20
+    children, files, dirs, total, scanned, truncated = [], 0, 0, 0, 0, False
+    try:
+        with os.scandir(real) as it:
+            entries = sorted(it, key=lambda e: e.name)
+    except PermissionError:
+        return _fail("permission_denied", f"PAI may not open '{params.get('path')}' (the device's own permissions).")
+    for entry in entries:
+        size = n_files = 0
+        if entry.is_dir(follow_symlinks=False):
+            dirs += 1
+            for path in _walk_files(entry.path, None, MAX_SCAN):
+                scanned += 1
+                try:
+                    size += os.lstat(path).st_size
+                    n_files += 1
+                except OSError:
+                    pass
+                if scanned >= MAX_SCAN:
+                    truncated = True
+                    break
+        else:
+            scanned += 1
+            files += 1
+            n_files = 1
+            size = _size(entry)
+        files += n_files if entry.is_dir(follow_symlinks=False) else 0
+        total += size
+        children.append((size, entry.name, "dir" if entry.is_dir(follow_symlinks=False) else "file", n_files))
+        if truncated:
+            break
+    children.sort(key=lambda c: (-c[0], c[1]))
+    return {"ok": True, "path": real, "total_bytes": total, "files": files, "folders": dirs, "truncated": truncated,
+            "entries": "".join(f"{n}\t{k}\t{sz}\t{c}\n" for sz, n, k, c in children[:top])}   # name\ttype\tbytes\tfiles
+
+
+READ_MANY_FILES = 20
+READ_MANY_TOTAL = 2 * 1024 * 1024
+
+
+def _read_many(params: Dict[str, Any]) -> Dict[str, Any]:
+    paths = params.get("paths")
+    if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
+        return _fail("missing_required_param", "Missing required parameter: paths (a list of file paths)")
+    if len(paths) > READ_MANY_FILES:
+        return _fail("bad_parameter", f"At most {READ_MANY_FILES} files in one call.")
+    real = [check_path(p) for p in paths]                       # every path is checked before any is read
+    budget, parts, failed = READ_MANY_TOTAL, [], []
+    for raw, path in zip(paths, real):
+        one = _read({"path": raw, "maxBytes": min(budget, DEFAULT_READ_BYTES)}) if budget > 0 else \
+            _fail("budget_exhausted", "The size limit for one call was reached.")
+        if one.get("ok") and one.get("encoding") == "raw":
+            budget -= len(one["content"].encode("utf-8"))
+            parts.append(f"=== {path} ===\n{one['content']}")
+        else:
+            failed.append({"path": path, "error": one.get("error", "failed"), "message": one.get("message", "")})
+    return {"ok": True, "count": len(parts), "failed": failed, "text": "\n".join(parts)}
+
+
+ARCHIVE_FORMATS = ("zip", "tar.gz")
+EXTRACT_MAX_BYTES = 1 << 30
+EXTRACT_MAX_FILES = 20000
+
+
+def _archive(params: Dict[str, Any]) -> Dict[str, Any]:
+    src, dst = _two(params)
+    fmt = params.get("format") or ("tar.gz" if dst.endswith((".tar.gz", ".tgz")) else "zip")
+    if fmt not in ARCHIVE_FORMATS:
+        return _fail("bad_parameter", f"'format' must be one of {', '.join(ARCHIVE_FORMATS)}.")
+    if not os.path.lexists(src):
+        return _fail("file_not_found", f"'{params.get('source')}' does not exist.")
+    if os.path.lexists(dst):
+        return _fail("already_exists", f"'{params.get('destination')}' already exists; it is never overwritten.",
+                     "Pick another destination name.")
+    if _within(dst, src) and os.path.isdir(src):
+        return _fail("bad_parameter", "The archive cannot be created inside the folder it packs.")
+    base, count = os.path.basename(src.rstrip(os.sep)), 0
+    try:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if fmt == "zip":
+            with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as z:
+                for path in _walk_files(src, None, EXTRACT_MAX_FILES):
+                    z.write(path, os.path.join(base, os.path.relpath(path, src)) if os.path.isdir(src) else base)
+                    count += 1
+        else:
+            with tarfile.open(dst, "w:gz") as t:
+                for path in _walk_files(src, None, EXTRACT_MAX_FILES):
+                    t.add(path, arcname=os.path.join(base, os.path.relpath(path, src)) if os.path.isdir(src) else base,
+                          recursive=False)
+                    count += 1
+    except PermissionError:
+        return _fail("permission_denied", "PAI may not do that (the device's own permissions).")
+    except OSError as exc:
+        return _fail("archive_failed", f"Could not create the archive: {exc.strerror or exc}")
+    return {"ok": True, "source": src, "destination": dst, "format": fmt, "files": count, "size": os.path.getsize(dst)}
+
+
+def _extract(params: Dict[str, Any]) -> Dict[str, Any]:
+    """Unpack a zip or tar.gz into a folder. Every member must land INSIDE it (no ``..``, no absolute names), links
+    are skipped, nothing existing is overwritten, and the size and count are bounded (zip bombs)."""
+    src, dst = _two(params)
+    if not os.path.isfile(src):
+        return _fail("file_not_found", f"'{params.get('source')}' is not a file that exists.")
+    written, skipped, total = [], [], 0
+
+    def target(name: str) -> Optional[str]:
+        path = os.path.realpath(os.path.join(dst, name))
+        return path if _within(path, dst) and path != dst and not name.startswith(("/", "\\")) else None
+
+    def place(name: str, opener, size: int) -> None:
+        nonlocal total
+        path = target(name)
+        if path is None or os.path.lexists(path) or len(written) >= EXTRACT_MAX_FILES or total + size > EXTRACT_MAX_BYTES:
+            skipped.append(name)
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with opener() as r, open(path, "xb") as w:
+            copied = 0
+            for block in iter(lambda: r.read(1 << 20), b""):
+                copied += len(block)
+                if total + copied > EXTRACT_MAX_BYTES:        # the header lied about the size
+                    w.close()
+                    os.remove(path)
+                    skipped.append(name)
+                    return
+                w.write(block)
+        total += copied
+        written.append(name)
+
+    try:
+        os.makedirs(dst, exist_ok=True)
+        if zipfile.is_zipfile(src):
+            with zipfile.ZipFile(src) as z:
+                for info in z.infolist():
+                    if info.is_dir() or (info.external_attr >> 28) == 0xA:       # folders are implied; symlinks skipped
+                        continue
+                    place(info.filename, lambda i=info: z.open(i), info.file_size)
+        elif tarfile.is_tarfile(src):
+            with tarfile.open(src) as t:
+                for member in t:
+                    if not member.isreg():
+                        if not member.isdir():
+                            skipped.append(member.name)                          # links, devices, fifos
+                        continue
+                    place(member.name, lambda m=member: t.extractfile(m), member.size)
+        else:
+            return _fail("bad_parameter", "That is not a zip or tar.gz archive.")
+    except PermissionError:
+        return _fail("permission_denied", "PAI may not do that (the device's own permissions).")
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        return _fail("extract_failed", f"Could not unpack the archive: {getattr(exc, 'strerror', None) or exc}")
+    return {"ok": True, "source": src, "destination": dst, "extracted": len(written), "skipped": len(skipped),
+            "skipped_names": skipped[:20], "bytes": total}
+
+
 _OPS = {"files.list": _list, "files.read": _read, "files.write": _write, "files.stat": _stat,
-        "files.delete": _delete, "files.copy": _copy, "files.move": _move}
+        "files.delete": _delete, "files.copy": _copy, "files.move": _move,
+        "files.grep": _grep, "files.mkdir": _mkdir, "files.hash": _hash, "files.diff": _diff, "files.du": _du,
+        "files.read_many": _read_many, "files.archive": _archive, "files.extract": _extract}
 
 
 class FilesServerPlugin:

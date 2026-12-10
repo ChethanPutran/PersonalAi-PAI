@@ -20,6 +20,14 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "files.read": RiskLevel.LOW,
     "files.list": RiskLevel.LOW,
     "files.stat": RiskLevel.LOW,
+    "files.grep": RiskLevel.LOW,          # reads like files.read, but only returns matching lines
+    "files.read_many": RiskLevel.LOW,
+    "files.hash": RiskLevel.LOW,
+    "files.diff": RiskLevel.LOW,
+    "files.du": RiskLevel.LOW,
+    "files.mkdir": RiskLevel.MEDIUM,
+    "files.archive": RiskLevel.MEDIUM,
+    "files.extract": RiskLevel.HIGH,      # writes many files at once
 
     # Camera / media
     "camera.capture": RiskLevel.MEDIUM,

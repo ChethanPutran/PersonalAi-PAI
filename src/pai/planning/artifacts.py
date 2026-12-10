@@ -46,7 +46,7 @@ FILE_PARAMETERS: Dict[str, frozenset] = {
 }
 
 #: parameter names that hold a path: a text reference may not fill them (only a file handle may).
-PATH_LIKE_PARAMETERS = frozenset({"path", "source", "destination", "src", "dest", "file", "filename", "directory", "dir"})
+PATH_LIKE_PARAMETERS = frozenset({"path", "source", "destination", "src", "dest", "file", "filename", "directory", "dir", "other", "paths"})
 
 FILE_REFS_KEY = "file_refs"      # spec.metadata: {param: device_id}, set by the scheduler, read by TaskManager
 
