@@ -10,7 +10,7 @@ from typing import Any, Dict, List
 from dataclasses import replace
 
 from pai.agent.errors import AgentError
-from pai.agent.plugin import AGENT_PLUGIN_ID
+from pai.agent.plugin import AGENT_PLUGIN_ID, agent_plugin_info
 from pai.agent.models import AgentLimits, AgentSpec, AgentState
 from pai.agent.runtime import AgentRuntime
 from pai.orchestration.builtin_capabilities import BuiltinCapability
@@ -122,10 +122,9 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
             output={"type": "object", "properties": {"agents": {"type": "array", "items": {"type": "object", "properties": _info}}}},
             handler=_list),
     ]
-    # Provided by the built-in `agent` plugin: offered to a user only once they enable it.
-    return [replace(c, plugin_id=AGENT_PLUGIN_ID, requires_user_enable=True) for c in caps]
+    return caps       # the `agent` family is user-switched (PLUGIN.info): BuiltinPlugin.stamped marks them
 
 from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
 
-PLUGIN = BuiltinPlugin(id="agent", title="Agents", requires=("agent_runtime",), keywords="agent background autonomous long running monitor watch keep working",
+PLUGIN = BuiltinPlugin(id="agent", title="Agents", requires=("agent_runtime",), info=agent_plugin_info, keywords="agent background autonomous long running monitor watch keep working",
                        build=lambda deps: build_agent_capabilities(deps["agent_runtime"]))

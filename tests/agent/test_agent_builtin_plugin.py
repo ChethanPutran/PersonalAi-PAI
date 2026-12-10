@@ -3,10 +3,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from pai.agent.builtins import build_agent_capabilities
+
 from pai.agent.plugin import AGENT_CAPABILITIES, AGENT_PLUGIN_ID, agent_plugin_info
 from pai.orchestration.builtin_capabilities import BuiltinCapability, BuiltinCapabilityRegistry
 from pai.orchestration.capability_router import CapabilityRouter
+
+from pai.agent.builtins import PLUGIN as _P_agent, build_agent_capabilities as _raw_build_agent_capabilities
+
+
+def build_agent_capabilities(*a, **k):
+    """The family's capabilities as the app registers them (user-switched families are stamped on install)."""
+    return _P_agent.stamped(_raw_build_agent_capabilities(*a, **k))
+
 
 
 async def _noop(*a, **k):

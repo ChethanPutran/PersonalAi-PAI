@@ -3,10 +3,18 @@ import pytest
 
 from pai.config.models.web_search import SearchProviderName, WebSearchConfig
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
-from pai.websearch.plugin import WEB_SEARCH_PLUGIN_ID, build_web_search_capabilities, web_search_plugin_info
+from pai.websearch.plugin import WEB_SEARCH_PLUGIN_ID, web_search_plugin_info
 from pai.websearch.providers.base import SearchError
 from pai.websearch.providers.impl import PROVIDERS
 from pai.websearch.service import WebSearchService, build_provider
+
+from pai.websearch.plugin import PLUGIN as _P_web, build_web_search_capabilities as _raw_build_web_search_capabilities
+
+
+def build_web_search_capabilities(*a, **k):
+    """The family's capabilities as the app registers them (user-switched families are stamped on install)."""
+    return _P_web.stamped(_raw_build_web_search_capabilities(*a, **k))
+
 
 
 def test_six_providers_match_the_config_enum():

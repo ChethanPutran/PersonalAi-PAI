@@ -160,16 +160,10 @@ def create_app_context(config: Config) -> PAIAppContext:
     # ── Wire router into managers for cache invalidation ──
     plugin_manager.set_capability_router(capability_router)
     plugin_manager.attach_operations(device_manager)
-    from pai.agent.plugin import agent_plugin_info
-    plugin_manager.register_builtin_plugin(agent_plugin_info())      # the user enables it (Settings / Plugins)
-    from pai.notes.plugin import notes_plugin_info
-    from pai.websearch.plugin import web_search_plugin_info
-    plugin_manager.register_builtin_plugin(web_search_plugin_info())  # built in, off until the user enables it
-    plugin_manager.register_builtin_plugin(notes_plugin_info())
-    from pai.maps.plugin import maps_plugin_info
-    plugin_manager.register_builtin_plugin(maps_plugin_info())
-    from pai.documents.builtins import documents_plugin_info
-    plugin_manager.register_builtin_plugin(documents_plugin_info())
+    # User-switched built-in families (agent, web search, notes, maps, documents): listed by the plugin manager, off until
+    # the user enables them. Declared on the family (BuiltinPlugin.info); registered here, installed further down.
+    builtin_plugins = BuiltinPluginSet(ALL_BUILTIN_PLUGINS)
+    builtin_plugins.register_user_switches(plugin_manager)
     # SecurityManager is built before these exist; it refuses to initialize without them.
     security_manager.plugin_manager = plugin_manager
     security_manager.device_manager = device_manager
@@ -465,7 +459,6 @@ def create_app_context(config: Config) -> PAIAppContext:
     maps = MapsService(config.maps, config.secrets)
     # Every family of backend capabilities, registered in one place (pai.orchestration.builtin_plugins). A family whose
     # service is missing is skipped and logged.
-    builtin_plugins = BuiltinPluginSet(ALL_BUILTIN_PLUGINS)
     builtin_report = builtin_plugins.install({
         "session_factory": database.sessionmaker, "scheduler_service": scheduler_service,
         "schedule_validator": schedule_validator, "task_manager": task_manager, "device_manager": device_manager,

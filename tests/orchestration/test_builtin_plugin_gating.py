@@ -3,14 +3,54 @@ from types import SimpleNamespace
 
 import pytest
 
-from pai.agent.builtins import build_agent_capabilities
+
 from pai.agent.plugin import agent_plugin_info
-from pai.documents.builtins import DOCUMENTS_CAPABILITIES, build_document_capabilities, documents_plugin_info
-from pai.maps.plugin import build_maps_capabilities, maps_plugin_info
-from pai.notes.plugin import NOTES_CAPABILITIES, build_notes_capabilities, notes_plugin_info
+from pai.documents.builtins import DOCUMENTS_CAPABILITIES, documents_plugin_info
+from pai.maps.plugin import maps_plugin_info
+from pai.notes.plugin import NOTES_CAPABILITIES, notes_plugin_info
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.orchestration.capability_router import CapabilityRouter
-from pai.websearch.plugin import build_web_search_capabilities, web_search_plugin_info
+from pai.websearch.plugin import web_search_plugin_info
+
+from pai.agent.builtins import PLUGIN as _P_agent, build_agent_capabilities as _raw_build_agent_capabilities
+
+from pai.websearch.plugin import PLUGIN as _P_web, build_web_search_capabilities as _raw_build_web_search_capabilities
+
+from pai.notes.plugin import PLUGIN as _P_notes, build_notes_capabilities as _raw_build_notes_capabilities
+
+from pai.maps.plugin import PLUGIN as _P_maps, build_maps_capabilities as _raw_build_maps_capabilities
+
+from pai.documents.builtins import PLUGIN as _P_doc, build_document_capabilities as _raw_build_document_capabilities
+
+
+def build_document_capabilities(*a, **k):
+    """The family's capabilities as the app registers them (user-switched families are stamped on install)."""
+    return _P_doc.stamped(_raw_build_document_capabilities(*a, **k))
+
+
+
+def build_maps_capabilities(*a, **k):
+    """The family's capabilities as the app registers them (user-switched families are stamped on install)."""
+    return _P_maps.stamped(_raw_build_maps_capabilities(*a, **k))
+
+
+
+def build_notes_capabilities(*a, **k):
+    """The family's capabilities as the app registers them (user-switched families are stamped on install)."""
+    return _P_notes.stamped(_raw_build_notes_capabilities(*a, **k))
+
+
+
+def build_web_search_capabilities(*a, **k):
+    """The family's capabilities as the app registers them (user-switched families are stamped on install)."""
+    return _P_web.stamped(_raw_build_web_search_capabilities(*a, **k))
+
+
+
+def build_agent_capabilities(*a, **k):
+    """The family's capabilities as the app registers them (user-switched families are stamped on install)."""
+    return _P_agent.stamped(_raw_build_agent_capabilities(*a, **k))
+
 
 CASES = {
     "agent": (lambda: build_agent_capabilities(SimpleNamespace()), agent_plugin_info),
