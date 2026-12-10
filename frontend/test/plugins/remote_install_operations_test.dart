@@ -64,12 +64,12 @@ class _Dispatcher implements CapabilityDispatcher {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Map<String, dynamic> _op(String status, {String id = 'op1', Map<String, dynamic>? error, String device = _other}) => {
+Map<String, dynamic> _op(String status, {String id = 'op1', Map<String, dynamic>? error, String device = _other, String kind = 'install'}) => {
       'id': id,
       'plugin_id': 'camera',
       'device_id': device,
       'version': '1.0.0',
-      'kind': 'install',
+      'kind': kind,
       'status': status,
       'terminal': status == 'succeeded' || status == 'failed',
       'error': error,
@@ -85,6 +85,31 @@ Future<(PluginManager, _Api)> _manager() async {
 }
 
 void main() {
+  test('a queued install says so, then follows the stages once its turn comes', () async {
+    final (m, _) = await _manager();
+    m.handleOperationFrame({'type': 'plugin.operation', 'operation': _op('queued')});
+    expect(m.remoteStateFor(_other, 'camera').phase, RemotePhase.installing);
+    expect(m.remoteStateFor(_other, 'camera').stageLabel, startsWith('Queued'));
+    m.handleOperationFrame({'type': 'plugin.operation', 'operation': _op('requested')});
+    expect(m.remoteStateFor(_other, 'camera').stageLabel, 'Waiting for the device…');
+    m.dispose();
+  });
+
+  test('removing a plugin from another device is requested, shown as removing, and cleared when done', () async {
+    final (m, api) = await _manager();
+    await m.uninstallOnDevice('camera', _other);
+    expect(api.posts, ['/plugins/camera/uninstall']);
+    expect(api.bodies['/plugins/camera/uninstall'], {'device_id': _other});
+    m.handleOperationFrame({'type': 'plugin.operation', 'operation': _op('delivered', kind: 'uninstall')});
+    expect(m.remoteStateFor(_other, 'camera').stageLabel, 'Waiting for the device…');
+    m.handleOperationFrame({'type': 'plugin.operation', 'operation': _op('installing', kind: 'uninstall')});
+    expect(m.remoteStateFor(_other, 'camera').stageLabel, 'Removing…');
+    m.handleOperationFrame({'type': 'plugin.operation', 'operation': _op('succeeded', kind: 'uninstall')});
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(m.remoteStateFor(_other, 'camera').phase, RemotePhase.idle);
+    m.dispose();
+  });
+
   test('fast stages each stay on screen for the hold time, in order', () async {
     final (m, _) = await _manager();
     m.stageHold = const Duration(milliseconds: 60);
@@ -207,6 +232,7 @@ void main() {
   });
 
   test('stage labels read well', () {
+    expect(remoteStageLabel('queued'), startsWith('Queued'));
     expect(remoteStageLabel('requested'), 'Waiting for the device…');
     expect(remoteStageLabel(null), 'Installing…');
   });

@@ -346,7 +346,11 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
         listenable: Listenable.merge([widget.manager, widget.deviceRepository]),
         builder: (context, _) {
           final thisDevicePlugins = widget.manager.thisDevicePlugins;
-          final otherGroups = widget.manager.otherDeviceGroups;
+          // A device that was deleted can linger in the cached catalog until the next refresh: show only devices
+          // the account still has (never an "Unknown device (id)" row).
+          final otherGroups = widget.manager.otherDeviceGroups
+              .where((g) => widget.deviceRepository.getDevice(g.deviceId) != null)
+              .toList();
 
           if (thisDevicePlugins.isEmpty && otherGroups.isEmpty) {
             return RefreshIndicator(
@@ -406,11 +410,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
                           group.deviceId,
                         );
 
-                        if (device == null) {
-                          return ListTile(
-                            title: Text('Unknown device (${group.deviceId})'),
-                          );
-                        }
+                        if (device == null) return const SizedBox.shrink();
 
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -658,7 +658,9 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
         ),
         trailing: FilledButton(
           onPressed: device.connected
-              ? () => _retryInstallOnRemote(plugin, device.id)
+              ? () => remote.kind == 'uninstall'
+                  ? _uninstallOnRemote(plugin, device)
+                  : _retryInstallOnRemote(plugin, device.id)
               : null,
           child: const Text('Retry'),
         ),
@@ -737,6 +739,12 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
                   );
                 }
               },
+            ),
+            IconButton(
+              key: Key('plugin-uninstall-${device.id}-${plugin.id}'),
+              icon: const Icon(Icons.delete_outline),
+              tooltip: 'Uninstall from ${device.name}',
+              onPressed: () => _uninstallOnRemote(plugin, device),
             ),
             IconButton(
               icon: const Icon(Icons.science_outlined),
@@ -818,6 +826,25 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(op.error ?? "Couldn't start the install on ${device.name}.")),
       );
+    }
+  }
+
+  Future<void> _uninstallOnRemote(PluginInfo plugin, DeviceInfo device) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (!await confirmDestructive(
+      context,
+      title: 'Uninstall from ${device.name}?',
+      message: 'This removes ${plugin.name} and its saved settings from ${device.name}.',
+      confirmLabel: 'Uninstall',
+    )) {
+      return;
+    }
+    try {
+      await widget.manager.uninstallOnDevice(plugin.id, device.id);
+    } catch (_) {
+      if (!mounted) return;
+      final op = widget.manager.remoteStateFor(device.id, plugin.id);
+      messenger.showSnackBar(SnackBar(content: Text(op.error ?? "Couldn't send the request.")));
     }
   }
 

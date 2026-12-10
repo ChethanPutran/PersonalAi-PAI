@@ -9,7 +9,7 @@ class PluginOperation {
   final String deviceId;
   final String? version;
   final String kind; // install | uninstall
-  final String status; // requested | delivered | downloading | verifying | installing | awaiting_permission | succeeded | failed
+  final String status; // queued | requested | delivered | downloading | verifying | installing | awaiting_permission | succeeded | failed
   final bool terminal;
   final String? errorCode;
   final String? errorMessage;
@@ -59,8 +59,21 @@ class PluginOperation {
 }
 
 /// What the user reads while a remote install runs.
-String remoteStageLabel(String? status) {
+String remoteStageLabel(String? status, {String kind = 'install'}) {
+  if (kind == 'uninstall') {
+    switch (status) {
+      case 'queued':
+        return 'Queued: waiting for another install on this device';
+      case 'requested':
+      case 'delivered':
+        return 'Waiting for the device…';
+      default:
+        return 'Removing…';
+    }
+  }
   switch (status) {
+    case 'queued':
+      return 'Queued: waiting for another install on this device';
     case 'requested':
     case 'delivered':
       return 'Waiting for the device…';
