@@ -464,7 +464,10 @@ class DAGScheduler(Lifecycle):
         for param, ref in refs.items():
             handle = handles.get(ref.task)
             entry = listing_entry_handle(handle, outputs.get(ref.task), ref.pointer) if handle is not None else None
-            if entry is not None:
+            if entry is not None and not is_file_param(spec.capability, param):
+                entry = None                             # not a file parameter: the entry is plain text (path-like ones refuse below)
+                handle = None
+            elif entry is not None:
                 handle = entry                           # one entry of a listing: a file on the device that listed it
             elif handle is not None and handle.capability in LIST_PRODUCERS:
                 handle = None                            # the listing itself (or text out of it) is not a file

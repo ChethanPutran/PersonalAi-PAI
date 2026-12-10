@@ -113,8 +113,11 @@ def is_file_param(capability: Optional[str], param: str) -> bool:
 def file_reference_problem(producer: Optional[str], consumer: str, param: str, pointer: str) -> Optional[str]:
     """Plan-time check of one reference using only capability ids (the scheduler re-checks with the real result)."""
     if producer in LIST_PRODUCERS and _ENTRY.match(pointer or ""):
-        return None if is_file_param(consumer, param) else \
-            f"{param!r} of {consumer} does not take a file, but {producer} lists them"
+        if is_file_param(consumer, param):
+            return None                                   # one entry of a listing is a file for a file parameter
+        if param not in PATH_LIKE_PARAMETERS:
+            return None                                   # a plain text parameter reads the entry as text
+        return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted({*PRODUCERS, *SERVER_PRODUCERS}))}) or one entry of a files.list, not other text"
     path = PRODUCERS.get(producer or "", SERVER_PRODUCERS.get(producer or ""))
     if path is not None and pointer in ("", path):
         return None if is_file_param(consumer, param) else \
