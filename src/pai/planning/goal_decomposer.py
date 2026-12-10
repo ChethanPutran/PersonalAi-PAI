@@ -378,7 +378,8 @@ class GoalDecomposer(Lifecycle):
             cache_key = (user_id, session_id, goal)
             previous = self._shown_cache.get(cache_key)
             named = [*_extra, *named_in(context.get("plan_feedback") or (), capabilities)]
-            if self.capability_retrieval and not _show_all and not is_retry and previous is not None and named:
+            if self.capability_retrieval and not _show_all and not is_retry and previous is not None \
+                    and (named or context.get("plan_feedback")):
                 # A re-plan of the same goal: keep what was shown and add only the families the miss or the
                 # feedback named. No second model call to choose again.
                 shown = widen({c: capabilities[c] for c in previous if c in capabilities}, capabilities, named)

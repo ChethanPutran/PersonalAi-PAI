@@ -189,7 +189,7 @@ def test_a_verifier_rejection_is_sent_back_to_the_planner_once():
     plan = asyncio.run(_planner_with_verifier(dec, _unknown_cap).create_plan("what time is it", {"user_id": "u"}))
     assert [x.capability for x in plan.tasks][0] == "time.now"
     assert len(dec.calls) == 2 and "unknown capability nope.do" in dec.calls[1]["feedback"][0]
-    assert dec.calls[1]["show_all"] is False and "plan_feedback" not in plan.context
+    assert dec.calls[1]["show_all"] is True and "plan_feedback" not in plan.context
 
 
 def test_a_second_verifier_rejection_is_raised_after_one_retry():
@@ -205,3 +205,16 @@ def test_policy_denials_are_not_retried():
     with pytest.raises(ValueError, match="cannot take values"):
         asyncio.run(_planner_with_verifier(dec, deny).create_plan("run it", {"user_id": "u"}))
     assert len(dec.calls) == 1
+
+
+def test_a_json_mistake_is_corrected_without_showing_the_full_capability_list():
+    from pai.planning.goal_decomposer import PlanValidationError
+    class D(_Decomposer):
+        async def decompose(self, goal, context=None, *, _show_all=False):
+            self.calls.append({"feedback": (context or {}).get("plan_feedback"), "show_all": _show_all})
+            if len(self.calls) == 1:
+                raise PlanValidationError("The reply was not valid JSON (Expecting ',' delimiter at line 74)")
+            return self.plans[0]
+    dec = D([t("task_1", "time.now")])
+    asyncio.run(_planner_with_verifier(dec, _unknown_cap).create_plan("what time is it", {"user_id": "u"}))
+    assert [c["show_all"] for c in dec.calls] == [False, False]

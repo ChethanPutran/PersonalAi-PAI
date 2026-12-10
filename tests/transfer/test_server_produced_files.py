@@ -136,3 +136,12 @@ def test_the_stager_copies_from_the_server_to_the_task_device(tmp_path):
     assert seen[0].capability == "transfer.send"
     assert seen[0].parameters == {"path": art.id, "from_device": "server", "to_device": "laptop"}
     assert out.parameters["path"] == "/home/me/PAI Transfers/r.txt" and out.metadata["file_refs"] == {"path": "laptop"}
+
+
+def test_files_create_joins_content_parts_after_a_blank_line(tmp_path):
+    _, store, caps = make(tmp_path)
+    out = run(caps["files.create"].handler(
+        {"name": "r.txt", "content": "one", "content_2": "two", "content_3": "three"}, user_id=USER))
+    assert store.get(USER, out["file"]).path.read_bytes() == b"one\n\ntwo\n\nthree"
+    with pytest.raises(ValueError):
+        run(caps["files.create"].handler({"name": "r.txt", "content": "a", "content_2": 5}, user_id=USER))

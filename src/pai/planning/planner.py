@@ -127,7 +127,7 @@ class Planner(Lifecycle):
                 try:
                     plan, verification = await self._plan_and_verify(
                         goal, {**context, "plan_feedback": feedback} if feedback else context, tracer, span,
-                        show_all=replans >= MAX_REPLANS)
+                        show_all=False)
                     if feedback:
                         plan.context = context
                     break
@@ -162,7 +162,8 @@ class Planner(Lifecycle):
                     logger.info("Plan {} rejected by the verifier; re-planning once: {}", plan.id, fixable)
                     await self._status(context, "Adjusting the plan...")
                     retry_plan, retry_verification = await self._plan_and_verify(
-                        goal, {**context, "plan_feedback": fixable}, tracer, span, show_all=replans >= MAX_REPLANS)
+                        goal, {**context, "plan_feedback": fixable}, tracer, span,
+                        show_all=any("unknown capability" in i for i in fixable))
                     span.set_attribute("replan_valid", retry_verification["valid"])
                     if retry_verification["valid"] or len(retry_verification["issues"]) < len(verification["issues"]):
                         plan, verification = retry_plan, retry_verification
@@ -182,7 +183,7 @@ class Planner(Lifecycle):
                 logger.info("Plan {} misses what the goal asks for; re-planning once: {}", plan.id, feedback)
                 await self._status(context, "Adjusting the plan...")
                 retry_plan, retry_verification = await self._plan_and_verify(
-                    goal, {**context, "plan_feedback": feedback}, tracer, span, show_all=replans >= MAX_REPLANS)
+                    goal, {**context, "plan_feedback": feedback}, tracer, span, show_all=False)
                 retry_device_gaps = device_issues(goal, retry_plan.tasks, devices)
                 span.set_attribute("replan_valid", retry_verification["valid"] and not retry_device_gaps)
                 before = len(verification["issues"]) + len(device_gaps)
