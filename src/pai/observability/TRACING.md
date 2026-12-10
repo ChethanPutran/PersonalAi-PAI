@@ -3,7 +3,7 @@
 One rule of thumb: **a trace is read by people and by code** (`pai.causal`, the admin Traces and Graph tabs, `/why`). A name
 or key that means two things, or two names for one thing, breaks both. This page is the contract for new spans; the
 "Known deviations" table says what is still legacy. `tests/observability/test_trace_conventions.py` enforces the parts
-that can be checked mechanically (names, and a ratchet on legacy keys: the count may go down, never up).
+that can be checked mechanically: span names, and that no span uses a legacy key.
 
 ## 1. Span names
 
@@ -37,7 +37,7 @@ Lower snake case. Same thing = same key everywhere.
 | device | `device_id`, `source_device_id` | `source_device_id` = the device the request came from |
 | plugin / executor | `plugin_id`, `executor_id` | never `plugin` / `executor` |
 | capability | `capability` | always the capability id, never `cap`/`capability_id` |
-| chosen / preferred | `chosen_device_id`, `preferred_device_id` | |
+| chosen / preferred | `chosen` (the picked `{device_id, executor_id}` target), `preferred_device_id` | |
 
 `task_id` is **ambiguous legacy**: it is the plan step id on plan-level spans (`dag.*`, `task_runner.run`) and the runtime id on
 `task.*` spans. New code uses `plan_task_id` or `runtime_task_id` (spans about a runtime task emit both `task_id` and
@@ -87,13 +87,16 @@ Lower snake case. Same thing = same key everywhere.
 
 ## Known deviations (legacy, migrate when touched)
 
-Measured on the 40 most recent traces of a running stack and in the source.
+Renamed in the span attributes already (old traces on disk still have the old keys; readers of old traces must accept both):
+`plugin` -> `plugin_id`, `executor` -> `executor_id`, `preferred_device` -> `preferred_device_id`, `chosen_device` -> `chosen`.
+The test fails if a span uses a legacy key again.
+
+Still open (measured on the 40 most recent traces of a running stack and in the source):
 
 | legacy | canonical | where | status |
 |---|---|---|---|
-| `plugin=` (7 span sites), `executor=` (1) | `plugin_id`, `executor_id` | `plugin`: `task.create`, `executor.device.execute_task`, `security.authorize`, `authz.authorize`, `device_manager.connect`; `executor`: `task.scheduler_call` | ratchet: no new uses |
-| `preferred_device=` (3), `chosen_device` | `preferred_device_id`, `chosen_device_id` | `task_runner.select_device`, `action.select_device`, `selector.select`; `chosen_device` on `resolver.resolve` | ratchet: no new uses |
 | `count`, `returned`, `store_size` | `<thing>_count` | `device_manager.list_devices`, `short_term.get_recent`, memory stores | open |
 | `prompt_length`, `response_length` | `*_chars` | decomposer, router | open |
 | `task_id` (two meanings) | `plan_task_id` / `runtime_task_id` | `dag.*`, `task_runner.run`, `task.*` | `runtime_task_id` added everywhere a runtime task is touched; `plan_task_id` still open |
+| `plugin`, `device` in the router's decision record (`rejected[]`) and `call.plugin` in `tool.result` events | `plugin_id`, `device_id` | `router.resolve` decision, `log_tool_call` | NOT span attributes but data shapes read by `pai.causal` and the admin UI: rename together with their readers |
 | `llm:<provider>:<model>`, `tool:<capability>` | event names, not spans | LLM / tool events | by design: events, not spans |

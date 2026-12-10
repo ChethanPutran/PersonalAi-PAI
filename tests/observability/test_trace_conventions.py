@@ -1,39 +1,47 @@
-"""Mechanical part of src/pai/observability/TRACING.md: span names, and a ratchet on legacy attribute keys."""
+"""Mechanical part of src/pai/observability/TRACING.md: span names and the canonical attribute keys."""
+import ast
 import re
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "pai"
-NAME = re.compile(r"""\.span\(\s*f?"([^"]+)\"""")
-SITE = re.compile(r"""\.span\(\s*f?"[^"]+"\s*,(.*?)\)\s*as\s""", re.S)
 VALID = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+(:.+)?$")
 
-# Legacy keyword attributes: the number of span sites using them may go down, never up (see "Known deviations").
-LEGACY_MAX = {"plugin": 7, "executor": 1, "preferred_device": 3}
+# legacy span attribute -> the canonical key (TRACING.md section 2). No span may use the legacy one any more.
+LEGACY = {"plugin": "plugin_id", "executor": "executor_id", "preferred_device": "preferred_device_id",
+          "chosen_device": "chosen"}
 
 
-def _sources():
-    return [p for p in SRC.rglob("*.py")]
+def _span_calls():
+    """Yield (relative path, line, span name or None, keyword names, call node) for every `<x>.span("name", ...)` call."""
+    for p in SRC.rglob("*.py"):
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "span" and node.args:
+                first = node.args[0]
+                name = first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else (
+                    "".join(v.value if isinstance(v, ast.Constant) else "x" for v in first.values) if isinstance(first, ast.JoinedStr) else None)
+                if name is not None:
+                    yield p.relative_to(SRC), node.lineno, name, [k.arg for k in node.keywords if k.arg], node
+
+
+def _set_attribute_keys():
+    for p in SRC.rglob("*.py"):
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "set_attribute"
+                    and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+                yield p.relative_to(SRC), node.lineno, node.args[0].value
 
 
 def test_span_names_are_component_dot_operation():
-    bad = []
-    for p in _sources():
-        for m in NAME.finditer(p.read_text(encoding="utf-8")):
-            name = m.group(1).replace("{", "x").replace("}", "y")       # f-string placeholders
-            if not VALID.match(name):
-                bad.append(f"{p.relative_to(SRC)}: {m.group(1)}")
+    bad = [f"{p}:{line}: {name}" for p, line, name, _, _ in _span_calls() if not VALID.match(name)]
     assert not bad, "span names must be '<component>.<operation>[:<capability>]' (src/pai/observability/TRACING.md):\n" + "\n".join(bad)
 
 
-def test_legacy_attribute_keys_do_not_spread():
-    counts = {k: 0 for k in LEGACY_MAX}
-    for p in _sources():
-        for m in SITE.finditer(p.read_text(encoding="utf-8")):
-            for key in re.findall(r"(?m)^\s*([a-z_][a-z0-9_]*)=", m.group(1)):
-                if key in counts:
-                    counts[key] += 1
-    over = {k: (counts[k], LEGACY_MAX[k]) for k in counts if counts[k] > LEGACY_MAX[k]}
-    assert not over, f"use the canonical key from TRACING.md (plugin_id, executor_id, preferred_device_id); (now, allowed): {over}"
+def test_spans_use_the_canonical_attribute_keys():
+    bad = [f"{p}:{line}: {name} uses {k!r}, use {LEGACY[k]!r}" for p, line, name, kws, _ in _span_calls() for k in kws if k in LEGACY]
+    bad += [f"{p}:{line}: set_attribute({k!r}), use {LEGACY[k]!r}" for p, line, k in _set_attribute_keys() if k in LEGACY]
+    assert not bad, "see 'Attribute keys' in src/pai/observability/TRACING.md:\n" + "\n".join(bad)
 
 
 def test_the_convention_page_exists_and_names_the_dependent_spans():

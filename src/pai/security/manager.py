@@ -248,7 +248,7 @@ class SecurityManager(Manager):
             user_id=user_id,
             capability=capability,
             device_id=device_id,
-            plugin=plugin_id,
+            plugin_id=plugin_id,
         ) as span:
 
             async with tracer.span(
