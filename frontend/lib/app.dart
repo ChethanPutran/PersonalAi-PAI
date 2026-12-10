@@ -156,7 +156,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   bool _booting = true;
   bool _initializing = false;
   String? _initError;
-  static const int _remindersTabIndex = 4;      // Chat, Tasks, Agents, Plugins, Reminders, Profile
+  static const int _remindersTabIndex = 5;      // Chat, Tasks, Agents, Notes, Plugins, Reminders, Profile
 
   int page = 0;
 
@@ -233,13 +233,6 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => WatchesScreen(
             api: HttpWatchApi(api), channels: channelApi, devices: () => _deviceRepository?.devices ?? const [])));
-  }
-
-  /// The user's notes (read-only; adding one is done by asking PAI).
-  void _openNotes() {
-    final context = _navigatorKey.currentContext;
-    if (context == null || !context.mounted) return;
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => NotesScreen(api: HttpNotesApi(api))));
   }
 
   void _openTransfers() {
@@ -1415,7 +1408,8 @@ Future<void> _refreshDevicesAfterConnect() async {
         service: _taskService!,
         live: _taskEventStream,
       ),
-      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments, onOpenLiveLog: _openLiveLog, onOpenTerminal: _openTerminal, onOpenWatches: _openWatches, onOpenNotes: _openNotes),
+      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments, onOpenLiveLog: _openLiveLog, onOpenTerminal: _openTerminal, onOpenWatches: _openWatches),
+      NotesTab(api: HttpNotesApi(api), plugins: _builtinPlugins),
       PluginsScreen(
         manager: _pluginManager!,
         deviceRepository: _deviceRepository!,
@@ -1471,6 +1465,7 @@ Future<void> _refreshDevicesAfterConnect() async {
           const PaiDestination(icon: Icons.forum_outlined, selectedIcon: Icons.forum, label: 'Chat'),
           const PaiDestination(icon: Icons.checklist_rtl_outlined, selectedIcon: Icons.checklist_rtl, label: 'Tasks'),
           const PaiDestination(icon: Icons.smart_toy_outlined, selectedIcon: Icons.smart_toy, label: 'Agents'),
+          const PaiDestination(icon: Icons.sticky_note_2_outlined, selectedIcon: Icons.sticky_note_2, label: 'Notes'),
           const PaiDestination(icon: Icons.extension_outlined, selectedIcon: Icons.extension, label: 'Plugins'),
           const PaiDestination(icon: Icons.alarm_outlined, selectedIcon: Icons.alarm, label: 'Reminders'),
           const PaiDestination(icon: Icons.person_outline, selectedIcon: Icons.person, label: 'Profile'),

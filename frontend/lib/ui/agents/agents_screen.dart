@@ -21,7 +21,6 @@ class AgentsScreen extends StatefulWidget {
     this.onOpenLiveLog,
     this.onOpenTerminal,
     this.onOpenWatches,
-    this.onOpenNotes,
     this.transfers,
     this.onOpenDocuments,
   });
@@ -43,7 +42,6 @@ class AgentsScreen extends StatefulWidget {
 
   /// Opens the Watches screen (jobs PAI is watching for you). Null hides the button.
   final VoidCallback? onOpenWatches;
-  final VoidCallback? onOpenNotes;
 
   /// Live transfer progress, for the badge on the Transfers button.
   final TransferTracker? transfers;
@@ -128,8 +126,6 @@ class _AgentsScreenState extends State<AgentsScreen> {
       appBar: HudAppBar(title: 'Agents', actions: [
         if (widget.onOpenDocuments != null)
           HudIconButton(tooltip: 'Documents', icon: Icons.description_outlined, onPressed: widget.onOpenDocuments),
-        if (widget.onOpenNotes != null)
-          HudIconButton(key: const Key('open-notes'), tooltip: 'Notes', icon: Icons.sticky_note_2_outlined, onPressed: widget.onOpenNotes),
         if (widget.onOpenWatches != null)
           HudIconButton(key: const Key('open-watches'), tooltip: 'Watches', icon: Icons.visibility_outlined, onPressed: widget.onOpenWatches),
         if (widget.onOpenLiveLog != null)
