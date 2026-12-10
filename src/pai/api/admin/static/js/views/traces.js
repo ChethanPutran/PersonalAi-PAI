@@ -350,13 +350,12 @@ export async function mount(container, ctx) {
     toggle.setAttribute('aria-pressed', String(prettyMode));
     toggle.addEventListener('click', () => { prettyMode = !prettyMode; toggle.querySelector('span').textContent = prettyMode ? 'Pretty' : 'Raw'; toggle.setAttribute('aria-pressed', String(prettyMode)); show(); });
     // Long values are stored cut (…[+N]); "View complete" fetches the whole text and replaces the cut ones.
-    const more = btn('', { size: 'sm', variant: 'ghost', ic: 'chevron', title: 'This value was cut when it was recorded: load the complete text' });
+    const more = btn('View complete', { size: 'sm', variant: 'ghost', ic: 'chevron', title: 'This value was cut when it was recorded: load the complete text' });   // labelled from the start: an empty-label button gets the fixed-width icon style and the label spilled over its neighbour
     more.hidden = true;
     const refreshMore = () => {
       const refs = [...collectRefs(data)];
       more.hidden = !refs.length;
-      more.querySelector('span')?.remove();
-      more.append(h('span', {}, `View complete${refs.length > 1 ? ` (${refs.length})` : ''}`));
+      more.querySelector('span').textContent = `View complete${refs.length > 1 ? ` (${refs.length})` : ''}`;
     };
     more.addEventListener('click', async () => {
       const refs = [...collectRefs(data)];
