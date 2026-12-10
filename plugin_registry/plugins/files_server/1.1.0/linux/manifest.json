@@ -389,7 +389,7 @@
       "taskType": "one_shot",
       "timeoutSeconds": 60,
       "requireConfirmation": true,
-      "description": "Search INSIDE a file, or every file under a folder, for text or a regular expression, on the device: only the matching lines come back (file:line: text), with optional context lines. Use it instead of reading logs to find errors.",
+      "description": "Search INSIDE a file, or every file under a folder, for text or a regular expression, on the device: only the matching lines come back (file:line: text), with optional context lines. Use it instead of reading logs to find errors. To search only the biggest or newest files, choose them here: sort (size or modified, biggest or newest first) with max_files, e.g. the errors in the 3 largest logs is path /data/pai, glob *.log, sort size, max_files 3 in ONE call; the result lists the files searched.",
       "permissions": [
         "filesystem"
       ],
@@ -420,6 +420,27 @@
           "max_matches": {
             "type": "integer",
             "default": 200
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "name",
+              "size",
+              "modified"
+            ],
+            "description": "Search the files in this order: size (biggest first) or modified (newest first). Use with max_files."
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "description": "Default: desc for size and modified, asc for name."
+          },
+          "max_files": {
+            "type": "integer",
+            "description": "Search at most this many files (after sorting)."
           }
         },
         "required": [
@@ -454,6 +475,10 @@
           "text": {
             "type": "string",
             "description": "matching lines, one per line: file:line: text"
+          },
+          "searched": {
+            "type": "string",
+            "description": "the files that were searched, one per line"
           }
         }
       }

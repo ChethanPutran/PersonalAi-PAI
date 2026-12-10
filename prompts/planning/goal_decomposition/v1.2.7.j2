@@ -219,7 +219,9 @@ So "the 3 largest logs" cannot be a list step followed by one read step per entr
 - let one capability choose for you: `files.list` has `sort` (size, modified ...), `order`, `limit`, `pattern`,
   `type`, `min_size`, `modified_after` ..., so `{"path": "/data/pai", "recursive": true, "pattern": "*.log",
   "sort": "size", "limit": 3}` IS the answer to "which are the 3 largest logs"; `files.grep` searches inside a file
-  or in every file of a folder (`glob`) and returns only the matching lines; `files.read` has `tail`/`head`/`offset`
+  or in every file of a folder (`glob`) and returns only the matching lines, and it can choose the files too
+  (`sort` size or modified with `max_files`: the errors in the 3 largest logs is ONE `files.grep` with
+  `{"path": "/data/pai", "glob": "*.log", "sort": "size", "max_files": 3, "pattern": "error", "ignore_case": true}`); `files.read` has `tail`/`head`/`offset`
   for a part of a big file; `files.du` sizes a folder; `files.read_many` reads several files you named;
 - or, when the exact files are not named and no capability can choose, ask ONE question (`chat.ask`), use
   `agent.start` if it is offered, or let the final reply report the list. Do not guess paths.
@@ -248,6 +250,13 @@ Summarise and save: [{"id": "task_1", "name": "Summarise", "capability": "llm_re
  {"id": "task_2", "name": "Save the summary", "capability": "files.write",
   "parameters": {"path": "/data/pai/chess.md",
                  "content": {"$ref": {"task": "task_1", "path": "/response"}}},
+  "depends_on": ["task_1"]}]
+
+The errors in the 3 largest logs, as a file: [{"id": "task_1", "name": "Errors in the 3 largest logs",
+  "capability": "files.grep", "parameters": {"path": "/data/pai", "glob": "*.log", "sort": "size", "max_files": 3,
+  "pattern": "error", "ignore_case": true}, "depends_on": []},
+ {"id": "task_2", "name": "Save the report", "capability": "files.write",
+  "parameters": {"path": "/data/pai/error_report.txt", "content": {"$ref": {"task": "task_1", "path": "/text"}}},
   "depends_on": ["task_1"]}]
 
 One report from two results: [{"id": "task_1", "name": "Errors in a.log", "capability": "files.grep",

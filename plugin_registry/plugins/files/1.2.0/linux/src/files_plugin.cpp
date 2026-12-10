@@ -594,13 +594,36 @@ ResultMap GrepOp(const ResultMap& params, std::string& error) {
     if (Has(params, "context") && !ToInt(Param(params, "context"), 0, 5, context)) return Bad("'context' and 'max_matches' must be whole numbers.");
     if (Has(params, "max_matches") && !ToInt(Param(params, "max_matches"), 1, 1000, cap)) return Bad("'context' and 'max_matches' must be whole numbers.");
     const std::string glob = Param(params, "glob");
+    const std::string sort = Param(params, "sort");
+    if (!sort.empty() && sort != "name" && sort != "size" && sort != "modified") return Bad("'sort' must be name, size or modified.");
+    std::string order = Param(params, "order");
+    if (order.empty()) order = (sort.empty() || sort == "name") ? "asc" : "desc";
+    if (order != "asc" && order != "desc") return Bad("'order' must be asc or desc.");
+    long long max_files = -1;
+    if (Has(params, "max_files") && !ToInt(Param(params, "max_files"), 1, 1000, max_files)) return Bad("'max_files' must be a whole number.");
+    auto files = WalkFiles(root, glob, kMaxScan);
+    if (sort == "size" || sort == "modified") {                      // choose the files here: "the 3 largest logs" is one call
+        std::map<std::string, double> key;
+        for (const auto& f : files) {
+            struct stat st;
+            key[f] = ::lstat(f.c_str(), &st) == 0 ? (sort == "size" ? static_cast<double>(st.st_size) : static_cast<double>(st.st_mtime)) : 0;
+        }
+        std::stable_sort(files.begin(), files.end(), [&](const std::string& a, const std::string& b) {
+            return key[a] != key[b] ? (order == "desc" ? key[a] > key[b] : key[a] < key[b]) : a < b;
+        });
+    } else if (sort == "name" && order == "desc") {
+        std::sort(files.rbegin(), files.rend());
+    }
+    if (max_files > 0 && static_cast<long long>(files.size()) > max_files) files.resize(static_cast<size_t>(max_files));
     const std::string lowered = LowerStr(needle);
     std::ostringstream out;
     long long matches = 0, files_with = 0, scanned = 0, skipped = 0;
     bool truncated = false;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     const bool dir = IsRealDir(root);
-    for (const auto& path : WalkFiles(root, glob, kMaxScan)) {
+    std::ostringstream searched;
+    for (size_t shown = 0; shown < files.size() && shown < 50; ++shown) searched << files[shown] << "\n";
+    for (const auto& path : files) {
         if (std::chrono::steady_clock::now() > deadline || matches >= cap) { truncated = true; break; }
         std::error_code sec;
         if (fs::file_size(path, sec) > kGrepFileMax || sec) { ++skipped; continue; }
@@ -643,7 +666,7 @@ ResultMap GrepOp(const ResultMap& params, std::string& error) {
     }
     return {{"ok", "true"}, {"path", root}, {"matches", std::to_string(matches)}, {"files_with_matches", std::to_string(files_with)},
             {"files_scanned", std::to_string(scanned)}, {"files_skipped", std::to_string(skipped)},
-            {"truncated", truncated ? "true" : "false"}, {"text", out.str()}};
+            {"truncated", truncated ? "true" : "false"}, {"searched", searched.str()}, {"text", out.str()}};
 }
 
 ResultMap MkdirOp(const ResultMap& params, std::string& error) {

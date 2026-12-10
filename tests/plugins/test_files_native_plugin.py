@@ -196,3 +196,19 @@ def test_archive_and_extract_tar_gz_and_refuse_unsafe_members(box, tmp_path):
         assert out["error"] == "unsafe_archive", name
     assert not (box.root / "escape.txt").exists()
     assert box("files.extract", source=str(box.root / "proj" / "a.txt"), destination=str(box.root / "z"))["error"] == "bad_parameter"
+
+
+def test_grep_can_choose_the_biggest_or_newest_files_in_one_call(box):
+    for name, size, mtime in (("a.log", 10, 300), ("b.log", 300, 100), ("c.log", 50, 200), ("d.txt", 999, 400)):
+        f = box.root / name
+        f.write_text("ERROR x\n" + "y" * size)
+        os.utime(f, (mtime, mtime))
+    p = str(box.root)
+    big = box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="size", max_files=2)
+    assert str(big["files_scanned"]) == "2" and big["searched"].splitlines() == [str(box.root / "b.log"), str(box.root / "c.log")]
+    assert [l.split(":")[0] for l in big["text"].splitlines()] == [str(box.root / "b.log"), str(box.root / "c.log")]
+    assert box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="modified", max_files=1)["searched"].splitlines() == [str(box.root / "a.log")]
+    assert box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="size", order="asc", max_files=1)["searched"].splitlines() == [str(box.root / "a.log")]
+    assert str(box("files.grep", path=p, pattern="ERROR", glob="*.log", max_files=1)["files_scanned"]) == "1"
+    assert box("files.grep", path=p, pattern="ERROR", sort="colour")["error"] == "bad_parameter"
+    assert box("files.grep", path=p, pattern="ERROR", max_files="many")["error"] == "bad_parameter"

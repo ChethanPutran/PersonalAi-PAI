@@ -56,3 +56,8 @@ def test_v127_has_the_three_questions_the_mistakes_and_the_choose_by_arguments_a
 def test_the_previous_version_is_still_available_unchanged():
     old = _get("v1.2.6").render(task_references=True, **BASE)
     assert "three questions" not in old and "NEVER takes text from another task's" in old
+
+
+def test_v127_shows_grep_choosing_its_own_files():
+    on = _get().render(task_references=True, **BASE)
+    assert '"sort": "size", "max_files": 3' in on and "ONE `files.grep`" in on

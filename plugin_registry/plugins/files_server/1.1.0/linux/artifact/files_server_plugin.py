@@ -506,11 +506,34 @@ def _grep(params: Dict[str, Any]) -> Dict[str, Any]:
     except (TypeError, ValueError):
         return _fail("bad_parameter", "'context' and 'max_matches' must be whole numbers.")
     glob = str(params["glob"]).lower() if params.get("glob") else None
+    sort = params.get("sort")
+    if sort is not None and sort not in ("name", "size", "modified"):
+        return _fail("bad_parameter", "'sort' must be name, size or modified.")
+    order = params.get("order") or ("asc" if sort in (None, "name") else "desc")
+    if order not in ("asc", "desc"):
+        return _fail("bad_parameter", "'order' must be asc or desc.")
+    try:
+        max_files = None if params.get("max_files") is None else max(1, min(int(params["max_files"]), 1000))
+    except (TypeError, ValueError):
+        return _fail("bad_parameter", "'max_files' must be a whole number.")
+    files = list(_walk_files(real, glob, MAX_SCAN))
+    if sort in ("size", "modified"):                         # choose the files here: "the 3 largest logs" is one call
+        def key(path: str):
+            try:
+                st = os.lstat(path)
+            except OSError:
+                return (0, path)
+            return (st.st_size if sort == "size" else st.st_mtime, path)
+        files.sort(key=key, reverse=(order == "desc"))
+    elif sort == "name" and order == "desc":
+        files.sort(reverse=True)
+    if max_files is not None:
+        files = files[:max_files]
     out: List[str] = []
     matches = files_with = scanned = skipped = 0
     truncated = False
     deadline = time.monotonic() + GREP_BUDGET_SECONDS
-    for path in _walk_files(real, glob, MAX_SCAN):
+    for path in files:
         if time.monotonic() > deadline or matches >= cap:
             truncated = True
             break
@@ -549,6 +572,7 @@ def _grep(params: Dict[str, Any]) -> Dict[str, Any]:
                 out.append("--")
     return {"ok": True, "path": real, "matches": matches, "files_with_matches": files_with, "files_scanned": scanned,
             "files_skipped": skipped, "truncated": truncated,
+            "searched": "".join(f + "\n" for f in files[:50]),      # the files that were searched, in order
             "text": "".join(line + "\n" for line in out)}       # file:line: text, one per line
 
 
