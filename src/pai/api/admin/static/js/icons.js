@@ -28,6 +28,8 @@ const P = {
   plus: ['M12 5v14', 'M5 12h14'],
   minus: ['M5 12h14'],
   fit: ['M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5'],
+  expand: ['M14 4h6v6', 'M10 20H4v-6', 'M20 4l-7 7', 'M4 20l7-7'],
+  shrink: ['M20 10h-6V4', 'M4 14h6v6', 'M14 10l7-7', 'M3 21l7-7'],
   trash: ['M3 6h18', 'M8 6V4h8v2', 'M6 6l1 14h10l1-14'],
   copy: ['M9 9h11v11H9z', 'M5 15V5h10'],
   chevron: ['M9 6l6 6-6 6'],

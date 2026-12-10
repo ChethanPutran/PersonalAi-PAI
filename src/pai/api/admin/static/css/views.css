@@ -266,3 +266,20 @@
 .ai-copy-buffer { position: fixed; left: -9999px; top: 0; }
 .ai-compose { display: flex; gap: var(--s-2); align-items: flex-end; padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); } .ai-compose textarea { flex: 1; resize: vertical; max-height: 160px; }
 .graph-detail-body { padding: var(--s-4); }
+
+/* ---- graph tab: full screen (Fullscreen API, or the fixed-window fallback) ---- */
+.dag-stage:fullscreen { background: var(--bg-1); width: 100vw; height: 100vh; border-radius: 0; }
+.dag-stage.is-fullscreen { position: fixed; inset: 0; z-index: 1000; height: auto; border-radius: 0; background: var(--bg-1); }
+
+/* ---- graph tab: highlight / disable a node's upstream or downstream ---- */
+.node-g.off { opacity: .28; filter: grayscale(1); }
+.edge.off { opacity: .12; }
+.node-g.hl-dim { opacity: .35; } .edge.hl-dim { opacity: .15; }
+.node-g.hl-anchor .node-card { stroke: var(--accent); stroke-width: 2.4; filter: drop-shadow(0 0 10px rgba(0,229,255,.5)); }
+.node-g.hl-down .node-card { stroke: var(--ok); stroke-width: 2.2; filter: drop-shadow(0 0 8px rgba(61,220,151,.4)); }
+.node-g.hl-up .node-card { stroke: var(--llm, #b794ff); stroke-width: 2.2; filter: drop-shadow(0 0 8px rgba(183,148,255,.4)); }
+.edge.hl { stroke: var(--accent); stroke-width: 2.4; opacity: 1; stroke-dasharray: none; }
+.explore { display: flex; flex-direction: column; gap: var(--s-2); }
+.explore-row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.lvl-label { fill: var(--text-faint); font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: .04em; }
+.lvl-line { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 6; }

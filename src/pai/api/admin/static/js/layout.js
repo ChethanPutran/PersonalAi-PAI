@@ -25,9 +25,11 @@ export function assignLayers(nodes, edges) {
   return layer;
 }
 
-export function layoutDag(nodes, edges) {
+/** `constraints` are extra "must be on an earlier layer" pairs ({source, target}) used only to choose layers (e.g. time order):
+ *  they are not drawn and do not affect the ordering inside a layer. */
+export function layoutDag(nodes, edges, { constraints = [] } = {}) {
   if (!nodes.length) return { positions: {}, edges: [], width: 0, height: 0 };
-  const layerOf = assignLayers(nodes, edges);
+  const layerOf = assignLayers(nodes, constraints.length ? [...edges, ...constraints] : edges);
   const layers = [];
   nodes.forEach((n) => { (layers[layerOf.get(n.spec_id)] ||= []).push(n.spec_id); });
   // A (never expected) cycle can leave a layer empty; compact so layer 0 always exists.

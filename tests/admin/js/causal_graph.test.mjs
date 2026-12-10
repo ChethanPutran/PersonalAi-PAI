@@ -50,3 +50,29 @@ test('each step keeps its nearest parent only: no root edge on a step that alrea
   const v = visibleGraph(g, DEFAULT_KINDS);
   assert.deepEqual(v.edges.map((x) => `${x.source}>${x.target}`).sort(), ['goal>task:t1', 'task:t1>task:t2', 'task:t2>task:t3']);
 });
+
+test('time constraints: parallel siblings share a level, a later sibling goes one level down', async () => {
+  const { timeConstraints, levelLabels } = await import('../../../src/pai/api/admin/static/js/causal_graph.js');
+  const { layoutDag } = await import('../../../src/pai/api/admin/static/js/layout.js');
+  const t = (id, start, ms, status = 'ok') => n(id, 'task', { started_at: start, duration_ms: ms, status });
+  // root -> a, b (run together, 0..2s), root -> c (starts at 3s, after both ended), root -> d (running, starts at 3.4s: overlaps c)
+  const vg = { nodes: [n('root', 'goal', { started_at: 0, duration_ms: 9000 }), t('a', 0.1, 1900), t('b', 0.2, 1800), t('c', 3, 500), t('d', 3.4, null, 'unfinished')],
+    edges: ['a', 'b', 'c', 'd'].map((x) => e('root', x)) };
+  const pairs = timeConstraints(vg).map((p) => `${p.source}>${p.target}`).sort();
+  assert.deepEqual(pairs, ['a>c', 'a>d', 'b>c', 'b>d']);   // d overlaps c (c ends 3.5): same wave
+  const input = { nodes: vg.nodes.map((x) => ({ ...x, spec_id: x.id })), edges: vg.edges };
+  const lay = layoutDag(input.nodes, input.edges, { constraints: timeConstraints(vg) });
+  const L = (id) => lay.positions[id].layer;
+  assert.equal(L('root'), 0); assert.equal(L('a'), 1); assert.equal(L('b'), 1); assert.equal(L('c'), 2); assert.equal(L('d'), 2);
+  const labels = levelLabels(vg, lay.positions);
+  assert.deepEqual(labels.map((x) => [x.layer, x.count, x.offset_ms]), [[0, 1, 0], [1, 2, 100], [2, 2, 3000]]);
+});
+
+test('without timing the layout is unchanged, and constraints never draw edges', async () => {
+  const { timeConstraints } = await import('../../../src/pai/api/admin/static/js/causal_graph.js');
+  const { layoutDag } = await import('../../../src/pai/api/admin/static/js/layout.js');
+  assert.deepEqual(timeConstraints({ nodes: [n('a', 'task'), n('b', 'task')], edges: [] }), []);
+  assert.deepEqual(timeConstraints(null), []);
+  const lay = layoutDag([{ spec_id: 'a' }, { spec_id: 'b' }], [], { constraints: [{ source: 'a', target: 'b' }] });
+  assert.equal(lay.positions.b.layer, 1); assert.equal(lay.edges.length, 0);
+});

@@ -1,13 +1,18 @@
 // Graph tab: the complete causal graph of one request (GET /system/traces/{id}/graph), plus the diagnosis path
 // (GET /system/traces/{id}/diagnose) lit up when the request failed. Read-only; nothing here runs anything.
 import { h, s, clear } from '../dom.js';
+import { icon } from '../icons.js';
 import { get } from '../api.js';
 import { statusChip, btn, emptyState, errorState, pageHead } from '../ui.js';
 import { fmtDuration, shortId, truncate } from '../format.js';
 import { layoutDag, NODE_W, NODE_H } from '../layout.js';
 import { diagnosisRows } from '../diagnosis.js';
-import { KINDS, DEFAULT_KINDS, visibleGraph, layoutInput, nodeClass, nodeLabel, edgeClass, hotPath, summarize } from '../causal_graph.js';
+import { isFullscreen, toggleFullscreen, exitFullscreen } from '../fullscreen.js';
+import { computeDisabled, toggleBranch, branchEffect, sharedKept, highlightSets } from '../graph_focus.js';
+import { KINDS, DEFAULT_KINDS, visibleGraph, layoutInput, nodeClass, nodeLabel, edgeClass, hotPath, summarize, timeConstraints, levelLabels } from '../causal_graph.js';
 
+// Element.append(null) would print "null": always go through this.
+const put = (el, ...nodes) => { for (const n of nodes.flat()) if (n != null && n !== false) el.append(n); return el; };
 const MIN_READABLE_ZOOM = 0.5;
 const KIND_LABEL = { goal: 'request', task: 'steps', decision: 'decisions', operation: 'operations (every span)', observation: 'results and errors' };
 
@@ -16,6 +21,9 @@ export async function mount(container, ctx) {
   let traces = []; let id = ctx.param || null; let graph = null; let diag = null; let selected = null; let error = null; let loading = false;
   let kinds = new Set(DEFAULT_KINDS); let lay = null; let vg = null; let view = { x: 0, y: 0, k: 1 }; let drag = null;
   const nodeEls = new Map(); const edgeEls = new Map();
+  // exploring: highlight one node's upstream/downstream, switch whole branches off (dimmed). View only, nothing is run.
+  const focusBox = h('span', { class: 'row', id: 'focus-chips' });
+  let hl = { id: null, down: false, up: false }; let off = { offDown: new Set(), offUp: new Set() }; let disabled = new Set();
 
   // ---- skeleton
   const list = h('div', { class: 'scroll', role: 'listbox', 'aria-label': 'Requests' });
@@ -26,13 +34,25 @@ export async function mount(container, ctx) {
   const title = h('div', { class: 'title' });
   const chips = h('div', { class: 'row' });
   const canvas = h('div', { class: 'dag-canvas', tabindex: '0', role: 'application', 'aria-label': 'Causal graph. Drag to pan, scroll to zoom, arrow keys to pan.' });
+  const fsBtn = btn('', { ic: 'expand', size: 'sm', title: 'Full screen (Esc to leave)', onclick: () => toggleFullscreen(stage, onFullscreenChange) });
+  fsBtn.id = 'graph-fullscreen';
   const zoom = h('div', { class: 'zoom' }, btn('', { ic: 'plus', size: 'sm', title: 'Zoom in', onclick: () => zoomBy(1.25) }),
-    btn('', { ic: 'minus', size: 'sm', title: 'Zoom out', onclick: () => zoomBy(0.8) }), btn('', { ic: 'fit', size: 'sm', title: 'Fit to view', onclick: () => fit() }));
+    btn('', { ic: 'minus', size: 'sm', title: 'Zoom out', onclick: () => zoomBy(0.8) }), btn('', { ic: 'fit', size: 'sm', title: 'Fit to view', onclick: () => fit() }), fsBtn);
   const banner = h('div', { class: 'graph-why hidden', id: 'graph-why', role: 'region', 'aria-label': 'Why did this fail?' });
   const detail = h('aside', { class: 'dag-detail hidden', id: 'graph-detail', 'aria-label': 'Node details' });
   const stage = h('div', { class: 'card dag-stage' }, h('div', { class: 'dag-toolbar' }, title, h('div', { class: 'grow' }), chips), banner, canvas, zoom, detail);
   container.append(h('div', { class: 'page' }, pageHead('Graph', 'The complete causal graph of one request: its steps, the router’s decisions and, optionally, every traced span. Edges point from cause to effect.'),
     h('div', { class: 'dag-layout' }, listCard, stage)));
+
+  // ---- full screen (the whole stage: toolbar, canvas, zoom buttons and the node detail)
+  function onFullscreenChange() {
+    const on = isFullscreen(stage);
+    fsBtn.replaceChildren(icon(on ? 'shrink' : 'expand'));
+    fsBtn.title = on ? 'Leave full screen (Esc)' : 'Full screen (Esc to leave)'; fsBtn.setAttribute('aria-label', fsBtn.title);
+    fsBtn.setAttribute('aria-pressed', String(on));
+    requestAnimationFrame(() => (graph ? fit() : null));         // the canvas changed size: fit the graph to it
+  }
+  document.addEventListener('fullscreenchange', onFullscreenChange);
 
   // ---- data
   async function loadList() {
@@ -55,7 +75,8 @@ export async function mount(container, ctx) {
     id = next; ctx.replace?.(`graph/${id}`); idInput.value = id; renderList(); load();
   }
   async function load() {
-    const my = ++seq; loading = true; error = null; graph = null; diag = null; selected = null; renderStage();
+    const my = ++seq; loading = true; error = null; graph = null; diag = null; selected = null;
+    hl = { id: null, down: false, up: false }; off = { offDown: new Set(), offUp: new Set() }; disabled = new Set(); renderStage();
     try {
       const g = await get(`/system/traces/${encodeURIComponent(id)}/graph`);
       if (!alive || my !== seq) return;
@@ -85,10 +106,11 @@ export async function mount(container, ctx) {
     if (loading) { message(h('div', { class: 'state' }, h('div', { class: 'skeleton skel-stat' }))); return; }
     if (error) { message(errorState(error, load)); return; }
     if (!graph) return;
-    title.append(h('code', {}, shortId(id)), h('span', { class: 'chip' }, `${graph.total_nodes} nodes · ${graph.total_edges} edges`),
+    title.append(...[h('code', {}, shortId(id)), h('span', { class: 'chip' }, `${graph.total_nodes} nodes · ${graph.total_edges} edges`),
       graph.failures?.length ? h('span', { class: 'chip failed' }, `${graph.failures.length} failed`) : null,
       btn('Ask AI', { ic: 'chat', size: 'sm', variant: 'ghost', title: 'Ask the AI about this request', onclick: () => ctx.openAi(id) }),
-      graph.truncated ? h('span', { class: 'chip paused', title: 'The server returns at most 400 nodes and 1200 edges: failures and their causes first, then steps.' }, 'truncated') : null);
+      focusBox,
+      graph.truncated ? h('span', { class: 'chip paused', title: 'The server returns at most 400 nodes and 1200 edges: failures and their causes first, then steps.' }, 'truncated') : null].filter(Boolean));    // append(null) would print "null"
     renderDiagnosis();
     canvas.querySelector('.canvas-msg')?.remove();
     vg = visibleGraph(graph, [...kinds]);
@@ -109,7 +131,7 @@ export async function mount(container, ctx) {
 
   function build() {
     canvas.querySelector('svg.dag-svg')?.remove(); nodeEls.clear(); edgeEls.clear();
-    const input = layoutInput(vg); lay = layoutDag(input.nodes, input.edges);
+    const input = layoutInput(vg); lay = layoutDag(input.nodes, input.edges, { constraints: timeConstraints(vg) });
     const path = hot();
     const svg = s('svg', { class: 'dag-svg', role: 'group', 'aria-label': `Causal graph with ${vg.nodes.length} nodes` });
     const vp = s('g', { class: 'viewport' }); const edgeLayer = s('g'); const nodeLayer = s('g');
@@ -131,8 +153,72 @@ export async function mount(container, ctx) {
       g.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(n.id); } });
       nodeEls.set(n.id, g); nodeLayer.append(g);
     }
-    vp.append(edgeLayer, nodeLayer); svg.append(vp); canvas.prepend(svg);
+    // level headers: level number and when the first node of that level started (relative to the first node)
+    const levelLayer = s('g', { class: 'levels' });
+    for (const l of levelLabels(vg, lay.positions)) {
+      levelLayer.append(s('line', { class: 'lvl-line', x1: l.x - 12, x2: l.x - 12, y1: 6, y2: Math.max(lay.height - 6, 40) }),
+        s('text', { class: 'lvl-label', x: l.x, y: 22 }, `L${l.layer}${l.offset_ms != null ? ` · +${fmtDuration(l.offset_ms)}` : ''}`));
+    }
+    vp.append(levelLayer, edgeLayer, nodeLayer); svg.append(vp); canvas.prepend(svg);
     if (!fitted) { fitted = true; requestAnimationFrame(fit); } else applyView();
+    applyFocus();
+  }
+
+  // ---- explore: highlight / disable a node's upstream or downstream
+  function applyFocus() {
+    if (!vg) return;
+    disabled = computeDisabled(vg, off.offDown, off.offUp);
+    const sets = highlightSets(vg, hl.id, hl);
+    const any = hl.id && (hl.down || hl.up);
+    nodeEls.forEach((g, id) => {
+      g.classList.toggle('off', disabled.has(id));
+      g.classList.toggle('hl-anchor', !!any && id === hl.id);
+      g.classList.toggle('hl-down', !!any && sets.kinds.get(id) === 'down');
+      g.classList.toggle('hl-up', !!any && sets.kinds.get(id) === 'up');
+      g.classList.toggle('hl-dim', !!any && !sets.nodes.has(id));
+    });
+    edgeEls.forEach((p, key) => {
+      const [a, b] = key.split('>');
+      p.classList.toggle('off', disabled.has(a) || disabled.has(b));
+      p.classList.toggle('hl', !!any && sets.edges.has(key));
+      p.classList.toggle('hl-dim', !!any && !sets.edges.has(key));
+    });
+    renderFocusChips();
+  }
+  function renderFocusChips() {
+    clear(focusBox);
+    const chips = [];
+    const name = (nid) => graph?.nodes.find((n) => n.id === nid)?.name || nid;
+    if (hl.id && (hl.down || hl.up)) {
+      const what = [hl.up ? 'upstream' : null, hl.down ? 'downstream' : null].filter(Boolean).join(' + ');
+      chips.push(h('span', { class: 'chip info', id: 'focus-highlight', title: 'Highlighting the nodes connected to this one' }, `${what} of ${truncate(String(name(hl.id)), 22)} `,
+        btn('', { ic: 'close', size: 'sm', variant: 'ghost', title: 'Clear the highlight', onclick: () => { hl = { id: null, down: false, up: false }; applyFocus(); renderDetail(); } })));
+    }
+    if (off.offDown.size || off.offUp.size) {
+      chips.push(h('span', { class: 'chip paused', id: 'focus-disabled', title: 'Nodes switched off (dimmed). A node shared with an enabled branch stays on.' }, `${disabled.size} disabled `,
+        btn('', { ic: 'close', size: 'sm', variant: 'ghost', title: 'Enable everything again', onclick: () => { off = { offDown: new Set(), offUp: new Set() }; applyFocus(); renderDetail(); } })));
+    }
+    put(focusBox, chips);
+  }
+  function exploreButtons(n) {
+    const row = (dir) => {
+      const label = dir === 'down' ? 'downstream' : 'upstream';
+      const on = hl.id === n.id && hl[dir];
+      const eff = branchEffect(vg || { nodes: [], edges: [] }, off, n.id, dir);
+      return [
+        btn(`${on ? 'Hide' : 'Highlight'} ${label}`, { size: 'sm', variant: on ? '' : 'ghost', ic: 'search', title: `${on ? 'Stop highlighting' : 'Highlight'} every node ${label} of this one`,
+          onclick: () => { hl = hl.id === n.id ? { ...hl, [dir]: !hl[dir] } : { id: n.id, down: dir === 'down', up: dir === 'up' }; applyFocus(); renderDetail(); } }),
+        btn(`${eff.isOff ? 'Enable' : 'Disable'} ${label}${eff.count ? ` (${eff.count})` : ''}`, { size: 'sm', variant: eff.isOff ? '' : 'ghost', ic: eff.isOff ? 'check' : 'stop',
+          title: eff.isOff ? `Switch ${label} of this node back on` : `Switch off this node and ${label === 'downstream' ? 'what only it feeds' : 'what only feeds it'}; nodes shared with an enabled branch stay on until their other branch is off too`,
+          onclick: () => { off = toggleBranch(vg, off, n.id, dir, !eff.isOff); applyFocus(); renderDetail(); } }),
+      ];
+    };
+    const kept = [...new Set([...sharedKept(vg, n.id, 'down', disabled), ...sharedKept(vg, n.id, 'up', disabled)])]
+      .filter((x) => off.offDown.has(n.id) || off.offUp.has(n.id)).length;
+    return h('div', { class: 'explore', id: 'graph-explore' }, h('div', { class: 'section-title' }, 'Explore'),
+      h('div', { class: 'explore-row' }, row('down')), h('div', { class: 'explore-row' }, row('up')),
+      (off.offDown.has(n.id) || off.offUp.has(n.id)) && kept ? h('div', { class: 'faint' }, `${kept} node(s) stay enabled because another enabled branch also uses them.`) : null,
+      disabled.has(n.id) ? h('div', { class: 'faint' }, 'This node is disabled.') : null);
   }
 
   function select(next) {
@@ -148,6 +234,7 @@ export async function mount(container, ctx) {
       h('div', { class: 'stack graph-detail-body' },
         h('div', {}, h('span', { class: 'chip' }, n.kind), ' ', h('span', { class: `chip ${nodeClass(n)}` }, n.status), n.duration_ms != null ? h('span', { class: 'faint' }, ` ${fmtDuration(n.duration_ms)}`) : null),
         n.error ? h('div', { class: 'callout danger' }, n.error) : null,
+        vg ? exploreButtons(n) : null,
         h('div', { class: 'section-title' }, 'Caused by'), h('ul', {}, rel('target', 'source')),
         h('div', { class: 'section-title' }, 'Led to'), h('ul', {}, rel('source', 'target')),
         h('div', { class: 'section-title' }, 'Attributes'), h('pre', { class: 'code' }, JSON.stringify(n.attributes || {}, null, 2))));
@@ -178,5 +265,5 @@ export async function mount(container, ctx) {
 
   idInput.value = id || '';
   renderStage(); loadList(); if (id) load();
-  return { unmount() { alive = false; seq++; } };
+  return { unmount() { alive = false; seq++; document.removeEventListener('fullscreenchange', onFullscreenChange); if (isFullscreen(stage)) exitFullscreen(stage); } };
 }
