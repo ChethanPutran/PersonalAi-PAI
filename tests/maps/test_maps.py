@@ -4,10 +4,18 @@ import pytest
 from pai.config.models.maps import MapsConfig, MapsProviderName
 from pai.maps import geo
 from pai.maps.geo import MapsError
-from pai.maps.plugin import MAPS_CAPABILITIES, MAPS_PLUGIN_ID, build_maps_capabilities, maps_plugin_info
+from pai.maps.plugin import MAPS_CAPABILITIES, MAPS_PLUGIN_ID, maps_plugin_info
 from pai.maps.providers import PROVIDERS
 from pai.maps.providers import osm as osm_mod
 from pai.maps.service import MapsService, build_provider
+
+from pai.maps.plugin import PLUGIN as _P_maps, build_maps_capabilities as _raw_build_maps_capabilities
+
+
+def build_maps_capabilities(*a, **k):
+    """The family's capabilities as the app registers them (user-switched families are stamped on install)."""
+    return _P_maps.stamped(_raw_build_maps_capabilities(*a, **k))
+
 
 
 @pytest.fixture(autouse=True)

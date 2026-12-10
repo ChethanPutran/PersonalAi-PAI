@@ -47,8 +47,7 @@ def build_maps_capabilities(service: Any, *, timezone: str = "UTC") -> List[Buil
         tz = ZoneInfo("UTC")
 
     def cap(id_, desc, params, handler, output=None):
-        return BuiltinCapability(id=id_, description=desc, parameters=params, handler=handler, output=output, timeout_seconds=40,
-                                 plugin_id=MAPS_PLUGIN_ID, requires_user_enable=True)
+        return BuiltinCapability(id=id_, description=desc, parameters=params, handler=handler, output=output, timeout_seconds=40)
 
     async def geocode(p, **_):
         return await service.geocode(p.get("address") or p.get("query") or "", p.get("limit"))
@@ -108,5 +107,5 @@ def build_maps_capabilities(service: Any, *, timezone: str = "UTC") -> List[Buil
 
 from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
 
-PLUGIN = BuiltinPlugin(id="maps", title="Maps", requires=("maps",),
+PLUGIN = BuiltinPlugin(id="maps", title="Maps", requires=("maps",), info=maps_plugin_info,
                        build=lambda deps: build_maps_capabilities(deps["maps"], timezone=deps.get("timezone", "UTC")))

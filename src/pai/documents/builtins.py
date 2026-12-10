@@ -67,12 +67,12 @@ def build_document_capabilities(service: DocumentService, *, llm: Any = None, gu
     tools = [*build_tools(service, llm=llm, guard=guard, timezone=timezone),
              *build_ai_tools(service, llm=llm, guard=guard, generation=generation),
              *build_ocr_tools(service, ocr or OcrConfig(), llm=llm, guard=guard)]
-    return [replace(c, plugin_id=DOCUMENTS_PLUGIN_ID, requires_user_enable=True) for c in [*_search_caps, *tools]]
+    return [*_search_caps, *tools]
 
 from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
 
 PLUGIN = BuiltinPlugin(
-    id="document", title="Documents", requires=("document_service",),
+    id="document", title="Documents", requires=("document_service",), info=documents_plugin_info,
     build=lambda deps: build_document_capabilities(
         deps["document_service"], llm=deps.get("llm"), guard=deps.get("prompt_guard"), generation=deps.get("generation"),
         ocr=deps.get("ocr"), timezone=deps.get("timezone", "UTC")))

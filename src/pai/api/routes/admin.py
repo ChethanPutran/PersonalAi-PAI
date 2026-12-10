@@ -393,6 +393,19 @@ async def held_artifacts(admin_id: str = Depends(get_current_admin),
     return {"artifacts": items, "count": len(items), "total_bytes": sum(i["size_bytes"] for i in items), "enabled": store is not None}
 
 
+@router.get("/providers")
+async def service_providers(admin_id: str = Depends(get_current_admin),
+                            context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    """The active provider behind each external-service family (web search, maps): configured or not. Never calls the
+    service and never returns a key."""
+    out = []
+    for family, service in (("web_search", context.web_search), ("maps", context.maps)):
+        provider = getattr(service, "provider", None)
+        if provider is not None:
+            out.append({"family": family, **provider.health().as_dict()})
+    return {"providers": out}
+
+
 @router.get("/database")
 async def database_health(request: Request, admin_id: str = Depends(get_current_admin),
                           context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:

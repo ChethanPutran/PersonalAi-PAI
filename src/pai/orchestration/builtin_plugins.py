@@ -8,7 +8,7 @@ not start with the plugin's prefixes, and returns the ids it registered so a sta
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from loguru import logger
@@ -30,11 +30,23 @@ class BuiltinPlugin:
     prefixes: Tuple[str, ...] = ()                       # capability id prefixes it may own (default: "<id>.")
     trusted_output: Tuple[str, ...] = ()                 # ids / "prefix." whose RESULT is the user's own data (taint allow-list)
     keywords: str = ""                                   # extra words that point the capability selector at this family
+    info: Optional[Callable[[], Any]] = None             # PluginInfo factory: a USER-SWITCHED family (off until the user enables it)
 
     def __post_init__(self) -> None:
         register_trusted_output(self.trusted_output)
         if self.keywords:
             register_keywords(self.id, self.keywords)
+
+    @property
+    def user_switched(self) -> bool:
+        return self.info is not None
+
+    def stamped(self, caps: Sequence[BuiltinCapability]) -> List[BuiltinCapability]:
+        """A user-switched family's capabilities belong to its plugin and are offered only once the user enables it."""
+        if self.info is None:
+            return list(caps)
+        plugin_id = self.info().id
+        return [replace(c, plugin_id=plugin_id, requires_user_enable=True) for c in caps]
 
     def owns(self, capability_id: str) -> bool:
         prefixes = self.prefixes or (f"{self.id}.",)
@@ -56,6 +68,17 @@ class BuiltinPluginSet:
     def plugins(self) -> List[BuiltinPlugin]:
         return list(self._plugins)
 
+    def register_user_switches(self, plugin_manager: Any) -> List[str]:
+        """Tell the plugin manager about every user-switched family (it lists them and keeps each user's on/off).
+        Done whether or not the family's services exist: the switch is the user's, not the service's."""
+        ids: List[str] = []
+        for plugin in self._plugins:
+            if plugin.info is not None:
+                info = plugin.info()
+                plugin_manager.register_builtin_plugin(info)
+                ids.append(info.id)
+        return ids
+
     def build(self, deps: Mapping[str, Any]) -> Dict[str, List[BuiltinCapability]]:
         """plugin id -> its capabilities (a plugin whose required deps are missing is left out)."""
         out: Dict[str, List[BuiltinCapability]] = {}
@@ -64,7 +87,7 @@ class BuiltinPluginSet:
             if missing:
                 logger.info("built-in plugin {} not offered: missing {}", plugin.id, ", ".join(missing))
                 continue
-            caps = list(plugin.build(deps))
+            caps = plugin.stamped(plugin.build(deps))
             for cap in caps:
                 if not plugin.owns(cap.id):
                     raise BuiltinPluginError(

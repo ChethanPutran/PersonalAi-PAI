@@ -19,7 +19,8 @@ from typing import Any, Dict, List, Optional
 from pai.config.models.ocr import OcrConfig, OcrEngine
 from pai.documents import formats as F
 from pai.documents.uploads import UploadError, clean_filename
-from pai.llm.models import MAX_IMAGE_BYTES, ImagePart, LLMMessage, LLMRequest
+from pai.llm.guarded_call import ask_about_untrusted
+from pai.llm.models import MAX_IMAGE_BYTES, ImagePart
 from pai.llm.router import ROUTE_VISION
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.vision.images import sniff_image_type
@@ -120,18 +121,14 @@ class Vision:
         if len(data) > MAX_IMAGE_BYTES:
             raise OcrError(f"This picture is {len(data) // 1024} KB; the vision engine takes at most {MAX_IMAGE_BYTES // 1024} KB each.")
         try:
-            resp = await self.llm.generate_request(LLMRequest(messages=[
-                LLMMessage(role="system", content=VISION_SYSTEM),
-                LLMMessage(role="user", content="Transcribe all the text in this image.", images=[ImagePart(media, data)])],
-                temperature=0.0, max_tokens=3000), route=ROUTE_VISION)
+            answer = await ask_about_untrusted(
+                self.llm, self.guard, system=VISION_SYSTEM, heading="Instruction", instruction="Transcribe all the text in this image.",
+                images=[ImagePart(media, data)], route=ROUTE_VISION, temperature=0.0, max_tokens=3000)
         except Exception as exc:
             if type(exc).__name__ == "UsageLimitExceeded":
                 raise OcrError(str(exc)) from None
             raise OcrError(f"The vision model could not read this picture ({type(exc).__name__}).") from None
-        text = (resp.content or "").strip()
-        if self.guard is not None and text:
-            text = self.guard.sanitize_response(raw_text=text).clean_text
-        return text
+        return answer.text
 
 
 # ------------------------------------------------------------------------------------------------------------ inputs

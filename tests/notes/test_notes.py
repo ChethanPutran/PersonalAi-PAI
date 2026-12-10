@@ -1,8 +1,16 @@
 import pytest
 
 from pai.config.models.web_search import NotesConfig
-from pai.notes.plugin import NOTES_CAPABILITIES, build_notes_capabilities, notes_plugin_info
+from pai.notes.plugin import NOTES_CAPABILITIES, notes_plugin_info
 from pai.notes.store import DatabaseNoteStore, FileNoteStore, NoteError, build_note_store
+
+from pai.notes.plugin import PLUGIN as _P_notes, build_notes_capabilities as _raw_build_notes_capabilities
+
+
+def build_notes_capabilities(*a, **k):
+    """The family's capabilities as the app registers them (user-switched families are stamped on install)."""
+    return _P_notes.stamped(_raw_build_notes_capabilities(*a, **k))
+
 
 
 @pytest.fixture(params=["database", "files"])
