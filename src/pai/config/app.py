@@ -248,6 +248,13 @@ class Config(BaseSettings):
         self.memory.knowledge_graph.username = self.secrets.neo4j_username
         self.memory.knowledge_graph.password = self.secrets.neo4j_password
         
+        # The database password lives in .env only: add it to a server database URL that has none.
+        if self.secrets.database_password and not self.database.url.startswith("sqlite"):
+            from sqlalchemy.engine import make_url
+            u = make_url(self.database.url)
+            if u.password is None:
+                self.database.url = u.set(password=self.secrets.database_password).render_as_string(hide_password=False)
+
         self.llm_provider.api_key = self.secrets.llm_api_key
         # AIRouter speech uses the same gateway: reuse the LLM key unless a voice-specific one is set.
         if (self.voice.airouter.api_key is None and self.llm_provider.provider.value == "airouter"

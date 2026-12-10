@@ -46,13 +46,13 @@ class Database:
     def __init__(self, config: DatabaseConfig) -> None:
         self.url = config.url
         self.echo = config.echo
+        self.admin_url = config.admin_url
 
-        self.engine: AsyncEngine = create_async_engine(
-            self.url,
-            echo=self.echo,
-            future=True,
-            pool_pre_ping=True,
-        )
+        engine_args: dict = {"echo": self.echo, "future": True, "pool_pre_ping": True}
+        if not self.url.startswith("sqlite"):
+            # SQLite uses its own pool; server databases honour the configured size.
+            engine_args["pool_size"] = config.pool_size
+        self.engine: AsyncEngine = create_async_engine(self.url, **engine_args)
 
         if self.url.startswith("sqlite"):
             # Many writers (DAG nodes, chat, tasks, traces) share one file. SQLite's default
@@ -101,10 +101,9 @@ class Database:
             t0 = time.perf_counter()
             async with self.engine.begin() as connection:
                 await connection.run_sync(Base.metadata.create_all)
-                if self.url.startswith("sqlite"):
-                    # create_all does not add columns to existing tables.
-                    from pai.storage.migrations import upgrade_sqlite_schema
-                    await upgrade_sqlite_schema(connection)
+                # create_all does not add columns to existing tables.
+                from pai.storage.migrations import upgrade_schema
+                await upgrade_schema(connection)
 
             span.set_attribute(
                 "duration_ms",
@@ -113,6 +112,48 @@ class Database:
             span.set_attribute(
                 "table_count", len(Base.metadata.tables),
             )
+
+    # ------------------------------------------------------------------
+    # Health
+    # ------------------------------------------------------------------
+
+    async def health(self) -> dict:
+        """Read-only snapshot for the admin panel: reachable?, round trip, server version, size, pool.
+        Never contains the password (the URL is shown without credentials, errors have it removed)."""
+        from sqlalchemy.engine import make_url
+        u = make_url(self.url)
+        out: dict = {
+            "ok": False, "backend": u.get_backend_name(), "host": u.host, "port": u.port,
+            "database": u.database if u.get_backend_name() != "sqlite" else str(u.database),
+            "admin_url": self.admin_url,
+        }
+        pool = self.engine.pool
+        try:
+            out["pool"] = {"size": pool.size(), "in_use": pool.checkedout(), "overflow": max(0, pool.overflow())}
+        except Exception:                      # SQLite's pool has no such counters
+            out["pool"] = None
+        t0 = time.perf_counter()
+        try:
+            async with self.engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+                out["latency_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+                if out["backend"] == "postgresql":
+                    out["version"] = (await conn.execute(text("SHOW server_version"))).scalar_one()
+                    out["size_bytes"] = (await conn.execute(text("SELECT pg_database_size(current_database())"))).scalar_one()
+                    out["connections"] = (await conn.execute(text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"))).scalar_one()
+                    out["max_connections"] = int((await conn.execute(text("SHOW max_connections"))).scalar_one())
+                elif out["backend"] == "sqlite":
+                    out["version"] = (await conn.execute(text("SELECT sqlite_version()"))).scalar_one()
+                    out["size_bytes"] = (await conn.execute(text(
+                        "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()"))).scalar_one()
+            out["ok"] = True
+        except Exception as exc:
+            msg = f"{type(exc).__name__}: {exc}"
+            if u.password:
+                msg = msg.replace(u.password, "***")
+            out["error"] = msg[:300]
+        return out
 
     # ------------------------------------------------------------------
     # Sessions
@@ -196,8 +237,15 @@ class Database:
 
 
 def create_database(config: DatabaseConfig) -> Database:
-    """Create a Database instance from a config."""
-    if config.backend == DatabaseBackend.SQLITE:
-        return Database(config)
-    else:
-        raise ValueError(f"Unsupported database backend: {config.backend}")
+    """Create a Database instance from a config.
+
+    The URL decides the dialect (``sqlite+aiosqlite://``, ``postgresql+asyncpg://``); ``backend`` is
+    derived from it (``DatabaseConfig``), so the two can never disagree.
+    """
+    scheme = config.url.split(":", 1)[0].split("+", 1)[0].lower()
+    scheme = {"postgres": "postgresql"}.get(scheme, scheme)
+    if scheme not in (DatabaseBackend.SQLITE, DatabaseBackend.POSTGRESQL):
+        raise ValueError(f"Unsupported database backend: {scheme!r} (supported: sqlite, postgresql)")
+    if scheme == DatabaseBackend.POSTGRESQL and "+asyncpg" not in config.url.split("://", 1)[0]:
+        raise ValueError("PostgreSQL needs the async driver: use postgresql+asyncpg://user:pass@host:5432/dbname")
+    return Database(config)

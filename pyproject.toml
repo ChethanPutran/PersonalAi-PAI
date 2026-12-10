@@ -24,6 +24,7 @@ requires-python = ">=3.12"
 dependencies = [
     # Database and storage
     "aiosqlite>=0.22.1",
+    "asyncpg>=0.29",              # PostgreSQL: the main database (config.yaml default)
     "chromadb==0.5.5",
     "neo4j==6.4.1",
     "torch>=2.2",                 # pulled by sentence-transformers; named so [tool.uv.sources] can pin the CPU build
@@ -100,6 +101,7 @@ pai-check-plugin-versions = "pai.plugins.versioning:check_main"
 
 # Configuration management
 pai-validate-config = "pai.config.strict:main"
+pai-migrate-sqlite-to-postgres = "pai.storage.sqlite_to_postgres:main"
 
 
 # =============================================================================

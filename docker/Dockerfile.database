@@ -1,0 +1,11 @@
+# PAI database (PostgreSQL). Build from the repo root:
+#   docker build -f docker/Dockerfile.database -t pai-database .
+# The compose files build and run this as the container `pai-database` (data in the `pai-db-data` volume).
+# Credentials come from the environment (POSTGRES_PASSWORD = DATABASE__PASSWORD in .env), never from the image.
+FROM postgres:16-alpine
+ENV POSTGRES_USER=pai \
+    POSTGRES_DB=pai
+# Not published on the host by default; the backend reaches it as pai-database:5432 on the compose network.
+EXPOSE 5432
+HEALTHCHECK --interval=5s --timeout=3s --retries=10 \
+  CMD pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" || exit 1
