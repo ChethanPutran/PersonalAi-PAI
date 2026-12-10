@@ -383,6 +383,16 @@ async def system_stats(svc: AdminService = Depends(get_admin_service)) -> Dict[s
     return view
 
 
+@router.get("/artifacts")
+async def held_artifacts(admin_id: str = Depends(get_current_admin),
+                         context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    """Files the server holds for tasks (artifact.create, staged photos): name, size, owner, time left. Metadata only:
+    the admin never gets the content. They expire by themselves (about an hour)."""
+    store = getattr(context.transfers, "artifacts", None)
+    items = store.snapshot() if store is not None else []
+    return {"artifacts": items, "count": len(items), "total_bytes": sum(i["size_bytes"] for i in items), "enabled": store is not None}
+
+
 @router.get("/database")
 async def database_health(request: Request, admin_id: str = Depends(get_current_admin),
                           context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:

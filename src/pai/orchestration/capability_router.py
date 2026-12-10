@@ -17,6 +17,7 @@ process for server plugins.
 """
 from __future__ import annotations
 
+import json
 import asyncio
 import time
 from dataclasses import dataclass, field
@@ -399,6 +400,16 @@ class CapabilityRouter(Manager):
                     schema_entry = {"description": "", "parameters": {}}
                     missing_schema += 1
 
+                # Several plugins can offer one capability (files.list: a desktop plugin and a server plugin). When
+                # they declare DIFFERENT result shapes, none is right for the plan, so declare none: a reference into
+                # the result is then not checked while planning, and is checked against the real result at run time.
+                shapes = set()
+                for target in targets:
+                    m = self.plugin_manager.get_manifest(target["plugin_id"], target.get("plugin_version"))
+                    if m and cap_id in m.capability_schemas:
+                        shapes.add(json.dumps(m.capability_schemas[cap_id].get("output"), sort_keys=True, default=str))
+                output_shape = schema_entry.get("output") if len(shapes) <= 1 else None
+
                 plugin_metadata = getattr(plugin, "metadata", None)
 
                 out[cap_id] = {
@@ -415,7 +426,7 @@ class CapabilityRouter(Manager):
                         if k in {"allowed_prefixes"}  # whitelist which keys pass through
                     },
                     "parameters": schema_entry.get("parameters", {}),
-                    "output": schema_entry.get("output"),
+                    "output": output_shape,
                     "targets": targets,
                 }
 

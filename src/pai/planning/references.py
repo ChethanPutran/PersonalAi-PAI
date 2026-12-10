@@ -113,9 +113,23 @@ def find_refs(parameters: Mapping[str, Any]) -> Dict[str, TaskRef]:
     return refs
 
 
-def ref_denied(capability: Optional[str], param: str) -> Optional[str]:
-    """Why a reference may not be used for this parameter (None = allowed)."""
+def server_file_to_transfer(capability: Optional[str], param: str, producer: Optional[str], pointer: str) -> bool:
+    """The one allowed reference into transfer.send: `path` takes the whole file a SERVER producer made (artifact.create).
+    The id is minted by the server for this user, and the transfer still asks the user every time (once only)."""
+    from pai.planning.artifacts import SERVER_PRODUCERS
+    return (capability == "transfer.send" and param == "path" and producer in SERVER_PRODUCERS
+            and pointer in ("", SERVER_PRODUCERS[producer]))
+
+
+def ref_denied(capability: Optional[str], param: str, *, producer: Optional[str] = None,
+               pointer: str = "", lenient_server_file: bool = False) -> Optional[str]:
+    """Why a reference may not be used for this parameter (None = allowed).
+
+    `lenient_server_file`: the caller does not know the producer yet (the decomposer); the verifier and the scheduler
+    check it with the producer."""
     cap = capability or ""
+    if cap == "transfer.send" and param == "path" and (lenient_server_file or server_file_to_transfer(cap, param, producer, pointer)):
+        return None
     if cap in BOUND_PARAMETERS or cap.startswith(NO_REF_FAMILIES):
         return f"{cap} runs only with parameters the user can see in the plan, so it cannot take values from another task"
     if param in NO_REF_PARAMETERS:

@@ -21,7 +21,7 @@ def test_navigate_plus_clarify_does_not_cover_a_save():
 
 
 def test_plan_with_a_write_step_passes():
-    for cap in ("files.write", "files.create", "transfer.send"):
+    for cap in ("files.write", "artifact.create", "transfer.send"):
         assert coverage_issues(GOAL, [t("a", "browser.navigate"), t("b", cap)]) == []
 
 
@@ -205,6 +205,15 @@ def test_policy_denials_are_not_retried():
     with pytest.raises(ValueError, match="cannot take values"):
         asyncio.run(_planner_with_verifier(dec, deny).create_plan("run it", {"user_id": "u"}))
     assert len(dec.calls) == 1
+
+
+def test_a_transfer_given_a_reference_is_corrected_once_with_the_files_write_hint():
+    deny = lambda plan: [f"Task {x.id}: transfer.send runs only with parameters the user can see in the plan, so it cannot take values from another task"
+                         for x in plan.tasks if x.capability == "transfer.send" and x.parameters.get("path") == "ref"]
+    dec = _Decomposer([t("task_1", "transfer.send", path="ref")], [t("task_1", "transfer.send", path="/data/pai/r.txt")])
+    plan = asyncio.run(_planner_with_verifier(dec, deny).create_plan("send it", {"user_id": "u"}))
+    assert plan.tasks[0].parameters["path"] == "/data/pai/r.txt" and len(dec.calls) == 2
+    assert "files.write" in dec.calls[1]["feedback"][-1] and "takes no other reference" in dec.calls[1]["feedback"][-1]
 
 
 def test_a_json_mistake_is_corrected_without_showing_the_full_capability_list():
