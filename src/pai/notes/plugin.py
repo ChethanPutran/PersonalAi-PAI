@@ -1,0 +1,216 @@
+"""Catalog entry + capabilities of the built-in ``notes`` plugin (off until the user enables it)."""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import replace
+from typing import Any, Dict, List
+
+from pai.orchestration.builtin_capabilities import BuiltinCapability
+from pai.plugins.manifest_enums import PluginLanguage, RuntimeKind
+from pai.plugins.manifest_info import PluginInfo
+from pai.plugins.manifest_models import PluginRuntime
+from pai.version import RUNTIME_VERSION
+from .store import NoteError, NoteStore
+
+NOTES_PLUGIN_ID = "notes"
+NOTES_CAPABILITIES = ("notes.create", "notes.list", "notes.get", "notes.update", "notes.delete",
+                      "notes.search", "notes.tag", "notes.link", "notes.organize", "notes.export")
+
+
+def notes_plugin_info() -> PluginInfo:
+    return PluginInfo(
+        id=NOTES_PLUGIN_ID, name="Notes", version="1.0.0",
+        description="Write, find, edit and delete your own notes. Provided by the PAI backend; nothing to install.",
+        type=PluginLanguage.PYTHON, runtimeKind=RuntimeKind.SERVER,
+        runtimeSpec=PluginRuntime(kind=RuntimeKind.SERVER, nativeModule="pai.notes", minPaiVersion=RUNTIME_VERSION),
+        capabilities=list(NOTES_CAPABILITIES), requiresConfirmation=False, builtin=True)
+
+
+MAX_LINKS = 50
+MAX_EXPORT_CHARS = 200_000
+
+
+def _tagset(v: Any) -> List[str]:
+    return [str(t).strip().lower()[:40] for t in (v or []) if str(t or "").strip()]
+
+
+def _text(v: Any, name: str, limit: int, required: bool = False) -> str:
+    s = str(v if v is not None else "").strip()
+    if required and not s:
+        raise NoteError(f"A note needs a {name}.")
+    if len(s) > limit:
+        raise NoteError(f"The {name} is too long (limit {limit} characters).")
+    return s
+
+
+def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> List[BuiltinCapability]:
+    def brief(n):
+        return {"id": n["id"], "title": n["title"], "tags": n["tags"], "updated_at": n["updated_at"],
+                "preview": n["body"][:200]}
+
+    async def _create(p: Dict[str, Any], *, user_id: str, **_):
+        return await store.create(user_id, _text(p.get("title"), "title", 200, True),
+                                  _text(p.get("body"), "body", max_chars), p.get("tags") or [])
+
+    async def _list(p, *, user_id: str, **_):
+        limit = max(1, min(int(p.get("limit") or 20), 50))
+        return {"notes": [brief(n) for n in await store.list(user_id, query=str(p.get("query") or "").strip(),
+                                                              tag=str(p.get("tag") or "").strip(), limit=limit)]}
+
+    async def _get(p, *, user_id: str, **_):
+        return await store.get(user_id, str(p.get("id") or ""))
+
+    async def _update(p, *, user_id: str, **_):
+        f: Dict[str, Any] = {}
+        if "title" in p:
+            f["title"] = _text(p["title"], "title", 200, True)
+        if "body" in p:
+            f["body"] = _text(p["body"], "body", max_chars)
+        if "tags" in p:
+            f["tags"] = p["tags"] or []
+        if not f:
+            raise NoteError("Nothing to change: give a title, body or tags.")
+        return await store.update(user_id, str(p.get("id") or ""), f)
+
+    async def _delete(p, *, user_id: str, **_):
+        nid = str(p.get("id") or "")
+        links = (await store.get(user_id, nid)).get("links", [])
+        await store.delete(user_id, nid)
+        for other in links:                              # drop the now dangling links on the other side
+            try:
+                o = await store.get(user_id, other)
+                await store.update(user_id, other, {"links": [x for x in o.get("links", []) if x != nid]})
+            except NoteError:
+                pass
+        return {"deleted": nid}
+
+    async def _everything(user_id: str):
+        return await store.list(user_id, limit=100_000)
+
+    def _snippet(body: str, tokens) -> str:
+        low = body.lower()
+        pos = min((i for i in (low.find(t) for t in tokens) if i >= 0), default=0)
+        start = max(0, pos - 60)
+        return ("..." if start else "") + body[start:start + 200].replace("\n", " ")
+
+    async def _search(p, *, user_id: str, **_):
+        q = str(p.get("query") or "").strip().lower()
+        if not q:
+            raise NoteError("A search needs a query.")
+        tokens = [t for t in re.split(r"\s+", q) if t][:8]
+        scored = []
+        for n in await _everything(user_id):
+            title, body, tags = n["title"].lower(), n["body"].lower(), " ".join(n["tags"])
+            score = sum(3 * (t in title) + 2 * (t in tags) + min(body.count(t), 5) for t in tokens)
+            if score:
+                scored.append((score, n))
+        scored.sort(key=lambda x: x[1]["updated_at"], reverse=True)        # newest first ...
+        scored.sort(key=lambda x: -x[0])                                    # ... then best score first (stable)
+        limit = max(1, min(int(p.get("limit") or 10), 50))
+        return {"results": [{**brief(n), "score": sc, "snippet": _snippet(n["body"], tokens)} for sc, n in scored[:limit]]}
+
+    async def _tag(p, *, user_id: str, **_):
+        nid = str(p.get("id") or "")
+        add, remove = _tagset(p.get("add")), _tagset(p.get("remove"))
+        if not add and not remove:
+            raise NoteError("Nothing to change: give tags to add or remove.")
+        n = await store.get(user_id, nid)
+        tags = [t for t in n["tags"] if t not in remove] + [t for t in add if t not in n["tags"]]
+        return {"id": nid, "tags": (await store.update(user_id, nid, {"tags": tags}))["tags"]}
+
+    async def _link(p, *, user_id: str, **_):
+        a, b = str(p.get("id") or ""), str(p.get("to") or "")
+        action = str(p.get("action") or "link")
+        if action not in ("link", "unlink"):
+            raise NoteError("action must be 'link' or 'unlink'.")
+        if a == b:
+            raise NoteError("A note cannot be linked to itself.")
+        na, nb = await store.get(user_id, a), await store.get(user_id, b)       # both must exist and be the user's own
+        for src, dst, note in ((a, b, na), (b, a, nb)):
+            links = [x for x in note.get("links", []) if x != dst]
+            if action == "link":
+                if len(links) >= MAX_LINKS:
+                    raise NoteError(f"A note can have at most {MAX_LINKS} links.")
+                links.append(dst)
+            await store.update(user_id, src, {"links": links})
+        return {"id": a, "to": b, "action": action}
+
+    async def _organize(p, *, user_id: str, **_):
+        action = str(p.get("action") or "list_tags")
+        notes = await _everything(user_id)
+        counts: Dict[str, int] = {}
+        for n in notes:
+            for t in n["tags"]:
+                counts[t] = counts.get(t, 0) + 1
+        if action == "list_tags":
+            return {"tags": [{"tag": t, "notes": c} for t, c in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]}
+        if action not in ("rename_tag", "merge_tags", "delete_tag"):
+            raise NoteError("action must be list_tags, rename_tag, merge_tags or delete_tag.")
+        src = _tagset(p.get("tags") or [p.get("tag")])
+        dest = _tagset([p.get("to")])
+        if not src or (action != "delete_tag" and len(dest) != 1):
+            raise NoteError("Give the tag(s) to change and, except for delete_tag, the new tag in `to`.")
+        changed = 0
+        for n in notes:
+            if not set(n["tags"]) & set(src):
+                continue
+            tags = [t for t in n["tags"] if t not in src]
+            if action != "delete_tag" and dest[0] not in tags:
+                tags.append(dest[0])
+            await store.update(user_id, n["id"], {"tags": tags})
+            changed += 1
+        return {"action": action, "notes_changed": changed}
+
+    async def _export(p, *, user_id: str, **_):
+        fmt = str(p.get("format") or "markdown")
+        if fmt not in ("markdown", "json"):
+            raise NoteError("format must be markdown or json.")
+        ids, tag = p.get("ids"), str(p.get("tag") or "").strip()
+        if ids:
+            notes = [await store.get(user_id, str(i)) for i in list(ids)[:200]]
+        else:
+            notes = await store.list(user_id, tag=tag, limit=100_000)
+        if fmt == "json":
+            content = json.dumps(notes, ensure_ascii=False, indent=1)
+        else:
+            content = "\n\n---\n\n".join(
+                f"# {n['title']}\n\n" + (f"Tags: {', '.join(n['tags'])}\n\n" if n["tags"] else "") + n["body"] for n in notes)
+        truncated = len(content) > MAX_EXPORT_CHARS
+        return {"format": fmt, "filename": "notes." + ("json" if fmt == "json" else "md"), "count": len(notes),
+                "content": content[:MAX_EXPORT_CHARS], "truncated": truncated}
+
+    def obj(props, req=()):
+        return {"type": "object", "properties": props, "required": list(req)}
+    nid = {"type": "string", "description": "Note id from notes.list."}
+    caps = [
+        BuiltinCapability("notes.create", "Save a new note (title, text, optional tags).",
+                          obj({"title": {"type": "string"}, "body": {"type": "string"},
+                               "tags": {"type": "array", "items": {"type": "string"}}}, ["title"]), _create),
+        BuiltinCapability("notes.list", "List or search the user's notes (newest first). `query` matches title, text and tags.",
+                          obj({"query": {"type": "string"}, "tag": {"type": "string"},
+                               "limit": {"type": "integer", "minimum": 1, "maximum": 50}}), _list),
+        BuiltinCapability("notes.get", "Read one note in full.", obj({"id": nid}, ["id"]), _get),
+        BuiltinCapability("notes.update", "Change the title, text or tags of a note.",
+                          obj({"id": nid, "title": {"type": "string"}, "body": {"type": "string"},
+                               "tags": {"type": "array", "items": {"type": "string"}}}, ["id"]), _update),
+        BuiltinCapability("notes.delete", "Delete a note for good.", obj({"id": nid}, ["id"]), _delete,
+                          requires_confirmation=True, confirmation_reason="This permanently deletes your note."),
+        BuiltinCapability("notes.search", "Search the user's notes by words (ranked: title, tags, then text) and return snippets.",
+                          obj({"query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, ["query"]), _search),
+        BuiltinCapability("notes.tag", "Add and/or remove tags on one note.",
+                          obj({"id": nid, "add": {"type": "array", "items": {"type": "string"}},
+                               "remove": {"type": "array", "items": {"type": "string"}}}, ["id"]), _tag),
+        BuiltinCapability("notes.link", "Link two related notes (two-way) or remove the link.",
+                          obj({"id": nid, "to": {"type": "string", "description": "Id of the other note."},
+                               "action": {"type": "string", "enum": ["link", "unlink"], "default": "link"}}, ["id", "to"]), _link),
+        BuiltinCapability("notes.organize", "Tidy tags across all notes: list_tags (with counts), rename_tag, merge_tags or delete_tag.",
+                          obj({"action": {"type": "string", "enum": ["list_tags", "rename_tag", "merge_tags", "delete_tag"]},
+                               "tag": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}},
+                               "to": {"type": "string", "description": "The new tag (rename_tag, merge_tags)."}}), _organize,
+                          requires_confirmation=True, confirmation_reason="This changes the tags on many of your notes."),
+        BuiltinCapability("notes.export", "Export notes (chosen ids, one tag, or all) as Markdown or JSON text.",
+                          obj({"ids": {"type": "array", "items": {"type": "string"}}, "tag": {"type": "string"},
+                               "format": {"type": "string", "enum": ["markdown", "json"], "default": "markdown"}}), _export),
+    ]
+    return [replace(c, plugin_id=NOTES_PLUGIN_ID, requires_user_enable=True) for c in caps]

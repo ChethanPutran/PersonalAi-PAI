@@ -17,7 +17,7 @@ from pai.config.models.prompts import PromptsConfig
 from pai.config.models.redis import RedisConfig
 from pai.config.models.channels import ChannelsConfig
 from pai.config.models.watch import WatchConfig
-from pai.config.models.web_search import WebSearchConfig
+from pai.config.models.web_search import NotesConfig, WebSearchConfig
 from pai.config.models.llm import LLMCostConfig, LLMProviderConfig, ModelPrice
 from pai.config.models.memory import MemoryConfig
 from pai.config.models.plugin import PluginConfig
@@ -175,6 +175,7 @@ class Config(BaseSettings):
     models_file: str = "config/models.yaml"
     llm_cost: LLMCostConfig = Field(default_factory=LLMCostConfig)
     web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)   # web.search built-in plugin (pai.websearch)
+    notes: NotesConfig = Field(default_factory=NotesConfig)                 # notes.* built-in plugin (pai.notes)
     watch: WatchConfig = Field(default_factory=WatchConfig)     # watches on long-running jobs (pai.watch)
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)     # live log channels (pai.channels)
     executor: ExecutorConfig

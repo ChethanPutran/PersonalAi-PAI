@@ -162,8 +162,10 @@ def create_app_context(config: Config) -> PAIAppContext:
     plugin_manager.attach_operations(device_manager)
     from pai.agent.plugin import agent_plugin_info
     plugin_manager.register_builtin_plugin(agent_plugin_info())      # the user enables it (Settings / Plugins)
+    from pai.notes.plugin import notes_plugin_info
     from pai.websearch.plugin import web_search_plugin_info
     plugin_manager.register_builtin_plugin(web_search_plugin_info())  # built in, off until the user enables it
+    plugin_manager.register_builtin_plugin(notes_plugin_info())
     # SecurityManager is built before these exist; it refuses to initialize without them.
     security_manager.plugin_manager = plugin_manager
     security_manager.device_manager = device_manager
@@ -489,11 +491,15 @@ def create_app_context(config: Config) -> PAIAppContext:
     for cap in build_document_capabilities(document_service):
         builtin_registry.register(cap)
 
-    # Web search (six switchable providers): built-in plugin the user must enable.
+    # Web search (six switchable providers) and notes (database or files): built-in plugins the user must enable.
+    from pai.notes.plugin import build_notes_capabilities
+    from pai.notes.store import build_note_store
     from pai.websearch.plugin import build_web_search_capabilities
     from pai.websearch.service import WebSearchService
     web_search = WebSearchService(config.web_search, config.secrets)
-    for cap in [*build_web_search_capabilities(web_search)]:
+    note_store = build_note_store(config.notes, database.sessionmaker)
+    for cap in [*build_web_search_capabilities(web_search),
+                *build_notes_capabilities(note_store, max_chars=config.notes.max_chars_per_note)]:
         builtin_registry.register(cap)
         if cap.requires_confirmation:
             task_manager.confirming_builtins[cap.id] = cap.confirmation_reason
