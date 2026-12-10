@@ -1,0 +1,99 @@
+# Tracing conventions (spans, events, attributes)
+
+One rule of thumb: **a trace is read by people and by code** (`pai.causal`, the admin Traces and Graph tabs, `/why`). A name
+or key that means two things, or two names for one thing, breaks both. This page is the contract for new spans; the
+"Known deviations" table says what is still legacy. `tests/observability/test_trace_conventions.py` enforces the parts
+that can be checked mechanically (names, and a ratchet on legacy keys: the count may go down, never up).
+
+## 1. Span names
+
+`<component>.<operation>`, lower snake case, dot separated. At most one `:<qualifier>` suffix, and only for the capability
+the span is about.
+
+| part | rule | examples |
+|---|---|---|
+| component | the manager/module doing the work, singular, snake case; sub-components with another dot | `orchestrator`, `planner`, `decomposer`, `router`, `task_runner`, `task`, `memory`, `executor.device`, `capability_selector` |
+| operation | a verb (or verb_noun), what the span does, not how long it took | `create_task`, `resolve`, `select_device`, `execute_task`, `list_for_user`, `verify` |
+| `:qualifier` | only the capability id (`dag.task:files.read`, `task_runner.run:web.search`) | never an id, user text, path or parameter value |
+
+- Never put ids, user input or counts in a name: names are grouped and counted. Put them in attributes.
+- One operation = one name. Do not add a second span with another name for the same work (the call stack already says who called it).
+- A wrapper span and the span it wraps are fine if they carry different information (`task.create_initialized` wraps `task.create`).
+- LLM and tool calls are not spans: they are events (`llm.request`/`llm.response`, `tool.result`) inside the span that made them.
+- **Names the tooling depends on** (renaming one breaks the admin UI or the causal analyzer, change them together with their readers):
+  `dag.execute`, `dag.task:<cap>`, `router.resolve`, `orchestrator.route`, `state.snapshot`, `decomposer.decompose`,
+  `task.create`, `task.submit`, `task.execute`, `capability_selector.select`.
+
+## 2. Attribute keys
+
+Lower snake case. Same thing = same key everywhere.
+
+### Identifiers (always the `_id` form)
+| meaning | key | note |
+|---|---|---|
+| request / session / user | `request_id`, `session_id`, `user_id` | |
+| plan and its step | `plan_id`, `plan_task_id` | a step of the plan, e.g. `task_1` |
+| runtime task | `runtime_task_id` | the task object the task manager creates (uuid) |
+| device | `device_id`, `source_device_id` | `source_device_id` = the device the request came from |
+| plugin / executor | `plugin_id`, `executor_id` | never `plugin` / `executor` |
+| capability | `capability` | always the capability id, never `cap`/`capability_id` |
+| chosen / preferred | `chosen_device_id`, `preferred_device_id` | |
+
+`task_id` is **ambiguous legacy**: it is the plan step id on plan-level spans (`dag.*`, `task_runner.run`) and the runtime id on
+`task.*` spans. New code uses `plan_task_id` or `runtime_task_id` (spans about a runtime task emit both `task_id` and
+`runtime_task_id` today, so existing readers keep working).
+
+### Measurements
+| kind | rule | examples |
+|---|---|---|
+| duration | `<thing>_ms`, float milliseconds. The span's own duration is already on the event (`duration_ms`): add a duration attribute only for a sub-phase | `llm_ms`, `verify_ms`, `query_ms`, `lock_wait_ms` |
+| count | `<thing>_count`, int | `task_count`, `result_count`, `candidate_count` |
+| size | `<thing>_chars`, `<thing>_bytes`, `<thing>_tokens` | `prompt_length` is legacy for chars |
+| ratio | `<thing>_pct` (0 to 100) | `retrieval_saved_pct` |
+| list of ids | `<thing>_ids` | `retrieval_shown_ids`, `task_ids` |
+| flag | positive, reads as a fact: `is_retry`, `has_where`, `valid` | no `not_*`, no `disable_*` |
+
+### Content
+- `parameters`, `result`, `output`, `error_detail`: always go through `observability.sensitive` (`mask_parameters`, `mask_result`, `error_view`). Never raw secrets, tokens or passwords.
+- Long text is cut and stored by reference by the store (`full:<ref>`): do not truncate on your own except for previews (`[:300]`) of free text.
+- Groups: a subsystem that owns many keys uses one prefix. Dot prefixes are for cross-cutting groups already in use (`guard.request.*`, `guard.response.*`, `prompt.*`); everything else uses an underscore prefix (`retrieval_*`). Do not mix both inside one group.
+
+## 3. Status, failure, fallback
+
+- **Failure** = `span.set_error("<ExceptionName>: <message>")` (or the `async with` re-raise). This is what makes a trace "failed" and what `/why` analyzes.
+- **A handled fallback is not a failure.** Record it as an attribute (`fallback: "<reason>"`, `retrieval: "llm_failed"`), never `set_error`: a retry that worked must not mark the request failed.
+- `status` (when present) is one of the task statuses (`completed`, `failed`, `skipped`, ...), `success` is a bool, do not invent a third word.
+
+## 4. Linking spans (this is what makes arrows in the graph)
+
+1. **Parent/child comes from the call stack.** A span created inside another is its child; keep the work inside the `async with`.
+2. **Crossing an asyncio task boundary loses the parent** (`asyncio.create_task`, thread pools) unless the context is copied: use
+   `contextvars.copy_context()` / `asyncio.create_task` inside the span, or pass nothing and the new spans become orphans at the root.
+3. **Related work in different branches is linked by a shared id key**, not by hoping the tree has it. The runtime task is the example:
+   `task.create` and `task.submit` are siblings, both carry `runtime_task_id`, and `pai.causal.builder` draws the `LIFECYCLE` edge.
+   If your span is about an entity that other spans also touch (a plan step, a runtime task, a transfer, a watch), emit its id under
+   the canonical key above on EVERY span that touches it.
+4. A plan step's dependencies are read from the `tasks` attribute of `dag.execute` (`depends_on`), nothing else needed.
+
+## 5. Checklist for a new span
+
+- [ ] name is `<component>.<operation>` (test checks this)
+- [ ] ids use the `_id` keys above; capability is `capability`
+- [ ] durations `_ms`, counts `_count`, lists `_ids`
+- [ ] payloads masked (`mask_parameters`, `mask_result`)
+- [ ] failure uses `set_error`; a fallback is an attribute
+- [ ] if other spans touch the same entity, they share its id key
+- [ ] if the admin UI or `pai.causal` reads it, add it to the list in section 1 and extend their tests
+
+## Known deviations (legacy, migrate when touched)
+
+Measured on the 40 most recent traces of a running stack and in the source.
+
+| legacy | canonical | where | status |
+|---|---|---|---|
+| `plugin=` (7 span sites), `executor=` (1) | `plugin_id`, `executor_id` | `plugin`: `task.create`, `executor.device.execute_task`, `security.authorize`, `authz.authorize`, `device_manager.connect`; `executor`: `task.scheduler_call` | ratchet: no new uses |
+| `preferred_device=` (3), `chosen_device` | `preferred_device_id`, `chosen_device_id` | `task_runner.select_device`, `action.select_device`, `selector.select`; `chosen_device` on `resolver.resolve` | ratchet: no new uses |
+| `count`, `returned`, `store_size` | `<thing>_count` | `device_manager.list_devices`, `short_term.get_recent`, memory stores | open |
+| `prompt_length`, `response_length` | `*_chars` | decomposer, router | open |
+| `task_id` (two meanings) | `plan_task_id` / `runtime_task_id` | `dag.*`, `task_runner.run`, `task.*` | `runtime_task_id` added everywhere a runtime task is touched; `plan_task_id` still open |
+| `llm:<provider>:<model>`, `tool:<capability>` | event names, not spans | LLM / tool events | by design: events, not spans |
