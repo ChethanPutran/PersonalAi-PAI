@@ -20,11 +20,12 @@ from pai.executors.builtin import BuiltinExecutor
 from pai.executors.builtin import BuiltinExecutor
 from pai.notifications.push_service import PushService
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
-from pai.orchestration.builtins.schedule import build_schedule_capabilities
-from pai.orchestration.builtins.tasks import build_task_capabilities
-from pai.orchestration.builtins.devices import build_device_capabilities
+from pai.orchestration.builtin_plugins import BuiltinPluginSet
+from pai.orchestration.builtins.schedule import PLUGIN as SCHEDULE_PLUGIN
+from pai.orchestration.builtins.tasks import PLUGIN as TASK_PLUGIN
+from pai.orchestration.builtins.text import PLUGIN as TEXT_PLUGIN
+from pai.orchestration.builtins.devices import PLUGIN as DEVICE_PLUGIN
 from pai.scheduler.validation import ScheduleValidator
-from pai.orchestration.builtins.schedule import build_schedule_capabilities
 from pai.orchestration.execution_context import ContextManager
 from pai.orchestration.device_selector import DeviceSelector
 from pai.planning.planner import Planner
@@ -301,18 +302,13 @@ def create_app_context(config: Config) -> PAIAppContext:
     )
 
     
-    for cap in build_schedule_capabilities(
-        session_factory=database.sessionmaker,
-        scheduler_service=scheduler_service,
-        validator=schedule_validator,
-    ):
-        builtin_registry.register(cap)
-
-    for cap in build_task_capabilities(task_manager):
-        builtin_registry.register(cap)
-
-    for cap in build_device_capabilities(device_manager):
-        builtin_registry.register(cap)
+    # Core built-ins: one declaration per family (pai.orchestration.builtin_plugins); more families are added below,
+    # once the services they need exist.
+    builtin_plugins = BuiltinPluginSet([SCHEDULE_PLUGIN, TASK_PLUGIN, DEVICE_PLUGIN])
+    builtin_plugins.install({
+        "session_factory": database.sessionmaker, "scheduler_service": scheduler_service,
+        "schedule_validator": schedule_validator, "task_manager": task_manager, "device_manager": device_manager,
+    }, builtin_registry)
 
     # Device-free admin.test.* capabilities (sleep/echo/fail/stream) — dev/test environments only.
     if config.admin.test_capabilities:
@@ -464,9 +460,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         builtin_registry.register(cap)
     task_manager.confirming_builtins.update({c.id: c.confirmation_reason for c in transfer_caps if c.requires_confirmation})
 
-    from pai.orchestration.builtins.text import build_text_capabilities
-    for cap in build_text_capabilities(llm_router, guard=prompt_guard):
-        builtin_registry.register(cap)
+    BuiltinPluginSet([TEXT_PLUGIN]).install({"llm": llm_router, "prompt_guard": prompt_guard}, builtin_registry)
 
     from pai.vision.builtins import build_vision_capabilities
     vision_caps = build_vision_capabilities(llm_router, artifact_store, guard=prompt_guard, registry=model_registry)

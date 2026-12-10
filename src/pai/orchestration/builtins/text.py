@@ -12,6 +12,7 @@ from typing import Any, Dict, List
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.llm.router import ROUTE_CHAT
 from pai.orchestration.builtin_capabilities import BuiltinCapability
+from pai.orchestration.builtin_plugins import BuiltinPlugin
 
 MAX_TEXT_CHARS = 30_000          # what is sent to the model; a longer text is cut and the result says so
 MAX_INSTRUCTION = 500
@@ -70,3 +71,7 @@ def build_text_capabilities(llm: Any, *, guard: Any = None) -> List[BuiltinCapab
                             "description": "What to do with it (default: summarize concisely). Example: 'summarize in 5 bullet points'."},
         }, "required": ["text"]},
         output=OUTPUT, handler=_summarize, timeout_seconds=90)]
+
+
+PLUGIN = BuiltinPlugin(id="text", title="Text", requires=("llm",),
+                       build=lambda deps: build_text_capabilities(deps["llm"], guard=deps.get("prompt_guard")))

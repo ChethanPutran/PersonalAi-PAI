@@ -497,3 +497,7 @@ Conventional Commits, enforced by `scripts/check_commit_msg.py` (types, scopes a
 - Local (fast feedback, bypassable): `git config core.hooksPath .githooks && git config commit.template .gitmessage`.
 - Real enforcement is server-side: `.github/workflows/commit-messages.yml` (`commits` and `pr-title` jobs) are required status checks; merge is squash-only with the PR title as the commit message.
 - Commits to make here must follow it, ending with the attribution trailer after the body.
+
+## Built-in plugin declarations (backend capabilities)
+
+- A family of backend capabilities is ONE `BuiltinPlugin` (`pai/orchestration/builtin_plugins.py`): `id` (prefix of every id it owns; `prefixes` for a family that owns several), `requires` (names in the deps mapping; missing = skipped with a log line) and `build(deps)`. `BuiltinPluginSet.install(deps, registry)` is the one place that registers them and it refuses an id that does not start with the plugin's prefix. Declare a new family as `PLUGIN = BuiltinPlugin(...)` next to its `build_*_capabilities` and add it in `app_context.py`; `tests/orchestration/test_builtin_plugins.py` holds the snapshot of what the migrated families register. Migrated so far: schedule, task, device, text; the rest still register through their own loops (being moved).

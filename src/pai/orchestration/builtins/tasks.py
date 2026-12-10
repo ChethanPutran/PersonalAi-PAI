@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from pai.orchestration.builtin_capabilities import BuiltinCapability
+from pai.orchestration.builtin_plugins import BuiltinPlugin
 from pai.tasks.models import TaskStatus
 
 
@@ -75,3 +76,7 @@ def build_task_capabilities(task_manager) -> list[BuiltinCapability]:
             handler=_get,
         ),
     ]
+
+
+PLUGIN = BuiltinPlugin(id="task", title="Tasks", requires=("task_manager",),
+                       build=lambda deps: build_task_capabilities(deps["task_manager"]))
