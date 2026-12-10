@@ -15,7 +15,7 @@ from pai.plugins.packager import PluginPackager
 from pai.plugins.registry import PluginRegistry
 
 REGISTRY = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins"
-PLUGIN_DIR = REGISTRY / "files_server" / "1.1.0" / "linux"
+PLUGIN_DIR = REGISTRY / "files_server" / "1.1.1" / "linux"
 
 
 def load_module():

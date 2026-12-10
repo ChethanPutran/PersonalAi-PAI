@@ -12,8 +12,8 @@ import ctypes
 from ctypes import CFUNCTYPE, POINTER, Structure, c_char_p, c_int, c_size_t, c_void_p
 
 DIR = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "files"
-LIB = DIR / "1.2.0" / "linux" / "artifact" / "libpai_files.so"
-pytestmark = pytest.mark.skipif(not LIB.exists(), reason="libpai_files.so 1.2.0 is not built (plugin_registry/shared/build_linux.sh files@1.2.0)")
+LIB = DIR / "1.2.1" / "linux" / "artifact" / "libpai_files.so"
+pytestmark = pytest.mark.skipif(not LIB.exists(), reason="libpai_files.so 1.2.1 is not built (plugin_registry/shared/build_linux.sh files@1.2.1)")
 
 
 class _KV(Structure):
@@ -84,11 +84,11 @@ def logfile(box, name, lines):
 
 
 def test_the_manifest_matches_what_the_library_offers():
-    m = json.loads((DIR / "1.2.0" / "linux" / "manifest.json").read_text())
+    m = json.loads((DIR / "1.2.1" / "linux" / "manifest.json").read_text())
     ids = {c["id"] for c in m["capabilities"]}
-    assert m["version"] == "1.2.0" and {"files.grep", "files.du", "files.hash", "files.diff", "files.mkdir",
+    assert m["version"] == "1.2.1" and {"files.grep", "files.du", "files.hash", "files.diff", "files.mkdir",
                                          "files.archive", "files.extract"} <= ids
-    src = (DIR / "1.2.0" / "linux" / "src" / "files_plugin.cpp").read_text()
+    src = (DIR / "1.2.1" / "linux" / "src" / "files_plugin.cpp").read_text()
     for cid in ids:
         assert f'"{cid}"' in src, cid
 

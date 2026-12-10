@@ -3,7 +3,7 @@
   "id": "files",
   "name": "Files",
   "type": "native",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Read, write, and manage files within allowed roots.",
   "author": "PAI",
   "license": "MIT",
