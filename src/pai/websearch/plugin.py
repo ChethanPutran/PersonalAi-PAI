@@ -55,8 +55,7 @@ def build_web_search_capabilities(service: Any) -> List[BuiltinCapability]:
 
     def cap(id_, desc, params, handler, output=None, confirm=""):
         return BuiltinCapability(id=id_, description=desc, parameters=params, handler=handler, output=output, timeout_seconds=30,
-                                 requires_confirmation=bool(confirm), confirmation_reason=confirm,
-                                 plugin_id=WEB_SEARCH_PLUGIN_ID, requires_user_enable=True)
+                                 requires_confirmation=bool(confirm), confirmation_reason=confirm)
 
     url_param = {"type": "object", "properties": {"url": {"type": "string", "description": "A full http(s) link."}}, "required": ["url"]}
     ask = "PAI will open this link from the server to read it. Confirm that you want to open it."
@@ -78,4 +77,5 @@ def build_web_search_capabilities(service: Any) -> List[BuiltinCapability]:
 from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
 
 PLUGIN = BuiltinPlugin(id="web_search", title="Web search", prefixes=("web.", "research."), requires=("web_search",),
+                       info=web_search_plugin_info,
                        build=lambda deps: build_web_search_capabilities(deps["web_search"]))
