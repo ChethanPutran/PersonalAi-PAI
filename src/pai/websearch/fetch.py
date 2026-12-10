@@ -19,6 +19,9 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from pai.observability.tracer import get_tracer
+from pai.observability.outbound import host_of
+
 MAX_REDIRECTS = 5
 MAX_BYTES = 512 * 1024
 USER_AGENT = "Mozilla/5.0 (compatible; PAI-link-reader)"
@@ -69,6 +72,18 @@ class Fetched:
 
 async def fetch(url: str, *, timeout: float = 10.0, max_bytes: int = MAX_BYTES, want_body: bool = True,
                 client: Optional[httpx.AsyncClient] = None) -> Fetched:
+    async with get_tracer().span("web_fetch.fetch", host=host_of(url), want_body=want_body) as span:
+        out = await _fetch(url, timeout=timeout, max_bytes=max_bytes, want_body=want_body, client=client)
+        span.set_attribute("status_code", out.status)
+        span.set_attribute("redirect_count", len(out.chain))
+        span.set_attribute("content_type", out.content_type)
+        span.set_attribute("body_chars", len(out.text))
+        span.set_attribute("truncated", out.truncated)
+        return out
+
+
+async def _fetch(url: str, *, timeout: float, max_bytes: int, want_body: bool,
+                 client: Optional[httpx.AsyncClient]) -> Fetched:
     own = client is None
     client = client or httpx.AsyncClient(timeout=timeout, follow_redirects=False, headers={"User-Agent": USER_AGENT})
     chain: List[Dict[str, Any]] = []

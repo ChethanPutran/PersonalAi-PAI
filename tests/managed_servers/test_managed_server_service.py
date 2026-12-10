@@ -398,3 +398,55 @@ def test_log_level_can_be_changed_and_cleared(kit):
     assert get(kit)["agent_settings"] == {}
     assert go(kit, kit.svc.update, kit.uid, agent_settings={"log_level": "WARNING"})["agent_settings"] == {"log_level": "WARNING"}
     assert go(kit, kit.svc.update, kit.uid, agent_settings={"log_level": None})["agent_settings"] == {}
+
+
+# ------------------------------------------------------------------ every state change is a trace
+
+@pytest.fixture()
+def traces():
+    from pai.observability.store import TraceStore
+    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    before, store = get_tracer(), TraceStore(persist_dir=None)
+    set_tracer(Tracer(store))
+    yield store
+    set_tracer(before)
+
+
+def _ops(store):
+    return {s.name: s for s in store.list_traces(limit=100)}
+
+
+def _names(store, trace_id):
+    return [e.name for e in store.get_trace(trace_id) if e.kind == "span.end"]
+
+
+def test_provisioning_is_a_trace_with_the_provider_call_and_the_wait_for_the_device(kit, traces):
+    create(kit)
+    ops = _ops(traces)
+    names = _names(traces, ops["managed_server.provision"].trace_id)
+    assert "managed_server.provider_start" in names and "managed_server.await_online" in names
+    assert ops["managed_server.provision"].status == "completed" and ops["managed_server.provision"].user_id == kit.uid
+    secret = kit.provider.specs[0].env["PAI_ENROLL_TOKEN"]
+    assert secret not in repr([e.attributes for s in traces.list_traces(limit=100) for e in traces.get_trace(s.trace_id)])
+
+
+def test_a_failed_start_is_a_failed_trace_with_the_code_not_the_message(kit, traces):
+    kit.provider.mode = "fail"
+    create(kit)
+    s = _ops(traces)["managed_server.provision"]
+    assert s.status == "failed"
+    ev = traces.get_trace(s.trace_id)
+    fail = [e for e in ev if e.kind == "span.end" and e.name == "managed_server.fail"]
+    assert fail and fail[0].error and fail[0].attributes["headline"] == "Could not create the server"
+    assert "image not found" not in repr([e.attributes for e in ev])
+
+
+def test_stop_and_destroy_are_traces_too(kit, traces):
+    create(kit)
+    go(kit, kit.svc.stop, kit.uid, reason="user")
+    settle(kit)
+    go(kit, kit.svc.destroy, kit.uid)
+    settle(kit)
+    ops = _ops(traces)
+    assert ops["managed_server.stop"].status == "completed" and "managed_server.provider_stop" in _names(traces, ops["managed_server.stop"].trace_id)
+    assert "managed_server.provider_destroy" in _names(traces, ops["managed_server.destroy"].trace_id)

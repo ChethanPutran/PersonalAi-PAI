@@ -23,6 +23,7 @@ from pai.llm.models import MAX_IMAGE_BYTES, ImagePart, LLMMessage, LLMRequest
 from pai.llm.router import ROUTE_VISION
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.vision.images import sniff_image_type
+from pai.observability.tracer import get_tracer
 
 IMAGE_EXTS = {"png", "jpg", "jpeg", "webp", "gif", "tif", "tiff", "bmp"}
 SAVE_EXTS = ("txt", "md", "docx")
@@ -189,6 +190,18 @@ def load_pages(path: Path, ext: str, *, pages: Any, cfg: OcrConfig, force: bool)
 
 
 async def run(engine: Any, inputs: List[PageInput], language: str) -> Dict[str, Any]:
+    async with get_tracer().span("document.ocr", engine=getattr(engine, "name", type(engine).__name__), language=language,
+                                 page_count=sum(1 for i in inputs if i.page is not None or i.image is not None)) as span:
+        res = await _run(engine, inputs, language)
+        by = [p["source"] for p in res["pages"]]
+        span.set_attribute("ocr_page_count", by.count("ocr"))
+        span.set_attribute("text_layer_page_count", by.count("text_layer"))
+        span.set_attribute("chars", len(res["text"]))
+        span.set_attribute("note_count", len(res["notes"]))
+        return res
+
+
+async def _run(engine: Any, inputs: List[PageInput], language: str) -> Dict[str, Any]:
     pages: List[Dict[str, Any]] = []
     parts: List[str] = []
     notes: List[str] = []
@@ -203,7 +216,9 @@ async def run(engine: Any, inputs: List[PageInput], language: str) -> Dict[str, 
         else:
             try:
                 async with _SEM:
-                    text = (await engine.recognize(p.image, language)).strip()
+                    async with get_tracer().span("document.ocr_page", page=p.page, engine=getattr(engine, "name", "")) as ps:
+                        text = (await engine.recognize(p.image, language)).strip()
+                        ps.set_attribute("chars", len(text))
                 source = "ocr"
             except OcrError as exc:
                 if p.page is None:
@@ -240,7 +255,9 @@ def build_ocr_tools(service: Any, cfg: OcrConfig, *, llm: Any = None, guard: Any
             if up.exists(user_id, name):
                 raise ValueError(f"A document called '{name}' already exists. Choose another name.")
         try:
-            inputs = await asyncio.to_thread(load_pages, path, rec["ext"], pages=params.get("pages"), cfg=cfg, force=bool(params.get("force")))
+            async with get_tracer().span("document.load_pages", format=rec["ext"], size_bytes=rec.get("size")) as ls:
+                inputs = await asyncio.to_thread(load_pages, path, rec["ext"], pages=params.get("pages"), cfg=cfg, force=bool(params.get("force")))
+                ls.set_attribute("page_count", len(inputs))
             res = await run(engine, inputs, lang)
         except OcrError as exc:
             raise ValueError(str(exc)) from None

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
@@ -28,6 +29,7 @@ from pai.config.models.managed_servers import ManagedServersConfig
 from pai.devices.enrollment import mint_enrollment, revoke_enrollments
 from pai.devices.models import DeviceRegistration, DeviceRegistrationInfo, DeviceStatus
 from pai.event_bus.events import EventType
+from pai.observability.tracer import get_tracer, lifecycle_trace_id
 from pai.storage.models import ManagedServerModel
 
 from .provider import ContainerSpec, ContainerState, ProviderError, ServerProvider
@@ -114,6 +116,7 @@ class ManagedServerService(Manager):
         self._busy, self._poll = busy, poll_seconds
         self._managed: Set[str] = set()                        # device ids of managed servers
         self._tasks: Dict[str, "asyncio.Task[None]"] = {}      # server id -> its running background step
+        self._op_failed: Set[str] = set()                         # servers whose running operation hit `_fail` (for its trace status)
         self._active: Dict[str, datetime] = {}                 # device id -> last work seen (flushed lazily)
         self._loop_task: Optional["asyncio.Task[None]"] = None
 
@@ -256,7 +259,7 @@ class ManagedServerService(Manager):
             await self._with_session(_insert)
         except IntegrityError:                   # the UNIQUE(user_id): one server per user
             raise ManagedServerError("server_limit_reached", "You already have a cloud server. Remove it to create another.", 409)
-        self._spawn(sid, self._provision(sid, user_id, switches or ServerSwitches()))
+        self._spawn(sid, self._provision(sid, user_id, switches or ServerSwitches()), op="provision", user_id=user_id)
         return await self._view(row)
 
     async def _provision(self, sid: str, user_id: str, switches: ServerSwitches) -> None:
@@ -299,7 +302,7 @@ class ManagedServerService(Manager):
             raise ManagedServerError("managed_servers_disabled", "Cloud servers are not available on this PAI.", 503)
         self._check_quota(row)
         row = await self._set(row.id, status=STARTING, status_reason=None, error=None)
-        self._spawn(row.id, self._start_existing(row.id))
+        self._spawn(row.id, self._start_existing(row.id), op="start", user_id=row.user_id)
         return await self._view(row)
 
     async def _start_existing(self, sid: str) -> None:
@@ -323,15 +326,21 @@ class ManagedServerService(Manager):
         async def _mint(s):
             return await mint_enrollment(s, row.user_id, row.device_id)
         secret = await self._with_session(_mint)
-        await self._provider.start(ContainerSpec(
+        await self._pcall("start", self._provider.start, ContainerSpec(
             name=row.container_name, volume=row.volume_name, image=cfg.image,
             env={"PAI_BACKEND_URL": self._backend_url, "PAI_ENROLL_TOKEN": secret, "PAI_DEVICE_TYPE": "server",
                  "PAI_DEVICE_NAME": row.name, **agent_env(row.agent_settings)},
             cpus=preset.cpus, memory_mb=preset.memory_mb, disk_gb=preset.disk_gb, pids=preset.pids,
-            labels={"pai.managed": "true", "pai.server": row.id}))
+            labels={"pai.managed": "true", "pai.server": row.id}),
+            server_id=row.id, preset=row.preset, cpus=preset.cpus, memory_mb=preset.memory_mb, image=cfg.image)
         await self._await_online(row.id)
 
     async def _await_online(self, sid: str) -> None:
+        async with get_tracer().span("managed_server.await_online", server_id=sid,
+                                     timeout_seconds=self.config.start_timeout_seconds):
+            await self._await_online_inner(sid)
+
+    async def _await_online_inner(self, sid: str) -> None:
         row = await self._get(sid)
         deadline = _now() + timedelta(seconds=self.config.start_timeout_seconds)
         while _now() < deadline:
@@ -354,13 +363,13 @@ class ManagedServerService(Manager):
             return await self._view(row)
         await self._cancel(row.id)
         row = await self._set(row.id, status=STOPPING, status_reason=reason, error=None)
-        self._spawn(row.id, self._do_stop(row.id))
+        self._spawn(row.id, self._do_stop(row.id), op="stop", user_id=row.user_id, reason=reason)
         return await self._view(row)
 
     async def _do_stop(self, sid: str) -> None:
         try:
             row = await self._get(sid)
-            await self._provider.stop(row.container_name)
+            await self._pcall("stop", self._provider.stop, row.container_name, server_id=sid)
             await self._set(sid, status=STOPPED, stopped_at=_now())
         except asyncio.CancelledError:
             raise
@@ -372,12 +381,12 @@ class ManagedServerService(Manager):
         row = await self._need(user_id)
         await self._cancel(row.id)
         row = await self._set(row.id, status=DESTROYING, error=None)
-        self._spawn(row.id, self._do_destroy(row.id))
+        self._spawn(row.id, self._do_destroy(row.id), op="destroy", user_id=row.user_id)
 
     async def _do_destroy(self, sid: str) -> None:
         try:
             row = await self._get(sid)
-            await self._provider.destroy(row.container_name, row.volume_name)
+            await self._pcall("destroy", self._provider.destroy, row.container_name, row.volume_name, server_id=sid)
             await self._devices.unregister(row.device_id)
 
             async def _drop(s):
@@ -480,16 +489,16 @@ class ManagedServerService(Manager):
         state = await self._provider.state(row.container_name)
         if row.status in (CREATING, STARTING):
             if state == ContainerState.RUNNING:
-                self._spawn(row.id, self._resume_wait(row.id))
+                self._spawn(row.id, self._resume_wait(row.id), op="resume", user_id=row.user_id)
             else:
                 await self._set(row.id, status=FAILED, error="PAI restarted while the server was starting. Start it again.")
         elif row.status == RUNNING and state != ContainerState.RUNNING:
             await self._set(row.id, status=STOPPED, status_reason="lost", stopped_at=_now(),
                             error="The server's container is gone. Start it again; your files are kept.")
         elif row.status == STOPPING:
-            self._spawn(row.id, self._do_stop(row.id))
+            self._spawn(row.id, self._do_stop(row.id), op="stop", user_id=row.user_id, reason="reconcile")
         elif row.status == DESTROYING:
-            self._spawn(row.id, self._do_destroy(row.id))
+            self._spawn(row.id, self._do_destroy(row.id), op="destroy", user_id=row.user_id, reason="reconcile")
         elif row.status in (STOPPED, FAILED) and state != ContainerState.MISSING:
             await self._provider.stop(row.container_name)       # nothing may keep running while we say it is stopped
 
@@ -539,21 +548,47 @@ class ManagedServerService(Manager):
     async def _fail(self, sid: str, exc: Exception, headline: str) -> None:
         message = getattr(exc, "message", None) or str(exc)
         logger.warning("managed server {}: {}: {}", sid[:8], headline, exc)
+        self._op_failed.add(sid)
+        # the code and the headline, not the message: a provider error can quote the command it ran
+        async with get_tracer().span("managed_server.fail", server_id=sid, headline=headline,
+                                     code=getattr(exc, "code", None) or type(exc).__name__) as fspan:
+            fspan.set_error(f"{headline}: {getattr(exc, 'code', None) or type(exc).__name__}")
         try:
             row = await self._get(sid)
             if row.status != DESTROYING:                          # a failed start must not leave a container running
                 try:
-                    await self._provider.stop(row.container_name)
+                    await self._pcall("stop", self._provider.stop, row.container_name, server_id=sid, cleanup=True)
                 except Exception as stop_exc:
                     logger.debug("managed server {}: cleanup stop failed: {}", sid[:8], stop_exc)
             await self._set(sid, status=FAILED, error=f"{headline}: {message}"[:500], stopped_at=_now())
         except ManagedServerError:
             pass
 
-    def _spawn(self, sid: str, coro: Awaitable[None]) -> None:
-        task = asyncio.create_task(coro, name=f"managed-server:{sid[:8]}")
+    def _spawn(self, sid: str, coro: Awaitable[None], *, op: str = "", user_id: Optional[str] = None,
+               reason: Optional[str] = None) -> None:
+        task = asyncio.create_task(self._traced(sid, coro, op, user_id, reason) if op else coro,
+                                   name=f"managed-server:{sid[:8]}")
         self._tasks[sid] = task
         task.add_done_callback(lambda t, k=sid: self._tasks.get(k) is t and self._tasks.pop(k, None))
+
+    async def _traced(self, sid: str, coro: Awaitable[None], op: str, user_id: Optional[str], reason: Optional[str]) -> None:
+        """Each state change (provision, start, stop, destroy, resume) is its own trace: the provider calls, the wait for the
+        device to connect and the failure, if any. Linked to the server by `server_id`, which is never a secret."""
+        with get_tracer().start_trace(
+            f"managed_server.{op}", trace_id=lifecycle_trace_id("msrv", f"{op}_{sid[:12]}_{int(time.time())}"),
+            attributes={"server_id": sid, "user_id": user_id, "operation": op, "reason": reason,
+                        "provider": self._provider.name},
+        ) as trace:
+            self._op_failed.discard(sid)
+            await coro
+            if sid in self._op_failed:                 # `_fail` ran inside this operation
+                trace.set_status("failed")
+            self._op_failed.discard(sid)
+
+    async def _pcall(self, op: str, fn: Callable[..., Awaitable[Any]], *args: Any, **attrs: Any) -> Any:
+        """One call to the container provider (Docker or the provisioner), as a span. Attributes: ids and sizes only."""
+        async with get_tracer().span(f"managed_server.provider_{op}", provider=self._provider.name, **attrs):
+            return await fn(*args)
 
     async def _cancel(self, sid: str) -> None:
         task = self._tasks.pop(sid, None)

@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 import logging
+import time
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import (
@@ -23,6 +24,7 @@ from nats.errors import Error as NATSError
 
 from pai.config.models.event_bus import EventBusConfig
 from pai.event_bus.events import Event, EventResponse, EventType
+from pai.observability.tracer import current_span_id, current_trace_id, get_tracer
 
 
 logger = logging.getLogger(__name__)
@@ -240,6 +242,9 @@ class EventBus:
             source=source ,
             correlation_id=correlation_id,
         )
+        trace_id = current_trace_id()
+        if trace_id:
+            event.trace = (trace_id, current_span_id() or "root")
 
         await self._enqueue_local(event)
 
@@ -457,6 +462,8 @@ class EventBus:
     ) -> None:
         """Execute a handler without allowing failures to kill dispatch."""
 
+        started = time.time()
+        error: Optional[str] = None
         try:
 
             result = subscription.handler(event)
@@ -464,12 +471,35 @@ class EventBus:
             if inspect.isawaitable(result):
                 await result
 
-        except Exception:
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
             logger.exception(
                 "Handler %s failed for event %s",
                 subscription.subscription_id,
                 event.event_type,
             )
+        self._trace_handler(subscription, event, started, error)
+
+    # A span per handler per event would be hundreds per request: only the ones worth reading are recorded.
+    SLOW_HANDLER_MS = 250.0
+    SLOW_QUEUE_MS = 1000.0
+
+    def _trace_handler(self, subscription: Subscription, event: Event, started: float, error: Optional[str]) -> None:
+        """Record a handler that failed, ran slowly, or whose event sat in the queue, under the span that published it."""
+        if event.trace is None:
+            return
+        end = time.time()
+        duration_ms = (end - started) * 1000
+        waited_ms = max(0.0, (started - event.timestamp.timestamp()) * 1000)
+        if error is None and duration_ms < self.SLOW_HANDLER_MS and waited_ms < self.SLOW_QUEUE_MS:
+            return
+        handler = subscription.handler
+        trace_id, parent_id = event.trace
+        get_tracer().record_span(
+            trace_id, "event_bus.handler", start=started, end=end, parent_span_id=parent_id, error=error,
+            attributes={"event_type": str(event.event_type), "handler": getattr(handler, "__qualname__", type(handler).__name__),
+                        "subscription_id": subscription.subscription_id, "queue_wait_ms": round(waited_ms, 1),
+                        "reason": "failed" if error else "slow" if duration_ms >= self.SLOW_HANDLER_MS else "queued"})
 
     # ------------------------------------------------------------------
     # NATS

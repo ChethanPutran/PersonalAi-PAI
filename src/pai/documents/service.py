@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from pai.documents.index import FILES_PLUGIN_IDS, SERVER_DEVICE_ID, DocumentIndex, policy_from_effective
 from pai.security.remote_access import remote_access_denial
+from pai.observability.decorators import traced
 
 
 class DocumentService:
@@ -43,6 +44,7 @@ class DocumentService:
             out[SERVER_DEVICE_ID] = {}          # the user's own uploads: no device, no folder boundary, always theirs
         return out
 
+    @traced("document.search", attrs=lambda self, user_id, query, *, source_device_id=None, limit=5, **k: {"limit": limit, "query_chars": len(query or "")}, result=lambda out: {"result_count": len(out.get("results", out)) if isinstance(out, dict) else len(out)})
     async def search(self, user_id: str, query: str, *, source_device_id: Optional[str], limit: int = 5,
                      device_id: Optional[str] = None) -> List[Dict[str, Any]]:
         policies = await self.search_policies(user_id, source_device_id, device_id)

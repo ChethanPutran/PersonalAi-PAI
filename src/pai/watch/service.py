@@ -18,6 +18,8 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol
 
 from loguru import logger
 
+from pai.observability.tracer import get_tracer, lifecycle_trace_id
+
 from pai.watch.models import (
     CONDITIONS, MAX_CONTEXT_LINE_BYTES, MAX_CONTEXT_LINES, MAX_CONTEXT_TOTAL_BYTES, WatchSpec)
 
@@ -291,6 +293,8 @@ class WatchService:
         self._retention = timedelta(hours=context_retention_hours)
         self._keep_finished = timedelta(days=finished_retention_days)
         self._watches: Dict[str, Dict[str, Any]] = {}
+        self._trace_at: Dict[str, float] = {}          # watch id -> when its trace started (a watch loaded after a restart has none)
+        self._reports: Dict[str, int] = {}             # watch id -> samples received (counted, not traced)
         self._loop_task: Optional[asyncio.Task] = None
         self._lock = asyncio.Lock()
 
@@ -372,6 +376,27 @@ class WatchService:
     def get(self, user_id: str, watch_id: str) -> Dict[str, Any]:
         return self.view(self._own(user_id, watch_id))
 
+    # ----- tracing: one trace per watch (it outlives every request that touches it)
+    def _open_trace(self, rec: Dict[str, Any], spec: WatchSpec) -> None:
+        self._trace_at[rec["id"]] = get_tracer().open_lifecycle(
+            lifecycle_trace_id("watch", rec["id"]), "watch.run",
+            {"user_id": rec["user_id"], "watch_id": rec["id"], "device_id": rec["device_id"],
+             "interval_seconds": spec.interval_seconds, "expires_after_hours": spec.expires_after_hours,
+             "watches_process": spec.process is not None, "watches_log": spec.log is not None,
+             "failure_context": spec.context_on_failure})          # never the process name or the log path
+
+    @staticmethod
+    def _in_trace(rec: Dict[str, Any]):
+        return get_tracer().resume(lifecycle_trace_id("watch", rec["id"]))
+
+    def _end_trace(self, rec: Dict[str, Any]) -> None:
+        status = rec["status"]
+        get_tracer().close_lifecycle(
+            lifecycle_trace_id("watch", rec["id"]), "watch.run", started_at=self._trace_at.pop(rec["id"], None),
+            status={"error": "failed", "stopped": "cancelled"}.get(status, "completed"),
+            attributes={"watch_status": status, "condition": rec.get("condition"),
+                        "report_count": self._reports.pop(rec["id"], 0)})
+
     # ----- commands
     async def create(self, user_id: str, *, device_id: str, name: str, spec: WatchSpec,
                      source_device_id: Optional[str] = None) -> Dict[str, Any]:
@@ -391,7 +416,10 @@ class WatchService:
                    "expires_at": now + timedelta(hours=spec.expires_after_hours)}
             self._watches[rec["id"]] = rec
             await self._store.save(rec)
-        await self.sync_device(device_id)
+        self._open_trace(rec, spec)
+        with self._in_trace(rec):
+            async with get_tracer().span("watch.create", watch_id=rec["id"], device_id=device_id):
+                await self.sync_device(device_id)
         return self.view(rec)
 
     async def stop(self, user_id: str, watch_id: str) -> Dict[str, Any]:
@@ -399,7 +427,10 @@ class WatchService:
         if rec["status"] == ACTIVE:
             rec["status"], rec["finished_at"] = "stopped", self._clock()
             await self._store.save(rec)
-            await self.sync_device(rec["device_id"])
+            with self._in_trace(rec):
+                async with get_tracer().span("watch.stop", watch_id=rec["id"], device_id=rec["device_id"]):
+                    await self.sync_device(rec["device_id"])
+            self._end_trace(rec)
         return self.view(rec)
 
     async def set_failure_context(self, user_id: str, watch_id: str, *, enabled: bool, lines: int = 20) -> Dict[str, Any]:
@@ -425,14 +456,19 @@ class WatchService:
     # ----- device side
     async def sync_device(self, device_id: str) -> None:
         """Give the device the full list of watches it should run now (it replaces what it had)."""
-        try:
-            if not await self._devices.is_connected(device_id):
-                return
-            active = [{"id": r["id"], "spec": r["spec"]} for r in self._watches.values()
-                      if r["device_id"] == device_id and r["status"] == ACTIVE]
-            await self._devices.send(device_id, {"type": "watch.set", "watches": active})
-        except Exception as exc:
-            logger.debug("watch: could not sync device {}: {}", device_id, exc)
+        async with get_tracer().span("watch.sync_device", device_id=device_id) as span:
+            try:
+                if not await self._devices.is_connected(device_id):
+                    span.set_attribute("connected", False)
+                    return
+                active = [{"id": r["id"], "spec": r["spec"]} for r in self._watches.values()
+                          if r["device_id"] == device_id and r["status"] == ACTIVE]
+                span.set_attribute("connected", True)
+                span.set_attribute("watch_count", len(active))
+                await self._devices.send(device_id, {"type": "watch.set", "watches": active})
+            except Exception as exc:
+                span.set_error(f"{type(exc).__name__}: {exc}")           # logged, not raised: a dead socket is not fatal
+                logger.debug("watch: could not sync device {}: {}", device_id, exc)
 
     async def on_report(self, device_id: str, report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """A ``watch.report`` event from a device. Only the device the watch runs on may report on it."""
@@ -442,10 +478,19 @@ class WatchService:
             return None
         ev = apply_report(rec, report, self._clock())
         await self._store.save(rec)
+        self._reports[rec["id"]] = self._reports.get(rec["id"], 0) + 1       # samples are counted; only changes are spans
+        if ev is None and rec["status"] == ACTIVE:
+            return ev
+        with self._in_trace(rec):
+            async with get_tracer().span("watch.event", watch_id=rec["id"], device_id=device_id,
+                                         event=(ev or {}).get("kind"), watch_status=rec["status"],
+                                         condition=rec.get("condition")):
+                if rec["status"] != ACTIVE:
+                    await self.sync_device(device_id)             # tell the device to stop checking it
+                if ev:
+                    await self._tell(rec, ev)
         if rec["status"] != ACTIVE:
-            await self.sync_device(device_id)             # tell the device to stop checking it
-        if ev:
-            await self._tell(rec, ev)
+            self._end_trace(rec)
         return ev
 
     async def sweep(self) -> None:
@@ -468,10 +513,13 @@ class WatchService:
             if rec.get("expires_at") and now >= rec["expires_at"]:
                 rec["status"], rec["finished_at"] = "expired", now
                 await self._store.save(rec)
-                await self.sync_device(rec["device_id"])
-                await self._tell(rec, _event("expired", rec, f"{rec['name']}: stopped watching",
-                                             "It ran past its time limit. Ask me to watch it again if it is still going.",
-                                             now=now))
+                with self._in_trace(rec):
+                    async with get_tracer().span("watch.event", watch_id=rec["id"], event="expired", watch_status="expired"):
+                        await self.sync_device(rec["device_id"])
+                        await self._tell(rec, _event("expired", rec, f"{rec['name']}: stopped watching",
+                                                     "It ran past its time limit. Ask me to watch it again if it is still going.",
+                                                     now=now))
+                self._end_trace(rec)
                 continue
             last = rec.get("last_checked_at") or rec["created_at"]
             silent = (now - last).total_seconds()
@@ -483,13 +531,18 @@ class WatchService:
                             f"The device has not reported for {_dur(silent)}; it may be offline.", now=now)
                 rec["last_event"] = ev
                 await self._store.save(rec)
-                await self._tell(rec, ev)
+                with self._in_trace(rec):
+                    async with get_tracer().span("watch.event", watch_id=rec["id"], event="lost", silent_seconds=int(silent),
+                                                 condition="device_offline"):
+                        await self._tell(rec, ev)
 
     async def _tell(self, rec: Dict[str, Any], ev: Dict[str, Any]) -> None:
         if ev.get("quiet") or self._notifier is None:
             return
-        try:
-            await self._notifier.notify(rec["user_id"], ev["title"], ev["body"],
-                                        {"type": "watch", "watch_id": rec["id"], "event": ev["kind"]})
-        except Exception as exc:                          # a failed push must never lose the event itself
-            logger.warning("watch: notification failed for {}: {}", rec["id"], exc)
+        async with get_tracer().span("watch.notify", watch_id=rec["id"], event=ev["kind"]) as span:
+            try:
+                await self._notifier.notify(rec["user_id"], ev["title"], ev["body"],
+                                            {"type": "watch", "watch_id": rec["id"], "event": ev["kind"]})
+            except Exception as exc:                          # a failed push must never lose the event itself
+                span.set_error(f"{type(exc).__name__}: {exc}")
+                logger.warning("watch: notification failed for {}: {}", rec["id"], exc)

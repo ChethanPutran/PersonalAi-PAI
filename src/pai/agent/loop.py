@@ -27,6 +27,7 @@ from pai.agent.protocol import (ProtocolError, ToolCall, canonical_reply, escape
 from pai.agent.run import AgentRun
 from pai.agent.tools import CONTROL_TOOLS, ToolContext, control_schema, validate_args
 from pai.llm.models import LLMMessage
+from pai.observability.tracer import get_tracer
 
 OBSERVATION_PREVIEW = 4000   # a full screen listing (default observation_max_chars); 500 cut it off around the 11th element
 HISTORY_CHAR_BUDGET = 150_000
@@ -177,9 +178,11 @@ class ReactLoop:
                 await run.fail("max_runtime: the time budget ran out")
                 return None
             try:
-                return await asyncio.wait_for(
-                    self._llm.complete(messages, temperature=lim.temperature, max_tokens=lim.max_tokens),
-                    timeout=remaining)
+                async with get_tracer().span("agent.model_call", agent_id=run.id, step=run.steps, attempt=attempt + 1,
+                                             message_count=len(messages)):
+                    return await asyncio.wait_for(
+                        self._llm.complete(messages, temperature=lim.temperature, max_tokens=lim.max_tokens),
+                        timeout=remaining)
             except asyncio.CancelledError:
                 raise
             except asyncio.TimeoutError:
@@ -239,7 +242,11 @@ class ReactLoop:
         # ask_user
         question = self._resp_filter(str(call.args["question"]))
         options = [self._resp_filter(str(o)) for o in call.args.get("options") or []][:10]
-        answer = await run.ask(question, options, run.spec.limits.ask_timeout_seconds)
+        async with get_tracer().span("agent.ask_user", agent_id=run.id, step=step, option_count=len(options)) as span:
+            asked_at = time.monotonic()
+            answer = await run.ask(question, options, run.spec.limits.ask_timeout_seconds)
+            span.set_attribute("wait_ms", round((time.monotonic() - asked_at) * 1000, 1))
+            span.set_attribute("outcome", "answered" if answer is not None else "timeout")
         if answer is None:
             await run.fail("user_timeout: no answer to the agent's question in time")
             return True
@@ -265,7 +272,10 @@ class ReactLoop:
                           call_id=f"{run.id}:{step}:{uuid.uuid4().hex[:8]}", device_id=run.spec.device_id,
                           source_device_id=run.spec.origin_device_id)
         try:
-            result = await asyncio.wait_for(tool.run(call.args, ctx), timeout=lim.tool_timeout_seconds)
+            # call_id is the request id the orchestrator traces the action under (its own trace).
+            async with get_tracer().span("agent.tool_call", agent_id=run.id, step=step, tool=call.tool,
+                                         call_id=ctx.call_id):
+                result = await asyncio.wait_for(tool.run(call.args, ctx), timeout=lim.tool_timeout_seconds)
         except asyncio.CancelledError:
             raise
         except asyncio.TimeoutError:

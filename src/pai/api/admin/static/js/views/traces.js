@@ -425,7 +425,7 @@ export async function mount(container, ctx) {
     if (rows.length) detail.append(h('div', { class: 'detail-section', id: 'span-highlights' }, h('div', { class: 'section-title' }, 'Highlights'),
       kvs(rows.map(([k, v, tone]) => [k, tone ? h('span', { class: `hl-${tone}` }, v) : v])),
       shown.length ? h('details', { class: 'shown-caps', id: 'shown-capabilities' }, h('summary', {}, `Capabilities shown to the planner (${shown.reduce((n2, g) => n2 + g.ids.length, 0)})`),
-        shown.map((g) => h('div', { class: 'shown-family' }, h('b', {}, g.family), ' ', h('span', { class: 'mono faint' }, g.ids.map((id) => id.slice(g.family.length + 1)).join(', ')))))) : null));
+        shown.map((g) => h('div', { class: 'shown-family' }, h('b', {}, g.family), ' ', h('span', { class: 'mono faint' }, g.ids.map((id) => id.slice(g.family.length + 1)).join(', '))))) : null));
     for (const [key, title] of FEATURED) {
       if (attrs[key] == null || attrs[key] === '' || (typeof attrs[key] === 'object' && !Object.keys(attrs[key]).length)) continue;
       detail.append(section(title, attrs[key])); delete attrs[key];

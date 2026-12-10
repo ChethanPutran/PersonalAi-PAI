@@ -10,7 +10,7 @@ from loguru import logger
 
 from pai.common.enums.llm import LLMModel
 from pai.config.models.llm import LLMProviderConfig, ModelPrice
-from pai.observability.tracer import get_tracer
+from pai.observability.tracer import current_span_id, current_trace_id, get_tracer
 
 from .models import (
     LLMMessage,
@@ -273,18 +273,49 @@ class LLMRouter:
         if not request.model:
             request.model = selected_route.model
         self._apply_reasoning(request, route, selected_route.provider)
-        # aclosing: if the consumer stops early (barge-in, client gone) the upstream
-        # connection is closed immediately instead of waiting for garbage collection.
-        async with contextlib.aclosing(provider.stream(request)) as chunks:
-            while True:
-                # The route tag is set only while the provider's code runs (each step), never held
-                # across a yield into the consumer's context.
-                with _route_scope(route, request):
-                    try:
-                        chunk = await chunks.__anext__()
-                    except StopAsyncIteration:
-                        break
-                yield chunk
+        # The span is recorded when the stream ends (record_span), not held open with `with`: a context-managed span would stay
+        # set across every `yield` into the consumer's context. It names the trace and parent captured NOW.
+        trace_id, parent_id = current_trace_id(), current_span_id()
+        started, first_at = time.time(), None
+        chunk_count, chars, usage, error, finish = 0, 0, None, None, None
+        try:
+            # aclosing: if the consumer stops early (barge-in, client gone) the upstream
+            # connection is closed immediately instead of waiting for garbage collection.
+            async with contextlib.aclosing(provider.stream(request)) as chunks:
+                while True:
+                    # The route tag is set only while the provider's code runs (each step), never held
+                    # across a yield into the consumer's context.
+                    with _route_scope(route, request):
+                        try:
+                            chunk = await chunks.__anext__()
+                        except StopAsyncIteration:
+                            break
+                    if first_at is None and (chunk.delta or chunk.finish_reason):
+                        first_at = time.time()
+                    chunk_count += 1
+                    chars += len(chunk.delta or "")
+                    usage = chunk.usage or usage
+                    finish = chunk.finish_reason or finish
+                    yield chunk
+        except BaseException as exc:             # includes GeneratorExit/CancelledError: the consumer left early
+            error = f"{type(exc).__name__}: {exc}" if not isinstance(exc, (GeneratorExit, asyncio.CancelledError)) else None
+            finish = finish or ("cancelled" if error is None else None)
+            raise
+        finally:
+            if trace_id:
+                end = time.time()
+                attrs = {"route": route or "default", "provider": selected_route.provider, "model": request.model,
+                         "message_count": len(request.messages), "chunk_count": chunk_count, "response_chars": chars,
+                         "duration_ms": round((end - started) * 1000, 1), "finish_reason": finish}
+                if first_at is not None:
+                    attrs["first_token_ms"] = round((first_at - started) * 1000, 1)
+                if usage is not None:
+                    attrs.update(prompt_tokens=usage.prompt_tokens, completion_tokens=usage.completion_tokens,
+                                 total_tokens=usage.total_tokens)
+                    if usage.cost_usd is not None:
+                        attrs.update(cost_usd=round(usage.cost_usd, 8), cost_source=usage.cost_source)
+                get_tracer().record_span(trace_id, "router.stream_request", start=started, end=end, attributes=attrs,
+                                         error=error, parent_span_id=parent_id or "root")
 
     # ------------------------------------------------------------------
     # Generation

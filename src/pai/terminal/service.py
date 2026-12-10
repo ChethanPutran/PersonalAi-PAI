@@ -25,6 +25,8 @@ from loguru import logger
 
 from pai.channels.tickets import TicketStore
 
+from pai.observability.tracer import get_tracer, lifecycle_trace_id
+
 MAX_SESSIONS_PER_DEVICE = 3
 IDLE_TIMEOUT_S = 15 * 60
 MAX_SESSION_S = 8 * 60 * 60
@@ -67,6 +69,14 @@ class TerminalService:
         self._tickets = TicketStore(ttl_s=60.0)
         self._failures: Dict[str, Deque[float]] = defaultdict(deque)
         self._sweeper: Optional[asyncio.Task] = None
+        # Tracing: one trace per session. Only SIZES and COUNTS of what flows are kept; nothing typed or printed is ever
+        # stored or logged (see this package's README), so no span or counter carries content.
+        self._trace_at: Dict[str, float] = {}
+        self._stats: Dict[str, Dict[str, int]] = {}
+
+    @staticmethod
+    def _trace_id(session_id: str) -> str:
+        return lifecycle_trace_id("terminal", session_id)
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> None:
@@ -113,6 +123,9 @@ class TerminalService:
         now = self._clock()
         self._sessions[sid] = Session(id=sid, user_id=user_id, device_id=device_id, created=now, last_input=now)
         self._audit("opened", user_id=user_id, device_id=device_id, session_id=sid)
+        self._trace_at[sid] = get_tracer().open_lifecycle(
+            self._trace_id(sid), "terminal.run", {"user_id": user_id, "device_id": device_id, "session_id": sid})
+        self._stats[sid] = {"input_batches": 0, "input_bytes": 0, "output_frames": 0, "output_bytes": 0}
         return {"session_id": sid, "ticket": self._tickets.issue(user_id, sid), "expires_in": 60}
 
     def new_ticket(self, user_id: str, session_id: str) -> Dict[str, Any]:
@@ -141,12 +154,16 @@ class TerminalService:
         if s.attached or s.closed:
             raise TerminalError("this terminal already has a viewer", 409)
         s.attached = True
-        try:
-            await self._send(s.device_id, {"type": "terminal.open", "session_id": s.id,
-                                           "cols": _clamp(cols, 20, 500, 80), "rows": _clamp(rows, 5, 200, 24)})
-        except Exception:
-            await self.end(s.id, "the device could not be reached")
-            raise TerminalError("the device is not reachable", 409)
+        tracer = get_tracer()
+        with tracer.resume(self._trace_id(s.id)):
+            async with tracer.span("terminal.attach", device_id=s.device_id, session_id=s.id) as span:
+                try:
+                    await self._send(s.device_id, {"type": "terminal.open", "session_id": s.id,
+                                                   "cols": _clamp(cols, 20, 500, 80), "rows": _clamp(rows, 5, 200, 24)})
+                except Exception as exc:
+                    span.set_error(f"{type(exc).__name__}: the device could not be reached")
+                    await self.end(s.id, "the device could not be reached")
+                    raise TerminalError("the device is not reachable", 409)
         return s
 
     # ------------------------------------------------------------------ viewer -> device
@@ -160,6 +177,10 @@ class TerminalService:
             if not isinstance(data, str) or not data or len(data.encode("utf-8")) > MAX_INPUT_BYTES:
                 return
             s.last_input = self._clock()
+            st = self._stats.get(s.id)
+            if st is not None:
+                st["input_batches"] += 1
+                st["input_bytes"] += len(data.encode("utf-8"))
             await self._to_device(s, {"type": "terminal.input", "session_id": s.id, "data": data})
         elif kind == "resize":
             cols, rows = frame.get("cols"), frame.get("rows")
@@ -184,8 +205,16 @@ class TerminalService:
         if kind == "terminal.output":
             data = frame.get("data")
             if isinstance(data, str):
+                st = self._stats.get(s.id)
+                if st is not None:
+                    st["output_frames"] += 1
+                    st["output_bytes"] += len(data.encode("utf-8"))
                 self._push(s, {"type": "output", "data": data})
         elif kind == "terminal.ready":
+            now = time.time()
+            get_tracer().record_span(self._trace_id(s.id), "terminal.ready", start=now, end=now,
+                                     attributes={"device_id": s.device_id,
+                                                 "since_open_ms": round((self._clock() - s.created) * 1000, 1)})
             self._push(s, {"type": "ready"})
         elif kind == "terminal.exit":
             code = frame.get("code")
@@ -226,6 +255,13 @@ class TerminalService:
                     break
         self._audit("closed", user_id=s.user_id, device_id=s.device_id, session_id=s.id, reason=reason,
                     seconds=int(self._clock() - s.created))
+        failed = reason.startswith(("the device could not", "the device went offline", "closed: the viewer could not keep up"))
+        get_tracer().close_lifecycle(
+            self._trace_id(s.id), "terminal.run", started_at=self._trace_at.pop(s.id, None),
+            status="failed" if failed else "cancelled" if "turned terminal access off" in reason else "completed",
+            error=reason if failed else None,
+            attributes={"reason": reason, "exit_code": code, "seconds": int(self._clock() - s.created),
+                        **(self._stats.pop(s.id, None) or {})})
 
     async def detach(self, session_id: str) -> None:
         """The viewer's WebSocket ended: a shell nobody watches is closed."""

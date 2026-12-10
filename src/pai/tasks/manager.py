@@ -961,6 +961,20 @@ class TaskManager(Manager):
                 raise
 
     async def _confirm_if_needed(self, task: Task, pause_event: asyncio.Event) -> None:
+        """Traced as `task.confirm` when the task needs confirmation (see `_confirm_gate` for the rules)."""
+        if not task.requires_confirmation:
+            return
+        async with get_tracer().span(
+            "task.confirm", task_id=task.id, runtime_task_id=task.id, capability=task.capability,
+            reason=task.confirmation_reason or "",
+        ) as span:
+            try:
+                await self._confirm_gate(task, pause_event, span)
+            except asyncio.CancelledError:
+                span.set_attribute("outcome", "cancelled")          # the user cancelled while the task waited
+                raise
+
+    async def _confirm_gate(self, task: Task, pause_event: asyncio.Event, span) -> None:
         """Confirmation gate. Called inside _execute between checkpoints.
 
         If the task requires confirmation, in this order:
@@ -981,12 +995,16 @@ class TaskManager(Manager):
         # 1. Trusted pre-approval.
         if task.authorization.pre_approved and hasattr(sec, "audit_auto_approved"):
             sec.audit_auto_approved(task, "pre-approved by trusted server code")
+            span.set_attribute("outcome", "pre_approved")
             return
 
         # 2. A standing grant.
         if self._tainted(task):
+            span.set_attribute("tainted_inputs", True)
             pass                                # untrusted content in the parameters: no remembered approval applies
         elif task.authorization.grant_id is not None:
+            span.set_attribute("outcome", "grant")
+            span.set_attribute("grant_id", task.authorization.grant_id)
             return                              # apply_authorization already counted this run's grant
         elif hasattr(sec, "find_grant_for_task"):
             grant = await sec.find_grant_for_task(task)
@@ -994,6 +1012,8 @@ class TaskManager(Manager):
                 task.authorization.grant_id = grant.id
                 await sec.record_grant_use(grant.id, task)
                 await self.store.save(task)
+                span.set_attribute("outcome", "grant")
+                span.set_attribute("grant_id", grant.id)
                 return
 
         # 3. Ask the user.
@@ -1035,7 +1055,11 @@ class TaskManager(Manager):
 
         # Block until the user resumes or cancels. resume() sets the event;
         # cancel() cancels the asyncio task, which raises CancelledError here.
+        asked_at = time.time()
+        span.set_attribute("outcome", "waiting")             # stays this if the server stops before an answer
         await pause_event.wait()
+        span.set_attribute("wait_ms", round((time.time() - asked_at) * 1000, 1))
+        span.set_attribute("outcome", "approved")
 
         # If we got here, user resumed. Task status is RUNNING again.
         task.confirmation = None

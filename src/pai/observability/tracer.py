@@ -204,9 +204,60 @@ class TraceSession:
     async def __aexit__(self, et, ev, tb): self.__exit__(et, ev, tb)
 
 
+class _Resume:
+    """Makes `trace_id` the active trace for the code inside, without writing trace.start / trace.end."""
+
+    def __init__(self, trace_id: str, parent_span_id: str):
+        self._ctx = _Ctx(trace_id, parent_span_id)
+        self._token = None
+
+    def __enter__(self) -> "_Resume":
+        self._token = _current.set(self._ctx)
+        return self
+
+    def __exit__(self, *_args: Any) -> None:
+        if self._token is not None:
+            _current.reset(self._token)
+
+
+def lifecycle_trace_id(kind: str, entity_id: str) -> str:
+    """The trace id of something that lives longer than one request (a transfer, a watch, a terminal session, a managed
+    server): `<kind>_<id>`, cut to what the trace store accepts as a file name."""
+    return "".join(c if c.isalnum() or c in "_-" else "_" for c in f"{kind}_{entity_id}")[:80]
+
+
 class Tracer:
     def __init__(self, store: Optional[TraceStore] = None):
         self.store = store
+
+    # -------- lifecycle traces (work that spans many requests) --------
+
+    def open_lifecycle(self, trace_id: str, name: str, attributes: Optional[Dict[str, Any]] = None) -> float:
+        """Write `trace.start` for something that outlives a request. Returns the start time for `close_lifecycle`."""
+        started = time.time()
+        if self.store is not None:
+            self.store.append(TraceEvent(
+                trace_id=trace_id, span_id="root", parent_span_id=None, kind=EventKind.TRACE_START.value, name=name,
+                timestamp=started, attributes=_clip(self.store, trace_id, dict(attributes or {}))))
+        return started
+
+    def close_lifecycle(self, trace_id: str, name: str, *, status: str = "completed", started_at: Optional[float] = None,
+                        error: Optional[str] = None, attributes: Optional[Dict[str, Any]] = None) -> None:
+        """Write `trace.end` (`status`: completed | failed | cancelled)."""
+        if self.store is None:
+            return
+        now = time.time()
+        attrs = dict(attributes or {}, status=status)
+        self.store.append(TraceEvent(
+            trace_id=trace_id, span_id="root", parent_span_id=None, kind=EventKind.TRACE_END.value, name=name, timestamp=now,
+            duration_ms=(now - started_at) * 1000 if started_at else None,
+            attributes=_clip(self.store, trace_id, attrs), error=error))
+
+    def resume(self, trace_id: str, parent_span_id: str = "root") -> "_Resume | NoOpSpan":
+        """`with tracer.resume(id):` runs the code inside an existing trace, so `tracer.span(...)` calls nest under it."""
+        if self.store is None:
+            return NoOpSpan()
+        return _Resume(trace_id, parent_span_id)
 
     # -------- trace --------
 

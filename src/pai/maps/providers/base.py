@@ -5,6 +5,9 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from pai.observability.tracer import get_tracer
+from pai.observability.outbound import host_of
+
 from pai.maps.geo import MapsError, Point
 
 
@@ -67,19 +70,25 @@ class MapsProvider:
 
     async def _request(self, method: str, url: str, **kw: Any) -> httpx.Response:
         try:
-            if self._client is not None:
-                resp = await self._client.request(method, url, timeout=self.timeout, **kw)
-            else:
-                async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as c:
-                    resp = await c.request(method, url, **kw)
-            resp.raise_for_status()
-            return resp
+            async with get_tracer().span("maps.request", provider=self.name, method=method, host=host_of(url)) as span:
+                if self._client is not None:
+                    resp = await self._client.request(method, url, timeout=self.timeout, **kw)
+                else:
+                    async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as c:
+                        resp = await c.request(method, url, **kw)
+                span.set_attribute("status_code", resp.status_code)
+                resp.raise_for_status()
+                return resp
         except httpx.HTTPStatusError as exc:
             raise MapsError(f"The '{self.name}' maps provider answered HTTP {exc.response.status_code}.") from None
         except httpx.HTTPError as exc:
             raise MapsError(f"The '{self.name}' maps provider could not be reached ({type(exc).__name__}).") from None
 
     async def call(self, op: str, *a: Any, **kw: Any) -> Any:
+        async with get_tracer().span("maps.call", provider=self.name, operation=op):
+            return await self._call(op, *a, **kw)
+
+    async def _call(self, op: str, *a: Any, **kw: Any) -> Any:
         self.check()
         if op not in self.caps:
             raise MapsError(f"The '{self.name}' maps provider cannot do '{op}'.")
