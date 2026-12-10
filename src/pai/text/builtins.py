@@ -9,8 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from pai.llm.models import LLMMessage, LLMRequest
-from pai.llm.router import ROUTE_CHAT
+from pai.llm.guarded_call import ask_about_untrusted
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.orchestration.builtin_plugins import BuiltinPlugin
 
@@ -33,22 +32,12 @@ async def summarize_text(llm: Any, guard: Any, raw: str, instruction: str = "") 
     """The summarizing step shared by ``text.summarize`` and ``document.summarize`` (same boundary, same guard)."""
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("There is no text to summarize: the earlier step returned nothing.")
-    truncated = len(raw) > MAX_TEXT_CHARS
-    text = raw[:MAX_TEXT_CHARS].replace("<<<BEGIN_TEXT>>>", "<<<BEGIN_TEXT_ESCAPED>>>").replace(
-        "<<<END_TEXT>>>", "<<<END_TEXT_ESCAPED>>>")
     instruction = (str(instruction or "").strip() or DEFAULT_INSTRUCTION)[:MAX_INSTRUCTION]
-    request = LLMRequest(
-        messages=[LLMMessage(role="system", content=SYSTEM),
-                  LLMMessage(role="user",
-                             content=f"Instruction: {instruction}\n\n<<<BEGIN_TEXT>>>\n{text}\n<<<END_TEXT>>>")],
-        temperature=0.2, max_tokens=700)
-    response = await llm.generate_request(request, route=ROUTE_CHAT)
-    out = (response.content or "").strip()
-    if guard is not None and out:
-        out = guard.sanitize_response(raw_text=out).clean_text
-    if not out:
+    answer = await ask_about_untrusted(llm, guard, system=SYSTEM, heading="Instruction", instruction=instruction,
+                                       tag="TEXT", data=raw, limit=MAX_TEXT_CHARS)
+    if not answer.text:
         raise ValueError("The model returned no summary.")
-    return {"text": out, "truncated": truncated, "input_chars": len(raw)}
+    return {"text": answer.text, "truncated": answer.truncated, "input_chars": len(raw)}
 
 
 def build_text_capabilities(llm: Any, *, guard: Any = None) -> List[BuiltinCapability]:
