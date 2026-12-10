@@ -78,5 +78,5 @@ def build_task_capabilities(task_manager) -> list[BuiltinCapability]:
     ]
 
 
-PLUGIN = BuiltinPlugin(id="task", title="Tasks", requires=("task_manager",),
+PLUGIN = BuiltinPlugin(id="task", title="Tasks", requires=("task_manager",), trusted_output=("task.",),
                        build=lambda deps: build_task_capabilities(deps["task_manager"]))

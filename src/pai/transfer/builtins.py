@@ -170,7 +170,8 @@ def _only(prefix: str):
 
 
 # Two families from one factory: moving files between devices, and files the server holds for tasks.
-TRANSFER_PLUGIN = BuiltinPlugin(id="transfer", title="File transfer", requires=("transfer_service",), build=_only("transfer."))
+TRANSFER_PLUGIN = BuiltinPlugin(id="transfer", title="File transfer", requires=("transfer_service",), build=_only("transfer."),
+                                keywords="transfer send move copy file files share deliver upload download sync phone laptop desktop server device model checkpoint log from to between")
 ARTIFACT_PLUGIN = BuiltinPlugin(id="artifact", title="Server-held files", requires=("transfer_service", "artifact_store"),
-                                build=_only("artifact."))
+                                build=_only("artifact."), keywords="create make write generate compose draft report summary summarize notes text file save produce")
 

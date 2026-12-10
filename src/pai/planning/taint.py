@@ -7,27 +7,30 @@ once-only approval: no remembered approval and no pre-approval covers it, becaus
 text an outsider put into it. This module is pure (no I/O, no model).
 
 Which outputs are trusted is a short allow-list here, not a manifest field: everything else is untrusted (the safe
-default, design section 17.4). To trust a new capability, add it to `TRUSTED_OUTPUT_IDS` / `TRUSTED_OUTPUT_PREFIXES`.
+default, design section 17.4). To trust a new capability, add it to `TRUSTED_OUTPUT_IDS` / `TRUSTED_OUTPUT_PREFIXES` (device plugins) or declare `trusted_output=` on its BuiltinPlugin (built-ins).
 """
 from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set
+
+from pai.orchestration.builtin_metadata import output_trusted
 
 #: Set on a task's metadata by the DAG scheduler (never by the planner): the parameters that hold tainted values.
 TAINTED_INPUTS_KEY = "tainted_inputs"
 
 #: Outputs that describe the user's own system or are computed from literals in the plan.
 TRUSTED_OUTPUT_IDS = frozenset({
-    "calc.eval", "capability.list", "device.info", "device.list", "plugin.list", "account.activity", "usage.get",
-    "location.get", "input.status", "app.list", "flashlight.set", "audio.volume",
+    "device.info", "location.get", "input.status", "app.list", "flashlight.set", "audio.volume",
 })
-TRUSTED_OUTPUT_PREFIXES = ("time.", "task.", "schedule.", "watch.", "computer.status", "computer.apps.")
+TRUSTED_OUTPUT_PREFIXES = ("computer.status", "computer.apps.")
+# Back-end (built-in) families declare their own trusted outputs on their BuiltinPlugin (`trusted_output=`), read through
+# `pai.orchestration.builtin_metadata`; only DEVICE plugin ids stay here.
 
 
 def output_untrusted(capability: Optional[str]) -> bool:
     """True when what this capability returns may contain text an outsider wrote (the default)."""
     cap = capability or ""
-    if cap in TRUSTED_OUTPUT_IDS or cap.startswith(TRUSTED_OUTPUT_PREFIXES):
+    if cap in TRUSTED_OUTPUT_IDS or cap.startswith(TRUSTED_OUTPUT_PREFIXES) or output_trusted(cap):
         return False
     return True
 

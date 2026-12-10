@@ -54,5 +54,5 @@ def build_device_capabilities(device_manager) -> list[BuiltinCapability]:
     ]
 
 
-PLUGIN = BuiltinPlugin(id="device", title="Devices", requires=("device_manager",),
+PLUGIN = BuiltinPlugin(id="device", title="Devices", requires=("device_manager",), trusted_output=("device.list",),
                        build=lambda deps: build_device_capabilities(deps["device_manager"]))
