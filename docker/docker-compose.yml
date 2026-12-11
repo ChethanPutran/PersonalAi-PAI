@@ -31,6 +31,12 @@ services:
       - pai_network
     ports:
       - "${DATABASE_ADMIN_BIND:-127.0.0.1}:${DATABASE_ADMIN_PORT:-8082}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # Redis for cache & pub/sub
   redis:
@@ -195,12 +201,12 @@ services:
     volumes:
       - ../models:/root/.cache/huggingface
     ports:
-      - "127.0.0.1:8001:8000"          # host only: the server has no auth unless LLM_API_KEY is set
+      - "${LLM_BIND:-127.0.0.1}:8001:8000"   # LLM_BIND=<host ip> to reach it from the network; then set LLM_API_KEY too
     ipc: host
     networks:
       - pai_network
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/v1/models')"]
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
       interval: 15s
       timeout: 5s
       retries: 40
