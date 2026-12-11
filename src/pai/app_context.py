@@ -239,6 +239,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         device_manager=device_manager,
         executor_manager=executor_manager,
         capability_router=capability_router,
+        resource_routing=config.orchestration.resource_routing,
     )
     capability_resolver = CapabilityResolver(plugin_manager, capability_router)
 
@@ -364,6 +365,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         database.sessionmaker, bucket_seconds=config.devices.resource_bucket_seconds,
         retention_days=config.devices.resource_retention_days)
     device_manager.resource_service = device_resources
+    device_selector.resources = device_resources          # shadow scorer reads the latest figures
 
     # File transfer between the user's devices (relayed, resumable, checked on both ends). Asks the user first.
     from pathlib import Path as _Path

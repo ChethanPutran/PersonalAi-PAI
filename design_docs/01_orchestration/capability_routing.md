@@ -24,7 +24,7 @@ the user's devices can run it right now, and explain plainly when none can.
 - `CapabilityRouter` (a `Manager`) keeps a per-user live **index** `capability -> [CapabilityTarget]`, rebuilt by `_build_index` and invalidated on change events (`invalidate`, `register_change_listener`).
 - `resolve(...)` picks a target; `_diagnose` explains a failure (no plugin, plugin not enabled, device offline, remote switch off, permission not allowed on device).
 - `_executor_for(plugin)`: a built-in plugin (`builtin=True`) -> server executor; a plugin with a downloadable artifact (`packageUrl`) -> device executor, whatever its `runtime.kind`; `runtime.kind: server` means a server-type device. The backend never imports a plugin artifact. This matches CLAUDE.md.
-- Device scoring: `_score` / `DeviceSelector`; device-reported permissions are advisory (`not_allowed_on_device`); the device re-checks.
+- Device scoring: `_score` / `DeviceSelector` (a shadow-mode scorer on reported resources runs beside it and only records: [resource_aware_routing.md](resource_aware_routing.md)); device-reported permissions are advisory (`not_allowed_on_device`); the device re-checks.
 - User-switched built-in families (`agent`, `web_search`, `notes`, `maps`, `documents`) are only offered to users who enabled them (`_user_enabled_plugin_ids`, `requires_user_enable`).
 - Built-in families are declared as `BuiltinPlugin` objects (`builtin_plugins.py`), listed in `builtin_plugin_list.py` and registered by one `install` call in `app_context.py`.
 - Router decisions are recorded for the trace (`_decision_record`) and read by `pai.causal` replay.

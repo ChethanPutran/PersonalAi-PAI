@@ -108,6 +108,10 @@ class DeviceExecutor(BaseExecutor):
         self.control_ack_timeout: float = 5.0
         self.cancel_ack_timeout: float = 3.0
 
+    def in_flight_count(self, device_id: str) -> int:
+        """Tasks sent to ``device_id`` that have not come back yet (the load PAI itself put there)."""
+        return sum(1 for _, dev in self._in_flight.values() if dev == device_id)
+
     async def initialize(self) -> None:
         self._initialized = True
         logger.info("DeviceExecutor initialized")

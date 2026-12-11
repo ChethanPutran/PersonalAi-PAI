@@ -30,6 +30,7 @@ Authorization lives in security; this module calls it.
 |---|---|---|---|
 | [request_pipeline.md](request_pipeline.md) | `TaskOrchestrator` run path, fast route, commands, idempotency, streaming | Approved (as built) | Implemented; partially Verified; High defect F1 |
 | [capability_routing.md](capability_routing.md) | `CapabilityRouter`, `DeviceSelector`, executor choice | Approved (as built) | Implemented; partially Verified |
+| [resource_aware_routing.md](resource_aware_routing.md) | Shadow-mode scorer: what device the reported resources would pick, recorded beside the real choice | Approved | Shadow only (routing unchanged) |
 | [dag_planner/task_graph_design.md](dag_planner/task_graph_design.md) | Decomposer, planner, verifier, coverage, capability retrieval | Approved (as built) | Implemented; Verified (decomposer, verifier); defects F7, F27 |
 | [dag_planner/dependency_resolution.md](dag_planner/dependency_resolution.md) | `DAGScheduler` ordering, skipping, cancel/kill | Approved (as built) | Implemented; Verified |
 | [dag_planner/task_output_transfer.md](dag_planner/task_output_transfer.md) | `$ref`, taint, output shapes, file staging, `*` projection | Approved | Implemented (flag default off); Verified |

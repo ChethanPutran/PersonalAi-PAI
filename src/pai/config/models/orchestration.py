@@ -31,6 +31,11 @@ class OrchestratorConfig(BaseModel):
     # planning/references.py and docs/task-references-design.md). Inline values only (text, json, numbers, lists);
     # never into shell/input/transfer/agent/schedule/watch capabilities or device-choosing parameters. Off by default.
     task_references: bool = Field(default=False)
+    # Resource-aware routing (design_docs/01_orchestration/resource_aware_routing.md). "shadow": when two or more devices
+    # could run a capability, score them from their reported CPU/memory/battery/network and RECORD what the scorer would
+    # pick next to the router's pick (trace + GET /system/routing/shadow); routing itself is never changed. "off": nothing.
+    # Restart to apply.
+    resource_routing: Literal["off", "shadow"] = Field(default="off")
     # With task_references on: when a task that takes a file from an earlier task runs on another device than the one
     # that made it, copy the file there through the transfer relay first (the user approves the copy like any
     # transfer.send). Off = such a task fails with reference_needs_transfer. Off by default.

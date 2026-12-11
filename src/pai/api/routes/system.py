@@ -710,6 +710,16 @@ async def get_device(
     return out
 
 
+@router.get("/routing/shadow", dependencies=[Depends(get_current_admin)])
+async def get_routing_shadow(context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    """Shadow-mode resource scorer (PAI-ORCH-016): how often there was a free choice between devices, how often the
+    scorer agrees with the router, how much data it had, and the latest decisions. Routing is never changed by it."""
+    selector = getattr(context.orchestrator, "device_selector", None)
+    if selector is None:
+        raise HTTPException(404, "no device selector")
+    return {"mode": selector.resource_routing, **selector.shadow.summary()}
+
+
 @router.get("/devices/{device_id}/resources", dependencies=[Depends(get_current_admin)])
 async def get_device_resources(
     device_id: str,

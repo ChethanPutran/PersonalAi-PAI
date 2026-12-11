@@ -67,7 +67,7 @@ heartbeat while the switch is on; Profile has a "Share resource usage" switch.
 
 ## 5. Known Limitations
 
-- Nothing routes on these figures yet. Planned: manifest hints, ranking after the hard checks, in-flight task counts kept on the
+- Nothing routes on these figures yet; a shadow-mode scorer only records what it would pick ([PAI-ORCH-016](../01_orchestration/resource_aware_routing.md)). Planned: manifest hints, ranking after the hard checks, in-flight task counts kept on the
   server, a shadow mode that only logs the choice.
 - The Kotlin probe was reviewed but not compiled or run on a device; no test drives the real heartbeat timer in the app.
 - Desktop agents report `network.kind: unknown` and `metered: null`; no thermal data; GPUs only for NVIDIA.
@@ -92,3 +92,4 @@ the switch (including server-side enforcement and deletion), the admin endpoints
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-11 | 1.0 | Created |
+| 2026-12-11 | 1.1 | Fix: `tests/devices/test_resources.py` shared its basename with `tests/leaks/test_resources.py`, so one pytest process over `tests` failed at collection (pytest has no `__init__.py` packages here). Renamed to `tests/devices/test_device_resources.py`. Rule: test file basenames must be unique across `tests/` and `device/tests/` |
