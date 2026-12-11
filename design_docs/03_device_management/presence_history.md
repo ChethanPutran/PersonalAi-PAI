@@ -41,14 +41,14 @@ Non-goals: CPU/memory load samples (this is availability only), alerts, a per-us
 
 ## 5. Known Limitations
 
-- No retention limit: rows grow with every reconnect (one device that flaps produces many). (Resource figures, by contrast, have a configurable retention: see [resource_reporting.md](resource_reporting.md).)
+- Retention: `devices.presence_retention_days` (default 90, editable in config / admin Settings, restart to apply). `DeviceManager.prune_presence` runs at start and hourly and calls `DeviceRepository.prune_presence_events`, which deletes events older than the cutoff but **keeps the newest older event of each device** as an anchor, so a device that has been up for longer than the retention still reads as online instead of "not recorded". A history range longer than the retention shows less than asked.
 - After a backend crash the offline event is stamped at the next start, not at the crash.
 - Presence is recorded only when something calls the manager; a device with no connection that is read nowhere is
   expired lazily (`_expire_stale_presence`), so its offline event may be late.
 
 ## 6. Implementation Tasks / Acceptance (for follow-up)
 
-Add a retention setting and pruning; add a per-user history view if owners need it.
+Add a per-user history view if owners need it.
 
 ## 7. Implementation Status and Verification
 
@@ -59,3 +59,4 @@ Add a retention setting and pruning; add a per-user history view if owners need 
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-11 | 1.0 | Created |
+| 2026-12-11 | 1.1 | Added retention: `devices.presence_retention_days` (90), hourly pruning that keeps one anchor event per device. Tests in `tests/devices/test_presence_history.py` (anchor kept, recent untouched, manager uses the configured days) |

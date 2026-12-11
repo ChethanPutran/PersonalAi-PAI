@@ -235,6 +235,7 @@ devices:
   allow_local_access: true
   allow_web_access: true
   resource_retention_days: 10      # how long reported CPU/memory/battery/network history is kept (days)
+  presence_retention_days: 90      # online/offline history is kept this long (one anchor event per device is always kept)
   resource_bucket_seconds: 300     # heartbeat samples are averaged into buckets of this size before they are stored
 
 

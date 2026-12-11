@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.observability.tracer import get_tracer
@@ -99,6 +99,18 @@ class DeviceRepository(BaseRepository[DeviceModel]):
         result = await self.session.execute(
             stmt.order_by(DevicePresenceEventModel.at, DevicePresenceEventModel.id).limit(limit))
         return list(result.scalars().all())
+
+    async def prune_presence_events(self, before: datetime) -> int:
+        """Delete transitions older than ``before``, but keep each device's LAST one before it: that event says what state
+        the device was in when the kept history starts (without it a device that has been up for months would read as
+        "not recorded"). Returns how many rows were deleted."""
+        anchors = (select(func.max(DevicePresenceEventModel.id))
+                   .where(DevicePresenceEventModel.at < before)
+                   .group_by(DevicePresenceEventModel.device_id))
+        result = await self.session.execute(
+            delete(DevicePresenceEventModel).where(
+                DevicePresenceEventModel.at < before, DevicePresenceEventModel.id.notin_(anchors)))
+        return result.rowcount or 0
 
     async def presence_before(self, device_id: str, moment: datetime) -> Optional[DevicePresenceEventModel]:
         """The last transition strictly before ``moment`` (the state the window starts in), or None."""
