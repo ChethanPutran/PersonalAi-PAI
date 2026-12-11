@@ -17,6 +17,7 @@ from pai.memory.manager import MemoryManager
 from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.observability.views import plan_view
 from pai.orchestration.capability_router import CapabilityRouter
+from pai.planning.device_hint import KINDS
 from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS, DeviceCannotDo, GoalDecomposer, PlanValidationError
 from pai.common.enums.task import TaskType
 from pai.planning.models import (
@@ -218,7 +219,10 @@ class Planner(Lifecycle):
                 # "send it to my phone" and no phone is connected: another device would put the file where the user did
                 # not ask (trace 194f5523). Re-planning cannot invent a phone: ask.
                 span.set_attribute("device_kind_missing", missing_kind)
-                plan, verification, asked = self._ask_device_kind(goal, context, missing_kind, devices), {"valid": True, "issues": []}, True
+                offline = []
+                if hasattr(self.goal_decomposer, "_offline_devices"):
+                    offline = await self.goal_decomposer._offline_devices((context or {}).get("user_id"), {d["id"] for d in devices})
+                plan, verification, asked = self._ask_device_kind(goal, context, missing_kind, devices, offline), {"valid": True, "issues": []}, True
             gaps = [] if asked else coverage_issues(goal, plan.tasks, offered)
             device_gaps = [] if asked else [*device_issues(goal, plan.tasks, devices), *device_param_issues(goal, plan.tasks, devices)]
             # Soft gaps the verifier does not report (a listing that only feeds per-file greps, a dropped notification):
@@ -325,13 +329,18 @@ class Planner(Lifecycle):
                             "answer": "\n".join(x for x in (have, *notes) if x)}
 
     @staticmethod
-    def _ask_device_kind(goal: str, context: Dict[str, Any], kind: str, devices: List[Dict[str, str]]) -> Plan:
-        """A plan that is only the question: the goal names a kind of device ("my phone") that is not connected."""
+    def _ask_device_kind(goal: str, context: Dict[str, Any], kind: str, devices: List[Dict[str, str]],
+                         offline: Optional[List[Dict[str, str]]] = None) -> Plan:
+        """A plan that is only the question: the goal names a kind of device ("my phone", "my mobile") that is not
+        connected. If one of that kind is registered but offline, the question names it."""
+        types = KINDS.get(kind.lower(), frozenset({kind.lower()}))
         names = [d["name"] for d in devices][:6]
+        known = next((d["name"] for d in (offline or []) if (d.get("type") or "").lower() in types), None)
+        why = (f"Your {kind} ({known}) is offline right now, so I can't reach it." if known
+               else f"No {kind} is connected right now, so I can't do that there.")
         task = TaskSpec(
             id="task_1", name="Ask which device", type=TaskType.ONE_SHOT, capability=CHAT_ASK_CAPABILITY_ID,
-            parameters={"question": f"No {kind} is connected right now, so I can't send the file there. Which of your "
-                                    f"devices should I use instead?",
+            parameters={"question": f"{why} Which of your connected devices should I use instead?",
                         "options": [*names, "Cancel"]},
         )
         return Plan(id=f"plan_{uuid.uuid4().hex[:12]}", goal=goal, tasks=[task], context=context,

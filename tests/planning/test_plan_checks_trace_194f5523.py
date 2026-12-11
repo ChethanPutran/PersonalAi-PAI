@@ -166,3 +166,26 @@ def test_the_planner_lists_only_devices_with_a_live_connection():
     d = GoalDecomposer.__new__(GoalDecomposer)
     d.capability_router = types.SimpleNamespace(device_manager=DM())
     assert [x["name"] for x in asyncio.run(d._online_devices("u"))] == ["catanzaro"]
+
+
+def test_notify_my_mobile_with_no_phone_online_is_a_question_not_a_guess():
+    """Trace 6965c768: "Send notification to my mobile saying Hi" with only a server online: the model asked which
+    device is the phone and offered the server. "mobile" is a phone; a tool step with no phone online means ask."""
+    from pai.planning.models import TaskSpec
+    plan = [TaskSpec(id="t1", capability="notification.send", parameters={"message": "Hi"})]
+    server_only = [SERVER]
+    for goal in ("Send notification to my mobile saying Hi", "notify my phone", "ping my smartphone", "remind me on my phone"):
+        assert missing_device_kind(goal, plan, server_only) in {"mobile", "phone", "smartphone"}, goal
+    assert missing_device_kind("notify my mobile", plan, [SERVER, PHONE]) is None
+    assert missing_device_kind("what is my phone number", plan, server_only) is None
+    # a laptop reported as "desktop" is still "my laptop"
+    assert missing_device_kind("send it to my laptop", plan, [DESKTOP, SERVER]) is None
+
+
+def test_the_question_names_an_offline_device_of_the_kind():
+    from pai.planning.planner import Planner
+    off = [{"id": "p", "name": "Pixel 8", "type": "phone"}]
+    q = Planner._ask_device_kind("notify my mobile", {}, "mobile", [SERVER], off).tasks[0].parameters
+    assert "Your mobile (Pixel 8) is offline" in q["question"] and q["options"] == [SERVER["name"], "Cancel"]
+    q = Planner._ask_device_kind("notify my mobile", {}, "mobile", [SERVER], []).tasks[0].parameters
+    assert q["question"].startswith("No mobile is connected right now")
