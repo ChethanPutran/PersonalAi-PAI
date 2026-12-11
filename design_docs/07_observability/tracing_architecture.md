@@ -47,7 +47,7 @@ Implemented. `.venv/bin/python -m pytest tests/observability -q -p no:cacheprovi
 - `tracing.enabled` / `tracing.folder` are dead configuration (see above).
 - Crossing an `asyncio.create_task` boundary without copying context orphans spans (documented in TRACING.md section 4).
 - Trace id equals the request id, which for chat is the client's `Idempotency-Key` when supplied (`chat.py:202`, validated to `[A-Za-z0-9._:-]{1,128}` by `IdempotencyKey`): two users sending the same key write events into one trace id. Admin views and `/why` identify the owner from the first event's `user_id`. Needs verification of impact.
-- Every span still writes its attributes in BOTH `span.start` and `span.end` (not changed; the repeat detector does not count start/end of the same span). The `tool.call` event's `plugin` is `unknown` for device invokes because the invoke frame does not carry the plugin id (the new `tool.result` takes it from the task).
+- Every span still writes its attributes in BOTH `span.start` and `span.end` (not changed; the repeat detector does not count start/end of the same span). `tool.call` for device invokes names the plugin because `DeviceExecutor` passes `task.plugin` to `DeviceManager.send(plugin=)` (the invoke frame itself does not carry it).
 - Spans carry timings from `time.time()` (wall clock), not a monotonic clock.
 
 ## 6. Change history

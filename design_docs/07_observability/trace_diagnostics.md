@@ -57,8 +57,8 @@ Trace 194f5523 was a failed request that could not be diagnosed from its own tra
 ## 8. Implementation Status
 
 Implemented and merged: #206 (all of 4.1 to 4.4) and #207 (planner uses `set_attribute_once`).
-Not done: every span still writes its attributes in both `span.start` and `span.end`; `tool.call` for device invokes shows `plugin: unknown` (ISS-0206); the cause of the 3.5 s first memory query is unknown, only instrumented (ISS-0205); the dev stack needs `tracing.tool_results: full` set by an admin (Admin > Settings).
-Found later (trace 6faad075): `decomposer.decompose.capabilities` was repeated between a first call and its replan (the warning caught it); now written with `set_attribute_once` (the replan is a nested call, so the inner span points to the outer).
+Not done: every span still writes its attributes in both `span.start` and `span.end`, on purpose (ISS-0206: measured 3.6% to 5.6% of a trace after the dedupe; delta-only end events would change the file format every reader and the admin UI depend on, for a small gain); the dev stack needs `tracing.tool_results: full` set by an admin (Admin > Settings).
+Found later (trace 6faad075): `decomposer.decompose.capabilities` was repeated between a first call and its replan (the warning caught it); now written with `set_attribute_once` (the replan is a nested call, so the inner span points to the outer). `tool.call` now names the plugin (ISS-0206). The 3.5 s first memory query was the vector store loading its embedding model lazily, not the SQL stores (ISS-0205).
 
 ## 9. Testing and Validation
 
@@ -73,7 +73,7 @@ Found later (trace 6faad075): `decomposer.decompose.capabilities` was repeated b
 
 - `full` writes user data into trace files: keep it for a dev stack; trace contents also go to the `admin_ai` model.
 - The repeat detector compares digests of whole values; a value repeated with one field changed is not flagged.
-- Start/end attribute duplication and `plugin: unknown` (ISS-0206).
+- Start/end attribute duplication stays (see section 8). `tool.call` now names the plugin: `DeviceExecutor` passes `task.plugin` to `DeviceManager.send(..., plugin=)`; the wire frame is unchanged.
 
 ## 11. Change History
 

@@ -72,7 +72,7 @@ async def test_a_device_result_is_traced_as_the_plugins_output_not_the_send_ack(
         configure_result_capture(mode)
 
         class DM:
-            async def send(self, device_id, payload):
+            async def send(self, device_id, payload, **_kw):
                 ex.deliver_result(payload.request_id, DeviceFrame(
                     type="result", request_id=payload.request_id,
                     result={"ok": True, "data": {"entries": ["a.log"]}}))
@@ -91,3 +91,27 @@ async def test_a_device_result_is_traced_as_the_plugins_output_not_the_send_ack(
         assert len(events) == 1 and events[0].attributes["plugin"] == "files_server"
         assert ("a.log" in str(events[0].attributes["result"])) is visible
         assert res.output["data"]["entries"] == ["a.log"]            # the task itself always gets the real value
+
+
+async def test_the_tool_call_event_names_the_plugin_the_executor_passes():
+    """The invoke frame carries no plugin id; `tool.call` used to say `unknown` for every device call (ISS-0206)."""
+    from types import SimpleNamespace
+    from pai.devices.manager import DeviceManager
+    store = TraceStore(persist_dir=None)
+    tracer = Tracer(store); set_tracer(tracer)
+
+    class Conn:
+        connected = True
+        async def send(self, payload): return {"sent": True}
+
+    dm = DeviceManager(None, SimpleNamespace())
+    dm._connections["dev"] = Conn()
+
+    async def _noop(*_a, **_k): return None
+    dm.registry = SimpleNamespace(heartbeat=_noop)
+    dm._touch_device = _noop
+    with tracer.start_trace("run", trace_id="tp"):
+        await dm.send("dev", {"type": "invoke", "request_id": "r", "capability": "files.list", "parameters": {}}, plugin="files_server")
+        await dm.send("dev", {"type": "invoke", "request_id": "r2", "capability": "x.y", "parameters": {}})
+    calls = [e for e in store.get_trace("tp") if e.kind == "tool.call"]
+    assert [c.attributes["plugin"] for c in calls] == ["files_server", "unknown"]
