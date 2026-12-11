@@ -18,6 +18,7 @@ LAB = "/api/v1/system/dev/plugins"
 def _app(tmp_path_factory, *, dev_tools, environment="development"):
     cfg = isolated_config(tmp_path_factory.mktemp("lab"))
     cfg.admin.dev_tools = dev_tools
+    cfg.admin.history_dir = str(cfg.logging.log_dir.parent / "admin_history")     # the saved cases live here
     cfg.app.environment = environment
     return create_application(cfg)
 
@@ -153,7 +154,7 @@ def test_ask_plan_only_reports_used_outside_and_expected(lab, monkeypatch):
     seen = {}
 
     async def fake_plan(goal, ctx=None):
-        seen["goal"] = goal
+        seen["goal"], seen["ctx"] = goal, ctx
         tasks = [SimpleNamespace(id="t1", capability=caps[0], parameters={}, depends_on=[]),
                  SimpleNamespace(id="t2", capability="notes.create", parameters={}, depends_on=["t1"])]
         return SimpleNamespace(id="p1", goal=goal, status="verified", metadata={}, verification_issues=[], tasks=tasks)
@@ -165,7 +166,10 @@ def test_ask_plan_only_reports_used_outside_and_expected(lab, monkeypatch):
     b = r.json()
     assert b["mode"] == "plan_only" and b["capabilities_used"] == [caps[0], "notes.create"]
     assert b["outside_plugin"] == ["notes.create"] and b["matched_expected"] is True
-    assert "Developer test" in seen["goal"] and caps[0] in seen["goal"]
+    assert seen["goal"] == "list my files"                                   # the prompt is not touched ...
+    assert seen["ctx"]["only_capabilities"] == list(caps) and b["restricted"]   # ... the planner is really filtered
+    free = client.post(f"{LAB}/ask", headers=admin, json={"prompt": "x", "plugin_id": "files_server", "restrict": False}).json()
+    assert "only_capabilities" not in seen["ctx"] and not free["restricted"]
     assert client.post(f"{LAB}/ask", headers=admin, json={"prompt": "x", "plugin_id": "nope"}).status_code == 404
 
 
@@ -181,3 +185,129 @@ def test_ask_real_run_uses_the_orchestrator(lab, monkeypatch):
     monkeypatch.setattr(orch, "run", fake_run)
     b = client.post(f"{LAB}/ask", headers=admin, json={"prompt": "hi", "plan_only": False}).json()
     assert b["mode"] == "run" and b["reply"] == "hello" and b["trace_id"] == seen["request_id"]
+
+
+def _first_cap(app):
+    pm = app.state.context.orchestrator.plugin_manager
+    return pm.get_manifest("files_server", pm.get_plugin("files_server").version).model_dump(mode="json", by_alias=True)["capabilities"][0]
+
+
+def test_background_run_shows_live_progress_then_the_result(lab, monkeypatch):
+    import asyncio
+    import time
+    app, client, admin, _ = lab
+    cap = _first_cap(app)
+    gate = {}
+
+    async def slow_execute(**kw):
+        gate["seen"] = kw
+        await asyncio.sleep(1.2)
+        return {"status": "completed", "task_id": "t7", "executor_id": "device:x", "result": {"done": True}}
+
+    monkeypatch.setattr(app.state.context.orchestrator, "execute_action", slow_execute)
+    r = client.post(f"{LAB}/files_server/invoke/start", headers=admin, json={"capability": cap["id"], "parameters": _minimal(cap)})
+    assert r.status_code == 200, r.text
+    run = r.json()
+    assert run["status"] == "running" and run["run_id"].startswith("run-") and run["result"] is None
+    mid = client.get(f"{LAB}/runs/{run['run_id']}", headers=admin).json()
+    assert mid["status"] == "running"
+    for _ in range(40):
+        done = client.get(f"{LAB}/runs/{run['run_id']}", headers=admin).json()
+        if done["status"] != "running":
+            break
+        time.sleep(0.2)
+    assert done["status"] == "completed" and done["result"] == {"done": True} and done["live"] is None
+    assert done["task_id"] == "t7" and done["trace_id"] == gate["seen"]["request_id"]
+    assert client.get(f"{LAB}/runs/nope", headers=admin).status_code == 404
+
+
+def test_live_view_reads_the_task_while_it_runs(lab, monkeypatch):
+    import asyncio
+    import time
+    app, client, admin, _ = lab
+    cap = _first_cap(app)
+    from pai.tasks.models import Task, TaskStatus
+    fake_task = Task(id="t-live", name="live", capability=cap["id"], status=TaskStatus.RUNNING, device_id="dev1",
+                     executor_id="device:dev1")
+
+    async def list_tasks(**kw):
+        return [fake_task]
+
+    async def slow_execute(**kw):
+        await asyncio.sleep(1.6)
+        return {"status": "completed", "result": {}}
+
+    monkeypatch.setattr(app.state.context.orchestrator.task_manager, "list", list_tasks)
+    monkeypatch.setattr(app.state.context.orchestrator, "execute_action", slow_execute)
+    run = client.post(f"{LAB}/files_server/invoke/start", headers=admin,
+                      json={"capability": cap["id"], "parameters": _minimal(cap)}).json()
+    live = None
+    for _ in range(20):
+        live = client.get(f"{LAB}/runs/{run['run_id']}", headers=admin).json()["live"]
+        if live and live.get("task_id"):
+            break
+        time.sleep(0.2)
+    assert live and live["task_id"] == "t-live" and live["task_status"] == "running" and live["executor_id"] == "device:dev1"
+
+
+def test_a_running_run_can_be_cancelled_and_a_finished_one_cannot(lab, monkeypatch):
+    import asyncio
+    import time
+    app, client, admin, _ = lab
+    cap = _first_cap(app)
+    cancelled = []
+
+    async def forever(**kw):
+        await asyncio.sleep(30)
+
+    async def cancel(task_id, reason=None):
+        cancelled.append(task_id)
+
+    monkeypatch.setattr(app.state.context.orchestrator, "execute_action", forever)
+    monkeypatch.setattr(app.state.context.orchestrator.task_manager, "cancel", cancel)
+    run = client.post(f"{LAB}/files_server/invoke/start", headers=admin,
+                      json={"capability": cap["id"], "parameters": _minimal(cap), "timeout_seconds": 1}).json()
+    # no task known yet -> nothing to cancel
+    assert client.post(f"{LAB}/runs/{run['run_id']}/cancel", headers=admin).status_code == 409
+    for _ in range(30):
+        done = client.get(f"{LAB}/runs/{run['run_id']}", headers=admin).json()
+        if done["status"] != "running":
+            break
+        time.sleep(0.2)
+    assert done["status"] == "waiting" and "approve it in the app" in done["error"]
+    assert client.post(f"{LAB}/runs/{run['run_id']}/cancel", headers=admin).status_code == 409
+
+
+def test_saved_cases_are_stored_judged_and_deleted(lab, monkeypatch):
+    app, client, admin, other = lab
+    orch = app.state.context.orchestrator
+    caps = list(orch.plugin_manager.get_plugin("files_server").capabilities)
+    plans = {"find my logs": [caps[0]], "wrong": ["notes.create"], "nothing": []}
+
+    async def fake_plan(goal, ctx=None):
+        tasks = [SimpleNamespace(id=f"t{i}", capability=c, parameters={}, depends_on=[]) for i, c in enumerate(plans[goal])]
+        return SimpleNamespace(id="p", goal=goal, status="verified", metadata={}, verification_issues=[], tasks=tasks)
+
+    monkeypatch.setattr(orch.planner, "create_plan", fake_plan)
+    mk = lambda **b: client.post(f"{LAB}/files_server/cases", headers=admin, json=b)
+    ok = mk(name="logs", prompt="find my logs", expected_capability=caps[0]).json()
+    bad = mk(prompt="wrong", expected_capability=caps[0]).json()
+    free = mk(prompt="nothing").json()
+    assert ok["id"].startswith("case-") and ok["last_result"] is None and bad["name"] == "wrong"
+    assert mk(prompt="  ").status_code == 422
+    assert mk(prompt="x", expected_capability="notes.create").status_code == 422        # not this plugin's capability
+    assert client.post(f"{LAB}/nope/cases", headers=admin, json={"prompt": "x"}).status_code == 404
+    assert client.get(f"{LAB}/files_server/cases", headers=other).status_code == 403
+    assert len(client.get(f"{LAB}/files_server/cases", headers=admin).json()["cases"]) >= 3
+
+    out = client.post(f"{LAB}/files_server/cases/run", headers=admin, json={"case_ids": [ok["id"], bad["id"], free["id"]]}).json()
+    by = {r["case_id"]: r for r in out["results"]}
+    assert by[ok["id"]]["passed"] is True and by[bad["id"]]["passed"] is False and by[free["id"]]["passed"] is False
+    assert by[bad["id"]]["capabilities_used"] == ["notes.create"] and by[bad["id"]]["outside_plugin"] == ["notes.create"]
+    assert out["passed"] == 1 and out["total"] == 3
+    stored = {c["id"]: c for c in client.get(f"{LAB}/files_server/cases", headers=admin).json()["cases"]}
+    assert stored[ok["id"]]["last_result"]["passed"] is True and "plan" not in stored[ok["id"]]["last_result"]
+
+    for c in (ok, bad, free):
+        assert client.delete(f"{LAB}/cases/{c['id']}", headers=admin).status_code == 204
+    assert client.delete(f"{LAB}/cases/{ok['id']}", headers=admin).status_code == 404

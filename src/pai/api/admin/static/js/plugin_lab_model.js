@@ -94,3 +94,50 @@ export function matchesQuery(card, q) {
   if (!s) return true;
   return [card.id, card.description, ...card.params.map((p) => p.name)].some((x) => String(x).toLowerCase().includes(s));
 }
+
+// ---- live runs, "why did this fail?", saved cases ----
+
+export const isActive = (run) => !!run && run.status === 'running';
+
+/** Chips describing what a still-running run is doing right now (from run.live). */
+export function liveChips(run) {
+  if (!isActive(run)) return [];
+  const live = run.live || {};
+  const chips = [];
+  if (live.waiting_for_approval) chips.push({ kind: 'paused', label: 'waiting for your approval in the app' });
+  else if (live.task_status) chips.push({ kind: 'running', label: `task ${live.task_status}` });
+  else chips.push({ kind: 'running', label: 'starting…' });
+  if (live.executor_id) chips.push({ kind: 'pending', label: `executor: ${live.executor_id}` });
+  if (live.device_id) chips.push({ kind: 'pending', label: `device: ${live.device_id}` });
+  if (live.elapsed_s !== undefined && live.elapsed_s !== null) chips.push({ kind: 'pending', label: `${live.elapsed_s} s` });
+  if (live.progress !== null && live.progress !== undefined) chips.push({ kind: 'pending', label: `progress: ${typeof live.progress === 'object' ? JSON.stringify(live.progress) : live.progress}` });
+  return chips;
+}
+
+/** The "Why did this fail?" link is offered once a run ended badly and left a trace. */
+export const canExplain = (run) => !!run && !!run.trace_id && ['failed', 'waiting', 'cancelled'].includes(run.status);
+
+/** Chip for a saved case's last verdict. */
+export function caseChip(c) {
+  const r = c && c.last_result;
+  if (!r) return { kind: 'pending', label: 'not run' };
+  if (r.error) return { kind: 'failed', label: 'error' };
+  return r.passed ? { kind: 'completed', label: 'pass' } : { kind: 'failed', label: 'fail' };
+}
+
+/** One line saying what a case expects. */
+export const caseExpectation = (c) => (c && c.expected_capability ? `expects ${c.expected_capability}` : 'expects any capability of this plugin');
+
+/** "3/5 passed" for a run of cases. */
+export const casesSummary = (out) => (out && out.total ? `${out.passed}/${out.total} passed` : 'no cases run');
+
+/** Why a case failed, in a few words (for the list). */
+export function caseWhy(c) {
+  const r = c && c.last_result;
+  if (!r || r.passed) return '';
+  if (r.error) return r.error;
+  const parts = [];
+  parts.push(r.capabilities_used?.length ? `chose ${r.capabilities_used.join(', ')}` : 'chose nothing');
+  if (r.outside_plugin?.length) parts.push(`outside the plugin: ${r.outside_plugin.join(', ')}`);
+  return parts.join('; ');
+}
