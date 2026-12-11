@@ -45,6 +45,12 @@ services:
       ADMINER_DEFAULT_SERVER: pai-database
     ports:
       - "${DATABASE_ADMIN_BIND:-127.0.0.1}:${DATABASE_ADMIN_PORT:-8082}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # ./plugin_registry belongs to you (host uid) but the backend runs as uid 1000, so it could not create the package
   # folder of a new plugin in plugin_registry/.packages and silently skipped it ("Permission denied" in the log).
@@ -88,6 +94,12 @@ services:
       --reload --reload-dir /app/src --reload-dir /app/device/src --reload-dir /app/prompts
       --reload-dir /app/config --reload-dir /app/plugin_registry
       --timeout-graceful-shutdown 3
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:${PAI_PORT:-8000}/api/v1/system/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s      # first start takes about a minute
 
   pai-device:
     build:
@@ -108,6 +120,12 @@ services:
       - ./device/src:/app/device/src:ro
       - pai-device:/home/pai/.pai
     command: ["--reload"]
+    healthcheck:   # the device has no port: a connected agent writes http.log on every heartbeat
+      test: ["CMD-SHELL", "test -n \"$$(find /home/pai/.pai/logs/http.log -mmin -5 2>/dev/null)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   # PAI-managed cloud servers (profile cloud-servers, off by default). The ONLY service that holds the Docker socket
   # (root-equivalent on this machine): the backend asks it over HTTP + PAI_PROVISIONER_TOKEN and it enforces image, limits,
@@ -155,10 +173,10 @@ services:
       HF_TOKEN: ${HF_TOKEN:-}
     volumes:
       - ./models:/root/.cache/huggingface        # weights are downloaded once (about 20 GB)
-    ports: ["127.0.0.1:8001:8000"]               # host only: no auth unless LLM_API_KEY is set
+    ports: ["${LLM_BIND:-127.0.0.1}:8001:8000"]   # LLM_BIND=<host ip> to reach it from the network; set LLM_API_KEY too
     ipc: host
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/v1/models')"]
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
       interval: 15s
       timeout: 5s
       retries: 40
