@@ -40,6 +40,8 @@ SERVER_DEVICE = "self"
 LIST_PRODUCERS: Dict[str, str] = {
     "files.list": "/entries",
 }
+#: wording the planner looks for to give this mistake ONE targeted retry, then ask the user (see planner.create_plan).
+LISTING_AS_FILES = "cannot take the listing"
 _ENTRY = re.compile(r"^/entries/(\d+)$")
 _ART_ID = re.compile(r"^art_[0-9a-f]{16}$")
 
@@ -119,6 +121,13 @@ def file_reference_problem(producer: Optional[str], consumer: str, param: str, p
         if param not in PATH_LIKE_PARAMETERS:
             return None                                   # a plain text parameter reads the entry as text
         return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted({*PRODUCERS, *SERVER_PRODUCERS}))}) or one entry of a files.list, not other text"
+    if producer in LIST_PRODUCERS and (is_file_param(consumer, param) or param in PATH_LIKE_PARAMETERS):
+        # The whole listing (or `*`, a details line ...) as a file parameter: the model's usual mistake is
+        # files.read_many with paths = /entries (trace 6faad075). Say what works instead of the generic text.
+        return (f"{param!r} of {consumer} {LISTING_AS_FILES} {pointer or '(the whole result)'!r} of a {producer}: a listing "
+                "gives ONE file at a time ({\"$ref\": {\"task\": \"<id>\", \"path\": \"/entries/0\"}}, to a parameter "
+                "that names one file). To read or search the files a listing chose (\"the 3 largest logs\"), drop the "
+                "listing and use ONE files.grep with glob, sort and max_files; otherwise write the paths in the plan")
     path = PRODUCERS.get(producer or "", SERVER_PRODUCERS.get(producer or ""))
     if consumer == "transfer.send" and param == "path":
         if producer in SERVER_PRODUCERS and pointer in ("", SERVER_PRODUCERS[producer]):

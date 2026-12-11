@@ -543,3 +543,12 @@ What is still to do from it (details in `TODO.md`, "Task data flow"): fan-out st
 - **Fix.** Both functions unwrap the envelope first (`_unwrap`, built on `_device_data` from `references.py`). Un-enveloped output is unchanged. Tests: `tests/planning/test_task_references_files.py::test_handles_are_found_inside_the_device_envelope` and `::test_files_grep_takes_each_entry_of_an_enveloped_files_list` (both fail without the fix).
 - **User message.** `tasks/user_errors.py` maps `reference_*` and `references_disabled` errors to the code `plan_reference_error`: "an internal problem, not your fault" (`tests/tasks/test_user_errors.py`).
 - **Where the error is traceable.** The failing span now has `error_origin` / `code_refs` ([tracing_architecture.md](../../07_observability/tracing_architecture.md)).
+
+## 31. Implementation notes: a whole listing as a file parameter (trace 6faad075)
+
+- **Mistake.** The planner passed `{"$ref": {"task": "task_1", "path": "/entries"}}` as `paths` of `files.read_many`. A listing gives ONE file at a time (`/entries/N`, section 6); the whole list, `/entries/*` and `/details` are refused for file parameters. The rule was right; the message was the generic "takes a file from an earlier task ... not text", which omits what works. The prompt already forbids it and gives the exact goal as the `files.grep` example, so the model ignored the prompt (the `files.read_many` manifest description said nothing about written paths).
+- **Message.** `artifacts.file_reference_problem` now answers a `files.list` reference that is not `/entries/N`, to a file or path-like parameter, with `LISTING_AS_FILES` text: one entry at a time, or ONE `files.grep` with `glob`, `sort`, `max_files`, otherwise written paths.
+- **Retry.** `Planner.create_plan` treats it like the "path from text" case: ONE replan whose feedback is that message (not the "use agent.start or ask" text), then the user is asked (`chat.ask`, `asked: file_choice`), so there are never three identical slow rejections (trace fdd8b216).
+- **Plugin.** `files_server` 1.1.4: the `files.read_many` description and its `paths` description say the paths are written in the plan and not taken from a `files.list`. 1.1.3 is unchanged (released versions are immutable).
+- Not done: accepting `/entries/*` for array file parameters (would let `read_many` take a listing's files; needs a security decision).
+- Tests: `tests/planning/test_task_references_files.py` (hint, one entry still accepted), `tests/planning/test_plan_coverage.py` (one targeted retry, then ask).

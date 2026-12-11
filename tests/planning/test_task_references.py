@@ -371,7 +371,7 @@ def test_one_entry_of_a_files_list_is_a_file_on_the_listing_device():
     assert file_reference_problem("files.list", "text.summarize", "text", "/entries/0") is None      # plain text parameter
     assert file_reference_problem("files.list", "shell.exec", "command", "/entries/0") is None      # (refs to shell are denied elsewhere)
     assert "names a file" in file_reference_problem("files.list", "files.write", "path", "/entries/0")  # path-like, not a file parameter
-    assert "takes a file from an earlier task" in file_reference_problem("files.list", "files.grep", "path", "/entries")
+    assert "ONE file at a time" in file_reference_problem("files.list", "files.grep", "path", "/entries")   # the whole listing: names what works
     h = file_from_output("files.list", out, "dev", "task_1")
     assert listing_entry_handle(h, out, "/entries/0").path == "/data/pai/a.log"
     assert listing_entry_handle(h, out, "/entries/1").path == "/data/pai/x/b.log"

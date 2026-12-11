@@ -238,3 +238,15 @@ def test_files_grep_takes_each_entry_of_an_enveloped_files_list():
     assert out.status == "completed", out
     assert [tm.ran[f"task_{i}"].parameters["path"] for i in (2, 3, 4)] == [
         "/data/pai/app/server.log", "/data/pai/app/worker.log", "/data/pai/db/postgres.log"]
+
+
+@pytest.mark.parametrize("pointer", ["/entries", "/entries/*", "/details"])
+def test_a_whole_listing_for_read_many_gets_a_hint_that_names_what_works(pointer):
+    """Trace 6faad075: files.read_many with paths = /entries was refused with a generic 'not text' message."""
+    msg = file_reference_problem("files.list", "files.read_many", "paths", pointer)
+    assert msg and "files.grep" in msg and "/entries/0" in msg and "max_files" in msg
+    assert "names a file, so it takes a file from an earlier task" not in msg   # not the ask-the-user path of the planner
+
+
+def test_one_entry_of_a_listing_is_still_accepted_for_a_file_parameter():
+    assert file_reference_problem("files.list", "files.read", "path", "/entries/0") is None
