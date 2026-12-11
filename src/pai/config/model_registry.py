@@ -122,6 +122,10 @@ class ModelRegistry(BaseModel):
         """model -> the reasoning_effort values it accepts (only models that declare any)."""
         return {n: tuple(m.reasoning_efforts) for n, m in self.llm.items() if m.reasoning_efforts}
 
+    def context_windows(self) -> Dict[str, int]:
+        """model name -> context_length, for the models that declare one (the token budget's second source)."""
+        return {n: m.context_length for n, m in self.llm.items() if m.context_length}
+
     def find_llm(self, name: Optional[str]) -> Optional[LLMModelInfo]:
         return self.llm.get(name or "") or self.embeddings.get(name or "") or self.decision.get(name or "")
 

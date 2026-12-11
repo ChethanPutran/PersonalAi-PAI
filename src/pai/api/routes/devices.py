@@ -16,6 +16,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.responses import JSONResponse
+from starlette.websockets import WebSocketState
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -930,6 +931,15 @@ async def device_websocket(websocket: WebSocket, device_id: str):
 
     except WebSocketDisconnect:
         logger.info("Device WebSocket disconnected: %s", device_id)
+
+    except RuntimeError as exc:
+        # Starlette: 'Cannot call "send" once a close message has been sent.' A newer
+        # socket for the same device replaced this one (attach_connection closes the old
+        # connection) while we were still sending the setup frames: a reconnect race, not a fault.
+        if "close message" in str(exc) or websocket.client_state != WebSocketState.CONNECTED:
+            logger.info("Device %s: socket closed during setup (replaced by a newer connection)", device_id)
+        else:
+            logger.exception("WebSocket error for device %s", device_id)
 
     except Exception:
         logger.exception("WebSocket error for device %s", device_id)

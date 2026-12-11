@@ -26,6 +26,7 @@ from pai.agent.protocol import (ProtocolError, ToolCall, canonical_reply, escape
                                 parse_reply, wrap_observation)
 from pai.agent.run import AgentRun
 from pai.agent.tools import CONTROL_TOOLS, ToolContext, control_schema, validate_args
+from pai.llm.context_window import ContextFull, PromptTooLarge
 from pai.llm.models import LLMMessage
 from pai.observability.tracer import get_tracer
 
@@ -192,6 +193,8 @@ class ReactLoop:
                 last = exc
                 logger.warning("agent {} LLM call failed (attempt {}): {}", run.id, attempt + 1, exc)
                 await run.emit(AgentEventKind.ERROR, category="llm", error=f"{type(exc).__name__}: {exc}"[:300])
+                if isinstance(exc, (PromptTooLarge, ContextFull)):
+                    break                    # the same prompt will not fit on the next try
                 if attempt < lim.llm_retries:
                     await self._sleep(min(2 ** attempt, 5))
         await run.fail(f"llm_error: {type(last).__name__}: {last}"[:300])

@@ -122,6 +122,8 @@
 | PAI-MEM-004 | [Recall for Prompts](05_memory_and_context/recall_for_prompts.md) | Approved | Implemented |
 | PAI-MEM-005 | [Memory Stores](05_memory_and_context/memory_stores.md) | Approved | Implemented |
 | PAI-MEM-006 | [Memory Isolation and Poisoning: Deep Audit](05_memory_and_context/memory_isolation_deep_audit.md) | Approved | Audit of an implemented feature |
+| PAI-MEM-007 | [Prompt Shrinking](05_memory_and_context/prompt_shrinking.md) | Proposed | Not implemented |
+| PAI-MEM-008 | [Rolling Conversation Summary](05_memory_and_context/rolling_conversation_summary.md) | Proposed | Not implemented |
 
 ### 06 Executors
 | ID | Document | Design status | Implementation status |
@@ -177,6 +179,7 @@
 | PAI-LLM-006 | [Media Generation (image, speech, video)](10_llm_and_voice/media_generation.md) | Approved | Verified against fake HTTP |
 | PAI-LLM-007 | [Hybrid camera awareness plan](10_llm_and_voice/camera_awareness_plan.md) | Proposed | Not audited |
 | PAI-LLM-008 | [LLM, Voice and Generation Robustness: Deep Audit](10_llm_and_voice/llm_robustness_audit.md) | Approved | Audit of implemented features |
+| PAI-LLM-009 | [Token Budget and Context-Window Guard](10_llm_and_voice/token_budget_and_context_guard.md) | Approved | Implemented (step 5 admin highlight pending) |
 
 ### 11 Agents And Automation
 | ID | Document | Design status | Implementation status |

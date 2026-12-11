@@ -21,7 +21,7 @@ from pai.config.models.generation import GenerationConfig
 from pai.config.models.maps import MapsConfig
 from pai.config.models.ocr import OcrConfig
 from pai.config.models.web_search import NotesConfig, WebSearchConfig
-from pai.config.models.llm import LLMCostConfig, LLMProviderConfig, ModelPrice
+from pai.config.models.llm import LLMContextConfig, LLMCostConfig, LLMProviderConfig, ModelPrice
 from pai.config.models.memory import MemoryConfig
 from pai.config.models.plugin import PluginConfig
 from pai.config.models.executor import ExecutorConfig
@@ -180,6 +180,7 @@ class Config(BaseSettings):
     # The model registry: which models exist, their capabilities and prices (config/models.yaml).
     models_file: str = "config/models.yaml"
     llm_cost: LLMCostConfig = Field(default_factory=LLMCostConfig)
+    llm_context: LLMContextConfig = Field(default_factory=LLMContextConfig)   # token budget per call (pai.llm.context_window)
     generation: GenerationConfig = Field(default_factory=GenerationConfig)  # image/audio/video generation (pai.generation)
     ocr: OcrConfig = Field(default_factory=OcrConfig)                       # document.ocr (pai.documents.ocr)
     maps: MapsConfig = Field(default_factory=MapsConfig)                    # maps built-in plugin (pai.maps)

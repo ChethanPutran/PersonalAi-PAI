@@ -12,6 +12,7 @@ from pai.core.lifecycle import Lifecycle
 from pai.utils.structured import parse_structured
 from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, USER_PROMPT, estimate_tokens, prompt_breakdown
 from pai.llm.models import LLMMessage, LLMRequest
+from pai.llm.context_window import CONTEXT_FULL, ContextFull
 from pai.llm.provider import LLMProvider
 from pai.llm.router import LLMRouter
 from pydantic import BaseModel, Field
@@ -500,6 +501,15 @@ class GoalDecomposer(Lifecycle):
                     max_tokens=budget,
                     breakdown=prompt_tokens_by_part,
                 ), route="planner")
+                if llm_response.finish_reason == "length" \
+                        and (llm_response.metadata or {}).get("truncation") == CONTEXT_FULL:
+                    # The model's context window was full, not its output cap: a bigger max_tokens cannot help.
+                    span.set_error("llm_context_full")
+                    raise ContextFull(
+                        "The planner prompt filled the model's context window, so the plan was cut off "
+                        "(a larger max_tokens does not help). Shorten the request, show fewer capabilities, "
+                        "or raise the model server's context length (and llm_context.windows)."
+                    )
                 if llm_response.finish_reason == "length":
                     # Reasoning ate the budget: retry once with double before giving up.
                     budget *= 2

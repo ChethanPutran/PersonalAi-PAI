@@ -36,6 +36,7 @@ or confirm actions (security), or own the prompts (`prompts/`).
 | [vision_image_describe.md](vision_image_describe.md) | PAI-LLM-005 | `image.describe` | Approved (as built) | Verified against fakes |
 | [media_generation.md](media_generation.md) | PAI-LLM-006 | image / speech / video generation | Approved (as built) | Verified against fakes |
 | [camera_awareness_plan.md](camera_awareness_plan.md) | PAI-LLM-007 | Hybrid camera awareness plan (moved from `docs/`) | Proposed | Not audited |
+| [token_budget_and_context_guard.md](token_budget_and_context_guard.md) | PAI-LLM-009 | Per-route context window, prompt + output budget in `LLMRouter`, `PromptTooLarge` | Approved | Implemented (admin Traces highlight pending) |
 | [llm_robustness_audit.md](llm_robustness_audit.md) | PAI-LLM-008 | Usage-limit race, stream cost loss, provider error paths, key echo, voice limit/confirmation, generation cost | Approved (audit record) | Verified against a localhost fake; limit race (High) open |
 
 ## Related ADRs
