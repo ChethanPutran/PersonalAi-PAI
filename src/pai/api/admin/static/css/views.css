@@ -319,3 +319,28 @@ tr.plab-row:hover, tr.plab-row:focus-visible { background: var(--bg-2); }
 .plab-why { display: flex; flex-direction: column; gap: var(--s-2); }
 .plab-why .why-headline { font-weight: 600; }
 .plab-link { color: var(--accent); }
+
+/* ---- Devices: routing shadow (resource scorer) card ---- */
+.rs-card { padding: var(--s-5); display: flex; flex-direction: column; gap: var(--s-4); margin-bottom: var(--s-4); }
+.rs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-4); }
+.rs-head h3 { margin: 0 0 var(--s-1); font-size: var(--fs-md, 1rem); letter-spacing: .04em; }
+.rs-sub { margin: 0; color: var(--text-dim); font-size: var(--fs-sm); max-width: 70ch; line-height: 1.5; }
+.rs-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s-3); }
+.rs-kpi { padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-left: 3px solid var(--line-strong); border-radius: var(--r-md); background: var(--bg-1); cursor: help; }
+.rs-kpi.ok { border-left-color: var(--ok); }
+.rs-kpi.warn { border-left-color: var(--warn); }
+.rs-kpi-value { font-size: var(--fs-xl, 1.5rem); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.rs-kpi.ok .rs-kpi-value { color: var(--ok); }
+.rs-kpi.warn .rs-kpi-value { color: var(--warn); }
+.rs-kpi-label { margin-top: var(--s-1); color: var(--text-faint); font-size: var(--fs-xs); letter-spacing: .08em; text-transform: uppercase; }
+.rs-pen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.rs-pen-label { color: var(--text-dim); font-size: var(--fs-sm); margin-right: var(--s-1); }
+.rs-pen-chip { display: inline-flex; align-items: center; padding: 0 var(--s-3); height: var(--chip-h, 22px); margin: 0 var(--s-1) 0 0; border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn); font-size: var(--fs-xs); white-space: nowrap; }
+.rs-pen-chip b { margin-left: var(--s-2); }
+.rs-pen-note { margin-left: auto; font-size: var(--fs-xs); }
+.rs-table-title { margin: var(--s-2) 0 0; font-size: var(--fs-xs); color: var(--text-dim); text-transform: uppercase; letter-spacing: .1em; }
+.rs-table { border: 1px solid var(--line); border-radius: var(--r-md); overflow: auto; }
+.rs-table tr.rs-stressed { box-shadow: inset 3px 0 0 var(--warn); }
+.rs-table td.rs-pens { white-space: normal; min-width: 11rem; }
+.rs-table td.rs-differs { color: var(--warn); font-weight: 600; }
+@media (max-width: 720px) { .rs-head { flex-direction: column; } .rs-pen-note { margin-left: 0; flex-basis: 100%; } }

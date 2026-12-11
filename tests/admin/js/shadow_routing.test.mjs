@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { kpis, recentRows, deviceName, penaltyText } from '../../../src/pai/api/admin/static/js/shadow_routing.js';
+import { kpis, recentRows, deviceName, penaltyText, penaltyChips, sameKind, outcomeKind } from '../../../src/pai/api/admin/static/js/shadow_routing.js';
 
 const summary = {
   decisions: 40, scored: 10, free_choice_pct: 25, agreement_pct: 70, agree: 7, disagree: 3, some_no_data: 4, all_no_data: 1,
@@ -44,4 +44,19 @@ test('recent rows carry names, outcome and the penalties of the router pick', ()
 test('penaltyText sorts by count', () => {
   assert.equal(penaltyText(summary), 'cpu high ×5, memory low ×2');
   assert.equal(penaltyText({}), 'none');
+});
+
+test('kpi tones flag what needs a look and stay neutral without data', () => {
+  const t = (sum) => Object.fromEntries(kpis(sum).map((x) => [x.label, x.tone]));
+  assert.deepEqual([t(summary)['Scorer agrees'], t(summary)['Stressed choices'], t(summary)['Missing data'], t(summary)['Failed tasks']], ['', 'warn', 'warn', 'warn']);
+  assert.equal(t({ agreement_pct: 90 })['Scorer agrees'], 'ok');
+  assert.equal(t({ agreement_pct: 40 })['Scorer agrees'], 'warn');
+  assert.ok(Object.values(t({})).every((x) => x === ''));
+});
+
+test('penalty chips are sorted by count, and the same/outcome chips pick a kind', () => {
+  assert.deepEqual(penaltyChips(summary), [{ label: 'cpu high', count: 5 }, { label: 'memory low', count: 2 }]);
+  assert.deepEqual(penaltyChips({}), []);
+  assert.deepEqual([sameKind({ agrees: true }), sameKind({ agrees: false, stressed: true }), sameKind({ agrees: false })], ['completed', 'paused', 'pending']);
+  assert.deepEqual([outcomeKind('ok'), outcomeKind('failed: timeout'), outcomeKind('—')], ['completed', 'failed', 'pending']);
 });

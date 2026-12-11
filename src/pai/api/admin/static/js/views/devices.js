@@ -3,7 +3,7 @@ import { h, clear, patchInto } from '../dom.js';
 import { btn, statusChip, confirmDialog, errorState, pageHead, modal } from '../ui.js';
 import { barChart, lineChart } from '../charts.js';
 import { downsample, chartSpecs, fmtBytes, fmtRate, fmtPct } from '../device_resources.js';
-import { kpis, recentRows, penaltyText } from '../shadow_routing.js';
+import { kpis, recentRows, penaltyChips, sameKind, outcomeKind } from '../shadow_routing.js';
 import { api } from '../api.js';
 import { fmtDateTime, humanDuration } from '../format.js';
 
@@ -137,7 +137,7 @@ async function openDetail(d, ctx) {
 
 export async function mount(container, ctx) {
   const body = h('div', { class: 'card' });
-  const routing = h('div', { class: 'card', id: 'routing-shadow' });
+  const routing = h('div', { class: 'card rs-card', id: 'routing-shadow' });
   container.append(h('div', { class: 'page' }, pageHead('Devices', 'Phones, desktops and servers registered with this backend.', btn('Refresh', { ic: 'refresh', onclick: () => { ctx.adminData.refresh(); loadRouting(); } })), routing, body));
 
   // Shadow-mode resource scorer (design_docs/01_orchestration/resource_aware_routing.md): what the reported resources
@@ -149,21 +149,31 @@ export async function mount(container, ctx) {
       const x = await api('GET', '/system/routing/shadow');
       const devices = (ctx.adminData.get().data || {}).devices || [];
       clear(routing);
-      routing.append(h('h3', {}, 'Routing: resource scorer'),
-        h('div', { class: 'faint' }, x.mode === 'shadow'
-          ? 'Records which device the reported CPU, memory, battery and network figures would pick, beside the device the router picked. It never changes routing.'
-          : 'Off. Set orchestration.resource_routing to "shadow" and restart to start recording.'));
-      if (x.mode !== 'shadow') return;
-      routing.append(h('dl', { class: 'kv' }, kpis(x).flatMap((k) => [h('dt', { title: k.hint }, k.label), h('dd', { title: k.hint }, k.value)])));
-      routing.append(h('div', { class: 'faint' }, `Penalties on the router's picks: ${penaltyText(x)}. Counts reset when the backend restarts.`));
+      const shadow = x.mode === 'shadow';
+      routing.append(h('div', { class: 'rs-head' },
+        h('div', {}, h('h3', {}, 'Routing: resource scorer'),
+          h('p', { class: 'rs-sub' }, shadow
+            ? 'Records which device the reported CPU, memory, battery and network figures would pick, beside the device the router picked. It never changes routing.'
+            : 'Off. Set orchestration.resource_routing to "shadow" and restart to start recording.')),
+        statusChip(shadow ? 'running' : 'offline', shadow ? 'shadow mode' : 'off')));
+      if (!shadow) return;
+      routing.append(h('div', { class: 'rs-kpis' }, kpis(x).map((k) => h('div', { class: `rs-kpi${k.tone ? ` ${k.tone}` : ''}`, title: k.hint },
+        h('div', { class: 'rs-kpi-value' }, k.value), h('div', { class: 'rs-kpi-label' }, k.label)))));
+      const pens = penaltyChips(x);
+      routing.append(h('div', { class: 'rs-pen' }, h('span', { class: 'rs-pen-label' }, "Penalties on the router's picks"),
+        pens.length ? pens.map((p) => h('span', { class: 'rs-pen-chip' }, p.label, h('b', {}, `×${p.count}`))) : h('span', { class: 'faint' }, 'none'),
+        h('span', { class: 'faint rs-pen-note' }, 'Counts reset when the backend restarts.')));
       const rows = recentRows(x, devices);
       if (!rows.length) { routing.append(h('div', { class: 'empty-inline' }, 'No decision with a real choice between devices yet.')); return; }
-      routing.append(h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
-        h('thead', {}, h('tr', {}, ['When', 'Capability', 'Router picked', 'Scorer would pick', 'Same?', 'Outcome', 'Penalties on router pick'].map((c) => h('th', { scope: 'col' }, c)))),
-        h('tbody', {}, rows.map((r) => h('tr', {},
-          h('td', { title: r.at || '' }, fmtDateTime(r.at)), h('td', {}, h('code', {}, r.capability)), h('td', {}, r.router), h('td', {}, r.scorer),
-          h('td', {}, statusChip(r.agrees ? 'online' : 'unknown', r.agrees ? 'same' : (r.stressed ? 'differs (stressed)' : 'differs'))),
-          h('td', {}, r.outcome), h('td', {}, r.penalties.length ? r.penalties.join(', ').replace(/_/g, ' ') : '—')))))));
+      routing.append(h('h4', { class: 'rs-table-title' }, 'Recent decisions'),
+        h('div', { class: 'table-wrap rs-table' }, h('table', { class: 'data' },
+        h('thead', {}, h('tr', {}, ['When', 'Capability', 'Router picked', 'Scorer would pick', 'Same?', 'Outcome', 'Router penalties'].map((c) => h('th', { scope: 'col' }, c)))),
+        h('tbody', {}, rows.map((r) => h('tr', { class: r.stressed ? 'rs-stressed' : null },
+          h('td', { title: r.at || '' }, fmtDateTime(r.at)), h('td', {}, h('code', {}, r.capability)), h('td', {}, r.router),
+          h('td', { class: r.agrees ? null : 'rs-differs' }, r.scorer),
+          h('td', {}, statusChip(sameKind(r), r.agrees ? 'same' : (r.stressed ? 'differs (stressed)' : 'differs'))),
+          h('td', {}, r.outcome === '—' ? h('span', { class: 'faint' }, '—') : statusChip(outcomeKind(r.outcome), r.outcome)),
+          h('td', { class: 'rs-pens' }, r.penalties.length ? r.penalties.map((p) => h('span', { class: 'rs-pen-chip' }, p.replace(/_/g, ' '))) : h('span', { class: 'faint' }, '—'))))))));
     } catch (e) { clear(routing); routing.append(errorState(e, loadRouting)); }
   }
   loadRouting();
