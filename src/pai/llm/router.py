@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import contextlib
 import time
 from dataclasses import dataclass
@@ -79,6 +80,32 @@ class ModelRoute:
         """
     provider: str
     model: Optional[str] = None
+
+
+def _limited_call(fn):
+    """Usage limit with a held reserve for a coroutine method of LLMRouter."""
+    @functools.wraps(fn)
+    async def wrapper(self, *args, **kwargs):
+        user, held = await self._reserve_usage()
+        try:
+            return await fn(self, *args, **kwargs)
+        finally:
+            self._release_usage(user, held)
+    return wrapper
+
+
+def _limited_stream(fn):
+    """Same for an async generator: the reserve is held until the stream ends or is closed."""
+    @functools.wraps(fn)
+    async def wrapper(self, *args, **kwargs):
+        user, held = await self._reserve_usage()
+        try:
+            async with contextlib.aclosing(fn(self, *args, **kwargs)) as chunks:
+                async for chunk in chunks:
+                    yield chunk
+        finally:
+            self._release_usage(user, held)
+    return wrapper
 
 
 class LLMRouter:
@@ -254,12 +281,19 @@ class LLMRouter:
     # ------------------------------------------------------------------
     # Streaming
     # ------------------------------------------------------------------
-    async def _enforce_usage_limit(self) -> None:
-        """Refuse the call if the user it is for has used up their limit (system work has no user: not limited)."""
+    async def _reserve_usage(self) -> tuple[Optional[str], float]:
+        """Refuse the call if the user it is for has used up their limit, else hold a reserve until it ends
+        (system work has no user: not limited)."""
         user = current_user.get()
         if user and self.usage_guard is not None:
-            await self.usage_guard.check(user)
+            return user, await self.usage_guard.reserve(user)
+        return None, 0.0
 
+    def _release_usage(self, user: Optional[str], held: float) -> None:
+        if user and held and self.usage_guard is not None:
+            self.usage_guard.release(user, held)
+
+    @_limited_stream
     async def stream_request(
         self,
         request: LLMRequest,
@@ -267,7 +301,6 @@ class LLMRouter:
         route: Optional[str] = None,
     ) -> AsyncIterator[LLMStreamChunk]:
         """Stream a pre-built LLMRequest (same routing rules as ``generate_request``)."""
-        await self._enforce_usage_limit()
         selected_route = self.resolve_route(route)
         provider = self.get_provider(selected_route.provider)
         if not request.model:
@@ -320,6 +353,7 @@ class LLMRouter:
     # ------------------------------------------------------------------
     # Generation
     # ------------------------------------------------------------------
+    @_limited_call
     async def generate_request(
         self,
         request: LLMRequest,
@@ -334,7 +368,6 @@ class LLMRouter:
         assembled an LLMRequest and doesn't want the router's defaults
         applied on top.
         """
-        await self._enforce_usage_limit()
         tracer = get_tracer()
         selected_route = self.resolve_route(route)
         provider = self.get_provider(selected_route.provider)
@@ -366,6 +399,7 @@ class LLMRouter:
                 span.set_error(f"{type(exc).__name__}: {exc}")
                 raise
 
+    @_limited_call
     async def generate(
         self,
         messages: list[LLMMessage],
@@ -376,7 +410,6 @@ class LLMRouter:
         max_tokens: Optional[int] = 1000,
         **extra,
     ) -> LLMResponse:
-        await self._enforce_usage_limit()
         tracer = get_tracer()
 
         selected_route = self.resolve_route(route)

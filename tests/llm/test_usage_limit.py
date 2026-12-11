@@ -103,7 +103,7 @@ async def test_router_refuses_the_users_call_but_not_system_work(session_factory
     t = CostTracker()
     spend(t, "r", 2.0)
     router = NS(usage_guard=UsageGuard(t, session_factory))
-    enforce = lambda: LLMRouter._enforce_usage_limit(router)       # noqa: E731
+    enforce = lambda: LLMRouter._reserve_usage(router)       # noqa: E731
     await enforce()                                                # no user in context: system work, allowed
     token = current_user.set("r")
     try:
@@ -117,4 +117,45 @@ async def test_router_refuses_the_users_call_but_not_system_work(session_factory
         await enforce()                                            # another account is fine
     finally:
         current_user.reset(token)
-    assert await LLMRouter._enforce_usage_limit(NS(usage_guard=None)) is None      # no guard configured: no limits
+    assert await LLMRouter._reserve_usage(NS(usage_guard=None)) == (None, 0.0)      # no guard configured: no limits
+
+
+@pytest.mark.asyncio
+async def test_concurrent_calls_cannot_all_pass_the_same_precheck(session_factory):
+    """10 simultaneous 0.20 USD calls against a 0.50 USD limit: the reserve keeps total spend bounded."""
+    import asyncio
+    await add_user(session_factory, "burst", limit=0.5)
+    t = CostTracker()
+    g = UsageGuard(t, session_factory, reserve_usd=0.20)
+    ok = refused = 0
+
+    async def call():
+        nonlocal ok, refused
+        try:
+            held = await g.reserve("burst")
+        except UsageLimitExceeded:
+            refused += 1
+            return
+        try:
+            await asyncio.sleep(0.01)                       # the provider call
+            spend(t, "burst", 0.20)
+            ok += 1
+        finally:
+            g.release("burst", held)
+
+    await asyncio.gather(*[call() for _ in range(10)])
+    total = t.user_usage("burst")["cost_usd"]
+    assert total <= 0.5 + 0.20 + 1e-9 and ok < 10 and refused >= 1
+    assert g._pending == {}                                  # every reserve was released
+
+
+@pytest.mark.asyncio
+async def test_reserve_is_released_on_failure_and_unlimited_users_hold_nothing(session_factory):
+    await add_user(session_factory, "f", limit=1.0)
+    await add_user(session_factory, "free")
+    g = UsageGuard(CostTracker(), session_factory, reserve_usd=0.3)
+    assert await g.reserve("free") == 0.0
+    held = await g.reserve("f")
+    assert g._pending["f"] == 0.3
+    g.release("f", held)                                     # the call failed: nothing recorded
+    assert g._pending == {}

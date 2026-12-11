@@ -70,3 +70,33 @@ async def test_vector_store_adds_and_finds_a_document(tmp_path):
     finally:
         await vs.shutdown()
     assert len(results) >= 1
+
+
+async def test_two_users_can_write_the_same_preference_key(tmp_path):
+    ltm = LongTermMemory(LongTermMemoryConfig(db_url=f"sqlite+aiosqlite:///{tmp_path / 'long.db'}"))
+    await ltm.initialize()
+    await ltm.set_preference("theme", "dark", user_id="a")
+    await ltm.set_preference("theme", "light", user_id="b")
+    assert (await ltm.get_preference_record("theme", user_id="a")).content == "dark"
+    assert (await ltm.get_preference_record("theme", user_id="b")).content == "light"
+    await ltm.set_preference("theme", "blue", user_id="a")                 # update, not a duplicate
+    assert (await ltm.get_preference_record("theme", user_id="a")).content == "blue"
+    await ltm.shutdown()
+
+
+async def test_legacy_global_unique_key_is_migrated_and_idempotent(tmp_path):
+    import aiosqlite
+    path = tmp_path / "old.db"
+    async with aiosqlite.connect(path) as c:
+        await c.execute("CREATE TABLE memories (id TEXT PRIMARY KEY, key TEXT NOT NULL UNIQUE, value TEXT NOT NULL, "
+                        "user_id TEXT, importance REAL NOT NULL DEFAULT 0.5, created_at TEXT NOT NULL, "
+                        "updated_at TEXT NOT NULL, metadata TEXT NOT NULL DEFAULT '{}')")
+        await c.execute("INSERT INTO memories VALUES ('1','theme','\"dark\"','a',0.8,'2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00','{}')")
+        await c.commit()
+    for _ in range(2):                                                      # second start: nothing to migrate
+        ltm = LongTermMemory(LongTermMemoryConfig(db_url=f"sqlite+aiosqlite:///{path}"))
+        await ltm.initialize()
+        await ltm.set_preference("theme", "light", user_id="b")
+        assert (await ltm.get_preference_record("theme", user_id="a")).content == "dark"
+        assert (await ltm.get_preference_record("theme", user_id="b")).content == "light"
+        await ltm.shutdown()
