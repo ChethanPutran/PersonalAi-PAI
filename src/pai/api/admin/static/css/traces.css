@@ -123,6 +123,7 @@ pre.jt-multi { margin: var(--s-0) 0 var(--s-0) 0; padding: var(--s-2); border-le
 .why-muted { color: var(--text-dim); }
 .why-evidence { margin: var(--s-2) 0; padding-left: var(--s-5); font-family: var(--font-mono); font-size: var(--fs-xs); }
 .stat-chip.good { border-color: rgba(61, 220, 151, 0.5); color: var(--ok); }
+.stat-chip.warn { border-color: rgba(255, 179, 0, 0.55); color: var(--warn); }
 .hl-good { color: var(--ok); font-weight: 600; } .hl-warn { color: var(--warn, var(--danger)); font-weight: 600; }
 .shown-caps summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-xs); }
 .shown-caps .shown-family { margin-top: var(--s-1); font-size: var(--fs-xs); word-break: break-word; }

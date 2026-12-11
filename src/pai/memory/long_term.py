@@ -277,8 +277,11 @@ class LongTermMemory:
             user_id=user_id,
             limit=limit,
         ) as span:
+            t_conn = time.perf_counter()
             conn = await self._check_connection()
+            span.set_attribute("connect_ms", round((time.perf_counter() - t_conn) * 1000, 1))
             tokens = keyword_tokens(query)
+            span.set_attribute("keyword_count", len(tokens))
             t0 = time.perf_counter()
             if tokens:
                 clause = " OR ".join(
@@ -303,7 +306,11 @@ class LongTermMemory:
                     """,
                     (user_id, limit * 3),
                 )
+            span.set_attribute("execute_ms", round((time.perf_counter() - t0) * 1000, 1))
+            t_fetch = time.perf_counter()
             rows = list(await cursor.fetchall())
+            span.set_attribute("fetch_ms", round((time.perf_counter() - t_fetch) * 1000, 1))
+            span.set_attribute("row_count", len(rows))
             records = [r for r in map(self._row_to_record, rows)
                        if not r.metadata.get("quarantined")][:limit]
             span.set_attribute("result_count", len(records))

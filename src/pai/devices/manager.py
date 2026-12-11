@@ -27,7 +27,7 @@ from pai.devices.utils import _normalize_status, _device_summary
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.observability import frames as frame_trace
-from pai.observability.tracer import get_tracer
+from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.storage.repositories.device import DeviceRepository
 from pai.common.manager import Manager
 
@@ -620,8 +620,8 @@ class DeviceManager(Manager):
             await self._expire_stale_presence(devices)
 
             span.set_attribute("count", len(devices))
-            span.set_attribute(
-                "devices",
+            set_attribute_once(
+                span, "devices",
                 [
                     _device_summary(d, connected=d.id in self._connections)
                     for d in devices
@@ -989,13 +989,16 @@ class DeviceManager(Manager):
             result = await connection.send(payload)
             duration_ms = (time.perf_counter() - t0) * 1000
 
-            tracer.log_tool_call(
-                capability=capability,
-                plugin=plugin,
-                device_id=device_id,
-                result=result,
-                duration_ms=duration_ms,
-            )
+            if payload.get("type") != "invoke":
+                # `result` here is only the WebSocket send acknowledgement. An invoke's real output is recorded by
+                # DeviceExecutor when the device's result frame arrives (tracing.tool_results decides how much).
+                tracer.log_tool_call(
+                    capability=capability,
+                    plugin=plugin,
+                    device_id=device_id,
+                    result=result,
+                    duration_ms=duration_ms,
+                )
 
             await self.registry.heartbeat(device_id)
             await self._touch_device(device_id)

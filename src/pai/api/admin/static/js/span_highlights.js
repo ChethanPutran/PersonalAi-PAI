@@ -57,6 +57,21 @@ export function promptRows(a = {}) {
   return rows;
 }
 
+const kb = (n) => (n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`);
+
+/** Large values this span writes that another span of the same trace already holds (`trace_warnings`, set by the tracer). */
+export function repeatRows(a = {}) {
+  const warnings = Array.isArray(a.trace_warnings) ? a.trace_warnings.filter((w) => w && w.code === 'repeated_value') : [];
+  return warnings.map((w) => ['Repeated data', `${w.key} (${kb(num(w.bytes) || 0)}) is also in ${w.first_seen_in?.span || 'another span'}`, 'warn']);
+}
+
+/** Whole-trace total from the root `trace.end`: how much of the trace is the same value written again. */
+export function repeatSummary(events) {
+  const end = (events || []).find((ev) => ev.kind === 'trace.end');
+  const a = end?.attributes || {};
+  return num(a.repeated_value_count) ? { count: a.repeated_value_count, bytes: num(a.repeated_bytes) || 0 } : null;
+}
+
 /** Per-span-name extras that were only visible inside the raw attribute dump. */
 function extraRows(name, a) {
   const rows = [];
@@ -80,7 +95,7 @@ function extraRows(name, a) {
 /** All highlight rows for one span node ({name, attributes}). */
 export function highlightRows(node) {
   const a = node?.attributes || {};
-  return [...retrievalRows(a), ...promptRows(a), ...guardRows(a), ...extraRows(node?.name, a)];
+  return [...retrievalRows(a), ...promptRows(a), ...guardRows(a), ...repeatRows(a), ...extraRows(node?.name, a)];
 }
 
 /** Whole-trace roll-up of retrieval for the stats bar: null when retrieval never ran. */

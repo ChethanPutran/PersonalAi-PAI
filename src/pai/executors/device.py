@@ -393,6 +393,14 @@ class DeviceExecutor(BaseExecutor):
                     self._in_flight.pop(task_id, None)
                 span.set_attribute("frames", frame_trace.unbind(request_id))
                 span.set_attribute("result", task_result_view(task_result, capability))
+                # The plugin's real answer (what `tool.result` is meant to be). Its content is subject to
+                # `tracing.tool_results`; the event always carries who ran it, where, and whether it worked.
+                tracer.log_tool_call(
+                    capability=capability, plugin=task.plugin or "unknown", device_id=device_id,
+                    result=task_result.output if task_result.output is not None else {},
+                    error=None if task_result.success else (task_result.error or "failed"),
+                    duration_ms=(time.perf_counter() - t_sent) * 1000,
+                )
 
             return task_result
 

@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.devices.manager import DeviceManager
 from pai.devices.models import DeviceStatus
-from pai.observability.tracer import get_tracer
+from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.plugins.manager import PluginManager
 from pai.storage.repositories.device_plugin import NOT_ALLOWED, DevicePluginRepository
@@ -482,8 +482,8 @@ class CapabilityRouter(Manager):
                                 requires_device=False, # built-ins don't require a device to run
                             )
                         )
-                span.set_attribute(
-                    "builtin_capabilities", sorted(
+                set_attribute_once(
+                    span, "builtin_capabilities", sorted(
                         self.builtin_registry.describe_with_schema().keys()
                     ),
                 )
@@ -498,8 +498,8 @@ class CapabilityRouter(Manager):
             # ---- 2. Those in the catalog with capabilities ----
             # Built-in plugins run in the backend (handled above): they are not device plugins.
             catalog = {p.id: p for p in self.plugin_manager.get_catalog() if not p.builtin}
-            span.set_attribute(
-                "catalog_capability_counts",
+            set_attribute_once(
+                span, "catalog_capability_counts",
                 {pid: len(p.capabilities) for pid, p in catalog.items()},
             )
             span.set_attribute(
@@ -537,8 +537,8 @@ class CapabilityRouter(Manager):
                     "offline": len(offline_reasons),
                 },
             )
-            span.set_attribute(
-                "online_devices",
+            set_attribute_once(
+                span, "online_devices",
                 [
                     {
                         "id":       d.id,
@@ -564,8 +564,8 @@ class CapabilityRouter(Manager):
             device_plugins = await self._device_enabled_plugin_ids(
                 list(online.keys()),
             )
-            span.set_attribute(
-                "device_plugin_state",
+            set_attribute_once(
+                span, "device_plugin_state",
                 {did: {pid: i.version for pid, i in sorted(pv.items())} for did, pv in device_plugins.items()},
             )
 
@@ -667,13 +667,13 @@ class CapabilityRouter(Manager):
                     rejections.setdefault(str(cap), []).append(entry)
             self._rejection_store()[user_id] = rejections
 
-            span.set_attribute("capabilities", sorted(index.keys()))
+            set_attribute_once(span, "capabilities", sorted(index.keys()))
             span.set_attribute(
                 "targets_total", sum(len(v) for v in index.values()),
             )
             span.set_attribute("server_plugins", sorted(server_plugins))
             if skipped:
-                span.set_attribute("skipped_combinations", skipped[:20])
+                set_attribute_once(span, "skipped_combinations", skipped[:20])
 
             logger.info(
                 "Router: built index for user={} "
