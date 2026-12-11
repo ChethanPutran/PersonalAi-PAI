@@ -38,6 +38,7 @@ Authorization lives in security; this module calls it.
 | [execution_engine/task_lifecycle.md](execution_engine/task_lifecycle.md) | `TaskManager`, statuses, retry, recovery | Approved (as built) | Implemented; Verified (retry, recovery, controls); defects F8-F12 |
 | [execution_engine/execution_records_and_provenance.md](execution_engine/execution_records_and_provenance.md) | Attempt ids, stored output record, queryable provenance | Proposed | Not Started |
 | [execution_engine/large_value_spilling.md](execution_engine/large_value_spilling.md) | Values over 64 KiB go to the `ArtifactStore` | Proposed | Not Started |
+| [dag_planner/plan_checks.md](dag_planner/plan_checks.md) | Deterministic checks on the model's plan (devices, notify limit, redundant listing, file parameters) and the single targeted retry | Approved (as built) | Implemented |
 | [dag_planner/task_references_design.md](dag_planner/task_references_design.md) | Long-form design of references, taint, shapes, files, `foreach`, decision record (moved from `docs/`) | Approved (phases 0-3), `foreach` Proposed | Implemented (flag off) / `foreach` Not Started |
 | [dag_planner/typed_dataflow_proposal.md](dag_planner/typed_dataflow_proposal.md) | The typed-dataflow proposal compared in ADR-0002 (moved from `docs/`) | Partially accepted | Not Started (accepted parts only) |
 | [dag_planner/shell_script_planner_design.md](dag_planner/shell_script_planner_design.md) | Shell-style script planner (future work, moved from `docs/`) | Proposed | Not Started |
