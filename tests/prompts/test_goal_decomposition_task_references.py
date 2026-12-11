@@ -12,7 +12,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.3.1"
+    assert t.version == "v1.3.2"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)                           # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
@@ -66,3 +66,9 @@ def test_v130_shows_grep_choosing_its_own_files():
 def test_v130_allows_one_entry_of_a_listing_as_a_file():
     on = _get().render(task_references=True, **BASE)
     assert '"/entries/0"' in on and "ONE ENTRY of a `files.list`" in on
+
+
+def test_the_prompt_teaches_all_entries_of_a_listing_for_read_many():
+    on = _get().render(task_references=True, **BASE)
+    assert '"path": "/entries/*"' in on and "files.read_many" in on
+    assert "/entries/*" not in _get().render(task_references=False, **BASE)

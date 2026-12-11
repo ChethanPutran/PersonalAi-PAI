@@ -42,7 +42,7 @@ The tracker never stores the rendered text. It is built in `app_context.py:115`.
 
 | Prompt id | Path | Current | Versions | Used by | Declared variables |
 |---|---|---|---|---|---|
-| `planning.goal_decomposition` | `prompts/planning/goal_decomposition/` | v1.3.1 | 15 (v1.0.0, v1.0.1, v1.1.0-1.1.2, v1.2.0-1.2.7, v1.3.0, v1.3.1) | `GoalDecomposer` (`goal_decomposer.py:694`) | goal, capabilities_block, memory_block, history_block, is_retry, user_tz, current_time, chat_capability_id, chat_ask_capability_id, source_device, devices_block, plan_feedback, task_references |
+| `planning.goal_decomposition` | `prompts/planning/goal_decomposition/` | v1.3.2 | 16 (v1.0.0, v1.0.1, v1.1.0-1.1.2, v1.2.0-1.2.7, v1.3.0-v1.3.2) | `GoalDecomposer` (`goal_decomposer.py:694`) | goal, capabilities_block, memory_block, history_block, is_retry, user_tz, current_time, chat_capability_id, chat_ask_capability_id, source_device, devices_block, plan_feedback, task_references |
 | `chat.reply` | `prompts/chat/reply/` | v1.7.0 | 9 (v1.0.0, v1.1.0, v1.2.0, v1.2.1, v1.3.0-v1.7.0) | orchestrator reply step (`orchestrator.py:1166`), `GoalDecomposer.initialize` check | goal, capability_block, memory_block, history_block, prior_results_block, tone, is_retry, modality, intent, clarify_question, clarify_options, attachments_block, raw_answer_block, steps_block, user_profile_block |
 | `agent.react` | `prompts/agent/react/` | v1.2.0 | 3 (v1.0.0, v1.1.0, v1.2.0) | agent runtime (`app_context.py:343`) | agent_name, goal, tools_block, max_steps |
 | `admin.assistant` | `prompts/admin/assistant/` | v1.1.0 | 2 (v1.0.0, v1.1.0) | admin AI (`admin_ai/assistant.py:114`) | tools_block, max_steps, trace_hint |
@@ -77,3 +77,4 @@ Notable version steps: `chat.reply` v1.1.0 introduced spotlighted boundaries, v1
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-11 | 1.1 | `planning.goal_decomposition` v1.3.2 (teaches `/entries/*` for `files.read_many`) | Owner accepted `/entries/*` |
