@@ -8,7 +8,7 @@
 
 ## Overall
 PAI is a working backend (FastAPI), Flutter app and separate device agent. The documentation system was established on 2026-12-11 and
-now covers every module (149 documents, 139 ids, 5 ADRs, 209 logged issues; deep second-pass audit done, coverage register in [COVERAGE.md](COVERAGE.md)). Percentages are not given: they would be invented.
+now covers every module (143 documents, 133 ids, 5 ADRs, 210 logged issues; deep second-pass audit done, coverage register in [COVERAGE.md](COVERAGE.md)). Percentages are not given: they would be invented.
 No application source was changed by this work; every finding is a suggestion in [ISSUES.md](ISSUES.md).
 The audit itself changed no source. Three features were built afterwards and are listed under "Recently shipped" below, with what is still unverified.
 

@@ -240,3 +240,20 @@ def test_a_path_taken_from_a_listing_is_hinted_once_then_the_user_is_asked():
     assert len(dec.calls) == 2                                          # not three identical rejections
     assert "ask the user for the exact paths" in dec.calls[1]["feedback"][0]
     assert [x.capability for x in plan.tasks] == ["chat.ask"] and plan.metadata["asked"] == "file_choice"
+
+
+def test_a_whole_listing_as_paths_is_corrected_with_the_message_itself_then_the_user_is_asked():
+    """Trace 6faad075: files.read_many paths = /entries. The retry hint is the targeted message, not 'ask the user'."""
+    from pai.planning.artifacts import file_reference_problem
+    from pai.planning.goal_decomposer import PlanValidationError
+    problem = file_reference_problem("files.list", "files.read_many", "paths", "/entries")
+    class D(_Decomposer):
+        async def decompose(self, goal, context=None, *, _show_all=False):
+            self.calls.append({"feedback": (context or {}).get("plan_feedback"), "show_all": _show_all})
+            raise PlanValidationError(f"Task task_2: {problem}")
+    dec = D()
+    plan = asyncio.run(_planner_with_verifier(dec, _unknown_cap).create_plan("read the 3 biggest logs", {"user_id": "u"}))
+    assert len(dec.calls) == 2                                          # one hint, then the user is asked
+    assert "files.grep" in dec.calls[1]["feedback"][0] and "max_files" in dec.calls[1]["feedback"][0]
+    assert "ask the user for the exact paths" not in dec.calls[1]["feedback"][0]
+    assert [x.capability for x in plan.tasks] == ["chat.ask"]

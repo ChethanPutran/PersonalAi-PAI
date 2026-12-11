@@ -27,6 +27,7 @@ from pai.planning.models import (
 from pai.planning.coverage import (coverage_issues, device_issues, device_param_issues, missing_device_kind,
                                    redundant_listing_issues, unmet_requests)
 from pai.planning.plan_verifier import PlanVerifier
+from pai.planning.artifacts import LISTING_AS_FILES
 from pai.storage.repositories.chat import ChatRepository
 
 
@@ -162,7 +163,7 @@ class Planner(Lifecycle):
                     # tell it what and plan again. After MAX_REPLANS corrections the last failure is raised as it is.
                     if replans >= MAX_REPLANS:
                         raise
-                    if FILE_FROM_TEXT in str(exc):
+                    if FILE_FROM_TEXT in str(exc) or LISTING_AS_FILES in str(exc):
                         # A path cannot come from a listing's text. Saying the same thing again does not change the
                         # model's mind (trace fdd8b216: three identical rejections, 75 s): one hint, then ask the user.
                         if replans >= 1:
@@ -170,10 +171,13 @@ class Planner(Lifecycle):
                             plan, verification, asked = self._ask_for_paths(goal, context), {"valid": True, "issues": []}, True
                             break
                         replans += 1
-                        feedback = [f"{exc} A path cannot be taken from a listing or from text. Do not pass files.list or "
-                                    "files.read output as a path. If the files depend on what a listing returns "
-                                    "(\"the 3 largest\", \"every log\") use agent.start when it is available, "
-                                    "otherwise ask the user for the exact paths with chat.ask."]
+                        if LISTING_AS_FILES in str(exc):
+                            feedback = [str(exc)]        # this message already says what works (one files.grep, or written paths)
+                        else:
+                            feedback = [f"{exc} A path cannot be taken from a listing or from text. Do not pass files.list or "
+                                        "files.read output as a path. If the files depend on what a listing returns "
+                                        "(\"the 3 largest\", \"every log\") use agent.start when it is available, "
+                                        "otherwise ask the user for the exact paths with chat.ask."]
                         span.set_attribute("replan_for_validation_1", feedback[0][:300])
                         await self._status(context, "Adjusting the plan...")
                         continue
