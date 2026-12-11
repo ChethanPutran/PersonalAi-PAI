@@ -62,6 +62,7 @@
 | PAI-ORCH-013 | [Shell-style script planner (future work)](01_orchestration/dag_planner/shell_script_planner_design.md) | Proposed | Not Started |
 | PAI-ORCH-014 | [Orchestration Test Traceability](01_orchestration/test_traceability.md) | Approved | n/a |
 | PAI-ORCH-015 | [Deep Audit 2026-12-11: Orchestration Findings](01_orchestration/deep_audit_findings.md) | Approved | n/a |
+| PAI-ORCH-016 | [Resource-Aware Routing (shadow-mode scorer)](01_orchestration/resource_aware_routing.md) | Approved | Shadow only (routing unchanged) |
 
 ### 02 Plugin System
 | ID | Document | Design status | Implementation status |

@@ -1413,6 +1413,7 @@ class TaskOrchestrator(Manager):
                     task_spec=task_spec,
                     preferred_device=device_id,
                     targets=plugin_resolution.targets,
+                    requester_device=source_device_id,
                 )
                 sel_span.set_attribute("device_id", target.device_id)
                 sel_span.set_attribute("executor_id", target.executor_id)
@@ -1490,6 +1491,9 @@ class TaskOrchestrator(Manager):
                     runtime_task.id,
                     wait=True,
                 )
+                note = getattr(self.device_selector, "note_outcome", None)
+                if note is not None:
+                    note(task_spec.id, result)
                 submit_span.set_attribute(
                     "result_status",
                     result.get("status") if isinstance(result, dict) else "unknown",

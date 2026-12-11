@@ -3,6 +3,7 @@ import { h, clear, patchInto } from '../dom.js';
 import { btn, statusChip, confirmDialog, errorState, pageHead, modal } from '../ui.js';
 import { barChart, lineChart } from '../charts.js';
 import { downsample, chartSpecs, fmtBytes, fmtRate, fmtPct } from '../device_resources.js';
+import { kpis, recentRows, penaltyText } from '../shadow_routing.js';
 import { api } from '../api.js';
 import { fmtDateTime, humanDuration } from '../format.js';
 
@@ -136,7 +137,36 @@ async function openDetail(d, ctx) {
 
 export async function mount(container, ctx) {
   const body = h('div', { class: 'card' });
-  container.append(h('div', { class: 'page' }, pageHead('Devices', 'Phones, desktops and servers registered with this backend.', btn('Refresh', { ic: 'refresh', onclick: () => ctx.adminData.refresh() })), body));
+  const routing = h('div', { class: 'card', id: 'routing-shadow' });
+  container.append(h('div', { class: 'page' }, pageHead('Devices', 'Phones, desktops and servers registered with this backend.', btn('Refresh', { ic: 'refresh', onclick: () => { ctx.adminData.refresh(); loadRouting(); } })), routing, body));
+
+  // Shadow-mode resource scorer (design_docs/01_orchestration/resource_aware_routing.md): what the reported resources
+  // would have picked, next to what the router picked. Read only; routing is never changed by it.
+  async function loadRouting() {
+    clear(routing);
+    routing.append(h('div', { class: 'empty-inline', role: 'status' }, 'Loading routing…'));
+    try {
+      const x = await api('GET', '/system/routing/shadow');
+      const devices = (ctx.adminData.get().data || {}).devices || [];
+      clear(routing);
+      routing.append(h('h3', {}, 'Routing: resource scorer'),
+        h('div', { class: 'faint' }, x.mode === 'shadow'
+          ? 'Records which device the reported CPU, memory, battery and network figures would pick, beside the device the router picked. It never changes routing.'
+          : 'Off. Set orchestration.resource_routing to "shadow" and restart to start recording.'));
+      if (x.mode !== 'shadow') return;
+      routing.append(h('dl', { class: 'kv' }, kpis(x).flatMap((k) => [h('dt', { title: k.hint }, k.label), h('dd', { title: k.hint }, k.value)])));
+      routing.append(h('div', { class: 'faint' }, `Penalties on the router's picks: ${penaltyText(x)}. Counts reset when the backend restarts.`));
+      const rows = recentRows(x, devices);
+      if (!rows.length) { routing.append(h('div', { class: 'empty-inline' }, 'No decision with a real choice between devices yet.')); return; }
+      routing.append(h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
+        h('thead', {}, h('tr', {}, ['When', 'Capability', 'Router picked', 'Scorer would pick', 'Same?', 'Outcome', 'Penalties on router pick'].map((c) => h('th', { scope: 'col' }, c)))),
+        h('tbody', {}, rows.map((r) => h('tr', {},
+          h('td', { title: r.at || '' }, fmtDateTime(r.at)), h('td', {}, h('code', {}, r.capability)), h('td', {}, r.router), h('td', {}, r.scorer),
+          h('td', {}, statusChip(r.agrees ? 'online' : 'unknown', r.agrees ? 'same' : (r.stressed ? 'differs (stressed)' : 'differs'))),
+          h('td', {}, r.outcome), h('td', {}, r.penalties.length ? r.penalties.join(', ').replace(/_/g, ' ') : '—')))))));
+    } catch (e) { clear(routing); routing.append(errorState(e, loadRouting)); }
+  }
+  loadRouting();
 
   async function act(fn, ok) {
     try { await fn(); ctx.toast(ok, 'success'); ctx.adminData.refresh(); } catch (e) { ctx.toast(e.message, 'error'); }

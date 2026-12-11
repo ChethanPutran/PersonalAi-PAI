@@ -1,0 +1,152 @@
+"""Shadow-mode resource scorer (design: design_docs/01_orchestration/resource_aware_routing.md, PAI-ORCH-016).
+
+Given the devices that could run a capability and what each last reported (CPU, memory, battery, network ...), say which one
+the figures favour and why. Pure: no I/O, never excludes a device, never changes routing. ``ShadowLog`` keeps a BOUNDED ring
+of recent decisions plus counters, so the scorer's pick can be compared with the router's pick (and later with the outcome).
+"""
+from __future__ import annotations
+
+import time
+from collections import Counter, deque
+from dataclasses import dataclass, field
+from typing import Any, Deque, Dict, List, Optional, Sequence, Tuple
+
+#: Weights of each rule (score points). One dict, so a later tuning pass touches one place.
+WEIGHTS: Dict[str, float] = {
+    "cpu": 30.0,          # headroom around 50% busy: idle = +30, saturated = -30
+    "memory": 20.0,       # available fraction around 50%
+    "battery_low": 40.0,  # not charging and under 20%
+    "power_save": 10.0,
+    "thermal": 20.0,      # severe; critical counts double
+    "metered": 5.0,
+    "rtt": 10.0,          # scales up to 2 s round trip to PAI
+    "task": 8.0,          # per task already running there (PAI's own, counted server side)
+    "requester": 5.0,     # the device that asked is a candidate: saves a hop
+}
+BATTERY_LOW_PCT = 20.0
+#: A pick this many points better than the router's pick, while the router's pick carries a penalty, is a "stressed choice".
+STRESSED_GAP = 15.0
+
+
+@dataclass
+class Scored:
+    device_id: str
+    score: float
+    no_data: bool
+    reasons: List[Tuple[str, float]] = field(default_factory=list)       # (tag, points); negative = a penalty
+
+    def view(self) -> Dict[str, Any]:
+        return {"device_id": self.device_id, "score": round(self.score, 1), "no_data": self.no_data,
+                "reasons": [{"tag": t, "points": round(p, 1)} for t, p in self.reasons]}
+
+
+def score_device(device_id: str, sample: Optional[Dict[str, Any]], in_flight: int = 0, is_requester: bool = False,
+                 weights: Optional[Dict[str, float]] = None) -> Scored:
+    """Score one device. ``sample`` is the service's ``latest()`` (sanitized, with ``stale``) or None."""
+    w = {**WEIGHTS, **(weights or {})}
+    reasons: List[Tuple[str, float]] = []
+    usable = sample is not None and not sample.get("stale")
+    if usable:
+        cpu = sample["cpu"]["percent"]
+        if cpu is None and sample["cpu"].get("load1") is not None and sample["cpu"].get("cores"):
+            cpu = min(100.0, 100.0 * sample["cpu"]["load1"] / sample["cpu"]["cores"])
+        if cpu is not None:
+            reasons.append(("cpu_high" if cpu > 50 else "cpu_idle", w["cpu"] * (50.0 - cpu) / 50.0))
+        m = sample["memory"]
+        if m.get("total") and m.get("available") is not None:
+            reasons.append(("memory_low" if m["available"] / m["total"] < 0.5 else "memory_free",
+                            w["memory"] * (m["available"] / m["total"] - 0.5) * 2))
+        b = sample.get("battery")
+        if b:
+            if b.get("charging") is not True and b["percent"] < BATTERY_LOW_PCT:
+                reasons.append(("battery_low", -w["battery_low"]))
+            if b.get("power_save"):
+                reasons.append(("power_save", -w["power_save"]))
+        t = sample.get("thermal")
+        if t in ("severe", "critical"):
+            reasons.append(("thermal", -w["thermal"] * (2 if t == "critical" else 1)))
+        n = sample["network"]
+        if n.get("metered"):
+            reasons.append(("metered", -w["metered"]))
+        if n.get("rtt_ms") is not None:
+            reasons.append(("rtt_high", -w["rtt"] * min(n["rtt_ms"] / 2000.0, 1.0)))
+    if in_flight:
+        reasons.append(("busy", -w["task"] * in_flight))          # known to the server whatever the device reported
+    if is_requester:
+        reasons.append(("requester", w["requester"]))
+    return Scored(device_id, sum(p for _, p in reasons), not usable, reasons)
+
+
+def score_candidates(device_ids: Sequence[str], samples: Dict[str, Optional[Dict[str, Any]]],
+                     in_flight: Dict[str, int], requester: Optional[str] = None,
+                     weights: Optional[Dict[str, float]] = None) -> List[Scored]:
+    """Scores for each distinct device, best first (ties keep the router's order: ``sorted`` is stable)."""
+    seen: List[str] = []
+    for d in device_ids:
+        if d not in seen:
+            seen.append(d)
+    scored = [score_device(d, samples.get(d), in_flight.get(d, 0), d == requester, weights) for d in seen]
+    return sorted(scored, key=lambda s: -s.score)
+
+
+class ShadowLog:
+    """Counters and the last ``size`` free decisions (bounded: leak tests watch memory growth)."""
+
+    def __init__(self, size: int = 500) -> None:
+        self._ring: Deque[Dict[str, Any]] = deque(maxlen=size)
+        self._by_key: Dict[str, Dict[str, Any]] = {}
+        self.counters: Counter = Counter()
+        self.penalties: Counter = Counter()            # tags carried by the router's pick (all free decisions)
+        self.started_at = time.time()
+
+    def count(self, name: str) -> None:
+        self.counters[name] += 1
+
+    def record(self, key: str, capability: str, scored: List[Scored], router_pick: str) -> Dict[str, Any]:
+        by_id = {s.device_id: s for s in scored}
+        chosen, best = by_id.get(router_pick), scored[0]
+        agrees = best.device_id == router_pick or (chosen is not None and chosen.score >= best.score)
+        stressed = bool(chosen) and any(p < 0 for _, p in chosen.reasons) and best.score - chosen.score >= STRESSED_GAP
+        self.counters["scored"] += 1
+        self.counters["agree" if agrees else "disagree"] += 1
+        if any(s.no_data for s in scored):
+            self.counters["some_no_data"] += 1
+        if all(s.no_data for s in scored):
+            self.counters["all_no_data"] += 1
+        if stressed:
+            self.counters["stressed_choice"] += 1
+        for tag, pts in (chosen.reasons if chosen else []):
+            if pts < 0:
+                self.penalties[tag] += 1
+        rec = {"at": time.time(), "capability": capability, "router_pick": router_pick, "shadow_pick": best.device_id,
+               "agrees": agrees, "stressed_choice": stressed, "candidates": [s.view() for s in scored], "outcome": None}
+        if len(self._ring) == self._ring.maxlen and self._ring:
+            old = self._ring[0]
+            self._by_key.pop(old.get("_key", ""), None)          # keep the index as bounded as the ring
+        rec["_key"] = key
+        self._ring.append(rec)
+        self._by_key[key] = rec
+        return rec
+
+    def note_outcome(self, key: str, ok: bool, error: Optional[str] = None, run_ms: Optional[float] = None) -> None:
+        rec = self._by_key.get(key)
+        if rec is not None and rec["outcome"] is None:
+            rec["outcome"] = {"ok": bool(ok), "error": (error or "")[:120] or None, "run_ms": run_ms}
+
+    def summary(self, last: int = 50) -> Dict[str, Any]:
+        c = self.counters
+        decisions = c["total"]
+        scored = c["scored"]
+        out_ok = [r["outcome"] for r in self._ring if r["outcome"]]
+        return {
+            "since": self.started_at,
+            "decisions": decisions, "single_target": c["single_target"], "pinned": c["pinned"], "scored": scored,
+            "free_choice_pct": round(100.0 * scored / decisions, 1) if decisions else None,
+            "agree": c["agree"], "disagree": c["disagree"],
+            "agreement_pct": round(100.0 * c["agree"] / scored, 1) if scored else None,
+            "some_no_data": c["some_no_data"], "all_no_data": c["all_no_data"],
+            "stressed_choice": c["stressed_choice"],
+            "penalties_on_router_pick": dict(self.penalties.most_common(8)),
+            "outcomes": {"recorded": len(out_ok), "failed": sum(1 for o in out_ok if not o["ok"])},
+            "recent": [{k: v for k, v in r.items() if k != "_key"} for r in list(self._ring)[-last:]][::-1],
+        }

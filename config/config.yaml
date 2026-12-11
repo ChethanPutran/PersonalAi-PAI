@@ -39,6 +39,7 @@ server:
 # ============================================================
 
 orchestration:
+  resource_routing: shadow        # record which device the reported resources would pick, beside the real choice (never changes routing)
   goal_tokens_trace_size: 300
   memory_recall_limit: 10
   memory_block_max_size: 1000

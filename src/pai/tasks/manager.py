@@ -583,6 +583,7 @@ class TaskManager(Manager):
                     task_spec=task_spec,
                     preferred_device=preferred,
                     targets=resolution.targets,
+                    requester_device=context.source_device_id,
                 )
                 sel_span.set_attribute("device_id", target.device_id)
                 sel_span.set_attribute("executor_id", target.executor_id)
@@ -714,6 +715,9 @@ class TaskManager(Manager):
                     "duration_ms",
                     round((time.perf_counter() - t0) * 1000, 1),
                 )
+                note = getattr(self.device_selector, "note_outcome", None)
+                if note is not None:
+                    note(task_spec.id, result, round((time.perf_counter() - t0) * 1000, 1))
                 submit_span.set_attribute("result", task_result_view(result, capability) if hasattr(result, "success") else task_view(result))
 
             # ---- 6. Emit completion event ----

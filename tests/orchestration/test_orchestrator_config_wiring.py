@@ -18,7 +18,9 @@ KNOWN_UNUSED = {
     "max_task_retries",
     "enable_reflection",
     "task_reference_file_staging",  # read by app_context (transfer wiring), not by the orchestrator
+    "resource_routing",             # read by app_context (DeviceSelector wiring), not by the orchestrator
 }
+READ_ELSEWHERE = {"task_reference_file_staging", "resource_routing"}     # in use, just not by orchestrator.py
 
 
 def test_app_context_passes_the_orchestration_config():
@@ -35,5 +37,5 @@ def test_every_setting_is_consumed_or_listed_as_unused():
 
 
 def test_a_setting_nothing_reads_says_so_in_the_settings_editor():
-    for name in KNOWN_UNUSED - {"task_reference_file_staging"}:
+    for name in KNOWN_UNUSED - READ_ELSEWHERE:
         assert (OrchestratorConfig.model_fields[name].description or "").startswith("No effect"), name
