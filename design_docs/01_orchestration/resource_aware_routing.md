@@ -103,3 +103,4 @@ executor in-flight count, admin-only endpoint).
 | 2026-12-11 | 1.0 | Created (design and decisions) |
 | 2026-12-11 | 1.1 | Shadow mode built; section 8 records the as-built details |
 | 2026-12-11 | 1.2 | Admin card for the shadow data added to the Devices tab |
+| 2026-12-11 | 1.3 | Card restyled (padding, mode chip, figure tiles with a tone, penalty chips, outcome and difference chips, wrapping penalty column); no data or behaviour change |
