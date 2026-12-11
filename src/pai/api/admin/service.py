@@ -63,9 +63,11 @@ def _process_resources() -> ProcessResources:
 
 
 class AdminService:
-    def __init__(self, orchestrator: Any, config: AdminConfig, *, voice: Any = None, history: Any = None) -> None:
+    def __init__(self, orchestrator: Any, config: AdminConfig, *, voice: Any = None, history: Any = None,
+                 environment: str = "") -> None:
         self.orchestrator = orchestrator
         self.config = config
+        self.environment = environment           # app.environment: the Plugin Lab needs "development"
         self.voice = voice
         self.history = history                   # AdminHistory | None (persistent events + DAG runs)
         self._history_subs: List[Any] = []
@@ -73,6 +75,11 @@ class AdminService:
         self._bg: set[asyncio.Task] = set()      # fallback when the orchestrator tracker is absent
 
     # ------------------------------------------------------------- helpers
+
+    @property
+    def dev_tools_enabled(self) -> bool:
+        """Plugin Lab (PAI-PLG-014): the switch AND a development environment; both, fail closed."""
+        return bool(self.config.dev_tools) and self.environment.strip().lower() == "development"
 
     @property
     def tm(self) -> Any:
@@ -186,7 +193,8 @@ class AdminService:
             tasks=counts, active_tasks=counts.active, active_dags=self.dag.active_run_count(),
             dags_in_history=len(self.dag._history), devices=DeviceCounts(total=len(devices), connected=connected),
             executors=executors, voice=voice, process=_process_resources(), resources=extra,
-            test_capabilities_enabled=self.config.test_capabilities, server_time=datetime.now(timezone.utc))
+            test_capabilities_enabled=self.config.test_capabilities, dev_tools_enabled=self.dev_tools_enabled,
+            server_time=datetime.now(timezone.utc))
 
     # --------------------------------------------------------------- tasks
 

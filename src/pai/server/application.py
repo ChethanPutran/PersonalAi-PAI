@@ -95,6 +95,8 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
         # The files are public (no data); every API call they make needs an admin bearer token.
         app.mount("/admin/static", AdminStaticFiles(directory=str(ADMIN_STATIC_DIR)), name="admin-static")
     app.include_router(system.router, prefix=config.api.prefix)
+    from pai.api.routes import dev_plugins as dev_plugins_routes     # Plugin Lab: every route 404s outside a dev server
+    app.include_router(dev_plugins_routes.router, prefix=config.api.prefix)
     app.include_router(observability_routes.router, prefix=config.api.prefix)
     app.include_router(admin_ai_routes.router, prefix=config.api.prefix)
     app.include_router(documents_routes.router, prefix=config.api.prefix)

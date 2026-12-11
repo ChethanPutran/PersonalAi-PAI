@@ -81,6 +81,7 @@
 | PAI-PLG-011 | [Browser Plugin (browser_linux)](02_plugin_system/browser_plugin.md) | Approved | Partially Implemented |
 | PAI-PLG-012 | [Computer Control Plugin (computer_control_linux, computer_control_android)](02_plugin_system/computer_control_plugin.md) | Approved | Implemented |
 | PAI-PLG-013 | [Server-Device Plugins: Adversarial Test Results (2026-12-11)](02_plugin_system/server_plugin_adversarial_tests.md) | Audit record | Verified |
+| PAI-PLG-014 | [Admin Plugin Lab (dev-only plugin inspector and tester)](02_plugin_system/admin_plugin_lab.md) | Approved | Implemented |
 
 ### 03 Device Management
 | ID | Document | Design status | Implementation status |

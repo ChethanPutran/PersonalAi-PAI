@@ -129,6 +129,7 @@ class OverviewResponse(BaseModel):
     # Extra resource figures when pai.observability.resources is available (pass-through).
     resources: Optional[Dict[str, Any]] = None
     test_capabilities_enabled: bool = False
+    dev_tools_enabled: bool = False     # Plugin Lab available (admin.dev_tools AND a development environment)
     server_time: datetime
 
 
