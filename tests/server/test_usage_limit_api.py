@@ -69,11 +69,14 @@ def test_over_the_limit_chat_fails_plainly_and_slash_commands_still_work(world):
     tracker.record(provider="p", model="m", prompt_tokens=1, completion_tokens=1, total_tokens=2,
                    cost_usd=5.0, cost_source="configured", user_id=bob_id)
     assert client.get(f"{API}/account/usage", headers=bob).json()["exceeded"] is True
-    r = client.post(f"{API}/chat", json={"device_id": "web", "message": "tell me a joke"}, headers=bob)
+    reg = client.post(f"{API}/devices/register", json={"device": {"name": "Web", "device_type": "desktop", "app_version": "1.0.0", "runtime_version": "1.0.0",
+          "platform": "linux", "platform_version": "6", "os_version": "6.1", "architecture": "x86_64"}}, headers=bob)
+    web = reg.json()["device_id"]
+    r = client.post(f"{API}/chat", json={"device_id": web, "message": "tell me a joke"}, headers=bob)
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "failed" and "reached your usage limit" in body["message"]
-    cmd = client.post(f"{API}/chat", json={"device_id": "web", "message": "/usage"}, headers=bob).json()
+    cmd = client.post(f"{API}/chat", json={"device_id": web, "message": "/usage"}, headers=bob).json()
     assert cmd["status"] != "failed" and "reached your usage limit" not in cmd["message"], cmd
 
 

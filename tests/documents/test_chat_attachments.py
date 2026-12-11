@@ -127,7 +127,10 @@ def test_chat_rejects_too_many_attachments(world):
 def test_the_message_remembers_which_files_were_attached_but_not_their_text(world):
     client, alice, _ = world
     doc = upload(client, alice, "plan.txt", b"top secret plan")
-    r = client.post(f"{API}/chat", json={"device_id": "web", "message": "/usage", "attachments": [doc], "session_id": "s-alice"}, headers=alice)
+    web = client.post(f"{API}/devices/register", json={"device": {
+        "name": "Web", "device_type": "desktop", "app_version": "1.0.0", "runtime_version": "1.0.0", "platform": "linux",
+        "platform_version": "6", "os_version": "6.1", "architecture": "x86_64"}}, headers=alice).json()["device_id"]
+    r = client.post(f"{API}/chat", json={"device_id": web, "message": "/usage", "attachments": [doc], "session_id": "s-alice"}, headers=alice)
     assert r.status_code == 200, r.text
     msgs = client.get(f"{API}/chat/sessions/s-alice", headers=alice).json()["messages"]
     user = next(m for m in msgs if m["role"] == "user")

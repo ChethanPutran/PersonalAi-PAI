@@ -283,8 +283,12 @@ class DeviceReconcileRequest(BaseModel):
 async def reconcile_device(
     device_id: str,
     payload: DeviceReconcileRequest,
+    request: Request,
+    user_id: str = Depends(get_current_user),
     context: PAIAppContext = Depends(get_app_context),
 ) -> Dict[str, Any]:
+    enforce_device_scope(request, device_id)
+    await _owned_device(context, _get_user_id(user_id), device_id)
     pm = context.orchestrator.plugin_manager
     try:
         result = await pm.reconcile_device_plugins(

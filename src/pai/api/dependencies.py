@@ -64,14 +64,40 @@ async def get_current_admin(
 SOURCE_DEVICE_HEADER = "X-PAI-Device-Id"
 
 
-async def get_source_device_id(request: Request) -> Optional[str]:
+async def get_optional_user_id(request: Request) -> Optional[str]:
+    """The authenticated user id, or None (never raises)."""
+    return getattr(request.state, "user_id", None)
+
+
+async def get_source_device_id(
+    request: Request,
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: Optional[str] = Depends(get_optional_user_id),
+) -> Optional[str]:
     """The device this request comes FROM (clients send it on every call), or None (web, scripts).
 
     Only used to tell "a device acting on itself" (local) from "acting on another device"
-    (remote, needs the target's opt-in). It is never trusted for ownership: the target device is
-    always checked against the logged-in user separately.
+    (remote, needs the target's opt-in). A header claim only counts when it names a device owned
+    by the logged-in user (ISS-0189); an unknown or foreign id is treated as "no source device",
+    so it can never turn the per-device remote-access switches into a no-op.
     """
     scope = getattr(request.state, "device_scope", None)
     if scope:                       # a device credential names its device itself: the header cannot claim another
         return scope
-    return (request.headers.get(SOURCE_DEVICE_HEADER) or "").strip() or None
+    claimed = (request.headers.get(SOURCE_DEVICE_HEADER) or "").strip()
+    if not claimed:
+        return None
+    return await owned_source_device(context, user_id, claimed)
+
+
+async def owned_source_device(context: PAIAppContext, user_id: Optional[str], claimed: Optional[str]) -> Optional[str]:
+    """``claimed`` if it is a device of ``user_id``, else None (never raises)."""
+    if not claimed or not user_id:
+        return None
+    try:
+        device = await context.orchestrator.device_manager.get(claimed)
+    except Exception:
+        return None
+    if device is None or getattr(device, "user_id", None) != user_id:
+        return None
+    return claimed

@@ -92,14 +92,29 @@ async def enroll_device(payload: EnrollRequest, session: AsyncSession = Depends(
 
 
 @router.post("/token/refresh", response_model=DeviceTokenResponse)
-async def refresh_device_token(request: Request) -> DeviceTokenResponse:
-    """A device holding a still-valid device token gets a fresh one (credential rotation)."""
+async def refresh_device_token(
+    request: Request,
+    context: PAIAppContext = Depends(get_app_context),
+) -> DeviceTokenResponse:
+    """A device holding a still-valid device token gets a fresh one (credential rotation).
+
+    Refused (401) once the device record is gone (deleted) or no longer belongs to the token's user, or the
+    owner account is gone: that is how a deleted device's token stops being renewable (ISS-0015)."""
     from pai.security.tokens.device_scope import create_device_token
 
     device_id = getattr(request.state, "device_scope", None)
     if not device_id:
         raise HTTPException(403, "Only a device credential can be refreshed here")
     user_id = request.state.user_id
+    device = await context.orchestrator.device_manager.get(device_id)
+    if device is None or getattr(device, "user_id", None) != user_id:
+        raise HTTPException(401, "This device no longer exists; enroll it again")
+    from sqlalchemy import select
+    from pai.storage.models import UserModel
+    async with context.database.session() as s:
+        owner = (await s.execute(select(UserModel.id).where(UserModel.id == user_id))).scalar_one_or_none()
+    if owner is None:
+        raise HTTPException(401, "The owner of this device no longer exists")
     return DeviceTokenResponse(
         access_token=create_device_token(user_id, device_id), user_id=user_id, device_id=device_id)
 
@@ -879,34 +894,3 @@ async def device_websocket(websocket: WebSocket, device_id: str):
                 logger.exception("Failed to tell terminal the device left: %s", device_id)
 
         logger.info("Device WebSocket cleanup complete: %s", device_id)
-
-
-# ============================================================
-# Permission / translation WebSockets (unchanged)
-# ============================================================
-
-@router.websocket("/ws/permissions")
-async def permission_ws(websocket: WebSocket):
-    await websocket.accept()
-    logger.info("Permission WebSocket connected")
-    try:
-        while True:
-            message = await websocket.receive_json()
-            logger.info("Permission message: %s", message)
-    except WebSocketDisconnect:
-        logger.info("Permission WebSocket disconnected")
-
-
-@router.websocket("/ws/translate")
-async def live_translate(websocket: WebSocket):
-    await websocket.accept()
-    logger.info("Translation WebSocket connected")
-    audio_buffer = b""
-    target_lang = "es"
-    try:
-        while True:
-            data = await websocket.receive_json()
-            if data.get("type") == "audio":
-                audio_buffer += base64.b64decode(data["data"])
-    except WebSocketDisconnect:
-        logger.info("Translation WebSocket disconnected")

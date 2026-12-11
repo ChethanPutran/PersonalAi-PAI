@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import uuid4
 from loguru import logger
@@ -81,12 +82,17 @@ def _admin_emails() -> set[str]:
     return {e.strip().lower() for e in raw.split(",") if e.strip()}
 
 
+def normalize_email(email: str) -> str:
+    """One canonical spelling per address: surrounding blanks off, lower case."""
+    return (email or "").strip().lower()
+
+
 def _should_be_admin(email: str, is_first_user: bool) -> bool:
     # The first user in the system is always admin — this is what
     # lets you bootstrap a fresh install.
     if is_first_user:
         return True
-    return email.lower() in _admin_emails()
+    return normalize_email(email) in _admin_emails()
 
 
 # ============================================================
@@ -110,6 +116,7 @@ async def register(
     session: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
     tracer = get_tracer()
+    email = normalize_email(payload.email)
 
     async with tracer.span(
         "auth.register",
@@ -120,9 +127,9 @@ async def register(
 
         # 1. Existing-user check
         existing = await session.execute(
-            select(UserModel).where(UserModel.email == payload.email)
+            select(UserModel.id).where(func.lower(UserModel.email) == email)
         )
-        if existing.scalar_one_or_none() is not None:
+        if existing.scalars().first() is not None:
             span.set_attribute("outcome", "duplicate_email")
             raise HTTPException(409, "Email already registered")
 
@@ -144,12 +151,16 @@ async def register(
         # 4. Create user
         user = UserModel(
             id=str(uuid4()),
-            email=payload.email,
+            email=email,
             hashed_password=hashed,
-            is_admin=_should_be_admin(payload.email, is_first_user),
+            is_admin=_should_be_admin(email, is_first_user),
         )
         session.add(user)
-        await session.flush()
+        try:
+            await session.flush()
+        except IntegrityError:
+            span.set_attribute("outcome", "duplicate_email")
+            raise HTTPException(409, "Email already registered")
 
         span.set_attribute("user_id", user.id)
         span.set_attribute("is_admin", user.is_admin)
@@ -180,7 +191,8 @@ async def login(
 ) -> TokenResponse:
     tracer = get_tracer()
 
-    logger.debug(f"Login attempt for email={payload.email}")
+    email = normalize_email(payload.email)
+    logger.debug("Login attempt")
 
     async with tracer.span(
         "auth.login",
@@ -189,9 +201,9 @@ async def login(
 
         # 1. Look up user
         result = await session.execute(
-            select(UserModel).where(UserModel.email == payload.email)
+            select(UserModel).where(func.lower(UserModel.email) == email)
         )
-        user = result.scalar_one_or_none()
+        user = result.scalars().first()
 
         if user is None:
             logger.warning(f"Login failed for email={payload.email}: user not found")
@@ -218,7 +230,7 @@ async def login(
 
         # 3. Self-heal admin flag if PAI_ADMIN_EMAILS was added after
         #    the row was created.
-        if not user.is_admin and payload.email.lower() in _admin_emails():
+        if not user.is_admin and normalize_email(user.email) in _admin_emails():
             user.is_admin = True
             await session.flush()
             span.set_attribute("promoted_to_admin", True)
