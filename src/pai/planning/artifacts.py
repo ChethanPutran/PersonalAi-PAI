@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional
 
-from pai.planning.references import REF_KEY
+from pai.planning.references import REF_KEY, _device_data
 
 #: producer capability -> JSON pointer of the absolute path inside its output.
 PRODUCERS: Dict[str, str] = {
@@ -132,8 +132,17 @@ def file_reference_problem(producer: Optional[str], consumer: str, param: str, p
     return None
 
 
+def _unwrap(output: Any) -> Any:
+    inner = _device_data(output)
+    return output if inner is None else inner
+
+
 def file_from_output(capability: str, output: Any, device_id: Optional[str], task: str) -> Optional[FileHandle]:
-    """A handle for a completed task's file output, or None when the capability does not produce one."""
+    """A handle for a completed task's file output, or None when the capability does not produce one.
+
+    A device answers `{"ok": true, "data": <what the plugin returned>}` (pai-device wraps every plugin result); the
+    manifest's outputSchema describes the inside, so look there (Android answers without the envelope)."""
+    output = _unwrap(output)
     server_pointer = SERVER_PRODUCERS.get(capability)
     if server_pointer and isinstance(output, Mapping):
         art = output.get(server_pointer.lstrip("/"))
@@ -162,6 +171,7 @@ def file_from_output(capability: str, output: Any, device_id: Optional[str], tas
 def listing_entry_handle(handle: FileHandle, output: Any, pointer: str) -> Optional[FileHandle]:
     """The file one `/entries/N` of a listing points at (same device), or None when it is not an entry of a listing."""
     m = _ENTRY.match(pointer or "")
+    output = _unwrap(output)
     if handle.capability not in LIST_PRODUCERS or not m or not isinstance(output, Mapping):
         return None
     entries = output.get(LIST_PRODUCERS[handle.capability].lstrip("/"))

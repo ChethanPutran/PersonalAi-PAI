@@ -117,3 +117,13 @@ def test_a_failed_plan_shows_the_reply_or_the_reason_never_a_bare_task_id():
     assert fmt("g", "failed", [boom, reply], ["task_1"]) == "I can't run shell commands."
     assert fmt("g", "failed", [boom], ["task_1"]) == "Blocked. Try X."
     assert "task_1" in fmt("g", "failed", [{"status": "failed"}], ["task_1"])      # last resort only
+
+
+def test_reference_errors_are_explained_as_an_internal_problem_not_the_users():
+    # trace 194f5523: the reply told the user "the input format for files.grep was incorrect".
+    from pai.tasks.user_errors import explain_error
+    for raw in ("RefError: reference_not_allowed: 'path' names a file, so it takes a file from an earlier task, not text",
+                "reference_unresolved: path '/entries/5' does not exist in the output (stopped at '5')"):
+        info = explain_error(raw, "files.grep")
+        assert info.code == "plan_reference_error" and "not something you did wrong" in info.message
+        assert "reference_" not in info.short() and "files.grep" not in info.message

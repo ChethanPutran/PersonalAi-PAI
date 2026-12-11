@@ -38,6 +38,15 @@ _PREFIXES = re.compile(r"^(authorization (denied|not granted)|security evaluatio
 
 # (regex, code, kind, message, hint). First match wins: most specific first.
 _RULES: list[tuple[re.Pattern[str], str, str, str, Optional[str]]] = [
+    # Task references (planning/references.py RefError codes). A plan that cannot hand one step's result to the next is
+    # OUR fault (the plan or the scheduler), never the user's input: say that, do not repeat the internal rule text.
+    # First, so a message that happens to contain "does not exist" is not read as a missing file.
+    (re.compile(r"\b(reference_not_allowed|reference_unresolved|reference_kind_unsupported|reference_type_mismatch|"
+                r"reference_too_large|reference_needs_transfer|references_disabled)\b", re.I),
+     "plan_reference_error", "failed",
+     "A step of the plan could not use the result of an earlier step, so the rest was not run. "
+     "This is an internal planning problem, not something you did wrong.",
+     "Try the request again. If it keeps happening, report it with the request id."),
     (re.compile(r"blocked by system restrictions|critical-risk operation blocked|always denied", re.I),
      "blocked_by_policy", "denied",
      "A built-in safety rule blocks this kind of action, and an approval can't override it.",
