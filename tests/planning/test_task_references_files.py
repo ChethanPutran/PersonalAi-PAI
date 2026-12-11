@@ -240,7 +240,7 @@ def test_files_grep_takes_each_entry_of_an_enveloped_files_list():
         "/data/pai/app/server.log", "/data/pai/app/worker.log", "/data/pai/db/postgres.log"]
 
 
-@pytest.mark.parametrize("pointer", ["/entries", "/entries/*", "/details"])
+@pytest.mark.parametrize("pointer", ["/entries", "/details", "/entries/*/x"])
 def test_a_whole_listing_for_read_many_gets_a_hint_that_names_what_works(pointer):
     """Trace 6faad075: files.read_many with paths = /entries was refused with a generic 'not text' message."""
     msg = file_reference_problem("files.list", "files.read_many", "paths", pointer)
@@ -250,3 +250,54 @@ def test_a_whole_listing_for_read_many_gets_a_hint_that_names_what_works(pointer
 
 def test_one_entry_of_a_listing_is_still_accepted_for_a_file_parameter():
     assert file_reference_problem("files.list", "files.read", "path", "/entries/0") is None
+
+
+# ---- `/entries/*`: every entry of a listing, for a parameter that takes a LIST of files (files.read_many paths)
+
+def test_all_entries_is_accepted_only_for_a_list_file_parameter():
+    assert file_reference_problem("files.list", "files.read_many", "paths", "/entries/*") is None
+    for consumer, param in (("files.read", "path"), ("files.grep", "path"), ("files.write", "path")):
+        assert file_reference_problem("files.list", consumer, param, "/entries/*")            # a one-file parameter: refused
+    assert file_reference_problem("document.search", "files.read_many", "paths", "/entries/*")   # not a files.list
+
+
+def test_files_read_many_takes_every_entry_of_a_listing_on_the_listing_device():
+    tm = TM({"task_1": SERVER_LIST}, device="srv")
+    specs = [TaskSpec(id="task_1", capability="files.list", parameters={"path": "/data/pai"}),
+             TaskSpec(id="task_2", capability="files.read_many", depends_on=["task_1"], preferred_device="srv",
+                      parameters={"paths": ref("task_1", "/entries/*")})]
+    out = go(specs, tm)
+    assert out.status == "completed", out
+    ran = tm.ran["task_2"]
+    assert ran.parameters["paths"] == ["/data/pai/app/server.log", "/data/pai/app/worker.log", "/data/pai/db/postgres.log"]
+    assert ran.preferred_device == "srv" and ran.metadata["file_list_refs"] == {"paths": "srv"}
+
+
+def test_an_empty_or_unusable_listing_is_refused_not_passed_as_an_empty_or_partial_list():
+    for entries in ([], ["a.log", "../../etc/passwd"], ["a.log", ""]):
+        listing = {"ok": True, "data": {"path": "/data/pai", "entries": entries}}
+        tm = TM({"task_1": listing}, device="srv")
+        specs = [TaskSpec(id="task_1", capability="files.list", parameters={"path": "/data/pai"}),
+                 TaskSpec(id="task_2", capability="files.read_many", depends_on=["task_1"], preferred_device="srv",
+                          parameters={"paths": ref("task_1", "/entries/*")})]
+        out = go(specs, tm)
+        assert "task_2" not in tm.ran, entries
+        assert out.status != "completed"
+
+
+def test_a_task_pinned_to_another_device_than_the_listing_is_refused():
+    tm = TM({"task_1": SERVER_LIST}, device="srv")
+    specs = [TaskSpec(id="task_1", capability="files.list", parameters={"path": "/data/pai"}),
+             TaskSpec(id="task_2", capability="files.read_many", depends_on=["task_1"], preferred_device="laptop",
+                      parameters={"paths": ref("task_1", "/entries/*")})]
+    out = go(specs, tm)
+    assert "task_2" not in tm.ran and out.status != "completed"
+
+
+def test_the_stager_never_copies_a_listing_to_another_device():
+    from pai.transfer.staging import FileStager, StagingError
+    spec = TaskSpec(id="t", capability="files.read_many", parameters={"paths": ["/data/pai/a.log"]},
+                    metadata={"file_list_refs": {"paths": "srv"}})
+    with pytest.raises(StagingError, match="listing on another device"):
+        asyncio.run(FileStager(service=None, run_task=None).stage(spec, "laptop", None))
+    assert asyncio.run(FileStager(service=None, run_task=None).stage(spec, "srv", None)).parameters["paths"] == ["/data/pai/a.log"]

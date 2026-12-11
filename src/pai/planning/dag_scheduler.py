@@ -26,8 +26,9 @@ from pai.planning.dag_models import (
 )
 from pai.planning.llm_tasks import is_llm_task
 from pai.planning.models import TaskSpec
-from pai.planning.artifacts import (FILE_REFS_KEY, PATH_LIKE_PARAMETERS, FileHandle, file_from_output,
-                                    is_file_param, is_file_ref_target, listing_entry_handle, LIST_PRODUCERS)
+from pai.planning.artifacts import (ALL_ENTRIES, FILE_LIST_REFS_KEY, FILE_REFS_KEY, PATH_LIKE_PARAMETERS, FileHandle,
+                                    file_from_output, is_array_file_param, is_file_param, is_file_ref_target,
+                                    listing_entry_handle, listing_entry_handles, LIST_PRODUCERS)
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_untrusted, tainted_inputs
 from pai.planning.references import RefError, find_refs, hide_referenced, ref_denied, resolve_parameters, server_file_to_transfer, EXPECTED_TYPES_KEY
 
@@ -481,9 +482,18 @@ class DAGScheduler(Lifecycle):
             if ref.task not in spec.depends_on:
                 raise RefError("reference_unresolved", f"{param!r} reads {ref.task!r}, which this task does not depend on")
         files: Dict[str, FileHandle] = {}
+        file_lists: Dict[str, list] = {}                  # param -> the files of a whole listing (`/entries/*`)
         server_send: Optional[FileHandle] = None
         for param, ref in refs.items():
             handle = handles.get(ref.task)
+            if handle is not None and handle.capability in LIST_PRODUCERS and ALL_ENTRIES.match(ref.pointer or "") \
+                    and is_array_file_param(spec.capability, param):
+                entries = listing_entry_handles(handle, outputs.get(ref.task))
+                if entries is None:
+                    raise RefError("reference_unresolved",
+                                   f"{param!r}: the listing of {ref.task!r} is empty, too long or has an entry that is not a file name")
+                file_lists[param] = entries
+                continue
             if handle is not None and server_file_to_transfer(spec.capability, param, handle.capability, ref.pointer):
                 server_send = handle                      # a file the server holds, sent on by transfer.send (see below)
                 continue
@@ -503,7 +513,8 @@ class DAGScheduler(Lifecycle):
             elif param in PATH_LIKE_PARAMETERS:
                 raise RefError("reference_not_allowed",
                                f"{param!r} names a file, so it takes a file from an earlier task, not text")
-        rest = {k: v for k, v in spec.parameters.items() if k not in files and not (server_send and k == "path")}
+        rest = {k: v for k, v in spec.parameters.items()
+                if k not in files and k not in file_lists and not (server_send and k == "path")}
         resolved, records = resolve_parameters(
             rest, outputs, expected_types=(spec.metadata or {}).get(EXPECTED_TYPES_KEY))
         metadata = dict(spec.metadata or {})
@@ -515,6 +526,18 @@ class DAGScheduler(Lifecycle):
             records.append(server_send.describe("path"))
             metadata[TAINTED_INPUTS_KEY] = sorted({*(metadata.get(TAINTED_INPUTS_KEY) or []), "path"})
         preferred = spec.preferred_device
+        if file_lists:
+            # Every file of a listing is on the device that listed it and is never copied: the task runs there.
+            list_devices = {h.device_id for hs in file_lists.values() for h in hs}
+            devices_all = list_devices | {h.device_id for h in files.values()}
+            if len(devices_all) > 1 or (preferred and preferred not in devices_all):
+                raise RefError("reference_needs_transfer",
+                               "a list of files from a listing can only be used on the device that listed them")
+            preferred = preferred or next(iter(list_devices))
+            metadata[FILE_LIST_REFS_KEY] = {p: hs[0].device_id for p, hs in file_lists.items()}
+            for param, hs in file_lists.items():
+                resolved[param] = [h.path for h in hs]
+                records.append({"param": param, "from_task": hs[0].task, "kind": "file_list", "count": len(hs)})
         if files:
             devices = [h.device_id for h in files.values()]
             if not self.file_staging and (len(set(devices)) > 1 or (preferred and preferred not in devices)):

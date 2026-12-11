@@ -36,12 +36,12 @@ All run in `Planner.create_plan` (`planner.py`); a gap triggers one re-plan (`MA
 - **Live devices only**: `GoalDecomposer._online_devices` requires a live connection (`DeviceManager.is_connected`), not just a registered device.
 - **Redundant listing**: `redundant_listing_issues` flags a repeated `files.list` of the same place.
 - **File parameters** (`artifacts.file_reference_problem`): a listing gives one entry at a time (`/entries/N`). Any other reference into a `files.list` for a file or path-like parameter (`/entries`, `/entries/*`, `/details`) now gets a message (`LISTING_AS_FILES`) that says what works: one entry at a time, or ONE `files.grep` with `glob`, `sort`, `max_files`, otherwise written paths. The planner retries once with that text, then asks the user (`chat.ask`, `asked: file_choice`), as it already did for a path taken from text.
-- **Plugin text**: `files_server` 1.1.4 says in `files.read_many` that `paths` are written in the plan.
+- **List parameters**: `/entries/*` of a `files.list` is accepted for `files.read_many` `paths` ([task_references_design.md](task_references_design.md) section 32); the hint message names it. `files_server` 1.1.5 describes it.
 
 ## 8. Implementation Status
 
 Implemented and merged (#207), #209 open at the time of writing (file-parameter message, retry, `files_server` 1.1.4).
-Not done: accepting `/entries/*` for array file parameters (needs a security decision); the planner's 36 to 46 s latency on this model (ISS-0204); a unit-level check for a closing `chat.reply` whose `answer` claims success with `raw: false` (seen in trace 6faad075, discarded there only because a device question replaced the plan).
+Not done: the planner's 36 to 46 s latency on this model (ISS-0204); a unit-level check for a closing `chat.reply` whose `answer` claims success with `raw: false` (seen in trace 6faad075, discarded there only because a device question replaced the plan).
 
 ## 9. Testing and Validation
 

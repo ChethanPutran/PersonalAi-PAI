@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.1
+current: v1.3.2
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -125,3 +125,8 @@ versions:
     notes: >
       files.create / files.inspect are now artifact.create / artifact.inspect, and transfer.send may take the whole
       result of an artifact.create task as its path (the user is asked before every send). Everything else as v1.3.0.
+  v1.3.2:
+    created_at: "2026-12-11"
+    notes: >
+      files.read_many may take every entry of a files.list result as {"$ref": {"task": "<id>", "path": "/entries/*"}}
+      (trace 6faad075: the model tried a whole listing as `paths`). Everything else as v1.3.1.

@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional
 
 from loguru import logger
 
-from pai.planning.artifacts import FILE_REFS_KEY
+from pai.planning.artifacts import FILE_LIST_REFS_KEY, FILE_REFS_KEY
 from pai.transfer.service import DONE, TransferError, TransferService
 
 
@@ -41,6 +41,9 @@ class FileStager:
     async def stage(self, spec: Any, target_device_id: str, context: Any) -> Any:
         """`spec` with every file that is on another device replaced by its copy on `target_device_id`."""
         from pai.planning.models import TaskSpec
+        for param, source in ((spec.metadata or {}).get(FILE_LIST_REFS_KEY) or {}).items():
+            if source != target_device_id:               # a whole listing is never copied: it stays on the device that listed it
+                raise StagingError(f"the files of {param!r} come from a listing on another device and cannot be copied")
         refs: Dict[str, str] = dict((spec.metadata or {}).get(FILE_REFS_KEY) or {})
         params = dict(spec.parameters)
         for param, source in refs.items():
