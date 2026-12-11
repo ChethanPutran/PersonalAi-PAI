@@ -73,7 +73,7 @@ heartbeat while the switch is on; Profile has a "Share resource usage" switch.
 - Desktop agents report `network.kind: unknown` and `metered: null`; no thermal data; GPUs only for NVIDIA.
 - The latest sample lives in memory: after a backend restart it is empty until the next heartbeat.
 - A 5-minute bucket cannot show spikes shorter than it except through its `max` columns.
-- The owner's switch is in the app's Profile and the REST API; the web Settings page has no switch for it yet.
+- The owner's switch is in the app's Profile, the web Settings page ("Share resource usage" on each device card; turning it off asks first) and the REST API.
 - Retention is one global value; there is no per-user override and no export.
 
 ## 6. Implementation Tasks / Acceptance (for follow-up)
@@ -92,4 +92,5 @@ the switch (including server-side enforcement and deletion), the admin endpoints
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-11 | 1.0 | Created |
+| 2026-12-11 | 1.2 | Web Settings page (`api/user/settings.html`) got the "Share resource usage" switch (`PUT /devices/{id}/resource-reporting`, confirm before turning off). Checked by rendering the page in headless Chrome against a mocked API |
 | 2026-12-11 | 1.1 | Fix: `tests/devices/test_resources.py` shared its basename with `tests/leaks/test_resources.py`, so one pytest process over `tests` failed at collection (pytest has no `__init__.py` packages here). Renamed to `tests/devices/test_device_resources.py`. Rule: test file basenames must be unique across `tests/` and `device/tests/` |

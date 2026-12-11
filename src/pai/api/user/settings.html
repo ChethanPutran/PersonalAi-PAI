@@ -932,10 +932,14 @@ function nameEditor(d) {
 }
 function deviceCard(d) {
   const mobile = ["android", "ios"].includes(d.platform);
-  const setting = (key, title, desc) => h("div", { class: "setting" },
+  // opts.path: the owner route that holds the switch (default remote-access); opts.defaultOn: a switch that is ON unless the
+  // backend says false; opts.confirmOff: ask before turning it off (it deletes stored data).
+  const setting = (key, title, desc, opts = {}) => h("div", { class: "setting" },
     h("div", { class: "grow" }, h("div", { class: "t" }, title), h("div", { class: "d" }, desc)),
-    sw(d[key], `${title} on ${d.name}`, async v => {
-      const r = await api(`/devices/${encodeURIComponent(d.id)}/remote-access`, { method: "PUT", body: { [key]: v } });
+    sw(opts.defaultOn ? d[key] !== false : d[key], `${title} on ${d.name}`, async v => {
+      if (!v && opts.confirmOff && !await confirmDialog(`Stop sharing from ${d.name}?`, opts.confirmOff, "Turn off"))
+        throw new Error("Left on");
+      const r = await api(`/devices/${encodeURIComponent(d.id)}/${opts.path || "remote-access"}`, { method: "PUT", body: { [key]: v } });
       d[key] = r[key]; toast(`${title}: ${v ? "on" : "off"} for ${d.name}`);
     }));
   const installedBox = h("div", { class: "installed", hidden: true });
@@ -995,7 +999,9 @@ function deviceCard(d) {
         h("div", { class: "meta" }, [PLATFORM[d.platform] || d.platform, d.os_version, d.app_version && "app " + d.app_version, "seen " + ago(d.last_seen)].filter(Boolean).join(" · ")))),
     h("div", { class: "device-body" },
       setting("allow_remote_install", "Allow remote plugin install", "Let your other devices (and the web) install, update and remove plugins on this device."),
-      setting("allow_remote_invoke", "Allow remote plugin use", "Let your other devices, schedules and agents run plugins on this device, like taking a photo or opening a file.")),
+      setting("allow_remote_invoke", "Allow remote plugin use", "Let your other devices, schedules and agents run plugins on this device, like taking a photo or opening a file."),
+      setting("allow_resource_reporting", "Share resource usage", "Lets this device tell PAI its CPU, memory, battery and network figures (never app or file names), kept for a limited time, so PAI can later pick the best device for a task. On by default.",
+        { path: "resource-reporting", defaultOn: true, confirmOff: "PAI will stop receiving this device's usage figures and delete the ones it kept. You can turn it back on any time." })),
     h("div", { class: "device-foot" }, ...foot),
     h("div", { style: "padding:0 22px" }, detailsBox, installedBox));
 }

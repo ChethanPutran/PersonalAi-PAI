@@ -1,8 +1,9 @@
 """Device manager."""
 from __future__ import annotations
 
+import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from loguru import logger
@@ -61,6 +62,8 @@ class DeviceManager(Manager):
         self._connections: Dict[str, DeviceConnection] = {}
         self._capability_router: Any = None
         self._activity_hooks: List[Callable[[str], None]] = []
+        self._config = config
+        self._prune_task: Optional[asyncio.Task] = None
         self.resource_service: Any = None        # DeviceResourceService (set by app_context): told when a device is deleted
 
     def on_activity(self, hook: Callable[[str], None]) -> None:
@@ -128,6 +131,36 @@ class DeviceManager(Manager):
                 "Device manager initialized ({} devices: {})",
                 len(devices), status_breakdown,
             )
+
+            if self._session_factory is not None:
+                await self.prune_presence()
+                self._prune_task = asyncio.create_task(self._prune_loop(), name="device-presence-prune")
+
+    #: How often old presence events are deleted (the retention is in days, so hourly is plenty).
+    PRUNE_EVERY_SECONDS = 3600.0
+
+    @property
+    def presence_retention_days(self) -> float:
+        return float(getattr(self._config, "presence_retention_days", 90.0) or 90.0)
+
+    async def prune_presence(self) -> int:
+        """Delete online/offline events older than ``devices.presence_retention_days`` (one anchor event per device stays)."""
+        cutoff = datetime.now(timezone.utc) - timedelta(days=self.presence_retention_days)
+        try:
+            async def _do(session: AsyncSession):
+                return await DeviceRepository(session).prune_presence_events(cutoff)
+            removed = await self._with_session(_do) or 0
+            if removed:
+                logger.info("Pruned {} device presence events older than {} days", removed, self.presence_retention_days)
+            return removed
+        except Exception as exc:
+            logger.warning("Presence pruning failed: {}", exc)
+            return 0
+
+    async def _prune_loop(self) -> None:
+        while True:
+            await asyncio.sleep(self.PRUNE_EVERY_SECONDS)
+            await self.prune_presence()
 
     async def _load_from_db(self) -> None:
         """
@@ -1028,6 +1061,13 @@ class DeviceManager(Manager):
     # ------------------------------------------------------------------
 
     async def _on_shutdown(self) -> None:
+        if self._prune_task is not None:
+            self._prune_task.cancel()
+            try:
+                await self._prune_task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._prune_task = None
         tracer = get_tracer()
         async with tracer.span(
             "device_manager.shutdown",

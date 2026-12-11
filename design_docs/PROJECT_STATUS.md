@@ -37,8 +37,8 @@ Per-feature design and implementation status is in [INDEX.md](INDEX.md). "Verifi
 
 | Feature | Doc | State | Not yet verified |
 |---|---|---|---|
-| Device presence history: every online/offline change recorded, admin device dialog with details and History (#203) | [PAI-DEV-020](03_device_management/presence_history.md) | Implemented, merged | No retention or pruning of `device_presence_events`; offline time after a backend crash is stamped at the next start |
-| Device resource reporting: CPU, memory, GPU, network, battery and PAI's own use on the heartbeat; owner switch `allow_resource_reporting` (on by default); 10-day configurable retention; admin Resources section (#204) | [PAI-DEV-021](03_device_management/resource_reporting.md) | Implemented for Linux/desktop/server agents; Android Dart side tested | **The Android Kotlin probe has not been compiled or run on a device**; the admin dialog was only rendered against mocked data; the web Settings page has no switch for it |
+| Device presence history: every online/offline change recorded, admin device dialog with details and History (#203) | [PAI-DEV-020](03_device_management/presence_history.md) | Implemented, merged | Retention is `devices.presence_retention_days` (90, one anchor event per device kept); offline time after a backend crash is stamped at the next start |
+| Device resource reporting: CPU, memory, GPU, network, battery and PAI's own use on the heartbeat; owner switch `allow_resource_reporting` (on by default); 10-day configurable retention; admin Resources section (#204) | [PAI-DEV-021](03_device_management/resource_reporting.md) | Implemented for Linux/desktop/server agents; Android Dart side tested | **The Android Kotlin probe has not been compiled or run on a device**; the admin dialog was only rendered against mocked data |
 | Shadow-mode resource scorer: records which device the reported figures would pick beside the router's pick; admin card on the Devices tab; routing unchanged (#208) | [PAI-ORCH-016](01_orchestration/resource_aware_routing.md) | Implemented, shipped as `orchestration.resource_routing: shadow` | No real decision data yet (needs two or more eligible devices); the card was rendered against a mocked API, not a live backend; real ranking (`on`) is deliberately not built |
 
 Decision point for the scorer: after a week or two of data, read the card's "Free choice" figure first. If real choices between devices are rare, stop; otherwise review the disagreements before building manifest hints and ranking (exit criteria in PAI-ORCH-016 section 6).
@@ -71,6 +71,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2026-12-11 | Device presence history now pruned (`devices.presence_retention_days`, 90, anchor event kept); web Settings page has the resource-sharing switch |
 | 2026-12-11 | Recorded the three device features built after the audit (presence history, resource reporting, shadow routing scorer) with their unverified parts; counts updated (149 documents, 139 ids, 210 issues) |
 | 2026-12-11 | Feature docs added: trace_diagnostics (PAI-OBS-007) and plan_checks (PAI-ORCH-017); files_server 1.1.4 and the file-parameter hint (#209, ISS-0210) recorded |
 | 2026-12-11 | Trace 194f5523 work recorded: envelope fix for file handles, plan checks, tool-result capture mode, repeated-value warning, failure attribution and code references for admin_ai (ISS-0199 to ISS-0208; source changes uncommitted) |

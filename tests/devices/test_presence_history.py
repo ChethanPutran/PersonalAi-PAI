@@ -134,3 +134,65 @@ def test_admin_endpoints(tmp_path):
         hist = client.get(f"{API}/system/devices/dev-1/history?range=24h", headers=admin).json()
         assert hist["events"][0]["status"] == "online"
         assert hist["summary"]["connections"] == 1 and hist["bucket"] == "hour" and len(hist["buckets"]) in (24, 25)
+
+
+# ---------------- retention ----------------
+
+async def _seed_events(session_factory, rows):
+    from pai.storage.models import DevicePresenceEventModel
+    async with session_factory() as s:
+        for did, status, at in rows:
+            s.add(DevicePresenceEventModel(device_id=did, status=status, reason="t", at=at))
+        await s.commit()
+
+
+@pytest.mark.asyncio
+async def test_prune_keeps_recent_events_and_one_anchor_per_device(session_factory):
+    await _device(session_factory)
+    async with session_factory() as s:
+        await DeviceRepository(s).upsert("d2", name="Phone", user_id="u1", status="offline")
+        await s.commit()
+    now = datetime.now(timezone.utc)
+    old = lambda d: now - timedelta(days=d)  # noqa: E731
+    await _seed_events(session_factory, [
+        ("d1", "online", old(200)), ("d1", "offline", old(150)), ("d1", "online", old(120)),   # 3 old: keep newest
+        ("d1", "offline", old(5)),                                                              # recent: untouched
+        ("d2", "online", old(300)),                                                             # only old one: anchor
+    ])
+    cutoff = now - timedelta(days=90)
+    async with session_factory() as s:
+        removed = await DeviceRepository(s).prune_presence_events(cutoff)
+        await s.commit()
+    # the "registered" rows written by upsert are recent, so they stay too
+    assert removed == 2
+    async with session_factory() as s:
+        repo = DeviceRepository(s)
+        d1 = [e.status for e in await repo.presence_events("d1")]
+        d2 = [e.status for e in await repo.presence_events("d2")]
+    assert len(d1) == 3            # registered + anchor (online, 120d) + recent offline
+    assert "online" in d2          # d2's only old event is its anchor
+
+
+@pytest.mark.asyncio
+async def test_prune_with_nothing_old_deletes_nothing(session_factory):
+    await _device(session_factory)
+    async with session_factory() as s:
+        n = await DeviceRepository(s).prune_presence_events(datetime.now(timezone.utc) - timedelta(days=90))
+    assert n == 0
+
+
+@pytest.mark.asyncio
+async def test_manager_prune_uses_the_configured_retention(session_factory):
+    from types import SimpleNamespace
+    from pai.devices.manager import DeviceManager
+    await _device(session_factory)
+    now = datetime.now(timezone.utc)
+    await _seed_events(session_factory, [
+        ("d1", "online", now - timedelta(days=40)), ("d1", "offline", now - timedelta(days=35)),
+        ("d1", "online", now - timedelta(days=2))])
+    mgr = DeviceManager.__new__(DeviceManager)
+    mgr._config = SimpleNamespace(presence_retention_days=30)
+    mgr._sessions = SimpleNamespace(session=session_factory)
+    assert mgr.presence_retention_days == 30
+    removed = await mgr.prune_presence()
+    assert removed == 1            # 40d event dropped, 35d kept as anchor
