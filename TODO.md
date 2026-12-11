@@ -172,6 +172,17 @@ Source: a proposed "typed dataflow and artifact management" rewrite. We keep `$r
 - [ ] Keep in-flight task counts on the server (today they come from `DeviceExecutor.in_flight_count`, in memory per process).
 - [ ] Detect metered networks and battery on macOS and Windows (desktop agents report `network.kind: unknown`, `metered: null`).
 - [ ] Export the presence and resource history (CSV or JSON, owner or admin).
+- [ ] Look at the admin Devices "Routing: resource scorer" card with real decisions (`orchestration.resource_routing: shadow`); it was restyled against mocked data only. Tune the green/amber cutoffs of its figure tiles (`kpis` tones in `static/js/shadow_routing.js`: agreement 80% and 50%, 25% missing data) once real figures exist.
+
+## Admin Plugin Lab (dev only; design: `design_docs/02_plugin_system/admin_plugin_lab.md`, PAI-PLG-014)
+- [ ] **Try it for real** (the tests fake the model and the device): with `admin.dev_tools: true` on a development server, run a capability on a connected device, run a long one and watch the live view (status, executor, progress, "waiting for approval", cancel), then run saved cases against the real planner model.
+- [ ] Check one case with "Only offer this plugin's capabilities" ticked: the `decomposer.decompose` span should carry `only_capabilities` and the prompt should list only that plugin's capabilities.
+- [ ] Two lab runs of the same capability at once can show each other's task in the live view (the watcher matches by user, capability and start time). Return the task id from `execute_action` before it waits, or tag the task with the lab run id.
+- [ ] Saved cases are shared by every admin of the server (one file, no owner). Add an owner if more than one admin uses the Lab.
+- [ ] Run history is in memory and lost on restart; persist it only if it turns out to be missed.
+- [ ] Reuse the "Why did this fail?" panel code in the Traces tab (`views/traces.js` has its own copy of the rendering in `plugin_lab.js`).
+- [ ] A "re-run all saved cases for every plugin" sweep, to catch a manifest edit that makes the planner prefer another plugin.
+- [ ] Show in the admin Settings page that the Lab is on (`admin.dev_tools` + `app.environment`), next to the other dev switches.
 
 ## Verification and housekeeping
 - [ ] Run everything on a real phone and a live backend: restart backend, rebuild/reinstall the Android app, reinstall files 1.1.0, grant All files access, switch on "Index documents", restart the Linux agent.
