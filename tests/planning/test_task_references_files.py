@@ -213,3 +213,28 @@ def test_transfer_send_takes_no_other_reference():
     assert file_reference_problem("artifact.create", "transfer.send", "path", "/file") is None
     assert file_reference_problem("camera.capture", "transfer.send", "path", "") is not None
     assert file_reference_problem("web.search", "transfer.send", "path", "/x") is not None
+
+
+# Trace 194f5523: pai-device wraps every plugin result as {"ok": true, "data": {...}}. The handle code read the top level,
+# found no `path`/`entries`, made no handle, and files.grep's `path` ref failed with reference_not_allowed.
+SERVER_LIST = {"ok": True, "data": {"ok": True, "path": "/data/pai", "count": 3, "truncated": True,
+               "entries": ["/data/pai/app/server.log", "/data/pai/app/worker.log", "/data/pai/db/postgres.log"]}}
+
+
+def test_handles_are_found_inside_the_device_envelope():
+    h = file_from_output("files.list", SERVER_LIST, "srv", "task_1")
+    assert h is not None and h.path == "/data/pai" and h.device_id == "srv"
+    from pai.planning.artifacts import listing_entry_handle
+    assert listing_entry_handle(h, SERVER_LIST, "/entries/2").path == "/data/pai/db/postgres.log"
+    assert file_from_output("camera.capture", {"ok": True, "data": {"path": PHOTO}}, "pc", "a").path == PHOTO
+
+
+def test_files_grep_takes_each_entry_of_an_enveloped_files_list():
+    tm = TM({"task_1": SERVER_LIST}, device="srv")
+    specs = [TaskSpec(id="task_1", capability="files.list", parameters={"path": "/data/pai"})] + [
+        TaskSpec(id=f"task_{i + 2}", capability="files.grep", depends_on=["task_1"], preferred_device="srv",
+                 parameters={"pattern": "error", "path": ref("task_1", f"/entries/{i}")}) for i in range(3)]
+    out = go(specs, tm)
+    assert out.status == "completed", out
+    assert [tm.ran[f"task_{i}"].parameters["path"] for i in (2, 3, 4)] == [
+        "/data/pai/app/server.log", "/data/pai/app/worker.log", "/data/pai/db/postgres.log"]

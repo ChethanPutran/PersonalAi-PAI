@@ -32,7 +32,7 @@ from pai.devices.manager import DeviceManager
 from pai.event_bus.bus import EventBus
 from pai.executors.manager import ExecutorManager
 from pai.memory.manager import MemoryManager
-from pai.observability.tracer import get_tracer
+from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.observability.views import plan_view, result_entries_view, task_spec_view, task_view, task_result_view, error_view
 from pai.orchestration.capability_resolver import CapabilityResolver
 from pai.orchestration.capability_router import CapabilityRouter
@@ -585,7 +585,7 @@ class TaskOrchestrator(Manager):
 
                 planner_span.set_attribute("plan_id", plan_id)
                 planner_span.set_attribute("task_count", len(task_specs))
-                planner_span.set_attribute("plan", plan_view(plan))
+                set_attribute_once(planner_span, "plan", plan_view(plan))
 
             logger.info(
                 "Created plan={} with {} tasks",
@@ -708,7 +708,7 @@ class TaskOrchestrator(Manager):
                 "orchestrator.run complete: status={} duration={:.1f}ms",
                 result.get("status", "unknown"), elapsed_ms,
             )
-            trace_session.set_status(result.get("status", "completed"))
+            trace_session.set_status(result.get("status", "completed"), **self._outcome_for_trace(result))
 
             self._emit(EventType.CHAT_STATUS,{
                 "session_id":execution_context.session_id,
@@ -761,7 +761,8 @@ class TaskOrchestrator(Manager):
                 "orchestrator.execute_tools",
                 plan_id=self._get_id(plan),
                 task_count=len(tool_tasks),
-                tasks=[task_spec_view(t) for t in tool_tasks],
+                # Full step views are on the parent (`orchestrator.execute_plan.tasks`) and on `dag.execute.tasks`.
+                task_ids=[t.id for t in tool_tasks],
             ) as tools_span:
                
                 try:
@@ -797,7 +798,12 @@ class TaskOrchestrator(Manager):
                 self._explain_failures(all_results)
                 all_completed.extend(dag_result.completed)
                 all_failed.extend(dag_result.failed + dag_result.skipped)
-                tools_span.set_attribute("results", result_entries_view(all_results, {t.id: t.capability for t in tool_tasks}))
+                # The outcome of each step; the outputs are in the parent's `orchestrator.execute_plan.results`.
+                tools_span.set_attribute("results", [
+                    {"task_id": r.get("task_id"), "capability": r.get("capability"),
+                     "status": r.get("status") or ("completed" if r.get("success") else "failed"),
+                     **({"error": str(r.get("error"))[:200]} if r.get("error") else {})}
+                    for r in all_results if isinstance(r, dict)])
                 tools_span.set_attribute("completed", len(all_completed))
                 tools_span.set_attribute("failed", len(all_failed))
 
@@ -884,6 +890,21 @@ class TaskOrchestrator(Manager):
         # =============================================================
     # CHAT HANDLING
     # =============================================================
+
+    @staticmethod
+    def _outcome_for_trace(result: Dict[str, Any]) -> Dict[str, Any]:
+        """Why a request ended failed, for the root `trace.end`: the failed steps (capability + raw error, cut) and how many
+        were skipped behind them. Empty for a request that completed."""
+        if result.get("status") == "completed":
+            return {}
+        steps = [r for r in result.get("results") or [] if isinstance(r, dict)]
+        failed = [{"task_id": r.get("task_id"), "capability": r.get("capability"),
+                   "error": str(r.get("error") or r.get("user_message") or "failed")[:200]}
+                  for r in steps if r.get("status") == "failed" or r.get("success") is False]
+        skipped = sum(1 for r in steps if r.get("status") == "skipped")
+        first = failed[0] if failed else None
+        return {"error": f"{first['capability']}: {first['error']}" if first else "the request did not complete",
+                "failed_steps": failed[:10], "skipped_count": skipped}
 
     @staticmethod
     def _explain_failures(results: list) -> None:
@@ -1085,8 +1106,8 @@ class TaskOrchestrator(Manager):
                             )
                         capability_block = "\n".join(lines)
                         span.set_attribute("capability_count", len(caps_by_id))
-                        span.set_attribute(
-                            "capabilities", sorted(caps_by_id.keys()),
+                        set_attribute_once(
+                            span, "capabilities", sorted(caps_by_id.keys()),
                         )
                 except Exception as exc:
                     logger.warning(

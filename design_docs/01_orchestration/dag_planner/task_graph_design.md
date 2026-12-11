@@ -38,6 +38,16 @@ Implemented; verified by tests that pass (2026-12-11): `tests/planning/test_deco
 
 Not audited line by line: `goal_decomposer.py` (1359 lines), the plan-verifier body beyond its entry points.
 
+### Plan checks added after trace 194f5523 (2026-12-11)
+
+The planner model (local Qwen3-32B) ignored prompt rules that already existed (one `files.grep` instead of one per entry, the phone rule, a `notifications.send` step), so these are deterministic checks in `planning/coverage.py`, run in `Planner.create_plan`; a gap triggers ONE re-plan, and whatever stays unmet is said to the user:
+- `CoverageRule.needs_offered` and a `notify` rule (narrow regex): a "notify me" goal is only demanded when a notification capability is offered to this user (`coverage_issues(goal, tasks, offered=None)`); `unmet_requests` lists what the plan cannot do, and `_add_reply_notes` appends "Not done: ..." to the closing `chat.reply` (`raw: true`).
+- `device_param_issues`: `to_device` / `from_device` must name a real device, with a kind check for "to my phone". `missing_device_kind`: when no device of the named kind exists the planner returns a question plan (`_ask_device_kind`) instead of guessing.
+- `redundant_listing_issues`: a repeated `files.list` of the same place.
+- `goal_decomposer._online_devices` now requires a live connection (`DeviceManager.is_connected`), not just a registered device.
+- Tests: `tests/planning/test_plan_checks_trace_194f5523.py` (10), `test_plan_coverage.py`.
+- Correction (CLAUDE.md and the comment at the former TODO in `goal_decomposer.py`): `TaskSpec.requires_confirmation` is never read from model output and is a seed that is always `False` at plan time; the gate is decided at run time (`task.confirm` span). Behaviour unchanged; only the wording was wrong.
+
 ## 6. Known limitations
 
 - Serialization round trip: `TaskSpec.to_dict` omits `requires_confirmation`, `confirmation_reason` and `retryable`, and `from_dict` falls back to `retry_count=0` while the dataclass default is 3 ([ISS-0007](../../ISSUES.md)). Safe for confirmation because the manager re-reads the manifest; needs confirming for retry behaviour.
@@ -60,3 +70,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
+| 2026-12-11 | 1.2 | Deterministic plan checks (device parameters, notify limit, redundant listing, live-connection device list); `requires_confirmation` wording corrected | Trace 194f5523 |

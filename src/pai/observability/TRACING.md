@@ -56,6 +56,8 @@ Lower snake case. Same thing = same key everywhere.
 ### Content
 - `parameters`, `result`, `output`, `error_detail`: always go through `observability.sensitive` (`mask_parameters`, `mask_result`, `error_view`). Never raw secrets, tokens or passwords.
 - Long text is cut and stored by reference by the store (`full:<ref>`): do not truncate on your own except for previews (`[:300]`) of free text.
+- **Big values several spans repeat** (a user's device list, the capability index, the plan, the model's answer): write them with `observability.tracer.set_attribute_once(span, key, value)`. The first span in a trace holds the value; an identical repeat gets `<key>_same_as_span` = that span's id. A span that only needs a subset (e.g. `orchestrator.execute_tools`) records ids, not a second copy of the views. `dag.execute.tasks` is always written in full (the causal tool and the admin UI read it).
+- **Repeats are warned about.** A value of at least `tracing.warn_repeated_min_bytes` (default 1500; 0 = off; reloadable) that a span or LLM/tool event writes while ANOTHER span of the same trace already holds the identical value gets a `trace_warnings` entry (`code: repeated_value`, `key`, `bytes`, `first_seen_in: {span_id, span, key}`, `hint`); the root `trace.end` totals them (`repeated_value_count`, `repeated_bytes`); the log says so once per span/key; the admin Traces tab shows a "Repeated data" row and chip. Exact matches only, on what would be written (after redaction and cutting); only digests are kept, never values. A span's own start and end events are not a repeat. A repeat a reader depends on is declared with `observability.tracer.allow_repeat(span_name, key)` (`dag.execute.tasks` is). Fix a warning with `set_attribute_once` or by recording ids.
 - Groups: a subsystem that owns many keys uses one prefix. Dot prefixes are for cross-cutting groups already in use (`guard.request.*`, `guard.response.*`, `prompt.*`); everything else uses an underscore prefix (`retrieval_*`). Do not mix both inside one group.
 
 ## 3. Status, failure, fallback
@@ -122,7 +124,15 @@ trace ends with the entity (`completed` / `failed` / `cancelled`). Close it AFTE
 **Outside services: the host, never the URL.** A URL carries the query and sometimes an API key. Use `observability.outbound.host_of`.
 A 4xx/5xx marks the span failed.
 
-**Content never goes into a span**: not what a person typed or a terminal printed, not note text, document text or OCR text, not
+**Tool output is governed by one setting, `tracing.tool_results`** (`observability.sensitive.configure_result_capture`; reloadable
+from the admin Settings page): `hidden` (default, production) records no output content anywhere, only the descriptor (kind,
+size, sha256); `declared` records outputs except those a manifest marks `sensitiveResult`; `full` records everything, including
+file contents and clipboard text, and is **for development only** (refused when `app.environment` is production; `redact()` still
+scrubs tokens and keys). The choke point is `mask_result`: use it for every output you put in a span. `tool.result` carries the
+plugin's real output (written by `DeviceExecutor` / `BuiltinExecutor` / `ServerExecutor`); a device send acknowledgement is not a
+`tool.result` for an `invoke`.
+
+**Content never goes into a span** (parameters, prompts of private data, free text; tool output follows the setting above): not what a person typed or a terminal printed, not note text, document text or OCR text, not
 file or log paths, not secrets. Sizes, counts, ids, kinds. Use `observability.decorators.traced(name, attrs=..., result=...)` for
 a method: its two functions return only those, and a mistake in them never breaks the call.
 

@@ -2,7 +2,8 @@
 from fastapi import FastAPI
 from pai.app_context import PAIAppContext
 from pai.observability import TraceStore, Tracer, set_tracer
-from pai.observability.tracer import get_tracer
+from pai.observability.tracer import configure_repeat_warning, get_tracer
+from pai.observability.sensitive import configure_result_capture
 from pai.app_context import PAIAppContext
 from pai.config.app import Config
 from loguru import logger
@@ -29,6 +30,8 @@ def create_lifespan(config: Config, context: PAIAppContext):
         store = TraceStore(persist_dir=config.tracing.persist_dir, retention_days=config.tracing.retention_days)
         frame_trace.configure(max_frames=config.tracing.max_frames_per_request,
                               stream_sample_every=config.tracing.stream_sample_every)
+        configure_result_capture(config.tracing.tool_results, environment=config.app.environment)
+        configure_repeat_warning(config.tracing.warn_repeated_min_bytes)
         await store.start()
         set_tracer(Tracer(store=store))
         app.state.tracer = get_tracer()

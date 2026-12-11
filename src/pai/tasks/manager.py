@@ -245,6 +245,7 @@ class TaskManager(Manager):
             "task.create_initialized",
             task_type=task_spec.type,
             capability=resolution.capability,
+            plugin_id=resolution.plugin_id,          # (task.create below only has the seed: the plugin is stamped later)
             device_id=target.device_id,
             executor_id=target.executor_id,
             user_id=context.user_id,

@@ -112,11 +112,26 @@ def build_tools(*, store: Any, device_state: Optional[Callable[[str], Awaitable[
         return {"trace_id": s.trace_id, "status": s.status, "goal": cut(s.goal, 400), "user_id": s.user_id,
                 **_step_view(events)}
 
+    def refs_of(attrs: Any) -> list:
+        """Where in PAI's source an error was raised (`code_refs`, innermost first), from a span's attributes."""
+        a = attrs if isinstance(attrs, dict) else {}
+        detail = a.get("error_detail") if isinstance(a.get("error_detail"), dict) else {}
+        refs = a.get("code_refs") or detail.get("code_refs") or []
+        return [r for r in refs if isinstance(r, dict) and r.get("file")][:3]
+
     async def trace_errors(args: Dict[str, Any]) -> Any:
         events = trace_events(args)
-        out = [{"span": e.name, "error": cut(e.error, 400), "at_ms": round((e.timestamp - events[0].timestamp) * 1000)}
-               for e in events if e.error][:MAX_EVENTS]
-        return {"count": len(out), "errors": out}
+        out = []
+        for e in events:
+            if not e.error:
+                continue
+            row = {"span": e.name, "error": cut(e.error, 400), "at_ms": round((e.timestamp - events[0].timestamp) * 1000)}
+            refs = refs_of(e.attributes)
+            if refs:
+                row["origin"] = f"{refs[0]['file']}:{refs[0]['line']} in {refs[0]['function']}"
+                row["code_refs"] = refs
+            out.append(row)
+        return {"count": len(out[:MAX_EVENTS]), "errors": out[:MAX_EVENTS]}
 
     async def trace_graph(args: Dict[str, Any]) -> Any:
         from pai.causal import build_graph
@@ -135,7 +150,10 @@ def build_tools(*, store: Any, device_state: Optional[Callable[[str], Awaitable[
         from pai.causal.view import diagnosis_view
         graph = build_graph(trace_events(args))
         d = run(graph, args.get("failure_id") or None)
-        return {**diagnosis_view(d), "proposals": [cut(json.dumps(p.to_dict(), default=str), 400) for p in propose(graph, d)][:5]}
+        node = graph.node(d.root_cause.node_id) if d.root_cause is not None else None
+        refs = refs_of(node.attributes) if node is not None else []
+        return {**diagnosis_view(d), **({"code_refs": refs} if refs else {}),
+                "proposals": [cut(json.dumps(p.to_dict(), default=str), 400) for p in propose(graph, d)][:5]}
 
     async def devices(args: Dict[str, Any]) -> Any:
         if device_state is None:
@@ -155,11 +173,14 @@ def build_tools(*, store: Any, device_state: Optional[Callable[[str], Awaitable[
         AdminTool("trace_steps", "The plan of one request and what each step did: capability, device, parameters, outcome "
                   "(success, error, output preview), authorization, the planner's timing, and the reply the user got. Start here.",
                   {"trace_id": "the request id"}, trace_steps),
-        AdminTool("trace_errors", "Every error recorded in one request, in time order.", {"trace_id": "the request id"}, trace_errors),
+        AdminTool("trace_errors", "Every error recorded in one request, in time order. An error raised by PAI code also has `origin` "
+                  "(file:line in function, relative to the repo root) and `code_refs`: read_source that file around that line "
+                  "before you explain or fix it.", {"trace_id": "the request id"}, trace_errors),
         AdminTool("trace_graph", "The causal graph of one request, reduced to the request, its steps and decisions: status and "
                   "error per node, and the edges (cause -> effect).", {"trace_id": "the request id"}, trace_graph),
         AdminTool("diagnose", "The system's deterministic root-cause analysis of a failed request: cause, confidence, evidence, "
-                  "alternatives and proposed fixes (text only).", {"trace_id": "the request id", "failure_id": "(optional) a node id from trace_graph"}, diagnose),
+                  "alternatives and proposed fixes (text only). When the root cause is an error raised by PAI code it also has `code_refs` "
+                  "(file, line, function): read_source them.", {"trace_id": "the request id", "failure_id": "(optional) a node id from trace_graph"}, diagnose),
         AdminTool("devices", "A user's devices: status, connected, and per device the plugins installed/enabled with their "
                   "version and folder settings.", {"trace_id": "(optional) the owner of this trace", "user_id": "(optional)"}, devices),
     ]

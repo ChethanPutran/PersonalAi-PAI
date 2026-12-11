@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 import uuid
+from collections import OrderedDict
 from contextvars import ContextVar
 from typing import Any, Dict, List, Optional
 
+from loguru import logger
+
 from pai.common.enums.llm import LLMModel, LLMProviderName
+from pai.observability.code_refs import code_refs, origin_text
 from pai.observability.events import EventKind, TraceEvent
 from pai.observability.redact import redact, truncate
 from pai.observability.sensitive import mask_parameters, mask_result
@@ -25,6 +31,128 @@ def current_span_id() -> Optional[str]:
     """The id of the span the running code is inside (None outside a trace)."""
     ctx = _current.get()
     return ctx.span_id if ctx is not None else None
+
+
+# (trace id, attribute key) -> (digest of the value, id of the span that wrote it). Bounded: a trace lasts seconds.
+_written: "OrderedDict[tuple, tuple]" = OrderedDict()
+_WRITTEN_MAX = 2048
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha1(json.dumps(value, sort_keys=True, default=str).encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def _remember(trace_id: str, key: str, digest: str, span_id: str) -> None:
+    _written[(trace_id, key)] = (digest, span_id)
+    _written.move_to_end((trace_id, key))
+    while len(_written) > _WRITTEN_MAX:
+        _written.popitem(last=False)
+
+
+# ---- repeated-value warnings ------------------------------------------------------------------------------------------
+# A trace is read by people: the same 3 KB list written by ten spans buries the one fact that matters and, with
+# `tracing.tool_results: full`, repeats private output too. Every span/event that is written with a large value
+# (>= _repeat_min_bytes) that ANOTHER span of the same trace already holds gets a `trace_warnings` entry, and the root
+# `trace.end` totals them. Only digests are kept here, never the values. Exact matches only.
+_repeat_min_bytes = 1500                  # 0 = off (tracing.warn_repeated_min_bytes)
+_content_seen: "OrderedDict[tuple, tuple]" = OrderedDict()     # (trace id, digest) -> (span id, span name, key)
+_waste: "OrderedDict[str, list]" = OrderedDict()               # trace id -> [repeated value count, repeated bytes]
+_logged_repeats: set = set()
+#: (span name, key) pairs that repeat ON PURPOSE (a reader depends on them): never warned about.
+ALLOWED_REPEATS: set = {("dag.execute", "tasks")}
+
+
+def configure_repeat_warning(min_bytes: int) -> int:
+    """Set the size from which a repeated value is warned about (0 turns the warning off). Returns the value in force."""
+    global _repeat_min_bytes
+    _repeat_min_bytes = max(0, int(min_bytes))
+    return _repeat_min_bytes
+
+
+def allow_repeat(span_name: str, key: str) -> None:
+    """Declare that `span_name` keeps `key` in full although another span holds the same value (a reader needs it)."""
+    ALLOWED_REPEATS.add((span_name, key))
+
+
+def _size_of(value: Any) -> int:
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, (dict, list, tuple)):
+        return len(json.dumps(value, default=str))
+    return 0
+
+
+def _repeat_warnings(trace_id: Optional[str], span_id: str, name: str, attrs: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Warnings for the large values in `attrs` that another span of this trace already holds (and remember the rest).
+
+    Values are the ones already redacted and cut for the store, so what is compared is what would be written."""
+    if _repeat_min_bytes <= 0 or not trace_id:
+        return []
+    out: List[Dict[str, Any]] = []
+    for key, value in attrs.items():
+        if key == "trace_warnings" or key.endswith("_same_as_span") or not isinstance(value, (str, dict, list, tuple)):
+            continue
+        size = _size_of(value)
+        if size < _repeat_min_bytes:
+            continue
+        digest = _digest(value)
+        first = _content_seen.get((trace_id, digest))
+        if first is None:
+            _content_seen[(trace_id, digest)] = (span_id, name, key)
+            while len(_content_seen) > _WRITTEN_MAX:
+                _content_seen.popitem(last=False)
+            continue
+        if first[0] == span_id or (name, key) in ALLOWED_REPEATS:
+            continue                      # the same span (its start and end events), or a repeat a reader needs
+        total = _waste.setdefault(trace_id, [0, 0])
+        total[0] += 1
+        total[1] += size
+        while len(_waste) > 256:
+            _waste.popitem(last=False)
+        out.append({"code": "repeated_value", "key": key, "bytes": size,
+                    "first_seen_in": {"span_id": first[0], "span": first[1], "key": first[2]},
+                    "hint": "write it once: observability.tracer.set_attribute_once, or record ids instead of a second copy"})
+        if (name, key) not in _logged_repeats and len(_logged_repeats) < 500:
+            _logged_repeats.add((name, key))
+            logger.warning("trace waste: span '{}' writes '{}' ({} bytes) that span '{}' already holds in the same trace; "
+                           "use set_attribute_once or record ids (logged once per span/key)", name, key, size, first[1])
+    return out
+
+
+def _warn_repeats(trace_id: Optional[str], span_id: str, name: str, attrs: Dict[str, Any]) -> Dict[str, Any]:
+    """`attrs` with a `trace_warnings` entry added when it repeats something (a copy is not needed: attrs is ours)."""
+    warnings = _repeat_warnings(trace_id, span_id, name, attrs)
+    if warnings:
+        attrs["trace_warnings"] = warnings
+    return attrs
+
+
+def _forget(trace_id: str) -> None:
+    """Drop what the repeat detector remembers of a finished trace."""
+    for table in (_content_seen, _written):
+        for k in [k for k in table if k[0] == trace_id]:
+            table.pop(k, None)
+
+
+def set_attribute_once(span: Any, key: str, value: Any) -> bool:
+    """`span.set_attribute(key, value)`, unless this trace already holds an IDENTICAL value under `key`: then the span gets
+    `<key>_same_as_span` = the id of the span that has it, and the value is not written again. For big values that several
+    spans of one trace repeat (the devices of a user, the capabilities of an index, the plan, a model's answer that the
+    decomposer also keeps): a trace stays self-contained (the first one is complete) without carrying the same 3 KB many
+    times. A changed value is written in full. Returns True when the value was written."""
+    ctx = _current.get()
+    span_id = getattr(span, "span_id", None)
+    if ctx is None or span_id is None:
+        span.set_attribute(key, value)
+        return True
+    digest = _digest(value)
+    seen = _written.get((ctx.trace_id, key))
+    if seen is not None and seen[0] == digest and seen[1] != span_id:
+        span.set_attribute(f"{key}_same_as_span", seen[1])
+        return False
+    _remember(ctx.trace_id, key, digest, span_id)
+    span.set_attribute(key, value)
+    return True
 
 
 class _Ctx:
@@ -51,7 +179,7 @@ class NoOpSpan:
         pass
 
     # TraceSession-level operation
-    def set_status(self, _status: str) -> None:
+    def set_status(self, _status: str, **_end: Any) -> None:
         pass
 
     # Context-manager protocol
@@ -123,6 +251,11 @@ class Span:
         duration_ms = (time.time() - self._t0) * 1000
         if exc_val is not None:
             self._error = f"{exc_type.__name__}: {exc_val}"
+            if "code_refs" not in self.attributes and "code_refs" not in (self.attributes.get("error_detail") or {}):
+                refs = code_refs(exc_val)               # where in PAI's source it was raised (admin AI follows this)
+                if refs:
+                    self.attributes["error_origin"] = origin_text(refs)
+                    self.attributes["code_refs"] = refs
 
         self.store.append(TraceEvent(
             trace_id=parent.trace_id if parent else "?",
@@ -132,7 +265,8 @@ class Span:
             name=self.name,
             timestamp=time.time(),
             duration_ms=duration_ms,
-            attributes=_clip(self.store, parent.trace_id if parent else None, self.attributes),
+            attributes=_warn_repeats(parent.trace_id if parent else None, self.span_id, self.name,
+                                     _clip(self.store, parent.trace_id if parent else None, self.attributes)),
             error=self._error,
         ))
         if self._token is not None:
@@ -162,6 +296,7 @@ class TraceSession:
         self._token = None
         self._status = "completed"
         self._error: Optional[str] = None
+        self._end_attributes: Dict[str, Any] = {}
 
     def __enter__(self) -> "TraceSession":
         self._t0 = time.time()
@@ -191,14 +326,26 @@ class TraceSession:
             trace_id=self.trace_id, span_id="root", parent_span_id=None,
             kind=EventKind.TRACE_END.value, name=self.name,
             timestamp=time.time(), duration_ms=duration_ms,
-            attributes={"status": self._status},
+            attributes=_clip(self.store, self.trace_id, {**self._end_attributes, "status": self._status,
+                                                         **self._repeat_summary()}),
             error=self._error,
         ))
         if self._token is not None:
             _current.reset(self._token)
 
-    def set_status(self, status: str) -> None:
+    def _repeat_summary(self) -> Dict[str, Any]:
+        """How much of this trace is the same large value written again (see `_repeat_warnings`); nothing when none."""
+        count, size = _waste.pop(self.trace_id, (0, 0))
+        _forget(self.trace_id)
+        return {"repeated_value_count": count, "repeated_bytes": size} if count else {}
+
+    def set_status(self, status: str, *, error: Optional[str] = None, **end_attributes: Any) -> None:
+        """The trace's outcome. A failed trace should say WHY here (`error`, and e.g. `failed_steps`): the root is what a
+        reader (and `/why`) sees first, and "status: failed" alone sends them hunting through every span."""
         self._status = status
+        if error and not self._error:
+            self._error = str(error)[:500]
+        self._end_attributes.update(end_attributes)
 
     async def __aenter__(self): return self.__enter__()
     async def __aexit__(self, et, ev, tb): self.__exit__(et, ev, tb)
@@ -343,6 +490,7 @@ class Tracer:
             attrs.update(_clip(self.store, ctx.trace_id, extra, 2000))
         if response is not None:
             attrs["response"] = _clip(self.store, ctx.trace_id, response, 6000)
+            _remember(ctx.trace_id, "response", _digest(response), ctx.span_id)    # a span that keeps the same text points here
 
         kind = (
             EventKind.LLM_RESPONSE.value
@@ -357,7 +505,7 @@ class Tracer:
             name=f"llm:{provider}:{model}",
             timestamp=time.time(),
             duration_ms=duration_ms,
-            attributes=attrs,
+            attributes=_warn_repeats(ctx.trace_id, ctx.span_id, f"llm:{provider}:{model}", attrs),
             error=error,
         ))
 
@@ -407,7 +555,7 @@ class Tracer:
             name=f"tool:{capability}",
             timestamp=time.time(),
             duration_ms=duration_ms,
-            attributes=attrs,
+            attributes=_warn_repeats(ctx.trace_id, ctx.span_id, f"tool:{capability}", attrs),
             error=error,
         ))
 

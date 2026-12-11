@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -14,3 +15,13 @@ class TracingConfig(BaseModel):
     max_frames_per_request: int = Field(default=200, ge=1)
     # Of a device's stream frames, the first 20 and last 10 are recorded, then every Nth in between.
     stream_sample_every: int = Field(default=25, ge=1)
+    # How much of a tool's OUTPUT (plugin or built-in result) a trace may hold.
+    #   hidden   : none (only kind/size/hash). The production setting.
+    #   declared : everything except outputs whose manifest says `sensitiveResult` (the old behaviour).
+    #   full     : everything, including private outputs (file contents, clipboard, notes). For DEVELOPMENT only: it is
+    #              refused when app.environment is production. Applies without a restart (settings reload).
+    tool_results: Literal["hidden", "declared", "full"] = Field(default="hidden")
+    # A value of at least this many bytes written by a second span of the same trace is a waste (and, with tool_results=full,
+    # repeats private output): the span gets a `trace_warnings` entry, the root `trace.end` totals them (`repeated_value_count`,
+    # `repeated_bytes`) and the log says so once per span/key. 0 = off. Only content hashes are kept, never the values.
+    warn_repeated_min_bytes: int = Field(default=1500, ge=0)

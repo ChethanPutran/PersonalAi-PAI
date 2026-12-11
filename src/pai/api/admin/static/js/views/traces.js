@@ -12,7 +12,7 @@ import { fmtEpoch, fmtMs, fmtCost, fmtTokens, sectionShares } from '../format.js
 import { barChart, lineChart } from '../charts.js';
 import { llmCallsFromEvents, speechStepsFromEvents, callLabel, cumulative, totalsOf } from '../usage_data.js';
 import { diagnosisRows } from '../diagnosis.js';
-import { highlightRows, retrievalSummary, shownGroups } from '../span_highlights.js';
+import { highlightRows, repeatSummary, retrievalSummary, shownGroups } from '../span_highlights.js';
 import { buildFlatTree, kindFamily, visibleRows, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther, planVsReality } from '../trace_tree.js';
 
 const KIND_ICON = { trace: 'play', span: 'bolt', llm: 'chat', tool: 'wrench', error: 'xcircle', log: 'dot' };
@@ -222,6 +222,7 @@ export async function mount(container, ctx) {
       summary?.total_tokens ? chip('llm', 'Tokens', fmtTokens(summary.total_tokens)) : null,
       summary?.cost_usd ? chip('cost', 'Cost', fmtCost(summary.cost_usd)) : null,
       (() => { const r = retrievalSummary(events); return r ? chip('good', 'Retrieval', `saved ${fmtTokens(r.saved)} tok · ${r.pct}%${r.by ? ` · ${r.by}` : ''}${r.replans ? ` · ${r.replans} re-plan` : ''}`) : null; })(),
+      (() => { const r = repeatSummary(events); return r ? chip('warn', 'Repeated data', `${r.count} value(s) · ${(r.bytes / 1024).toFixed(1)} KB written more than once`) : null; })(),
       st.errorCount ? chip('err', 'Errors', st.errorCount) : null);
     stats.classList.remove('hidden');
   }

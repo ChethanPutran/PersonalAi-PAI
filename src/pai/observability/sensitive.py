@@ -10,6 +10,13 @@ plugin manifest says so, and traces then show a placeholder instead of the value
 The rules are loaded from every manifest at startup (`load_manifest`) and also built in for plugins released before
 the keys existed (`DEFAULTS`: released plugin versions are immutable). Only trace attributes are masked; the task
 itself, the device and the audit log still get the real values.
+
+How much of a tool's OUTPUT a trace may hold is one process-wide setting, `tracing.tool_results` (`configure_result_capture`):
+
+    hidden    (default, production) no output content in any trace; only the descriptor (kind, size, sha256, keys)
+    declared  output is traced unless the manifest says `sensitiveResult` (the rules above)
+    full      everything, even `sensitiveResult` outputs: DEVELOPMENT ONLY (refused when app.environment is production).
+              Secrets are still scrubbed by `redact()` on the way into the store.
 """
 from __future__ import annotations
 
@@ -18,6 +25,8 @@ from contextvars import ContextVar
 from typing import Any, Dict, Iterable, Iterator, Optional, Set, Tuple
 
 MASK = "***hidden (sensitive)***"
+HIDDEN_RESULT = "***output not recorded (tracing.tool_results=hidden)***"
+RESULT_MODES = ("hidden", "declared", "full")
 REF_MASK = "***value from an earlier task***"
 
 # Parameter names whose value came from another task's output (task references): traces show a placeholder, as they
@@ -46,6 +55,32 @@ DEFAULTS: Dict[str, Tuple[Set[str], bool]] = {
 }
 
 _rules: Dict[str, Tuple[Set[str], bool]] = dict(DEFAULTS)
+
+_result_mode: str = "hidden"          # strictest until the server says otherwise (tests that need another set it)
+
+
+def configure_result_capture(mode: str, *, environment: str = "development") -> str:
+    """Set how much tool output traces may hold; returns the mode really in force.
+
+    `full` is refused (falls back to `hidden`) when `environment` is production: that setting writes private data to disk.
+    """
+    global _result_mode
+    if mode not in RESULT_MODES:
+        raise ValueError(f"tracing.tool_results must be one of {', '.join(RESULT_MODES)}, not {mode!r}")
+    if mode == "full" and str(environment).strip().lower() in ("production", "prod"):
+        from loguru import logger
+        logger.error("tracing.tool_results=full is refused in the production environment: using 'hidden'")
+        mode = "hidden"
+    elif mode == "full":
+        from loguru import logger
+        logger.warning("tracing.tool_results=full: tool OUTPUT (including private files and text) is written to trace "
+                       "files. Development only.")
+    _result_mode = mode
+    return mode
+
+
+def result_capture_mode() -> str:
+    return _result_mode
 
 
 def register(capability: str, params: Set[str], result: bool) -> None:
@@ -88,13 +123,18 @@ def result_is_sensitive(capability: Optional[str]) -> bool:
 
 
 def mask_result(capability: Optional[str], result: Any) -> Any:
-    """The output, or a placeholder when the capability's output is declared sensitive (nothing to hide if empty)."""
-    if not _rules.get(capability or "", (set(), False))[1] or result in (None, "", {}, []):
+    """The output as `tracing.tool_results` allows: all of it (`full`), the manifest-declared-private ones hidden
+    (`declared`), or none of it (`hidden`). Nothing to hide when it is empty."""
+    if result in (None, "", {}, []) or _result_mode == "full":
         return result
-    return MASK
+    if _result_mode == "hidden":
+        return HIDDEN_RESULT
+    return MASK if _rules.get(capability or "", (set(), False))[1] else result
 
 
 def reset() -> None:
-    """Back to the built-in rules (tests)."""
+    """Back to the built-in rules and the `declared` output mode (tests; a server sets the mode from its config)."""
+    global _result_mode
     _rules.clear()
     _rules.update(DEFAULTS)
+    _result_mode = "declared"
