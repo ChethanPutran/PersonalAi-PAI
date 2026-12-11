@@ -46,7 +46,7 @@ The planner model (local Qwen3-32B) ignored prompt rules that already existed (o
 - `redundant_listing_issues`: a repeated `files.list` of the same place.
 - `goal_decomposer._online_devices` now requires a live connection (`DeviceManager.is_connected`), not just a registered device.
 - Tests: `tests/planning/test_plan_checks_trace_194f5523.py` (10), `test_plan_coverage.py`.
-- Correction (CLAUDE.md and the comment at the former TODO in `goal_decomposer.py`): `TaskSpec.requires_confirmation` is never read from model output and is a seed that is always `False` at plan time; the gate is decided at run time (`task.confirm` span). Behaviour unchanged; only the wording was wrong.
+- Correction (CLAUDE.md and the comment at the former TODO in `goal_decomposer.py`): `TaskSpec.requires_confirmation` is never read from model output and is a seed that is always `False` at plan time; the gate is decided at run time (`task.confirm` span). Behaviour unchanged; only the wording was wrong. Plan and task views now also carry `manifest_asks` (`TaskSpec.metadata["manifest_asks"]`, set by `GoalDecomposer._normalize_tasks` from the capability's `requireConfirmation`): display only, nothing reads it to decide (ISS-0207; `tests/planning/test_manifest_asks_hint.py`).
 
 ## 6. Known limitations
 
