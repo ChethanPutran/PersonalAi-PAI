@@ -87,3 +87,4 @@ Full list with reproductions: [deep_audit_findings.md](deep_audit_findings.md); 
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document of existing behaviour | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
+| 2026-12-11 | 1.2 | A `chat.reply` with explicit `raw: false` is said directly (no model call) when every tool succeeded; `Planner._mark_reports_raw` keeps it | A second model call after `schedule.create` for a reply the planner had already written (ISS-0217, #232) |
