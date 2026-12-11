@@ -10,6 +10,13 @@ import os
 import re
 from typing import Any, Dict, List, Optional
 
+try:                                                       # Python 3.11+
+    import re._parser as _sre_parse
+    import re._constants as _sre_constants
+except ImportError:                                        # pragma: no cover
+    import sre_parse as _sre_parse
+    import sre_constants as _sre_constants
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_PATTERNS = 10
@@ -28,8 +35,54 @@ DEFAULT_ERROR_PATTERNS = [
     r"Segmentation fault",
 ]
 
-# Nested quantifiers such as (a+)+ or (.*)* make some regex engines take exponential time.
-_CATASTROPHIC = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\s*[+*{]")
+
+def regex_danger(pattern: str) -> Optional[str]:
+    """Why a pattern may take exponential time on a backtracking engine, or None. Walks the PARSED pattern (so
+    ``(a|aa)+$``, ``(a|a)*b`` and ``(a|a?)+$`` are seen, which a text match cannot do): a repeat that can run many
+    times may not contain another repeat, an alternation, or a conditional group. Python's ``re`` cannot be
+    interrupted (it holds the GIL), so patterns are refused up front; mirrored in pai_device.watch.checks."""
+    try:
+        parsed = _sre_parse.parse(pattern)
+    except Exception:
+        return None                                        # not a valid expression: the caller reports that
+    big = lambda hi: hi == _sre_constants.MAXREPEAT or hi > 20       # noqa: E731
+
+    def walk(items, inside_big: bool) -> Optional[str]:
+        for op, av in items:
+            name = str(op)
+            if name in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
+                lo, hi, body = av
+                if inside_big and hi > 1:
+                    return "a repeat inside a repeat"
+                found = walk(body, inside_big or (big(hi) and hi > 1))
+                if found:
+                    return found
+            elif name == "BRANCH":
+                if inside_big:
+                    return "an alternation inside a repeat"
+                for alt in av[1]:
+                    found = walk(alt, inside_big)
+                    if found:
+                        return found
+            elif name == "GROUPREF_EXISTS":
+                if inside_big:
+                    return "a conditional inside a repeat"
+                for alt in (av[1], av[2]):
+                    found = walk(alt or [], inside_big)
+                    if found:
+                        return found
+            elif name == "SUBPATTERN":
+                found = walk(av[3], inside_big)
+                if found:
+                    return found
+            elif name in ("ASSERT", "ASSERT_NOT", "ATOMIC_GROUP"):
+                found = walk(av[1] if name != "ATOMIC_GROUP" else av, inside_big)
+                if found:
+                    return found
+        return None
+
+    return walk(list(parsed), False)
+
 
 
 def check_pattern(p: str) -> str:
@@ -37,8 +90,9 @@ def check_pattern(p: str) -> str:
         raise ValueError("a pattern must be a non-empty string")
     if len(p) > MAX_PATTERN_LEN:
         raise ValueError(f"a pattern may be at most {MAX_PATTERN_LEN} characters")
-    if _CATASTROPHIC.search(p):
-        raise ValueError(f"pattern {p!r} can take exponential time (a repeated group inside a repeat); simplify it")
+    danger = regex_danger(p)
+    if danger:
+        raise ValueError(f"pattern {p!r} can take exponential time ({danger}); simplify it")
     try:
         re.compile(p)
     except re.error as exc:

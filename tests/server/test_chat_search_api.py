@@ -26,7 +26,9 @@ def world(tmp_path_factory):
         alice, bob = signup(client, "alice@example.com"), signup(client, "bob@example.com")
         # /usage is a slash command: answered without a model, stored in the chat, so it is searchable text
         for who, sid in ((alice, "alice-1"), (bob, "bob-1")):
-            r = client.post(f"{API}/chat", json={"device_id": "web", "session_id": sid, "message": "/time"}, headers=who)
+            web = client.post(f"{API}/devices/register", json={"device": {"name": "Web", "device_type": "desktop", "app_version": "1.0.0", "runtime_version": "1.0.0",
+          "platform": "linux", "platform_version": "6", "os_version": "6.1", "architecture": "x86_64"}}, headers=who).json()["device_id"]
+            r = client.post(f"{API}/chat", json={"device_id": web, "session_id": sid, "message": "/time"}, headers=who)
             assert r.status_code == 200, r.text
         yield client, alice, bob
 

@@ -228,6 +228,8 @@ class TraceStore:
 
     def append(self, event: TraceEvent) -> None:
         """Record a live event — in memory, to subscribers, and to disk."""
+        if event.error:
+            event.error = redact_text(event.error)      # error text can carry tokens/passwords (ISS-0056)
         self._record_event(event, fan_out=True)
 
     def _record_event(self, event: TraceEvent, *, fan_out: bool) -> None:

@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from pai.app_context import create_app_context
 from pai.config.app import Config
 from pai.config.loader import load_config
+from pai.observability.access_redact import install_access_log_redaction
 from pai.observability.logging import configure_logging
 from pai.server.application import create_app
 
@@ -19,6 +20,7 @@ def create_application(config: Config | None = None) -> FastAPI:
 
     # 2. Initialize logging before creating application components.
     configure_logging(config.logging)
+    install_access_log_redaction()
 
     # 3. Construct runtime dependencies.
     context = create_app_context(config)

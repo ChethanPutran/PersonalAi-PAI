@@ -80,3 +80,15 @@ async def test_the_router_decision_record_has_only_ids_ranks_and_reasons(monkeyp
     assert set(decision) == {"ranked_by", "preferred_device_id", "candidates", "rejected"}
     assert set(decision["candidates"][0]) == {"rank", "device_id", "plugin_id", "executor_id", "plugin_version", "score"}
     assert all(set(r) <= {"device", "plugin", "reason"} for r in decision["rejected"])
+
+
+def test_trace_event_error_text_is_redacted_in_the_store(tmp_path):
+    """ISS-0056: an exception message with a secret must not reach the stored trace."""
+    import time
+    from pai.observability.events import TraceEvent
+    from pai.observability.store import TraceStore
+    store = TraceStore(persist_dir=str(tmp_path))
+    store.append(TraceEvent(trace_id="t1", span_id="s1", parent_span_id=None, kind="span.end", name="x",
+                            timestamp=time.time(), error="HTTPError: 401 key sk-abcdefghijklmnopqrstuv password=hunter2"))
+    stored = list(store._events["t1"])[0]
+    assert "sk-abcdefghijkl" not in stored.error and "hunter2" not in stored.error

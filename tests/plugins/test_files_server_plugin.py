@@ -15,7 +15,7 @@ from pai.plugins.packager import PluginPackager
 from pai.plugins.registry import PluginRegistry
 
 REGISTRY = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins"
-PLUGIN_DIR = REGISTRY / "files_server" / "1.1.2" / "linux"
+PLUGIN_DIR = REGISTRY / "files_server" / "1.1.3" / "linux"
 
 
 def load_module():
@@ -279,6 +279,38 @@ def test_read_tail_head_and_byte_range_on_a_big_file(box):
     assert box("files.read", path=str(f), tail=2, head=2)["error"] == "bad_parameter"
     assert box("files.read", path=str(f), tail="x")["error"] == "bad_parameter"
     assert box("files.read", path=str(f), maxBytes=10)["error"] == "file_too_large"             # whole read still limited
+
+
+def test_a_catastrophic_regex_is_stopped_quickly_and_the_agent_loop_keeps_running(box):
+    """ISS-0156: (a+)+$ on 26 'a's + 'b' took 5.3 s (and froze the process: re holds the GIL)."""
+    import asyncio
+    import time
+    (box.root / "evil.txt").write_text("a" * 26 + "b\n")
+    gaps = []
+
+    async def go():
+        async def ticker():
+            last = time.monotonic()
+            while True:
+                await asyncio.sleep(0.02)
+                now = time.monotonic()
+                gaps.append(now - last)
+                last = now
+        t = asyncio.create_task(ticker())
+        out = await MOD.create_plugin({}).invoke("files.grep", {"path": str(box.root / "evil.txt"), "pattern": "(a+)+$", "regex": True})
+        t.cancel()
+        return out
+    start = time.monotonic()
+    out = asyncio.run(go())
+    assert time.monotonic() - start < 4 and out["ok"] is False and out["error"] == "pattern_too_slow"
+    assert max(gaps) < 0.5                                   # the event loop was never blocked
+    assert box("files.grep", path=str(box.root / "evil.txt"), pattern="(a+)+$", regex=True, max_matches=1)["error"] == "pattern_too_slow"
+
+
+def test_a_normal_regex_still_matches_through_the_worker(box):
+    (box.root / "ok.txt").write_text("x1\nERR 5\nERR 7\n")
+    out = box("files.grep", path=str(box.root / "ok.txt"), pattern=r"ERR \d", regex=True)
+    assert out["ok"] and out["matches"] == 2
 
 
 def test_grep_finds_lines_in_one_file_and_across_a_folder(box):

@@ -294,7 +294,11 @@ def make_app(svc):
         return await call_next(request)
 
     app.include_router(routes.router, prefix="/api/v1")
-    app.state.context = SimpleNamespace(transfers=svc)
+    class _Devices:                      # every device named in these tests belongs to user u1
+        async def get(self, device_id):
+            return SimpleNamespace(id=device_id, user_id="u1")
+
+    app.state.context = SimpleNamespace(transfers=svc, orchestrator=SimpleNamespace(device_manager=_Devices()))
     return app
 
 

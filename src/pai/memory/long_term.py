@@ -51,7 +51,7 @@ class LongTermMemory:
                     """
                     CREATE TABLE IF NOT EXISTS memories (
                         id TEXT PRIMARY KEY,
-                        key TEXT NOT NULL UNIQUE,
+                        key TEXT NOT NULL,
                         value TEXT NOT NULL,
                         user_id TEXT,
                         importance REAL NOT NULL DEFAULT 0.5,
@@ -65,6 +65,9 @@ class LongTermMemory:
                 await self._ensure_column("memories", "user_id", "TEXT")
                 await self._ensure_column("memories", "importance", "REAL NOT NULL DEFAULT 0.5")
 
+                await self._drop_global_key_unique()
+                await self._conn.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_memories_user_key ON memories(user_id, key)")
                 await self._conn.execute(
                     """
                     CREATE INDEX IF NOT EXISTS idx_memories_user
@@ -78,6 +81,41 @@ class LongTermMemory:
 
             logger.info("LongTermMemory initialized")
 
+
+    async def _drop_global_key_unique(self) -> None:
+        """Old databases declared ``key UNIQUE`` (one row per key for ALL users). Rebuild the table
+        without it; uniqueness is per (user_id, key) via ``uq_memories_user_key``. Idempotent."""
+        cursor = await self._conn.execute("PRAGMA index_list(memories)")
+        legacy = False
+        for row in await cursor.fetchall():
+            name, unique, origin = row[1], row[2], row[3]
+            if not unique or origin != "u":          # origin 'u' = from a UNIQUE constraint
+                continue
+            info = await (await self._conn.execute(f"PRAGMA index_info({name})")).fetchall()
+            if [c[2] for c in info] == ["key"]:
+                legacy = True
+        if not legacy:
+            return
+        logger.warning("Migrating memories: key was globally UNIQUE, making it unique per user")
+        await self._conn.executescript(
+            """
+            BEGIN;
+            ALTER TABLE memories RENAME TO memories_old;
+            CREATE TABLE memories (
+                id TEXT PRIMARY KEY,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                user_id TEXT,
+                importance REAL NOT NULL DEFAULT 0.5,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                metadata TEXT NOT NULL DEFAULT '{}'
+            );
+            INSERT INTO memories (id, key, value, user_id, importance, created_at, updated_at, metadata)
+                SELECT id, key, value, user_id, importance, created_at, updated_at, metadata FROM memories_old;
+            DROP TABLE memories_old;
+            COMMIT;
+            """)
 
     async def _ensure_column(
         self, table: str, column: str, ddl_type: str,

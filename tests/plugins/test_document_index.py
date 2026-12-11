@@ -131,7 +131,9 @@ def _client(effective, devices, user="u"):
     ctx = SimpleNamespace(orchestrator=SimpleNamespace(documents=svc, device_manager=svc.devices))
     app = FastAPI()
     app.include_router(routes.router)
+    from pai.api.dependencies import get_optional_user_id
     app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_optional_user_id] = lambda: user
     app.dependency_overrides[get_app_context] = lambda: ctx
     return TestClient(app)
 

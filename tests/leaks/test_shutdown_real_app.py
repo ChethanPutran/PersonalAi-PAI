@@ -85,7 +85,11 @@ async def test_real_app_shutdown_leaves_nothing_behind_and_inflight_tasks_stay_r
         # ---- HTTP: list, chat (command path, no LLM), streaming chat, idempotent replay ----
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as http:
             assert (await http.get("/api/v1/tasks", headers=auth)).status_code == 200
-            body = {"device_id": "d1", "message": "/help", "mode": "text"}
+            reg = await http.post("/api/v1/devices/register", headers=auth, json={"device": {
+                "name": "Leak", "device_type": "desktop", "app_version": "1.0.0", "runtime_version": "1.0.0",
+                "platform": "linux", "platform_version": "6", "os_version": "6.1", "architecture": "x86_64"}})
+            assert reg.status_code == 200, reg.text
+            body = {"device_id": reg.json()["device_id"], "message": "/help", "mode": "text"}
             assert (await http.post("/api/v1/chat", json=body, headers=auth)).status_code == 200
             keyed = {**auth, "Idempotency-Key": "leak-key-1"}
             for _ in range(2):                                  # second one is a replay
@@ -102,7 +106,7 @@ async def test_real_app_shutdown_leaves_nothing_behind_and_inflight_tasks_stay_r
             async def hit():
                 nonlocal sess
                 sess += 1                                                 # a NEW session every time
-                b = {"device_id": "d1", "message": "/help", "mode": "text", "session_id": f"g-{sess}"}
+                b = {"device_id": body["device_id"], "message": "/help", "mode": "text", "session_id": f"g-{sess}"}
                 await http.get("/api/v1/tasks", headers=auth)
                 await http.post("/api/v1/chat", json=b, headers=auth)
                 await http.post("/api/v1/chat/stream", json=b, headers=auth)

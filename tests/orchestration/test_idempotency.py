@@ -250,3 +250,27 @@ async def test_execute_action_twice_with_same_request_runs_once(task_manager, ca
     assert r3["task_id"] != r1["task_id"]
     assert next(t for t in tasks if t.id == r1["task_id"]).idempotency_key == \
         action_idempotency_key("req-act", "test.echo", {"a": 1})
+
+
+async def test_execute_action_pauses_confirming_builtin_for_the_user(task_manager, security_manager):
+    """ISS-0078: an agent's call to a built-in that asks first must wait for the user, never auto-run."""
+    orch = TaskOrchestrator.__new__(TaskOrchestrator)
+    orch.context_manager = ContextManager()
+    orch.task_manager = task_manager
+    orch.capability_resolver = task_manager.capability_resolver
+    orch.device_selector = task_manager.device_selector
+    orch.security_manager = security_manager
+    orch.idempotency = IdempotencyRegistry()
+    task_manager.confirming_builtins["test.echo"] = "asks first"
+
+    pending = asyncio.ensure_future(orch.execute_action(
+        user_id="u", capability="test.echo", params={"a": 1}, session_id="s", request_id="req-ask"))
+    await asyncio.sleep(0.3)
+    try:
+        tasks = await task_manager.list()
+        assert len(tasks) == 1
+        assert tasks[0].requires_confirmation and tasks[0].confirmation_reason == "asks first"
+        assert not pending.done() and tasks[0].status.value != "completed"
+    finally:
+        pending.cancel()
+        await asyncio.gather(pending, return_exceptions=True)

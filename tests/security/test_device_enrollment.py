@@ -98,6 +98,7 @@ def test_device_token_cannot_register_another_device(world):
 
 def test_refresh_rotates_and_login_token_cannot_use_it(world):
     app, client, uid, alice, _, _ = world
+    assert client.post(f"{API}/devices/register", json={"device": DEVICE, "device_id": "dev-ref"}, headers=alice).status_code == 200
     tok = enroll(client, mint(app, client, uid, "dev-ref")).json()["access_token"]
     r = client.post(f"{API}/devices/token/refresh", headers={"Authorization": f"Bearer {tok}"})
     assert r.status_code == 200 and decode_device_token(r.json()["access_token"]) == (uid, "dev-ref")
@@ -120,3 +121,19 @@ def test_a_device_token_may_read_one_catalog_entry_to_install_but_nothing_else_u
                          ("POST", "/plugins/files_server/enable"), ("GET", "/plugins/files_server/config"),
                          ("GET", "/plugins/system/status")):
         assert not ok(method, API + path, "d1"), (method, path)
+
+
+def test_refresh_refused_after_the_device_is_deleted(world):
+    app, client, uid, alice, _, _ = world
+    assert client.post(f"{API}/devices/register", json={"device": DEVICE, "device_id": "dev-gone"}, headers=alice).status_code == 200
+    tok = enroll(client, mint(app, client, uid, "dev-gone")).json()["access_token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    assert client.post(f"{API}/devices/token/refresh", headers=h).status_code == 200
+    assert client.delete(f"{API}/devices/dev-gone", headers=alice).status_code == 204
+    assert client.post(f"{API}/devices/token/refresh", headers=h).status_code == 401
+
+
+def test_refresh_refused_for_a_device_that_never_existed(world):
+    _, client, uid, _, _, _ = world
+    tok = create_device_token(uid, "never-registered")
+    assert client.post(f"{API}/devices/token/refresh", headers={"Authorization": f"Bearer {tok}"}).status_code == 401

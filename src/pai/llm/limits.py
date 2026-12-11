@@ -13,6 +13,7 @@ refused (:class:`UsageLimitExceeded`) until the month rolls over or an admin rai
 """
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any, Dict, Optional
 
@@ -31,12 +32,19 @@ class UsageLimitExceeded(Exception):
 
 class UsageGuard:
     def __init__(self, tracker: Optional[CostTracker], session_factory: Any, *,
-                 default_limit_usd: Optional[float] = None, ttl_seconds: float = 30.0) -> None:
+                 default_limit_usd: Optional[float] = None, ttl_seconds: float = 30.0,
+                 reserve_usd: float = 0.05) -> None:
         self._tracker = tracker
         self._sf = session_factory
         self._default = default_limit_usd
         self._ttl = ttl_seconds
         self._cache: Dict[str, tuple[float, Optional[float]]] = {}
+        # Reservations: a call in flight holds ``reserve_usd`` until its real cost is recorded, so concurrent calls
+        # cannot all pass the same pre-check. The reserve is a fixed estimate of one call, not its exact worst case, so
+        # overshoot is bounded by (calls admitted with a too-small reserve), not unbounded; in practice about one call.
+        self._reserve = max(0.0, float(reserve_usd))
+        self._pending: Dict[str, float] = {}
+        self._locks: Dict[str, asyncio.Lock] = {}
 
     def invalidate(self, user_id: Optional[str] = None) -> None:
         """Forget cached limits (an admin just changed one) so it applies on the very next call."""
@@ -88,5 +96,31 @@ class UsageGuard:
         if limit is None:
             return
         used = float(self._tracker.user_usage(user_id)["cost_usd"])
-        if used >= limit:
+        if used + self._pending.get(user_id, 0.0) >= limit:
             raise UsageLimitExceeded(user_id, used, limit)
+
+    async def reserve(self, user_id: str) -> float:
+        """Check the limit and hold the per-call reserve until :meth:`release`, atomically per user.
+
+        Returns the amount held (0.0 when nothing is held: no tracker, no limit). Unlimited users and unpriced
+        spend are never blocked, exactly as in :meth:`check`."""
+        if self._tracker is None:
+            return 0.0
+        limit, _ = await self.limit_for(user_id)
+        if limit is None:
+            return 0.0
+        lock = self._locks.setdefault(user_id, asyncio.Lock())
+        async with lock:
+            await self.check(user_id)                       # used + already reserved vs the limit
+            self._pending[user_id] = self._pending.get(user_id, 0.0) + self._reserve
+        return self._reserve
+
+    def release(self, user_id: str, held: float) -> None:
+        """Give the reserve back (the call finished: its real cost is in the tracker, or it failed and cost nothing)."""
+        if not held:
+            return
+        left = self._pending.get(user_id, 0.0) - held
+        if left <= 1e-12:
+            self._pending.pop(user_id, None)
+        else:
+            self._pending[user_id] = left

@@ -6,6 +6,12 @@ import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
+try:                                                       # Python 3.11+
+    import re._parser as _sre_parse
+    import re._constants as _sre_constants
+except ImportError:                                        # pragma: no cover
+    import sre_parse as _sre_parse
+    import sre_constants as _sre_constants
 
 MAX_PATTERNS, MAX_PATTERN_LEN = 10, 200
 MIN_INTERVAL, MAX_INTERVAL = 5, 3600
@@ -15,9 +21,55 @@ MAX_LINE = 2000
 NOT_FOUND_LIMIT = 3               # checks a process may be missing before "not found" becomes an error
 LOG_MISSING_LIMIT = 5
 
-# Mirrors pai.watch.models (this package imports nothing from `pai`): a repeated group inside a repeat.
-_CATASTROPHIC = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\s*[+*{]")
 _SPLIT = re.compile(r"[\r\n]+")                      # progress bars (tqdm) redraw one line with \r
+
+
+def regex_danger(pattern: str) -> Optional[str]:
+    """Why a pattern may take exponential time on a backtracking engine, or None. Walks the PARSED pattern (so
+    ``(a|aa)+$``, ``(a|a)*b`` and ``(a|a?)+$`` are seen, which a text match cannot do): a repeat that can run many
+    times may not contain another repeat, an alternation, or a conditional group. Python's ``re`` cannot be
+    interrupted (it holds the GIL), so patterns are refused up front; mirrors pai.watch.models (this package imports nothing from `pai`)."""
+    try:
+        parsed = _sre_parse.parse(pattern)
+    except Exception:
+        return None                                        # not a valid expression: the caller reports that
+    big = lambda hi: hi == _sre_constants.MAXREPEAT or hi > 20       # noqa: E731
+
+    def walk(items, inside_big: bool) -> Optional[str]:
+        for op, av in items:
+            name = str(op)
+            if name in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
+                lo, hi, body = av
+                if inside_big and hi > 1:
+                    return "a repeat inside a repeat"
+                found = walk(body, inside_big or (big(hi) and hi > 1))
+                if found:
+                    return found
+            elif name == "BRANCH":
+                if inside_big:
+                    return "an alternation inside a repeat"
+                for alt in av[1]:
+                    found = walk(alt, inside_big)
+                    if found:
+                        return found
+            elif name == "GROUPREF_EXISTS":
+                if inside_big:
+                    return "a conditional inside a repeat"
+                for alt in (av[1], av[2]):
+                    found = walk(alt or [], inside_big)
+                    if found:
+                        return found
+            elif name == "SUBPATTERN":
+                found = walk(av[3], inside_big)
+                if found:
+                    return found
+            elif name in ("ASSERT", "ASSERT_NOT", "ATOMIC_GROUP"):
+                found = walk(av[1] if name != "ATOMIC_GROUP" else av, inside_big)
+                if found:
+                    return found
+        return None
+
+    return walk(list(parsed), False)
 
 
 class SpecError(ValueError):
@@ -31,7 +83,7 @@ def _patterns(raw: Any, what: str) -> List["re.Pattern[str]"]:
         raise SpecError(f"{what}: at most {MAX_PATTERNS} patterns")
     out = []
     for p in raw:
-        if not isinstance(p, str) or not p or len(p) > MAX_PATTERN_LEN or _CATASTROPHIC.search(p):
+        if not isinstance(p, str) or not p or len(p) > MAX_PATTERN_LEN or regex_danger(p):
             raise SpecError(f"{what}: unsafe or invalid pattern")
         try:
             out.append(re.compile(p))

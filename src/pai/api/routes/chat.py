@@ -240,6 +240,13 @@ async def _run_chat(
     except UploadError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from None
 
+    # 0a. The claimed source device must be the caller's own (ISS-0189): it feeds the remote-access rule.
+    dm = getattr(orchestrator, "device_manager", None)
+    if dm is not None:
+        device = await dm.get(request.device_id)
+        if device is None or getattr(device, "user_id", None) != user_id:
+            raise HTTPException(status_code=404, detail="Device not found")
+
     # 1. Ensure session exists + persist the user turn
     try:
         await repo.get_or_create_session(
