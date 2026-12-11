@@ -58,7 +58,7 @@ Trace 194f5523 was a failed request that could not be diagnosed from its own tra
 
 Implemented and merged: #206 (all of 4.1 to 4.4) and #207 (planner uses `set_attribute_once`).
 Not done: every span still writes its attributes in both `span.start` and `span.end`; `tool.call` for device invokes shows `plugin: unknown` (ISS-0206); the cause of the 3.5 s first memory query is unknown, only instrumented (ISS-0205); the dev stack needs `tracing.tool_results: full` set by an admin (Admin > Settings).
-Found later (trace 6faad075): `decomposer.decompose.capabilities` was repeated between a first call and its replan (the warning caught it); not yet written with `set_attribute_once`.
+Found later (trace 6faad075): `decomposer.decompose.capabilities` was repeated between a first call and its replan (the warning caught it); now written with `set_attribute_once` (the replan is a nested call, so the inner span points to the outer).
 
 ## 9. Testing and Validation
 

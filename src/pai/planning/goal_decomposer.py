@@ -353,9 +353,8 @@ class GoalDecomposer(Lifecycle):
             memory_block = memory_block[:2000]
 
             span.set_attribute("capability_count", len(capabilities))
-            span.set_attribute(
-                "capabilities", sorted(capabilities.keys()),
-            )
+            # A replan repeats the same list (trace 6faad075: 1832 bytes): written once, the repeat points back.
+            set_attribute_once(span, "capabilities", sorted(capabilities.keys()))
             span.set_attribute(
                 "tool_capability_count", len(router_caps),
             )

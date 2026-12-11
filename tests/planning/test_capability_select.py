@@ -300,3 +300,27 @@ def test_notify_always_brings_the_notifications_family_in():
                                                "calc.eval", "time.now", "chat.reply", "schedule.create"])}
     sel = select_capabilities("send the file to my phone and notify me when it arrives", caps, top_families=2)
     assert "notifications.send" in sel.ids
+
+
+async def test_a_replan_does_not_write_the_capability_list_twice(monkeypatch):
+    """Trace 6faad075: decomposer.decompose.capabilities (1832 bytes) was written by the first call and again by its replan."""
+    from pai.observability.store import TraceStore
+    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("flashlight.set"), _plan("flashlight.set")], prompts)
+    before = get_tracer()
+    store = TraceStore(persist_dir=None)
+    real = Tracer(store)
+    monkeypatch.setattr(gd, "get_tracer", lambda: real)
+    set_tracer(real)
+    try:
+        with real.start_trace("run", trace_id="t-once"):
+            await d.decompose("take my photo", {"user_id": "u"})
+    finally:
+        set_tracer(before)
+    ends = [e for e in store.get_trace("t-once") if e.name == "decomposer.decompose" and e.kind == "span.end"]
+    assert len(ends) == 2                                    # the replan is a nested call: the inner span ends first
+    written = [e for e in ends if "capabilities" in e.attributes]
+    pointing = [e for e in ends if "capabilities_same_as_span" in e.attributes]
+    assert len(written) == 1 and len(pointing) == 1
+    assert pointing[0].attributes["capabilities_same_as_span"] == written[0].span_id
