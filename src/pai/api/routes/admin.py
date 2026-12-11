@@ -403,7 +403,7 @@ async def service_providers(admin_id: str = Depends(get_current_admin),
         provider = getattr(service, "provider", None)
         if provider is not None:
             out.append({"family": family, **provider.health().as_dict()})
-    for family, service in (("voice", context.voice), ("generation", context.generation)):
+    for family, service in (("voice", getattr(context, "voice", None)), ("generation", getattr(context, "generation", None))):
         health = getattr(service, "health", None)
         if health is not None:
             out.extend({"family": family, **h.as_dict()} for h in health())
