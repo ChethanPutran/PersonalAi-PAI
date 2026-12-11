@@ -27,7 +27,7 @@ resource score would differ, and whether the router picked stressed devices.
 
 Goals: score the eligible targets from reported figures; record the scorer's pick beside the router's pick on every free choice;
 measure agreement, data coverage and outcomes; change nothing about routing.
-Non-goals (this version): acting on the score, manifest hints (`needsGpu`, `minMemoryMb`), hysteresis, persisting decisions in a
+Non-goals (this version): acting on the score, a chart or history of the figures over time, manifest hints (`needsGpu`, `minMemoryMb`), hysteresis, persisting decisions in a
 table, per-user views.
 
 ## 4. Decisions (owner, 2026-12-11)
@@ -58,7 +58,10 @@ and reasons, router pick, scorer pick, `agrees`, `no_data` count, and later the 
 the task finishes. The ring buffer is bounded so `tests/leaks` stays green.
 
 **Reading it.** `GET /system/routing/shadow` (admin): counters, agreement rate, data coverage, most common disagreement reasons and the
-last decisions. Individual decisions also show in Traces.
+last decisions. Individual decisions also show in Traces. The admin Devices tab has a "Routing: resource scorer" card above the device
+table (`static/js/shadow_routing.js`, `views/devices.js`): headline figures with a plain-language tooltip each, the penalties the
+router's picks carried, and the last 10 free decisions (router pick, scorer pick, same or differs, outcome). It says "Off" when the
+mode is `off` and "No decision with a real choice" while there is none.
 
 **What shadow data can and cannot show.** It cannot prove the other device would have done better. It can show agreement, how often
 the router chose a stressed device when a clearly better one existed, and whether score correlates with run time or failure.
@@ -87,7 +90,9 @@ Built as designed, with these details:
 - The requesting device (`context.source_device_id`) gets a small bonus when it is itself a candidate.
 - Counters reset on restart (the ring buffer and counters are in memory by decision 2).
 
-Verification: `.venv/bin/python -m pytest tests/orchestration/test_resource_scoring_shadow.py -q` (rules, neutral missing/stale data,
+Verification: `node --test tests/admin/js/shadow_routing.test.mjs` (figures, names, rows, empty summary) and the card rendered in headless Chrome against
+a mocked API for the shadow, empty and off states (not against a live backend with real devices).
+`.venv/bin/python -m pytest tests/orchestration/test_resource_scoring_shadow.py -q` (rules, neutral missing/stale data,
 bounded log, the chosen target identical with shadow `off`/`on` and with a scorer that raises, pinned/single skipped, outcome link,
 executor in-flight count, admin-only endpoint).
 
@@ -97,3 +102,4 @@ executor in-flight count, admin-only endpoint).
 |---|---|---|
 | 2026-12-11 | 1.0 | Created (design and decisions) |
 | 2026-12-11 | 1.1 | Shadow mode built; section 8 records the as-built details |
+| 2026-12-11 | 1.2 | Admin card for the shadow data added to the Devices tab |
