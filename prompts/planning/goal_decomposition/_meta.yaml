@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.3
+current: v1.3.4
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -138,3 +138,10 @@ versions:
       covers it (the time, capability list, memory, devices and goal follow; the output format stays last). Trace
       6faad075: 8.3k prompt tokens, 3.7k of them the unchanging system prompt, were all prefilled again on each call
       (about 800 tokens/s on the local model).
+  v1.3.4:
+    created_at: "2026-12-11"
+    notes: >
+      DEVICES now also lists registered devices that are OFFLINE and a line naming the kinds with no online device.
+      The device rule says "mobile"/"smartphone" mean phone, "laptop"/"desktop" are both a computer, an OFFLINE device is
+      never used, and a kind with no online device is told to the user (or asked, offering only devices that could
+      really stand in), never guessed from another kind (trace 6965c768: "notify my mobile" offered the server).

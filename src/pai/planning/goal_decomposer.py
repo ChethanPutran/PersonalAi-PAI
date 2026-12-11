@@ -27,7 +27,7 @@ from pai.planning.capability_select import missing_from, named_in, restrict, sel
 from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.artifacts import file_reference_problem
-from pai.planning.device_hint import device_named_in
+from pai.planning.device_hint import KINDS, device_named_in
 from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
 import re
@@ -299,6 +299,7 @@ class GoalDecomposer(Lifecycle):
                 capabilities = {cid: spec for cid, spec in capabilities.items() if cid in keep}
                 span.set_attribute("only_capabilities", sorted(keep))
             devices = await self._online_devices(user_id)
+            offline = await self._offline_devices(user_id, {d["id"] for d in devices})
             offers: Dict[str, set] = {}
             for cap_id, entry in router_caps.items():
                 for target in entry.get("targets") or []:
@@ -486,7 +487,7 @@ class GoalDecomposer(Lifecycle):
                 is_retry=is_retry,
                 user_tz=user_tz,
                 plan_feedback=self._plan_feedback_text(context),
-                devices_block=self._devices_block(devices),
+                devices_block=self._devices_block(devices, offline),
             )
             span.set_attribute("prompt_length", len(prompt))
             prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
@@ -528,7 +529,7 @@ class GoalDecomposer(Lifecycle):
                             goal=insp.user_text, context=context, capabilities=st["shown"],
                             memory_block=insp.memory_block, history_block=insp.history_block, is_retry=is_retry,
                             user_tz=user_tz, plan_feedback=self._plan_feedback_text(context),
-                            devices_block=self._devices_block(devices))[0]
+                            devices_block=self._devices_block(devices, offline))[0]
 
                     scale = min(1.6, max(0.8, too_big.prompt_tokens / max(1, estimate_tokens(prompt))))
                     room = min(budget, PLANNER_ROOM_TOKENS)      # a plan needs room to be written, not just a few tokens
@@ -552,7 +553,7 @@ class GoalDecomposer(Lifecycle):
                         sections=prompt_parts, goal=insp.user_text, context=context, capabilities=shown,
                         memory_block=insp.memory_block, history_block=insp.history_block, is_retry=is_retry,
                         user_tz=user_tz, plan_feedback=self._plan_feedback_text(context),
-                        devices_block=self._devices_block(devices))
+                        devices_block=self._devices_block(devices, offline))
                     prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
                     span.set_attribute("prompt_length", len(prompt))
                     llm_response = await self.llm.generate_request(LLMRequest(
@@ -721,9 +722,28 @@ class GoalDecomposer(Lifecycle):
         except Exception:
             return True
 
+    async def _offline_devices(self, user_id: Optional[str], online_ids: set) -> List[Dict[str, str]]:
+        """The user's registered devices that are NOT online with a live connection (name, kind), browser tabs left out.
+        Shown to the planner so "notify my phone" with the phone offline is told as it is, never a guess."""
+        dm = getattr(self.capability_router, "device_manager", None)
+        if dm is None or not user_id:
+            return []
+        try:
+            out = []
+            for d in await dm.list_devices(user_id):
+                if str(d.id) in online_ids or str(getattr(d, "platform", "") or "").lower() == "web":
+                    continue
+                out.append({"id": str(d.id), "name": str(getattr(d, "name", "") or d.id),
+                            "type": str(getattr(d, "device_type", "") or "")})
+            return out
+        except Exception as exc:                       # only a hint for the planner
+            logger.warning("GoalDecomposer: could not list offline devices: {}", exc)
+            return []
+
     @staticmethod
-    def _devices_block(devices: List[Dict[str, str]]) -> str:
-        """One line per device. Names are the user's own text: single line, clipped, boundary tokens escaped."""
+    def _devices_block(devices: List[Dict[str, str]], offline: Optional[List[Dict[str, str]]] = None) -> str:
+        """One line per device. Names are the user's own text: single line, clipped, boundary tokens escaped. Offline
+        devices are listed too (marked: they cannot run anything), then which kinds have no online device at all."""
         from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
 
         def clean(value: str, limit: int) -> str:
@@ -735,6 +755,14 @@ class GoalDecomposer(Lifecycle):
             if d.get("offers"):
                 line += f" offers: {clean(d['offers'], 200)}"          # capability families, e.g. "browser, files"
             lines.append(line)
+        for d in (offline or [])[:10]:
+            lines.append(f"- {clean(d['name'], 60)} ({clean(d['type'], 20) or 'device'}) OFFLINE: cannot run tasks now")
+        online_types = {(d.get("type") or "").lower() for d in devices}
+        absent = [label for label, types in (("phone", KINDS["phone"]), ("tablet", frozenset({"tablet"})),
+                                             ("computer (desktop/laptop)", KINDS["desktop"]), ("server", KINDS["server"]))
+                  if not online_types & types]
+        if absent and devices:
+            lines.append("No device of these kinds is online: " + ", ".join(absent) + ".")
         return "\n".join(lines)
 
     @staticmethod

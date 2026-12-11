@@ -12,16 +12,25 @@ import re
 from typing import Dict, List, Optional
 
 #: word in the goal -> device types it can mean (the ``type`` shown in the DEVICES block).
+_COMPUTER = frozenset({"desktop", "laptop"})        # one class: a laptop is often reported as "desktop" (and the reverse)
+_PHONE = frozenset({"mobile", "phone", "android"})
+_TABLET = frozenset({"mobile", "tablet"})
 KINDS: Dict[str, frozenset] = {
     "server": frozenset({"server"}),
     "vps": frozenset({"server"}),
-    "desktop": frozenset({"desktop"}),
-    "laptop": frozenset({"desktop"}),
-    "pc": frozenset({"desktop"}),
-    "computer": frozenset({"desktop"}),
-    "workstation": frozenset({"desktop"}),
-    "phone": frozenset({"mobile", "phone", "android"}),
-    "tablet": frozenset({"mobile", "tablet"}),
+    "desktop": _COMPUTER,
+    "laptop": _COMPUTER,
+    "pc": _COMPUTER,
+    "computer": _COMPUTER,
+    "workstation": _COMPUTER,
+    "phone": _PHONE,
+    "mobile": _PHONE,
+    "cellphone": _PHONE,
+    "smartphone": _PHONE,
+    "iphone": _PHONE,
+    "android": _PHONE,
+    "tablet": _TABLET,
+    "ipad": _TABLET,
 }
 _WHERE = re.compile(r"\b(?:on|in|at|from)\s+(?:my|the)\s+(?:(?:cloud|remote|linux|home|work)\s+)?(" + "|".join(KINDS) + r")\b",
                     re.IGNORECASE)
