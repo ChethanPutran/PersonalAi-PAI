@@ -1,0 +1,46 @@
+# Capability Routing
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-ORCH-002 |
+| Title | Capability routing and device selection |
+| Module | [01 Orchestration](README.md) |
+| Status | Approved (as built) |
+| Implementation status | Implemented |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related | [request_pipeline.md](request_pipeline.md); plugin system and device management modules (not yet written) |
+| Implementation references | `src/pai/orchestration/capability_router.py` (`CapabilityRouter`, `CapabilityTarget`, `_build_index`, `_executor_for`, `_diagnose`), `capability_resolver.py`, `device_selector.py`, `builtin_plugins.py`, `builtin_plugin_list.py` |
+
+## 2. Problem
+
+A `TaskSpec.capability` is only a name. Something must decide which plugin provides it, whether the user may use it, which of
+the user's devices can run it right now, and explain plainly when none can.
+
+## 3. Current implementation
+
+- `CapabilityRouter` (a `Manager`) keeps a per-user live **index** `capability -> [CapabilityTarget]`, rebuilt by `_build_index` and invalidated on change events (`invalidate`, `register_change_listener`).
+- `resolve(...)` picks a target; `_diagnose` explains a failure (no plugin, plugin not enabled, device offline, remote switch off, permission not allowed on device).
+- `_executor_for(plugin)`: a built-in plugin (`builtin=True`) -> server executor; a plugin with a downloadable artifact (`packageUrl`) -> device executor, whatever its `runtime.kind`; `runtime.kind: server` means a server-type device. The backend never imports a plugin artifact. This matches CLAUDE.md.
+- Device scoring: `_score` / `DeviceSelector`; device-reported permissions are advisory (`not_allowed_on_device`); the device re-checks.
+- User-switched built-in families (`agent`, `web_search`, `notes`, `maps`, `documents`) are only offered to users who enabled them (`_user_enabled_plugin_ids`, `requires_user_enable`).
+- Built-in families are declared as `BuiltinPlugin` objects (`builtin_plugins.py`), listed in `builtin_plugin_list.py` and registered by one `install` call in `app_context.py`.
+- Router decisions are recorded for the trace (`_decision_record`) and read by `pai.causal` replay.
+
+## 4. Implementation status
+
+Implemented. Evidence: `tests/orchestration/test_executor_for.py`, `test_builtin_routing.py`, `test_builtin_plugins.py`, `test_builtin_plugin_gating.py`, `test_router_decision_record.py`, `test_router_output_shape_conflict.py`, `test_builtin_quality.py` pass (2026-12-11).
+
+## 5. Known limitations
+
+- `capability_router.py` is 985 lines mixing indexing, scoring and diagnosis.
+- `capability_resolver.py` and `device_selector.py` were skimmed, not audited line by line.
+- Permission awareness is only as complete as device reports: only Linux reports per-plugin permissions today (CLAUDE.md).
+
+## 6. Change history
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-11 | 1.0 | Initial document | Design docs system |

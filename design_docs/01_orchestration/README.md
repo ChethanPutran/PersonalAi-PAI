@@ -1,0 +1,66 @@
+# 01 Orchestration
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-ORCH-000 |
+| Parent | [Design index](../INDEX.md) |
+| Last audited | 2026-12-11 (source read, `tests/orchestration tests/planning tests/tasks tests/scheduler`: 730 passed, 32 live tests deselected) |
+
+## Responsibilities
+
+Turns a natural-language goal into a verified plan (a DAG of `TaskSpec`s), decides where each task runs, runs the DAG, and
+tracks every task through its lifecycle. Also owns scheduled (unattended) execution and the chat front door (slash commands,
+fast route, streaming replies).
+
+It does **not** run capabilities itself: that is [executors](../06_executors/README.md) and the device agent.
+Authorization lives in security; this module calls it.
+
+## Packages
+
+| Package | Role |
+|---|---|
+| `src/pai/orchestration/` | `TaskOrchestrator` (the hub), `CapabilityRouter`, `DeviceSelector`, fast route, slash commands, built-in capability families |
+| `src/pai/planning/` | `GoalDecomposer`, `Planner`, `PlanVerifier`, `DAGScheduler`, task references, taint, output shapes, capability retrieval |
+| `src/pai/tasks/` | `TaskManager`, `TaskLifecycle`, task models, `TaskStore`, output descriptors |
+| `src/pai/scheduler/` | `SchedulerService` (cron/interval/one-shot), `ScheduleValidator`, standing consent |
+
+## Documents
+
+| Document | Scope | Design status | Implementation |
+|---|---|---|---|
+| [request_pipeline.md](request_pipeline.md) | `TaskOrchestrator` run path, fast route, commands, idempotency, streaming | Approved (as built) | Implemented |
+| [capability_routing.md](capability_routing.md) | `CapabilityRouter`, `DeviceSelector`, executor choice | Approved (as built) | Implemented |
+| [dag_planner/task_graph_design.md](dag_planner/task_graph_design.md) | Decomposer, planner, verifier, coverage, capability retrieval | Approved (as built) | Implemented |
+| [dag_planner/dependency_resolution.md](dag_planner/dependency_resolution.md) | `DAGScheduler` ordering, skipping, cancel/kill | Approved (as built) | Implemented |
+| [dag_planner/task_output_transfer.md](dag_planner/task_output_transfer.md) | `$ref`, taint, output shapes, file staging, `*` projection | Approved | Implemented (flag default off) |
+| [dag_planner/foreach_fan_out.md](dag_planner/foreach_fan_out.md) | `foreach` fan-out and aggregation | Proposed | Not Started |
+| [execution_engine/task_lifecycle.md](execution_engine/task_lifecycle.md) | `TaskManager`, statuses, retry, recovery | Approved (as built) | Implemented |
+| [execution_engine/execution_records_and_provenance.md](execution_engine/execution_records_and_provenance.md) | Attempt ids, stored output record, queryable provenance | Proposed | Not Started |
+| [execution_engine/large_value_spilling.md](execution_engine/large_value_spilling.md) | Values over 64 KiB go to the `ArtifactStore` | Proposed | Not Started |
+| [dag_planner/task_references_design.md](dag_planner/task_references_design.md) | Long-form design of references, taint, shapes, files, `foreach`, decision record (moved from `docs/`) | Approved (phases 0-3), `foreach` Proposed | Implemented (flag off) / `foreach` Not Started |
+| [dag_planner/typed_dataflow_proposal.md](dag_planner/typed_dataflow_proposal.md) | The typed-dataflow proposal compared in ADR-0002 (moved from `docs/`) | Partially accepted | Not Started (accepted parts only) |
+| [dag_planner/shell_script_planner_design.md](dag_planner/shell_script_planner_design.md) | Shell-style script planner (future work, moved from `docs/`) | Proposed | Not Started |
+| [task_scheduler/scheduled_actions.md](task_scheduler/scheduled_actions.md) | Schedules, validation, standing consent | Approved (as built) | Implemented (audit shallow) |
+
+Long-form designs now living in this module (moved from `docs/` on 2026-12-11, see [ADR-0005](../99_architecture_decisions/ADR-0005-engineering-designs-live-in-design-docs.md)); source docstrings that still cite the old `docs/` paths are listed in [ISSUES.md](../ISSUES.md):
+[`task_references_design.md`](dag_planner/task_references_design.md) and the compared proposal
+[`typed_dataflow_proposal.md`](dag_planner/typed_dataflow_proposal.md).
+
+## Related ADRs
+
+[ADR-0001](../99_architecture_decisions/ADR-0001-design-docs-vs-docs-folder.md),
+[ADR-0002](../99_architecture_decisions/ADR-0002-typed-dataflow-proposal-triage.md),
+[ADR-0003](../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md),
+[ADR-0004](../99_architecture_decisions/ADR-0004-fan-out-security-settings.md).
+
+## Cross-module dependencies
+
+Security (authorization, consent, taint rules), plugins (capability manifests), devices (selection, switches), executors,
+memory (recall for prompts), LLM router, observability (traces, `pai.causal` reads them).
+
+## Known gaps (module level)
+
+- Task data flow work remaining: fan-out, per-attempt ids, output records, spilling, provenance (all Proposed; see above).
+- `task_references` and `capability_retrieval` are off by default, so the shipped behaviour is the plain static plan.
+- `orchestrator.py` is 1710 lines and `tasks/manager.py` 1497: large files, no design doc breaks them down yet (technical debt).
+- Not audited in depth: `execution_context.py` (session store), `status_bridge.py`, `state_snapshot.py`, built-in families under `orchestration/builtins/`.

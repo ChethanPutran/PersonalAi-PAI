@@ -1,0 +1,90 @@
+# File Transfer Relay
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-COM-004 |
+| Title | Resumable, checksummed file relay between two of the owner's devices |
+| Module | [04 Communication](README.md) |
+| Status | Approved (as built) |
+| Implementation status | Verified for the backend broker and the Python device sender/receiver (tests run 2026-12-11); the Dart handler was not run |
+| Owner | Communication |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related Documents | `src/pai/transfer/README.md` (feature README, kept in the code tree), [message_protocol.md](message_protocol.md), [03 remote access switches](../03_device_management/remote_access_switches.md), [01 task references](../01_orchestration/README.md) (staging) |
+| Related ADRs | none yet |
+| Implementation References | `src/pai/transfer/{service,builtins,staging,artifacts}.py`, `src/pai/api/routes/transfers.py`, `device/src/pai_device/transfer/{handler,client}.py`, `frontend/lib/transfer/` |
+
+## 2. Problem Statement
+
+"Send the trained model from my GPU server to my laptop": the two devices have no direct route to each other, both only hold an outbound socket to the backend, and the
+file can be large. The backend must relay it, verify it, never let one device touch the other's files, and ask the user first when an AI requested it.
+
+## 3. Goals and Non-Goals
+
+### Goals
+- Source -> server -> destination in resumable 4 MB-ish chunks, sha256 verified at the server and at the destination.
+- Each device applies its own folder rules; the server only brokers.
+- Live percent / speed / ETA pushed to the owner's devices.
+
+### Non-Goals
+- Folders (one file at a time), files over 1 GiB, persistence across a backend restart, encryption at rest (README: "use disk encryption").
+- Direct device-to-device (WebRTC) transfer.
+
+## 4. Current Implementation
+
+### 4.1 Flow
+
+1. `POST /transfers {to_device, path, from_device?, dest_path?}` (the app's manual send/get) or the built-in `transfer.send` capability (asks first; HIGH risk; remembered approval must pin `path` + `to_device`) call `TransferService.create` (`service.py:301`).
+2. `create` checks, in order: path shape (absolute or `~`, no `..`, no NUL), different devices, both devices belong to the caller (someone else's = 404 "... device not found"), the remote-access "invoke" switch of each device unless the request comes from that device (`remote_access_denial`), both online (409), Files plugin on both when the checker is wired (409), max 5 active per user. It stores a record `requested` and sends `{"type":"transfer.upload","transfer_id","path","max_bytes"}` to the source.
+3. Source device (own folder rules, regular file, size cap, sha256) calls `POST /transfers/{id}/begin {size, sha256, filename}` -> status `uploading`, creates the 0600 blob `data/transfers/<id>.part`; then `PUT /transfers/{id}/chunk?offset=N` repeatedly; `GET /transfers/{id}` tells it where to resume (`received`); then `POST .../finish`.
+4. `finish_upload` checks the byte count, recomputes sha256 in a thread, fails the transfer on mismatch (422), then either moves the blob into the `ArtifactStore` (destination `server`, used by `transfer.stage`) or sets `ready` and sends `{"type":"transfer.download", transfer_id, filename, size, sha256, dest_path, max_bytes}` to the destination.
+5. Destination `GET /transfers/{id}/download` (Range-capable, 1 MiB blocks, `note_download` feeds progress), verifies sha256 itself, writes with hard-link-into-place (never overwrites: `name (1).ext`, mode 0644), then `POST .../complete {saved_as}` (or `.../fail {reason}`).
+6. `_finish` always deletes the blob, pushes the final view, and for done/failed/expired notifies the user through the `Notifier` (push: [notifications.md](notifications.md)). Finished records keep the newest 50 per user.
+7. Server-held files (`artifact.create`, `transfer.send` with `from_device: "server"`): `_create_from_server` copies the artifact to a blob and goes straight to the download leg.
+
+### 4.2 Authorization of device calls
+
+`begin/chunk/finish` require the caller's `X-PAI-Device-Id` (or a device token's own id: `get_source_device_id`) to equal the transfer's source device; `download/complete` the destination; `fail` either (`_role`, `service.py:404`; `fail` at `:516`). Another user's transfer is "transfer not found" (same text for missing and not yours). Ids are `xfer_<16 hex>`, enforced by `ID_RE` before any path is formed (`_blob`, `service.py:162`). Device-scoped tokens may call the transfer endpoints ([03 enrollment](../03_device_management/device_enrollment_and_credentials.md)).
+
+### 4.3 Limits and timers (all confirmed in `service.py:25-31`)
+
+1 GiB per file; 16 MiB per chunk (checked on `Content-Length` and again on the body); 5 active transfers per user; 50 finished kept per user; idle 15 min (`requested|uploading|downloading`) fails; `ready` not collected within 30 min expires; sweep every 60 s; progress pushed at most once a second per transfer (`transfer.progress` frame to every connected device of the owner).
+
+### 4.4 Views
+
+`view`/`summary`/`timing` compute percent (each leg half), rolling 2 s speed, ETA and a one-line text; the same record is returned by `GET /transfers[/{id}]` and the `transfer.status` capability.
+
+## 5. Status with evidence
+
+Verified (backend and Python device): `.venv/bin/python -m pytest tests/channels tests/transfer tests/task_events tests/server/test_terminal_api.py device/tests/test_terminal.py device/tests/test_transfer.py tests/executors tests/orchestration/test_builtin_executor_retry.py tests/integration/test_task_controls.py -q -p no:cacheprovider` -> 469 passed, 2026-12-11. `tests/transfer/` (4 files: service, server-produced files, staging, and a round trip with the real device sender/receiver) and `device/tests/test_transfer.py` are in that run. Dart handler, policy, tracker and screen (`frontend/test/transfer/`): not run.
+
+## 6. Claims in CLAUDE.md / the README checked against the code
+
+| Claim | Verdict |
+|---|---|
+| "Transfer is resumable and checksummed" | Confirmed (`put_chunk` offset check `service.py:432-453`; sha256 at `finish_upload`) |
+| Limits: 1 GiB, 16 MiB chunk, 5 in flight, idle 15 min, un-collected 30 min | Confirmed (`service.py:25-31`) |
+| "relay copy is a private (0600) temp file, deleted when the transfer ends; leftovers removed at start" | Confirmed (`begin` `os.open(..., 0o600)`; `_finish` unlink; `start()` globs `xfer_*.part`, `service.py:140-145`). One exception: `_create_from_server` copies with `shutil.copyfile` and only then `chmod 0600` (`service.py:~392-393`), so the blob briefly has default-umask permissions inside a 0700 directory (Low) |
+| "ids are `xfer_<16 hex>` so they can never be paths" | Confirmed (`ID_RE`) |
+| "`transfer.*` can never be an agent tool" | Not checked here (agent module) |
+| "Server pre-approval (admin tester) skips" the approval | Not checked (security/orchestration) |
+
+## 7. Known Limitations and Findings
+
+1. State is in memory: a restart cancels in-flight transfers and forgets history (README "Not yet").
+2. `put_chunk` writes up to 16 MiB synchronously on the event loop (`with open(blob, "ab")`, `service.py:~447`) and does not serialise concurrent chunk PUTs for the same transfer; two simultaneous PUTs at the same offset could both pass the offset check. The final sha256 catches corruption, so it is a robustness issue, not an integrity one (Low).
+3. The chunk route reads the whole body (`await request.body()`) before the size check when no `Content-Length` is sent (chunked encoding); the post-read check bounds the stored data but not the transient memory (Low, needs verification against uvicorn's body limits).
+4. The relay copy is not encrypted at rest and the full file transits the backend; this is stated, not a defect.
+5. A transfer longer than the phone's sign-in token lifetime can fail on the app (README).
+
+## 8. Tests
+
+`tests/transfer/test_transfer_service.py`, `test_transfer_roundtrip.py`, `test_server_staging.py`, `test_server_produced_files.py`; `device/tests/test_transfer.py`; `tests/consent/test_builtin_confirmation.py` (not run here); `frontend/test/transfer/` (not run).
+
+## 9. Change History
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |

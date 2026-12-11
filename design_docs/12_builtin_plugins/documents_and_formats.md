@@ -1,0 +1,82 @@
+# Documents: format registry and spreadsheet tools
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-BIP-004 |
+| Title | Document capabilities, the format registry, spreadsheet tools and structure summaries |
+| Module | [12 Built-in plugins](README.md) |
+| Status | Approved (as built) |
+| Implementation status | Implemented. Reading only for xlsx/docx/pdf paths: `tests/documents/test_document_formats.py`, `test_spreadsheet_tools.py`, `test_ai_tools.py` were SKIPPED here (no `openpyxl`/`docx` installed); `test_document_output_shapes.py` passed |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related | [document_uploads_index_and_attachments](document_uploads_index_and_attachments.md), [document_ocr_and_ask](document_ocr_and_ask.md), [builtin_switching_and_text](builtin_switching_and_text.md) |
+| Implementation references | `src/pai/documents/formats.py`, `sheet_write.py`, `tables.py`, `structure.py`, `tools.py`, `builtins.py` |
+
+## 2. Problem
+
+Let PAI create, read, edit and summarise the user's documents of many kinds on the server, with exact arithmetic for spreadsheets and
+no way for a crafted file to execute anything.
+
+## 3. Current implementation
+
+**Capabilities** (`builtins.py:16-18`, plugin id `documents`; `BuiltinPlugin` id `document`): `document.search`, `list`, `create`, `read`,
+`write`, `parse`, `extract_tables`, `query_table`, `summarize` (only when a model router exists), `index`, `unindex`, `ask`,
+`generate_image|audio|video` (only when a generation service is configured), `ocr`. They act on the user's UPLOADED files (by `doc_id` or
+file name); see [uploads and index](document_uploads_index_and_attachments.md). Only the generate caps and `ocr` (vision engine) ask first.
+
+**Format registry** (`formats.py`): `format_for(ext)` returns a `Format` with `create/read/write/text/tables`. Every write returns NEW bytes
+and never touches the file (the caller saves atomically, keeps `<id>.prev`, serialises edits). Spans are added per operation
+(`_traced_format`: format, size, never content).
+
+| Kind | Extensions | Read | Create | Edit |
+|---|---|---|---|---|
+| text | any text file (md, txt, json, yaml, xml, html, py ...); unknown extensions only if the bytes are text (`_looks_text`) | yes | yes (JSON validated) | append, replace, replace_text |
+| table | csv, tsv, xlsx | sheets, columns, rows | yes | append rows |
+| docx | docx | text, tables | light Markdown (`# `, `- `, tables) | append, replace, replace_text |
+| pdf | pdf | text by pages | no (stated) | no |
+| unsupported | pptx, ppt, doc, xls, images, archives, audio/video | metadata only | refused with a reason | no |
+
+Limits: create 1 000 000 chars, read slice 20 000 chars, text file 16 MiB, a cell 500 chars, 20 sheets, 50 000 rows, 100 columns, zip
+uncompressed size 200 MiB (checked before opening: zip-bomb guard).
+
+**Safety rules in code**
+- Cell text is never a formula: xlsx cells get `data_type = "s"` (`sheet_write.py:55-62`); csv cells starting `= + - @ TAB CR` get a leading
+  `'` (`formats.py:219-227`). Numeric-looking text is converted to numbers first, so `-5` stays a number (I ran this: confirmed).
+- xlsx is opened read-only with `data_only=True` (formulas are never evaluated); a workbook with charts/images/macros is refused for edit
+  (`sheet_write._check_editable`); macro-enabled Office types are blocked outright.
+- `BLOCKED_EXTENSIONS` = exe dll bat cmd com msi scr ps1 vbs jar apk dmg app lnk sh bash so dylib bin xlsm docm pptm xlsb
+  (`formats.py:37-38`). Scripting-language files (`py`, `js`, `php`), `svg` and `html` are accepted as text documents.
+- Totals use `Decimal` (`tables.py`): `document.query_table` filters/groups/sums/averages in code, reports unreadable cells in `skipped`;
+  the model only words the result.
+
+**Structure and summaries** (`structure.py`, `tools.py`): `read` with `structure=true` returns an outline plus sections (Markdown-like
+headings, `[page N]` markers). `summarize` sends sections with their headings and, when the document does not fit one call,
+summarises part by part (at most 8 parts plus one combine) through `text.summarize`'s guarded call ([text](builtin_switching_and_text.md)).
+Spreadsheet summaries compute the figures first.
+
+## 4. Status with evidence
+
+Implemented. Run 2026-12-11: `tests/documents/test_document_output_shapes.py` and `test_uploads.py` passed; the formats/spreadsheet/AI-tool
+tests skipped for missing `openpyxl`/`docx`. Direct run of `_csv_safe` and `CsvFormat.create` confirmed the csv prefixing; `check_creatable`
+refused `exe`, `xlsm`, `sh` and allowed `py`, `js`, `php`, `svg`, `html`. xlsx escaping is confirmed by reading `sheet_write.py` only.
+
+## 5. Known limitations
+
+- Blocked list is narrow by design (Python, JS, PHP, SVG, HTML are stored). Downloads are always `attachment` with `nosniff`
+  (`api/routes/documents.py:175-185`), so they are not rendered by the browser.
+- `.pdf` is read only; PowerPoint cannot be created or read as text; `.doc`/`.xls` legacy types are unsupported.
+- Docx text extraction for indexing (`uploads._docx_text`) is regex-based on `word/document.xml`, and `formats._docx_text` uses python-docx: two readers.
+- The environment used for this audit lacked `openpyxl`, `python-docx` and Pillow although `pyproject.toml` lists them (needs `uv sync`);
+  at runtime without them xlsx/docx operations raise a plain "needs the package" error (`sheet_write._openpyxl`).
+
+## 6. Tests
+
+`tests/documents/` : `test_document_formats.py`, `test_spreadsheet_tools.py`, `test_ai_tools.py` (skipped here), `test_document_output_shapes.py`.
+
+## 7. Change history
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-11 | 1.0 | Initial document | Design docs system |

@@ -1,0 +1,63 @@
+# 05 Memory and context
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-MEM-000 |
+| Parent | [Design index](../INDEX.md) |
+| Last audited | 2026-12-11 (source read; `tests/memory`: 69 passed) |
+
+## Responsibilities
+
+Remembers what the user said and did across requests, safely, and hands the planner and the reply step a small, sanitized
+block of it. Also owns the per-request working context (sessions, recent turns). It does **not** own chat history storage
+(database, see [orchestration](../01_orchestration/README.md)) or the document index (documents family).
+
+## Packages
+
+| Package | Role |
+|---|---|
+| `src/pai/memory/` | `MemoryManager` (only writer), six stores, `FactExtractor`, typed recall models |
+| `src/pai/memory/safety/` | `MemoryGuard`, `MemoryScanner`, `RecallSanitizer`, typed models; its own `README.md` |
+| `src/pai/orchestration/execution_context.py` | `ExecutionContext`, `ContextManager` (sessions, history) |
+| call sites | `TaskOrchestrator` (store after reply, recall for reply), `GoalDecomposer` (recall for planning), `builtins/assist.py` (`memory.search`) |
+
+## Documents
+
+| Document | Scope | Design status | Implementation |
+|---|---|---|---|
+| [memory_architecture.md](memory_architecture.md) (PAI-MEM-001) | layers, write path, read path, lifecycle | Approved (as built) | Implemented (Verified, 69 passed) |
+| [context_management.md](context_management.md) (PAI-MEM-002) | `ContextManager`, sessions, `ExecutionContext` | Approved (as built) | Implemented (read, not Verified by a dedicated suite) |
+| [memory_safety_guard.md](memory_safety_guard.md) (PAI-MEM-003) | `MemoryGuard`, scanner, recall sanitizer, CLAUDE.md claim check | Approved (as built) | Implemented (Verified) |
+| [recall_for_prompts.md](recall_for_prompts.md) (PAI-MEM-004) | `recall`, `recall_for_prompt`, stale-claim filter, call sites | Approved (as built) | Implemented (Verified) |
+| [memory_stores.md](memory_stores.md) (PAI-MEM-005) | one table of the six stores | Approved (as built) | Implemented; knowledge graph Partially Implemented (write-only) |
+
+## Related ADRs
+
+None yet for this module. Candidates: whether the knowledge graph should be read back or removed; whether stores should enforce
+per-user access themselves.
+
+## Cross-module dependencies
+
+Security (`PromptGuard` pattern sets reused by the scanner), orchestration (call sites), observability (spans on every store call),
+event bus (`memory.stored`, `memory.quarantined`, `memory.recalled`, `memory.consolidated`), config (`memory:` group).
+
+## Known gaps (module level)
+
+- Knowledge graph is written but never read; default config has it off.
+- Per-user isolation is enforced by most stores but not by `VectorStore.search` or `LongTermMemory.retrieve`; safe today only because the sole callers filter.
+- `MemoryManager.clear_session` clears every user's short-term records when called with no id, and has no caller; `/clear` leaves memory untouched.
+- `memory_cleaner.py` is misnamed duplicate code; `agents/base.py` calls non-existent `MemoryManager.remember`/`recall(type, query)`.
+- No dedicated test for `ContextManager`, the stale-claim filter, `sweep_stale_capability_memories`, `KnowledgeGraph`.
+
+## Not audited
+
+Embedding model loading and Chroma persistence internals (`vector_store.py` 639 lines read for the search/add surface only);
+real Neo4j behaviour; `tests/leaks` memory-growth tests; the Flutter/admin screens that show memory or sessions; the chat-history
+tables in the database; `agents/` stubs beyond the two call lines noted.
+
+## Change history
+
+| Date | Version | Change |
+|---|---|---|
+| 2026-12-11 | 0.1 | Module map created |
+| 2026-12-11 | 1.0 | Audit: source read, tests run, five documents written |

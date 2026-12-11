@@ -1,0 +1,73 @@
+# Device and Backend Updates
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-DEV-008 |
+| Title | Signed self-update of the device agent, backend relay and plugin auto-update |
+| Module | [03 Device management](README.md) |
+| Status | Approved (as built) |
+| Implementation status | Implemented (unit-tested; no end-to-end install against a real release was run) |
+| Owner | Device management |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related Documents | [device_agent_package.md](device_agent_package.md), [device_enrollment_and_credentials.md](device_enrollment_and_credentials.md), `device/src/pai_update/README.md` (trust model, key setup) |
+| Related ADRs | none yet |
+| Implementation References | `src/pai/updates/service.py` (`UpdateService`), `plugin_installer.py` (`PluginRegistryInstaller`), `src/pai/api/routes/updates.py`, `src/pai/config/models/update.py`, `device/src/pai_device/updater.py` (`DeviceUpdater`, `silent_update`, `cli`), `device/src/pai_update/` (`manager.py`, `source.py`, `verify.py`, `launcher.py`, `sidecar.py`, `trusted_keys.json`) |
+
+## 2. Problem Statement
+
+Agents run on machines the project does not control. They must update themselves and their plugins without trusting GitHub,
+the network or the backend, and must roll back a version that fails to start.
+
+## 3. Goals and Non-Goals
+
+### Goals
+- Ed25519-signed manifests are the only trust anchor; artifacts accepted only against the signed sha256 and size.
+- No trusted key configured means nothing is installed.
+- Plugin updates applied silently only when the plugin's capabilities do not change.
+
+### Non-Goals
+- Building and signing releases (CI workflows, `pai-update-tool`). Android app updates (frontend module). Plugin release/immutability rules (plugin system module).
+
+## 4. Current Implementation
+
+### 4.1 Shared engine `pai_update`
+
+Used by the backend (`pai.updates`), the device agent, the Docker sidecar (`pai-updater`) and ported to Dart with shared test vectors. Flow: poll with jitter, verify signature (key id known and not revoked, threshold, channel, expiry, non-decreasing `sequence`), choose, download, verify sha256+size, install, restart, confirm healthy or roll back and never retry that version. `device/src/pai_update/trusted_keys.json` currently lists one key (`47e69bc7e6bf6b3f`) and no revocations.
+
+### 4.2 Device agent (`DeviceUpdater`)
+
+Started from `DeviceAgent.run`; failures never stop the agent. Settings from environment: `PAI_UPDATE_ENABLED` (true), `PAI_UPDATE_CHANNEL` (stable), `PAI_UPDATE_INTERVAL_HOURS` (6), `PAI_UPDATE_AUTO_PLUGINS` (true), `PAI_UPDATE_REPOSITORY`.
+- **agent itself**: a `VenvInstaller` slot exists only when started under `pai-update-launcher` (`LAUNCHER_ENV=1`); after install the agent sets exit code 75 and stops so the launcher starts the new version; health probe = device id and token present. Without the launcher the update is only reported.
+- **manifest source**: the backend relay `GET /updates/manifest?channel=` first, GitHub directly as fallback; the signature is verified on the device either way.
+- **plugins**: every ~6 h (first pass after 120 s) `GET /plugins/updates?device_id=`; an item is applied only if `silent_update` (update available, not blocked, no capability added/removed/changed) and per-plugin policy `auto_install` is not false, and the plugin is installed locally; it runs under `_plugin_lock` and reports through `report-install`.
+- CLI `pai-device update status|check|install|rollback [component]` works offline from local state and talks to GitHub directly.
+
+### 4.3 Backend (`UpdateService`)
+
+`update:` config (`UpdateConfig`). Manages `plugin:<id>` for plugins installed in the registry folder (`PluginRegistryInstaller`: extracts a `registry.tar.gz` to staging, checks id and version against the signed release, one rename into place, never overwrites an existing version folder, rollback only removes folders it marked `.pai-update`) and `backend` itself only under the launcher (Docker uses the `pai-updater` sidecar). It audits `update.installed|failed|rolled_back` and admin requests. Routes: `GET /updates/manifest` (any logged-in user, 404 `relay_disabled` when off, cached `relay_cache_seconds`), admin `GET /updates/status`, `POST /check|install|rollback`.
+
+## 5. Known Limitations
+
+- **The relay does not work for device-credential agents.** `GET /updates/manifest` is not in `_ALLOWED` of `device_scope.py`, so `AuthMiddleware` answers 403 `device_scope`; `DeviceUpdater._build_source` catches the HTTP error and silently falls back to GitHub (INFO log "update relay unavailable"). The relay's stated purpose ("devices that cannot reach GitHub still get it") is not met for managed containers. Confirmed by reading the allow-list and middleware; not exercised by a test.
+- `emit` of the device updater only logs; nothing reports update results to the backend (the backend knows an update happened only via the new `app_version` at the next register).
+- `DeviceUpdater._healthy` only checks that a device id and token exist, not that the WebSocket connected.
+- The agent updates itself only under the launcher; a plain `pip install` agent never self-updates (documented).
+- The trust model depends on the signing key's custody (operator process in `pai_update/README.md`), not verifiable from code.
+
+## 6. Implementation Tasks / Acceptance (for follow-up)
+
+- Add `GET /updates/manifest` to the device allow-list with a test, or document that managed containers use GitHub.
+- Health probe on WebSocket connect.
+
+## 7. Implementation Status and Verification
+
+Implemented. Run 2026-12-11: `device/tests/update/*` (core, desktop, installers, launcher, manager, policy/state/source, publisher, review fixes, vectors, device updater) are inside the 489-pass device run; `tests/update/test_server_updates.py` is inside the 26-pass run (`tests/plugins/test_remote_access.py tests/server/test_account_and_remote_access_api.py tests/update`). No real release, key or launcher restart was exercised.
+
+## 8. Change History
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-11 | 1.0 | Initial document | Design docs system |

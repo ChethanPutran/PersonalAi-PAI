@@ -1,0 +1,110 @@
+# Risk Registry and Policies
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-SEC-004 |
+| Title | Static risk registry, risk classifier and built-in policies |
+| Module | [08 Security](README.md) |
+| Status | Approved (as built) |
+| Implementation status | Implemented (with one unreachable deny list) |
+| Owner | Security module (no named owner) |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related Documents | [authorization_pipeline.md](authorization_pipeline.md), [consent_and_approval_binding.md](consent_and_approval_binding.md), [permissions_and_scopes.md](permissions_and_scopes.md) |
+| Related ADRs | none yet |
+| Implementation References | `src/pai/security/risk/registry.py`, `risk/classifier.py`, `policies/` (`combining.py`, `evaluator.py`, `repository.py`, `rules.py`, `builtin/*`), `config/models/security.py` |
+
+## 2. Problem Statement
+
+Risk and hard limits must not be something a manifest, plan or model can talk its way around.
+
+## 3. Goals and Non-Goals
+
+### Goals
+- Risk from a static registry and the permission declaration, never from planner output.
+- Deny overrides approval overrides allow; with no allow, deny.
+- Optional config roles and rules layered on top.
+
+### Non-Goals
+- Per-parameter risk (for example "`rm -rf` is riskier than `ls`"): shell risk is one level; the per-command defence is binding (PAI-SEC-003).
+
+## 4. Current Implementation
+
+### Risk
+- `CAPABILITY_RISK_REGISTRY` (`risk/registry.py:5-109`): about 80 capability ids. Highlights: `shell.exec`, `transfer.send/stage`, `files.write/delete/extract`,
+  `process.kill`, `docker.start/stop/restart`, `camera.stream`, `device.control`, `document.generate_*` are HIGH; `system.execute` is CRITICAL; unlisted
+  capabilities default to MEDIUM in `classify_risk` (112-121).
+- `RiskClassifier.classify` (`classifier.py:17-32`): registry by permission name, then by capability id, then the permission declaration's risk,
+  else HIGH. Any request whose action is write, execute or control is raised to at least HIGH.
+- `tests/security/test_builtin_safety_consistency.py` requires every asking built-in to have a registry entry.
+- Risk shown to the user is the max of manifest, registry and pipeline (see PAI-SEC-003).
+
+### Policies (`policies/repository.py:18-30`), lower priority number runs first, all results combined
+| Policy | Priority | Effect |
+|---|---|---|
+| `RolePolicy` (only when `authorization.enabled`) | 5 | DENY when no role of the user grants the action's verb; unknown action denies. Roles come from `ScopeContext.user_roles`, else `default_role` |
+| `SystemRestrictionsPolicy` | 0 | DENY for `BLOCKED` |
+| `RiskPolicy` | 20 | CRITICAL: DENY; HIGH: APPROVAL_REQUIRED |
+| `OriginPolicy` | 25 | any non-`user_direct` origin (agent, scheduled, plugin, voice) with write/create/update/delete/execute/control/share/manage: APPROVAL_REQUIRED |
+| `ApprovalPolicy` | 30 | APPROVAL_REQUIRED for camera/input control (always-approve set) or when consent says approval required |
+| `RulePolicy` (config `authorization.rules`) | rule priority, default 50 | rule effect when every populated field matches (permissions, capabilities, plugins, origins, roles, devices, users, `min_risk`) |
+| `DefaultDenyPolicy` | 10000 | ALLOW only with an active consent record; otherwise APPROVAL_REQUIRED |
+
+`PolicyCombiner` (`combining.py`): any DENY wins, else any APPROVAL_REQUIRED, else any ALLOW, else DENY "No policy allowed this request".
+A policy that raises becomes a DENY (`evaluator.py:13-14`). `approved=True` converts only APPROVAL_REQUIRED (`authorization/manager.py:59-61`).
+
+### Hard denies (what actually denies unconditionally)
+- CRITICAL risk: `RiskPolicy` (`risk_policy.py:9-10`). In practice `system.execute` (registry and permission declaration both CRITICAL). `tests/security/test_security.py::test_critical_action_denied`.
+- `SystemRestrictionsPolicy.BLOCKED = {"system.shutdown", "system.format", "security.disable"}` (`system_restrictions.py:14`) is compared with `req.action` and
+  `req.permission`. `PermissionRegistry.register` accepts only names whose resource is a `PermissionResource` and whose action is a
+  `PermissionAction`; `shutdown`, `format` and `disable` are not actions and `security` is not a resource, so no request can carry these names.
+  Checked 2026-12-11: none of the three is in the default registry, and `BLOCKED_RESOURCE_ACTIONS` is empty. The set is currently inert.
+  CLAUDE.md's "hard denies are only BLOCKED and CRITICAL" is therefore true in code but only CRITICAL has an effect.
+- Shell is intentionally not hard-denied (docstring `system_restrictions.py:9-11`).
+
+### Limitations and known issues
+- The risk registry mixes capability ids and permission names (`network.request`, `device.control`, `system.execute`); a typo in a capability id silently falls to the default.
+- Unregistered third-party capabilities default to MEDIUM; the permission declaration can raise but not lower it, except the action rule.
+- `OriginPolicy` uses the request action, which for manifest-resolved permissions is the first registered one (PAI-SEC-005), so a third-party write capability on `filesystem` is seen as `read` and is not raised by the origin rule or the action-based risk bump.
+
+## 5. Proposed Design
+
+None.
+
+## 6. Design Alternatives
+
+Hard-deny shell (the earlier design, per the `SystemRestrictionsPolicy` docstring) was replaced by HIGH risk plus per-command binding so legitimate use is possible.
+
+## 7. Implementation Plan
+
+| Step | Task | Status | Reference |
+|---|---|---|---|
+| 1 | Registry, classifier, built-in policies | Done | `risk/`, `policies/` |
+| 2 | Make `BLOCKED` reachable or delete it | Not started | `system_restrictions.py:14` |
+| 3 | Test that every registry key is a real capability or permission | Not started | none |
+
+## 8. Implementation Status
+
+Implemented. Verified by `tests/security/test_security.py` (critical denied, shell asks every time with a standing consent, camera approval),
+`tests/security/test_builtin_safety_consistency.py` (4), `tests/consent/test_scopes.py`; 153 passed, 2 skipped (2026-12-11). No test exercises
+`SystemRestrictionsPolicy.BLOCKED` with a matching request.
+
+## 9. Testing and Validation
+
+Acceptance: CRITICAL denies even with `approved=True` (`tests/consent/test_scopes.py` asserts `danger.exec` stays denied under `pre_approved`).
+
+## 10. Known Limitations and Future Work
+
+Decide whether `BLOCKED` should be wired to real capability ids (for example match `req.capability`) or removed.
+
+## 11. Change History
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-11 | 1.0 | Initial document | Design docs system |
+
+## 12. References
+
+`CLAUDE.md` "Security Notes".

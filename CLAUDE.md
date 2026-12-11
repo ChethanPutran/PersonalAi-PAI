@@ -27,8 +27,8 @@ uv sync
 # Run specific test directories
 .venv/bin/python -m pytest tests/prompts/ tests/security/ -q
 
-# Validate plugin manifests
-.venv/bin/pai-validate-manifests
+# Validate plugin manifests (takes the registry path as an argument)
+.venv/bin/pai-validate-manifests plugin_registry/plugins
 ```
 
 > **Note:** `python` is not directly available — always use `.venv/bin/python` or `.venv/bin/pytest`.
@@ -53,7 +53,7 @@ TaskOrchestrator        — Central hub: owns context, task runner, event bus
          ↓
 ExecutorManager
     ├── DeviceExecutor      — WebSocket invoke/result frames to mobile/desktop
-    ├── ServerExecutor      — Backend-only tasks (llm_reason, search). Anything else FAILS (no_handler_for_capability)
+    ├── ServerExecutor      — Backend-only tasks. Today every capability FAILS here (no_handler_for_capability): it dispatches on `task.type`, so its `llm_reason`/`search` handlers never run (design_docs ISS-0109)
     └── BuiltinExecutor     — System capabilities (chat.reply, task CRUD, schedules)
 ```
 
@@ -80,11 +80,11 @@ src/pai/
   devices/          — Device registry, WebSocket connections, capabilities
   event_bus/        — Async pub/sub (local queue + optional NATS transport)
   executors/        — DeviceExecutor, ServerExecutor, BuiltinExecutor, Scheduler
-  llm/              — LLMRouter, provider implementations (OpenAI/Gemini/Anthropic)
+  llm/              — LLMRouter, provider implementations (openai, gemini, openrouter, airouter, kimi, local; there is no Anthropic provider)
   memory/           — EpisodicMemory, LongTermMemory, KnowledgeGraph, ShortTermMemory
   models/           — Shared Pydantic API models
   notifications/    — Firebase push notifications
-  observability/    — Tracing (OpenTelemetry), structured logging (loguru)
+  observability/    — Tracing (a custom tracer writing JSONL traces; no OpenTelemetry dependency), structured logging (loguru)
   orchestration/    — TaskOrchestrator, CapabilityRouter, TaskRunner, DAGScheduler
   planning/         — GoalDecomposer, PlanVerifier, DAGScheduler, models
   plugins/          — PluginManager, PluginRegistry, manifest parsing/validation
@@ -98,13 +98,15 @@ src/pai/
   utils/            — Logger helpers, error hierarchy, misc utilities
 
 device/               — SEPARATE installable package `pai-device` (import name `pai_device`): the device agent
-  src/pai_device/   — agent/, sandbox/, transport (HTTP/WS client), plugins, config, cli, _entry. Imports NOTHING from `pai`;
+  src/pai_device/   — agent/, sandbox/ (not imported by anything today), transport (HTTP/WS client), plugins, config, cli, _entry. Imports NOTHING from `pai`;
                       it only speaks the backend's public API. Install it alone on a device: `pip install ./device`
   tests/            — device tests (run with the device package alone)
 
 prompts/
-  chat/reply/       — v1.0.0.j2, v1.1.0.j2 (current), _meta.yaml
-  planning/goal_decomposition/  — v1.0.0.j2 (current), _meta.yaml
+  chat/reply/       — versioned, current v1.7.0 (see its _meta.yaml)
+  planning/goal_decomposition/  — versioned, current v1.3.1
+  agent/react/      — versioned, current v1.2.0
+  admin/assistant/  — versioned, current v1.1.0
 
 frontend/
   lib/
@@ -181,13 +183,13 @@ Wraps every LLM call: inspects request (memory/history blocks) for injection, sa
 | Framework | FastAPI 0.110 + Uvicorn |
 | Language | Python 3.12 |
 | Database | SQLAlchemy 2.0 + asyncpg: PostgreSQL (`pai-database` container, default in config.yaml); SQLite still supported (aiosqlite) |
-| LLM | OpenAI / Gemini / Anthropic (router selects) |
+| LLM | OpenAI / Gemini / OpenRouter / AIRouter / Kimi / local (router selects; no Anthropic provider) |
 | Vector DB | ChromaDB 0.5 + Sentence Transformers |
 | Knowledge Graph | Neo4j 5.22 |
 | Pub/Sub | asyncio queue + optional NATS |
 | Config | Pydantic v2 + pydantic-settings |
 | Logging | Loguru |
-| Tracing | OpenTelemetry |
+| Tracing | Custom tracer, JSONL files under `data/traces/` (not OpenTelemetry) |
 | Auth | PyJWT |
 | Frontend | Flutter (Dart) |
 | Android native | Kotlin + JNI (C++ plugin ABI bridge) |
@@ -213,7 +215,7 @@ NEO4J__URL=bolt://localhost:7687
 NEO4J__USERNAME=neo4j
 NEO4J__PASSWORD=...
 
-# Embedded device agent (optional)
+# Embedded device agent (optional; currently DISABLED: the startup block in server/lifespan.py is commented out)
 PAI_EMBED_AGENT=true
 PAI_BACKEND_URL=http://localhost:8000
 PAI_EMAIL=user@example.com
@@ -233,7 +235,7 @@ PAI_PASSWORD=...
 ### Settings editor and reload (admin panel)
 
 - **Settings** (admin panel) edits every setting from the Config schema: enums are dropdowns, each field shows its default, secrets are locked. Edits are validated with the real `Config` model, then saved to `config/overrides.yaml` (never `config.yaml`); `PUT /system/settings`. Secrets (API keys, passwords, JWT secret) live in `.env` and are never shown or saved here.
-- **Reload system** (`POST /system/reload`, `pai.config.reload`) applies saved settings to the RUNNING server without a restart and without touching the admin session: models/routes/prices (`llm_provider`, `llm_routes`, `llm_pricing`, `models_file`), `voice`, `llm_cost.initial_credits_usd`, `admin.history_retention_days`. Everything else is reported as needing a restart. To make another setting reloadable, add a group to `LIVE_GROUPS` and a reloader in `pai/config/reload.py` (swap the live object; never half-apply).
+- **Reload system** (`POST /system/reload`, `pai.config.reload`) applies saved settings to the RUNNING server without a restart and without touching the admin session: models/routes/prices (`llm_provider`, `llm_routes`, `llm_pricing`, `models_file`), `voice`, `web_search`, `maps`, `generation`, `llm_cost.initial_credits_usd`, `admin.history_retention_days`. Everything else is reported as needing a restart. To make another setting reloadable, add a group to `LIVE_GROUPS` and a reloader in `pai/config/reload.py` (swap the live object; never half-apply).
 - An unknown key anywhere in the YAML is an error (`pai.config.strict`): `pai-validate-config` checks the files, CI runs it. Aliased keys (`llm_provider.model` = `model_name`) are accepted but shown under the field name.
 
 ### Models and prices: `config/models.yaml`
@@ -250,7 +252,7 @@ provider reports, else unknown.
 
 - Every LLM call is attributed to the user who caused it (`CostTracker.current_user`, set by `TaskOrchestrator.run` and the agent supervisor). Totals are per calendar month (UTC) and survive restarts through the JSONL ledger.
 - An admin sets an account's monthly limit in USD (`PUT /system/users/{id}/usage-limit`, null = clear; stored in `users.usage_limit_usd`). `llm_cost.default_user_limit_usd` is the fallback for accounts without one (null = unlimited). Account limit beats the default.
-- Enforced in `LLMRouter` (`UsageGuard.check`, `pai/llm/limits.py`): a call is refused once used >= limit, so chat, voice and agents are all covered. `/chat` checks first and answers with a plain failed message. Slash commands call no model and keep working (`/usage` shows why). Calls with no user (system work) are never limited. Unpriced calls cost nothing, so they cannot be limited.
+- Enforced in `LLMRouter` (`UsageGuard.check`, `pai/llm/limits.py`): a call is refused once used >= limit, so chat and agents are covered; voice speech-to-text and text-to-speech cost is NOT attributed to a user or checked (only its LLM calls are). `/chat` checks first and answers with a plain failed message. Slash commands call no model and keep working (`/usage` shows why). Calls with no user (system work) are never limited. Unpriced calls cost nothing, so they cannot be limited.
 - Users read their own figures at `GET /account/usage` (profile page); `GET /system/users/usage` lists every account (admin).
 
 ## Plugin dependencies
@@ -267,7 +269,7 @@ provider reports, else unknown.
 
 ## Testing through the REST API
 
-`docs/test.md` is the guide for driving a RUNNING stack over HTTP: login and the `X-PAI-Device-Id` header, channels
+`docs/api_reference/test.md` is the guide for driving a RUNNING stack over HTTP: login and the `X-PAI-Device-Id` header, channels
 (`log.tail`), transfers, plugin install/enable/settings, device switches, chat/tasks, watches and reading traces
 (`data/traces/<date>/<request_id>.jsonl`). Rules that apply to every such test:
 - Use the user's own account from `PAI_EMAIL` / `PAI_PASSWORD`; never write credentials into files or commits.
@@ -283,7 +285,7 @@ provider reports, else unknown.
 ### New API endpoint
 1. Add route function in `src/pai/api/routes/<domain>.py`
 2. Use `Depends(get_current_user)` for auth
-3. Access `request.app.state.ctx` (`PAIAppContext`) for managers
+3. Access `request.app.state.context` (`PAIAppContext`) for managers
 4. Return a Pydantic model
 
 ### New capability (server-side)
@@ -310,7 +312,7 @@ provider reports, else unknown.
 
 ## Tests
 
-Everything passes in ONE process: `.venv/bin/python -m pytest tests device/tests -q` (about 1660 tests, 2 to 3 minutes; run it with nothing else using the machine, the leak tests measure memory) and, in `frontend/`, `flutter test` (about 770) and `flutter analyze` (clean). The old stale files were rewritten or deleted.
+Everything passes in ONE process: `.venv/bin/python -m pytest tests device/tests -q` (about 1660 tests, 2 to 3 minutes; run it with nothing else using the machine, the leak tests measure memory) and, in `frontend/`, `flutter test` (about 770) and `flutter analyze` (no errors or warnings; about 129 info-level findings, mostly `deprecated_member_use`, as of 2026-12-11). The old stale files were rewritten or deleted.
 
 Things that bit before, so they do not come back:
 - Tests that measure memory growth (`tests/leaks`) must not depend on what ran before them. The app used to leave the process-wide stdlib logger at level NOTSET after shutdown (fixed in `shutdown_logging`), which made pytest retain every debug record. Hot-loop tests must wait for the event bus queue (`await bus._event_queue.join()`) each step or they measure a backlog.
@@ -330,9 +332,9 @@ Things that bit before, so they do not come back:
 
 - `requires_confirmation` on `TaskSpec` is **always read from the capability manifest**, never from LLM output — an adversarial LLM cannot skip confirmation gates
 - `PromptGuard` sanitizes all memory/history before it enters the planning prompt
-- Shell plugin capabilities enforce a whitelist prefix check at both plan validation time and plugin invoke time
-- `shell.exec` is HIGH risk, not hard-denied: it asks **every time** ("once"), or once per **session** for that exact command. Never "always", never "any command": `consent.binding.BOUND_PARAMETERS` makes the server refuse (`binding_too_broad`) and ignore any grant that doesn't pin `command`, and the dialog hides "Any parameters" (`required_binding_keys`). It can't be scheduled (nobody to approve; `ScheduleValidator.preflight`). Hard denies are now only `SystemRestrictionsPolicy.BLOCKED` and CRITICAL-risk actions (e.g. `system.execute`).
-- All authorization decisions are written to the audit log
+- Shell plugin capabilities enforce a whitelist prefix check at plugin invoke time, on the device. The backend has NO plan-time whitelist check wired today (`GoalDecomposer._check_precondition` has no caller; `PluginGuard.check` is never called and would raise): design_docs ISS-0009, ISS-0029
+- `shell.exec` is HIGH risk, not hard-denied: it asks **every time** ("once"), or once per **session** for that exact command. Never "always", never "any command": `consent.binding.BOUND_PARAMETERS` makes the server refuse (`binding_too_broad`) and ignore any grant that doesn't pin `command`, and the dialog hides "Any parameters" (`required_binding_keys`). It can't be scheduled (nobody to approve; `ScheduleValidator.preflight`). Hard denies are now only CRITICAL-risk actions (e.g. `system.execute`); `SystemRestrictionsPolicy.BLOCKED` exists but names permissions that cannot be registered, so it never matches (design_docs ISS-0012).
+- All authorization decisions are written to the audit log, which is in memory only (10 000 events, lost on restart; design_docs ISS-0010)
 - **Login tokens are signed with `SECURITY__JWT_SECRET`** (`config.secrets.jwt_secret`). There is no default: `create_app` calls `pai.security.tokens.auth.configure_jwt_secret`, which refuses a missing, placeholder or under-32-character secret (`openssl rand -hex 32`). Outside a server (scripts, unit tests) the same env var is read on first use. `SECURITY__ENCRYPTION_KEY` is required but reserved: nothing encrypts with it yet. Token lifetime is `PAI_JWT_EXPIRES_MINUTES` (default 7 days), not `security.authentication.access_token_expire_minutes` (there is no refresh flow yet, so wiring the 30-minute config value would sign users out every 30 minutes).
 - Device-reported permissions are **advisory**: the app reports, per installed plugin, what the user allowed on that device (`POST /plugins/device/{id}/permissions`, owner only, stored in `device_plugins.permissions`). The router stops offering capabilities whose declared permission is `denied`/`pending` there and explains why (`permission_not_allowed_on_device`). The device still re-checks before every invoke; an unreported permission is unknown and blocks nothing. Only Linux reports so far (Android prompts on request, so it has no read-only query; other platforms have no `permissionStatus` yet).
 - Keyboard/mouse control (`input` plugin) can only be approved **once per action** by default. `security.authorization.input_grant_scope: session` (config.yaml) additionally offers "approve for this session" (never "always" for high-risk actions). It is enforced server-side from one derived set (`ApprovalPolicy.always_approve_for`, via `always_approve_from_config`); camera control stays once-only either way. A capability that declares the `input` permission always asks, so `input.status`/`input.stop` deliberately declare no permission (ending control must never need a prompt).
@@ -347,7 +349,7 @@ Things that bit before, so they do not come back:
 ## Memory
 
 - Memory (short-term, episodic, vector, long-term, knowledge graph, procedural) is written by `MemoryManager` only, and **every write goes through `MemoryGuard`** (`src/pai/memory/safety/`, see its README). Tool/web/assistant text can never become a preference, procedure or graph fact.
-- Reads are per-user: stores raise `ValueError` without a `user_id`; recalled items are re-sanitized and quarantined data is never returned.
+- Reads are per-user: the short-term, episodic, long-term `get_*` and procedural stores raise `ValueError` without a `user_id`, but `MemoryManager.recall` returns empty instead and `VectorStore.search` / `LongTermMemory.retrieve` do not require a user (design_docs ISS-0059); recalled items are re-sanitized and quarantined data is never returned.
 - Use typed models (`RecallResult`, `ToolOutcome`, `Provenance`, `ProcedureStep`) — do not pass raw dicts between memory components.
 - Tests: `.venv/bin/python -m pytest tests/memory -q`.
 
@@ -371,7 +373,7 @@ Things that bit before, so they do not come back:
 ## Agent plugin and computer control
 
 - The agent is a **built-in plugin** (`pai.agent.plugin`, id `agent`): backend-provided, nothing to install, shown in the plugin lists (`builtin: true`), off until the user enables it (`POST /plugins/agent/enable`, Settings page, plugin screens). Its capabilities (`agent.*`) carry `plugin_id="agent"`, `requires_user_enable=True`; `CapabilityRouter._build_index` only offers them to users who enabled it, and `POST /agents` returns 403 `agent_plugin_disabled` otherwise.
-- **Computer control**: the capability contract every platform implements is `src/pai/agent/COMPUTER_CONTROL.md` (`computer.observe/click/type/key/scroll/swipe/long_press/apps.*/status`, reusing the existing `screen` / `input` permissions). The agent perceives through `pai.agent.computer.format_observation` (a compact element list, never raw JSON/base64) and follows the COMPUTER CONTROL rules in `prompts/agent/react` v1.1.0.
+- **Computer control**: the capability contract every platform implements is `src/pai/agent/COMPUTER_CONTROL.md` (`computer.observe/click/type/key/scroll/swipe/long_press/apps.*/status`, reusing the existing `screen` / `input` permissions). The agent perceives through `pai.agent.computer.format_observation` (a compact element list, never raw JSON/base64) and follows the COMPUTER CONTROL rules in `prompts/agent/react` v1.2.0.
 
 ## Built-in plugins (web_search, maps, notes, documents, agent)
 
@@ -406,7 +408,7 @@ Things that bit before, so they do not come back:
 
 ## Task references (plan output -> later task)
 
-- Behind `orchestrator.task_references` (default off). A plan parameter may be `{"$ref": {"task": "<id>", "path": "/pointer"}}`; `DAGScheduler` replaces it with the earlier task's output just before `TaskManager.run`, so authorization, the confirmation dialog and the audit log see the real value. Design and limits: `docs/task-references-design.md` (section 18); code: `pai/planning/references.py`.
+- Behind `orchestrator.task_references` (default off). A plan parameter may be `{"$ref": {"task": "<id>", "path": "/pointer"}}`; `DAGScheduler` replaces it with the earlier task's output just before `TaskManager.run`, so authorization, the confirmation dialog and the audit log see the real value. Design and limits: `design_docs/01_orchestration/dag_planner/task_references_design.md` (section 18); code: `pai/planning/references.py`.
 - Inline values only (text/json/number/boolean/list, 64 KiB); never into `shell.`/`input.`/`keyboard.`/`computer.`/`transfer.`/`agent.`/`chat.`/`schedule.`/`watch.` capabilities, `BOUND_PARAMETERS` capabilities or device-choosing parameters (`ref_denied`, enforced in the planner, verifier and scheduler). Output descriptors (`pai.tasks.values.describe_output`) go to traces, never the value.
 - **Taint** (`pai/planning/taint.py`, `orchestration.task_reference_taint`, default on): a value read through a `$ref` from a task whose output is untrusted (everything not on the trusted allow-list: web, files, clipboard, model text) marks the consumer (`metadata.tainted_inputs`). Such a task cannot use a remembered grant or a pre-approval: it asks again, once-only (`ConfirmationInfo.untrusted_inputs`, scopes `[once]`). Tests: `.venv/bin/python -m pytest tests/planning/test_task_taint.py -q`.
 - **Output shapes** (`pai/planning/output_shapes.py`): a capability may declare its result in the manifest (`outputSchema`, mirrored in `manifest.schema.json`) or on a built-in (`output=`). The planner sees it as a `result:` line and a `$ref` path/type is checked against it while planning. Undeclared = not checked. Tests: `.venv/bin/python -m pytest tests/planning/test_output_shapes.py -q`.
@@ -416,7 +418,7 @@ Things that bit before, so they do not come back:
 
 ## Chat attachments (files with a message)
 
-- `POST /chat` and `/chat/stream` take `attachments: [doc_id]` (at most 5): ids of the user's OWN uploads (`POST /documents/uploads`; someone else's or unknown = 404 and nothing is stored). `pai/documents/attachments.py` reads their text (12k chars per file, 30k total, text/docx/pdf as the uploads allow) and the orchestrator hands it to the REPLY step only, as an `ATTACHED FILES` data block (`chat.reply` v1.6.0) after `PromptGuard.inspect_request(attachments_block=...)` escaped boundary tokens. It never reaches the planner, so a file cannot choose a capability. The message stores only `{id, name, truncated}` (`ChatMessageOut.attachments`), never the text. Images are not supported yet (they need the vision path). Tests: `.venv/bin/python -m pytest tests/documents/test_chat_attachments.py tests/prompts -q`.
+- `POST /chat` and `/chat/stream` take `attachments: [doc_id]` (at most 5): ids of the user's OWN uploads (`POST /documents/uploads`; someone else's or unknown = 404 and nothing is stored). `pai/documents/attachments.py` reads their text (12k chars per file, 30k total, text/docx/pdf as the uploads allow) and the orchestrator hands it to the REPLY step only, as an `ATTACHED FILES` data block (`chat.reply` v1.6.0 introduced it; current is v1.7.0) after `PromptGuard.inspect_request(attachments_block=...)` escaped boundary tokens. It never reaches the planner, so a file cannot choose a capability. The message stores only `{id, name, truncated}` (`ChatMessageOut.attachments`), never the text. Images are not supported yet (they need the vision path). Tests: `.venv/bin/python -m pytest tests/documents/test_chat_attachments.py tests/prompts -q`.
 
 ## Agents
 
@@ -470,7 +472,7 @@ Things that bit before, so they do not come back:
 ## Versioning (runtime, manifest schema, app, plugins)
 
 - Single source of truth: `[tool.pai.versions]` and `[tool.pai.plugins]` in `pyproject.toml`. Edit there, then `pai-sync-versions --write` (updates `pai/version.py`, `[project].version`, the `schemaVersion` range in `manifest.schema.json`, `frontend/pubspec.yaml`, `frontend/lib/core/app_version.dart`). Never edit those copies by hand.
-- A released plugin version (one that exists on `origin/main`) is **immutable**: any change to its folder is a new version (`python scripts/bump_plugin.py <id> patch`), which needs `changelog.summary`. Checked by `pai-check-plugin-versions`.
+- A released plugin version (one that exists on `origin/main`) is **immutable**: any change to its folder is a new version (`python scripts/bump_plugin.py <id> patch`; the script is currently broken for the real registry layout, design_docs ISS-0033), which needs `changelog.summary`. Checked by `pai-check-plugin-versions`.
 - `src/pai/plugins/manifest.schema.json` mirrors the Pydantic models in `manifest_models.py`; change both together (`tests/plugins/test_manifest_schema.py` fails on drift). Validate with `pai-validate-manifests plugin_registry/plugins`.
 - CI: `.github/workflows/{plugin-manifests,versions,release-plugin,tests}.yml`. The tooling modules import without the heavy runtime (`pai/__init__` loads the orchestrator lazily): keep `pai.plugins.{versioning,release,manifest_install}` free of heavy imports.
 - Tests: `.venv/bin/python -m pytest tests/plugins/test_version_policy.py tests/plugins/test_manifest_schema.py -q`.
@@ -484,6 +486,10 @@ When editing a prompt template:
 4. Update any test assertions in `tests/prompts/` that check for specific strings
 
 The registry warns (but does not fail) if the file on disk changes without a version bump. In production (`frozen=True`) the cache is locked at startup.
+
+## Design documentation
+
+`design_docs/` is the engineering design record (module READMEs, feature designs, ADRs, status, `ISSUES.md`). Before changing a module read `design_docs/INDEX.md` and that module's README; after changing it update the feature's status, `PROJECT_STATUS.md`, `INDEX.md` and `ISSUES.md`, then run `python3 design_docs/validate.py`. Operational guides stay in `docs/`. Where this file and the code disagree, the audited documents record the code's behaviour.
 
 ## Commit messages
 

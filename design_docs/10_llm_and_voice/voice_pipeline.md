@@ -1,0 +1,91 @@
+# Realtime Voice Pipeline
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-LLM-004 |
+| Title | `WS /voice/stream`: VAD, STT, orchestrator turn, sentence-by-sentence TTS, barge-in, providers |
+| Module | [10 LLM, voice and media](README.md) |
+| Status | Approved (as built) |
+| Implementation status | Verified against fakes and local test doubles; live OpenAI/AIRouter/Vosk/Piper not exercised |
+| Owner | Voice |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related Documents | [usage_limits_and_cost_tracking.md](usage_limits_and_cost_tracking.md), [llm_router_and_providers.md](llm_router_and_providers.md), `src/pai/voice/README.md` (wire protocol; linked, not copied), [orchestrator](../01_orchestration/README.md) |
+| Related ADRs | none yet |
+| Implementation References | `src/pai/voice/` (`session.py`, `service.py`, `runner.py`, `models.py`, `vad.py`, `chunker.py`, `usage.py`, `providers/`), `src/pai/api/routes/voice.py`, `src/pai/config/models/voice.py`, `src/pai/orchestration/orchestrator.py:464-465`, `src/pai/orchestration/streaming.py`, `src/pai/security/guards/stream_guard.py` |
+
+## 2. Problem Statement
+
+A user talks to PAI and hears the answer while the model is still generating it, can interrupt it, and cannot use a spoken
+sentence to approve a risky action.
+
+## 3. Current Implementation
+
+### 3.1 Transport and session lifecycle
+
+- `WS /api/v1/voice/stream?token=<login jwt>`; `decode_access_token` (a device-scoped token decodes to `None`, so it is refused with close 4401).
+  The first message must be `session.start` within 10 s; the session is bound to a chat session (created or checked by
+  `OrchestratorTurnRunner.ensure_chat_session`, `PermissionError` => 4403). Per-user concurrent sessions are limited
+  (`limits.max_sessions_per_user`, default 2; 4429). Close codes 4401/4403/4429/4503 are in `api/routes/voice.py:23-34`.
+- Frames are typed in `voice/models.py` (client: `session.start|update`, `input.text`, `response.cancel`, `ping`, `session.end`, binary PCM16LE;
+  server: `session.ready`, `state`, `speech.started|stopped`, `transcript.partial|final`, `assistant.status`, `assistant.text.delta|done`,
+  `assistant.audio.start|end`, `assistant.interrupted`, `error`, `pong`, `session.ended`). The README of the package is the wire reference.
+- `VoiceSession` is transport-agnostic (callbacks `send_event`, `send_audio`); `_Wire` serialises socket writes. Limits: utterance 30 s,
+  idle 120 s, session 3600 s, frame 64 KiB (`VoiceLimits`).
+
+### 3.2 One turn
+
+1. `EnergyVAD` (adaptive noise floor, speech-band ratio, minimum voiced time) finds speech; an STT stream (`STTProvider.open`) receives
+   PCM while the user talks and yields partials; on end of speech `finish()` returns the final transcript.
+2. Echo defence: speech that started while the assistant was talking and never grew into a barge-in is dropped, as is a transcript
+   that is 80% or more words the assistant said in the last 25 s (`_is_assistant_echo`).
+3. `OrchestratorTurnRunner.run_turn` calls `orchestrator.run(..., reply_sink=sink, context={"mode": "voice"})` with a 120 s timeout.
+   The orchestrator sets `Origin.VOICE` for that request (`orchestrator.py:464-465`).
+4. Reply text arrives through `ReplySink` (already sanitised, section 4), is split into speakable segments (`SpeechChunker`, markdown,
+   URLs and emoji removed by `speakable`) and synthesised `tts_prefetch` (default 2) at a time; playback stays in order.
+5. Barge-in (speech of at least `barge_in_min_speech_ms` over the assistant) cancels the LLM stream, TTS and upstream connections and sends
+   `assistant.interrupted`; history keeps only the spoken part (`on_interrupted`).
+
+### 3.3 Providers (`voice/providers/factory.py`)
+
+STT: `openai_realtime`, `openai_batch`, `airouter`, `vosk` (free, local), `fake`. TTS: `openai`, `airouter` (whole WAV per sentence), `piper`,
+`espeak`, `fake`. `auto` picks OpenAI when a key exists, otherwise the local engines. `VoiceService.build` never raises: failures
+leave voice "unavailable" with a reason. `reload()` swaps providers on a settings reload and closes the old ones after 120 s.
+Local models download once into `voice.models_dir` (only from alphacephei.com and huggingface.co over HTTPS per the package README; the
+download code was not read line by line).
+
+## 4. Security Claims Checked
+
+| Claim | Result | Evidence |
+|---|---|---|
+| Replies stream through `StreamingSanitizer`, never raw | Confirmed for the paths that feed users: both the streamed reply and text delivered directly are pushed to the sink only after the sanitizer (`orchestrator.py:963-969`, `1210`, `1226`). The only other caller of `stream_request` outside the router is the admin LLM test endpoint, which streams raw model text to an admin (`api/routes/admin.py:523`) | grep of `stream_request` / `on_delta(` |
+| Voice requests carry `Origin.VOICE` | Confirmed | `orchestrator.py:464-465`; enum comment `common/enums/permission.py:26-28` |
+| Sensitive actions started by voice need on-screen approval | Confirmed in principle: `OriginPolicy` returns `APPROVAL_REQUIRED` for any non-`USER_DIRECT` origin with write/create/update/delete/execute/control/share/manage actions (`security/policies/builtin/origin_policy.py:21`); approval happens only through `POST /tasks/{id}/confirm` (authenticated REST), and no voice frame type maps to a confirmation (`voice/models.py` client messages). Read actions by voice need no extra approval | code reading |
+| "Spoken confirmations are never accepted; the voice prompt tells the model to point the user to their screen" | Confirmed: `prompts/chat/reply/v1.7.0.j2:51-52` (current version; the voice README names v1.2.0, which is stale) | prompt file, `_meta.yaml` `current: v1.7.0` |
+| Transcripts pass through PromptGuard, memory guard and authorization like typed text | Confirmed by construction (they enter `orchestrator.run` as the goal); not separately traced | `voice/runner.py:57-63` |
+| No test pins `Origin.VOICE` to approval-required | Gap: only `tests/consent/test_scopes.py` mentions the origin; `tests/voice` has no such test | grep |
+
+## 5. Implementation Status and Limitations
+
+Implemented. Verified with fakes: `tests/voice` (97 test functions in test_session, test_tts_prefetch, test_usage, test_voice_route,
+test_local_voice_e2e, providers/) passed in the 265-test run (`.venv/bin/python -m pytest tests/llm tests/voice tests/vision tests/generation -q -p no:cacheprovider`).
+The package README states the OpenAI event shapes were written from documentation and tested only against local fakes; this audit
+did not change that: **no live provider session was run**.
+
+- Speech cost is not attributed to the user or limited ([usage_limits_and_cost_tracking.md](usage_limits_and_cost_tracking.md)).
+- The login JWT travels in the query string (as the device socket does), so it can appear in proxy or access logs; terminals use a single-use ticket instead. Marked as a design inconsistency, not a defect.
+- AIRouter TTS cannot stream: first audio waits for a whole WAV per sentence (documented in CLAUDE.md).
+- `voice/README.md` is stale on the prompt version (v1.2.0 vs current v1.7.0).
+
+## 6. Tests
+
+`tests/voice/test_session.py`, `test_tts_prefetch.py`, `test_usage.py`, `test_voice_route.py` (real Starlette websocket, fake STT/TTS, close codes, session limit),
+`test_local_voice_e2e.py`, `tests/voice/providers/`. All passed (265 total across the four folders).
+
+## 7. Change History
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-11 | 1.0 | First audited description | Design documentation system |
