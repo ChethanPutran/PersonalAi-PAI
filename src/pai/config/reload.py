@@ -24,7 +24,7 @@ from pai.config import settings_admin as S
 
 # path prefixes that can be applied to a running server, and the group that applies them
 LIVE_GROUPS: Dict[str, Tuple[str, ...]] = {
-    "llm": ("llm_provider", "llm_routes", "llm_reasoning", "llm_pricing", "models_file"),
+    "llm": ("llm_provider", "llm_routes", "llm_reasoning", "llm_pricing", "models_file", "llm_context"),
     "voice": ("voice",),
     "credits": ("llm_cost.initial_credits_usd",),
     "history": ("admin.history_retention_days",),
@@ -66,7 +66,8 @@ def _reload_llm(context: Any, config: Any) -> str:
     pricing = {**registry.llm_pricing(), **config.llm_pricing}
     router = context.orchestrator.planner.llm
     router.reconfigure(config.llm_provider, routes=dict(config.llm_routes), pricing=pricing,
-                       reasoning=dict(config.llm_reasoning), reasoning_support=registry.reasoning_support())
+                       reasoning=dict(config.llm_reasoning), reasoning_support=registry.reasoning_support(),
+                       context=config.llm_context, context_windows=registry.context_windows())
     air = _fill_voice_prices(config, registry)
     roles = {"default": str(config.llm_provider.model_name), **{r: str(m) for r, m in config.llm_routes.items()}}
     context.model_registry = registry

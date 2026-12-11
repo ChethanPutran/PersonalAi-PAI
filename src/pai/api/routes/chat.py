@@ -19,6 +19,7 @@ import contextlib
 from fastapi import WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 
+from pai.llm.context_window import ContextFull, PromptTooLarge
 from pai.event_bus.events import Event
 from pai.security.tokens.auth import decode_access_token
 from pai.storage.models import ChatSessionModel
@@ -323,6 +324,17 @@ async def _run_chat(
         await repo.append_message(
             session_id, "assistant", message,
             status="failed", metadata={"error": str(exc)},
+        )
+        await db_session.commit()
+        return ChatResponse(
+            message=message, status="failed", session_id=session_id, tasks=[],
+        )
+    except (PromptTooLarge, ContextFull) as exc:
+        logger.warning("chat: {}", exc)             # expected condition (window too small), not a bug: no traceback
+        message = f"This request is too big for the model's context window: {exc}"
+        await repo.append_message(
+            session_id, "assistant", message,
+            status="failed", metadata={"error": "context_window"},
         )
         await db_session.commit()
         return ChatResponse(

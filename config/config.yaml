@@ -164,6 +164,14 @@ llm_routes:
   # admin_ai: <model>   # the admin panel's troubleshooting AI (reads traces; keep it on your own model if traces must not leave); left out = the default model
   # vision: <a model with vision in models.yaml>   # image.describe (photos, screenshots); left out = the default model
 
+# Token budget (design PAI-LLM-009): prompt + output must fit the model's context window. The window comes from `windows`
+# (the number the model SERVER really runs with, e.g. vLLM --max-model-len; wins) or from context_length in models.yaml; a
+# model with neither is never checked. Too-large prompts are refused before the call and max_tokens is lowered to what fits.
+llm_context:
+  enforce: true            # false = only record ctx_* attributes in the trace
+  # windows:
+  #   Qwen/Qwen3-32B-AWQ: 16384
+
 # MODEL REGISTRY: which models exist, what they can do (tool_use, reasoning, vision, context) and what they cost.
 # Token prices (LLM cost) and voice prices (STT per minute / TTS per 1K characters) are read from this file; at
 # startup the configured models are checked against it (a planner/agent model must support tools).

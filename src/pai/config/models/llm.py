@@ -27,6 +27,14 @@ class LLMCostConfig(BaseModel):
     default_user_limit_usd: Optional[float] = Field(default=None, ge=0)
 
 
+class LLMContextConfig(BaseModel):
+    """Token budget (design PAI-LLM-009): a prompt plus its output must fit the model's context window."""
+    enforce: bool = Field(default=True, description="Refuse a prompt that leaves no room for an answer and lower max_tokens to what fits. false = only record it in the trace.")
+    margin_tokens: int = Field(default=256, ge=0, description="Safety margin (the estimate runs low on code and JSON); at least 3% of the window is used when larger.")
+    min_output_tokens: int = Field(default=256, ge=1, description="Below this many tokens left for the answer, the prompt is too large.")
+    windows: Dict[str, int] = Field(default_factory=dict, description="Context window in tokens per model id, as the model server really runs it (wins over models.yaml context_length), e.g. a vLLM --max-model-len.")
+
+
 class LLMProviderConfig(BaseModel):
     """LLM Provider configuration."""
     provider: LLMProviderName = Field(default=LLMProviderName.OPENROUTER)

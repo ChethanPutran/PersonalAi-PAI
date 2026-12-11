@@ -20,6 +20,7 @@ from .models import (
     LLMStreamChunk,
 )
 from .breakdown import current_breakdown, role_breakdown
+from .context_window import ContextGuard, PromptTooLarge
 from .cost import CostTracker, PriceBook, current_route, current_user
 from .provider import LLMProvider, create_provider
 
@@ -161,6 +162,37 @@ class LLMRouter:
         self._routes: Dict[str, ModelRoute] = {}
         self._reasoning: Dict[str, str] = {}
         self._reasoning_support: Dict[str, tuple] = {}
+        # Token budget (pai.llm.context_window): prompt + output must fit the model's window. No window known = no check.
+        self.context = ContextGuard()
+
+    def set_context(self, cfg: Any, registry_windows: Optional[Dict[str, int]] = None) -> None:
+        self.context.configure(cfg, registry_windows)
+
+    def _model_name(self, request: LLMRequest) -> str:
+        return str(getattr(request.model, "value", request.model) or "")
+
+    def _check_context(self, request: LLMRequest, route: Optional[str]) -> Dict[str, Any]:
+        """Clamp max_tokens to what fits after the prompt, or raise PromptTooLarge. Returns trace attributes."""
+        _, attrs = self.context.check(route or "default", self._model_name(request), request.messages, request.max_tokens)
+        clamp = attrs.pop("clamp_to", None)
+        if clamp is not None and self.context.enforce:
+            request.max_tokens = max(1, int(clamp))
+        elif clamp is not None:
+            attrs["ctx_result"] = "would_clamp"
+        return attrs
+
+    def _after_response(self, request: LLMRequest, response: LLMResponse, attrs: Dict[str, Any]) -> None:
+        """Calibrate the estimate from the provider's count; say WHY a 'length' stop happened."""
+        usage = getattr(response, "usage", None)
+        model = self._model_name(request)
+        if usage is not None and attrs.get("ctx_prompt_est"):
+            self.context.record_usage(model, attrs["ctx_prompt_est"], usage.prompt_tokens)
+        if response.finish_reason == "length":
+            window = self.context.window_for(model)
+            why = self.context.classify_length(window, getattr(usage, "prompt_tokens", None),
+                                               getattr(usage, "completion_tokens", None))
+            response.metadata["truncation"] = why
+            attrs["ctx_result"] = why
 
     # ------------------------------------------------------------------
     # Reasoning effort (per role)
@@ -212,7 +244,8 @@ class LLMRouter:
     def reconfigure(self, default_config: LLMProviderConfig, *, routes: Optional[Dict[str, str]] = None,
                     pricing: Optional[Dict[str, ModelPrice]] = None, close_after_seconds: float = 60.0,
                     reasoning: Optional[Dict[str, str]] = None,
-                    reasoning_support: Optional[Dict[str, tuple]] = None) -> None:
+                    reasoning_support: Optional[Dict[str, tuple]] = None,
+                    context: Any = None, context_windows: Optional[Dict[str, int]] = None) -> None:
         """Apply a new provider/model/routes/prices to the RUNNING router (settings reload).
 
         Everything that can fail (building the provider needs its API key) happens before anything is swapped, so a bad
@@ -229,6 +262,8 @@ class LLMRouter:
         for role, model in (routes or {}).items():
             self.register_route(role, default_config.provider, model)
         self.set_reasoning(reasoning, reasoning_support)
+        if context is not None:
+            self.set_context(context, context_windows)
         logger.info("LLMRouter reconfigured: provider '{}' model '{}', routes {}", default_config.provider, default_model,
                     sorted(self._routes))
         if old:
@@ -306,6 +341,7 @@ class LLMRouter:
         if not request.model:
             request.model = selected_route.model
         self._apply_reasoning(request, route, selected_route.provider)
+        ctx_attrs = self._check_context(request, route)
         # The span is recorded when the stream ends (record_span), not held open with `with`: a context-managed span would stay
         # set across every `yield` into the consumer's context. It names the trace and parent captured NOW.
         trace_id, parent_id = current_trace_id(), current_span_id()
@@ -337,7 +373,7 @@ class LLMRouter:
         finally:
             if trace_id:
                 end = time.time()
-                attrs = {"route": route or "default", "provider": selected_route.provider, "model": request.model,
+                attrs = {**ctx_attrs, "route": route or "default", "provider": selected_route.provider, "model": request.model,
                          "message_count": len(request.messages), "chunk_count": chunk_count, "response_chars": chars,
                          "duration_ms": round((end - started) * 1000, 1), "finish_reason": finish}
                 if first_at is not None:
@@ -384,10 +420,21 @@ class LLMRouter:
             model=request.model,
             message_count=len(request.messages),
         ) as span:
+            ctx_attrs: Dict[str, Any] = {}
+            try:
+                ctx_attrs = self._check_context(request, route)      # may raise PromptTooLarge
+            except PromptTooLarge as exc:
+                span.set_error(f"PromptTooLarge: {exc}")
+                raise
+            for k, v in ctx_attrs.items():
+                span.set_attribute(k, v)
             t0 = time.perf_counter()
             try:
                 with _route_scope(route, request):
                     response = await provider.generate(request)
+                self._after_response(request, response, ctx_attrs)
+                if "ctx_result" in ctx_attrs:
+                    span.set_attribute("ctx_result", ctx_attrs["ctx_result"])
                 span.set_attribute(
                     "duration_ms",
                     round((time.perf_counter() - t0) * 1000, 1),
@@ -442,11 +489,17 @@ class LLMRouter:
                 extra=extra,
             )
             self._apply_reasoning(request, route, selected_route.provider)
+            ctx_attrs = self._check_context(request, route)
+            for k, v in ctx_attrs.items():
+                span.set_attribute(k, v)
 
             t0 = time.perf_counter()
             try:
                 with _route_scope(route, request):
                     response = await provider.generate(request)
+                self._after_response(request, response, ctx_attrs)
+                if "ctx_result" in ctx_attrs:
+                    span.set_attribute("ctx_result", ctx_attrs["ctx_result"])
                 duration_ms = (time.perf_counter() - t0) * 1000
                 span.set_attribute("duration_ms", round(duration_ms, 1))
                 span.set_attribute("response_length", len(response.content))

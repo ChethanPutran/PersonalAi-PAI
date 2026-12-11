@@ -31,6 +31,8 @@ block of it. Also owns the per-request working context (sessions, recent turns).
 | [recall_for_prompts.md](recall_for_prompts.md) (PAI-MEM-004) | `recall`, `recall_for_prompt`, stale-claim filter, call sites | Approved (as built) | Implemented (Verified) |
 | [memory_stores.md](memory_stores.md) (PAI-MEM-005) | one table of the six stores | Approved (as built) | Implemented; knowledge graph Partially Implemented (write-only) |
 | [memory_isolation_deep_audit.md](memory_isolation_deep_audit.md) (PAI-MEM-006) | two-user isolation per read path, guard bypass matrix, recall injection, user deletion | Approved (audit record) | Verified by running; long-term `UNIQUE(key)` bug (High) open |
+| [prompt_shrinking.md](prompt_shrinking.md) (PAI-MEM-007) | what to cut, in what order, when a prompt exceeds its token budget | Proposed | Not implemented |
+| [rolling_conversation_summary.md](rolling_conversation_summary.md) (PAI-MEM-008) | guarded per-session running summary of turns older than the live window | Proposed | Not implemented |
 
 ## Related ADRs
 
