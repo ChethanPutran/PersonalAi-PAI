@@ -296,6 +296,7 @@ function stepsBox(){
     finish(final, failed){
       settle(); for (const t of (final && final.tasks) || []) if (rows[t.task_id] && rows[t.task_id].dataset.s === "run") this.step({ task_id: t.task_id, capability: t.capability, state: t.status === "failed" ? "failed" : "completed", error: t.error });
       for (const r of Object.values(rows)) if (r.dataset.s === "run") mark(r, "ok");
+      if (failed && !(last && last.dataset.s === "bad")) last = add(failed, "bad");
       const bad = failed || (final && final.status === "failed"), n = Object.keys(rows).length;
       dots.remove(); title((bad ? "Failed" : "Done") + (n ? " \u00b7 " + n + " step" + (n > 1 ? "s" : "") : ""));
       box.classList.toggle("bad", !!bad);
