@@ -113,21 +113,12 @@ class StatusBridge:
         )
 
     async def _on_plan_created(self, event: Event) -> None:
+        # `plan.created` means the PLAN exists (the planner and the orchestrator both publish it), not that the request
+        # finished: it used to publish stage "done" here, which showed "Done" twice before any tool had run. The real end
+        # is the orchestrator's own final `chat.status` (Done / Failed).
         session_id = event.data.get("session_id")
-        if not session_id:
-            return
-        self._progress.pop(session_id, None)
-        await self._bus.publish(
-            EventType.CHAT_STATUS,
-            {
-                "session_id": session_id,
-                "request_id": event.data.get("request_id", ""),
-                "stage": "done",
-                "message": "Done",
-            },
-            source="status_bridge",
-            distributed=False,
-        )
+        if session_id:
+            self._progress.pop(session_id, None)
 
     async def _on_plan_failed(self, event: Event) -> None:
         session_id = event.data.get("session_id")

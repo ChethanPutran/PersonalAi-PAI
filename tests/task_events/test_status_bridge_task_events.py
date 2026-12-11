@@ -58,3 +58,17 @@ async def test_a_failing_device_does_not_stop_the_others():
 def test_frame_model_enum_event_types_and_missing_task_type():
     f = TaskEventFrame.from_event(Event(event_type=EventType.TASK_COMPLETED, data={"id": "x"}))
     assert f.type == "task.completed" and f.task_type is None
+
+
+async def test_plan_created_does_not_announce_done():
+    """plan.created only means a plan exists: no `done` status until the orchestrator's own final one."""
+    from pai.event_bus.events import EventType
+    from pai.orchestration.status_bridge import StatusBridge
+    published = []
+
+    class Bus:
+        async def publish(self, event_type, data, **kw): published.append((event_type, data))
+
+    bridge = StatusBridge(event_bus=Bus(), device_manager=None)
+    await bridge._on_plan_created(SimpleNamespace(data={"session_id": "s", "request_id": "r"}))
+    assert not [p for p in published if p[0] == EventType.CHAT_STATUS]

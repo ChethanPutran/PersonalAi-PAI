@@ -411,6 +411,16 @@ class TaskOrchestrator(Manager):
         token = current_user.set(user_id)
         try:
             return await self._run(user_id=user_id, **kwargs)
+        except Exception:
+            # A request that raised (empty plan, planner down, ...) never reaches the final status below, so a client
+            # following `chat.status` would wait for an end that never comes. Say it failed, then let the caller handle it.
+            self._emit(EventType.CHAT_STATUS, {
+                "session_id": kwargs.get("session_id"),
+                "request_id": kwargs.get("request_id"),
+                "stage": "failed",
+                "message": "Failed",
+            })
+            raise
         finally:
             current_user.reset(token)
 

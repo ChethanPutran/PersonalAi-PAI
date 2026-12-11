@@ -100,6 +100,14 @@ mark.hit.cur{background:rgba(255,150,0,.65);outline:1px solid rgba(255,150,0,.9)
 .tasks{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 .task{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:1px solid var(--bd);background:var(--card);border-radius:10px;padding:8px 12px;font-size:.88rem}
 .task b{font-weight:600}.task .m{color:var(--mut)}
+.steps{margin:0 0 10px;color:var(--mut);font-size:.9rem}
+.steps>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}
+.steps>summary::-webkit-details-marker{display:none}
+.steps>summary::after{content:"\25B8";transition:transform .15s}.steps[open]>summary::after{transform:rotate(90deg)}
+.steps.bad>summary{color:var(--bad)}
+.steps .st{display:flex;gap:8px;padding:3px 0 3px 4px;border-left:2px solid var(--bd);margin:2px 0 0 6px;padding-left:12px}
+.steps .st .ic{width:1em;text-align:center;flex:none}
+.steps .st[data-s=ok] .ic{color:var(--ok)}.steps .st[data-s=bad] .ic{color:var(--bad)}
 .pill{border-radius:999px;padding:1px 9px;font-size:.78rem;font-weight:600;background:var(--bg);color:var(--mut)}
 .pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}
 .note{margin-top:8px;font-size:.88rem;color:var(--mut)}
@@ -266,6 +274,34 @@ function taskCards(tasks){
   }
   return box.children.length ? box : null;
 }
+function stepsBox(){
+  // One collapsible "status": the header shows where the request is now; opened, it lists every step in order.
+  const box = el("details", "steps"), sum = el("summary"), dots = el("span", "dots"), head = el("span", "", "Thinking");
+  dots.append(el("i"), el("i"), el("i")); sum.append(dots, head); box.append(sum);
+  let last = null; const rows = {};
+  const mark = (row, state) => { row.dataset.s = state; row.firstChild.textContent = state === "run" ? "\u2022" : state === "bad" ? "\u2717" : "\u2713"; };
+  const add = (text, state) => { const row = el("div", "st"); row.append(el("span", "ic"), el("span", "", text)); mark(row, state); box.append(row); return row; };
+  const settle = () => { if (last && last.dataset.s === "run") mark(last, "ok"); };
+  const title = t => { head.textContent = t; };
+  return { box,
+    note(d){ if (!d.message) return; settle(); last = add(d.message.replace(/\.{3}$/, "\u2026"), d.stage === "failed" ? "bad" : "run"); title(d.message.replace(/\.{3}$/, "\u2026")); toBottom(); },
+    step(d){
+      const cap = d.capability || "task", st = d.state, ok = ["completed", "success", "submitted"].includes(st), bad = ["failed", "cancelled", "error", "skipped"].includes(st);
+      let row = rows[d.task_id];
+      if (!row) { settle(); row = rows[d.task_id] = add("", "run"); }
+      row.lastChild.textContent = st === "running" ? "Running " + cap : (ok ? "Finished " + cap : (bad ? (st === "skipped" ? "Skipped " : "Failed ") + cap + (d.error ? " \u2014 " + d.error : "") : cap + " " + st));
+      mark(row, ok ? "ok" : bad ? "bad" : "run");
+      if (st === "running") title("Running " + cap); toBottom();
+    },
+    finish(final, failed){
+      settle(); for (const t of (final && final.tasks) || []) if (rows[t.task_id] && rows[t.task_id].dataset.s === "run") this.step({ task_id: t.task_id, capability: t.capability, state: t.status === "failed" ? "failed" : "completed", error: t.error });
+      for (const r of Object.values(rows)) if (r.dataset.s === "run") mark(r, "ok");
+      if (failed && !(last && last.dataset.s === "bad")) last = add(failed, "bad");
+      const bad = failed || (final && final.status === "failed"), n = Object.keys(rows).length;
+      dots.remove(); title((bad ? "Failed" : "Done") + (n ? " \u00b7 " + n + " step" + (n > 1 ? "s" : "") : ""));
+      box.classList.toggle("bad", !!bad);
+    } };
+}
 function addHistoryBot(msg){
   const { m, b } = addBot();
   b.innerHTML = markdown(msg.content || "");
@@ -424,8 +460,7 @@ async function send(text){
   if (!thread.querySelector(".msg")) thread.replaceChildren();
   const fresh = !sessionId; if (fresh) sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).replace(/-/g, "");
   addUser(text); const { m, b } = addBot();
-  const status = el("div", "status"); const dots = el("span", "dots"); dots.append(el("i"), el("i"), el("i"));
-  const stText = el("span", "", "Thinking"); status.append(dots, stText); b.append(status);
+  const steps = stepsBox(); m.insertBefore(steps.box, b);
   $("input").value = ""; autosize(); if (!$("find").hidden) closeFind(); stick = true; toBottom(true); setBusy(true);
   abort = new AbortController();
   let reply = "", final = null, failed = null;
@@ -436,21 +471,22 @@ async function send(text){
     if (r.status === 401) { signOut(); return; }
     if (!r.ok) throw new Error(errText(await r.json().catch(() => ({}))));
     for await (const [ev, d] of sse(r.body)) {
-      if (ev === "status") stText.textContent = d.message || d.stage || "Working";
+      if (ev === "status") steps.note(d);
+      else if (ev === "step") steps.step(d);
       else if (ev === "delta") { reply += d.delta; b.innerHTML = markdown(reply); toBottom(); }
       else if (ev === "done") final = d;
       else if (ev === "error") failed = d.message || "Something went wrong.";
     }
   } catch (e) {
     if (e.name === "AbortError") { reply = reply || "(stopped)"; } else failed = e.message === "Failed to fetch" ? "Can't reach the server." : e.message;
-  } finally { abort = null; setBusy(false); }
+  } finally { abort = null; setBusy(false); steps.finish(final, failed); }
 
   if (failed && !reply) { b.className = "bubble err"; b.textContent = failed; }
   else {
     const body = (final && (!reply || final.status !== "completed")) ? final.message : reply;
     b.innerHTML = markdown(body || final?.message || "(no reply)");
     if (final && final.status === "failed") b.classList.add("err");
-    if (final) { await loadDevices(); const tc = taskCards(final.tasks); if (tc) m.append(tc);
+    if (final) {
       if (["paused", "awaiting_confirmation"].includes(final.status)) m.append(el("div", "note", "This is waiting for your approval. Approve it in the PAI app.")); }
     if (failed) m.append(el("div", "note", failed));
   }
