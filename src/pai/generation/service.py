@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional
 
 import httpx
 
+from pai.common.provider import ProviderError, ProviderHealth
 from pai.observability.tracer import get_tracer
 from pai.observability.outbound import host_of
 
@@ -33,7 +34,7 @@ _AUDIO_MIME = {"mp3": "audio/mpeg", "wav": "audio/wav", "opus": "audio/ogg", "fl
 _AUDIO_EXT = {"opus": "ogg"}
 
 
-class GenerationError(RuntimeError):
+class GenerationError(ProviderError):
     """The request could not be made. The message is safe to show the user."""
 
 
@@ -101,6 +102,21 @@ class GenerationService:
         return "generation: image=%s audio=%s video=%s" % (cfg.image.provider.value, cfg.audio.provider.value, cfg.video.provider.value)
 
     # ---- plumbing ---------------------------------------------------------------------------------------------------
+
+    def health(self) -> list[ProviderHealth]:
+        """One row per kind (image, audio, video): provider, switched on, key present. Never calls the service."""
+        rows = []
+        for kind in ("image", "audio", "video"):
+            c = getattr(self.cfg, kind)
+            prov = c.provider.value if hasattr(c.provider, "value") else str(c.provider)
+            label = f"{kind} generation"
+            if not c.enabled:
+                rows.append(ProviderHealth(prov, label, False, True, "switched off by the administrator"))
+                continue
+            env = "GENERATION__GEMINI_API_KEY" if prov == "gemini" else "GENERATION__API_KEY"
+            has = bool(self.gemini_key if prov == "gemini" else self.api_key)
+            rows.append(ProviderHealth(prov, label, has, True, "API key set" if has else f"no API key: set {env} in .env"))
+        return rows
 
     def _enabled(self, kind: str) -> tuple[str, str]:
         """(provider, model) for this kind, after checking it is on and has a key."""

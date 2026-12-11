@@ -281,3 +281,25 @@ def test_providers_are_chosen_per_kind_and_keys_are_separate():
     assert build_gemini_key(GenerationConfig(gemini_base_url="https://proxy.example/v1"), s, "gemini") is None
     assert GenerationConfig().image.provider is GenProvider.OPENAI
     assert "image=gemini" in mixed.reconfigure(GenerationConfig(image={"provider": "gemini"}))
+
+
+def test_generation_and_voice_share_the_provider_contract():
+    from pai.common.provider import ProviderError, ProviderHealth
+    from pai.voice.providers.errors import VoiceConfigurationError, VoiceProviderError
+    from pai.generation.service import GenerationError, GenerationService
+    from pai.config.models.generation import GenerationConfig
+    assert issubclass(GenerationError, ProviderError) and issubclass(VoiceProviderError, ProviderError)
+    assert issubclass(VoiceConfigurationError, ProviderError)
+    rows = GenerationService(GenerationConfig()).health()
+    assert [r.kind for r in rows] == ["image generation", "audio generation", "video generation"]
+    assert all(isinstance(r, ProviderHealth) for r in rows)
+    assert all(not r.configured for r in rows if r.needs_key and "no API key" in r.detail or "off" in r.detail)
+
+
+def test_voice_health_rows_never_leak_and_say_why_unavailable():
+    from pai.config.models.voice import VoiceConfig
+    from pai.voice.service import VoiceService
+    svc = VoiceService.build(VoiceConfig(enabled=False), runner=None)
+    rows = svc.health()
+    assert [r.kind for r in rows] == ["speech-to-text", "text-to-speech"]
+    assert all(not r.configured and "disabled" in r.detail for r in rows)

@@ -1,8 +1,10 @@
 """Errors raised by voice providers."""
 from __future__ import annotations
 
+from pai.common.provider import ProviderError
 
-class VoiceProviderError(RuntimeError):
+
+class VoiceProviderError(ProviderError):
     """A provider call failed (network, upstream error status, bad audio...)."""
 
 

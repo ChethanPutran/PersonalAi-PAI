@@ -59,6 +59,22 @@ class VoiceService:
         except RuntimeError:
             pass
 
+    _KEYED = ("openai", "airouter")                 # provider names that call a paid service with a key
+
+    def health(self) -> list:
+        """Speech-to-text and text-to-speech rows for the admin providers list. Never calls a service. A provider that
+        exists was built, so its key (if it needs one) is present; otherwise both rows say why voice is unavailable."""
+        from pai.common.provider import ProviderHealth
+        rows = []
+        for kind, p, cfg_name in (("speech-to-text", self.stt, self.config.stt), ("text-to-speech", self.tts, self.config.tts)):
+            if p is None:
+                name = str(getattr(cfg_name, "value", cfg_name))
+                rows.append(ProviderHealth(name, kind, False, name.startswith(self._KEYED), self._reason or "unavailable"))
+            else:
+                keyed = p.name.startswith(self._KEYED)
+                rows.append(ProviderHealth(p.name, kind, True, keyed, "API key set" if keyed else "ready"))
+        return rows
+
     @property
     def available(self) -> bool:
         return self.stt is not None and self.tts is not None and self.runner is not None

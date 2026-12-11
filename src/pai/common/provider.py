@@ -1,4 +1,4 @@
-"""The contract every EXTERNAL-service provider shares (web search, maps; others adopt it next).
+"""The contract every EXTERNAL-service provider shares (web search, maps, voice, generation; OCR and LLM adopt it next).
 
 * `ProviderError`: the one error type; its message is safe to show the user (no key, no URL, no reply body).
 * `ServiceProvider`: `name`, `needs_key`, `api_key`, `check()` (a missing key says where to set it), `health()`
