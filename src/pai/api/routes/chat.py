@@ -152,7 +152,7 @@ def _extract_tasks(results: List[Dict[str, Any]]) -> List[ChatTaskResult]:
         out.append(
             ChatTaskResult(
                 task_id=r.get("task_id") or r.get("id"),
-                status=r.get("status"),
+                status=r.get("status") or (None if r.get("success") is None else "completed" if r.get("success") else "failed"),
                 capability=r.get("capability") or r.get("type"),
                 device_id=r.get("device_id"),
                 executor_id=r.get("executor_id"),
@@ -436,7 +436,8 @@ async def chat_stream(
 ) -> StreamingResponse:
     """Submit a goal and receive the reply as Server-Sent Events.
 
-    Events: ``status`` {stage, message} while planning/running tools; ``delta`` {delta}
+    Events: ``status`` {stage, message} while planning/running tools; ``step`` {task_id, capability,
+    state, error} as each plan task starts/finishes; ``delta`` {delta}
     for each piece of the reply (already sanitized); ``done`` — the same JSON as
     ``POST /chat``'s ChatResponse; ``error`` {message}. Closing the connection stops the
     request (the user pressed stop).
@@ -482,7 +483,18 @@ async def chat_stream(
         finally:
             hub.close()
 
+    async def _on_step(event: Event) -> None:
+        d = event.data
+        if d.get("request_id") != request_id:
+            return
+        started = str(getattr(event, "event_type", "")).endswith("task_started")
+        hub.put("step", {"task_id": d.get("task_id"), "capability": d.get("capability"),
+                         "state": "running" if started else (d.get("status") or "completed"),
+                         "error": (str(d["error"])[:300] if d.get("error") else None)})
+
     sub_id = await orchestrator.event_bus.subscribe("chat.status", _on_status)
+    step_ids = [await orchestrator.event_bus.subscribe(t, _on_step)
+                for t in ("dag.task_started", "dag.task_finished")]
     runner = asyncio.create_task(_run(), name=f"chat_stream:{request_id}")
 
     async def _body():
@@ -514,6 +526,8 @@ async def chat_stream(
                 await runner
             with contextlib.suppress(Exception):
                 await orchestrator.event_bus.unsubscribe(sub_id)
+                for sid in step_ids:
+                    await orchestrator.event_bus.unsubscribe(sid)
 
     return StreamingResponse(
         _body(), media_type="text/event-stream",

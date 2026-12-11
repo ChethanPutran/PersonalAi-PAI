@@ -62,6 +62,7 @@ class DagTaskStartedEvent(DagEvent):
 
 class DagTaskFinishedEvent(DagEvent):
     task_id: str
+    capability: Optional[str] = None
     status: Literal["completed", "failed", "skipped", "submitted"]
     error: Optional[str] = None
     completed: int = 0

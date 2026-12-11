@@ -142,9 +142,11 @@ async def test_voice_mode_uses_voice_prompt_and_cancel_stops_the_llm():
 # ------------------------------- SSE endpoint --------------------------------
 
 class FakeBus:
-    def __init__(self): self.subs = {}
-    async def subscribe(self, pattern, handler): self.subs[len(self.subs)] = handler; return len(self.subs) - 1
+    def __init__(self): self.subs, self.patterns, self._n = {}, {}, 0
+    async def subscribe(self, pattern, handler):
+        self._n += 1; self.subs[self._n] = handler; self.patterns[self._n] = pattern; return self._n
     async def unsubscribe(self, sid): self.subs.pop(sid, None)
+    def handlers(self, pattern): return [h for i, h in self.subs.items() if self.patterns[i] == pattern]
 
 
 class FakeDB:
@@ -178,9 +180,17 @@ async def test_sse_endpoint_streams_status_deltas_then_done(monkeypatch):
         event_bus=bus, idempotency=IdempotencyRegistry()))
 
     async def fake_run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None, uploads=None):
-        for h in list(bus.subs.values()):                       # a status event for THIS request
+        for h in bus.handlers("chat.status"):                   # a status event for THIS request
             await h(SimpleNamespace(data={"request_id": request_id, "stage": "planning", "message": "…"}))
             await h(SimpleNamespace(data={"request_id": "someone-else", "stage": "x"}))
+        for h in bus.handlers("dag.task_started"):              # a plan step starts, then finishes
+            await h(SimpleNamespace(event_type="dag.task_started",
+                                    data={"request_id": request_id, "task_id": "t1", "capability": "notes.create"}))
+        for h in bus.handlers("dag.task_finished"):
+            await h(SimpleNamespace(event_type="dag.task_finished",
+                                    data={"request_id": request_id, "task_id": "t1", "capability": "notes.create",
+                                          "status": "completed"}))
+            await h(SimpleNamespace(event_type="dag.task_finished", data={"request_id": "someone-else", "task_id": "z"}))
         for piece in ("Hel", "lo ", "there"):
             await reply_sink.on_delta(piece)
         await reply_sink.on_done("Hello there")
@@ -193,7 +203,10 @@ async def test_sse_endpoint_streams_status_deltas_then_done(monkeypatch):
     assert resp.media_type == "text/event-stream"
     events = parse(await collect(resp))
 
-    assert [e for e, _ in events] == ["status", "delta", "delta", "delta", "done"]
+    assert [e for e, _ in events] == ["status", "step", "step", "delta", "delta", "delta", "done"]
+    steps = [d for e, d in events if e == "step"]
+    assert [x["state"] for x in steps] == ["running", "completed"]      # other requests' steps filtered out
+    assert steps[0]["capability"] == "notes.create" and steps[1]["task_id"] == "t1"
     assert "".join(d["delta"] for e, d in events if e == "delta") == "Hello there"
     assert events[0][1]["stage"] == "planning"                   # other requests' status filtered out
     assert events[-1][1]["message"] == "Hello there" and events[-1][1]["status"] == "completed"
@@ -270,3 +283,13 @@ async def test_the_reply_prompt_uses_the_guards_escaped_blocks_not_the_originals
     assert prompt.count("<<<END_USER_GOAL>>>") == 1          # only the template's own closing line
     assert prompt.count("<<<END_TOOL_RESULTS>>>") == 1
     assert prompt.count("[boundary-token-redacted]") == 2
+
+
+def test_task_cards_get_a_status_even_when_the_result_only_has_success():
+    """DAG results carry `success`, not `status`: the web card showed "unknown"."""
+    out = chat_routes._extract_tasks([
+        {"task_id": "a", "capability": "schedule.create", "success": True},
+        {"task_id": "b", "capability": "x.y", "success": False, "error": "boom"},
+        {"task_id": "c", "capability": "chat.reply", "status": "completed"},
+    ])
+    assert [t.status for t in out] == ["completed", "failed", "completed"]

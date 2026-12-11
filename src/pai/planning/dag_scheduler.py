@@ -305,7 +305,7 @@ class DAGScheduler(Lifecycle):
                             run.mark_done(tid, NodeStatus.SKIPPED, error=reason)
                             results.append(SkippedTask(task_id=tid, error=reason, capability=t.capability))
                             self._emit_model(EventType.DAG_TASK_FINISHED, DagTaskFinishedEvent(
-                                task_id=tid, status="skipped", error=reason, **routing))
+                                task_id=tid, capability=t.capability, status="skipped", error=reason, **routing))
                             changed = True
 
             running: Dict[asyncio.Task, str] = {}
@@ -388,7 +388,7 @@ class DAGScheduler(Lifecycle):
                             error=error if status == "failed" else None,
                             runtime_task_id=getattr(res, "task_id", None))
                         self._emit_model(EventType.DAG_TASK_FINISHED, DagTaskFinishedEvent(
-                            task_id=tid, status=status, error=error,
+                            task_id=tid, capability=task_map[tid].capability, status=status, error=error,
                             completed=len(completed), failed=len(failed),
                             skipped=len(skipped), total=len(task_map), **routing))
                         if status == "failed" and error != "Task cancelled":
@@ -778,7 +778,8 @@ class DAGScheduler(Lifecycle):
             run.results.append(SkippedTask(task_id=spec_id, error=reason,
                                            capability=getattr(run.task_map.get(spec_id), "capability", None)))
             self._emit_model(EventType.DAG_TASK_FINISHED, DagTaskFinishedEvent(
-                task_id=spec_id, status="skipped", error=reason, **routing))
+                task_id=spec_id, capability=getattr(run.task_map.get(spec_id), "capability", None),
+                status="skipped", error=reason, **routing))
             return CancelOutcome.CANCELLED_PENDING
 
         # Running: find its runtime task by spec id within this request's session.
