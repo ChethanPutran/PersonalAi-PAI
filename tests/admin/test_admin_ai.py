@@ -51,7 +51,8 @@ def test_the_tools_are_read_only_and_the_catalog_lists_them_and_the_answer_tool(
     assert set(tools) == {"list_traces", "trace_steps", "trace_errors", "trace_graph", "diagnose", "devices"}
     assert not any(v in name for name in tools for v in ("write", "delete", "set", "enable", "retry", "approve", "run", "send"))
     with_source = build_tools(store=FakeStore(), source=SourceReader(REPO))
-    assert set(with_source) - set(tools) == {"search_code", "read_source"}
+    assert set(with_source) - set(tools) == {"search_code", "read_source", "list_files", "file_outline", "read_symbol",
+                                              "find_references", "tests_for"}
     assert not any(v in name for name in with_source for v in ("write", "delete", "set", "enable", "apply", "patch", "commit"))
     catalog = render_catalog(tools)
     assert "trace_steps" in catalog and "answer(" in catalog
@@ -201,6 +202,51 @@ def test_source_refuses_secrets_other_folders_and_traversal(path):
     from pai.admin_ai.source import SourceError
     with pytest.raises(SourceError):
         SourceReader(REPO).read({"path": path})
+
+
+def test_navigation_tools_find_a_function_read_it_whole_and_say_who_uses_and_tests_it():
+    src = SourceReader(REPO)
+    listed = src.list_files({"path": "src/pai/planning", "pattern": "device_hint"})
+    assert [e["path"] for e in listed["entries"]] == ["src/pai/planning/device_hint.py"] and listed["entries"][0]["lines"] > 10
+    outline = src.outline({"path": "src/pai/planning/coverage.py"})
+    sym = next(s for s in outline["symbols"] if s["name"] == "missing_device_kind")
+    whole = src.read_symbol({"path": "src/pai/planning/coverage.py", "symbol": "missing_device_kind"})
+    assert whole["start"] == sym["line"] and whole["end"] == sym["end"] and not whole["truncated"]
+    assert whole["code"].splitlines()[0].startswith(f"{sym['line']}: def missing_device_kind")
+    refs = src.references({"symbol": "missing_device_kind"})
+    assert refs["counts"]["definition"] == 1 and refs["counts"]["test"] >= 1 and refs["matches"][0]["kind"] == "definition"
+    covered = src.tests_for({"path": "src/pai/planning/coverage.py"})
+    assert covered["covered"] and covered["module"] == "pai.planning.coverage"
+    assert any(t["path"].startswith("tests/planning/") for t in covered["tests"])
+
+
+def test_read_symbol_methods_ambiguity_and_bad_input(tmp_path):
+    from pai.admin_ai.source import SourceError
+    (tmp_path / "src" / "pai").mkdir(parents=True)
+    (tmp_path / "src" / "pai" / "m.py").write_text(
+        "class A:\n    def go(self):\n        return 1\n\nclass B:\n    def go(self):\n        return 2\n\n"
+        "@deco\nasync def top(x):\n    return x\n")
+    src = SourceReader(tmp_path)
+    assert "return 2" in src.read_symbol({"path": "src/pai/m.py", "symbol": "B.go"})["code"]
+    assert src.read_symbol({"path": "src/pai/m.py", "symbol": "top"})["start"] == 9        # the decorator line is part of it
+    with pytest.raises(SourceError, match="ambiguous"):
+        src.read_symbol({"path": "src/pai/m.py", "symbol": "go"})
+    with pytest.raises(SourceError):
+        src.read_symbol({"path": "src/pai/m.py", "symbol": "nope"})
+    with pytest.raises(SourceError):
+        src.references({"symbol": "x"})                                                  # too short to mean anything
+    assert [s["name"] for s in src.outline({"path": "src/pai/m.py"})["symbols"]] == ["A", "A.go", "B", "B.go", "top"]
+
+
+@pytest.mark.parametrize("call", [("list_files", {"path": "../"}), ("list_files", {"path": ".git"}), ("list_files", {"path": "data"}),
+                                  ("list_files", {"path": "config"}), ("file_outline", {"path": ".env"}),
+                                  ("read_symbol", {"path": "../x.py", "symbol": "abc"}), ("tests_for", {"path": "/etc/passwd"})])
+def test_navigation_tools_keep_to_the_source_folders(call):
+    from pai.admin_ai.source import SourceError
+    name, args = call
+    method = {"list_files": "list_files", "file_outline": "outline", "read_symbol": "read_symbol", "tests_for": "tests_for"}[name]
+    with pytest.raises(SourceError):
+        getattr(SourceReader(REPO), method)(args)
 
 
 def test_secret_looking_values_in_source_are_masked(tmp_path):

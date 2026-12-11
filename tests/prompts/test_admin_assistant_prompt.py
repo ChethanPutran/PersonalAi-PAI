@@ -11,7 +11,7 @@ def tpl():
 
 def test_it_renders_with_the_tools_the_budget_and_the_trace_hint():
     t = tpl()
-    assert t.id == "admin.assistant" and t.version == "v1.1.0"
+    assert t.id == "admin.assistant" and t.version == "v1.2.0"
     text = t.render(tools_block="- trace_steps({...}): the plan", max_steps=8, trace_hint='Looking at request "abc".')
     assert "trace_steps" in text and "at most 8 calls" in text and 'request "abc"' in text
     assert "Looking at" not in t.render(tools_block="t", max_steps=8, trace_hint="")

@@ -45,7 +45,7 @@ The tracker never stores the rendered text. It is built in `app_context.py:115`.
 | `planning.goal_decomposition` | `prompts/planning/goal_decomposition/` | v1.3.4 | 18 (v1.0.0, v1.0.1, v1.1.0-1.1.2, v1.2.0-1.2.7, v1.3.0-v1.3.4) | `GoalDecomposer` (`goal_decomposer.py:694`) | goal, capabilities_block, memory_block, history_block, is_retry, user_tz, current_time, chat_capability_id, chat_ask_capability_id, source_device, devices_block, plan_feedback, task_references |
 | `chat.reply` | `prompts/chat/reply/` | v1.7.0 | 9 (v1.0.0, v1.1.0, v1.2.0, v1.2.1, v1.3.0-v1.7.0) | orchestrator reply step (`orchestrator.py:1166`), `GoalDecomposer.initialize` check | goal, capability_block, memory_block, history_block, prior_results_block, tone, is_retry, modality, intent, clarify_question, clarify_options, attachments_block, raw_answer_block, steps_block, user_profile_block |
 | `agent.react` | `prompts/agent/react/` | v1.2.0 | 3 (v1.0.0, v1.1.0, v1.2.0) | agent runtime (`app_context.py:343`) | agent_name, goal, tools_block, max_steps |
-| `admin.assistant` | `prompts/admin/assistant/` | v1.1.0 | 2 (v1.0.0, v1.1.0) | admin AI (`admin_ai/assistant.py:114`) | tools_block, max_steps, trace_hint |
+| `admin.assistant` | `prompts/admin/assistant/` | v1.2.0 | 3 (v1.0.0, v1.1.0, v1.2.0) | admin AI (`admin_ai/assistant.py:114`) | tools_block, max_steps, trace_hint |
 
 Notable version steps: `chat.reply` v1.1.0 introduced spotlighted boundaries, v1.2.0 `modality`, v1.2.1 `intent`/clarify, v1.4.0 `user_profile_block`, v1.6.0 `attachments_block`, v1.7.0 `steps_block` and the only-report-what-ran rule.
 `planning.goal_decomposition` v1.1.0 was a rewrite (no `type`, safety preamble), v1.2.x added task references, plan feedback, devices, `chat.ask`; v1.3.0 shortened the whole prompt; v1.3.1 renamed `files.create` to `artifact.create`.
@@ -80,3 +80,4 @@ Notable version steps: `chat.reply` v1.1.0 introduced spotlighted boundaries, v1
 | 2026-12-11 | 1.1 | `planning.goal_decomposition` v1.3.2 (teaches `/entries/*` for `files.read_many`) | Owner accepted `/entries/*` |
 | 2026-12-11 | 1.2 | `planning.goal_decomposition` v1.3.3: static sections first (prefix-cache friendly), same text | Planner latency (ISS-0204) |
 | 2026-12-11 | 1.3 | `planning.goal_decomposition` v1.3.4: DEVICES lists offline devices and the kinds with none online; mobile/laptop/desktop wording; never guess a kind | Trace 6965c768 ("notify my mobile" offered the server) |
+| 2026-12-11 | 1.4 | `admin.assistant` v1.2.0: source navigation tools and when to use them | Admin AI as a code-review verifier |

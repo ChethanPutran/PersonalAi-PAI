@@ -89,7 +89,8 @@ def _step_view(events: List[Any]) -> Dict[str, Any]:
 def build_tools(*, store: Any, device_state: Optional[Callable[[str], Awaitable[Any]]] = None,
                 source: Any = None) -> Dict[str, AdminTool]:
     """`store`: the TraceStore. `device_state(user_id)`: devices and their plugins for one user (optional).
-    `source`: a `SourceReader` over the repository (optional); it adds `search_code` and `read_source`."""
+    `source`: a `SourceReader` over the repository (optional); it adds `search_code`, `read_source` and the navigation tools `list_files`, `file_outline`,
+    `read_symbol`, `find_references`, `tests_for`."""
 
     def trace_events(args: Dict[str, Any]) -> List[Any]:
         tid = str(args.get("trace_id") or "").strip()
@@ -199,7 +200,29 @@ def build_tools(*, store: Any, device_state: Optional[Callable[[str], Awaitable[
             except (SourceError, ValueError) as exc:
                 raise ToolError(str(exc)) from exc
 
+        def wrap(method):
+            async def run(args: Dict[str, Any]) -> Any:
+                try:
+                    return method(args)
+                except (SourceError, ValueError) as exc:
+                    raise ToolError(str(exc)) from exc
+            return run
+
         tools += [
+            AdminTool("list_files", "List the readable files (with line counts) and subfolders of a source folder.",
+                      {"path": "folder relative to the repo root, e.g. src/pai/planning", "pattern": "(optional) only names containing this",
+                       "recursive": "(optional) true to include everything below it"}, wrap(source.list_files)),
+            AdminTool("file_outline", "The classes, functions and methods of one file (.py, .js, .dart) with their line ranges: "
+                      "find the part you need before reading it.", {"path": "file relative to the repo root"}, wrap(source.outline)),
+            AdminTool("read_symbol", "Read one WHOLE function, method or class of a Python file by name (up to 300 lines), numbered. "
+                      "Better than read_source when you know the name.",
+                      {"path": "a .py file relative to the repo root", "symbol": "function, Class or Class.method"}, wrap(source.read_symbol)),
+            AdminTool("find_references", "Where a name is defined, imported, used and tested (whole word), counted by kind. "
+                      "Use it before claiming something is unused, or to see who calls a function.",
+                      {"symbol": "a function, class or constant name (3+ characters)", "path": "(optional) a folder or file to look in"},
+                      wrap(source.references)),
+            AdminTool("tests_for", "Which tests mention a source file's module (and which test files are named after it). "
+                      "Use it before saying a test is missing.", {"path": "a source file relative to the repo root"}, wrap(source.tests_for)),
             AdminTool("search_code", "Find where something is in PAI's source (a function, an error message, a capability id): "
                       "up to 20 matching lines with file and line number.",
                       {"query": "text to find (3+ characters, case-insensitive)", "path": "(optional) a folder or file to look in, e.g. src/pai/planning"},
