@@ -670,12 +670,82 @@ async def list_devices(
 async def get_device(
     device_id: str,
     context: PAIAppContext = Depends(get_app_context),
+    session: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
-    devices = await _collect_devices(context.orchestrator)
-    for d in devices:
-        if d["id"] == device_id:
-            return d
-    raise HTTPException(404, f"Device '{device_id}' not found")
+    """Everything known about one device: live state, owner, platform, switches, installed plugins."""
+    live = next((d for d in await _collect_devices(context.orchestrator) if d["id"] == device_id), None)
+    row = await DeviceRepository(session).get(device_id)
+    if live is None and row is None:
+        raise HTTPException(404, f"Device '{device_id}' not found")
+    out: Dict[str, Any] = dict(live or {"id": device_id, "connected": False})
+    if row is not None:
+        owner = await UserRepository(session).get(row.user_id) if row.user_id else None
+        plugins = (await session.execute(
+            select(DevicePluginModel).where(DevicePluginModel.device_id == device_id))).scalars().all()
+        caps = row.capabilities or []
+        out.update({
+            "name": row.name or out.get("name"),
+            "status": out.get("status") or row.status,
+            "platform_version": row.platform_version, "os_version": row.os_version,
+            "runtime_version": row.runtime_version, "app_version": row.app_version,
+            "hostname": row.hostname, "architecture": row.architecture, "platform": row.platform,
+            "device_type": row.device_type,
+            "created_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
+            "last_seen": _iso(row.last_seen),
+            "owner": {"id": row.user_id,
+                      "email": getattr(owner, "email", None),
+                      "display_name": getattr(owner, "display_name", None)} if row.user_id else None,
+            "capabilities": [c.get("id") or c.get("name") if isinstance(c, dict) else str(c) for c in caps],
+            "switches": {"remote_install": bool(row.allow_remote_install),
+                         "remote_invoke": bool(row.allow_remote_invoke),
+                         "log_streaming": bool(row.allow_log_streaming),
+                         "terminal": bool(row.allow_terminal)},
+            "plugins": [{"id": p.plugin_id, "version": p.version, "installed": bool(p.is_installed),
+                         "enabled": bool(p.enabled_on_device)} for p in plugins],
+        })
+    return out
+
+
+_HISTORY_RANGES = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "90d": 90 * 86400}
+
+
+@router.get("/devices/{device_id}/history", dependencies=[Depends(get_current_admin)])
+async def get_device_history(
+    device_id: str,
+    range: str = "24h",
+    bucket: Optional[str] = None,
+    session: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """How a device evolved: every online/offline transition in the window, the intervals between them,
+    uptime figures and online time per hour/day (for load analysis). ``range`` is 1h|24h|7d|30d|90d,
+    ``bucket`` hour|day (default: hour up to 7d, day beyond)."""
+    from datetime import datetime, timedelta, timezone
+    from pai.devices.presence_history import build_intervals, bucketize, summarize
+
+    if range not in _HISTORY_RANGES:
+        raise HTTPException(422, f"range must be one of {', '.join(_HISTORY_RANGES)}")
+    if bucket not in (None, "hour", "day"):
+        raise HTTPException(422, "bucket must be 'hour' or 'day'")
+    repo = DeviceRepository(session)
+    if await repo.get(device_id) is None:
+        raise HTTPException(404, f"Device '{device_id}' not found")
+
+    until = datetime.now(timezone.utc)
+    since = until - timedelta(seconds=_HISTORY_RANGES[range])
+    events = await repo.presence_events(device_id, since=since, until=until)
+    before = await repo.presence_before(device_id, since)
+    pairs = [(e.at if e.at.tzinfo else e.at.replace(tzinfo=timezone.utc), e.status) for e in events]
+    intervals = build_intervals(pairs, before.status if before else None, since, until)
+    bucket = bucket or ("hour" if _HISTORY_RANGES[range] <= 7 * 86400 else "day")
+    return {
+        "device_id": device_id, "range": range, "bucket": bucket,
+        "since": since.isoformat(), "until": until.isoformat(),
+        "summary": summarize(intervals, pairs),
+        "events": [{"at": _iso(e.at), "status": e.status, "reason": e.reason} for e in reversed(events)],
+        "intervals": [{"status": i.status, "start": i.start.isoformat(), "end": i.end.isoformat(),
+                       "seconds": round(i.seconds, 1)} for i in intervals],
+        "buckets": bucketize(intervals, since, until, 3600 if bucket == "hour" else 86400),
+    }
 
 
 @router.get("/users", dependencies=[Depends(get_current_admin)])

@@ -619,7 +619,7 @@ class DeviceManager(Manager):
             if seen is None or (now - seen).total_seconds() > self.STALE_PRESENCE_SECONDS:
                 logger.info("Device {} ({}) has no connection and no recent heartbeat: marking offline",
                             d.id, d.name)
-                await self.update_status(d.id, DeviceStatus.OFFLINE)
+                await self.update_status(d.id, DeviceStatus.OFFLINE, "heartbeat_timeout")
 
     async def find(self, device_filter: DeviceFilter) -> List[DeviceInfo]:
         return await self.registry.find(device_filter)
@@ -628,7 +628,7 @@ class DeviceManager(Manager):
     # State
     # ------------------------------------------------------------------
 
-    async def update_status(self, device_id: str, status) -> bool:
+    async def update_status(self, device_id: str, status, reason: str = "") -> bool:
         tracer = get_tracer()
         status_value = _normalize_status(status)
 
@@ -643,7 +643,7 @@ class DeviceManager(Manager):
                 try:
                     async def _do(session: AsyncSession):
                         repo = DeviceRepository(session)
-                        await repo.update_status(device_id, status_value)
+                        await repo.update_status(device_id, status_value, reason)
                     await self._with_session(_do)
                 except Exception as exc:
                     logger.warning(

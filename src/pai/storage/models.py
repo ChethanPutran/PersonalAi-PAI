@@ -215,6 +215,23 @@ class DeviceModel(Base):
     )
 
 
+class DevicePresenceEventModel(Base):
+    """One online/offline TRANSITION of a device (append-only). Written by ``DeviceRepository`` whenever the stored
+    status changes, so the admin panel can rebuild when a device was up and run load analysis over any period.
+    ``reason`` says why: connected | disconnected | heartbeat_timeout | backend_restart | registered."""
+
+    __tablename__ = "device_presence_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)          # "online" | "offline"
+    reason: Mapped[str] = mapped_column(String(32), default="", server_default="", nullable=False)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (Index("ix_device_presence_device_at", "device_id", "at"),)
+
+
 class TrustedDeviceModel(Base):
     __tablename__ = "trusted_devices"
 

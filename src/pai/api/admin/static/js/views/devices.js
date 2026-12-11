@@ -1,13 +1,96 @@
 // Devices — list from /system/admin/data; Disconnect (live devices) and Delete, exactly as the legacy page.
 import { h, clear, patchInto } from '../dom.js';
-import { btn, statusChip, confirmDialog, errorState, pageHead } from '../ui.js';
+import { btn, statusChip, confirmDialog, errorState, pageHead, modal } from '../ui.js';
+import { barChart } from '../charts.js';
 import { api } from '../api.js';
-import { fmtDateTime } from '../format.js';
+import { fmtDateTime, humanDuration } from '../format.js';
 
 // The terminal opens in its own tab (its own page: xterm.js needs a slightly different CSP than the panel).
 function openTerminal(d) {
   const url = `/admin/static/terminal.html?device=${encodeURIComponent(d.id)}&name=${encodeURIComponent(d.name || '')}`;
   window.open(url, `pai-terminal-${d.id}`, 'noopener');
+}
+
+const RANGES = [['1h', '1 hour'], ['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days']];
+const REASONS = { connected: 'connected', disconnected: 'connection closed', heartbeat_timeout: 'no heartbeat', backend_restart: 'backend restarted', registered: 'registered' };
+
+function kv(rows) {
+  return h('dl', { class: 'kv' }, rows.filter((r) => r[1] !== null && r[1] !== undefined && r[1] !== '').flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
+}
+const onOff = (b) => statusChip(b ? 'online' : 'offline', b ? 'on' : 'off');
+
+/** Online/offline strip: one segment per interval, width = share of the window; grey = not recorded yet. */
+function timeline(hist) {
+  const t0 = Date.parse(hist.since), span = Date.parse(hist.until) - t0;
+  const strip = h('div', { class: 'presence-strip', role: 'img', 'aria-label': 'Online and offline periods' });
+  strip.style.cssText = 'display:flex;height:22px;border-radius:4px;overflow:hidden;background:var(--line);';
+  let at = t0;
+  const seg = (from, to, status) => {
+    const el = h('div', { title: status ? `${status}: ${fmtDateTime(new Date(from).toISOString())} – ${fmtDateTime(new Date(to).toISOString())} (${humanDuration((to - from) / 1000)})` : 'not recorded' });
+    el.style.cssText = `width:${(100 * (to - from) / span).toFixed(3)}%;background:${status === 'online' ? 'var(--ok, #2e9e5b)' : status ? 'var(--danger, #c0463c)' : 'transparent'};`;
+    strip.append(el);
+  };
+  for (const i of hist.intervals) {
+    const a = Date.parse(i.start), b = Date.parse(i.end);
+    if (a > at) seg(at, a, null);
+    seg(a, b, i.status); at = b;
+  }
+  return strip;
+}
+
+async function openDetail(d, ctx) {
+  const info = h('div', {}, h('div', { class: 'empty-inline' }, 'Loading…'));
+  const histBox = h('div', {});
+  let range = '24h';
+  const rangeSel = h('select', { 'aria-label': 'History range', onchange: (e) => { range = e.target.value; loadHistory(); } },
+    RANGES.map(([v, l]) => h('option', { value: v, selected: v === range }, `Last ${l}`)));
+  const m = modal({ title: `Device: ${d.name || d.id}`, wide: true, actions: [btn('Close', { onclick: () => m.close() })],
+    body: h('div', {}, info, h('h3', {}, 'History'), h('div', { class: 'row' }, rangeSel), histBox) });
+
+  async function loadHistory() {
+    clear(histBox); histBox.append(h('div', { class: 'empty-inline' }, 'Loading…'));
+    try {
+      const x = await api('GET', `/system/devices/${encodeURIComponent(d.id)}/history?range=${range}`);
+      const s = x.summary;
+      clear(histBox);
+      if (!x.intervals.length) { histBox.append(h('div', { class: 'empty-inline' }, 'No presence recorded for this period yet.')); return; }
+      const hourly = x.bucket === 'hour';
+      histBox.append(
+        kv([['Uptime', s.uptime_pct === null ? '—' : `${s.uptime_pct}%`], ['Online time', humanDuration(s.online_seconds)], ['Offline time', humanDuration(s.offline_seconds)],
+          ['Connections', String(s.connections)], ['Disconnections', String(s.disconnections)],
+          ['Longest online', humanDuration(s.longest_online_seconds)], ['Longest offline', humanDuration(s.longest_offline_seconds)]]),
+        h('div', { class: 'faint' }, `${fmtDateTime(x.since)} → ${fmtDateTime(x.until)}  (green online, red offline, empty = not recorded)`),
+        timeline(x),
+        h('h4', {}, hourly ? 'Online minutes per hour' : 'Online hours per day'),
+        barChart({ labels: x.buckets.map((b) => (hourly ? new Date(b.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : new Date(b.start).toLocaleDateString([], { month: 'short', day: 'numeric' }))),
+          titles: x.buckets.map((b) => fmtDateTime(b.start)), ariaLabel: 'Online time per bucket',
+          series: [{ name: 'Online', cls: 'ch-s0', values: x.buckets.map((b) => (hourly ? b.online_seconds / 60 : b.online_seconds / 3600)) }],
+          fmt: (v) => `${Math.round(v * 10) / 10}${hourly ? ' min' : ' h'}` }),
+        h('h4', {}, 'Changes'),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
+          h('thead', {}, h('tr', {}, ['When', 'Became', 'Why'].map((c) => h('th', { scope: 'col' }, c)))),
+          h('tbody', {}, x.events.slice(0, 200).map((e) => h('tr', {}, h('td', {}, fmtDateTime(e.at)), h('td', {}, statusChip(e.status)), h('td', {}, REASONS[e.reason] || e.reason || '—')))))));
+    } catch (e) { clear(histBox); histBox.append(errorState(e, loadHistory)); }
+  }
+
+  try {
+    const x = await api('GET', `/system/devices/${encodeURIComponent(d.id)}`);
+    clear(info);
+    info.append(
+      kv([['Name', x.name], ['ID', h('code', {}, x.id)], ['Status', statusChip(x.status === 'online' ? 'online' : (x.status || 'offline'))],
+        ['Connected now', x.connected ? 'yes' : 'no'], ['Last seen', fmtDateTime(x.last_seen)], ['Registered', fmtDateTime(x.created_at)],
+        ['Owner', x.owner ? `${x.owner.email || '—'}${x.owner.display_name ? ` (${x.owner.display_name})` : ''}` : '—'], ['Owner ID', x.owner ? h('code', {}, x.owner.id) : null],
+        ['Type', x.device_type], ['Platform', [x.platform, x.platform_version].filter(Boolean).join(' ')], ['OS', x.os_version], ['Architecture', x.architecture],
+        ['Hostname', x.hostname], ['App version', x.app_version], ['Runtime', x.runtime_version]]),
+      h('h4', {}, 'Owner switches'),
+      kv([['Remote install', onOff((x.switches || {}).remote_install)], ['Remote invoke', onOff((x.switches || {}).remote_invoke)],
+        ['Log streaming', onOff((x.switches || {}).log_streaming)], ['Terminal', onOff((x.switches || {}).terminal)]]),
+      h('h4', {}, `Plugins (${(x.plugins || []).length})`),
+      (x.plugins || []).length ? h('div', {}, x.plugins.map((p) => h('span', { class: 'chip', style: 'margin:2px' }, `${p.id} ${p.version}${p.installed ? '' : ' (not installed)'}${p.enabled ? '' : ' · disabled'}`))) : h('span', { class: 'faint' }, 'none'),
+      h('h4', {}, `Capabilities (${(x.capabilities || []).length})`),
+      (x.capabilities || []).length ? h('div', { class: 'faint' }, x.capabilities.join(', ')) : h('span', { class: 'faint' }, 'none reported'));
+  } catch (e) { clear(info); info.append(errorState(e, () => { m.close(); openDetail(d, ctx); })); }
+  loadHistory();
 }
 
 export async function mount(container, ctx) {
@@ -29,13 +112,14 @@ export async function mount(container, ctx) {
       body.append(h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'devices-table' },
         h('thead', {}, h('tr', {}, ['Name', 'ID', 'Platform', 'Status', 'Connected', 'Last seen', 'Actions'].map((c) => h('th', { scope: 'col' }, c)))),
         h('tbody', {}, devices.map((d) => h('tr', {},
-          h('td', {}, h('strong', {}, d.name), d.hostname ? h('span', { class: 'sub-line' }, d.hostname) : null),
+          h('td', {}, h('a', { href: '#', class: 'link', title: 'Details and history', onclick: (e) => { e.preventDefault(); openDetail(d, ctx); } }, h('strong', {}, d.name)), d.hostname ? h('span', { class: 'sub-line' }, d.hostname) : null),
           h('td', {}, h('code', {}, d.id)),
           h('td', {}, `${d.platform || ''}/${d.architecture || ''}`),
           h('td', {}, statusChip(d.status === 'online' ? 'online' : (d.status || 'offline'))),
           h('td', {}, d.connected ? statusChip('online') : h('span', { class: 'faint' }, '—')),
           h('td', { title: d.last_seen || '' }, fmtDateTime(d.last_seen)),
           h('td', {}, h('div', { class: 'row-actions' },
+            btn('Details', { size: 'sm', title: 'Details and history', onclick: () => openDetail(d, ctx) }),
             d.connected ? btn('', { size: 'sm', ic: 'code', title: 'Open terminal', onclick: () => openTerminal(d) }) : null,
             d.connected ? btn('', { size: 'sm', variant: 'warn', ic: 'power', title: 'Disconnect device', onclick: () => act(() => api('POST', `/system/devices/${d.id}/disconnect`), 'Device disconnected') }) : null,
             btn('', { size: 'sm', variant: 'danger', ic: 'trash', title: 'Delete device', onclick: () => del(d) })))))))));
