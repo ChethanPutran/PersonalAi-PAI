@@ -304,3 +304,39 @@ async def session_factory() -> AsyncGenerator[
         yield maker
     finally:
         await engine.dispose()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _tests_ignore_local_overrides():
+    """`Config()` merges `config/overrides.yaml` over config.yaml, and the repo's copy is whatever this machine's admin saved
+    in the admin panel (a managed-servers switch, the LLM provider, `tracing.tool_results: full` ...). Tests must see the
+    committed config.yaml only, or they pass on CI and fail on a configured dev machine (ISS-0208). Only THE REPO's file is
+    skipped: a test that writes its own overrides.yaml in a temp directory still has it read."""
+    from pathlib import Path
+
+    from pydantic_settings.sources import YamlConfigSettingsSource
+
+    from pai.config.loader import load_config
+
+    repo_overrides = (Path(__file__).resolve().parent.parent / "config" / "overrides.yaml").resolve()
+    original = YamlConfigSettingsSource._read_file
+
+    def read_file(self, file_path):
+        if Path(file_path).resolve() == repo_overrides:
+            return {}
+        return original(self, file_path)
+
+    YamlConfigSettingsSource._read_file = read_file
+    load_config.cache_clear()
+    yield
+    YamlConfigSettingsSource._read_file = original
+    load_config.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _tool_result_mode_does_not_leak():
+    """`tracing.tool_results` is one process-wide setting that every `create_app` lifespan sets. Put it back to the test
+    default (`declared`, what `sensitive.reset()` uses) so a test does not depend on which app ran before it (ISS-0208)."""
+    from pai.observability.sensitive import configure_result_capture
+    yield
+    configure_result_capture("declared")
