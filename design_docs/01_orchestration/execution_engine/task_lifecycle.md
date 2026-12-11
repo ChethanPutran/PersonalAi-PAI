@@ -21,7 +21,7 @@
 - Retry: `retry_count` / `max_retries`, backoff via `schedule_retry`; a task is retryable only if its manifest says so (`manifest_retryable`); a user retry of a FAILED task grants one more attempt (`TaskManager.retry`). A retry reuses the same task row and resolved parameters.
 - Recovery after restart: a non-retryable task already dispatched is failed as interrupted; one never dispatched is queued again.
 - Output: results are stored on the task; `describe_output` (`values.py`) summarises them (kind, size, sha256, never the value) for traces.
-- Errors shown to users are mapped to stable codes and plain messages (`user_errors.py`).
+- Errors shown to users are mapped to stable codes and plain messages (`user_errors.py`). `reference_*` and `references_disabled` map to `plan_reference_error` ("internal problem, not your fault"), see [task_references_design.md](../dag_planner/task_references_design.md) section 30.
 - Control: pause/resume/cancel through `TaskLifecycle`, refused with `TaskControlError` codes when state or capability does not allow.
 
 ## 3. Implementation status

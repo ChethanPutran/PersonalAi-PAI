@@ -536,3 +536,10 @@ Date: 2026-12-11. The proposal ("PAI: Typed Dataflow and Artifact Management Sys
 What we did NOT take, in one line each, so it is not reopened: `input_bindings`, mandatory contracts, staged publishing and the 12-state machine, custom aggregators, full JSONPath, transform registry, S3 and other backends, automatic unprompted transfers, the `core/` service tree, the 11-table schema.
 
 What is still to do from it (details in `TODO.md`, "Task data flow"): fan-out steps A to C, per-attempt ids, a stored output record, spilling large values, queryable provenance, wider declared output shapes, and later conditional edges. Configuration decisions are the owner's: the fan-out limits and the risk level that may be batched are security settings (section 27.10); the defaults are the recommended ones.
+
+## 30. Implementation notes: device envelope in file handles (trace 194f5523)
+
+- **Bug.** `pai-device` wraps every plugin result as `{"ok": true, "data": {...}}` (Android answers without the envelope). `planning/artifacts.py` `file_from_output` and `listing_entry_handle` read `path` / `entries` at the top level, found nothing on an enveloped `files.list` output, and a `files.grep` `path` `$ref` to `/entries/N` was refused with `reference_not_allowed`; the request failed.
+- **Fix.** Both functions unwrap the envelope first (`_unwrap`, built on `_device_data` from `references.py`). Un-enveloped output is unchanged. Tests: `tests/planning/test_task_references_files.py::test_handles_are_found_inside_the_device_envelope` and `::test_files_grep_takes_each_entry_of_an_enveloped_files_list` (both fail without the fix).
+- **User message.** `tasks/user_errors.py` maps `reference_*` and `references_disabled` errors to the code `plan_reference_error`: "an internal problem, not your fault" (`tests/tasks/test_user_errors.py`).
+- **Where the error is traceable.** The failing span now has `error_origin` / `code_refs` ([tracing_architecture.md](../../07_observability/tracing_architecture.md)).
