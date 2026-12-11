@@ -63,7 +63,7 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 ### Step 3: root-cause analyzer (deterministic, no LLM)
 - [x] `pai/causal/analyzer.py`: `diagnose(graph, failure_id=None) -> Diagnosis` (`root_cause`, `confidence`, `evidence[]`, `alternatives[]`, `unknown` when nothing is established). No failure given = the failures nearest the root.
 - [x] Walk the failure's ancestors over `TRIGGERED` / `DEPENDS_ON` / `PRODUCED` edges, collect each ancestor's evidence, rank candidates by the earliest abnormal ancestor that has a verified path to the failure. Time order alone never makes a cause (edge `evidence` levels already exist).
-- [x] Anomaly rules, one small testable function each: router `rejected` reasons (permission not allowed, not installed, incompatible), `candidate_count` 0, device offline or remote-use switch off in the `state.snapshot`, upstream task that completed in a few ms (nothing really ran, see `test.md` section 8), timeout, retry exhaustion, skipped-because-dependency, prompt/model version differs from the last good run.
+- [x] Anomaly rules, one small testable function each: router `rejected` reasons (permission not allowed, not installed, incompatible), `candidate_count` 0, device offline or remote-use switch off in the `state.snapshot`, upstream task that completed in a few ms (nothing really ran, see `docs/test.md` section 8), timeout, retry exhaustion, skipped-because-dependency, prompt/model version differs from the last good run.
 - [x] Map each cause to a plain message and a hint (copied from `plugins.operations` wording, not imported, so the package stays stdlib-only; reuse the error codes and hints the plugin-operation and capability-diagnosis code already has; do not invent a second vocabulary).
 - [x] Emit `FAILED_BECAUSE` edges with evidence `hypothesis`; only a verified reproduction (Step 5) may upgrade them to `verified_causal`.
 - [x] Confidence rules written down and tested (single verified path = high, several competing abnormal ancestors = medium, only temporal = low, none = unknown). Never report a cause the evidence does not contain.
@@ -77,7 +77,7 @@ task references (see the last block). Design of the whole idea: `src/pai/causal/
 - [x] (slash command done; app screen open) Owner-facing: a `/why` slash command and an app screen for one's own failed requests. Enforce ownership exactly like tasks and traces do (someone else's request = "not found"); never show another user's devices or values.
 - [ ] Optional LLM explainer on the existing fast route: input is the `Diagnosis` evidence only, output is plain wording; it may not add causes. Route it through `PromptGuard`, a new versioned prompt (`prompts/causal/explain`, see Prompt Versioning), counted in the user's LLM usage and limits.
 - [x] Retention: graphs are built on demand from stored traces (`data/traces`); decide whether to cache them and how long (follow `admin.history_retention_days`).
-- [x] Docs: README for `pai.causal` updated per step; add a recipe to `test.md` section 8.
+- [x] Docs: README for `pai.causal` updated per step; add a recipe to `docs/test.md` section 8.
 
 ### Step 5: replay and counterfactuals
 - [ ] (routing replay done in `pai.causal.replay`; planner replay open) Deterministic replay of side-effect-free parts only: planning and routing with the recorded goal, context, prompt version and state snapshot. Report where the replay differs from the recorded run.

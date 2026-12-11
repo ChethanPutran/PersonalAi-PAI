@@ -267,7 +267,7 @@ provider reports, else unknown.
 
 ## Testing through the REST API
 
-`test.md` (repo root) is the guide for driving a RUNNING stack over HTTP: login and the `X-PAI-Device-Id` header, channels
+`docs/test.md` is the guide for driving a RUNNING stack over HTTP: login and the `X-PAI-Device-Id` header, channels
 (`log.tail`), transfers, plugin install/enable/settings, device switches, chat/tasks, watches and reading traces
 (`data/traces/<date>/<request_id>.jsonl`). Rules that apply to every such test:
 - Use the user's own account from `PAI_EMAIL` / `PAI_PASSWORD`; never write credentials into files or commits.
