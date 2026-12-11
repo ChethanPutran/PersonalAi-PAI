@@ -97,6 +97,8 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     app.include_router(system.router, prefix=config.api.prefix)
     from pai.api.routes import dev_plugins as dev_plugins_routes     # Plugin Lab: every route 404s outside a dev server
     app.include_router(dev_plugins_routes.router, prefix=config.api.prefix)
+    from pai.api.routes import dev_code_review as dev_code_review_routes     # Code Review: same dev-only gate
+    app.include_router(dev_code_review_routes.router, prefix=config.api.prefix)
     app.include_router(observability_routes.router, prefix=config.api.prefix)
     app.include_router(admin_ai_routes.router, prefix=config.api.prefix)
     app.include_router(documents_routes.router, prefix=config.api.prefix)

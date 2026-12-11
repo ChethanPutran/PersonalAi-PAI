@@ -140,6 +140,7 @@
 | PAI-OBS-003 | [Failure Analysis (causal graph, diagnosis, replay, proposals)](07_observability/failure_analysis.md) | Approved | Implemented |
 | PAI-OBS-004 | [Redaction and Sensitive Data in Traces](07_observability/redaction_and_sensitive_data.md) | Approved | Partially Implemented |
 | PAI-OBS-005 | [Admin AI Assistant](07_observability/admin_ai_assistant.md) | Approved | Implemented |
+| PAI-OBS-008 | [Code Review](07_observability/code_review.md) | Approved | Implemented |
 | PAI-OBS-006 | [Logging, Resource Monitoring and Component Health](07_observability/logging_and_health.md) | Approved | Partially Implemented |
 | PAI-OBS-007 | [Trace Diagnostics (tool results, repeat warnings, failure fields, code references)](07_observability/trace_diagnostics.md) | Approved | Implemented |
 

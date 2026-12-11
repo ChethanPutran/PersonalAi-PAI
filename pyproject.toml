@@ -92,6 +92,7 @@ pai-provisioner = "pai.managed_servers.provisioner:main"
 
 # Plugin management
 bump-plugin = "scripts.bump_plugin:main"
+pai-code-review = "pai.code_review.cli:main"
 pai-validate-manifests = "pai.plugins.manifest_install:main"
 pai-package-plugin = "pai.plugins.release:main"
 
