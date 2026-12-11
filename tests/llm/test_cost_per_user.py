@@ -97,10 +97,16 @@ async def test_orchestrator_run_attributes_to_the_user_and_resets():
 
 @pytest.mark.asyncio
 async def test_attribution_is_reset_even_when_the_run_fails():
+    emitted = []
+
     class Boom:
         async def _run(self, **kw):
             raise RuntimeError("x")
 
+        def _emit(self, event_type, payload):
+            emitted.append(payload.get("stage"))
+
     with pytest.raises(RuntimeError):
         await TaskOrchestrator.run(Boom(), user_id="u1", goal="hi")
     assert current_user.get() is None
+    assert emitted == ["failed"]                            # a failed run tells the status stream
