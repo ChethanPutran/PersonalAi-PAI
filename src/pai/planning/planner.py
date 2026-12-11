@@ -484,12 +484,16 @@ class Planner(Lifecycle):
     def _mark_reports_raw(tasks: list[TaskSpec]) -> None:
         """A chat.reply that comes in a plan with tool tasks is written BEFORE they run, so its `answer` cannot report
         what they did. Mark it raw: the system then writes the reply from the real results (the orchestrator enforces
-        the same rule when it runs the plan)."""
+        the same rule when it runs the plan). A reply the model explicitly wrote with ``raw: false`` is kept: the
+        orchestrator then says it directly if every tool succeeded, and composes from the results if one did not."""
         if not any(t.capability and t.capability not in CHAT_CAPABILITY_IDS for t in tasks):
             return
         for t in tasks:
-            if t.capability == CHAT_CAPABILITY_ID and str((t.parameters or {}).get("answer") or "").strip():
-                t.parameters = {**t.parameters, "raw": True}
+            params = t.parameters or {}
+            if t.capability == CHAT_CAPABILITY_ID and str(params.get("answer") or "").strip():
+                if params.get("raw") is False or str(params.get("raw")).strip().lower() == "false":
+                    continue
+                t.parameters = {**params, "raw": True}
 
     @staticmethod
     def _ensure_final_reply(tasks: list[TaskSpec]) -> None:

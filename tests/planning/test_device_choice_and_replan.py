@@ -319,3 +319,15 @@ def test_a_named_device_that_cannot_do_the_step_is_asked_about_not_replanned():
 def test_with_no_device_offering_it_the_question_says_so():
     err = DeviceCannotDo("task_1", "catanzaro", "files.write", [])
     assert "none of your devices" in err.question()
+
+
+def test_an_explicit_raw_false_reply_survives_a_plan_with_tools():
+    """The model wrote raw=false on purpose: it stays, so the orchestrator can say it directly when every tool succeeded."""
+    def plan(raw):
+        p = {"answer": "Done."} if raw is None else {"answer": "Done.", "raw": raw}
+        return [TaskSpec(id="a", capability="schedule.create"),
+                TaskSpec(id="b", capability="chat.reply", parameters=p, depends_on=["a"])]
+    for raw, want in ((False, False), ("false", "false"), (None, True), (True, True)):
+        tasks = plan(raw)
+        Planner._mark_reports_raw(tasks)
+        assert tasks[1].parameters.get("raw") == want

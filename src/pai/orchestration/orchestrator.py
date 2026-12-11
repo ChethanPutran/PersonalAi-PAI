@@ -832,9 +832,10 @@ class TaskOrchestrator(Manager):
                     reply = await self._ask_user(task=chat_task, context=context, reply_sink=reply_sink)
                     self._pending().remember(context.user_id, context.session_id,
                                              getattr(plan, "goal", "") or "", reply)
-                elif answer and not raw and not tools_ran:
-                    # chat.reply, raw=false: the planner's answer IS the reply. Not when tools ran: it was written
-                    # before they did, so it cannot say what happened (the reply is composed from their results).
+                elif answer and not raw and not all_failed:
+                    # chat.reply, raw=false: the planner's answer IS the reply, no model call. When tools ran it was
+                    # written before them, so it is used only if every one succeeded; after a failure or a skip it
+                    # cannot say what happened and the reply is composed from the real results.
                     reply = await self._say_directly(answer=answer, context=context, reply_sink=reply_sink)
                 else:
                     reply = await self._chat_reply(
