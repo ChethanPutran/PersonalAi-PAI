@@ -8,8 +8,9 @@
 
 ## Overall
 PAI is a working backend (FastAPI), Flutter app and separate device agent. The documentation system was established on 2026-12-11 and
-now covers every module (143 documents, 133 ids, 5 ADRs, 208 logged issues; deep second-pass audit done, coverage register in [COVERAGE.md](COVERAGE.md)). Percentages are not given: they would be invented.
+now covers every module (147 documents, 137 ids, 5 ADRs, 209 logged issues; deep second-pass audit done, coverage register in [COVERAGE.md](COVERAGE.md)). Percentages are not given: they would be invented.
 No application source was changed by this work; every finding is a suggestion in [ISSUES.md](ISSUES.md).
+The audit itself changed no source. Three features were built afterwards and are listed under "Recently shipped" below, with what is still unverified.
 
 ## Module status
 
@@ -31,6 +32,17 @@ No application source was changed by this work; every finding is a suggestion in
 | 13 Frontend | [README](13_frontend/README.md) | 206 passed, 2 golden failures; `flutter analyze` 129 infos |
 
 Per-feature design and implementation status is in [INDEX.md](INDEX.md). "Verified" appears only where the auditor ran the tests and named the result.
+
+## Recently shipped (after the audit baseline)
+
+| Feature | Doc | State | Not yet verified |
+|---|---|---|---|
+| Device presence history: every online/offline change recorded, admin device dialog with details and History (#203) | [PAI-DEV-020](03_device_management/presence_history.md) | Implemented, merged | No retention or pruning of `device_presence_events`; offline time after a backend crash is stamped at the next start |
+| Device resource reporting: CPU, memory, GPU, network, battery and PAI's own use on the heartbeat; owner switch `allow_resource_reporting` (on by default); 10-day configurable retention; admin Resources section (#204) | [PAI-DEV-021](03_device_management/resource_reporting.md) | Implemented for Linux/desktop/server agents; Android Dart side tested | **The Android Kotlin probe has not been compiled or run on a device**; the admin dialog was only rendered against mocked data; the web Settings page has no switch for it |
+| Shadow-mode resource scorer: records which device the reported figures would pick beside the router's pick; admin card on the Devices tab; routing unchanged (#208) | [PAI-ORCH-016](01_orchestration/resource_aware_routing.md) | Implemented, shipped as `orchestration.resource_routing: shadow` | No real decision data yet (needs two or more eligible devices); the card was rendered against a mocked API, not a live backend; real ranking (`on`) is deliberately not built |
+
+Decision point for the scorer: after a week or two of data, read the card's "Free choice" figure first. If real choices between devices are rare, stop; otherwise review the disagreements before building manifest hints and ranking (exit criteria in PAI-ORCH-016 section 6).
+Issue logged with this work: [ISS-0209](ISSUES.md) (duplicate test basename broke a single-process test run; fixed).
 
 ## Not started (designs exist)
 `foreach` fan-out ([PAI-ORCH-006](01_orchestration/dag_planner/foreach_fan_out.md)); attempt ids, output record and provenance ([PAI-ORCH-008](01_orchestration/execution_engine/execution_records_and_provenance.md)); large value spilling ([PAI-ORCH-009](01_orchestration/execution_engine/large_value_spilling.md)). Conditional edges deferred.
@@ -59,6 +71,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2026-12-11 | Recorded the three device features built after the audit (presence history, resource reporting, shadow routing scorer) with their unverified parts; counts updated (147 documents, 137 ids, 209 issues) |
 | 2026-12-11 | Trace 194f5523 work recorded: envelope fix for file handles, plan checks, tool-result capture mode, repeated-value warning, failure attribution and code references for admin_ai (ISS-0199 to ISS-0208; source changes uncommitted) |
 | 2026-12-11 | Engineering docs moved from `docs/` into `design_docs/` ([ADR-0005](99_architecture_decisions/ADR-0005-engineering-designs-live-in-design-docs.md)) |
 | 2026-12-11 | Deep audit (second pass, 6 areas, authorization matrix of 240 routes); coverage register added |
