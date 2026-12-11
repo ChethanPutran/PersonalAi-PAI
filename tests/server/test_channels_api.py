@@ -91,7 +91,8 @@ def test_the_device_is_told_its_switches_on_connect_and_on_every_change(world):
     set_switch(client, alice, dev, True)
     with client.websocket_connect(f"{API}/devices/{dev}/ws?token={atoken}") as ws:
         connected = recv_until(ws, "connected")
-        assert connected["device_switches"] == {"allow_log_streaming": True, "allow_terminal": False}
+        assert connected["device_switches"] == {"allow_log_streaming": True, "allow_terminal": False,
+                                           "allow_resource_reporting": True}      # on by default
         set_switch(client, alice, dev, False)
         pushed = recv_until(ws, "device.switches")
         assert pushed["device_switches"] == {"allow_log_streaming": False}

@@ -151,6 +151,8 @@ class DeviceInfo(BaseModel):
     allow_log_streaming: bool = False
     # Live terminal: the owner may open a shell on this device. Off by default; owner only.
     allow_terminal: bool = False
+    # Resource reporting (CPU / memory / battery / network figures). ON by default; the owner can turn it off.
+    allow_resource_reporting: bool = True
 
     def has_capability(self, capability: str) -> bool:
         """Return whether the device exposes a capability."""

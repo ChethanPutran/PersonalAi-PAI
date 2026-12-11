@@ -1,0 +1,94 @@
+# Device Resource Reporting
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-DEV-021 |
+| Title | Resource figures devices report to PAI (CPU, memory, GPU, network, battery, PAI's own use) |
+| Module | [03 Device management](README.md) |
+| Status | Approved (as built) |
+| Implementation status | Implemented for Linux/desktop/server agents (tests); Android code written, Dart side tested, Kotlin NOT compiled or run on a device; routing does not use the figures yet |
+| Owner | Device management |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related Documents | [presence_history.md](presence_history.md), [remote_access_switches.md](remote_access_switches.md), [device_architecture.md](device_architecture.md) |
+| Related ADRs | none yet |
+| Implementation References | `src/pai/devices/resources.py` (`sanitize_sample`, `sanitize_profile`, `DeviceResourceService`), `storage/models.py` (`DeviceResourceSampleModel`, `DeviceModel.allow_resource_reporting`, `resource_profile`), `storage/repositories/device.py` (`upsert_resource_bucket`, `prune_resource_samples`), `api/routes/devices.py` (`_ingest_resources`, `/devices/{id}/resource-reporting`), `api/routes/system.py` (`/system/devices/{id}`, `/resources`), `config/models/devices.py`; device: `device/src/pai_device/resources.py`, `agent/agent.py` (`_resource_extra`); app: `frontend/lib/device/resource_reporter.dart`, `resource_sharing.dart`, `android/.../resources/ResourceProbe.kt`; admin: `static/js/device_resources.js`, `views/devices.js` |
+
+## 2. Problem Statement
+
+PAI knew only whether a device was online. To analyse load, and later to route a request to the device with the most headroom,
+the backend needs the device's own view of its CPU, memory, GPU, network and battery, and how much of it PAI itself uses.
+
+## 3. Goals and Non-Goals
+
+Goals: every platform reports the same layout on its heartbeat; the owner can switch it off per device; history is kept for a
+configurable time (default 10 days); the admin sees live figures and history in the device dialog.
+Non-goals (this version): routing on the figures (a later step, ranking only among targets that already qualify, behind a
+config flag and first in a shadow mode), alerts, per-process detail, per-user charts.
+
+## 4. Current Implementation
+
+**Wire contract (v1).** The existing heartbeat (WS `heartbeat` frame, or `POST /devices/{id}/heartbeat` body when the socket is
+down) gains optional `resources` (every beat) and `profile` (first beat after connect, then every 30th). Unknown is `null`,
+never 0. `resources`: `cpu{percent,load1,cores}`, `memory{total,available}`, `disk{total,free}`, `gpus[{name,util,mem_total,
+mem_used}]`, `network{kind,metered,rx_bps,tx_bps,rtt_ms}`, `battery{percent,charging,power_save}|null`, `thermal`, `pai{cpu_percent,
+rss,tasks_running,tasks_max}`. `profile`: `cpu_model, cores, ram_total, disk_total, gpus, has_battery, os`. Only aggregates leave
+the device: no process names, paths or command lines.
+
+**Switch.** `allow_resource_reporting`, **on by default** (column default 1, so existing devices start sharing), owner only
+(`GET|PUT /devices/{id}/resource-reporting`, audited as `device_resource_reporting_changed`), carried in the `connected` frame
+and pushed as `device.switches`. Enforced on the SERVER too: figures from a device whose switch is off are dropped. Turning it off
+also deletes the stored buckets and the stored profile. It is advisory data: nothing here authorizes anything.
+
+**Server.** `sanitize_sample` validates and clamps every number (non-finite, out of range, wrong type = `None`; unknown network
+kinds and thermal names = unknown; at most 16 GPUs; an unknown schema version is ignored). `DeviceResourceService` keeps the
+newest sample per device in memory (`latest()` marks it `stale` after 90 s, to be treated as unknown), averages samples into
+buckets of `devices.resource_bucket_seconds` (default 300) and writes ONE row per bucket (`device_resource_samples`: avg/max of
+CPU, memory %, GPU, network, rtt, PAI CPU/RSS; battery min/last, charging, peak tasks). Raw 20-second samples are never stored.
+A restart mid-bucket merges into the stored row (sample-weighted). A maintenance task flushes buckets of devices that went quiet and
+deletes rows older than `devices.resource_retention_days` (**default 10**, editable in config / admin Settings, restart to apply).
+Deleting a device deletes its rows.
+
+**Device agent (`pai-device`).** `ResourceCollector` uses `psutil` (a new dependency, optional at run time: without it nothing is
+reported): non-blocking CPU, memory, disk of the state directory, network rates between beats, battery, PAI's own CPU/RSS
+including plugin subprocesses, tasks in flight; GPUs through `nvidia-smi` (3 s limit; absent or failing is remembered and retried
+every 10 minutes); `rtt_ms` is the heartbeat to ack time. Measuring runs in a thread and can never break the heartbeat.
+
+**Android (Flutter app).** `ResourceProbe.kt` (MethodChannel `pai/resources`) reports memory, disk, battery, power saver, thermal
+status, network kind/metered/rates and the app's own CPU/memory. Machine-wide CPU is not readable by apps on modern Android, so
+`cpu.percent` is `null` there (the app's own figure is `pai.cpu_percent`). The Dart `ResourceReporter` adds the figures to the
+heartbeat while the switch is on; Profile has a "Share resource usage" switch.
+
+**Admin.** `GET /system/devices/{id}` adds the latest sample, the profile and the switch; `GET /system/devices/{id}/resources?range=
+1h|24h|7d|10d` returns the stored points. The device dialog shows the latest figures, the hardware line and line charts
+(CPU/memory/GPU, PAI's own CPU, battery, network), shrunk to at most 72 points in the browser.
+
+## 5. Known Limitations
+
+- Nothing routes on these figures yet. Planned: manifest hints, ranking after the hard checks, in-flight task counts kept on the
+  server, a shadow mode that only logs the choice.
+- The Kotlin probe was reviewed but not compiled or run on a device; no test drives the real heartbeat timer in the app.
+- Desktop agents report `network.kind: unknown` and `metered: null`; no thermal data; GPUs only for NVIDIA.
+- The latest sample lives in memory: after a backend restart it is empty until the next heartbeat.
+- A 5-minute bucket cannot show spikes shorter than it except through its `max` columns.
+- The owner's switch is in the app's Profile and the REST API; the web Settings page has no switch for it yet.
+- Retention is one global value; there is no per-user override and no export.
+
+## 6. Implementation Tasks / Acceptance (for follow-up)
+
+Routing score with a config flag and shadow mode; compile and device-test the Android probe; macOS/Windows battery and metered
+detection; optional export of the history.
+
+## 7. Implementation Status and Verification
+
+`.venv/bin/python -m pytest tests/devices device/tests/test_device_resource_reporting.py -q`; `node --test tests/admin/js/*.test.mjs`;
+`flutter test test/device test/channels`. Backend and device tests cover validation, bucket averaging, restart merge, pruning,
+the switch (including server-side enforcement and deletion), the admin endpoints and the heartbeat payload.
+
+## 8. Change History
+
+| Date | Version | Change |
+|---|---|---|
+| 2026-12-11 | 1.0 | Created |

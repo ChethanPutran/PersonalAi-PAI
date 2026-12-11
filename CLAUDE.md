@@ -489,7 +489,12 @@ The registry warns (but does not fail) if the file on disk changes without a ver
 
 ## Design documentation
 
-`design_docs/` is the engineering design record (module READMEs, feature designs, ADRs, status, `ISSUES.md`). Before changing a module read `design_docs/INDEX.md`, `design_docs/COVERAGE.md` (which doc covers which package) and that module's README; after changing it update the feature's status, `PROJECT_STATUS.md`, `INDEX.md` and `ISSUES.md`, then run `python3 design_docs/validate.py`. Operational guides stay in `docs/`. Where this file and the code disagree, the audited documents record the code's behaviour.
+`design_docs/` is the engineering design record (module READMEs, feature designs, ADRs, status, `ISSUES.md`). Before changing a module read `design_docs/INDEX.md`, `design_docs/COVERAGE.md` (which doc covers which package) and that module's README; after changing it update the feature's status, `PROJECT_STATUS.md`, `INDEX.md` and `ISSUES.md`, then run `python3 design_docs/validate.py`. **Every feature or bugfix request ends with the design record updated, in the same branch/PR as the code:**
+- **Feature:** write its design doc (module folder under `design_docs/`, next free `PAI-<AREA>-NNN` id, same section layout as a neighbouring doc) and add it to the module `README.md`, `INDEX.md` and `COVERAGE.md`.
+- **Bugfix:** add the fix details (cause, change, test that proves it) to the design doc of the module it touches (its "Known Limitations" / change history) and to `ISSUES.md`.
+- Then run `python3 design_docs/validate.py`. Do not report the work as done before this is finished.
+
+Operational guides stay in `docs/`. Where this file and the code disagree, the audited documents record the code's behaviour.
 
 ## Commit messages
 

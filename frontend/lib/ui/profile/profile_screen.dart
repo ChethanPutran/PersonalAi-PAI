@@ -3,6 +3,7 @@ import 'package:pai_mobile/device/repositories/device_repository.dart';
 import 'package:pai_mobile/models/device.dart';
 
 import '../../channels/log_streaming.dart';
+import '../../device/resource_sharing.dart';
 import '../../cloud_server/cloud_server.dart';
 import '../../device/remote_access.dart';
 import '../../models/user.dart';
@@ -28,6 +29,7 @@ class ProfileScreen extends StatefulWidget {
 
   /// This device's "Allow log streaming" switch (live logs). When null the switch is hidden.
   final LogStreamingController? logStreaming;
+  final ResourceSharingController? resourceSharing;
 
   /// Editable "About you", "This device" name and "Personalization" sections. When null they are hidden.
   final AccountService? account;
@@ -49,6 +51,7 @@ class ProfileScreen extends StatefulWidget {
     this.currentDeviceId,
     this.remoteAccess,
     this.logStreaming,
+    this.resourceSharing,
     this.account,
     this.serverSection,
     this.deviceRepository,
@@ -483,6 +486,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: _RemoteAccessSwitches(
                       controller: widget.remoteAccess!,
                       logStreaming: widget.logStreaming,
+                      resourceSharing: widget.resourceSharing,
                     ),
                   ),
                 ),
@@ -977,7 +981,8 @@ class _DeviceTileState extends State<_DeviceTile> {
 class _RemoteAccessSwitches extends StatelessWidget {
   final RemoteAccessController controller;
   final LogStreamingController? logStreaming;
-  const _RemoteAccessSwitches({required this.controller, this.logStreaming});
+  final ResourceSharingController? resourceSharing;
+  const _RemoteAccessSwitches({required this.controller, this.logStreaming, this.resourceSharing});
 
   @override
   Widget build(BuildContext context) {
@@ -1037,6 +1042,45 @@ class _RemoteAccessSwitches extends StatelessWidget {
                         child: Text(
                           logStreaming!.error!,
                           key: const ValueKey('log-streaming-error'),
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            if (resourceSharing != null) ...[
+              const Divider(),
+              ListenableBuilder(
+                listenable: resourceSharing!,
+                builder: (context, _) => Column(
+                  children: [
+                    SwitchListTile(
+                      key: const ValueKey('resource-sharing-switch'),
+                      secondary: const Icon(Icons.speed_outlined),
+                      title: const Text('Share resource usage'),
+                      subtitle: const Text(
+                        'Share CPU, memory, battery and network figures of this device (no app or file names) with your PAI account, so it can later pick the best device for a task.',
+                      ),
+                      value: resourceSharing!.allowed,
+                      onChanged: resourceSharing!.saving
+                          ? null
+                          : resourceSharing!.set,
+                    ),
+                    if (resourceSharing!.error != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          PaiSpacing.lg,
+                          0,
+                          PaiSpacing.lg,
+                          PaiSpacing.sm,
+                        ),
+                        child: Text(
+                          resourceSharing!.error!,
+                          key: const ValueKey('resource-sharing-error'),
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.error,
                             fontSize: 12,

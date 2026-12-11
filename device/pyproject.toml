@@ -35,6 +35,10 @@ dependencies = [
 
     # Security and signed updates
     "cryptography>=42.0",
+
+    # Resource figures reported on the heartbeat (CPU, memory, battery, network). Optional at run time: without it
+    # the agent runs and reports nothing.
+    "psutil>=5.9",
 ]
 
 

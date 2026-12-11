@@ -699,11 +699,47 @@ async def get_device(
             "switches": {"remote_install": bool(row.allow_remote_install),
                          "remote_invoke": bool(row.allow_remote_invoke),
                          "log_streaming": bool(row.allow_log_streaming),
-                         "terminal": bool(row.allow_terminal)},
+                         "terminal": bool(row.allow_terminal),
+                         "resource_reporting": bool(row.allow_resource_reporting)},
+            "resource_profile": row.resource_profile,
+            "resources": (getattr(context, "device_resources", None).latest(device_id)
+                          if getattr(context, "device_resources", None) is not None else None),
             "plugins": [{"id": p.plugin_id, "version": p.version, "installed": bool(p.is_installed),
                          "enabled": bool(p.enabled_on_device)} for p in plugins],
         })
     return out
+
+
+@router.get("/devices/{device_id}/resources", dependencies=[Depends(get_current_admin)])
+async def get_device_resources(
+    device_id: str,
+    range: str = "24h",
+    context: PAIAppContext = Depends(get_app_context),
+    session: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """Resource history of a device: one point per stored bucket (averages and peaks of CPU, memory, GPU, network,
+    battery, PAI's own use), oldest first. ``range`` is 1h|24h|7d|10d (kept ``devices.resource_retention_days``)."""
+    from datetime import datetime, timedelta, timezone
+
+    ranges = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "10d": 10 * 86400}
+    if range not in ranges:
+        raise HTTPException(422, f"range must be one of {', '.join(ranges)}")
+    row = await DeviceRepository(session).get(device_id)
+    if row is None:
+        raise HTTPException(404, f"Device '{device_id}' not found")
+    service = getattr(context, "device_resources", None)
+    until = datetime.now(timezone.utc)
+    since = until - timedelta(seconds=ranges[range])
+    points = await service.history(device_id, since, until) if service is not None else []
+    return {
+        "device_id": device_id, "range": range, "sharing": bool(row.allow_resource_reporting),
+        "bucket_seconds": getattr(service, "bucket_seconds", None),
+        "retention_days": getattr(service, "retention_days", None),
+        "since": since.isoformat(), "until": until.isoformat(),
+        "profile": row.resource_profile,
+        "latest": service.latest(device_id) if service is not None else None,
+        "points": [{**p, "bucket_start": p["bucket_start"].isoformat()} for p in points],
+    }
 
 
 _HISTORY_RANGES = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "90d": 90 * 86400}
