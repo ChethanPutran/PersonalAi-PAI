@@ -119,6 +119,7 @@ memory:
     backend: chroma
     persist_directory: ./data/chroma
     collection_name: pai_memory
+    warm_embedder: true
     embeddings:
       provider: sentence_transformers
       model_name: sentence-transformers/all-MiniLM-L6-v2

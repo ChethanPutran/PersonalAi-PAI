@@ -5,6 +5,7 @@ import re
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
+import asyncio
 from typing import Any, Dict, Iterable, List, Optional
 
 from loguru import logger
@@ -509,6 +510,10 @@ class MemoryManager(Manager):
             span.set_attribute("initialized", initialized_ok)
             span.set_attribute("failures", failed)
 
+            if "vector_store" in initialized_ok and getattr(self.config.vector_store, "warm_embedder", False):
+                self._warm_task = asyncio.create_task(self.vector_store.warm(), name="vector_store.warm")
+                span.set_attribute("embedder_warmup", "started")
+
             logger.info(
                 "MemoryManager initialized ({} backends up, {} down: {})",
                 len(initialized_ok),
@@ -523,6 +528,13 @@ class MemoryManager(Manager):
     async def _on_shutdown(self) -> None:
         tracer = get_tracer()
         async with tracer.span("memory.shutdown"):
+            warm = getattr(self, "_warm_task", None)
+            if warm is not None and not warm.done():
+                warm.cancel()
+                try:
+                    await warm
+                except BaseException:                      # cancelled, or it failed: either way it is over
+                    pass
             for name, closer in [
                 ("short_term", self.short_term.shutdown),
                 ("long_term", self.long_term.shutdown),

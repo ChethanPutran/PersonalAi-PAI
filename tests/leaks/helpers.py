@@ -75,6 +75,7 @@ def isolated_config(tmp_path):
     c.memory.long_term.db_url = f"sqlite+aiosqlite:///{tmp_path / 'lt.db'}"
     c.memory.episodic.db_url = f"sqlite+aiosqlite:///{tmp_path / 'ep.db'}"
     c.memory.vector_store.persist_directory = str(tmp_path / "chroma")
+    c.memory.vector_store.warm_embedder = False          # no torch/model load in tests (config.yaml turns it on)
     c.memory.procedural.path = str(tmp_path / "proc.json")
     c.tracing.persist_dir = str(tmp_path / "traces")
     c.llm_cost.ledger_path = str(tmp_path / "llm_usage.jsonl")        # usage records must never reach the real ledger

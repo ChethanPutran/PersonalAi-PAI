@@ -63,3 +63,8 @@ Full results: [memory_isolation_deep_audit.md](memory_isolation_deep_audit.md) (
 - ISS-0060 CONFIRMED: the knowledge graph is write-only (`get_user_graph` has no caller); `clear_session(None)` clears every user's short-term records (reproduced), and a session id shared by two users clears both users' records.
 - There is no per-user purge of any memory store (not on user deletion, not on request).
 - Implementation status: Implemented with the defects above; the long-term store's multi-user correctness is NOT Verified.
+
+### Embedder warm-up (2026-12-11)
+
+The vector store loads its embedding model lazily, on the first `search`/`add` (`VectorStore._ensure_embedder`), because torch and the weights take seconds. Stored traces showed that first call as `vector_store.search` of 4 to 6 s (traces 0697b501, fd6ec4c9, 6409408c, 906c4313: the first request after each backend start; the dev stack restarts on every code change), which is what the "slow first memory query" (ISS-0205) was. It was not the SQL stores: `long_term.get_relevant` takes about 1 to 2 ms there. `memory.vector_store.warm_embedder` (default `false` in the schema, `true` in `config/config.yaml`; tests force it off in `isolated_config`) makes `MemoryManager._on_initialize` start `VectorStore.warm()` as a background task; shutdown cancels it; a failure is logged and the model loads on first use as before. Tests: `tests/memory/test_embedder_warmup.py`.
+

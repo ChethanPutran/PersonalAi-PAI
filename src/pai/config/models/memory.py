@@ -60,6 +60,10 @@ class VectorStoreConfig(BaseModel):
     backend: VectorStoreProvider = Field(default=VectorStoreProvider.CHROMA) 
     persist_directory: str = Field(default="./data/chroma")
     collection_name: str = Field(default="pai_memory")
+    # Load the embedding model in the background at startup instead of on the first search/add, which then waited
+    # 4 to 6 s for torch and the weights (traces 0697b501, fd6ec4c9: vector_store.search). Off by default: tests and
+    # tools that only touch the store should not pay for it.
+    warm_embedder: bool = Field(default=False)
     embeddings: EmbeddingConfig = EmbeddingConfig()
 
 
