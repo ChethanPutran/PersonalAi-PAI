@@ -106,7 +106,7 @@ prompts/
   chat/reply/       — versioned, current v1.7.0 (see its _meta.yaml)
   planning/goal_decomposition/  — versioned, current v1.3.4
   agent/react/      — versioned, current v1.2.0
-  admin/assistant/  — versioned, current v1.1.0
+  admin/assistant/  — versioned, current v1.2.0
 
 frontend/
   lib/

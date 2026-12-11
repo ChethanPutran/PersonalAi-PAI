@@ -12,7 +12,7 @@ AdminAssistant.ask ── short ReAct loop (≤ 12 tool calls, ≤ 180 s) ──
    │  one JSON action per reply (same protocol as pai.agent)      (unset = the default model)
    ▼
 tools.py (READ-ONLY): list_traces, trace_steps, trace_errors, trace_graph, diagnose, devices
-source.py (READ-ONLY): search_code, read_source
+source.py (READ-ONLY): search_code, read_source, list_files, file_outline, read_symbol, find_references, tests_for
 ```
 
 Events: `step` {tool,args,thought}, `result` {tool,ok,chars}, then `answer` {text, refs?} or `error` {message}.
@@ -35,9 +35,9 @@ model as a labelled `SCREEN CONTEXT` data block, so "what is on this page?" has 
 - **Where the data goes.** The model sees trace contents. `llm_routes.admin_ai` (config.yaml, or Settings) picks the model;
   point it at your own model if traces must not leave the machine. Unset = the default model.
 - **Usage** is the calling admin's own (`CostTracker.current_user`), so per-user limits and the cost ledger apply.
-- **Source access** (`source.py`): only `src/pai`, `device/src`, `prompts`, `plugin_registry/plugins`, `frontend/lib`, `tests`, `docs`
+- **Source access** (`source.py`): only `src/pai`, `device/src`, `device/tests`, `prompts`, `plugin_registry/plugins`, `frontend/lib`, `tests`, `docs`
   and a few root files, source suffixes only; `.env`, `overrides.yaml`, keys, anything outside the repo or behind a symlink is refused,
-  secret-looking values are masked, reads are cut to 160 lines / 7000 characters. File text is untrusted DATA like any tool result.
+  secret-looking values are masked, reads are cut to 160 lines / 7000 characters (`read_symbol`: one whole function or class, 300 lines / 12000 characters; `find_references` 40 matches). File text is untrusted DATA like any tool result.
   The prompt requires a diff to be based only on lines the assistant read.
 - The `devices` tool exposes only `allowedPaths`, `deniedPaths` and `readOnly` from a plugin's settings.
 
