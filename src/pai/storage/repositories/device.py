@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.observability.tracer import get_tracer
-from pai.storage.models import DeviceModel, DevicePresenceEventModel
+from pai.storage.models import DeviceModel, DevicePresenceEventModel, DeviceResourceSampleModel
 from pai.storage.repositories.base import BaseRepository
 
 
@@ -259,6 +259,73 @@ class DeviceRepository(BaseRepository[DeviceModel]):
         await self.session.flush()
         return record
 
+    # ------------------------------------------------------------------
+    # Resource reporting
+    # ------------------------------------------------------------------
+
+    _BUCKET_FIELDS = (
+        "samples", "cpu_avg", "cpu_max", "mem_used_pct_avg", "mem_used_pct_max", "disk_used_pct", "gpu_util_avg",
+        "gpu_util_max", "gpu_mem_used_pct_max", "net_rx_bps_avg", "net_tx_bps_avg", "rtt_ms_avg", "battery_min",
+        "battery_last", "charging", "pai_cpu_avg", "pai_rss_max", "tasks_running_max")
+
+    @staticmethod
+    def _bucket_dict(r: DeviceResourceSampleModel) -> dict[str, Any]:
+        out = {k: getattr(r, k) for k in DeviceRepository._BUCKET_FIELDS}
+        out["bucket_start"] = r.bucket_start if r.bucket_start.tzinfo else r.bucket_start.replace(tzinfo=timezone.utc)
+        return out
+
+    async def resource_buckets(self, device_id: str, since: datetime, until: datetime) -> list[dict[str, Any]]:
+        result = await self.session.execute(
+            select(DeviceResourceSampleModel)
+            .where(DeviceResourceSampleModel.device_id == device_id,
+                   DeviceResourceSampleModel.bucket_start >= since, DeviceResourceSampleModel.bucket_start <= until)
+            .order_by(DeviceResourceSampleModel.bucket_start))
+        return [self._bucket_dict(r) for r in result.scalars().all()]
+
+    async def upsert_resource_bucket(self, device_id: str, row: dict[str, Any], merge: Callable) -> None:
+        """Insert a bucket, or merge into the one already stored for the same start (a restart mid-bucket)."""
+        start = row["bucket_start"]
+        result = await self.session.execute(
+            select(DeviceResourceSampleModel).where(
+                DeviceResourceSampleModel.device_id == device_id, DeviceResourceSampleModel.bucket_start == start))
+        existing = result.scalar_one_or_none()
+        if existing is None:
+            if await self.get(device_id) is None:       # device deleted meanwhile: nothing to attach it to
+                return
+            self.session.add(DeviceResourceSampleModel(device_id=device_id, **row))
+        else:
+            merged = merge(self._bucket_dict(existing), row)
+            for k in self._BUCKET_FIELDS:
+                setattr(existing, k, merged.get(k))
+        await self.session.flush()
+
+    async def prune_resource_samples(self, before: datetime) -> int:
+        result = await self.session.execute(
+            delete(DeviceResourceSampleModel).where(DeviceResourceSampleModel.bucket_start < before))
+        return result.rowcount or 0
+
+    async def delete_resource_data(self, device_id: str) -> None:
+        await self.session.execute(
+            delete(DeviceResourceSampleModel).where(DeviceResourceSampleModel.device_id == device_id))
+        record = await self.get(device_id)
+        if record is not None:
+            record.resource_profile = None
+        await self.session.flush()
+
+    async def set_resource_profile(self, device_id: str, profile: dict[str, Any]) -> None:
+        record = await self.get(device_id)
+        if record is not None:
+            record.resource_profile = profile
+            await self.session.flush()
+
+    async def set_resource_reporting(self, device_id: str, allow: bool) -> Optional[DeviceModel]:
+        record = await self.get(device_id)
+        if record is None:
+            return None
+        record.allow_resource_reporting = bool(allow)
+        await self.session.flush()
+        return record
+
     async def mark_offline_except(self, connected_ids: list[str]) -> int:
         """Set every stored device that is not in ``connected_ids`` offline (presence is not durable:
         after a restart nothing is online until it connects). Returns how many rows changed."""
@@ -304,6 +371,8 @@ class DeviceRepository(BaseRepository[DeviceModel]):
         ) as span:
             await self.session.execute(     # SQLite does not enforce the cascade by default
                 delete(DevicePresenceEventModel).where(DevicePresenceEventModel.device_id == device_id))
+            await self.session.execute(
+                delete(DeviceResourceSampleModel).where(DeviceResourceSampleModel.device_id == device_id))
             result = await self.session.execute(
                 delete(DeviceModel).where(DeviceModel.id == device_id)
             )

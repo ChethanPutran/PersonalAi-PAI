@@ -39,6 +39,7 @@ from ..config import (
     RegisterRequest,
     ensure_writable_dir,
 )
+from ..resources import ResourceCollector
 from ..path_policy import PathPolicy, apply_roots_env, has_policy
 from ..plugin_config_store import PluginConfigStore
 from ..indexer import DocumentIndexer, enabled as index_enabled, policy_changed as index_policy_changed
@@ -139,7 +140,13 @@ class DeviceAgent:
         self._transfer_tasks: set[asyncio.Task] = set()
         # Live log channels (design: docs/channels-design.md). Fail closed: nothing streams until the backend reports the
         # owner's ``allow_log_streaming`` switch for THIS device (``connected`` / ``device.switches`` frames).
-        self.device_switches: Dict[str, bool] = {"allow_log_streaming": False, "allow_terminal": False}
+        self.device_switches: Dict[str, bool] = {"allow_log_streaming": False, "allow_terminal": False,
+                                                 "allow_resource_reporting": True}      # on by default; the owner can turn it off
+        self._active_tasks = 0
+        self._hb_sent_at: Optional[float] = None
+        self._rtt_ms: Optional[float] = None
+        self._resources = ResourceCollector(disk_path=self.config.state_dir if hasattr(self.config, "state_dir") else None,
+                                            tasks=lambda: self._active_tasks)
         # Live terminal for the owner (the backend opens it; fail closed until the owner's switch is reported).
         self.terminal = TerminalRunner(send=lambda frame: self.ws.send(frame),
                                        allowed=lambda: self.device_switches["allow_terminal"])
@@ -513,6 +520,9 @@ class DeviceAgent:
             return
 
         if msg_type == "heartbeat_ack":
+            if self._hb_sent_at is not None:
+                self._rtt_ms = round((time.perf_counter() - self._hb_sent_at) * 1000, 1)
+                self._hb_sent_at = None
             return
 
         # Plugin lifecycle commands.
@@ -542,7 +552,11 @@ class DeviceAgent:
 
         # Only an explicit invoke (or the legacy ``task`` envelope) runs a capability on this device.
         if msg_type in ("invoke", "task") and message.get("request_id") and message.get("capability"):
-            await self._handle_task(message)
+            self._active_tasks += 1
+            try:
+                await self._handle_task(message)
+            finally:
+                self._active_tasks -= 1
             return
 
         if msg_type == "device.presence":                 # another of the user's devices went online / offline
@@ -744,6 +758,11 @@ class DeviceAgent:
                 logger.info("Log streaming on this device: %s", "on" if allow else "off")
             if was and not allow:
                 await self.channels.stop_all("streaming turned off")
+        if "allow_resource_reporting" in raw:
+            allow_r = raw.get("allow_resource_reporting") is not False      # on unless the owner said off
+            if allow_r != self.device_switches["allow_resource_reporting"]:
+                logger.info("Resource reporting on this device: %s", "on" if allow_r else "off")
+            self.device_switches["allow_resource_reporting"] = allow_r
         if "allow_terminal" in raw:
             allow_t = raw.get("allow_terminal") is True
             was_t = self.device_switches["allow_terminal"]
@@ -990,17 +1009,22 @@ class DeviceAgent:
         ``last_seen`` stays fresh during reconnects.
         """
         heartbeat_failing = False
+        beat = 0
         while not self._stop.is_set():
             await asyncio.sleep(self.config.heartbeat_interval)
             try:
+                extra = await self._resource_extra(beat)
+                beat += 1
                 if self.ws.connected:
+                    self._hb_sent_at = time.perf_counter()
                     await self.ws.send({
                         "type": "heartbeat",
                         "device_id": self.device_id,
+                        **extra,
                     })
                     logger.debug("WS heartbeat sent")
                 else:
-                    await self.api.heartbeat(self.device_id)
+                    await self.api.heartbeat(self.device_id, extra)
                     logger.debug("HTTP heartbeat sent")
                 if heartbeat_failing:
                     logger.info("Heartbeat to the backend works again")
@@ -1010,6 +1034,28 @@ class DeviceAgent:
                 if not heartbeat_failing:               # once per outage, not every beat
                     logger.warning("Heartbeat to the backend failed (%s); will keep trying", exc)
                     heartbeat_failing = True
+
+    #: The static hardware profile is re-sent every this many heartbeats (the first beat always carries it).
+    PROFILE_EVERY_BEATS = 30
+
+    async def _resource_extra(self, beat: int) -> Dict[str, Any]:
+        """``resources`` (+ ``profile``) for this heartbeat while the owner shares them; {} otherwise. Measuring runs in
+        a thread and can never break the heartbeat."""
+        if not self.device_switches.get("allow_resource_reporting", True):
+            return {}
+        try:
+            sample = await asyncio.to_thread(self._resources.sample, self._rtt_ms)
+            if sample is None:
+                return {}
+            extra: Dict[str, Any] = {"resources": sample}
+            if beat % self.PROFILE_EVERY_BEATS == 0:
+                profile = await asyncio.to_thread(self._resources.profile)
+                if profile:
+                    extra["profile"] = profile
+            return extra
+        except Exception:
+            logger.debug("resource sample failed", exc_info=True)
+            return {}
 
     async def _sync_loop(self) -> None:
         """Run :meth:`_sync_once` on a fixed schedule until stopped.

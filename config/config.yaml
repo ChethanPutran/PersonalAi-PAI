@@ -233,6 +233,8 @@ devices:
   allow_remote_access: false
   allow_local_access: true
   allow_web_access: true
+  resource_retention_days: 10      # how long reported CPU/memory/battery/network history is kept (days)
+  resource_bucket_seconds: 300     # heartbeat samples are averaged into buckets of this size before they are stored
 
 
 # ============================================================

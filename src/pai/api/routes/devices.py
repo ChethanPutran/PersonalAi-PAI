@@ -294,6 +294,46 @@ async def set_log_streaming(
 
 
 # ============================================================
+# Resource reporting: may THIS device tell PAI its CPU / memory / battery / network figures? ON by default.
+# ============================================================
+
+class ResourceReportingUpdate(BaseModel):
+    allow_resource_reporting: bool
+
+
+@router.get("/{device_id}/resource-reporting")
+async def get_resource_reporting(
+    device_id: str, context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    device = await _owned_device(context, device_id, user_id)
+    return {"device_id": device.id, "name": device.name,
+            "allow_resource_reporting": bool(device.allow_resource_reporting)}
+
+
+@router.put("/{device_id}/resource-reporting")
+async def set_resource_reporting(
+    device_id: str, payload: ResourceReportingUpdate,
+    context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Turn resource reporting on or off for ONE of your devices (on by default; owner only; audited). Turning it off
+    stops the device sending and deletes the figures PAI kept for it."""
+    dm = context.orchestrator.device_manager
+    before = bool((await _owned_device(context, device_id, user_id)).allow_resource_reporting)
+    updated = await dm.set_resource_reporting(device_id, payload.allow_resource_reporting)
+    if updated is None:
+        raise HTTPException(404, "Device not found")
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.DEVICE_RESOURCE_REPORTING_CHANGED, user_id=user_id, device_id=device_id, allowed=True,
+        reason="resource reporting switch changed",
+        metadata={"before": before, "after": bool(updated.allow_resource_reporting)})
+    service = getattr(context, "device_resources", None)
+    if service is not None and not updated.allow_resource_reporting:
+        await service.forget(device_id, delete_stored=True)
+    return {"device_id": updated.id, "name": updated.name,
+            "allow_resource_reporting": bool(updated.allow_resource_reporting)}
+
+
+# ============================================================
 # Live terminal: may the owner open a shell on THIS device? (see pai.terminal)
 # ============================================================
 
@@ -454,6 +494,22 @@ async def clear_crash_reports(device_id: str, user_id: str = Depends(get_current
     return {"removed": _crash_store(context).clear(user_id, device_id)}
 
 
+async def _ingest_resources(context: PAIAppContext, device: Any, payload: Any) -> None:
+    """Hand the figures that came with a heartbeat to the resource service, if the owner shares them (the switch is
+    checked HERE, on the server, whatever the device believes). Never raises: bad figures must not break liveness."""
+    service = getattr(context, "device_resources", None)
+    if service is None or device is None or not isinstance(payload, dict):
+        return
+    if payload.get("resources") is None and payload.get("profile") is None:
+        return
+    if not getattr(device, "allow_resource_reporting", True):
+        return
+    try:
+        await service.ingest(device.id, payload.get("resources"), payload.get("profile"))
+    except Exception as exc:
+        logger.debug("resource sample of %s dropped: %s", device.id, exc)
+
+
 @router.post("/{device_id}/heartbeat")
 async def device_heartbeat(
     device_id: str,
@@ -469,6 +525,7 @@ async def device_heartbeat(
         raise HTTPException(status_code=404, detail="device not found")
     await dm.registry.heartbeat(device_id)           # refreshes last_seen: presence is judged on it
     await dm.update_status(device_id, status=DeviceStatus.ONLINE)
+    await _ingest_resources(context, device, payload)
     return {"status": "ok"}
 
 
@@ -636,6 +693,9 @@ async def dispatch_device_frame(
     elif ftype == DeviceMessageType.HEARTBEAT.value:
         await device_manager.registry.heartbeat(device_id)
         await device_manager.mark_seen(device_id)
+        extra = frame.model_extra or {}
+        if "resources" in extra or "profile" in extra:
+            await _ingest_resources(context, await device_manager.get(device_id), extra)
         await websocket.send_json({"type": "heartbeat_ack", "device_id": device_id})
 
     elif ftype == DeviceMessageType.RESULT.value:

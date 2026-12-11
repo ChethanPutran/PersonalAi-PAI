@@ -199,6 +199,12 @@ class DeviceModel(Base):
     # Live terminal: may the owner open a shell on THIS device from the app / admin panel? Off by default; owner only.
     allow_terminal: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0", nullable=False)
+    # Resource reporting: may THIS device tell PAI its CPU / memory / battery / network figures (for the admin view and,
+    # later, routing)? ON by default; the owner can turn it off (turning it off also deletes what was stored).
+    allow_resource_reporting: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="1", nullable=False)
+    # Static hardware profile the device last reported ({"cpu_model", "cores", "ram_total", "gpus", ...}); None = never.
+    resource_profile: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False,
@@ -230,6 +236,39 @@ class DevicePresenceEventModel(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     __table_args__ = (Index("ix_device_presence_device_at", "device_id", "at"),)
+
+
+class DeviceResourceSampleModel(Base):
+    """One time bucket (default 5 minutes) of a device's resource figures: averages and peaks of the heartbeat samples
+    that fell into it. Raw 20-second samples are never stored. Kept ``devices.resource_retention_days`` (default 10)."""
+
+    __tablename__ = "device_resource_samples"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False)
+    bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    samples: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Every figure is nullable: a device that cannot measure something leaves it empty (never a fake 0).
+    cpu_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    cpu_max: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    mem_used_pct_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    mem_used_pct_max: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    disk_used_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    gpu_util_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    gpu_util_max: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    gpu_mem_used_pct_max: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    net_rx_bps_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    net_tx_bps_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    rtt_ms_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    battery_min: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    battery_last: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    charging: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)         # at the end of the bucket
+    pai_cpu_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    pai_rss_max: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    tasks_running_max: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+    __table_args__ = (Index("ux_device_resource_bucket", "device_id", "bucket_start", unique=True),)
 
 
 class TrustedDeviceModel(Base):

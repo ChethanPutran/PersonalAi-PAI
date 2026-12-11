@@ -55,6 +55,9 @@ MIGRATIONS: List[AddColumn] = [
     AddColumn("devices", "allow_log_streaming", "BOOLEAN NOT NULL DEFAULT 0"),
     # live terminal: the owner may open a shell on this device (off by default)
     AddColumn("devices", "allow_terminal", "BOOLEAN NOT NULL DEFAULT 0"),
+    # resource reporting (ON by default: existing devices start sharing; the owner can switch it off)
+    AddColumn("devices", "allow_resource_reporting", "BOOLEAN NOT NULL DEFAULT 1"),
+    AddColumn("devices", "resource_profile", "JSON"),
     # managed cloud server compute quota (seconds run this month; an admin's hours limit, NULL = default)
     AddColumn("managed_servers", "usage_month", "VARCHAR(7)"),
     AddColumn("managed_servers", "usage_seconds", "INTEGER NOT NULL DEFAULT 0"),
@@ -70,6 +73,7 @@ def _ddl_for(ddl: str, dialect: str) -> str:
         return ddl
     if dialect == "postgresql":
         return (ddl.replace("DEFAULT 0", "DEFAULT FALSE")
+                   .replace("DEFAULT 1", "DEFAULT TRUE")
                    .replace("DATETIME", "TIMESTAMP")
                    .replace("REAL", "DOUBLE PRECISION"))
     raise ValueError(f"no schema upgrade support for dialect {dialect!r}")

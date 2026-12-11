@@ -85,6 +85,8 @@ def create_lifespan(config: Config, context: PAIAppContext):
             await context.agents.initialize()
         if getattr(context, "watches", None) is not None:
             await context.watches.start()
+        if getattr(context, "device_resources", None) is not None:
+            await context.device_resources.start()
         if getattr(context, "transfers", None) is not None:
             await context.transfers.start()
         if getattr(context, "channels", None) is not None:
@@ -166,6 +168,8 @@ def create_lifespan(config: Config, context: PAIAppContext):
             await run_step(report, "managed_servers", context.managed_servers.shutdown, timeout=5.0)
         if getattr(context, "watches", None) is not None:
             await run_step(report, "watches", context.watches.shutdown, timeout=5.0)
+        if getattr(context, "device_resources", None) is not None:
+            await run_step(report, "device_resources", context.device_resources.shutdown, timeout=5.0)
         if getattr(context, "agents", None) is not None:
             await run_step(report, "agents", context.agents.shutdown, timeout=10.0)
 

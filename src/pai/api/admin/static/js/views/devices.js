@@ -1,7 +1,8 @@
 // Devices — list from /system/admin/data; Disconnect (live devices) and Delete, exactly as the legacy page.
 import { h, clear, patchInto } from '../dom.js';
 import { btn, statusChip, confirmDialog, errorState, pageHead, modal } from '../ui.js';
-import { barChart } from '../charts.js';
+import { barChart, lineChart } from '../charts.js';
+import { downsample, chartSpecs, fmtBytes, fmtRate, fmtPct } from '../device_resources.js';
 import { api } from '../api.js';
 import { fmtDateTime, humanDuration } from '../format.js';
 
@@ -12,6 +13,7 @@ function openTerminal(d) {
 }
 
 const RANGES = [['1h', '1 hour'], ['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days']];
+const RES_RANGES = [['1h', '1 hour'], ['24h', '24 hours'], ['7d', '7 days'], ['10d', '10 days']];
 const REASONS = { connected: 'connected', disconnected: 'connection closed', heartbeat_timeout: 'no heartbeat', backend_restart: 'backend restarted', registered: 'registered' };
 
 function kv(rows) {
@@ -42,10 +44,48 @@ async function openDetail(d, ctx) {
   const info = h('div', {}, h('div', { class: 'empty-inline' }, 'Loading…'));
   const histBox = h('div', {});
   let range = '24h';
+  let resRange = '24h';
+  const resBox = h('div', {});
+  const resSel = h('select', { 'aria-label': 'Resources range', onchange: (e) => { resRange = e.target.value; loadResources(); } },
+    RES_RANGES.map(([v, l]) => h('option', { value: v, selected: v === resRange }, `Last ${l}`)));
   const rangeSel = h('select', { 'aria-label': 'History range', onchange: (e) => { range = e.target.value; loadHistory(); } },
     RANGES.map(([v, l]) => h('option', { value: v, selected: v === range }, `Last ${l}`)));
   const m = modal({ title: `Device: ${d.name || d.id}`, wide: true, actions: [btn('Close', { onclick: () => m.close() })],
-    body: h('div', {}, info, h('h3', {}, 'History'), h('div', { class: 'row' }, rangeSel), histBox) });
+    body: h('div', {}, info, h('h3', {}, 'Resources'), h('div', { class: 'row' }, resSel), resBox, h('h3', {}, 'History'), h('div', { class: 'row' }, rangeSel), histBox) });
+
+  async function loadResources() {
+    clear(resBox); resBox.append(h('div', { class: 'empty-inline' }, 'Loading…'));
+    try {
+      const x = await api('GET', `/system/devices/${encodeURIComponent(d.id)}/resources?range=${resRange}`);
+      clear(resBox);
+      if (!x.sharing) { resBox.append(h('div', { class: 'empty-inline' }, 'The owner turned off resource sharing for this device, so nothing is collected.')); return; }
+      const l = x.latest, p = x.profile || {};
+      const gpus = l ? l.gpus || [] : [];
+      resBox.append(
+        l ? kv([
+          ['Reported', `${fmtDateTime(l.received_at)}${l.stale ? ' (stale: no recent heartbeat with figures)' : ''}`],
+          ['CPU', `${fmtPct(l.cpu.percent)}${l.cpu.load1 != null ? ` · load ${Math.round(l.cpu.load1 * 100) / 100}` : ''}${l.cpu.cores ? ` · ${l.cpu.cores} cores` : ''}`],
+          ['Memory', l.memory.total ? `${fmtPct(l.memory.used_pct)} of ${fmtBytes(l.memory.total)} (${fmtBytes(l.memory.available)} free)` : null],
+          ['Disk', l.disk.total ? `${fmtPct(l.disk.used_pct)} of ${fmtBytes(l.disk.total)} (${fmtBytes(l.disk.free)} free)` : null],
+          ...gpus.map((g, i) => [`GPU ${i + 1}`, `${g.name || 'GPU'} · ${fmtPct(g.util)} · ${fmtBytes(g.mem_used)} / ${fmtBytes(g.mem_total)}`]),
+          ['Network', `${l.network.kind}${l.network.metered ? ' (metered)' : ''} · down ${fmtRate(l.network.rx_bps)} · up ${fmtRate(l.network.tx_bps)}${l.network.rtt_ms != null ? ` · ${Math.round(l.network.rtt_ms)} ms to PAI` : ''}`],
+          ['Battery', l.battery ? `${fmtPct(l.battery.percent)}${l.battery.charging ? ' charging' : ''}${l.battery.power_save ? ' · power saver' : ''}` : null],
+          ['Thermal', l.thermal],
+          ['PAI itself', `CPU ${fmtPct(l.pai.cpu_percent)} · memory ${fmtBytes(l.pai.rss)}${l.pai.tasks_running != null ? ` · ${l.pai.tasks_running} task(s) running` : ''}`]])
+          : h('div', { class: 'empty-inline' }, 'No figures received since the backend started.'),
+        p.cpu_model || p.ram_total ? h('div', { class: 'faint' }, `Hardware: ${[p.cpu_model, p.cores ? `${p.cores} cores` : null, p.ram_total ? `${fmtBytes(p.ram_total)} RAM` : null, p.os, p.has_battery ? 'battery' : null].filter(Boolean).join(' · ')}`) : null);
+      const pts = downsample(x.points, 72);
+      if (!pts.length) { resBox.append(h('div', { class: 'empty-inline' }, `No stored history for this period yet (kept ${x.retention_days} days, one point per ${Math.round((x.bucket_seconds || 300) / 60)} min).`)); return; }
+      for (const spec of chartSpecs(pts)) {
+        const sc = spec.scale || 1;
+        resBox.append(h('h4', {}, spec.title), lineChart({
+          labels: spec.points.map((q) => new Date(q.bucket_start).toLocaleString([], { hour12: false, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })),
+          titles: spec.points.map((q) => fmtDateTime(q.bucket_start)), ariaLabel: spec.title,
+          series: spec.series.map((se, i) => ({ name: se.name, cls: `ch-s${i}`, values: spec.points.map((q) => (q[se.key] == null ? 0 : q[se.key] * sc)) })),
+          fmt: (v) => `${Math.round(v * 10) / 10} ${spec.unit}` }));
+      }
+    } catch (e) { clear(resBox); resBox.append(errorState(e, loadResources)); }
+  }
 
   async function loadHistory() {
     clear(histBox); histBox.append(h('div', { class: 'empty-inline' }, 'Loading…'));
@@ -84,12 +124,13 @@ async function openDetail(d, ctx) {
         ['Hostname', x.hostname], ['App version', x.app_version], ['Runtime', x.runtime_version]]),
       h('h4', {}, 'Owner switches'),
       kv([['Remote install', onOff((x.switches || {}).remote_install)], ['Remote invoke', onOff((x.switches || {}).remote_invoke)],
-        ['Log streaming', onOff((x.switches || {}).log_streaming)], ['Terminal', onOff((x.switches || {}).terminal)]]),
+        ['Log streaming', onOff((x.switches || {}).log_streaming)], ['Resource sharing', onOff((x.switches || {}).resource_reporting)], ['Terminal', onOff((x.switches || {}).terminal)]]),
       h('h4', {}, `Plugins (${(x.plugins || []).length})`),
       (x.plugins || []).length ? h('div', {}, x.plugins.map((p) => h('span', { class: 'chip', style: 'margin:2px' }, `${p.id} ${p.version}${p.installed ? '' : ' (not installed)'}${p.enabled ? '' : ' · disabled'}`))) : h('span', { class: 'faint' }, 'none'),
       h('h4', {}, `Capabilities (${(x.capabilities || []).length})`),
       (x.capabilities || []).length ? h('div', { class: 'faint' }, x.capabilities.join(', ')) : h('span', { class: 'faint' }, 'none reported'));
   } catch (e) { clear(info); info.append(errorState(e, () => { m.close(); openDetail(d, ctx); })); }
+  loadResources();
   loadHistory();
 }
 

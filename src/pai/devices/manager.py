@@ -61,6 +61,7 @@ class DeviceManager(Manager):
         self._connections: Dict[str, DeviceConnection] = {}
         self._capability_router: Any = None
         self._activity_hooks: List[Callable[[str], None]] = []
+        self.resource_service: Any = None        # DeviceResourceService (set by app_context): told when a device is deleted
 
     def on_activity(self, hook: Callable[[str], None]) -> None:
         """Call ``hook(device_id)`` whenever work is sent to a device (the managed-server idle timer listens)."""
@@ -182,6 +183,7 @@ class DeviceManager(Manager):
                         allow_remote_invoke=bool(r.allow_remote_invoke),
                         allow_log_streaming=bool(r.allow_log_streaming),
                         allow_terminal=bool(r.allow_terminal),
+                        allow_resource_reporting=bool(r.allow_resource_reporting),
                     )
                     await self.registry.register(info)
                     loaded.append({
@@ -481,7 +483,8 @@ class DeviceManager(Manager):
     def device_switches(device: Any) -> Dict[str, bool]:
         """The per-device switches the device itself enforces (``connected`` / ``device.switches`` frames)."""
         return {"allow_log_streaming": bool(getattr(device, "allow_log_streaming", False)),
-                "allow_terminal": bool(getattr(device, "allow_terminal", False))}
+                "allow_terminal": bool(getattr(device, "allow_terminal", False)),
+                "allow_resource_reporting": bool(getattr(device, "allow_resource_reporting", True))}
 
     async def set_log_streaming(self, device_id: str, allow: bool) -> Optional[DeviceInfo]:
         """Gate B for live log channels. Persisted first, mirrored in memory, pushed to the device right away.
@@ -501,6 +504,26 @@ class DeviceManager(Manager):
             if await self.is_connected(device_id):
                 await self.send(device_id, {"type": "device.switches",
                                             "device_switches": {"allow_log_streaming": bool(record.allow_log_streaming)}})
+        except Exception as exc:
+            logger.debug("switch push to {} failed: {}", device_id, exc)
+        return device
+
+    async def set_resource_reporting(self, device_id: str, allow: bool) -> Optional[DeviceInfo]:
+        """The owner's switch for resource reporting (ON by default). Persisted first, mirrored in memory and pushed to
+        the device right away so it stops (or starts) sending. The caller (the API route) has checked ownership."""
+        async def _do(session: AsyncSession):
+            return await DeviceRepository(session).set_resource_reporting(device_id, allow)
+
+        record = await self._with_session(_do)
+        if record is None:
+            return None
+        device = await self.registry.get(device_id)
+        if device is not None:
+            device.allow_resource_reporting = bool(record.allow_resource_reporting)
+        try:
+            if await self.is_connected(device_id):
+                await self.send(device_id, {"type": "device.switches", "device_switches": {
+                    "allow_resource_reporting": bool(record.allow_resource_reporting)}})
         except Exception as exc:
             logger.debug("switch push to {} failed: {}", device_id, exc)
         return device
@@ -546,6 +569,8 @@ class DeviceManager(Manager):
                 )
                 span.set_attribute("db_delete_failed", True)
 
+            if self.resource_service is not None:
+                await self.resource_service.forget(device_id)        # the rows went with the device row
             removed = await self.registry.unregister(device_id)
             await self._publish(EventType.DEVICE_UNREGISTERED, {
                 "device_id": device_id,

@@ -12,7 +12,7 @@
 | Owner | Device management |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
-| Related Documents | [device_architecture.md](device_architecture.md) |
+| Related Documents | [device_architecture.md](device_architecture.md), [resource_reporting.md](resource_reporting.md) |
 | Related ADRs | none yet |
 | Implementation References | `storage/models.py` (`DevicePresenceEventModel`), `storage/repositories/device.py` (`_record_presence`, `presence_events`, `presence_before`), `devices/presence_history.py`, routes `GET /system/devices/{id}` and `GET /system/devices/{id}/history`, `api/admin/static/js/views/devices.js` |
 
@@ -41,7 +41,7 @@ Non-goals: CPU/memory load samples (this is availability only), alerts, a per-us
 
 ## 5. Known Limitations
 
-- No retention limit: rows grow with every reconnect (one device that flaps produces many).
+- No retention limit: rows grow with every reconnect (one device that flaps produces many). (Resource figures, by contrast, have a configurable retention: see [resource_reporting.md](resource_reporting.md).)
 - After a backend crash the offline event is stamped at the next start, not at the crash.
 - Presence is recorded only when something calls the manager; a device with no connection that is read nowhere is
   expired lazily (`_expire_stale_presence`), so its offline event may be late.

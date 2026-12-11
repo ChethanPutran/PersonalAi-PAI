@@ -332,10 +332,10 @@ class APIClient:
         )
         return r.json()
 
-    async def heartbeat(self, device_id: str) -> None:
-        # Backend endpoint is unauthenticated; still fine to send the header.
+    async def heartbeat(self, device_id: str, extra: Optional[Dict[str, Any]] = None) -> None:
+        # ``extra`` carries the optional ``resources`` / ``profile`` figures (only while the owner shares them).
         await self._request(
-            "POST", f"/devices/{device_id}/heartbeat", json={}
+            "POST", f"/devices/{device_id}/heartbeat", json=extra or {}
         )
 
     # ------------------------------------------------------------------

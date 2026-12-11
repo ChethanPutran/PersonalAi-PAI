@@ -1,5 +1,6 @@
 import 'remote_access.dart';
 import 'connection_liveness.dart';
+import 'resource_reporter.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -89,12 +90,20 @@ Timer? _heartbeatWatchdog;
   /// (fail closed until the backend has said what is allowed).
   final RemoteAccessController remoteAccess;
 
+  /// CPU / memory / battery / network figures attached to the heartbeat while the owner's
+  /// `allow_resource_reporting` switch is on (default on).
+  final ResourceReporter resources;
+
+  DateTime? _heartbeatSentAt;
+
   DeviceConnectionService({
     required this.baseUrl,
     required this.deviceId,
     this.token,
     RemoteAccessController? remoteAccess,
-  }) : remoteAccess = remoteAccess ?? RemoteAccessController();
+    ResourceReporter? resources,
+  })  : remoteAccess = remoteAccess ?? RemoteAccessController(),
+        resources = resources ?? ResourceReporter();
 
   DeviceConnectionState get state => _state;
   bool get isConnected => _state == DeviceConnectionState.connected;
@@ -335,6 +344,10 @@ _heartbeatWatchdog = null;
       final type = DeviceMessageType.fromWire(wire);
 
       if (type == null) {
+        if (wire == 'device.switches') {
+          // The owner changed a per-device switch (today: resource sharing): effective immediately.
+          resources.applySwitches(message['device_switches']);
+        }
         if (wire == 'device.remote_access') {
           // The owner changed what other devices may do to this one: effective immediately.
           remoteAccess.applyFrame(message['remote_access']);
@@ -355,6 +368,8 @@ _heartbeatWatchdog = null;
           debugPrint('[DeviceConnection] Backend handshake: $message');
           _consecutiveFailures = 0;
           remoteAccess.applyFrame(message['remote_access']);
+          resources.applySwitches(message['device_switches']);
+          resources.connectionStarted();
           // NEW: let the app react. Previously this branch was handled only
           // locally, so PaiApp._handleDeviceMessage's `case 'connected'`
           // — and the reconcile it triggers — never ran.
@@ -378,6 +393,12 @@ _heartbeatWatchdog = null;
 
         case DeviceMessageType.heartbeatAck:
           debugPrint('[DeviceConnection] Heartbeat ack: $message');
+          final sentAt = _heartbeatSentAt;
+          if (sentAt != null) {
+            resources.lastRttMs =
+                DateTime.now().difference(sentAt).inMicroseconds / 1000.0;
+            _heartbeatSentAt = null;
+          }
           break;
 
         case DeviceMessageType.error:
@@ -688,10 +709,13 @@ void _startHeartbeat() {
     (_) async {
       if (!isConnected) return;
       try {
+        final extra = await resources.heartbeatFields(); // empty when sharing is off / not measurable
+        _heartbeatSentAt = DateTime.now();
         await send({
           'type': DeviceMessageType.heartbeat.wire,
           'device_id': deviceId,
           'timestamp': DateTime.now().toUtc().toIso8601String(),
+          ...extra,
         });
       } catch (e) {
         debugPrint('[DeviceConnection] Heartbeat failed: $e');

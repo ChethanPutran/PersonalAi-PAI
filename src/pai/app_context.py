@@ -82,6 +82,7 @@ class PAIAppContext:
     channels: Optional[Any] = None                 # ChannelService: live log channels, started by the user in the app (pai.channels)
     crash_reports: Optional[Any] = None            # CrashReportStore: redacted tracebacks devices upload after a crash
     notes: Optional[Any] = None                    # NoteStore: the user's notes, read-only through GET /notes (pai.notes)
+    device_resources: Optional[Any] = None         # DeviceResourceService: CPU/memory/battery/network figures devices report (pai.devices.resources)
     watches: Optional[Any] = None                  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
     updates: Optional[object] = None               # pai.updates.UpdateService (automatic updates)
     model_registry: Optional[ModelRegistry] = None  # config/models.yaml (capabilities + prices)
@@ -357,6 +358,13 @@ def create_app_context(config: Config) -> PAIAppContext:
         finished_retention_days=config.watch.finished_retention_days,
         notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager))
 
+    # Resource figures devices report on their heartbeat: latest sample in memory, averaged buckets in the database.
+    from pai.devices.resources import DeviceResourceService
+    device_resources = DeviceResourceService(
+        database.sessionmaker, bucket_seconds=config.devices.resource_bucket_seconds,
+        retention_days=config.devices.resource_retention_days)
+    device_manager.resource_service = device_resources
+
     # File transfer between the user's devices (relayed, resumable, checked on both ends). Asks the user first.
     from pathlib import Path as _Path
     from pai.transfer.service import TransferService
@@ -507,6 +515,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         agents=agent_runtime,
         admin_ai=admin_ai,
         watches=watch_service,
+        device_resources=device_resources,
         notes=note_store,
         crash_reports=CrashReportStore(_Path("data/crash_reports")),
         transfers=transfer_service,

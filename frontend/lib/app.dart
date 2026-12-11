@@ -10,6 +10,8 @@ import 'transfer/transfer_tracker.dart';
 import 'cloud_server/cloud_server.dart';
 import 'channels/channel_api.dart';
 import 'channels/log_streaming.dart';
+import 'device/resource_reporter.dart';
+import 'device/resource_sharing.dart';
 import 'terminal/terminal_api.dart';
 import 'ui/terminal/open_terminal.dart';
 import 'ui/channels/start_log_sheet.dart';
@@ -127,6 +129,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   /// [RemoteAccessController]) and the device-side handling of install requests.
   RemoteAccessController? _remoteAccess;
   HttpChannelApi? _channelApi;             // live logs (lib/channels): started only by the user, from the Agents screen
+  ResourceSharingController? _resourceSharing;   // this device's "Share resource usage" switch
   LogStreamingController? _logStreaming;   // this device's "Allow log streaming" switch
   HttpTerminalApi? _terminalApi;           // live terminal (lib/terminal): opened only by the user, with their password
   RemoteLifecycle? _remoteLifecycle;
@@ -395,6 +398,11 @@ if (context == null || !mounted) {
       final terminalApi = HttpTerminalApi(api);
       final logStreaming = LogStreamingController(api: channelApi, deviceId: id);
       unawaited(logStreaming.refresh());
+      _resourceSharing?.dispose();
+      final resourceReporter = ResourceReporter();
+      final resourceSharing = ResourceSharingController(
+          api: ResourceSharingApi(api), deviceId: id, reporter: resourceReporter);
+      unawaited(resourceSharing.refresh());
 
       // WebSocket.
       final connection = DeviceConnectionService(
@@ -402,6 +410,7 @@ if (context == null || !mounted) {
         deviceId: id,
         token: auth.token,
         remoteAccess: remoteAccess,
+        resources: resourceReporter,
       );
 
       // Restore chat session (if any) so that the user can see their
@@ -545,6 +554,7 @@ if (context == null || !mounted) {
         _channelApi = channelApi;
         _terminalApi = terminalApi;
         _logStreaming = logStreaming;
+        _resourceSharing = resourceSharing;
         _remoteLifecycle = remoteLifecycle;
         _dispatcher = dispatcher;
         _chatService = chatService;
@@ -1189,6 +1199,8 @@ Future<void> _refreshDevicesAfterConnect() async {
     _remoteAccess = null;
     _logStreaming?.dispose();
     _logStreaming = null;
+    _resourceSharing?.dispose();
+    _resourceSharing = null;
     _channelApi = null;
     _terminalApi = null;
     api.deviceId = null;
@@ -1430,6 +1442,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         currentDeviceId: deviceId,
         remoteAccess: _remoteAccess,
         logStreaming: _logStreaming,
+        resourceSharing: _resourceSharing,
         account: _accountService,
         onLogout: _logout,
         serverSection: _serverSection(signedIn: true),

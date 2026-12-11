@@ -7,6 +7,7 @@ import com.pai.agent.accessibility.OverlayApproval
 import com.pai.agent.accessibility.OverlayHub
 import com.pai.agent.accessibility.OverlayState
 import com.pai.agent.bridge.PluginChannel
+import com.example.pai_mobile.resources.ResourceProbe
 import com.example.pai_mobile.update.UpdateInstaller
 import com.pai.agent.permissions.PermissionManager
 import io.flutter.embedding.android.FlutterActivity
@@ -69,6 +70,9 @@ class MainActivity : FlutterActivity() {
             }
         }
         OverlayHub.channel = overlay
+        // Resource figures for the backend (Dart side: lib/device/resource_reporter.dart)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ResourceProbe.CHANNEL)
+            .setMethodCallHandler(ResourceProbe(applicationContext))
         // App self-update (PackageInstaller): Dart side is lib/updates/update_installer.dart
         val updateChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

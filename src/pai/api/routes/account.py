@@ -230,6 +230,7 @@ async def my_devices(context: PAIAppContext = Depends(get_app_context),
             "allow_remote_invoke": bool(d.allow_remote_invoke),
             "allow_log_streaming": bool(d.allow_log_streaming),
             "allow_terminal": bool(d.allow_terminal),
+            "allow_resource_reporting": bool(d.allow_resource_reporting),
         })
     out.sort(key=lambda x: (not x["connected"], x["name"].lower()))
     return {"devices": out}
