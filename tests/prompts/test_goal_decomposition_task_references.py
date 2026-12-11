@@ -12,7 +12,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.3.2"
+    assert t.version == "v1.3.3"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)                           # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
@@ -72,3 +72,18 @@ def test_the_prompt_teaches_all_entries_of_a_listing_for_read_many():
     on = _get().render(task_references=True, **BASE)
     assert '"path": "/entries/*"' in on and "files.read_many" in on
     assert "/entries/*" not in _get().render(task_references=False, **BASE)
+
+
+def test_what_does_not_change_between_requests_comes_first_so_the_model_server_can_cache_it():
+    """Trace 6faad075: 8.3k prompt tokens were prefilled on every call. Measured on the local model: 4.4 s with the old order,
+    3.0 s when the unchanging text leads (prefix cache). Only the goal, time, capabilities, memory, devices and the plan
+    correction vary, and they all come after the long static part."""
+    t = _get()
+    base = {**BASE, "task_references": True}
+    a = t.render(**{**base, "goal": "find logs", "current_time": "T1", "capabilities_block": "CAPS A"})
+    b = t.render(**{**base, "goal": "take a photo", "current_time": "T2", "capabilities_block": "CAPS B", "memory_block": "m"})
+    common = 0
+    while common < min(len(a), len(b)) and a[common] == b[common]:
+        common += 1
+    assert common / len(a) > 0.9, f"only {common} of {len(a)} characters lead without change"
+    assert a.rstrip().endswith("]") and a.index("## OUTPUT FORMAT") > a.index("## USER GOAL")   # the output format still comes last
