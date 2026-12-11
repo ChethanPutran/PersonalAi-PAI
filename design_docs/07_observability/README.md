@@ -31,6 +31,7 @@ carries cost on LLM events.
 | [failure_analysis.md](failure_analysis.md) (PAI-OBS-003) | `pai.causal`: graph, diagnose, replay, proposals, `/why` | Approved (as built) | Implemented (Verified, 56 passed) |
 | [redaction_and_sensitive_data.md](redaction_and_sensitive_data.md) (PAI-OBS-004) | secret redaction, per-capability masking | Approved (as built) | Partially Implemented (error text unredacted) |
 | [admin_ai_assistant.md](admin_ai_assistant.md) (PAI-OBS-005) | admin Ask AI | Approved (as built) | Implemented (Verified, 27 passed) |
+| [code_review.md](code_review.md) (PAI-OBS-008) | overnight model review of a codebase (dev-only, admin tab + CLI) | Approved (as built) | Implemented (Verified) |
 | [trace_diagnostics.md](trace_diagnostics.md) (PAI-OBS-007) | tool-result modes, repeat warning, failure fields, code references for admin_ai | Approved (as built) | Implemented (Verified) |
 | [logging_and_health.md](logging_and_health.md) (PAI-OBS-006) | Loguru, resource monitor, system stats, health | Approved (as built) | Partially Implemented (not covered by tests run here) |
 

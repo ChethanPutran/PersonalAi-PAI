@@ -16,6 +16,7 @@ row marked Covered means "a document discusses this path", not "the design is co
 | Item | Primary design docs | Also mentioned in | State |
 |---|---|---|---|
 | `src/pai/admin_ai` | [PAI-OBS-005](07_observability/admin_ai_assistant.md), [PAI-OBS-000](07_observability/README.md) | - | Covered |
+| `src/pai/code_review` | [PAI-OBS-008](07_observability/code_review.md) | - | Covered |
 | `src/pai/agent` | [PAI-AGT-003](11_agents_and_automation/computer_control_contract.md), [PAI-AGT-000](11_agents_and_automation/README.md), [PAI-AGT-005](11_agents_and_automation/legacy_agents.md), [PAI-AGT-001](11_agents_and_automation/react_agent_runtime.md) | [PAI-AGT-002](11_agents_and_automation/agent_tools_and_safety.md), [PAI-AGT-007](11_agents_and_automation/agent_loop_bounds_audit.md), [PAI-API-001](09_api_and_server/app_factory_and_lifespan.md), [PAI-DEV-006](03_device_management/device_agent_package.md), [PAI-FND-006](00_project_foundation/capability_map_status.md) | Covered |
 | `src/pai/agent_runtime.py` | [PAI-DEV-006](03_device_management/device_agent_package.md), [PAI-API-001](09_api_and_server/app_factory_and_lifespan.md) | - | Covered |
 | `src/pai/agents` | [PAI-AGT-000](11_agents_and_automation/README.md), [PAI-AGT-005](11_agents_and_automation/legacy_agents.md) | - | Covered |

@@ -29,6 +29,7 @@ export const ROUTES = [
   { group: 'Develop' },
   { id: 'playground', label: 'Playground', ic: 'flask', title: 'Playground', mod: 'playground' },
   { id: 'llmtest', label: 'LLM Test', ic: 'chat', title: 'LLM Test', mod: 'llm_test' },
+  { id: 'codereview', label: 'Code Review', ic: 'code', title: 'Code Review', mod: 'code_review', dev: true },
   { id: 'resources', label: 'Resources', ic: 'cpu', title: 'Resources', mod: 'resources' },
   { id: 'raw', label: 'Raw JSON', ic: 'code', title: 'Raw JSON', mod: 'raw' },
 ];
@@ -100,7 +101,7 @@ function renderShell() {
   clear(root);
   const nav = h('nav', { class: 'nav', 'aria-label': 'Primary' }, ROUTES.map((r) => r.group
     ? h('div', { class: 'nav-label' }, r.group)
-    : h('a', { class: 'nav-item', href: `#/${r.id}`, 'data-view': r.id, 'data-route': r.id, title: r.label },
+    : h('a', { class: 'nav-item', href: `#/${r.id}`, 'data-view': r.id, 'data-route': r.id, title: r.label, hidden: r.dev ? true : null, 'data-dev': r.dev ? '1' : null },
       icon(r.ic), h('span', { class: 'label' }, r.label), r.badge ? h('span', { class: `nav-badge${r.hot ? ' hot' : ''}`, 'data-badge': r.badge, id: `count-${r.id}` }) : null)));
   const sidebar = h('aside', { class: 'sidebar', id: 'sidebar' },
     h('div', { class: 'brand' }, reactor(), h('div', { class: 'brand-text' }, h('span', { class: 'brand-name' }, 'PAI'), h('span', { class: 'brand-sub' }, 'Admin console'))),
@@ -189,6 +190,7 @@ function startLive() {
   const poll = async () => {
     try {
       const o = await get('/admin/overview');
+      document.querySelectorAll('[data-dev]').forEach((a) => { a.hidden = !o.dev_tools_enabled; });          // dev-only tabs (the server enforces it)
       store.set({ activeTasks: o.active_tasks, activeDags: o.active_dags, devTools: !!o.dev_tools_enabled, env: (o.test_capabilities_enabled || o.dev_tools_enabled) ? `dev · ${[o.test_capabilities_enabled && 'test caps', o.dev_tools_enabled && 'plugin lab'].filter(Boolean).join(' + ')}` : 'production' });
     } catch (e) { if (e.status !== 401 && e.status !== 403) console.error('[admin] overview poll failed', e); }
   };

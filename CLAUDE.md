@@ -455,6 +455,12 @@ Things that bit before, so they do not come back:
 - Tool output is untrusted DATA (guarded, boundary-wrapped, bounded). The model is `llm_routes.admin_ai` (unset = the default model): trace contents go to that model, so point it at your own if they must stay local. Prompt: `prompts/admin/assistant`.
 - Tests: `.venv/bin/python -m pytest tests/admin/test_admin_ai.py tests/prompts/test_admin_assistant_prompt.py -q`; `node --test tests/admin/js/ai_chat.test.mjs`.
 
+## Code review (overnight model review of a codebase)
+
+- `src/pai/code_review/` (see its README; design `design_docs/07_observability/code_review.md`, PAI-OBS-008): discover files, split into chunks (ast for Python), review each chunk with the model, drop findings whose quoted code is not in the file, check each survivor against its whole function and other uses, write `report.md|json` and `issues.md`. Resumable (chunk id = path + lines + code hash), bounded, circuit-breaks a dead model. The engine modules import nothing from the PAI runtime, so the same code reviews any repo; `service.py` and `api/routes/dev_code_review.py` are the only PAI wiring.
+- **Dev tools only**: every `/system/dev/code-review/*` route is 404 unless `admin.dev_tools` (or `PAI_ADMIN_DEV_TOOLS=1`) AND `app.environment == "development"`, and admin only (same gate as the Plugin Lab). Admin panel: Develop, Code Review. Roots: the repo PAI runs from plus `PAI_CODE_REVIEW_ROOTS`. The model is `llm_routes.admin_ai`; calls count as the starting admin's usage. Never edits the reviewed code.
+- Terminal: `pai-code-review run|resume|report` (model from `REVIEW_LLM_URL`, `REVIEW_LLM_MODEL`, `REVIEW_LLM_API_KEY`). Tests: `.venv/bin/python -m pytest tests/code_review -q`; `node --test tests/admin/js/code_review_model.test.mjs`.
+
 ## Crash reports
 
 - `pai-device` saves a redacted traceback (`pai_device/crash.py`: home paths, tokens, passwords, e-mails out; 5 kept; 0600) when the agent dies and uploads it after the next start to `POST /devices/{id}/crash-report`, a path a device credential may call for ITS OWN id only. The server redacts and bounds again (`pai/devices/crash_reports.py`: 24 000 characters, 20 per device, 30 days, files under `data/crash_reports/`, no table). The owner reads them at `GET /devices/{id}/crash-reports` (someone else's device = "not found"; a device credential cannot read or clear them). Tests: `.venv/bin/python -m pytest tests/devices/test_crash_reports.py device/tests/test_device_crash_reports.py -q`.
