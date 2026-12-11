@@ -66,6 +66,7 @@ Confirmed: admin routes require the admin dependency (route inventory: `admin` 2
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial audit document | Design documentation pass |
+| 2026-12-11 | 1.1 | Plugins tab: dev-only Plugin Lab (row click opens manifest viewer, manual test, LLM test); `overview.dev_tools_enabled`; see [PAI-PLG-014](../02_plugin_system/admin_plugin_lab.md) | New feature |
 
 ## Deep audit 2026-12-11
 

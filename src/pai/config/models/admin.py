@@ -11,6 +11,9 @@ class AdminConfig(BaseModel):
     # DAGs, long-running tasks and kill can be demonstrated without a phone. Off by default:
     # enable in config.yaml (or PAI_ADMIN_TEST_CAPABILITIES=1) for development only.
     test_capabilities: bool = False
+    # Plugin Lab (admin Plugins tab): full manifest view, manual capability test, LLM test. Runs real capabilities, so it
+    # needs BOTH this switch and app.environment == "development" (PAI_ADMIN_DEV_TOOLS=1 also turns it on). Off by default.
+    dev_tools: bool = False
     # Finished DAG runs kept in memory for the admin DAG view (bounded).
     dag_history_size: int = Field(default=200, ge=1, le=10000)
     # Persistent history of task/DAG events and finished DAG runs (JSONL, one file per UTC day).
@@ -29,4 +32,6 @@ class AdminConfig(BaseModel):
         # test capabilities can be turned on for a dev run without editing config.yaml.
         if os.environ.get("PAI_ADMIN_TEST_CAPABILITIES", "").strip().lower() in ("1", "true", "yes", "on"):
             self.test_capabilities = True
+        if os.environ.get("PAI_ADMIN_DEV_TOOLS", "").strip().lower() in ("1", "true", "yes", "on"):
+            self.dev_tools = True
         return self

@@ -35,7 +35,7 @@ export const ROUTES = [
 const PAGES = ROUTES.filter((r) => r.id);
 
 const root = document.getElementById('root');
-const store = createStore({ conn: 'connecting', activeTasks: 0, activeDags: 0, tasksTotal: null, tracesTotal: null, devicesTotal: null, pluginsTotal: null, usersTotal: null, env: '' });
+const store = createStore({ conn: 'connecting', activeTasks: 0, activeDags: 0, tasksTotal: null, tracesTotal: null, devicesTotal: null, pluginsTotal: null, usersTotal: null, devTools: false, env: '' });
 const bus = new EventTarget();                       // 'event' CustomEvents carry {event, data}
 const adminData = createAdminData();
 let stream = null; let current = null; let pollTimer = null; let started = false;
@@ -189,7 +189,7 @@ function startLive() {
   const poll = async () => {
     try {
       const o = await get('/admin/overview');
-      store.set({ activeTasks: o.active_tasks, activeDags: o.active_dags, env: o.test_capabilities_enabled ? 'dev · test caps' : 'production' });
+      store.set({ activeTasks: o.active_tasks, activeDags: o.active_dags, devTools: !!o.dev_tools_enabled, env: (o.test_capabilities_enabled || o.dev_tools_enabled) ? `dev · ${[o.test_capabilities_enabled && 'test caps', o.dev_tools_enabled && 'plugin lab'].filter(Boolean).join(' + ')}` : 'production' });
     } catch (e) { if (e.status !== 401 && e.status !== 403) console.error('[admin] overview poll failed', e); }
   };
   poll(); pollTimer = every(poll, 4000);

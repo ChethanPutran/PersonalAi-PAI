@@ -285,3 +285,30 @@
 .explore-row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .lvl-label { fill: var(--text-faint); font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: .04em; }
 .lvl-line { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 6; }
+
+/* ---- Plugin Lab (dev only, PAI-PLG-014) ---- */
+.dialog.wide.plab-dialog { width: min(1040px, 100%); max-height: calc(100vh - 48px); overflow: auto; }
+.plab { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+.plab-head { align-items: center; }
+.plab-panel { min-width: 0; }
+.row-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.plab h4 { margin: 0 0 var(--s-2); font-size: var(--fs-sm); color: var(--text-dim); text-transform: uppercase; letter-spacing: .06em; }
+.plab-dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-2) var(--s-4); margin: 0; }
+.plab-dl dt { color: var(--text-faint); font-size: var(--fs-sm); }
+.plab-dl dd { margin: 0; overflow-wrap: anywhere; }
+.plab-cap { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-1); }
+.plab-cap > summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-4); cursor: pointer; list-style: none; }
+.plab-cap > summary::-webkit-details-marker { display: none; }
+.plab-cap[open] > summary { border-bottom: 1px solid var(--line); }
+.plab-cap-desc { flex-basis: 100%; color: var(--text-dim); font-size: var(--fs-sm); }
+.plab-cap-body { padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); overflow-x: auto; }
+.plab-params td, .plab-params th { vertical-align: top; }
+.plab-raw { max-height: 60vh; overflow: auto; }
+.plab-json { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.plab-result { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s-3) var(--s-4); background: var(--bg-1); }
+.plab-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.plab-history li { display: flex; align-items: center; gap: var(--s-2); }
+.plab-plan { margin: 0; padding-left: var(--s-5); display: flex; flex-direction: column; gap: var(--s-3); }
+.plab-reply { white-space: pre-wrap; margin: 0; }
+tr.plab-row { cursor: pointer; }
+tr.plab-row:hover, tr.plab-row:focus-visible { background: var(--bg-2); }
