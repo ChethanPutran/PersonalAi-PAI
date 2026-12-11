@@ -65,6 +65,46 @@ def test_pointer_walks_dicts_lists_and_escapes():
         assert e.value.code == "reference_unresolved"
 
 
+def test_star_projects_one_field_of_every_list_element():
+    data = {"results": [{"url": "a", "n": {"x": 1}}, {"url": "b", "n": {"x": 2}}], "star": {"*": 7}}
+    assert resolve_pointer(data, "/results/*/url") == ["a", "b"]
+    assert resolve_pointer(data, "/results/*/n/x") == [1, 2]
+    assert resolve_pointer(data, "/results/*") == data["results"]
+    assert resolve_pointer({"results": []}, "/results/*/url") == []
+    assert resolve_pointer(data, "/star/*") == 7                      # on a dict `*` stays an ordinary key
+
+
+def test_star_fails_the_whole_reference_when_one_element_lacks_the_path():
+    data = {"results": [{"url": "a"}, {"title": "no url"}]}
+    with pytest.raises(RefError) as e:
+        resolve_pointer(data, "/results/*/url")
+    assert e.value.code == "reference_unresolved" and "element 1" in str(e.value)
+    for bad in ("/results/0/*", "/*/url"):                             # `*` on a dict without that key / on a string
+        with pytest.raises(RefError):
+            resolve_pointer({"results": [{"url": "a"}], "x": 1} if bad != "/results/0/*" else data, bad)
+
+
+def test_a_path_may_hold_at_most_one_star():
+    assert parse_ref({"$ref": {"task": "t1", "path": "/a/*/b"}}).pointer == "/a/*/b"
+    with pytest.raises(RefError) as e:
+        parse_ref({"$ref": {"task": "t1", "path": "/a/*/b/*/c"}})
+    assert e.value.code == "reference_invalid"
+
+
+def test_a_star_result_is_a_list_that_obeys_the_usual_rules():
+    outputs = {"t1": {"results": [{"url": "https://one.example"}, {"url": "https://two.example"}]}, "t2": {"results": []}}
+    out, inputs = resolve_parameters({"urls": ref("t1", "/results/*/url")}, outputs, expected_types={"urls": "array"})
+    assert out["urls"] == ["https://one.example", "https://two.example"]
+    assert inputs[0]["kind"] == "list" and inputs[0]["path"] == "/results/*/url" and inputs[0]["item_count"] == 2
+    assert "example" not in json.dumps(inputs)                                # records never hold the value
+    with pytest.raises(RefError) as e:
+        resolve_parameters({"u": ref("t1", "/results/*/url")}, outputs, expected_types={"u": "string"})
+    assert e.value.code == "reference_type_mismatch"
+    with pytest.raises(RefError) as e:                                  # an empty projection is an empty value
+        resolve_parameters({"u": ref("t2", "/results/*/url")}, outputs)
+    assert e.value.code == "reference_unresolved"
+
+
 # ---------------------------------------------------------------- resolution
 
 def test_resolve_fills_values_and_records_never_contain_them():

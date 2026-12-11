@@ -26,6 +26,18 @@ def test_a_path_must_exist_in_the_declared_shape():
         assert not resolve_shape(LIST if "results" in bad else TIME, bad)[0], bad
 
 
+def test_star_follows_items_and_reports_an_array_of_the_field_type():
+    assert resolve_shape(LIST, "/results/*/iso") == (True, {"type": "array", "items": {"type": "string"}})
+    assert resolve_shape(LIST, "/results/*")[1] == {"type": "array", "items": TIME}
+    assert not resolve_shape(LIST, "/results/*/nope")[0]
+    assert not resolve_shape(TIME, "/iso/*")[0]                         # `*` on a string cannot exist
+    assert resolve_shape({"type": "object", "properties": {"r": {"type": "array"}}}, "/r/*/x") == (True, None)  # items undeclared
+    assert output_reference_problem(LIST, "/results/*/iso", "array") is None
+    assert "string" not in (output_reference_problem(LIST, "/results/*/iso", "array") or "")
+    assert output_reference_problem(LIST, "/results/*/iso", "string")   # an array does not fit a string parameter
+    assert output_reference_problem(LIST, "/results/*/nope", "array")   # the field is not declared
+
+
 def test_an_undeclared_shape_or_an_open_object_accepts_any_path():
     assert output_reference_problem(None, "/anything") is None
     assert output_reference_problem({"type": "object"}, "/anything") is None                       # no properties declared
