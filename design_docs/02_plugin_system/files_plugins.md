@@ -49,3 +49,4 @@ Implemented. Verified 2026-12-11 (408 passed): `test_files_server_plugin.py` (25
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |
+| 2026-12-11 | 1.1 | `files_server` 1.1.4: `files.read_many` description says its `paths` must be written in the plan (a `files.list` entry list is refused) | Trace 6faad075: the planner passed `/entries` as `paths`, cost a 22 s replan |

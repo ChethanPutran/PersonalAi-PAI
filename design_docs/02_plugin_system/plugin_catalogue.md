@@ -38,7 +38,7 @@ Source: manifests read 2026-12-11. "Confirm" = capabilities with `requireConfirm
 | `docker_server` | docker_server/linux | 1.0.0 (1) | python/server | server | 7 | 5 of 7 | process, server | stdlib only |
 | `files` | files/linux | 1.2.1 (6) | native/device | desktop | 14 | 13 of 14 | filesystem | - |
 | `files_android` | files/android | 1.1.2 (4) | kotlin/device | phone, tablet | 7 | 6 of 7 | filesystem | - |
-| `files_server` | files_server/linux | 1.1.2 (4) | python/server | server | 15 | 14 of 15 | filesystem | stdlib only |
+| `files_server` | files_server/linux | 1.1.4 (6) | python/server | server | 15 | 14 of 15 | filesystem | stdlib only |
 | `git_server` | git_server/linux | 1.0.0 (1) | python/server | server | 5 | 3 of 5 | filesystem | stdlib only |
 | `input` | input/linux | 1.0.0 (1) | native/device | desktop | 8 | 6 of 8 | input | - |
 | `location` | location/android | 1.0.2 (3) | kotlin/device | phone, tablet | 1 | 1 of 1 | location | - |
