@@ -92,6 +92,7 @@
 | PAI-DEV-007 | [Managed Cloud Server](03_device_management/managed_cloud_server.md) | Approved | Verified at unit and API level with fakes |
 | PAI-DEV-008 | [Device and Backend Updates](03_device_management/device_updates.md) | Approved | Implemented |
 | PAI-DEV-009 | [Device Crash Reports](03_device_management/crash_reports.md) | Approved | Implemented |
+| PAI-DEV-020 | [Device Presence History](03_device_management/presence_history.md) | Approved | Implemented |
 | PAI-DEV-010 | [Device Agent Deep Audit (2026-12-11)](03_device_management/device_agent_deep_audit.md) | Audit record | Verified for the behaviours listed with a repro |
 
 ### 04 Communication

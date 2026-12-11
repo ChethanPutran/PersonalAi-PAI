@@ -41,6 +41,7 @@ features that ride the same socket (their own documents).
 | [device_agent_package.md](device_agent_package.md) | PAI-DEV-006 | `pai-device` layout, isolation rule, runtime loops, config | Approved (as built) | Implemented (`sandbox/` is dead code) |
 | [managed_cloud_server.md](managed_cloud_server.md) | PAI-DEV-007 | Per-user container server, provisioner, quotas | Approved (as built), off by default | Verified with fakes (no real Docker run) |
 | [device_updates.md](device_updates.md) | PAI-DEV-008 | Signed updates, relay, plugin auto-update | Approved (as built) | Implemented |
+| [presence_history.md](presence_history.md) | PAI-DEV-020 | Online/offline history per device, admin detail view | Approved (as built) | Implemented |
 | [crash_reports.md](crash_reports.md) | PAI-DEV-009 | Redacted crash reports | Approved (as built) | Implemented (redaction Verified weak) |
 | [device_agent_deep_audit.md](device_agent_deep_audit.md) | PAI-DEV-010 | Deep audit 2026-12-11: invoke path, install, update trust, terminal, transfer, watch, crash | Audit record | Verified by running (findings open) |
 

@@ -8,12 +8,15 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.observability.tracer import get_tracer
-from pai.storage.models import DeviceModel
+from pai.storage.models import DeviceModel, DevicePresenceEventModel
 from pai.storage.repositories.base import BaseRepository
 
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+_PRESENCE = ("online", "offline")
 
 
 class DeviceRepository(BaseRepository[DeviceModel]):
@@ -70,6 +73,40 @@ class DeviceRepository(BaseRepository[DeviceModel]):
                 "device_ids", [r.id for r in rows],
             )
             return rows
+
+    # ------------------------------------------------------------------
+    # Presence history (online/offline transitions)
+    # ------------------------------------------------------------------
+
+    def _record_presence(self, device_id: str, old: Optional[str], new: str, reason: str,
+                         at: Optional[datetime] = None) -> None:
+        """Append a transition event when the device really changed between online and offline."""
+        if new not in _PRESENCE or old == new:
+            return
+        self.session.add(DevicePresenceEventModel(
+            device_id=device_id, status=new, reason=reason, at=at or _utc_now()))
+
+    async def presence_events(
+        self, device_id: str, *, since: Optional[datetime] = None, until: Optional[datetime] = None,
+        limit: int = 5000,
+    ) -> list[DevicePresenceEventModel]:
+        """Transitions of one device inside [since, until], oldest first."""
+        stmt = select(DevicePresenceEventModel).where(DevicePresenceEventModel.device_id == device_id)
+        if since is not None:
+            stmt = stmt.where(DevicePresenceEventModel.at >= since)
+        if until is not None:
+            stmt = stmt.where(DevicePresenceEventModel.at <= until)
+        result = await self.session.execute(
+            stmt.order_by(DevicePresenceEventModel.at, DevicePresenceEventModel.id).limit(limit))
+        return list(result.scalars().all())
+
+    async def presence_before(self, device_id: str, moment: datetime) -> Optional[DevicePresenceEventModel]:
+        """The last transition strictly before ``moment`` (the state the window starts in), or None."""
+        result = await self.session.execute(
+            select(DevicePresenceEventModel)
+            .where(DevicePresenceEventModel.device_id == device_id, DevicePresenceEventModel.at < moment)
+            .order_by(DevicePresenceEventModel.at.desc(), DevicePresenceEventModel.id.desc()).limit(1))
+        return result.scalar_one_or_none()
 
     # ------------------------------------------------------------------
     # Mutations
@@ -129,6 +166,8 @@ class DeviceRepository(BaseRepository[DeviceModel]):
                     last_seen=last_seen or _utc_now(),
                 )
                 self.session.add(record)
+                await self.session.flush()          # the event row references the device row
+                self._record_presence(device_id, None, status, "registered", record.last_seen)
                 span.set_attribute("was_insert", True)
             else:
                 # Only overwrite non-empty fields so a partial update
@@ -152,6 +191,7 @@ class DeviceRepository(BaseRepository[DeviceModel]):
                 if runtime_version:
                     record.runtime_version = runtime_version
                 if status:
+                    self._record_presence(device_id, record.status, status, "registered")
                     record.status = status
                 if capabilities is not None:
                     record.capabilities = capabilities
@@ -165,7 +205,7 @@ class DeviceRepository(BaseRepository[DeviceModel]):
             await self.session.flush()
             return record
 
-    async def update_status(self, device_id: str, status: str) -> bool:
+    async def update_status(self, device_id: str, status: str, reason: str = "") -> bool:
         """Set a device's status (online/offline/error) and last_seen.
 
         Traced because this fires on every connect/disconnect —
@@ -181,6 +221,8 @@ class DeviceRepository(BaseRepository[DeviceModel]):
             if record is None:
                 span.set_attribute("found", False)
                 return False
+            self._record_presence(device_id, record.status, status,
+                                  reason or ("connected" if status == "online" else "disconnected"))
             record.status = status
             record.last_seen = _utc_now()
             await self.session.flush()
@@ -220,10 +262,17 @@ class DeviceRepository(BaseRepository[DeviceModel]):
     async def mark_offline_except(self, connected_ids: list[str]) -> int:
         """Set every stored device that is not in ``connected_ids`` offline (presence is not durable:
         after a restart nothing is online until it connects). Returns how many rows changed."""
-        stmt = update(DeviceModel).where(DeviceModel.status != "offline")
+        stmt = select(DeviceModel.id).where(DeviceModel.status != "offline")
         if connected_ids:
             stmt = stmt.where(DeviceModel.id.notin_(connected_ids))
-        result = await self.session.execute(stmt.values(status="offline"))
+        ids = list((await self.session.execute(stmt)).scalars().all())
+        if not ids:
+            return 0
+        now = _utc_now()
+        for device_id in ids:
+            self._record_presence(device_id, "online", "offline", "backend_restart", now)
+        result = await self.session.execute(
+            update(DeviceModel).where(DeviceModel.id.in_(ids)).values(status="offline"))
         return result.rowcount or 0
 
     async def touch(self, device_id: str) -> bool:
@@ -253,6 +302,8 @@ class DeviceRepository(BaseRepository[DeviceModel]):
             "device.delete",
             device_id=device_id,
         ) as span:
+            await self.session.execute(     # SQLite does not enforce the cascade by default
+                delete(DevicePresenceEventModel).where(DevicePresenceEventModel.device_id == device_id))
             result = await self.session.execute(
                 delete(DeviceModel).where(DeviceModel.id == device_id)
             )
