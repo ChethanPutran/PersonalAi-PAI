@@ -8,7 +8,7 @@
 | Title | Per-attempt execution ids, stored output record, queryable provenance |
 | Module | [01 Orchestration](../README.md) |
 | Status | Proposed (one design for `TODO.md` items 5, 6 and 8, because all three share the attempt id) |
-| Implementation status | **Not Started** |
+| Implementation status | **Not Started** (current behaviour re-verified 2026-12-11) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 0.1 |
 | Related | [task_lifecycle.md](task_lifecycle.md), [task_output_transfer.md](../dag_planner/task_output_transfer.md), [ADR-0002](../../99_architecture_decisions/ADR-0002-typed-dataflow-proposal-triage.md) |
@@ -62,8 +62,15 @@ A retried task shows two attempts; the first successful output record survives a
 
 Retention default; whether the record is created for failed attempts (needed to show what a failed attempt produced: nothing); key format change vs separate column (`idempotency_key` is also parsed by `trace_id_of`, `tasks/serialization.py`, which splits at the first `:` so a suffix is safe for it).
 
+## Deep audit 2026-12-11
+
+The "current implementation" above is confirmed (ISS-0003): the key is `request_id:spec_id`, `Task.mark_retrying` clears `result`, `error` and `dispatched_at`, and `retry()` plus the backoff path reuse the same row (reproduced in the rig: one task id across three attempts). Additional facts a design must handle: the key is not a database column (only in the JSON payload) and `find_by_idempotency_key` scans the session (F12); `dispatched_at` being cleared means a resent attempt looks undispatched to recovery; a key that ignores content (F9). The attempt id should be added together with an indexed key (F8).
+
+Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md); test mapping: [test_traceability.md](../test_traceability.md).
+
 ## 10. Change history
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 0.1 | Initial proposal | Design docs system; combines TODO items 5, 6, 8 |
+| 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |

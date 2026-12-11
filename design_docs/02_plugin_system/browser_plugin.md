@@ -39,6 +39,10 @@ Partially Implemented. Verified: `tests/plugins/test_browser_navigate_http_error
 - `--no-sandbox` is used for container compatibility; combined with arbitrary URLs this weakens Chromium's isolation.
 - No timeout on `book` steps beyond the 30 s navigation; a long flow holds the plugin lock and blocks every other browser call.
 
+## Deep audit 2026-12-11
+
+Read again (not run: `playwright` is not installed in the venv). `page.goto` receives the URL with no scheme or address check, so `file://` and internal addresses are reachable (bypassing the Files deny lists; navigation asks first), Chromium runs with `--no-sandbox`, and the shared per-`user_id` cookie jar is saved under `/tmp/pai-browser` with default permissions. Details and fixes: [server_plugin_adversarial_tests.md](server_plugin_adversarial_tests.md) section 8.
+
 ## 6. Change history
 
 | Date | Version | Change | Reason |

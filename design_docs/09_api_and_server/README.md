@@ -64,3 +64,7 @@ Business logic behind routes (owned by the other modules: devices 03, plugins 02
 |---|---|---|
 | 2026-12-11 | 0.1 | Module map created |
 | 2026-12-11 | 1.0 | Audited; feature documents PAI-API-001..006 written |
+
+## Deep audit 2026-12-11
+
+- Dynamic authorization results for this module: [../08_security/authorization_matrix_results.md](../08_security/authorization_matrix_results.md)

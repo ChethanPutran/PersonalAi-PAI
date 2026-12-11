@@ -30,6 +30,7 @@ block of it. Also owns the per-request working context (sessions, recent turns).
 | [memory_safety_guard.md](memory_safety_guard.md) (PAI-MEM-003) | `MemoryGuard`, scanner, recall sanitizer, CLAUDE.md claim check | Approved (as built) | Implemented (Verified) |
 | [recall_for_prompts.md](recall_for_prompts.md) (PAI-MEM-004) | `recall`, `recall_for_prompt`, stale-claim filter, call sites | Approved (as built) | Implemented (Verified) |
 | [memory_stores.md](memory_stores.md) (PAI-MEM-005) | one table of the six stores | Approved (as built) | Implemented; knowledge graph Partially Implemented (write-only) |
+| [memory_isolation_deep_audit.md](memory_isolation_deep_audit.md) (PAI-MEM-006) | two-user isolation per read path, guard bypass matrix, recall injection, user deletion | Approved (audit record) | Verified by running; long-term `UNIQUE(key)` bug (High) open |
 
 ## Related ADRs
 

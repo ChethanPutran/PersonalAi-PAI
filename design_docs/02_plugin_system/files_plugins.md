@@ -8,7 +8,7 @@
 | Title | One `files.*` capability set, three implementations, owner-controlled folder rules |
 | Module | [02 Plugin system](README.md) |
 | Status | Approved (documents the system as built) |
-| Implementation status | Implemented (`files` native and `files_server` Verified by tests run 2026-12-11; `files_android` not run) |
+| Implementation status | Implemented (`files` native and `files_server` Verified by tests and an adversarial run 2026-12-11, with the gaps in the deep-audit section; `files_android` not run) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [plugin_catalogue.md](plugin_catalogue.md), [device_plugin_state.md](device_plugin_state.md) (settings and enforcement), [manifest_and_schema.md](manifest_and_schema.md) |
@@ -39,6 +39,10 @@ Implemented. Verified 2026-12-11 (408 passed): `test_files_server_plugin.py` (25
 - `files_android` has no `grep, mkdir, hash, diff, du, archive, extract`; a plan using them is only routable to Linux/server devices.
 - Output shapes: 10 of 14 (Linux), 12 of 15 (server) capabilities declare `outputSchema`; the others are not checked while planning.
 - `x-pai-kind: file` is unused; file parameters are hard-coded in `planning/artifacts.py`.
+
+## Deep audit 2026-12-11
+
+`files_server` 1.1.2 was run against traversal, symlink, hardlink, unicode, NUL, `/proc`, `/etc`, FIFO, sparse-huge and archive-slip inputs ([server_plugin_adversarial_tests.md](server_plugin_adversarial_tests.md), section 3): all path rules and archive protections held, except hardlinks (not detectable by `realpath`), PAI's own state (`~/.pai/state/device_token` is readable and shell start-up files writable when `~` is an allowed root) and `files.grep` with `regex: true` (exponential, stalls the agent). The device agent's `PathPolicy` was run separately (symlink, prefix, `..`, denied, readOnly for all seven mutating capabilities): holds; and its settings file fails open when corrupt (ISS-0039 device side CONFIRMED). The fail-open on the BACKEND lookup (the other half of ISS-0039) was not in scope here.
 
 ## 6. Change history
 

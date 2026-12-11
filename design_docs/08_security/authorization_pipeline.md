@@ -128,3 +128,16 @@ token binding. Not covered by a test found: the `device_manager is None` branch;
 ## 12. References
 
 `CLAUDE.md` "Security Notes"; [request_pipeline.md](../01_orchestration/request_pipeline.md).
+
+## Deep audit 2026-12-11
+
+Traced end to end and exercised with the real `SecurityManager`, `ConsentManager` (SQL repository), `TaskManager` and a fake device ([authorization_matrix_results.md](authorization_matrix_results.md), section 5.5).
+Implementation status stays Implemented; now Verified for: voice, agent, scheduled and plugin origins all wait for on-screen approval for `shell.exec`;
+a once approval does not cover a repeat; a session grant covers exactly the approved command, session, device and user.
+
+Corrections and additions found while tracing:
+- `SecurityManager.authorize(..., remember_consent_for=...)` (`manager.py:359-365`) has NO caller in `src/`; it would write a permission-level, parameter-unbound legacy consent record. Dead today, a widening trap if wired (a record keyed by user, plugin and permission matches any parameters).
+- `SecurityManager.grant_consent` (`manager.py:462`) has no caller either (the schedule route has its own `grant_consent`).
+- `RiskPolicy` runs only inside the per-permission loop, so a manifest capability declaring `risk: critical` but no permission resources is ALLOWed when approved (it is then limited to once-only scope by `limits.max_scope`). The CRITICAL hard deny is real for capabilities with a permission resource (`system.execute`: "Critical-risk operation blocked", run).
+- The permission a manifest resource resolves to is the first registered declaration of that resource (`manager.py:308-312`). Run: `filesystem` -> `filesystem.read` (low), `notifications` -> `notifications.send`; a manifest resource named `generic` resolves to no declaration (run: `None`), so such a capability is denied "No registered permission". See ISS-0011 in [risk_registry_and_policies.md](risk_registry_and_policies.md).
+- `ScopeContext`/`ConfirmationInfo`: a `session` grant made through `grant_agent_tools` covers every other tool of the agent for ANY parameters at HIGH risk too (`manager.py:546-572`: allowed when `SESSION` is in the scopes, only bound-parameter capabilities are skipped). It is opt-in (`agent_tools: true` on the confirm call, the dialog lists the tools) but one click widens to every tool of the agent; the tool list can come from the model-chosen `auto` set of `POST /agents`.

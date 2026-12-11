@@ -66,3 +66,27 @@ Memory stores (`long_term.db`, `episodic.db`) stay SQLite and are outside this m
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial audit document | Design documentation pass |
+
+## 8. Deep audit 2026-12-11
+
+Method: a SQLite file was built from the current ORM, then every `MIGRATIONS` column was dropped (SQLite 3.45) and a user row inserted to imitate a legacy file; `upgrade_schema` and `Database.initialize` ran on it. A throwaway container `postgres:16` (local image, unique name, no volume, `127.0.0.1` only, removed afterwards) was used for DDL checks through `psql`; `asyncpg` is not installed, so no SQLAlchemy-to-PostgreSQL session or the copy script could run.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Migration on a legacy SQLite copy | **Verified**: 29 of 29 columns added on run 1, none on run 2 (idempotent), the legacy user row survived, the ORM read it back (`usage_limit_usd` None), `devices.allow_*` columns have `NOT NULL DEFAULT 0` | script output |
+| ISS-0104 timestamp type drift | **CONFIRMED on PostgreSQL**: a fresh `create_all` gives `schedules.consent_granted_at timestamp with time zone`; the migration DDL is `TIMESTAMP` (`timestamp without time zone`, verified with `information_schema` in the throwaway container). Whether asyncpg then rejects tz-aware values for such columns was not run (no driver) | `migrations.py:61` `_ddl_for`; `psql` |
+| ISS-0092 user deletion, `PRAGMA foreign_keys` default (off) | **CONFIRMED**: after deleting user `u1` (devices and user_plugins removed first, as the admin route does) rows of `u1` remained in `agent_runs, consent_grants, notes, plugin_operations, tasks, watches` (no FK at all) AND in `chat_sessions, device_enrollments, managed_servers, schedules` (FK `ON DELETE CASCADE` exists but is not enforced) | `orph.py` run |
+| Same test with `PRAGMA foreign_keys=ON` | Three FK tables are cleaned (`chat_sessions`, `managed_servers`, `schedules`; the `device_enrollments` insert collided in this run, so it is unverified); the six tables without an FK remain. So the pragma is necessary but not sufficient: the six need an FK or an explicit cleanup. `user_plugins`, `trusted_devices`, `plugin_audit`, `prompt_renders` had inserts that the harness could not build, so their behaviour is unverified | run |
+| `devices.user_id` contradiction | `DeviceModel.user_id` is `Optional[str]` with `ForeignKey(..., ondelete="SET NULL")` but `nullable=False` (`models.py:176-181`); PostgreSQL shows the FK as `ON DELETE SET NULL` on a `NOT NULL` column (`pg_constraint.confdeltype = n`, `is_nullable = NO`). On SQLite `UserRepository.delete` of a user who still has devices raised `IntegrityError: NOT NULL constraint failed: devices.user_id` (ORM relationship without cascade). The admin route avoids it by unregistering devices first; any other deletion path fails. The PostgreSQL delete itself was not executed | `models.py:176`; run |
+| Memory stores on user deletion | Not touched by the delete route: see [PAI-MEM-006](../05_memory_and_context/memory_isolation_deep_audit.md) F4 | grep |
+| `sqlite_to_postgres` | Not run. By reading: because SQLite does not enforce FKs, a source file with orphan rows in an FK table (the ISS-0092 leftovers: `schedules`, `chat_sessions`, `managed_servers`, `device_enrollments`) makes the single-transaction copy abort on PostgreSQL with an FK violation (`sqlite_to_postgres.py` inserts in FK order, all in one transaction); the fix is to delete orphans in the source first. Unverified at runtime | `sqlite_to_postgres.py:46-90` |
+| ISS-0105 | CONFIRMED: `tests/storage` gives 10 passed, 1 failed; the failure is `asyncpg` missing at `create_async_engine` | pytest |
+
+Also: migrations cannot change a type, add an index, a constraint or a `UNIQUE`, so a schema fix such as the memory `UNIQUE(key)` problem ([PAI-MEM-006](../05_memory_and_context/memory_isolation_deep_audit.md) F1, a separate SQLite file, not this database) would need a table rebuild step the system does not have.
+
+Updated status: SQLite migration path Verified on a legacy-schema copy; PostgreSQL path partially checked (DDL only).
+
+## Deep audit 2026-12-11
+
+- **ISS-0104: CONFIRMED by reading, PostgreSQL not run.** `_ddl_for` maps `DATETIME` to `TIMESTAMP` (`migrations.py:70-73`) while the ORM columns are timezone-aware (`DateTime(timezone=True)`; e.g. `ScheduleModel.consent_granted_at`, `models.py:361`); a fresh PostgreSQL install creates `TIMESTAMP WITH TIME ZONE`, an upgraded one `TIMESTAMP WITHOUT TIME ZONE`. Whether asyncpg then rejects aware datetimes was not run (no `asyncpg`).
+- **ISS-0105 CONFIRMED:** `.venv/bin/python -c "import asyncpg"` -> `ModuleNotFoundError`; no test mentions `run_step` or `ShutdownReport` (`grep -rln tests`); the only `sqlite_to_postgres` reference is `tests/storage/test_database_backends.py:55` (`_fix`); no test iterates every route for authentication (the matrix in [../08_security/authorization_matrix_results.md](../08_security/authorization_matrix_results.md) is a ready-made one).

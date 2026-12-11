@@ -8,7 +8,7 @@
 | Title | Spill referenced values over 64 KiB to the `ArtifactStore` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Proposed (`TODO.md` item 7) |
-| Implementation status | **Not Started** |
+| Implementation status | **Not Started** (current behaviour re-verified 2026-12-11) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 0.1 |
 | Related | [task_output_transfer.md](../dag_planner/task_output_transfer.md), [ADR-0002](../../99_architecture_decisions/ADR-0002-typed-dataflow-proposal-triage.md) |
@@ -40,8 +40,15 @@ On resolve, a value above the limit is written to the store (`create`, owner = t
 | 3 | Quota/TTL and restart semantics | Not Started |
 | 4 | Tests: over-limit reference, quota exceeded, taint preserved | Not Started |
 
+## Deep audit 2026-12-11
+
+ISS-0001 confirmed: `resolve_parameters` raises `reference_too_large` above `MAX_INLINE_BYTES` (64 KiB), asserted by `test_resolve_refuses_what_cannot_be_passed`. ISS-0002 confirmed by reading: `ArtifactStore.start()` deletes every `art_*` file and items live in memory, so a spill that must survive a restart needs a persisted index. The reference size check happens inside the scheduler just before `TaskManager.run`, so a spilled value would also change what the confirmation dialog shows (the dialog sees resolved parameters today).
+
+Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md); test mapping: [test_traceability.md](../test_traceability.md).
+
 ## 7. Change history
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 0.1 | Initial proposal | Design docs system |
+| 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |

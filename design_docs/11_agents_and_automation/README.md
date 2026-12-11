@@ -34,6 +34,7 @@ It does **not** decide authorization or confirmation (security module: the agent
 | [watchers.md](watchers.md) | PAI-AGT-004 | `watch.*`, device runner, state machine, failure context | Approved (as built) | Verified (one device-side ReDoS defect) |
 | [legacy_agents.md](legacy_agents.md) | PAI-AGT-005 | `pai/agents` stubs | Deprecated (de facto) | Stubs, unused, untested |
 | [routines_handoff_integrations_plan.md](routines_handoff_integrations_plan.md) | PAI-AGT-006 | Routines, handoff, integrations, intelligence plan (moved from `docs/`) | Proposed | Not audited |
+| [agent_loop_bounds_audit.md](agent_loop_bounds_audit.md) | PAI-AGT-007 | Loop bounds, denied-tool retries, tool-output injection, usage limit in agents, watcher ReDoS | Approved (audit record) | Verified with scripted LLM; ReDoS (High) open |
 
 ## Related ADRs
 

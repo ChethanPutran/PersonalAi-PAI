@@ -8,7 +8,7 @@
 | Title | Passing one task's output to a later task |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
-| Implementation status | Implemented behind `orchestrator.task_references` (default off) |
+| Implementation status | Implemented behind `orchestrator.task_references` (default off); Verified for references, taint and shapes; defects F4-F6 (low) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Long-form design | [`task_references_design.md`](task_references_design.md) (sections cited below) |
@@ -41,8 +41,17 @@ Because the flag is off by default, the shipped planner path does not use it unl
 | No persisted output record or provenance | [execution_records_and_provenance.md](../execution_engine/execution_records_and_provenance.md) |
 | Output shapes declared for few capabilities (TODO item 9) | `TODO.md` "Task data flow" |
 
+## Deep audit 2026-12-11
+
+Verified: `tests/planning/test_task_references*.py`, `test_task_taint.py`, `test_output_shapes.py` pass (2026-12-11). Adversarial plans through `PlanVerifier` and `DAGScheduler` with fakes found no way to skip the fresh approval for a value read through `$ref` on the production store: taint follows the chain through a trusted step, survives `*` projection, a missing `depends_on` is added, a model cannot write `tainted_inputs`/`file_refs` metadata, and a schedule cannot hold a `$ref` (non-reminder).
+
+Low findings: matching of parameter names is exact lowercase (`Device`, `deviceId`, `outputPath` are not recognised; taint still forces approval) (F4); a `$ref` nested deeper than 8 levels is not detected and travels as a literal (F5); a pointer token such as `²` raises a raw `ValueError` and a non-ASCII digit is accepted as an index (F6). ISS-0016 reproduced on the in-memory store only (F3).
+
+Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md); test mapping: [test_traceability.md](../test_traceability.md).
+
 ## 5. Change history
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial summary pointing to the long-form design | Design docs system |
+| 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |

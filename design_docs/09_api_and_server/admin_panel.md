@@ -66,3 +66,7 @@ Confirmed: admin routes require the admin dependency (route inventory: `admin` 2
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial audit document | Design documentation pass |
+
+## Deep audit 2026-12-11
+
+**ISS-0100 CONFIRMED for headers:** `GET /` and `GET /api/v1/account/settings` carry no `Content-Security-Policy`, `X-Frame-Options` or `X-Content-Type-Options` (run). The XSS content of the pages was not reviewed. Admin-only routes: all 76 returned 403 to a normal user (run).

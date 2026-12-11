@@ -8,7 +8,7 @@
 | Title | The separate `pai-device` package: layout, isolation rule, runtime |
 | Module | [03 Device management](README.md) |
 | Status | Approved (as built); the `sandbox/` folder is not part of the design in practice |
-| Implementation status | Implemented (isolation rule Verified by grep and tests; `sandbox/` is unused code) |
+| Implementation status | Implemented (isolation rule Verified by grep; `sandbox/` unused and incompatible with the plugin contract, Verified; id validation and upgrade rollback missing, Verified by running) |
 | Owner | Device management |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
@@ -83,6 +83,16 @@ Order: environment, YAML file, defaults. File search: `--config`, `$PAI_DEVICE_C
 ## 7. Implementation Status and Verification
 
 Implemented. `.venv/bin/python -m pytest device/tests -q -p no:cacheprovider`: 489 passed, 1 skipped (conditional skip in `test_config_file.py`), 2026-12-11. Covered: CLI, config file, credential sign-in, remote access, crash reports, files plugin ids, indexer, path policy, plugin config/packages/post-install and serialization, single instance, storage paths, terminal, transfer, watch, update.
+
+## Deep audit 2026-12-11
+
+Evidence and repros in [device_agent_deep_audit.md](device_agent_deep_audit.md) (PAI-DEV-010) and [server_plugin_adversarial_tests.md](../02_plugin_system/server_plugin_adversarial_tests.md).
+
+- Checksum (section 5): CONFIRMED by running that a missing or empty `checksum` installs with `sha256: None`; a wrong one is refused. The backend packager always sets one (`src/pai/plugins/packager.py:88`), so the gap is device-side tolerance, not a known backend path. `print()` of `vinfo` is at `agent.py:1239`.
+- `plugin_id` and `version` from the install frame are not validated: `install("../../escaped", ...)` wrote outside the plugin root and `uninstall("..")` removed the parent of the plugin root (ran). The manifest `id` is not compared with the frame id.
+- A failed upgrade leaves the new version registered and stopped, the old files on disk, and no rollback (ran).
+- `sandbox/` (section 4.4): CONFIRMED dead; `sandbox_child.py` also loads `plugin.py` and `Plugin({})`, which is not the plugin contract, so it could not run any shipped plugin. `device/README.md` stale lines confirmed (55, 62).
+- Tests: `device/tests` 489 passed, 1 skipped (85.5 s). Gaps listed in PAI-DEV-010 section 5.
 
 ## 8. Change History
 

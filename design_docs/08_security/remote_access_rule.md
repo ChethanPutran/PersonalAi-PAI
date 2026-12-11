@@ -91,3 +91,13 @@ See section 4. Update this document if the source header is ever bound to a toke
 ## 12. References
 
 `CLAUDE.md` "Remote access is per device and off by default".
+
+## Deep audit 2026-12-11
+
+**Finding F-SEC-A2 (High, Verified):** the rule's notion of "from the device itself" is the `X-PAI-Device-Id` header (or the `device_id` in the chat body) when the caller
+holds a LOGIN token. Run: `POST /plugins/camera_linux/install` for the user's own device returned 403 `remote_install_disabled` without the header and 409 (authorization
+passed, device offline) with `X-PAI-Device-Id: <that device>`. The ownership part of the rule holds (someone else's device is 404 in every path tried), but the opt-in switch only
+protects against callers that cannot choose their header: device-scoped tokens (the token names the device, `dependencies.py:74-75`). Anyone with the user's login token (web session,
+a stolen phone, an agent that can send HTTP) can switch themselves into "local". Step 3 of the plan (bind the login-token source device server-side) is the fix; until then
+the switch should be described as a guard between a user's devices, not against a stolen login token. Evidence: [authorization_matrix_results.md](authorization_matrix_results.md) 5.5, 6 (F-SEC-A2).
+Implementation status remains Implemented for the documented rule; the stronger security claim is not met.

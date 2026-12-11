@@ -8,7 +8,7 @@
 
 ## Overall
 PAI is a working backend (FastAPI), Flutter app and separate device agent. The documentation system was established on 2026-12-11 and
-now covers every module (131 documents, 121 ids, 5 ADRs, 123 logged issues). Percentages are not given: they would be invented.
+now covers every module (143 documents, 133 ids, 5 ADRs, 198 logged issues; deep second-pass audit done, coverage register in [COVERAGE.md](COVERAGE.md)). Percentages are not given: they would be invented.
 No application source was changed by this work; every finding is a suggestion in [ISSUES.md](ISSUES.md).
 
 ## Module status
@@ -35,17 +35,22 @@ Per-feature design and implementation status is in [INDEX.md](INDEX.md). "Verifi
 ## Not started (designs exist)
 `foreach` fan-out ([PAI-ORCH-006](01_orchestration/dag_planner/foreach_fan_out.md)); attempt ids, output record and provenance ([PAI-ORCH-008](01_orchestration/execution_engine/execution_records_and_provenance.md)); large value spilling ([PAI-ORCH-009](01_orchestration/execution_engine/large_value_spilling.md)). Conditional edges deferred.
 
-## Highest-severity findings (5 High, 29 Medium, 85 Low in ISSUES.md)
+## Highest-severity findings (16 High, 60 Medium, 122 Low in ISSUES.md after the deep audit)
 - ISS-0028 `browser_linux` manifest parameter names do not match the plugin code (end-to-end not run).
 - ISS-0056 trace error text is stored unredacted (secrets in exception messages reach traces, the causal graph and admin AI).
 - ISS-0077 watch-pattern ReDoS on the device (planner-supplied patterns, no approval).
 - ISS-0078 agent calls to ask-first built-ins may skip the confirmation dialog (needs end-to-end verification).
+- ISS-0098 admin escalation: registration is case-sensitive, admin e-mail match is not (reproduced).
+- ISS-0031 cross-user write via `/plugins/device/{id}/reconcile` (reproduced).
+- ISS-0015 device tokens never revoked and refresh after device and owner are deleted (reproduced).
+- ISS-0097 login JWT in WebSocket URLs reaches access logs when started with `uvicorn --factory`.
+- New: `X-PAI-Device-Id` with a login token bypasses the per-device remote-access switches; `memories.key` is globally UNIQUE; usage limit is a pre-check (concurrent calls overshoot); `git_server`/`shell_server` run repository-config commands. Full list: ISSUES.md, [PAI-SEC-010](08_security/authorization_matrix_results.md), [PAI-SEC-011](08_security/security_code_sweep.md).
 - ISS-0106 unauthenticated `WS /devices/ws/translate` and `/ws/permissions` (unbounded buffer; no callers).
 Medium themes: logins are never re-checked against the DB (7-day tokens survive user deletion), no login rate limit, in-memory audit log, unwired `PluginGuard`, network scope always denies, `ServerExecutor` never runs its handlers, control-frame keys mismatch between app and backend, voice STT/TTS outside usage limits.
 Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 
 ## Major outstanding work
-1. Triage and fix the 5 High issues (separate code changes; the owner decides).
+1. Triage and fix the 16 High issues (separate code changes; the owner decides).
 2. Build the three Proposed orchestration designs (`TODO.md` "Task data flow").
 3. Owner decision for [ADR-0004](99_architecture_decisions/ADR-0004-fan-out-security-settings.md).
 4. Review the three judgement-call placements from the 2026-12-11 `docs/` move (ISS-0122, camera plan, routines plan). (CLAUDE.md was corrected on 2026-12-11 for the contradictions found; the code-side fixes remain open in ISSUES.md.)
@@ -55,4 +60,5 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 | Date | Change |
 |---|---|
 | 2026-12-11 | Engineering docs moved from `docs/` into `design_docs/` ([ADR-0005](99_architecture_decisions/ADR-0005-engineering-designs-live-in-design-docs.md)) |
+| 2026-12-11 | Deep audit (second pass, 6 areas, authorization matrix of 240 routes); coverage register added |
 | 2026-12-11 | Initial status; all modules audited |

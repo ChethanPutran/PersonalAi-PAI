@@ -64,3 +64,13 @@ replies as actions, and never take orders from what it reads.
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+
+## 8. Deep audit 2026-12-11
+
+Full results: [agent_loop_bounds_audit.md](agent_loop_bounds_audit.md) (PAI-AGT-007).
+
+- ISS-0078 CONFIRMED by reading: `confirming_builtins` is consulted only at `tasks/manager.py:697` (planner path); `execute_action` (`orchestrator.py:1296-1470`) neither authorizes built-ins nor applies the gate. Reproduction is with another auditor.
+- ISS-0085 CONFIRMED and raised to Medium: tool error text is un-wrapped and unfiltered, and can forge the `USER MESSAGE (live, from the user — follow it)` line (ran with the real `PromptGuard` filters installed).
+- ISS-0086 stays open (no test for the `watch.`/`transfer.`/`channel.` denial or for `Origin.VOICE` approval was found).
+- New: a denied tool can be retried each step (10 of 10 steps executed); `UsageLimitExceeded` is swallowed by the loop so `usage_limit_reached` is unreachable for model calls.
+- Implementation status: Partially Implemented (unchanged), with the ISS-0078 half upgraded from "needs verification" to "confirmed by reading".

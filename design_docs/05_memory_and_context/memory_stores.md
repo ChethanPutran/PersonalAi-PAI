@@ -54,3 +54,12 @@ downloaded embedding model (the vector test uses a `tmp_path`; whether it exerci
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+
+## 6. Deep audit 2026-12-11
+
+Full results: [memory_isolation_deep_audit.md](memory_isolation_deep_audit.md) (PAI-MEM-006).
+
+- **Bug (High)**: `long_term.db` declares `memories.key TEXT NOT NULL UNIQUE` globally, so only the first user to store a preference key (for example `name`) ever keeps it; the second user's write fails with `UNIQUE constraint failed: memories.key`, is logged and silently dropped (reproduced).
+- ISS-0060 CONFIRMED: the knowledge graph is write-only (`get_user_graph` has no caller); `clear_session(None)` clears every user's short-term records (reproduced), and a session id shared by two users clears both users' records.
+- There is no per-user purge of any memory store (not on user deletion, not on request).
+- Implementation status: Implemented with the defects above; the long-term store's multi-user correctness is NOT Verified.

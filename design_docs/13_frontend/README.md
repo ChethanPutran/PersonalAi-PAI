@@ -4,7 +4,7 @@
 |---|---|
 | Document ID | PAI-FE-000 |
 | Parent | [Design index](../INDEX.md) |
-| Last audited | 2026-12-11 (source read at architecture level; `flutter test test/tasks test/terminal test/notes test/cloud_server test/plugins test/device`: 206 passed, 2 failed (golden pixel diffs); `flutter analyze`: 129 info, 0 errors/warnings) |
+| Last audited | 2026-12-11 deep pass (all folders read or listed as unaudited; full `flutter test`: 1108 passed, 28 failed, all golden pixel diffs; `flutter analyze`: 129 info, 0 errors/warnings) |
 
 ## Responsibilities
 
@@ -30,9 +30,11 @@ SSE and WebSocket API. It does not decide routing or authorization (modules 01 a
 | [api_client_and_realtime.md](api_client_and_realtime.md) | PAI-FE-002 | `ApiClient`, `X-PAI-Device-Id`, SSE, device WS, terminal socket | Approved (as built) | Implemented |
 | [device_plugin_runtime.md](device_plugin_runtime.md) | PAI-FE-003 | Plugin install/enable/permissions, native ABI bridge, self-update | Approved (as built) | Partially Implemented (native side not run) |
 | [feature_screens.md](feature_screens.md) | PAI-FE-004 | Folder table with audit coverage | Approved (as built) | Partially Implemented (sampled) |
-| [testing_and_goldens.md](testing_and_goldens.md) | PAI-FE-005 | Test layout, goldens, run results | Approved (as built) | Partially Implemented (2 failing goldens) |
+| [testing_and_goldens.md](testing_and_goldens.md) | PAI-FE-005 | Test layout, goldens, run results | Approved (as built) | Partially Implemented (1108 pass, 28 golden pixel failures) |
+| [android_native_audit.md](android_native_audit.md) | PAI-FE-006 | Manifest, accessibility/overlay, plugin host, JNI, updater, Linux runner | Approved (as built) | Partially Implemented (read, never run) |
+| [client_security_review.md](client_security_review.md) | PAI-FE-007 | Token storage, WS tokens, approvals, path_jail, update crypto | Approved (as built) | Partially Implemented (path_jail and suite run) |
 
-None is marked Verified: tests were run only for six folders and two goldens fail.
+None is marked Verified: the full Dart suite was run (1108 passed, 28 golden failures) and `path_jail` was exercised, but nothing ran on a device.
 
 ## Related ADRs
 
@@ -50,12 +52,13 @@ None. Candidates: state management (drop unused Riverpod or adopt it), secure to
 | debt | Low | Empty stray file `lib/test.dart`; `app.dart` is a 1.5k-line wiring class | `lib/test.dart`, `lib/app.dart` |
 | gap | Low | Device WS auth token is in the URL query | `device_connection_service.dart:58` (needs verification that server logs omit it) |
 
+## Deep audit 2026-12-11 (summary)
+
+New findings are in [client_security_review.md](client_security_review.md) and [android_native_audit.md](android_native_audit.md): JWT in plaintext prefs with Auto Backup on, login JWT in four WebSocket URLs, approval previews cut at 120 characters and `untrusted_inputs` not shown, plugin artifacts without a signature, `result.success` on the IO thread and a native destroy/invoke race, `.env` shipped but unread, `PathJail.allows` lexical `..` flaw (latent). Confirmed: ISS-0048, 0049, 0050, 0052, 0054, 0055, 0108; ISS-0051 is larger than reported (28 failing goldens); ISS-0053 is wider (four sockets).
+
 ## What was NOT audited
 
-`schedules/`, `documents/` (incl. `path_jail.dart`), `channels/`, `watch/`, `transfer/`, `agents/`, `overlay/`,
-`notifications/`, `profile/`, `help/`, `models/`, `services/voice/`, most of `ui/` (sampled by size only), `updates/` crypto
-(README only), Kotlin accessibility/overlay/permission code, `linux/runner` C++, Firebase setup. Tests in those folders,
-`test/ui`, `test/updates`, `test/voice`, `test/permissions` were not run. Nothing was run on a device.
+Nothing was built or run on a device or emulator (Kotlin, JNI, accessibility, overlay, Firebase push). Still unaudited: about 70 of the 77 `ui/` widget files (only `confirmation_dialog`, `markdown_*` were read), `services/voice/audio_io.dart`, `help/`, `models/` other than `schedule.dart`, `chat/` beyond its SSE client, and the Linux C++ test was not built.
 
 ## Change history
 
@@ -63,3 +66,4 @@ None. Candidates: state management (drop unused Riverpod or adopt it), secure to
 |---|---|---|
 | 2026-12-11 | 0.1 | Module map created |
 | 2026-12-11 | 1.0 | Architecture-level audit; five documents |
+| 2026-12-11 | 1.1 | Deep audit; PAI-FE-006 and PAI-FE-007 added |

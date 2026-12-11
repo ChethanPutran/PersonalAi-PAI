@@ -111,3 +111,7 @@ Run 2026-12-11: `.venv/bin/python -m pytest tests/llm tests/voice tests/vision t
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+
+## 8. Deep audit 2026-12-11
+
+Full results: [llm_robustness_audit.md](llm_robustness_audit.md) (PAI-LLM-008). Provider error and timeout paths were run against a `127.0.0.1` fake: 429 is retried with backoff (3 attempts, 4.5 s); a 401 is not retried; a 503 whose body contains `not found` is NOT retried (substring classification, `provider.py:70-95,218`); a stream fed only keep-alive comments outlives a 1 s client timeout (no overall deadline); a 401 body that echoes the key puts the key into the exception message, the trace error and the span error (the headers themselves are never logged). `retry_backoff` is a dead config field. ISS-0079 stays CONFIRMED (no Anthropic provider). Status stays Verified for the paths tested, with these open items.

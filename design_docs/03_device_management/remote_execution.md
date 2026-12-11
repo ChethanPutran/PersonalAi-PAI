@@ -8,7 +8,7 @@
 | Title | Running a capability on a device: invoke/result protocol |
 | Module | [03 Device management](README.md) |
 | Status | Approved (as built), with gaps listed in section 5 |
-| Implementation status | Partially Implemented (invoke/result done; cancel/pause acknowledgement and idempotent replay are not implemented in the Python device agent) |
+| Implementation status | Partially Implemented (invoke/result done and the switch re-check Verified by running; cancel/pause acknowledgement and idempotent replay are not implemented in the Python device agent: both Verified missing; sequential dispatch and no device-side timeout added by the deep audit) |
 | Owner | Device management |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
@@ -79,6 +79,16 @@ blindly and without letting a device run work it was not asked for.
 ## 7. Implementation Status and Verification
 
 Partially Implemented. Device-side gate: `device/tests/test_device_remote_access.py` and `test_transport_plugins.py` pass in the 489-test device run (2026-12-11, 1 skipped, unrelated). Backend `DeviceExecutor` behaviour is covered by executor tests under module 06 and was not re-run here. No test sends a `control` frame to the Python agent.
+
+## Deep audit 2026-12-11
+
+Full evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) (PAI-DEV-010), section 4.1. Ran a fake backend frame stream against the real `DeviceAgent`:
+
+- ISS-0017 CONFIRMED: a `control` frame is logged as `Unhandled WS message`; no `control_ack`, nothing cancelled.
+- ISS-0018 CONFIRMED: the same `request_id` + `idempotency_key` sent twice (attempt 1, 2) ran the plugin twice. No key cache, `attempt` unread.
+- The remote-use switch is re-checked on the device (missing `source_device_id` counts as remote; fail closed until the backend reports the switch). The "device re-checks permissions before every invoke" claim holds only for the owner's FOLDER settings: reported permission states are not known to the Python agent.
+- New: frames are handled one at a time, so a slow invoke delays `ping/pong`, terminal, channel, watch and transfer frames (2.0 s measured); there is no device-side invoke timeout; a plugin with a synchronous `invoke` stops the event loop (1.5 s measured).
+- Frame validation: a non-hashable `capability` or non-dict `parameters` ends as an `ok:false` result (safe), with no schema check.
 
 ## 8. Change History
 

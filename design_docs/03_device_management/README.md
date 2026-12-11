@@ -41,10 +41,15 @@ features that ride the same socket (their own documents).
 | [device_agent_package.md](device_agent_package.md) | PAI-DEV-006 | `pai-device` layout, isolation rule, runtime loops, config | Approved (as built) | Implemented (`sandbox/` is dead code) |
 | [managed_cloud_server.md](managed_cloud_server.md) | PAI-DEV-007 | Per-user container server, provisioner, quotas | Approved (as built), off by default | Verified with fakes (no real Docker run) |
 | [device_updates.md](device_updates.md) | PAI-DEV-008 | Signed updates, relay, plugin auto-update | Approved (as built) | Implemented |
-| [crash_reports.md](crash_reports.md) | PAI-DEV-009 | Redacted crash reports | Approved (as built) | Verified |
+| [crash_reports.md](crash_reports.md) | PAI-DEV-009 | Redacted crash reports | Approved (as built) | Implemented (redaction Verified weak) |
+| [device_agent_deep_audit.md](device_agent_deep_audit.md) | PAI-DEV-010 | Deep audit 2026-12-11: invoke path, install, update trust, terminal, transfer, watch, crash | Audit record | Verified by running (findings open) |
+
+Deep audit 2026-12-11: terminal gates, transfer path rules, watch spec validation (ISS-0077 confirmed), path policy, the update trust model
+and the invoke path were run against hostile input: see [device_agent_deep_audit.md](device_agent_deep_audit.md). The log channels
+(`channels/`) and the document indexer (`indexer/`) were read only for their policy hooks.
 
 Terminal, watchers, transfers and live log channels (`device/src/pai_device/terminal.py`, `watch/`, `transfer/`, `channels/`, `indexer/`)
-are Not yet audited in this module; they are covered by their own tests (`device/tests/test_terminal.py`, `test_watch.py`,
+were not audited in the first pass; they are covered by their own tests (`device/tests/test_terminal.py`, `test_watch.py`,
 `test_transfer.py`, `test_channels.py`, `test_indexer.py`, all passing) and, when written, by documents in modules 04 and 11.
 
 ## Related ADRs

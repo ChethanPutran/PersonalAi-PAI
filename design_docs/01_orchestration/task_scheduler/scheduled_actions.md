@@ -8,7 +8,7 @@
 | Title | Schedules: validation, standing consent, firing |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (as built) |
-| Implementation status | Implemented (audit shallow: see ISS-0005) |
+| Implementation status | Implemented; Verified for validation, consent, misfire and firing; audit now line by line (ISS-0005 closed); defects F2, F18-F24 |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Implementation references | `src/pai/scheduler/scheduler_service.py` (`SchedulerService`, `FireJob`), `validation.py` (`ScheduleValidator`, `ScheduleSpec`, `Preflight`, `SchedulableCapability`), `consent.py` (standing consent), `orchestration/builtins/schedule.py` (`schedule.*` capabilities) |
@@ -22,14 +22,25 @@
 
 ## 3. Implementation status
 
-Implemented. Evidence: `tests/scheduler/` (validation, authorize dry run, firing, misfire, migration, files roots, chat path, e2e) passes in the 2026-12-11 run (part of 730). Not audited: the firing loop and misfire arithmetic line by line.
+Implemented. Evidence: `tests/scheduler/` (validation, authorize dry run, firing, misfire, migration, files roots, chat path, e2e) passes in the 2026-12-11 run (part of 730). The firing loop and misfire arithmetic were audited line by line in the deep audit (below).
 
 ## 4. Limitations
 
-Shallow audit (ISS-0005). No design for per-attempt records of firings (a firing creates tasks like any other, so it inherits [execution_records_and_provenance.md](../execution_engine/execution_records_and_provenance.md) when built).
+Audit is no longer shallow (ISS-0005 closed by the deep audit). No design for per-attempt records of firings (a firing creates tasks like any other, so it inherits [execution_records_and_provenance.md](../execution_engine/execution_records_and_provenance.md) when built).
+
+## Deep audit 2026-12-11
+
+Run: `tests/scheduler` passes (part of 730). Read in full: `scheduler_service.py`, `validation.py`, `consent.py`. Misfire arithmetic exercised with `_plan_replay` and `_next_fire_at` on stand-in rows (scripts in [deep_audit_findings.md](../deep_audit_findings.md)).
+
+As built: one loop, a tick every 15 s; `find_due` locks rows (`FOR UPDATE SKIP LOCKED`, a no-op on SQLite) and the whole tick commits once. `catch_up="all"` goes through `_plan_replay` for every due non-one-shot schedule; stale occurrences are counted (truncated at 10 000) and the rest replayed oldest first, 50 per tick. Consent is a sha256 over user, capability, canonical parameters, device; expiry and binding change are checked at fire time.
+
+Findings: interval schedules drift to the tick (70 s fires every 75 s) (F18); fall-back DST fires a daily wall-clock cron twice (F19); reminders skip the 5-field and 60 s rules (burst of 16 reminders per tick with `* * * * * *` + `catch_up=all`) (F20); `_last_undeliverable` never resets (F21); at-least-once firing across a crash, key uses the tick time (F22); `_plan_replay` blocks the loop ~1.5 s after a 400-day outage (F23); a one-shot without consent is disabled for good (F24); built-ins that ask first are reported as needing no consent and then wait 180 s for a dialog and fail (F2).
+
+Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md); test mapping: [test_traceability.md](../test_traceability.md).
 
 ## 5. Change history
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |

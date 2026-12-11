@@ -108,3 +108,8 @@ Decide whether `BLOCKED` should be wired to real capability ids (for example mat
 ## 12. References
 
 `CLAUDE.md` "Security Notes".
+
+## Deep audit 2026-12-11
+
+- **ISS-0011 CONFIRMED (run).** Registry order gives `filesystem` -> `filesystem.read` (low) and `notifications` -> `notifications.send`. A third-party capability declaring `filesystem` and writing files is classified as a read by the pipeline; only the static `CAPABILITY_RISK_REGISTRY` entry (by capability id, e.g. `files.write` HIGH) and the manifest's own `risk` raise it (`confirmation_info_for` takes the max). It still asks when the manifest says `requireConfirmation`.
+- **ISS-0012 CONFIRMED (run).** `SystemRestrictionsPolicy.BLOCKED = {system.shutdown, security.disable, system.format}`; none is a registered permission, so the policy never fires. The actual hard deny of CRITICAL operations is `RiskPolicy` ("Critical-risk operation blocked", run for a `system.execute` capability, even with `approved=True`). CLAUDE.md's wording ("Hard denies are now only SystemRestrictionsPolicy.BLOCKED and CRITICAL-risk actions") should read "CRITICAL-risk permissions (RiskPolicy)". See [authorization_pipeline.md](authorization_pipeline.md) for the no-permission CRITICAL gap.
