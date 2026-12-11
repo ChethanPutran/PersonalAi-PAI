@@ -38,6 +38,7 @@ _ALLOWED: Dict[MemoryLayer, frozenset] = {
     MemoryLayer.LONG_TERM:       frozenset(_TRUSTED_AUTHORS),
     MemoryLayer.PROCEDURAL:      frozenset(_TRUSTED_AUTHORS),
     MemoryLayer.KNOWLEDGE_GRAPH: frozenset(_TRUSTED_AUTHORS),
+    MemoryLayer.SESSION_SUMMARY: frozenset({MemorySource.SUMMARY}),     # only the summarizer writes it
 }
 
 _KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.\-]{0,63}$")

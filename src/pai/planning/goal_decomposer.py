@@ -33,6 +33,7 @@ from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_
 import re
 
 from pai.prompts.registry import PromptRegistry, PromptTemplate
+from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.prompts.shrink import cuts_summary, planner_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import PromptGuard
@@ -317,7 +318,7 @@ class GoalDecomposer(Lifecycle):
             if self.chat_repo is not None and session_id:
                 try:
                     msgs = await self.chat_repo.recent_messages(
-                        session_id, user_id=user_id, limit=10,
+                        session_id, user_id=user_id, limit=HISTORY_WINDOW,
                     )
                     if msgs:
                         history_block = "\n".join(
@@ -332,6 +333,15 @@ class GoalDecomposer(Lifecycle):
                     logger.warning(
                         "GoalDecomposer: failed to fetch history: {}", exc,
                     )
+
+            # The running summary of the turns older than those (PAI-MEM-008; "" while the feature is off): data, it goes
+            # into the history block ahead of the recent messages and is guarded with it.
+            summary_text = ""
+            summarizer = getattr(self, "session_summarizer", None)
+            if summarizer is not None:
+                summary_text = await summarizer.summary_for(user_id, session_id)
+                if summary_text:
+                    span.set_attribute("history_summary_tokens", estimate_tokens(summary_text))
 
             # 3. Memory — ALWAYS includes session and failures.
             #
@@ -457,7 +467,7 @@ class GoalDecomposer(Lifecycle):
             inspection = self.prompt_guard.inspect_request(
                 user_text=goal,
                 memory_block=memory_block,
-                history_block=history_block,
+                history_block=compose_history(summary_text, history_block),
                 tool_results_block="",
                 span=span,
             )
@@ -511,7 +521,8 @@ class GoalDecomposer(Lifecycle):
                     # order (PAI-MEM-007) and call once more. Still too big after that = the clear error stands.
                     def _render(st: Dict[str, Any]) -> str:
                         insp = self.prompt_guard.inspect_request(
-                            user_text=goal, memory_block=st["memory"], history_block=st["history"],
+                            user_text=goal, memory_block=st["memory"],
+                            history_block=compose_history(st["summary"], st["history"]),
                             tool_results_block="", span=span)
                         return self._render_prompt(
                             goal=insp.user_text, context=context, capabilities=st["shown"],
@@ -523,7 +534,7 @@ class GoalDecomposer(Lifecycle):
                     room = min(budget, PLANNER_ROOM_TOKENS)      # a plan needs room to be written, not just a few tokens
                     need = too_big.over_by + max(0, room - 256)
                     shrunk = shrink({"shown": shown, "minimal_shown": minimal_shown,
-                                     "history": history_block, "memory": memory_block},
+                                     "history": history_block, "summary": summary_text, "memory": memory_block},
                                     planner_steps(), _render, need_tokens=need, scale=scale)
                     for k, v in cuts_summary(shrunk).items():
                         span.set_attribute(f"shrink_{k}", v)
@@ -533,7 +544,8 @@ class GoalDecomposer(Lifecycle):
                         raise
                     shown = shrunk.state["shown"]
                     insp = self.prompt_guard.inspect_request(
-                        user_text=goal, memory_block=shrunk.state["memory"], history_block=shrunk.state["history"],
+                        user_text=goal, memory_block=shrunk.state["memory"],
+                        history_block=compose_history(shrunk.state["summary"], shrunk.state["history"]),
                         tool_results_block="", span=span)
                     prompt_parts = {}
                     prompt, _tmpl = self._render_prompt(

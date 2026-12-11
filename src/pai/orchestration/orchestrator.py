@@ -23,6 +23,7 @@ from pai.planning.models import TaskSpec
 from pai.plugins.store import PluginArtifactStore
 from pai.prompts.registry import PromptRegistry
 from pai.prompts.registry import PromptRegistry
+from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.prompts.shrink import cuts_summary, reply_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.scheduler.scheduler_service import SchedulerService
@@ -1123,7 +1124,7 @@ class TaskOrchestrator(Manager):
                     msgs = await self.chat_repo.recent_messages(
                         context.session_id,
                         user_id=context.user_id,
-                        limit=10,
+                        limit=HISTORY_WINDOW,
                     )
                     if msgs:
                         history_block = "\n".join(
@@ -1135,6 +1136,14 @@ class TaskOrchestrator(Manager):
                 except Exception as exc:
                     logger.warning("Failed to fetch chat history: {}", exc)
                     span.set_error(f"history_fetch_failed: {exc}")
+
+            # The running summary of the turns older than those (PAI-MEM-008; "" while off): data, guarded with the history.
+            summary_text = ""
+            summarizer = getattr(self, "session_summarizer", None)
+            if summarizer is not None:
+                summary_text = await summarizer.summary_for(context.user_id, context.session_id)
+                if summary_text:
+                    span.set_attribute("history_summary_tokens", estimate_tokens(summary_text))
 
             # ── 3. Memories ──
             #
@@ -1180,7 +1189,7 @@ class TaskOrchestrator(Manager):
             inspection = self.prompt_guard.inspect_request(
                 user_text=goal,
                 memory_block=memory_block,
-                history_block=history_block,
+                history_block=compose_history(summary_text, history_block),
                 tool_results_block=prior_results_block,
                 attachments_block=attachments_block,
                 span=span,
@@ -1284,12 +1293,13 @@ class TaskOrchestrator(Manager):
 
                     def _reply_inputs(st: Dict[str, Any]) -> Any:
                         return self.prompt_guard.inspect_request(
-                            user_text=goal, memory_block=st["memory"], history_block=st["history"],
+                            user_text=goal, memory_block=st["memory"],
+                            history_block=compose_history(st["summary"], st["history"]),
                             tool_results_block=(fit_json(st["results"], st["results_max"]) if st["results"] else ""),
                             attachments_block=render_block(st["attachments"]), span=span)
 
                     scale = min(1.6, max(0.8, too_big.prompt_tokens / max(1, estimate_tokens(prompt))))
-                    shrunk = shrink({"history": history_block, "memory": memory_block, "attachments": attachment_items,
+                    shrunk = shrink({"history": history_block, "summary": summary_text, "memory": memory_block, "attachments": attachment_items,
                                      "results": prior_results, "results_max": self.tool_summary_block_max_size},
                                     reply_steps(), lambda st: _render_reply(_reply_inputs(st)),
                                     need_tokens=too_big.over_by + max(0, self.chat_reply_max_tokens - 256), scale=scale)
@@ -1302,7 +1312,8 @@ class TaskOrchestrator(Manager):
                         raise
                     prompt = _render_reply(_reply_inputs(shrunk.state))
                     prompt_tokens_by_part = prompt_breakdown(prompt, {
-                        CAPABILITIES: capability_block, HISTORY: shrunk.state["history"], MEMORY: shrunk.state["memory"],
+                        CAPABILITIES: capability_block, HISTORY: compose_history(shrunk.state["summary"], shrunk.state["history"]),
+                        MEMORY: shrunk.state["memory"],
                         TOOL_DATA: "", USER_PROMPT: goal})
                 except Exception as exc:
                     span.set_error(f"llm_failed: {exc}")

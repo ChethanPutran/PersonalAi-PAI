@@ -61,10 +61,37 @@ class ChatSessionModel(Base):
         cascade="all, delete-orphan",
         order_by="ChatMessageModel.created_at",
     )
+    # The running summary of the turns older than the live window (PAI-MEM-008): deleted with the chat.
+    summary: Mapped[Optional["SessionSummaryModel"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan", uselist=False,
+    )
 
     __table_args__ = (
         Index("ix_chat_sessions_user_last", "user_id", "last_message_at"),
     )
+
+
+class SessionSummaryModel(Base):
+    """One guard-checked running summary per chat session (PAI-MEM-008). Data, never instructions."""
+    __tablename__ = "session_summaries"
+
+    session_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("chat_sessions.id", ondelete="CASCADE"), primary_key=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    covered_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)   # oldest messages folded in
+    covered_through: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)  # id of the last one
+    source_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    summary_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False,
+    )
+
+    session: Mapped["ChatSessionModel"] = relationship(back_populates="summary")
 
 
 class ChatMessageModel(Base):

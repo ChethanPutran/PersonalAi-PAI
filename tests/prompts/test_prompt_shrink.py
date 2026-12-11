@@ -105,3 +105,18 @@ def test_reply_steps_shorten_attachments_then_results_then_history_and_memory():
     assert steps[0] == "attachments_6000" and "attachments_1500" in steps and "results_smaller" in steps
     assert all(a.truncated for a in res.state["attachments"])                 # the reply is told the file is shortened
     assert steps.index("attachments_1500") < steps.index("results_smaller")
+
+
+def test_the_running_summary_is_cut_after_everything_else_in_the_history():
+    st = _state(summary="Goal: x\n" + "Entities: file " * 80)
+
+    def render(s):
+        return _render(s) + "\nSUMMARY\n" + s["summary"]
+
+    res = shrink(st, planner_steps(), render, need_tokens=10**6)
+    steps = [c.step for c in res.cuts]
+    assert steps[-1] == "summary_500" and steps.index("last_history") < steps.index("summary_500")
+    assert res.state["summary"].endswith("[summary shortened]")
+    reply = shrink({"history": "", "memory": "", "attachments": [], "results": None, "summary": "Goal: x\n" + "y " * 600},
+                   reply_steps(), lambda s: s["summary"], need_tokens=10**6)
+    assert [c.step for c in reply.cuts] == ["summary_500"]

@@ -26,6 +26,7 @@ Step = Tuple[str, str, Callable[[State], Optional[State]]]       # (step name, p
 
 HISTORY_LINE_CHARS = 150          # step "halve_history": the planner/reply history lines are 300 characters at most
 HISTORY_KEEP_LINES = 4
+SUMMARY_CHARS = 500               # the running summary (PAI-MEM-008) is the densest history text: it is cut last
 MEMORY_CHARS = (1000, 500)        # planner; the reply's memory block is already 800 characters
 REPLY_MEMORY_CHARS = (400,)
 ATTACHMENT_CHARS = (6000, 1500)   # per attached file, tried in this order
@@ -145,6 +146,13 @@ def _memory(chars: int, marker: str = "[memory shortened]") -> Callable[[State],
     return apply
 
 
+def _summary(chars: int) -> Callable[[State], Optional[State]]:
+    def apply(st: State) -> Optional[State]:
+        new = cut_block(st.get("summary", ""), chars, "[summary shortened]")
+        return None if new == st.get("summary", "") else _with(st, summary=new)
+    return apply
+
+
 def _drop_widened(st: State) -> Optional[State]:
     """Back to what the first plan was shown plus only the capabilities the miss/feedback named (not their whole families)."""
     minimal, shown = st.get("minimal_shown"), st.get("shown")
@@ -200,6 +208,7 @@ def planner_steps() -> List[Step]:
         ("memory_1000", "memory", _memory(MEMORY_CHARS[0])),
         ("memory_500", "memory", _memory(MEMORY_CHARS[1])),
         ("short_descriptions", "capabilities", _short_descriptions),
+        ("summary_500", "history", _summary(SUMMARY_CHARS)),
     ]
 
 
@@ -210,6 +219,7 @@ def reply_steps() -> List[Step]:
         ("results_smaller", "tool_data", _results_smaller),
         ("last_history", "history", _history_last(HISTORY_KEEP_LINES)),
         ("memory_400", "memory", _memory(REPLY_MEMORY_CHARS[0])),
+        ("summary_500", "history", _summary(SUMMARY_CHARS)),
     ]
 
 

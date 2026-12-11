@@ -32,6 +32,7 @@ LIVE_GROUPS: Dict[str, Tuple[str, ...]] = {
     "maps": ("maps",),
     "generation": ("generation",),
     "tracing": ("tracing.tool_results", "tracing.warn_repeated_min_bytes"),
+    "summary": ("context.summary",),
 }
 
 
@@ -97,6 +98,14 @@ def _reload_credits(context: Any, config: Any) -> str:
     return "credits updated"
 
 
+def _reload_summary(context: Any, config: Any) -> str:
+    summarizer = getattr(context, "session_summarizer", None)
+    if summarizer is None:
+        return "session summary is not set up"
+    summarizer.configure(config.context.summary)
+    return "session summary on" if config.context.summary.enabled else "session summary off"
+
+
 def _reload_history(context: Any, config: Any) -> str:
     history = getattr(getattr(context, "admin", None), "history", None)
     if history is None:
@@ -140,6 +149,7 @@ _RELOADERS: Dict[str, Callable[[Any, Any], str]] = {
     "maps": _reload_maps,
     "generation": _reload_generation,
     "tracing": _reload_tracing,
+    "summary": _reload_summary,
 }
 
 

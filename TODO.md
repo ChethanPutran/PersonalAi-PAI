@@ -174,6 +174,15 @@ Source: a proposed "typed dataflow and artifact management" rewrite. We keep `$r
 - [ ] Export the presence and resource history (CSV or JSON, owner or admin).
 - [ ] Look at the admin Devices "Routing: resource scorer" card with real decisions (`orchestration.resource_routing: shadow`); it was restyled against mocked data only. Tune the green/amber cutoffs of its figure tiles (`kpis` tones in `static/js/shadow_routing.js`: agreement 80% and 50%, 25% missing data) once real figures exist.
 
+## Context budget, prompt shrinking, rolling summary (follow-ups of PAI-LLM-009, PAI-MEM-007, PAI-MEM-008)
+- [ ] Device reconnects: device `f18f743e…` reconnected twice within a few milliseconds (the log line "socket closed during setup (replaced by a newer connection)" is the symptom; ISS-0211 only quieted it). Check the `pai-device` reconnect backoff if it keeps repeating.
+- [ ] Agent loop: it still trims history by characters (`HISTORY_CHAR_BUDGET`). Give it the token-based shrink (step 4 of PAI-MEM-007); it could reuse the summarizer later.
+- [ ] Clamped, not shrunk: a prompt that fits but leaves too little room for a plan is only clamped, so the plan is cut off and the request ends as `ContextFull`. Shrink when the room left is under what the call needs, not only on `PromptTooLarge`.
+- [ ] Other routes: the capability selector, admin AI and voice have no shrink plan; they get the clear `PromptTooLarge` error with no retry.
+- [ ] Admin Traces highlight: `ctx_*`, `shrink_*` and `history_summary_tokens` are recorded on the spans but not shown in the admin UI.
+- [ ] Rolling summary is deployment-wide (`context.summary.enabled`): add a per-user switch, and an admin/user view of a chat's summary. Try it with a live model (only verified against fakes) and compare summary quality across routes.
+- [ ] **Deleting a chat does not forget it.** `DELETE /chat/sessions/{id}` removes the messages and the summary, but the episodic and vector memory copies and the in-process session record survive, and recall (`recall_for_prompt`) can feed them back into prompts. Delete a session's entries from episodic and vector memory and from `ExecutionContext` when the chat is deleted; add a test that a deleted chat is no longer recalled. Affects users' data.
+
 ## Admin Plugin Lab (dev only; design: `design_docs/02_plugin_system/admin_plugin_lab.md`, PAI-PLG-014)
 - [ ] **Try it for real** (the tests fake the model and the device): with `admin.dev_tools: true` on a development server, run a capability on a connected device, run a long one and watch the live view (status, executor, progress, "waiting for approval", cancel), then run saved cases against the real planner model.
 - [ ] Check one case with "Only offer this plugin's capabilities" ticked: the `decomposer.decompose` span should carry `only_capabilities` and the prompt should list only that plugin's capabilities.

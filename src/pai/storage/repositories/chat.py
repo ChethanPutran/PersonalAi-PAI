@@ -289,6 +289,26 @@ class ChatRepository:
 
     # ---- NEW: recent messages for prompt injection ----
 
+    async def message_count(self, session_id: str, *, user_id: str) -> int:
+        """How many messages the user's session holds (0 for someone else's or an unknown session)."""
+        async with self._session() as session:
+            q = (select(func.count(ChatMessageModel.id))
+                 .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
+                 .where(ChatMessageModel.session_id == session_id, ChatSessionModel.user_id == user_id))
+            return int((await session.execute(q)).scalar_one() or 0)
+
+    async def messages_slice(self, session_id: str, *, user_id: str, offset: int, limit: int) -> list[ChatMessageModel]:
+        """`limit` messages starting `offset` from the oldest, oldest first (the summarizer's input)."""
+        if limit <= 0:
+            return []
+        async with self._session() as session:
+            q = (select(ChatMessageModel)
+                 .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
+                 .where(ChatMessageModel.session_id == session_id, ChatSessionModel.user_id == user_id)
+                 .order_by(ChatMessageModel.created_at.asc(), ChatMessageModel.id.asc())
+                 .offset(max(0, offset)).limit(limit))
+            return list((await session.execute(q)).scalars().all())
+
     async def recent_messages(
         self,
         session_id: str,

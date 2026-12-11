@@ -378,6 +378,11 @@ async def _run_chat(
     )
     await db_session.commit()
 
+    # Fold older turns into the running summary in the background (PAI-MEM-008; no-op while the feature is off).
+    summarizer = getattr(orchestrator, "session_summarizer", None)
+    if summarizer is not None:
+        summarizer.maybe_schedule(user_id, session_id)
+
     return ChatResponse(
         message=message,
         status=status,

@@ -164,6 +164,14 @@ llm_routes:
   # admin_ai: <model>   # the admin panel's troubleshooting AI (reads traces; keep it on your own model if traces must not leave); left out = the default model
   # vision: <a model with vision in models.yaml>   # image.describe (photos, screenshots); left out = the default model
 
+# Rolling summary of a chat's older turns (design PAI-MEM-008). Off by default: when on, the turns older than the last
+# 10 messages are folded into a short guard-checked summary (one small model call in the background, billed to the
+# chat's user) that goes into the planner and reply prompts ahead of the recent messages.
+# context:
+#   summary:
+#     enabled: true
+#     route: null          # an llm_routes name; empty = the chat route (use a local model to keep chats on the machine)
+
 # Token budget (design PAI-LLM-009): prompt + output must fit the model's context window. The window comes from `windows`
 # (the number the model SERVER really runs with, e.g. vLLM --max-model-len; wins) or from context_length in models.yaml; a
 # model with neither is never checked. Too-large prompts are refused before the call and max_tokens is lowered to what fits.
