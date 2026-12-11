@@ -183,6 +183,14 @@ Source: a proposed "typed dataflow and artifact management" rewrite. We keep `$r
 - [ ] Rolling summary is deployment-wide (`context.summary.enabled`): add a per-user switch, and an admin/user view of a chat's summary. Try it with a live model (only verified against fakes) and compare summary quality across routes.
 - [ ] **Deleting a chat does not forget it.** `DELETE /chat/sessions/{id}` removes the messages and the summary, but the episodic and vector memory copies and the in-process session record survive, and recall (`recall_for_prompt`) can feed them back into prompts. Delete a session's entries from episodic and vector memory and from `ExecutionContext` when the chat is deleted; add a test that a deleted chat is no longer recalled. Affects users' data.
 
+## Chat status, direct replies and device kinds (follow-ups of #231, #232, #233)
+- [ ] **Direct reply only for pure actions.** #232 shows the planner's `raw: false` answer whenever every tool succeeded, so a model that writes a made-up result ("Found 3 results") has it shown. Add a per-capability flag (for example `reply_is_static`) so only pure actions (`schedule.*`, `notes.create`) skip the reply call; prompt rule 7 is the only guard today.
+- [ ] **Keep the step log with the message.** The web status log (`stepsBox` in `api/user/chat.html`) is built from the live stream and not stored, so a reopened chat shows plain task cards. Store the steps with the message (a field on `ChatMessageOut`) and render them when the chat is opened.
+- [ ] **Flutter app status log.** The app does not show the `step` events yet (`POST /chat/stream`). Show the same expandable status, and check its indicator now that `plan.created` no longer sends `done` (`StatusBridge`).
+- [ ] **Device kinds beyond the planner.** Only the planner prompt gets the device list (kinds, OFFLINE ones, kinds with none online). The chat-reply and agent prompts get none, so they cannot answer "which of my devices is the phone?".
+- [ ] **Failed status on every path.** `TaskOrchestrator.run` sends a final `failed` status when a request raises, but a stream that closes early or a cancelled request still ends without one. Audit the ends and add a test for each.
+- [ ] Phone online path of `missing_device_kind` ("notify my mobile" with a phone connected) is untested: no phone is registered on the dev backend (see "Needs a running stack or a phone").
+
 ## Admin Plugin Lab (dev only; design: `design_docs/02_plugin_system/admin_plugin_lab.md`, PAI-PLG-014)
 - [ ] **Try it for real** (the tests fake the model and the device): with `admin.dev_tools: true` on a development server, run a capability on a connected device, run a long one and watch the live view (status, executor, progress, "waiting for approval", cancel), then run saved cases against the real planner model.
 - [ ] Check one case with "Only offer this plugin's capabilities" ticked: the `decomposer.decompose` span should carry `only_capabilities` and the prompt should list only that plugin's capabilities.
@@ -197,7 +205,7 @@ Source: a proposed "typed dataflow and artifact management" rewrite. We keep `$r
 - [ ] Run everything on a real phone and a live backend: restart backend, rebuild/reinstall the Android app, reinstall files 1.1.0, grant All files access, switch on "Index documents", restart the Linux agent.
 - [ ] Stop any leftover Gradle daemon (`pkill -f GradleDaemon`).
 - [ ] Rotate the exposed Docker Hub token.
-- [ ] Known failing tests, unrelated to recent work: `tests/memory/test_memory.py` (stale), flaky `tests/admin/test_admin_history.py`, consent `conftest` clash when directories run together, Flutter chat golden test hangs.
+- [ ] Known failing tests, unrelated to recent work: `tests/memory/test_memory.py` (stale), flaky `tests/admin/test_admin_history.py`, consent `conftest` clash when directories run together, Flutter chat golden test hangs; `tests/task_events/test_task_events.py::test_route_is_registered_before_task_id_and_rejects_query_tokens` and `tests/task_events/test_task_sse.py::test_query_token_accepted_only_on_the_sse_path` fail on a clean `main`.
 
 
 ### Frontend
@@ -289,6 +297,7 @@ Three larger pieces of work. Ideas 1 and 3 share the event log: every memory/fac
 - [ ] Android storage writes: shared-folder writes on Android 10 and older.
 - [ ] Reopen prompt and floating button: the overlay behaviour on a real phone.
 - [ ] Android PDF text extraction: needs a native library.
+- [ ] Notify a connected phone: sign a phone in and check "notify my mobile" plans the notification on it (only the "no phone" path was tested).
 
 ### Frontend (Flutter app)
 - [ ] Notifications and settings: show `untrusted_inputs` in the approval dialog, open the agent screen from a push, and show a corrupt-settings notice from the device.
