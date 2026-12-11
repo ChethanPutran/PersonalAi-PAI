@@ -13,7 +13,7 @@ class FakeDM:
     async def list_devices(self, user_id):
         return [SimpleNamespace(id=i) for i in self.devices_by_user.get(user_id, [])]
     async def is_connected(self, device_id): return device_id in self.connected
-    async def send(self, device_id, payload): self.sent.append((device_id, payload))
+    async def send(self, device_id, payload, **_kw): self.sent.append((device_id, payload))
 
 
 def task_event(name="task.started", **data):

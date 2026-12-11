@@ -956,7 +956,7 @@ class DeviceManager(Manager):
     # ------------------------------------------------------------------
 
     async def send(
-        self, device_id: str, payload: DeviceMessage,
+        self, device_id: str, payload: DeviceMessage, *, plugin: Optional[str] = None,
     ) -> Dict[str, Any]:
         tracer = get_tracer()
 
@@ -969,7 +969,9 @@ class DeviceManager(Manager):
             payload = payload.model_dump(mode="json")
 
         capability = payload.get("capability") or "unknown"
-        plugin = payload.get("plugin") or payload.get("plugin_id") or "unknown"
+        # The invoke frame does not carry the plugin id (the device finds it from the capability); the caller that knows it
+        # passes it, for the trace only.
+        plugin = payload.get("plugin") or payload.get("plugin_id") or plugin or "unknown"
 
         tracer.log_tool_call(
             capability=capability,

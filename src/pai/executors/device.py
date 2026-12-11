@@ -347,7 +347,7 @@ class DeviceExecutor(BaseExecutor):
             t_sent = time.perf_counter()
             try:
                 self.device_manager.note_activity(device_id)
-                await self.device_manager.send(device_id, payload)
+                await self.device_manager.send(device_id, payload, **({"plugin": task.plugin} if task.plugin else {}))
 
                 if timeout is not None:
                     frame: DeviceFrame = await asyncio.wait_for(fut, timeout=timeout)
