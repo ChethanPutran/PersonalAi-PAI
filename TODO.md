@@ -166,6 +166,13 @@ Source: a proposed "typed dataflow and artifact management" rewrite. We keep `$r
 - [ ] **Future work (do not start yet): shell-style script planner** (`design_docs/01_orchestration/dag_planner/shell_script_planner_design.md`, committed as future work). Revisit only after the task data flow items above are done (fan-out at least); its Phase 1 shadow-mode measurement decides whether it is worth building.
 - [ ] **Explicitly NOT taking from the proposal** (so nobody re-opens it): a separate `input_bindings` block, automatic cross-device transfers with no approval prompt (our rule: every transfer asks), full Data Resolver / Artifact Manager services, the 12-state task machine and 11 new tables, S3 and other storage backends, planner-written transforms or JSONPath selectors, required input/output contracts for every plugin.
 
+## Resource-aware routing and reporting (follow-ups of PAI-ORCH-016 and PAI-DEV-021)
+- [ ] Turn the shadow scorer into real routing behind a flag (`orchestration.resource_routing: on`), after the shadow log has real data and its picks look right. Design: `design_docs/01_orchestration/resource_aware_routing.md`.
+- [ ] Manifest hints for plugin resource needs (for example a plugin that needs a GPU or much memory), used by the scorer after the hard checks.
+- [ ] Keep in-flight task counts on the server (today they come from `DeviceExecutor.in_flight_count`, in memory per process).
+- [ ] Detect metered networks and battery on macOS and Windows (desktop agents report `network.kind: unknown`, `metered: null`).
+- [ ] Export the presence and resource history (CSV or JSON, owner or admin).
+
 ## Verification and housekeeping
 - [ ] Run everything on a real phone and a live backend: restart backend, rebuild/reinstall the Android app, reinstall files 1.1.0, grant All files access, switch on "Index documents", restart the Linux agent.
 - [ ] Stop any leftover Gradle daemon (`pkill -f GradleDaemon`).
