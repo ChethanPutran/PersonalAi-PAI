@@ -312,3 +312,10 @@
 .plab-reply { white-space: pre-wrap; margin: 0; }
 tr.plab-row { cursor: pointer; }
 tr.plab-row:hover, tr.plab-row:focus-visible { background: var(--bg-2); }
+.plab-cases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-3); }
+.plab-cases > li { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s-3) var(--s-4); background: var(--bg-1); display: flex; flex-direction: column; gap: var(--s-2); }
+.plab-case-prompt { white-space: pre-wrap; }
+.plab-case-why { color: var(--warn); font-size: var(--fs-sm); }
+.plab-why { display: flex; flex-direction: column; gap: var(--s-2); }
+.plab-why .why-headline { font-weight: 600; }
+.plab-link { color: var(--accent); }

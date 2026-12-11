@@ -286,6 +286,14 @@ class GoalDecomposer(Lifecycle):
             capabilities: Dict[str, dict] = dict(router_caps)
             capabilities[CHAT_CAPABILITY_ID] = dict(_CHAT_CAPABILITY_SPEC)
             capabilities[CHAT_ASK_CAPABILITY_ID] = dict(_CHAT_ASK_CAPABILITY_SPEC)
+            # Developer filter (admin Plugin Lab, PAI-PLG-014): plan with ONLY these capabilities (chat.* stays). The
+            # restricted set is also what the plan is validated against, so a plan naming anything else is rejected and
+            # re-planned like any unknown capability. Only ever narrows what the planner may use.
+            only = context.get("only_capabilities")
+            if only:
+                keep = {str(c) for c in only} | {CHAT_CAPABILITY_ID, CHAT_ASK_CAPABILITY_ID}
+                capabilities = {cid: spec for cid, spec in capabilities.items() if cid in keep}
+                span.set_attribute("only_capabilities", sorted(keep))
             devices = await self._online_devices(user_id)
             offers: Dict[str, set] = {}
             for cap_id, entry in router_caps.items():

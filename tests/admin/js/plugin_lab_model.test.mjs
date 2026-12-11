@@ -1,7 +1,8 @@
 // Plugin Lab's pure helpers (PAI-PLG-014).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { riskKind, metaRows, paramRows, capabilityCards, defaultParams, parseParams, runChips, askVerdict, matchesQuery }
+import { riskKind, metaRows, paramRows, capabilityCards, defaultParams, parseParams, runChips, askVerdict, matchesQuery,
+  isActive, liveChips, canExplain, caseChip, caseExpectation, casesSummary, caseWhy }
   from '../../../src/pai/api/admin/static/js/plugin_lab_model.js';
 
 const schema = { type: 'object', required: ['path', 'mode'], properties: {
@@ -76,4 +77,34 @@ test('manifest search matches id, description and parameter names', () => {
 test('post-install commands given as argument lists read as command lines', () => {
   const r = metaRows({ id: 'p', postInstall: [['python', '-m', 'playwright', 'install', 'chromium']] });
   assert.equal(r.find((x) => x.label === 'Post-install').value, 'python -m playwright install chromium');
+});
+
+test('a running run shows what its task is doing; approval is called out', () => {
+  assert.equal(isActive({ status: 'running' }), true); assert.equal(isActive({ status: 'completed' }), false);
+  assert.deepEqual(liveChips({ status: 'running', live: null }).map((c) => c.label), ['starting…']);
+  const c = liveChips({ status: 'running', live: { task_status: 'running', executor_id: 'device:x', device_id: 'd1', elapsed_s: 3.5, progress: { pct: 40 } } });
+  assert.deepEqual(c.map((x) => x.label), ['task running', 'executor: device:x', 'device: d1', '3.5 s', 'progress: {"pct":40}']);
+  assert.equal(liveChips({ status: 'running', live: { waiting_for_approval: true } })[0].kind, 'paused');
+  assert.deepEqual(liveChips({ status: 'completed' }), []);
+});
+
+test('the why link is offered only for bad endings that have a trace', () => {
+  assert.equal(canExplain({ status: 'failed', trace_id: 't' }), true);
+  assert.equal(canExplain({ status: 'waiting', trace_id: 't' }), true);
+  assert.equal(canExplain({ status: 'completed', trace_id: 't' }), false);
+  assert.equal(canExplain({ status: 'failed' }), false);
+  assert.equal(canExplain(null), false);
+});
+
+test('case chips, expectation, summary and failure reason', () => {
+  assert.deepEqual(caseChip({ last_result: null }), { kind: 'pending', label: 'not run' });
+  assert.equal(caseChip({ last_result: { passed: true } }).label, 'pass');
+  assert.equal(caseChip({ last_result: { passed: false } }).label, 'fail');
+  assert.equal(caseChip({ last_result: { passed: false, error: 'x' } }).label, 'error');
+  assert.equal(caseExpectation({ expected_capability: 'a.b' }), 'expects a.b');
+  assert.match(caseExpectation({}), /any capability/);
+  assert.equal(casesSummary({ passed: 3, total: 5 }), '3/5 passed'); assert.equal(casesSummary({ total: 0 }), 'no cases run');
+  assert.equal(caseWhy({ last_result: { passed: false, capabilities_used: ['n.c'], outside_plugin: ['n.c'] } }), 'chose n.c; outside the plugin: n.c');
+  assert.equal(caseWhy({ last_result: { passed: false, capabilities_used: [] } }), 'chose nothing');
+  assert.equal(caseWhy({ last_result: { passed: true } }), '');
 });

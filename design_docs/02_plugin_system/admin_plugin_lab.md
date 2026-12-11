@@ -11,10 +11,10 @@
 | Owner | Chethan |
 | Created | 2026-12-11 |
 | Last Updated | 2026-12-11 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related Documents | [PAI-PLG-004](manifest_and_schema.md), [PAI-PLG-007](device_plugin_state.md), [PAI-ORCH-001](../01_orchestration/request_pipeline.md) |
 | Related ADRs | none |
-| Implementation References | `src/pai/api/routes/dev_plugins.py`, `src/pai/config/models/admin.py` (`dev_tools`), `src/pai/api/admin/static/js/{plugin_lab.js,plugin_lab_model.js,views/plugins.js}`, `tests/admin/test_dev_plugin_lab.py`, `tests/admin/js/plugin_lab_model.test.mjs` |
+| Implementation References | `src/pai/api/routes/dev_plugins.py`, `src/pai/api/admin/plugin_lab_cases.py`, `src/pai/planning/goal_decomposer.py` (`only_capabilities`), `src/pai/config/models/admin.py` (`dev_tools`), `src/pai/api/admin/static/js/{plugin_lab.js,plugin_lab_model.js,views/plugins.js}`, `tests/admin/test_dev_plugin_lab.py`, `tests/admin/js/plugin_lab_model.test.mjs` |
 
 ## 2. Problem Statement
 
@@ -65,7 +65,9 @@ overview returns `dev_tools_enabled` so the UI knows whether to show the lab; hi
 |---|---|
 | `GET /{plugin_id}` | `info` (catalog row), `manifest` (full, JSON mode, by alias), `capabilities` digest, `installs` (every device row: owner-visible state, version, enabled, last error, reported permissions, whether the device is the caller's), `issues` (manifest problems found, empty when clean). Built-in plugins have no manifest: `manifest` is null and the digest comes from the capability registry. |
 | `POST /{plugin_id}/invoke` | Run one capability: body `{capability, parameters, device_id?, timeout_seconds?}`. |
-| `GET /runs` | The last 50 lab runs of this admin (memory only). |
+| `GET /runs`, `GET /runs/{run_id}` | The last 50 lab runs (memory only); one run, live (poll while `status` is `running`). |
+| `POST /{plugin_id}/invoke/start`, `POST /runs/{run_id}/cancel` | Start a run in the background and return at once; cancel the task it started. |
+| `GET/POST /{plugin_id}/cases`, `DELETE /cases/{case_id}`, `POST /{plugin_id}/cases/run` | Saved LLM test cases and their re-run. |
 | `POST /ask` | LLM test: body `{prompt, plugin_id?, restrict, plan_only, expected_capability?}`. |
 
 ### Manual invoke
@@ -85,10 +87,36 @@ overview returns `dev_tools_enabled` so the UI knows whether to show the lab; hi
 ### LLM test
 - `plan_only=true` calls `planner.create_plan` and returns the plan (`plan_view`), with the verifier outcome and no execution.
   `plan_only=false` runs the normal `orchestrator.run` (same model, same cost tracking attributed to the admin).
-- `restrict=true` appends one developer line to the goal naming the plugin's capabilities. It is a hint to the planner, not a
-  filter: the response lists `capabilities_used`, `outside_plugin` (used but not in the plugin) and, if `expected_capability` was
-  given, `matched_expected`. That keeps the check honest: it measures what the planner chose.
+- `restrict=true` is a **real filter**: the planning context carries `only_capabilities` (the plugin's capability ids), and
+  `GoalDecomposer.decompose` keeps only those (plus `chat.reply` / `chat.ask`) in the set it shows the planner AND validates the
+  plan against. A plan that names anything else is rejected like any unknown capability and re-planned; the other plugins' schemas
+  never reach the model. The key only ever narrows what the planner may use. The verdict still lists `capabilities_used`,
+  `outside_plugin` and, if `expected_capability` was given, `matched_expected`; with `restrict=false` it measures whether the
+  planner picks this plugin unaided.
 - The response always carries the plan, per-task capabilities and parameters, and (for a real run) the reply and `trace_id`.
+
+### Live progress for long runs
+`POST /{plugin_id}/invoke/start` registers a run (`run_id`, status `running`) and returns at once; a background task calls
+`execute_action` and a watcher copies the run's task from the task store into `run.live` twice a second: `task_status`,
+`device_id`, `executor_id`, `progress`, `elapsed_s` and `waiting_for_approval` (so "asks first" is visible while the person decides
+in the app). The UI polls `GET /runs/{run_id}` every 700 ms until the status is no longer `running`. `POST /runs/{run_id}/cancel`
+cancels that task through `TaskManager.cancel` (admin's own task, audited). The blocking `POST /{plugin_id}/invoke` is kept and
+shares the same code. A capability that marks its result `sensitiveResult` shows no result in either route (history never held it).
+
+### "Why did this fail?"
+A run that ends `failed`, `waiting` or `cancelled` shows the button. It calls the existing
+`GET /system/traces/{trace_id}/diagnose` (deterministic, no model call; `trace_id` is the run's `devlab-*` request id) and renders
+the headline, confidence, hint, evidence, path and alternatives, with a link to the complete graph. No trace (a request refused
+before it started) is reported as such, not as an error.
+
+### Saved test cases
+`CaseStore` (`plugin_lab_cases.py`) keeps `{id, plugin_id, name, prompt, expected_capability, restrict, last_result}` in
+`<admin.history_dir>/plugin_lab_cases.json` (atomic write, at most 200 cases, prompt at most 2000 characters; the history pruner
+only touches `*.jsonl`). `POST /{plugin_id}/cases/run` plans each selected case (plan only, nothing executes; at most 20 per call,
+one model call each, sequential) and stores a small verdict on it (no plan, no reply). A case **passes** when the planner chose the
+expected capability (with none expected: any capability of the plugin) and nothing outside the plugin besides `chat.*`
+(`judge`). Re-run them after editing a manifest description: it is a regression check on how well the planner picks the plugin.
+The Ask AI tab has "Save as test case", the Cases tab lists, runs one or all, adds and deletes.
 
 ### UI (admin console)
 - `views/plugins.js`: when `dev_tools_enabled`, a row click opens the Plugin Lab drawer; otherwise the old modal remains.
@@ -111,8 +139,9 @@ overview returns `dev_tools_enabled` so the UI knows whether to show the lab; hi
 | Hide the UI only | Rejected: the routes would still run capabilities in production. |
 | Reuse `/system/actions/execute` | Rejected: no schema check, no device-ownership check, no timeout. The lab calls the same orchestrator method behind a stricter wrapper. |
 | Gate on `environment` alone | Rejected: a staging box set to "development" would expose it. A second explicit switch (`admin.dev_tools`) is required. |
-| Hard filter of the planner to one plugin | Rejected for now: needs planner changes; a hint plus a measured verdict answers "does the planner pick my plugin?". |
-| Persist run history | Rejected: dev aid, memory only. |
+| Hard filter of the planner to one plugin | Done in 1.1 (`only_capabilities`). Version 1.0 used a hint line in the goal plus a measured verdict. |
+| Persist run history | Rejected: dev aid, memory only. Saved cases ARE persisted (a small JSON file): they are meant to be kept. |
+| Server-sent events for progress | Rejected: polling a 0.5 s snapshot is enough for a dev tool and needs no new stream or auth path. |
 
 ## 7. Implementation Plan
 
@@ -124,10 +153,14 @@ overview returns `dev_tools_enabled` so the UI knows whether to show the lab; hi
 | 4 | `POST /invoke`, `GET /runs`, Test tab | Done | same |
 | 5 | `POST /ask`, Ask AI tab | Done | same |
 | 6 | Tests, design record | Done | `tests/admin/test_dev_plugin_lab.py`, `tests/admin/js/plugin_lab_model.test.mjs` |
+| 7 | Real planner filter (`only_capabilities`) | Done (1.1) | `goal_decomposer.py`, `tests/planning/test_decomposer_only_capabilities.py` |
+| 8 | Background run with live progress and cancel | Done (1.1) | `dev_plugins.py` (`_drive`, `_watch`) |
+| 9 | Why-did-this-fail link | Done (1.1) | `plugin_lab.js` (`whyBlock`) |
+| 10 | Saved test cases and re-run | Done (1.1) | `plugin_lab_cases.py`, Cases tab |
 
 ## 8. Implementation Status
 
-Implemented. Not verified against a live LLM or a real device (tests use the real app with the orchestrator calls replaced where a
+Implemented (1.1 included). Not verified against a live LLM or a real device (tests use the real app with the orchestrator calls replaced where a
 model or device would be needed); the UI was checked by node unit tests of the model and by opening every tab of the lab in headless Chrome against an isolated dev server (screenshots reviewed once; the run, history and Ask AI buttons were not clicked).
 
 ## 9. Testing and Validation
@@ -139,9 +172,10 @@ model or device would be needed); the UI was checked by node unit tests of the m
 
 ## 10. Known Limitations and Future Work
 
-- `restrict` is a hint, not a filter.
+- The filter narrows the planner's view; plans are still verified against the full registry afterwards (an `only_capabilities` run cannot reach more than a normal run would).
 - Run history is lost on restart and is per process.
-- No live progress for a long capability (the call returns when it ends or times out).
+- Progress is the task's status and `progress` field, polled; a capability that reports no progress shows only its state and elapsed time. The watcher matches the run's task by user, capability and start time, so two lab runs of the same capability at once can show each other's task.
+- Saved cases are shared by every admin of the server (one file, no owner).
 - The lab runs as the admin's own account: it cannot test another user's plugin state.
 
 ## 11. Change History
@@ -149,6 +183,7 @@ model or device would be needed); the UI was checked by node unit tests of the m
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial design and implementation | Developer request: inspect and test plugins from the admin panel, dev only |
+| 2026-12-11 | 1.1 | Real planner filter, live progress and cancel, why-did-this-fail link, saved test cases | Follow-ups listed in 1.0 "Known Limitations and Future Work" |
 
 ## 12. References
 

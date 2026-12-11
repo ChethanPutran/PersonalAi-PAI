@@ -389,8 +389,8 @@ Things that bit before, so they do not come back:
 ## Admin Plugin Lab (dev only)
 
 - Admin Plugins tab: click a plugin row for the full manifest as formatted HTML, a manual capability test (form from the schema) and an LLM test (what the planner does with a request for this plugin). `src/pai/api/routes/dev_plugins.py` (`/system/dev/plugins/*`), `static/js/plugin_lab*.js`; design `design_docs/02_plugin_system/admin_plugin_lab.md` (PAI-PLG-014).
-- Every route is **404 unless `admin.dev_tools` (or `PAI_ADMIN_DEV_TOOLS=1`) is on AND `app.environment == "development"`** (`AdminService.dev_tools_enabled`), and admin only. Invoke goes through `orchestrator.execute_action` as the admin on the admin's OWN devices (schema-checked first); it never approves a confirmation. The LLM test's "only this plugin" is a hint to the planner plus a measured verdict, not a filter.
-- Tests: `.venv/bin/python -m pytest tests/admin/test_dev_plugin_lab.py -q`; `node --test tests/admin/js/plugin_lab_model.test.mjs`.
+- Every route is **404 unless `admin.dev_tools` (or `PAI_ADMIN_DEV_TOOLS=1`) is on AND `app.environment == "development"`** (`AdminService.dev_tools_enabled`), and admin only. Invoke goes through `orchestrator.execute_action` as the admin on the admin's OWN devices (schema-checked first); it never approves a confirmation. The LLM test's "only this plugin" is a real filter: `context["only_capabilities"]` narrows what `GoalDecomposer.decompose` shows AND validates against (chat.* stays). Runs are background + polled (`/invoke/start`, `GET /runs/{id}`, cancel); failed runs link to `/system/traces/{id}/diagnose`; LLM test cases are saved in `<admin.history_dir>/plugin_lab_cases.json`.
+- Tests: `.venv/bin/python -m pytest tests/admin/test_dev_plugin_lab.py -q`; `node --test tests/admin/js/plugin_lab_model.test.mjs`; `tests/planning/test_decomposer_only_capabilities.py`.
 
 ## Server operations plugins (system_server, git_server, docker_server)
 
