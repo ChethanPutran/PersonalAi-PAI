@@ -130,6 +130,18 @@ class VectorStore:
         )
         self.embed_fn = fn
 
+    async def warm(self) -> None:
+        """Load the embedding model now, in the background, so the first search does not wait for it. Never raises."""
+        tracer = get_tracer()
+        t0 = time.perf_counter()
+        try:
+            await self._ensure_embedder()
+            logger.info("Embedding model warm-up finished ({:.0f}ms)", (time.perf_counter() - t0) * 1000)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Embedding model warm-up failed (it will load on first use): {}", exc)
+
     async def _ensure_embedder(self) -> None:
         """Load the embedding model once, off the event loop, on first use."""
         if self.embed_fn is not None or self.client is None:
