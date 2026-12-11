@@ -1,7 +1,7 @@
 """`tracing.tool_results`: how much of a tool's output a trace may hold (hidden | declared | full)."""
 import pytest
 
-from pai.config.app import Config
+from pai.config.models.tracing import TracingConfig
 from pai.devices.models import DeviceFrame
 from pai.executors.device import DeviceExecutor
 from pai.observability import sensitive
@@ -24,7 +24,7 @@ def _clean():
 
 
 def test_config_default_is_the_strict_mode():
-    assert Config().tracing.tool_results == "hidden"
+    assert TracingConfig().tool_results == "hidden"            # the schema default, not what a local overrides.yaml sets
 
 
 def test_hidden_records_no_output_content_for_any_capability():
