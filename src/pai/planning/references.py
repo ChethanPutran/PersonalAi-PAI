@@ -82,6 +82,8 @@ def parse_ref(value: Any) -> TaskRef:
         raise RefError("reference_invalid", f'path {path!r} must be a JSON Pointer starting with "/"')
     if len(path) > MAX_POINTER_LEN:
         raise RefError("reference_invalid", "path is too long")
+    if sum(1 for t in path.split("/")[1:] if t == WILDCARD) > 1:
+        raise RefError("reference_invalid", f'path {path!r} may contain at most one "{WILDCARD}"')
     return TaskRef(task=task, pointer=path)
 
 
@@ -137,14 +139,32 @@ def ref_denied(capability: Optional[str], param: str, *, producer: Optional[str]
     return None
 
 
+WILDCARD = "*"
+
+
 def resolve_pointer(value: Any, pointer: str) -> Any:
-    """Follow a JSON Pointer. Raises RefError(reference_unresolved) when a step does not exist."""
+    """Follow a JSON Pointer. Raises RefError(reference_unresolved) when a step does not exist.
+
+    One extension (docs/task-references-design.md, section 28): a `*` token on a LIST applies the rest of the pointer to
+    every element and returns the list of results; any element that lacks the path fails the whole reference."""
     if not pointer:
         return value
-    for raw in pointer.split("/")[1:]:
-        token = raw.replace("~1", "/").replace("~0", "~")
+    return _walk(value, [raw.replace("~1", "/").replace("~0", "~") for raw in pointer.split("/")[1:]], pointer)
+
+
+def _walk(value: Any, tokens: List[str], pointer: str) -> Any:
+    for i, token in enumerate(tokens):
         if isinstance(value, dict) and token in value:
             value = value[token]
+        elif token == WILDCARD and isinstance(value, list):
+            rest = tokens[i + 1:]
+            out = []
+            for n, item in enumerate(value):
+                try:
+                    out.append(_walk(item, rest, pointer))
+                except RefError as exc:
+                    raise RefError("reference_unresolved", f"{str(exc).split(': ', 1)[-1]} (element {n})") from None
+            return out
         elif isinstance(value, list) and token.isdigit() and int(token) < len(value):
             value = value[int(token)]
         else:

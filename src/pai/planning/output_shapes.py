@@ -32,19 +32,30 @@ def _children(node: Dict[str, Any], token: str):
 
 
 def resolve_shape(schema: Optional[Dict[str, Any]], pointer: str) -> Tuple[bool, Optional[Dict[str, Any]]]:
-    """(can the path exist?, the schema at that path or None when it is not declared)."""
+    """(can the path exist?, the schema at that path or None when it is not declared).
+
+    A `*` on an array (section 28) continues into `items` and the result is an array of whatever the rest of the path
+    reaches."""
     node: Optional[Dict[str, Any]] = schema if isinstance(schema, dict) else None
     if node is None:
         return True, None
+    wild = False
     for raw in (pointer or "").split("/")[1:]:
         token = raw.replace("~1", "/").replace("~0", "~")
+        if token == "*" and node.get("type") == "array":
+            wild = True
+            items = node.get("items")
+            if not isinstance(items, dict):
+                return True, None
+            node = items
+            continue
         nxt = _children(node, token)
         if nxt is _UNKNOWN:
             return False, None
         if nxt is None:
             return True, None
         node = nxt
-    return True, node
+    return True, ({"type": "array", "items": node} if wild else node)
 
 
 def _compatible(have: Optional[str], want: Optional[str]) -> bool:
