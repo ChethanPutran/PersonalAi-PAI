@@ -15,13 +15,15 @@ from pai.documents.attachments import MAX_ATTACHMENTS, Attachment, render_block
 from pai.agents.manager import AgentManager
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.event_bus.events import EventType
-from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, TOOL_DATA, USER_PROMPT, prompt_breakdown
+from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, TOOL_DATA, USER_PROMPT, estimate_tokens, prompt_breakdown
+from pai.llm.context_window import PromptTooLarge
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.notifications.push_service import PushService
 from pai.planning.models import TaskSpec
 from pai.plugins.store import PluginArtifactStore
 from pai.prompts.registry import PromptRegistry
 from pai.prompts.registry import PromptRegistry
+from pai.prompts.shrink import cuts_summary, reply_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.scheduler.scheduler_service import SchedulerService
 from pai.security.guards.llm_guard import PromptGuard
@@ -1165,12 +1167,13 @@ class TaskOrchestrator(Manager):
 
 
             # ── 4a. Attached files (untrusted data, text only; chat route resolved + clipped them) ──
-            attachments_block = render_block([
+            attachment_items = [
                 Attachment(id="", name=str(a.get("name") or "file"), text=str(a.get("text") or ""),
                            truncated=bool(a.get("truncated")))
                 for a in ((context.metadata or {}).get("attachments") or [])[:MAX_ATTACHMENTS]
                 if isinstance(a, dict)
-            ])
+            ]
+            attachments_block = render_block(attachment_items)
             span.set_attribute("attachments", bool(attachments_block))
 
             # ── 4b. INSPECT + SANITIZE INPUTS (pre-LLM) ──
@@ -1187,23 +1190,26 @@ class TaskOrchestrator(Manager):
             template = self.prompts.get("chat.reply")
             # The guard's output, not the originals: boundary tokens in any of them are already escaped, so none of
             # them can close its own envelope and start writing instructions.
-            prompt = template.render(
-                goal=inspection.user_text,
-                capability_block=capability_block,
-                memory_block=inspection.memory_block,
-                history_block=inspection.history_block,
-                prior_results_block=inspection.tool_results_block,
-                steps_block=_steps_block(prior_results),
-                raw_answer_block=_raw_answer_block(raw_answer),
-                tone=tone,
-                is_retry=is_retry,
-                modality=modality,
-                intent="reply",
-                clarify_question="",
-                clarify_options="",
-                user_profile_block=str((context.user_preferences or {}).get("profile_block") or ""),
-                attachments_block=inspection.attachments_block,   # boundary tokens escaped by the guard
-            )
+            def _render_reply(insp: Any) -> str:
+                return template.render(
+                    goal=insp.user_text,
+                    capability_block=capability_block,
+                    memory_block=insp.memory_block,
+                    history_block=insp.history_block,
+                    prior_results_block=insp.tool_results_block,
+                    steps_block=_steps_block(prior_results),
+                    raw_answer_block=_raw_answer_block(raw_answer),
+                    tone=tone,
+                    is_retry=is_retry,
+                    modality=modality,
+                    intent="reply",
+                    clarify_question="",
+                    clarify_options="",
+                    user_profile_block=str((context.user_preferences or {}).get("profile_block") or ""),
+                    attachments_block=insp.attachments_block,   # boundary tokens escaped by the guard
+                )
+
+            prompt = _render_reply(inspection)
             span.set_attribute("prompt", prompt[:self.prompt_trace_max_size])
             span.set_attribute("prompt_length", len(prompt))
             prompt_tokens_by_part = prompt_breakdown(prompt, {
@@ -1251,23 +1257,56 @@ class TaskOrchestrator(Manager):
                     session_id=context.session_id, request_id=context.request_id,
                     seq=seq, delta=piece).model_dump(mode="json"))
 
-            try:
-                async for chunk in self.planner.llm.stream_request(LLMRequest(
-                    messages=[LLMMessage(role="user", content=prompt)],
-                    temperature=self.chat_reply_temperature,
-                    max_tokens=self.chat_reply_max_tokens,
-                    breakdown=prompt_tokens_by_part,
-                ), route="chat"):
-                    if chunk.delta:
-                        await _out(sanitizer.feed(chunk.delta))
-                    if chunk.finish_reason:
-                        finish_reason = chunk.finish_reason
-                    if chunk.usage is not None:
-                        usage = chunk.usage
-                await _out(sanitizer.flush())
-            except Exception as exc:
-                span.set_error(f"llm_failed: {exc}")
-                raise
+            shrunk_once = False
+            while True:
+                try:
+                    async for chunk in self.planner.llm.stream_request(LLMRequest(
+                        messages=[LLMMessage(role="user", content=prompt)],
+                        temperature=self.chat_reply_temperature,
+                        max_tokens=self.chat_reply_max_tokens,
+                        breakdown=prompt_tokens_by_part,
+                    ), route="chat"):
+                        if chunk.delta:
+                            await _out(sanitizer.feed(chunk.delta))
+                        if chunk.finish_reason:
+                            finish_reason = chunk.finish_reason
+                        if chunk.usage is not None:
+                            usage = chunk.usage
+                    await _out(sanitizer.flush())
+                    break
+                except PromptTooLarge as too_big:
+                    # Refused before anything was streamed (PAI-LLM-009): give up the least valuable text in a fixed order
+                    # (PAI-MEM-007) and ask once more. The guard runs again on what is kept.
+                    if shrunk_once or seq:
+                        span.set_error(f"llm_failed: {too_big}")
+                        raise
+                    shrunk_once = True
+
+                    def _reply_inputs(st: Dict[str, Any]) -> Any:
+                        return self.prompt_guard.inspect_request(
+                            user_text=goal, memory_block=st["memory"], history_block=st["history"],
+                            tool_results_block=(fit_json(st["results"], st["results_max"]) if st["results"] else ""),
+                            attachments_block=render_block(st["attachments"]), span=span)
+
+                    scale = min(1.6, max(0.8, too_big.prompt_tokens / max(1, estimate_tokens(prompt))))
+                    shrunk = shrink({"history": history_block, "memory": memory_block, "attachments": attachment_items,
+                                     "results": prior_results, "results_max": self.tool_summary_block_max_size},
+                                    reply_steps(), lambda st: _render_reply(_reply_inputs(st)),
+                                    need_tokens=too_big.over_by + max(0, self.chat_reply_max_tokens - 256), scale=scale)
+                    for k, v in cuts_summary(shrunk).items():
+                        span.set_attribute(f"shrink_{k}", v)
+                    logger.warning("Reply prompt too large for the model window; shrank {} -> {} est. tokens ({})",
+                                   shrunk.tokens_before, shrunk.tokens_after, [c.step for c in shrunk.cuts])
+                    if not shrunk.cuts:
+                        span.set_error(f"llm_failed: {too_big}")
+                        raise
+                    prompt = _render_reply(_reply_inputs(shrunk.state))
+                    prompt_tokens_by_part = prompt_breakdown(prompt, {
+                        CAPABILITIES: capability_block, HISTORY: shrunk.state["history"], MEMORY: shrunk.state["memory"],
+                        TOOL_DATA: "", USER_PROMPT: goal})
+                except Exception as exc:
+                    span.set_error(f"llm_failed: {exc}")
+                    raise
 
             if sanitizer.needs_fallback():
                 await _out(sanitizer.fallback_reply)

@@ -7,12 +7,12 @@
 | Document ID | PAI-MEM-007 |
 | Title | What to cut, and in what order, when a prompt does not fit its token budget |
 | Module | [05 Memory and context](README.md) |
-| Status | Proposed |
-| Implementation status | Not implemented |
+| Status | Approved |
+| Implementation status | Partially implemented: planner and reply paths done and tested (`tests/prompts/test_prompt_shrink.py`, `tests/planning/test_planner_context_full.py`, `tests/chat/test_reply_shrink.py`); the agent loop is not |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [token_budget_and_context_guard.md](../10_llm_and_voice/token_budget_and_context_guard.md) (PAI-LLM-009), [rolling_conversation_summary.md](rolling_conversation_summary.md) (PAI-MEM-008), [recall_for_prompts.md](recall_for_prompts.md), [context_management.md](context_management.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) |
-| Implementation references (today) | `planning/goal_decomposer.py` (history 10 x 300 chars, memory 2000 chars, `widen`), `orchestration/orchestrator.py:~1117` (history, `memory_block_max_size`, `tool_summary_block_max_size`), `orchestration/result_block.py` (`fit_json`), `planning/capability_select.py` (`restrict`, `widen`), `agent/loop.py` (`HISTORY_CHAR_BUDGET`, `_messages`) |
+| Implementation references | `prompts/shrink.py` (`shrink`, `planner_steps`, `reply_steps`), `planning/goal_decomposer.py` (retry after `PromptTooLarge`), `orchestration/orchestrator.py` (`_chat_reply`). Before the change: | `planning/goal_decomposer.py` (history 10 x 300 chars, memory 2000 chars, `widen`), `orchestration/orchestrator.py:~1117` (history, `memory_block_max_size`, `tool_summary_block_max_size`), `orchestration/result_block.py` (`fit_json`), `planning/capability_select.py` (`restrict`, `widen`), `agent/loop.py` (`HISTORY_CHAR_BUDGET`, `_messages`) |
 
 ## 2. Problem Statement
 
@@ -127,16 +127,26 @@ Marker text inside a cut block, so the model does not treat a truncated list as 
 
 | Step | Task | Status | Reference |
 |---|---|---|---|
-| 1 | `Cut`, `ShrinkResult`, step functions (pure) | Pending | `prompts/shrink.py` |
-| 2 | Planner: wire after `PromptTooLarge`, widen cap | Pending | `goal_decomposer.py` |
-| 3 | Reply: attachments, tool results, history, memory | Pending | `orchestrator.py` |
-| 4 | Agent loop: token-based budget on top of `HISTORY_CHAR_BUDGET` | Pending | `agent/loop.py` |
-| 5 | Prompt `_meta.yaml` "shortened" variable (version bump per Prompt Versioning) | Pending | `prompts/` |
-| 6 | Trace span, tests | Pending | `tests/prompts`, `tests/planning` |
+| 1 | `Cut`, `ShrinkResult`, step functions (pure) | Done | `prompts/shrink.py` |
+| 2 | Planner: wire after `PromptTooLarge`, widen cap | Done | `goal_decomposer.py` |
+| 3 | Reply: attachments, tool results, history, memory | Done | `orchestrator.py` |
+| 4 | Agent loop: token-based budget on top of `HISTORY_CHAR_BUDGET` | Pending (the agent loop still uses `HISTORY_CHAR_BUDGET`; it only stops retrying a prompt that cannot fit) | `agent/loop.py` |
+| 5 | Prompt `_meta.yaml` "shortened" variable (version bump per Prompt Versioning) | Not needed (see Deviations) | `prompts/` |
+| 6 | Trace span, tests | Done (attributes on the existing span, no new span) | `tests/prompts`, `tests/planning` |
 
 ## 8. Implementation Status
 
-Not implemented. Depends on [PAI-LLM-009](../10_llm_and_voice/token_budget_and_context_guard.md) for `PromptTooLarge`.
+Planner and reply paths implemented; depends on [PAI-LLM-009](../10_llm_and_voice/token_budget_and_context_guard.md) for `PromptTooLarge`.
+
+Deviations from the design above:
+
+- **`shrink` takes a `render(state)` function** and measures the rendered prompt after each step, instead of working on named text parts. A step that does not make the prompt smaller is skipped. This lets the capability list (a dict) and the tool results (re-fitted by `fit_json`) be steps too.
+- **Cuts happen BEFORE the guard, which then runs again** on the shortened text (`render` re-runs `PromptGuard.inspect_request`), rather than cutting guarded text. The effect is the same: only guarded text reaches the model, and the template (with its boundary markers) is never touched. The extra inspection happens only on this rare path.
+- **No prompt version bump, no "shortened" template variable:** a cut adds a plain marker line in the block (`[earlier messages omitted]`, `[memory shortened]`, `[shortened]`, attachments are marked `truncated` and the template already says so).
+- **No `orchestration.prompt_shrink` config:** the shrink runs only after the router refused a call, so there is nothing to switch.
+- **Room for the answer:** the amount to cut is `over_by` plus what the output needs (planner 2,000 tokens, reply `chat_reply_max_tokens`), not just the 256-token minimum, because a plan cut off after 300 tokens would fail as `ContextFull`.
+- **Trace attributes** `shrink_reached`, `shrink_tokens_before`, `shrink_tokens_after`, `shrink_cuts` are written on the planner and reply spans.
+- **Widened capability fallback (`drop_widened`)** returns to the capabilities of the first plan plus the specific ids the miss named, not their whole families.
 
 ## 9. Testing and Validation
 

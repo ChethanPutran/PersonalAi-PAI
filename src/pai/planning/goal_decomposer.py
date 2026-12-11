@@ -12,7 +12,7 @@ from pai.core.lifecycle import Lifecycle
 from pai.utils.structured import parse_structured
 from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, USER_PROMPT, estimate_tokens, prompt_breakdown
 from pai.llm.models import LLMMessage, LLMRequest
-from pai.llm.context_window import CONTEXT_FULL, ContextFull
+from pai.llm.context_window import CONTEXT_FULL, ContextFull, PromptTooLarge
 from pai.llm.provider import LLMProvider
 from pai.llm.router import LLMRouter
 from pydantic import BaseModel, Field
@@ -33,6 +33,7 @@ from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_
 import re
 
 from pai.prompts.registry import PromptRegistry, PromptTemplate
+from pai.prompts.shrink import cuts_summary, planner_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import PromptGuard
 from pai.storage.repositories.chat import ChatRepository
@@ -183,6 +184,7 @@ class ClarificationNeeded(ValueError):
 # Output budget for the plan. Reasoning models (e.g. the free OpenRouter ones) spend most of it on
 # hidden reasoning and return null content when it runs out, so this must be generous.
 PLANNER_MAX_TOKENS = 6000
+PLANNER_ROOM_TOKENS = 2000      # tokens a plan needs to be written; a shrink after PromptTooLarge frees this much
 
 
 #: TaskSpec.metadata key: the capability's manifest says it asks the user (display only; never read to decide anything).
@@ -387,6 +389,7 @@ class GoalDecomposer(Lifecycle):
             # Capability retrieval: show the planner only what fits the request. Validation below still uses
             # the FULL set, so a plan that names a capability we did not show is detected and re-planned.
             shown = capabilities
+            minimal_shown: Optional[Dict[str, Any]] = None      # a widened re-plan can fall back to this (PAI-MEM-007)
             cache_key = (user_id, session_id, goal)
             previous = self._shown_cache.get(cache_key)
             named = [*_extra, *named_in(context.get("plan_feedback") or (), capabilities)]
@@ -395,6 +398,7 @@ class GoalDecomposer(Lifecycle):
                 # A re-plan of the same goal: keep what was shown and add only the families the miss or the
                 # feedback named. No second model call to choose again.
                 shown = widen({c: capabilities[c] for c in previous if c in capabilities}, capabilities, named)
+                minimal_shown = {c: capabilities[c] for c in [*previous, *named] if c in capabilities}
                 self._store_shown(cache_key, shown)
                 span.set_attribute("retrieval_widened", sorted(named))
                 span.set_attribute("retrieval", "widened")
@@ -495,12 +499,56 @@ class GoalDecomposer(Lifecycle):
             try:
                 t0 = time.perf_counter()
                 budget = self.max_tokens
-                llm_response = await self.llm.generate_request(LLMRequest(
-                    messages=[LLMMessage(role="user", content=prompt)],
-                    temperature=0.1,
-                    max_tokens=budget,
-                    breakdown=prompt_tokens_by_part,
-                ), route="planner")
+                try:
+                    llm_response = await self.llm.generate_request(LLMRequest(
+                        messages=[LLMMessage(role="user", content=prompt)],
+                        temperature=0.1,
+                        max_tokens=budget,
+                        breakdown=prompt_tokens_by_part,
+                    ), route="planner")
+                except PromptTooLarge as too_big:
+                    # The prompt cannot fit the model's window (PAI-LLM-009): give up the least valuable text in a fixed
+                    # order (PAI-MEM-007) and call once more. Still too big after that = the clear error stands.
+                    def _render(st: Dict[str, Any]) -> str:
+                        insp = self.prompt_guard.inspect_request(
+                            user_text=goal, memory_block=st["memory"], history_block=st["history"],
+                            tool_results_block="", span=span)
+                        return self._render_prompt(
+                            goal=insp.user_text, context=context, capabilities=st["shown"],
+                            memory_block=insp.memory_block, history_block=insp.history_block, is_retry=is_retry,
+                            user_tz=user_tz, plan_feedback=self._plan_feedback_text(context),
+                            devices_block=self._devices_block(devices))[0]
+
+                    scale = min(1.6, max(0.8, too_big.prompt_tokens / max(1, estimate_tokens(prompt))))
+                    room = min(budget, PLANNER_ROOM_TOKENS)      # a plan needs room to be written, not just a few tokens
+                    need = too_big.over_by + max(0, room - 256)
+                    shrunk = shrink({"shown": shown, "minimal_shown": minimal_shown,
+                                     "history": history_block, "memory": memory_block},
+                                    planner_steps(), _render, need_tokens=need, scale=scale)
+                    for k, v in cuts_summary(shrunk).items():
+                        span.set_attribute(f"shrink_{k}", v)
+                    logger.warning("Planner prompt too large for the model window; shrank {} -> {} est. tokens ({})",
+                                   shrunk.tokens_before, shrunk.tokens_after, [c.step for c in shrunk.cuts])
+                    if not shrunk.cuts:
+                        raise
+                    shown = shrunk.state["shown"]
+                    insp = self.prompt_guard.inspect_request(
+                        user_text=goal, memory_block=shrunk.state["memory"], history_block=shrunk.state["history"],
+                        tool_results_block="", span=span)
+                    prompt_parts = {}
+                    prompt, _tmpl = self._render_prompt(
+                        sections=prompt_parts, goal=insp.user_text, context=context, capabilities=shown,
+                        memory_block=insp.memory_block, history_block=insp.history_block, is_retry=is_retry,
+                        user_tz=user_tz, plan_feedback=self._plan_feedback_text(context),
+                        devices_block=self._devices_block(devices))
+                    prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
+                    span.set_attribute("prompt_length", len(prompt))
+                    llm_response = await self.llm.generate_request(LLMRequest(
+                        messages=[LLMMessage(role="user", content=prompt)],
+                        temperature=0.1,
+                        max_tokens=budget,
+                        breakdown=prompt_tokens_by_part,
+                    ), route="planner")
                 if llm_response.finish_reason == "length" \
                         and (llm_response.metadata or {}).get("truncation") == CONTEXT_FULL:
                     # The model's context window was full, not its output cap: a bigger max_tokens cannot help.
