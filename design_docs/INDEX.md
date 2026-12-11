@@ -62,6 +62,7 @@
 | PAI-ORCH-013 | [Shell-style script planner (future work)](01_orchestration/dag_planner/shell_script_planner_design.md) | Proposed | Not Started |
 | PAI-ORCH-014 | [Orchestration Test Traceability](01_orchestration/test_traceability.md) | Approved | n/a |
 | PAI-ORCH-015 | [Deep Audit 2026-12-11: Orchestration Findings](01_orchestration/deep_audit_findings.md) | Approved | n/a |
+| PAI-ORCH-017 | [Deterministic Plan Checks](01_orchestration/dag_planner/plan_checks.md) | Approved | Implemented |
 | PAI-ORCH-016 | [Resource-Aware Routing (shadow-mode scorer)](01_orchestration/resource_aware_routing.md) | Approved | Shadow only (routing unchanged) |
 
 ### 02 Plugin System
@@ -137,6 +138,7 @@
 | PAI-OBS-004 | [Redaction and Sensitive Data in Traces](07_observability/redaction_and_sensitive_data.md) | Approved | Partially Implemented |
 | PAI-OBS-005 | [Admin AI Assistant](07_observability/admin_ai_assistant.md) | Approved | Implemented |
 | PAI-OBS-006 | [Logging, Resource Monitoring and Component Health](07_observability/logging_and_health.md) | Approved | Partially Implemented |
+| PAI-OBS-007 | [Trace Diagnostics (tool results, repeat warnings, failure fields, code references)](07_observability/trace_diagnostics.md) | Approved | Implemented |
 
 ### 08 Security
 | ID | Document | Design status | Implementation status |
