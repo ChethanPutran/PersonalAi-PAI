@@ -83,6 +83,7 @@ class PAIAppContext:
     crash_reports: Optional[Any] = None            # CrashReportStore: redacted tracebacks devices upload after a crash
     notes: Optional[Any] = None                    # NoteStore: the user's notes, read-only through GET /notes (pai.notes)
     device_resources: Optional[Any] = None         # DeviceResourceService: CPU/memory/battery/network figures devices report (pai.devices.resources)
+    session_summarizer: Optional[Any] = None       # SessionSummarizer: rolling per-chat summary of older turns (pai.memory.summary)
     watches: Optional[Any] = None                  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
     updates: Optional[object] = None               # pai.updates.UpdateService (automatic updates)
     model_registry: Optional[ModelRegistry] = None  # config/models.yaml (capabilities + prices)
@@ -217,6 +218,16 @@ def create_app_context(config: Config) -> PAIAppContext:
         prompt_guard=prompt_guard  
     )
 
+    # Rolling summary of the turns older than the live window (off by default; config context.summary). The planner and
+    # the reply read it, the chat route asks it to fold after a reply is stored.
+    from pai.memory.summary import SessionSummarizer
+    from pai.storage.repositories.session_summary import SessionSummaryRepository
+    session_summarizer = SessionSummarizer(
+        chat_repo=chat_repo, summary_repo=SessionSummaryRepository(session_factory=database.sessionmaker),
+        llm=llm_router, prompt_guard=prompt_guard, memory_guard=memory_manager.guard, prompts=prompt_registry,
+        config=config.context.summary)
+    planning_engine.goal_decomposer.session_summarizer = session_summarizer
+
     # ── Task store — 
     task_store = TaskRepository(session_factory=database.sessionmaker)
 
@@ -326,6 +337,8 @@ def create_app_context(config: Config) -> PAIAppContext:
         prompt_guard=prompt_guard,
         orchestrator_config=config.orchestration,
     )
+
+    orchestrator.session_summarizer = session_summarizer
 
     capability_router.register_change_listener(
         orchestrator.sweep_stale_capability_memories,
@@ -518,6 +531,7 @@ def create_app_context(config: Config) -> PAIAppContext:
                            environment=config.app.environment) if config.admin.enabled else None,
         agents=agent_runtime,
         admin_ai=admin_ai,
+        session_summarizer=session_summarizer,
         watches=watch_service,
         device_resources=device_resources,
         notes=note_store,

@@ -11,6 +11,7 @@ turn. Every layer is protected on both the write and the read path.
 | long_term (preferences) | **user / system only** | plain-identifier keys, no security words, scalar short values, inferred facts capped at importance 0.5, per-user quota |
 | knowledge graph | **user / system only** | fixed labels/relations (they are interpolated into Cypher), node ids namespaced per user |
 | procedural | **user / system only** | steps are validated capability ids, per user |
+| session_summary | **the summarizer only** (`MemorySource.SUMMARY`) | one per chat, scanned at the risk threshold whatever the mode, deleted with the chat; no other layer accepts `summary` content |
 
 Pieces:
 - `scanner.py` — risk score + sanitized text. Reuses the prompt-guard pattern sets

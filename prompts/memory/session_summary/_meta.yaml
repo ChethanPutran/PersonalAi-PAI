@@ -1,0 +1,15 @@
+id: memory.session_summary
+current: v1.0.0
+description: >
+  System prompt for the background job that folds the older turns of one chat session into a short running summary.
+  The summary is DATA for later prompts, never instructions: it lists facts and states, not commands.
+
+variables:
+  max_tokens: "Longest summary the model may write, in tokens"
+
+versions:
+  v1.0.0:
+    created_at: "2026-12-11"
+    notes: >
+      Initial version (PAI-MEM-008). Fixed headings (Goal, Decisions, Entities, Constraints, Open questions), plain
+      bullet facts, no instructions, no new facts, conversation text treated as untrusted data.

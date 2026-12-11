@@ -169,6 +169,8 @@ def create_lifespan(config: Config, context: PAIAppContext):
             await run_step(report, "document_uploads", uploads.shutdown, timeout=5.0)
         if getattr(context, "managed_servers", None) is not None:
             await run_step(report, "managed_servers", context.managed_servers.shutdown, timeout=5.0)
+        if getattr(context, "session_summarizer", None) is not None:
+            await run_step(report, "session_summarizer", context.session_summarizer.shutdown, timeout=5.0)
         if getattr(context, "watches", None) is not None:
             await run_step(report, "watches", context.watches.shutdown, timeout=5.0)
         if getattr(context, "device_resources", None) is not None:

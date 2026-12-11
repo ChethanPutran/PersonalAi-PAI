@@ -15,6 +15,7 @@ class MemorySource(StrEnum):
     TOOL = "tool"            # output of a device/plugin call
     EXTERNAL = "external"    # web pages, emails, files... anything fetched
     SYSTEM = "system"        # produced by trusted server code
+    SUMMARY = "summary"      # a model-written summary of earlier turns: made from untrusted text, so untrusted itself
 
 
 class MemoryLayer(StrEnum):
@@ -24,6 +25,7 @@ class MemoryLayer(StrEnum):
     LONG_TERM = "long_term"      # preferences / profile facts
     PROCEDURAL = "procedural"
     KNOWLEDGE_GRAPH = "knowledge_graph"
+    SESSION_SUMMARY = "session_summary"   # one running summary per chat session (PAI-MEM-008)
 
 
 class Trust(StrEnum):
