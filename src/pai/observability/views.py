@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from pai.observability.code_refs import code_refs, origin_text
 from pai.observability.sensitive import mask_parameters, mask_result, result_is_sensitive
 from pai.tasks.values import describe_output
 
@@ -106,7 +107,13 @@ def error_view(exc: BaseException) -> Dict[str, Any]:
     while cur is not None and len(chain) < 4:
         chain.append(f"{type(cur).__name__}: {cur}")
         cur = cur.__cause__ or cur.__context__
-    return {"type": type(exc).__name__, "message": str(exc), "caused_by": chain}
+    refs = code_refs(exc)
+    out: Dict[str, Any] = {"type": type(exc).__name__, "message": str(exc), "caused_by": chain}
+    if refs:
+        # Where in PAI's source it was raised (repo-relative, `read_source` form); never source text or values.
+        out["origin"] = origin_text(refs)
+        out["code_refs"] = refs
+    return out
 
 
 def result_entries_view(entries: Any, capabilities: Optional[Dict[str, str]] = None) -> Any:

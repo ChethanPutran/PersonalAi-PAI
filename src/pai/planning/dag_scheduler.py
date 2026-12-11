@@ -308,7 +308,8 @@ class DAGScheduler(Lifecycle):
                             changed = True
 
             running: Dict[asyncio.Task, str] = {}
-            try:
+            failed_errors: Dict[str, str] = {}      # task id -> why it failed (for the trace: the span of a task that
+            try:                                    # never ran, or died before its own span, has no other record)
                 while True:
                     _propagate_skips()
                     # Launch everything whose dependencies are ALL complete — right
@@ -377,6 +378,7 @@ class DAGScheduler(Lifecycle):
                                 status = "completed"
                             else:
                                 failed.add(tid)
+                                failed_errors[tid] = str(getattr(res, "error", None) or "failed")[:300]
                                 status = "failed"
                         run.mark_done(
                             tid,
@@ -429,6 +431,10 @@ class DAGScheduler(Lifecycle):
             dag_span.set_attribute("completed", len(completed))
             dag_span.set_attribute("failed", len(failed))
             dag_span.set_attribute("skipped", len(skipped))
+            if failed_errors:
+                dag_span.set_attribute("failed_errors", failed_errors)
+            if skipped:
+                dag_span.set_attribute("skipped_reasons", dict(skipped))
             dag_span.set_attribute("duration_ms", round(elapsed_total_s * 1000, 1))
 
             self._emit_model(

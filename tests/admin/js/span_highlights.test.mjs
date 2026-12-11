@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { retrievalRows, guardRows, promptRows, highlightRows, retrievalSummary } from '../../../src/pai/api/admin/static/js/span_highlights.js';
+import { retrievalRows, guardRows, promptRows, highlightRows, retrievalSummary, repeatRows, repeatSummary } from '../../../src/pai/api/admin/static/js/span_highlights.js';
 
 const RET = { retrieval: 'ranked', retrieval_by: 'keywords', retrieval_shown: 32, retrieval_of: 93, retrieval_tokens_full: 9044,
   retrieval_tokens_shown: 3372, retrieval_tokens_saved: 5672, retrieval_saved_pct: 62.7, retrieval_select_ms: 3.5 };
@@ -49,4 +49,17 @@ test('shown capabilities are grouped by family and the left-out families are nam
   const rows = Object.fromEntries(retrievalRows(a).map(([k, v]) => [k, v]));
   assert.equal(rows['Families shown'], 'chat (1), research (2)'); assert.equal(rows['Families left out'], 'camera, files');
   assert.deepEqual(shownGroups({}), []);
+});
+
+test('a repeated large value shows as a warning row naming the span that already has it', () => {
+  const a = { trace_warnings: [{ code: 'repeated_value', key: 'tasks', bytes: 6998, first_seen_in: { span: 'orchestrator.execute_plan' } }] };
+  assert.deepEqual(repeatRows(a), [['Repeated data', 'tasks (6.8 KB) is also in orchestrator.execute_plan', 'warn']]);
+  assert.deepEqual(highlightRows({ name: 'x', attributes: a }).filter((r) => r[0] === 'Repeated data').length, 1);
+  assert.deepEqual(repeatRows({}), []); assert.deepEqual(repeatRows({ trace_warnings: [{ code: 'other' }] }), []);
+});
+
+test('the trace total comes from trace.end and is null when nothing repeated', () => {
+  assert.deepEqual(repeatSummary([{ kind: 'trace.end', attributes: { repeated_value_count: 3, repeated_bytes: 12000 } }]), { count: 3, bytes: 12000 });
+  assert.equal(repeatSummary([{ kind: 'trace.end', attributes: { status: 'completed' } }]), null);
+  assert.equal(repeatSummary([]), null);
 });

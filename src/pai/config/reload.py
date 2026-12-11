@@ -31,6 +31,7 @@ LIVE_GROUPS: Dict[str, Tuple[str, ...]] = {
     "web_search": ("web_search",),
     "maps": ("maps",),
     "generation": ("generation",),
+    "tracing": ("tracing.tool_results", "tracing.warn_repeated_min_bytes"),
 }
 
 
@@ -124,11 +125,20 @@ def _reload_generation(context: Any, config: Any) -> str:
     return svc.reconfigure(config.generation)
 
 
+def _reload_tracing(context: Any, config: Any) -> str:
+    from pai.observability.sensitive import configure_result_capture
+    from pai.observability.tracer import configure_repeat_warning
+    mode = configure_result_capture(config.tracing.tool_results, environment=config.app.environment)
+    size = configure_repeat_warning(config.tracing.warn_repeated_min_bytes)
+    return f"tool results in traces: {mode}; repeated-value warning from {size or 'off'} bytes"
+
+
 _RELOADERS: Dict[str, Callable[[Any, Any], str]] = {
     "llm": _reload_llm, "voice": _reload_voice, "credits": _reload_credits, "history": _reload_history,
     "web_search": _reload_web_search,
     "maps": _reload_maps,
     "generation": _reload_generation,
+    "tracing": _reload_tracing,
 }
 
 
