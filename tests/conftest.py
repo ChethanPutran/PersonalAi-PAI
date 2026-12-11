@@ -304,3 +304,29 @@ async def session_factory() -> AsyncGenerator[
         yield maker
     finally:
         await engine.dispose()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _tests_ignore_local_overrides():
+    """`Config()` merges `config/overrides.yaml` over config.yaml, and that file is whatever the machine's admin saved in the
+    admin panel (a managed-servers switch, the LLM provider, `tracing.tool_results: full` ...). Tests must see the committed
+    config.yaml only, or they pass on CI and fail on a configured dev machine (ISS-0208)."""
+    from pai.config.app import Config
+    from pai.config.loader import load_config
+
+    saved = Config.model_config.get("yaml_file")
+    files = [saved] if isinstance(saved, (str, bytes)) else list(saved or [])
+    Config.model_config["yaml_file"] = [f for f in files if not str(f).endswith("overrides.yaml")]
+    load_config.cache_clear()
+    yield
+    Config.model_config["yaml_file"] = saved
+    load_config.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _tool_result_mode_does_not_leak():
+    """`tracing.tool_results` is one process-wide setting that every `create_app` lifespan sets. Put it back to the test
+    default (`declared`, what `sensitive.reset()` uses) so a test does not depend on which app ran before it (ISS-0208)."""
+    from pai.observability.sensitive import configure_result_capture
+    yield
+    configure_result_capture("declared")
