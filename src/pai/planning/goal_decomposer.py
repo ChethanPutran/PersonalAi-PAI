@@ -184,6 +184,9 @@ class ClarificationNeeded(ValueError):
 PLANNER_MAX_TOKENS = 6000
 
 
+#: TaskSpec.metadata key: the capability's manifest says it asks the user (display only; never read to decide anything).
+MANIFEST_ASKS_KEY = "manifest_asks"
+
 class GoalDecomposer(Lifecycle):
     def __init__(
         self,
@@ -1070,6 +1073,10 @@ class GoalDecomposer(Lifecycle):
                 spec_kwargs["metadata"] = {EXPECTED_TYPES_KEY: {
                     k: props[k]["type"] for k in refs if isinstance(props.get(k), dict) and isinstance(props[k].get("type"), str)}}
 
+            if entry.get("requires_confirmation"):
+                # Display only: the manifest says this capability asks. The real gate is still decided at run time
+                # (grants, taint, risk), so `requires_confirmation` stays False and nothing reads this key to decide.
+                spec_kwargs["metadata"] = {**(spec_kwargs.get("metadata") or {}), MANIFEST_ASKS_KEY: True}
             task = TaskSpec(
                 id=task_id,
                 type=task_type,

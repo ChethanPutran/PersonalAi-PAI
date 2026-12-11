@@ -32,6 +32,9 @@ def task_spec_view(spec: Any) -> Dict[str, Any]:
             "timeout": getattr(spec, "timeout", None),
             "retry_count": getattr(spec, "retry_count", None),
             "requires_confirmation": getattr(spec, "requires_confirmation", None),
+            # `requires_confirmation` is only a seed (False at plan time). This says what the manifest declares; whether
+            # the user is really asked is decided at run time (the `task.confirm` span).
+            "manifest_asks": bool((getattr(spec, "metadata", None) or {}).get("manifest_asks")) or None,
             "confirmation_reason": getattr(spec, "confirmation_reason", "") or None,
             "input": getattr(spec, "input", "") or None,
         }
