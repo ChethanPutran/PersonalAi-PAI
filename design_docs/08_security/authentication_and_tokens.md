@@ -115,3 +115,13 @@ paths until expiry; whether those routes check the device still exists was not a
 ## 12. References
 
 `CLAUDE.md` "Security Notes" (login tokens, device credentials); `docs/api_reference/test.md`.
+
+## Deep audit 2026-12-11
+
+Dynamic results in [authorization_matrix_results.md](authorization_matrix_results.md) (5.4) and [security_code_sweep.md](security_code_sweep.md) (7):
+
+- Confirmed safe: `alg: none`, `HS512`, wrong key, expired, `typ=device` on login routes, `kid` junk (ignored). The signing secret has no fallback.
+- **ISS-0015 CONFIRMED and stronger than recorded.** Deleting the device stops `heartbeat` and the catalog (404) but `POST /devices/token/refresh` still returns a new 7-day token, also after the owning account was deleted: the refresh only copies the token's own claims (`routes/devices.py` `refresh_device_token`). A leaked device token is therefore renewable forever. Same signing key as login tokens (separation is by the `typ` claim only).
+- **Login tokens** (first pass F1 "needs verification", now CONFIRMED): not revoked by password change; after the account is deleted the old token still answers 200 on `GET /tasks`, `/chat/sessions`, `/schedules`, `/plugins`, `/documents/uploads`, `POST /chat`, `POST /devices/register` (only `/auth/me`, `/account/profile`, `/notes` notice). A token without `exp` is accepted.
+- **ISS-0102 CONFIRMED** (`routes/auth.py:183,197` log the e-mail in clear).
+- No lockout or rate limit on login (25 wrong passwords in a row, then success).

@@ -46,9 +46,11 @@ own the backend's built-in families (module 12).
 | [shell_plugins.md](shell_plugins.md) | PAI-PLG-010 | `shell`, `shell_server`, whitelist and preconditions | Approved (as built) | Partially Implemented |
 | [browser_plugin.md](browser_plugin.md) | PAI-PLG-011 | `browser_linux` | Approved (as built) | Partially Implemented |
 | [computer_control_plugin.md](computer_control_plugin.md) | PAI-PLG-012 | `computer_control_linux` / `_android` | Approved (as built) | Implemented |
+| [server_plugin_adversarial_tests.md](server_plugin_adversarial_tests.md) | PAI-PLG-013 | Adversarial run of `files_server`, `shell_server`, `git_server`, `docker_server`, `system_server`; `browser` read | Audit record | Verified by running (findings open) |
 
 Not documented separately (covered in the catalogue): `camera`, `contacts`, `desktop`, `device_info`, `input`, `location`,
-`phone`, `screen`, `docker_server`, `git_server`, `system_server`. Their behaviour lives in the plugin code and in
+`phone`, `screen`. `docker_server`, `git_server` and `system_server` are covered only by the adversarial record in
+[server_plugin_adversarial_tests.md](server_plugin_adversarial_tests.md) (PAI-PLG-013). Their behaviour lives in the plugin code and in
 `plugin_registry/interface/CONTRACT.md`; none of them was read beyond manifests, except through the tests listed in the catalogue.
 
 ## Related ADRs

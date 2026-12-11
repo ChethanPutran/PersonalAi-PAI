@@ -73,3 +73,11 @@ is listed in [prompt_registry_and_versions](../00_project_foundation/prompt_regi
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+
+## 8. Deep audit 2026-12-11
+
+Crafted file names were run through `DocumentUploads.upload` (45 names). Files on disk are always `doc_<16 hex>.bin|.json` under a hashed user directory, so `..`, `\`, absolute paths and a null byte can never reach a path (CONFIRMED safe). `clean_filename` removes control characters, so `a.exe\x00.txt` is stored as `a.exe.txt` and `a.txt\x00.exe` is refused as `.exe`.
+
+Gaps (denylist, `BLOCKED_EXTENSIONS`): not refused and stored: `a.sh` followed by a zero-width space, `a.s<ZWSP>h`, an RLO character before the extension, a Cyrillic `е` in `.exе`, `.hta .reg .pif .vbe .wsf .msix .deb .rpm .appimage .run .js .py .php .html .svg`; a 400-character name loses its extension through the 200-character cut and gets the misleading error "give the file a name with an extension". Downloads are always attachments and files are never executed server-side, so severity is Low.
+
+The upload route checks `Content-Length` only when present and numeric, then calls `await request.body()` (`api/routes/documents.py:153-156`): a chunked body with no length is read fully into memory before the 25 MB check in `DocumentUploads.upload` (any logged-in user; Medium DoS, by reading). `_docx_text` caps only `word/document.xml` at 64 MB (declared size), no regex or time bound; PDF reading (pypdf) has no page or time limit in `extract_pages`; `pypdf` is absent so it was not run.

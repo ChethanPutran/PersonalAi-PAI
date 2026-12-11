@@ -4,7 +4,7 @@
 |---|---|
 | Document ID | PAI-ORCH-000 |
 | Parent | [Design index](../INDEX.md) |
-| Last audited | 2026-12-11 (source read, `tests/orchestration tests/planning tests/tasks tests/scheduler`: 730 passed, 32 live tests deselected) |
+| Last audited | 2026-12-11, deep pass (line-level read of orchestrator, planning, tasks, scheduler; 730 passed + 26 integration passed; adversarial and concurrency reproductions, see [deep_audit_findings.md](deep_audit_findings.md)) |
 
 ## Responsibilities
 
@@ -28,19 +28,21 @@ Authorization lives in security; this module calls it.
 
 | Document | Scope | Design status | Implementation |
 |---|---|---|---|
-| [request_pipeline.md](request_pipeline.md) | `TaskOrchestrator` run path, fast route, commands, idempotency, streaming | Approved (as built) | Implemented |
-| [capability_routing.md](capability_routing.md) | `CapabilityRouter`, `DeviceSelector`, executor choice | Approved (as built) | Implemented |
-| [dag_planner/task_graph_design.md](dag_planner/task_graph_design.md) | Decomposer, planner, verifier, coverage, capability retrieval | Approved (as built) | Implemented |
-| [dag_planner/dependency_resolution.md](dag_planner/dependency_resolution.md) | `DAGScheduler` ordering, skipping, cancel/kill | Approved (as built) | Implemented |
-| [dag_planner/task_output_transfer.md](dag_planner/task_output_transfer.md) | `$ref`, taint, output shapes, file staging, `*` projection | Approved | Implemented (flag default off) |
+| [request_pipeline.md](request_pipeline.md) | `TaskOrchestrator` run path, fast route, commands, idempotency, streaming | Approved (as built) | Implemented; partially Verified; High defect F1 |
+| [capability_routing.md](capability_routing.md) | `CapabilityRouter`, `DeviceSelector`, executor choice | Approved (as built) | Implemented; partially Verified |
+| [dag_planner/task_graph_design.md](dag_planner/task_graph_design.md) | Decomposer, planner, verifier, coverage, capability retrieval | Approved (as built) | Implemented; Verified (decomposer, verifier); defects F7, F27 |
+| [dag_planner/dependency_resolution.md](dag_planner/dependency_resolution.md) | `DAGScheduler` ordering, skipping, cancel/kill | Approved (as built) | Implemented; Verified |
+| [dag_planner/task_output_transfer.md](dag_planner/task_output_transfer.md) | `$ref`, taint, output shapes, file staging, `*` projection | Approved | Implemented (flag default off); Verified |
 | [dag_planner/foreach_fan_out.md](dag_planner/foreach_fan_out.md) | `foreach` fan-out and aggregation | Proposed | Not Started |
-| [execution_engine/task_lifecycle.md](execution_engine/task_lifecycle.md) | `TaskManager`, statuses, retry, recovery | Approved (as built) | Implemented |
+| [execution_engine/task_lifecycle.md](execution_engine/task_lifecycle.md) | `TaskManager`, statuses, retry, recovery | Approved (as built) | Implemented; Verified (retry, recovery, controls); defects F8-F12 |
 | [execution_engine/execution_records_and_provenance.md](execution_engine/execution_records_and_provenance.md) | Attempt ids, stored output record, queryable provenance | Proposed | Not Started |
 | [execution_engine/large_value_spilling.md](execution_engine/large_value_spilling.md) | Values over 64 KiB go to the `ArtifactStore` | Proposed | Not Started |
 | [dag_planner/task_references_design.md](dag_planner/task_references_design.md) | Long-form design of references, taint, shapes, files, `foreach`, decision record (moved from `docs/`) | Approved (phases 0-3), `foreach` Proposed | Implemented (flag off) / `foreach` Not Started |
 | [dag_planner/typed_dataflow_proposal.md](dag_planner/typed_dataflow_proposal.md) | The typed-dataflow proposal compared in ADR-0002 (moved from `docs/`) | Partially accepted | Not Started (accepted parts only) |
 | [dag_planner/shell_script_planner_design.md](dag_planner/shell_script_planner_design.md) | Shell-style script planner (future work, moved from `docs/`) | Proposed | Not Started |
-| [task_scheduler/scheduled_actions.md](task_scheduler/scheduled_actions.md) | Schedules, validation, standing consent | Approved (as built) | Implemented (audit shallow) |
+| [task_scheduler/scheduled_actions.md](task_scheduler/scheduled_actions.md) | Schedules, validation, standing consent | Approved (as built) | Implemented; Verified (validation, consent, misfire, firing); defects F2, F18-F24 |
+| [deep_audit_findings.md](deep_audit_findings.md) | Deep audit: 30 findings with reproductions, ISS re-checks, bypass attempts | Approved (audit record) | n/a |
+| [test_traceability.md](test_traceability.md) | Feature to test matrix, untested behaviours | Approved (audit record) | n/a |
 
 Long-form designs now living in this module (moved from `docs/` on 2026-12-11, see [ADR-0005](../99_architecture_decisions/ADR-0005-engineering-designs-live-in-design-docs.md)); source docstrings that still cite the old `docs/` paths are listed in [ISSUES.md](../ISSUES.md):
 [`task_references_design.md`](dag_planner/task_references_design.md) and the compared proposal
@@ -63,4 +65,5 @@ memory (recall for prompts), LLM router, observability (traces, `pai.causal` rea
 - Task data flow work remaining: fan-out, per-attempt ids, output records, spilling, provenance (all Proposed; see above).
 - `task_references` and `capability_retrieval` are off by default, so the shipped behaviour is the plain static plan.
 - `orchestrator.py` is 1710 lines and `tasks/manager.py` 1497: large files, no design doc breaks them down yet (technical debt).
-- Not audited in depth: `execution_context.py` (session store), `status_bridge.py`, `state_snapshot.py`, built-in families under `orchestration/builtins/`.
+- Deep audit (2026-12-11) findings: [deep_audit_findings.md](deep_audit_findings.md). Highest: built-ins that ask first run without approval through `execute_action` (F1); timeouts and cancellation do not stop device work (F10); idempotency join is not atomic (F8).
+- Still not audited: `status_bridge.py`, `state_snapshot.py` internals, built-in families under `orchestration/builtins/`, device-side behaviour (see the deep audit section 6).

@@ -76,3 +76,7 @@ Implemented, **Verified**. Evidence: `.venv/bin/python -m pytest tests/agent tes
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+
+## 8. Deep audit 2026-12-11
+
+Bounds, retries, denial handling, injection tests and cost ceilings: [agent_loop_bounds_audit.md](agent_loop_bounds_audit.md) (PAI-AGT-007). Every budget has a hard ceiling and every loop path terminates (ran). There is no per-run token or cost budget; worst case 600 model calls and about 3.7 M prompt tokens per run, three runs per user. The runtime deadline restarts at each resume. Status stays Verified for the tested behaviour.

@@ -8,7 +8,7 @@
 | Title | Plan model, decomposition and verification |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (as built) |
-| Implementation status | Implemented |
+| Implementation status | Implemented; Verified for decomposer/verifier/retrieval behaviour; defects F7, F27 |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [dependency_resolution.md](dependency_resolution.md), [task_output_transfer.md](task_output_transfer.md), [request_pipeline.md](../request_pipeline.md) |
@@ -44,8 +44,19 @@ Not audited line by line: `goal_decomposer.py` (1359 lines), the plan-verifier b
 - A static plan cannot express "for each result" ([foreach_fan_out.md](foreach_fan_out.md), Proposed).
 - Planner output quality depends on the model; there is no offline evaluation harness in `tests/` apart from `tests/planning/live` (deselected by default).
 
+## Deep audit 2026-12-11
+
+Verified by the named tests (730 passed). Adversarial plans through `PlanVerifier` (fakes, `PlanVerifier(None)` so routing is skipped): duplicate ids, unknown deps, self deps, cycles, `$ref` without dependency, `$ref` with the flag off, `$ref` into `shell.exec`/`chat.reply`/`transfer.send`/`device_id` are all reported. Capability retrieval cannot smuggle a capability: `_normalize_tasks` validates against the full list and an unshown name only triggers a bounded re-plan (F30, refuted as a risk). Model-written `metadata` is dropped, only schema-derived `ref_param_types` is set.
+
+Corrections to section 3: `requires_confirmation` / `confirmation_reason` are **not** filled from the manifest on the planner path (`goal_decomposer.py:927` is a TODO), so they are always False there; the real gate is authorization and `confirming_builtins` at run time (F27). `_check_precondition` is called but is a no-op for real manifests (F7: `rm -rf /tmp/x` and `ls; rm -rf /` accepted at plan time).
+
+ISS-0007 re-checked: `to_dict` loses `requires_confirmation`, `confirmation_reason`, `retryable`; `retry_count` is kept (so the "0 default" only matters for dicts that lack the key); nothing in `src/` calls `TaskSpec.from_dict`/`Plan.from_dict`, so it is a dead path (F28). `TaskSpec.retry_count` is the retry budget and 0 means the default 3 (F17).
+
+Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md); test mapping: [test_traceability.md](../test_traceability.md).
+
 ## 7. Change history
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |

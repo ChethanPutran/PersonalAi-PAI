@@ -83,3 +83,10 @@ See section 4.
 ## 12. References
 
 `CLAUDE.md` "Task references", "Taint".
+
+## Deep audit 2026-12-11
+
+**ISS-0016 settled: PARTIAL.** Reproduced: a tainted task with `pre_approved=True` on the in-memory `TaskStore` RUNS WITHOUT A PROMPT, because `apply_authorization`
+stores `pre_approved` on the task object (`tasks/manager.py:460`), the in-memory store hands the same object back, and `_confirm_gate` step 1 (`manager.py:996`) returns before the
+taint check at 1002. With the production `TaskRepository` (`app_context.py:219`; `TaskAuthorization.pre_approved` has `exclude=True`, `tasks/models.py:301`) the same task
+PAUSES for `act.low`, `act.med` and `shell.exec` (run: `adv/test_adv2.py`). The taint + remembered grant case pauses with scopes `[once]` on both stores. So the defect is latent (tests and any future in-memory deployment), not a production bypass. Fix: clear `pre_approved` when tainted in `apply_authorization`. See [authorization_matrix_results.md](authorization_matrix_results.md).

@@ -58,3 +58,10 @@ Token not checked against the DB (deleted or demoted-to-nothing users keep a val
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial audit document | Design documentation pass |
+
+## Deep audit 2026-12-11
+
+- **ISS-0098 CONFIRMED and worse (High):** with `PAI_ADMIN_EMAILS=boss@example.com`, registering `Boss@Example.com` after `boss@example.com` exists returns 200 `is_admin: true` and the token passes `GET /system/users` (run `adminesc.py`). The duplicate check is case-sensitive, `_should_be_admin` lower-cases (`routes/auth.py:84-88,130-140`). Login looks up the exact e-mail, so the two accounts do not collide.
+- **ISS-0101 CONFIRMED:** an admin can demote themselves (`PATCH /system/users/{self}`, 200), leaving no admin.
+- **ISS-0102 CONFIRMED** by reading `routes/auth.py:183,197`.
+- Password change does not revoke tokens (run); admin deletion of a user leaves their token usable on most list routes (run).

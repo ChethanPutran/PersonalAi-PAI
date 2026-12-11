@@ -8,7 +8,7 @@
 | Title | Signed self-update of the device agent, backend relay and plugin auto-update |
 | Module | [03 Device management](README.md) |
 | Status | Approved (as built) |
-| Implementation status | Implemented (unit-tested; no end-to-end install against a real release was run) |
+| Implementation status | Implemented (trust model Verified by running adversarial manifests and archives; plugin artifacts are unsigned; no end-to-end install against a real release was run) |
 | Owner | Device management |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
@@ -65,6 +65,15 @@ Started from `DeviceAgent.run`; failures never stop the agent. Settings from env
 ## 7. Implementation Status and Verification
 
 Implemented. Run 2026-12-11: `device/tests/update/*` (core, desktop, installers, launcher, manager, policy/state/source, publisher, review fixes, vectors, device updater) are inside the 489-pass device run; `tests/update/test_server_updates.py` is inside the 26-pass run (`tests/plugins/test_remote_access.py tests/server/test_account_and_remote_access_api.py tests/update`). No real release, key or launcher restart was exercised.
+
+## Deep audit 2026-12-11
+
+Evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) section 4.3 (`verify_manifest`, `TrustStore`, `safe_extract_tar`, `HttpSource` were run with generated keys and hostile inputs).
+
+- Unsigned, wrongly signed, tampered, wrong-channel, expired, replayed (older sequence), revoked-key, duplicate-signature, schema-too-new and oversize manifests are refused; a release not newer than the installed one is never a candidate (no downgrade); hostile archives (`..`, absolute, symlinks, hardlink, fifo, duplicate, bomb) are refused, setuid dropped; wrong sha or size refused; non-https, other hosts, userinfo tricks and redirects to other hosts refused. Status upgrade for the engine: Verified by running (the end-to-end install against a real release was still not run).
+- With the committed key `47e69bc7e6bf6b3f` (`trusted_keys.json`) signed updates are live. A signing key leak is handled by the `revoked` list only.
+- Gaps: `CLOCK_SKEW_SECONDS` (`crypto.py:33`) is never used, so there is no clock tolerance; an equal sequence is accepted (intended); wiping `state.json` resets the replay floor (stale but unexpired manifests accepted, no downgrade); `/updates/manifest` is not on the device-token allow-list (`security/tokens/device_scope.py` list has `/plugins/updates` but no `/updates/manifest`: ISS-0019 CONFIRMED by reading).
+- Plugin artifacts are not part of the signed engine: only the `agent` installer exists on the device (`updater.py:111-113`), and plugin auto-update (`update_plugins_once`) installs the backend's version silently when the capability set is unchanged, verified only by the backend's checksum.
 
 ## 8. Change History
 

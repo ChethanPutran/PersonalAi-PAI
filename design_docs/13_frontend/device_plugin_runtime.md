@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (Dart side read; native side read at structure level, never run) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related Documents | [README](README.md) |
 | Related ADRs | none yet |
 | Implementation References | `lib/plugins/` (26 files, 6.8k lines), `lib/device/remote_access.dart`, `android/app/src/main/kotlin/.../agent/`, `android/app/src/main/cpp/`, `linux/runner/agent/`, `plugin_registry/interface/c/pai_plugin_abi.h` |
@@ -61,8 +61,13 @@ Remote switches: `RemoteAccess{install, invoke}` parsed from the `connected` fra
 
 `flutter test test/plugins test/device` (part of the run in [testing_and_goldens.md](testing_and_goldens.md)): all `test/plugins` and `test/device` tests passed. `test/updates`, `test/permissions`, `test/plugin_settings` not run. No Kotlin tests exist under `frontend/android`; the only native test found is `linux/runner/agent/permissions/permission_manager_test.cc` (not built or run here).
 
+## 5.1 Deep audit 2026-12-11
+
+The Kotlin, JNI and Linux C++ code was read line by line: see [android_native_audit.md](android_native_audit.md) (PAI-FE-006) and [client_security_review.md](client_security_review.md) (PAI-FE-007). Key results: `result.success` is called from the IO thread through `Dispatchers.Main.run`; a use-after-free race between `destroy` and an in-flight `nativeInvoke`; no signature on plugin artifacts (SHA-256 from the same backend); the self-update installer and the Dart Ed25519 verifier are sound. `test/updates` passed in the full run. Native code is still not built or run.
+
 ## 6. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited document | Audit pass |
+| 2026-12-11 | 1.1 | Deep audit section | Deep audit |

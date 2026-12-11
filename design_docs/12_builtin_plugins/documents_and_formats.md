@@ -80,3 +80,20 @@ refused `exe`, `xlsm`, `sh` and allowed `py`, `js`, `php`, `svg`, `html`. xlsx e
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+
+## 8. Deep audit 2026-12-11
+
+Environment: `openpyxl`, `docx`, `PIL` and `pypdf` are NOT installed, so xlsx/docx/PDF/OCR behaviour below is by reading; CSV and the pure functions were run.
+
+| Check | Result | Evidence |
+|---|---|---|
+| CSV formula injection (structured create/append) | Safe: `=HYPERLINK(...)`, `+1+1`, `-2+3`, `@SUM(A1)`, a tab-led cell all got a leading `'`; numeric `-5` stays a number | ran `CsvFormat().create` |
+| CSV raw `content` path | **Not sanitised**: `a,b\n=cmd\|' /C calc'!A0,1` was written as is (`formats.py` `TextFormat.create`). Contradicts "text cells are never formulas (xlsx and csv)" for this path | ran |
+| xlsx text cells | By reading: `_put` forces `data_type = "s"` after assigning, so a string that starts with `=` is stored as text. Not run | `sheet_write.py` `_put` |
+| `to_number` (Decimal) | Wrong silently: `1,5` gives 15 and `$1,00` gives 100 (decimal comma; the docstring says it is "not guessed" but it is mis-read); `INV-1001` gives -1001; `12abc34` gives 1234; `+91 98765 43210` gives 919876543210; `0x1F` gives 1; Arabic-Indic `١٢٫٥` gives 125. These are summed instead of being counted in `skipped` | ran `to_number` |
+| `to_number('1e400')` then sum | `decimal.InvalidOperation` escapes (`_money` quantize), not a `TableError` | ran; a plain error to the tool |
+| csv field above 131072 characters | `csv.Error` escapes `read_workbook` uncaught (not `TableError`) | ran |
+| 200 000-row csv | Capped at 50 000 rows with `truncated`, 0.1 s | ran |
+| xlsx zip bomb | Declared uncompressed size summed and capped at 200 MB before opening (`tables.py:_read_xlsx`); CPU time on a 200 MB sheet is unbounded because rows are still iterated after the cap (`total += 1; continue`) | reading |
+
+Severity: money-total errors are Medium (bug); raw-CSV formulas Low (the model or user wrote it, but a prompt-injected model could).

@@ -8,7 +8,7 @@
 | Title | Request pipeline: from a goal to a reply |
 | Module | [01 Orchestration](README.md) |
 | Status | Approved (documents the system as built) |
-| Implementation status | Implemented |
+| Implementation status | Implemented; partially Verified (see Deep audit); one High defect (F1) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [capability_routing.md](capability_routing.md), [task_graph_design.md](dag_planner/task_graph_design.md), [task_lifecycle.md](execution_engine/task_lifecycle.md) |
@@ -55,7 +55,7 @@ Concurrency/cost attribution: `CostTracker.current_user` is set by `TaskOrchestr
 
 Implemented. Verified by evidence: `tests/orchestration` (fast route, idempotency, slash commands, pending question, state snapshot, result block, built-in retry) all pass in the 2026-12-11 run (730 passed across the four module test folders).
 
-Not audited in depth: `execution_context.py` (`ContextManager`, session store with eviction), `status_bridge.py`, memory write paths inside `_store_interaction`.
+`execution_context.py` was read in the deep audit (session caps `max_sessions_per_user` 200 / total 5000 evict least recently updated; `_active_tasks` has no caller outside the class). Still not audited: `status_bridge.py`, memory write paths inside `_store_interaction`.
 
 ## 7. Known limitations and technical debt
 
@@ -67,8 +67,23 @@ Not audited in depth: `execution_context.py` (`ContextManager`, session store wi
 
 `tests/orchestration/test_fast_route.py`, `test_idempotency.py`, `test_slash_commands.py`, `test_pending_question.py`, `test_state_snapshot.py`, `test_result_block.py`, `test_orchestrator_config_wiring.py`; integration in `tests/integration/`.
 
+## Deep audit 2026-12-11
+
+Evidence: 730 passed in `tests/orchestration tests/planning tests/tasks tests/scheduler` (2026-12-11). **Verified** (named tests assert it): slash commands, pending question, fast route, goal-level idempotency, `execute_action` same-key join, result-block fitting. **Not directly tested**: `_execute_plan` (tool tasks, then chat task last, status from failures, a DAG exception turned into failed result entries) and the end of `_run` (persist, memory spawn).
+
+Read line by line, `_run`/`_execute_plan` behave as section 4 says, with these corrections:
+- `execute_action` skips the approval gate for built-ins that ask first (`confirming_builtins` is read only in `TaskManager.run`). Agents, slash commands and the admin tester use `execute_action`; so `notes.delete` or `document.generate_*` called by an agent runs with no dialog. **High** (F1). Section 4 step 7 ("same security path") is true for plugin capabilities only.
+- `Idempotency-Key` becomes `request_id`, so task keys `request_id:spec_id` ignore content: reusing a key after the registry's 600 s window with another goal joins the old tasks and reports their result (F9). Concurrent joins are not atomic (F8).
+- A client-level timeout (`CHAT_TIMEOUT_SECONDS`) cancels the run and marks tasks cancelled but does not tell the device (F10).
+- Slash command failures echo the raw exception to the user (F29); `TaskOrchestrator.get_status` returns coroutines (F26, no HTTP caller).
+- The pending question is taken before planning; if planning then raises, the question is gone (read, minor).
+- `ChatRequest` passes only `mode`, `device_id`, `attachments` as run context, so a client cannot widen the trusted `ScopeContext` through `metadata` (checked `api/routes/chat.py`, `ScopeContext.from_execution_context`).
+
+Full list with reproductions: [deep_audit_findings.md](deep_audit_findings.md); test mapping: [test_traceability.md](test_traceability.md).
+
 ## 9. Change history
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document of existing behaviour | Design docs system |
+| 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |

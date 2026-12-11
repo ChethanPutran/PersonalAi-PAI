@@ -80,3 +80,24 @@ No test iterates all routes to assert authentication; suggested as the regressio
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial audit record | Design documentation pass |
+
+## Deep audit 2026-12-11
+
+Second pass, dynamic: all results, tables and reproduction in [../08_security/authorization_matrix_results.md](../08_security/authorization_matrix_results.md). Updates to this register:
+
+| Finding | Update |
+|---|---|
+| F1 (tokens survive deletion/password change) | CONFIRMED by running; wider than written (list routes, `POST /chat`, device register still work for a deleted user; no mandatory `exp`) |
+| F2 (no throttling) | CONFIRMED: 25 wrong logins, no 429 |
+| F3 (reconcile, ISS-0031) | CONFIRMED and upgraded to High: user A forged and wiped plugin install/enable state on B's device |
+| F4 (`/system/info`, `/status` for any login) | CONFIRMED: A gets 200 (anon 401; device token 403) |
+| F6 (empty-owner tasks) | not run (needs a system task); code unchanged |
+| F9/ISS-0097 | CONFIRMED by reading `main.py:25` |
+| F10/ISS-0098 | upgraded: case-variant registration of an admin-listed e-mail returns admin (run), see F-SEC-A8 |
+| F11/ISS-0099 | CONFIRMED (grep: no reader of `cors.enabled` or `shutdown_timeout`) |
+| F12/ISS-0100 | CONFIRMED: no CSP, `X-Frame-Options` or `X-Content-Type-Options` on `/` and `/account/settings` |
+| F13/ISS-0101 | CONFIRMED: `PATCH /system/users/{self}` `{"is_admin": false}` 200 and the account loses admin |
+| F16/ISS-0103 | CONFIRMED: `/system/health` and `/system/info` return `"1.0.0"` literally |
+| New | 8 more findings (F-SEC-A1 to A12): unauthenticated `devices/ws/translate|permissions`, 500 on unknown task ids, `X-PAI-Device-Id` bypass of the remote switches, immortal device tokens, device credential can read user-wide device lists |
+
+The statement in section 3 "No route was found that returns another user's data to a logged-in user, apart from F3" is confirmed for reads and for B-targeted writes (reconcile is the only cross-user write found).

@@ -7,6 +7,7 @@
 - [System Architecture](ARCHITECTURE.md) (PAI-ARCH-001)
 - [Project Status](PROJECT_STATUS.md) (PAI-STATUS-001)
 - [Issues found during audits](ISSUES.md) (PAI-ISSUES-001)
+- [Coverage register: every package, plugin and folder mapped to its design docs](COVERAGE.md) (PAI-COV-001)
 - [Documentation rules](README.md) · [Feature template](TEMPLATE.md) · [ADR template](99_architecture_decisions/ADR_TEMPLATE.md)
 - [Project foundation](00_project_foundation/README.md)
 
@@ -41,6 +42,7 @@
 | PAI-FND-004 | [Versioning and release tooling](00_project_foundation/versioning_and_release_tooling.md) | Approved | Implemented |
 | PAI-FND-005 | [Project layout, entry points, CI and shared utilities](00_project_foundation/project_layout_and_tooling.md) | Approved | Implemented |
 | PAI-FND-006 | [PAI capability map: status and TODO](00_project_foundation/capability_map_status.md) | Snapshot | Not re-audited |
+| PAI-FND-007 | [Issue verification by reproduction (2026-12-11)](00_project_foundation/issue_verification_2026_12_11.md) | Approved | Verified |
 
 ### 01 Orchestration
 | ID | Document | Design status | Implementation status |
@@ -58,6 +60,8 @@
 | PAI-ORCH-011 | [Task-to-task references (long-form design)](01_orchestration/dag_planner/task_references_design.md) | Approved for phases 0 to 3 and the `*` projection | Implemented behind `orchestrator.task_references` |
 | PAI-ORCH-012 | [Typed Dataflow and Artifact Management System (proposal)](01_orchestration/dag_planner/typed_dataflow_proposal.md) | Partially accepted | Only the accepted parts are planned |
 | PAI-ORCH-013 | [Shell-style script planner (future work)](01_orchestration/dag_planner/shell_script_planner_design.md) | Proposed | Not Started |
+| PAI-ORCH-014 | [Orchestration Test Traceability](01_orchestration/test_traceability.md) | Approved | n/a |
+| PAI-ORCH-015 | [Deep Audit 2026-12-11: Orchestration Findings](01_orchestration/deep_audit_findings.md) | Approved | n/a |
 
 ### 02 Plugin System
 | ID | Document | Design status | Implementation status |
@@ -74,6 +78,7 @@
 | PAI-PLG-010 | [Shell Plugins (shell, shell_server)](02_plugin_system/shell_plugins.md) | Approved | Partially Implemented |
 | PAI-PLG-011 | [Browser Plugin (browser_linux)](02_plugin_system/browser_plugin.md) | Approved | Partially Implemented |
 | PAI-PLG-012 | [Computer Control Plugin (computer_control_linux, computer_control_android)](02_plugin_system/computer_control_plugin.md) | Approved | Implemented |
+| PAI-PLG-013 | [Server-Device Plugins: Adversarial Test Results (2026-12-11)](02_plugin_system/server_plugin_adversarial_tests.md) | Audit record | Verified |
 
 ### 03 Device Management
 | ID | Document | Design status | Implementation status |
@@ -86,7 +91,8 @@
 | PAI-DEV-006 | [Device Agent Package (`pai-device`)](03_device_management/device_agent_package.md) | Approved | Implemented |
 | PAI-DEV-007 | [Managed Cloud Server](03_device_management/managed_cloud_server.md) | Approved | Verified at unit and API level with fakes |
 | PAI-DEV-008 | [Device and Backend Updates](03_device_management/device_updates.md) | Approved | Implemented |
-| PAI-DEV-009 | [Device Crash Reports](03_device_management/crash_reports.md) | Approved | Verified |
+| PAI-DEV-009 | [Device Crash Reports](03_device_management/crash_reports.md) | Approved | Implemented |
+| PAI-DEV-010 | [Device Agent Deep Audit (2026-12-11)](03_device_management/device_agent_deep_audit.md) | Audit record | Verified for the behaviours listed with a repro |
 
 ### 04 Communication
 | ID | Document | Design status | Implementation status |
@@ -110,6 +116,7 @@
 | PAI-MEM-003 | [Memory Safety Guard (anti-poisoning)](05_memory_and_context/memory_safety_guard.md) | Approved | Implemented |
 | PAI-MEM-004 | [Recall for Prompts](05_memory_and_context/recall_for_prompts.md) | Approved | Implemented |
 | PAI-MEM-005 | [Memory Stores](05_memory_and_context/memory_stores.md) | Approved | Implemented |
+| PAI-MEM-006 | [Memory Isolation and Poisoning: Deep Audit](05_memory_and_context/memory_isolation_deep_audit.md) | Approved | Audit of an implemented feature |
 
 ### 06 Executors
 | ID | Document | Design status | Implementation status |
@@ -140,6 +147,8 @@
 | PAI-SEC-007 | [Remote Access Rule](08_security/remote_access_rule.md) | Approved | Implemented |
 | PAI-SEC-008 | [Audit Log](08_security/audit_log.md) | Approved | Partially implemented |
 | PAI-SEC-009 | [Taint and Untrusted Data (security view)](08_security/taint_and_untrusted_data.md) | Approved | Implemented |
+| PAI-SEC-010 | [Authorization Matrix Results (dynamic audit)](08_security/authorization_matrix_results.md) | Audit record | Verified |
+| PAI-SEC-011 | [Security Code Sweep](08_security/security_code_sweep.md) | Audit record | Verified |
 
 ### 09 Api And Server
 | ID | Document | Design status | Implementation status |
@@ -161,6 +170,7 @@
 | PAI-LLM-005 | [Vision: `image.describe`](10_llm_and_voice/vision_image_describe.md) | Approved | Verified against a fake model |
 | PAI-LLM-006 | [Media Generation (image, speech, video)](10_llm_and_voice/media_generation.md) | Approved | Verified against fake HTTP |
 | PAI-LLM-007 | [Hybrid camera awareness plan](10_llm_and_voice/camera_awareness_plan.md) | Proposed | Not audited |
+| PAI-LLM-008 | [LLM, Voice and Generation Robustness: Deep Audit](10_llm_and_voice/llm_robustness_audit.md) | Approved | Audit of implemented features |
 
 ### 11 Agents And Automation
 | ID | Document | Design status | Implementation status |
@@ -171,6 +181,7 @@
 | PAI-AGT-004 | [Watchers (long-running job monitoring)](11_agents_and_automation/watchers.md) | Approved | Verified |
 | PAI-AGT-005 | [Legacy `pai.agents` (BaseAgent, AgentManager)](11_agents_and_automation/legacy_agents.md) | Deprecated | Partially Implemented stubs |
 | PAI-AGT-006 | [Plan: routines, cross-device handoff, integrations, intelligence](11_agents_and_automation/routines_handoff_integrations_plan.md) | Proposed | Not audited |
+| PAI-AGT-007 | [Agent Loop Bounds, Tool-Output Injection and Cost: Deep Audit](11_agents_and_automation/agent_loop_bounds_audit.md) | Approved | Audit of an implemented feature |
 
 ### 12 Builtin Plugins
 | ID | Document | Design status | Implementation status |
@@ -192,6 +203,8 @@
 | PAI-FE-003 | [Device Plugin Runtime (Dart and Android/Linux native)](13_frontend/device_plugin_runtime.md) | Approved | Partially Implemented |
 | PAI-FE-004 | [Feature Folders and Screens](13_frontend/feature_screens.md) | Approved | Partially Implemented |
 | PAI-FE-005 | [Frontend Testing and Goldens](13_frontend/testing_and_goldens.md) | Approved | Partially Implemented |
+| PAI-FE-006 | [Android Native and Linux Runner Audit](13_frontend/android_native_audit.md) | Approved | Partially Implemented |
+| PAI-FE-007 | [Client Security Review](13_frontend/client_security_review.md) | Approved | Partially Implemented |
 
 ## Architecture Decision Records
 | ADR | Title | Status |

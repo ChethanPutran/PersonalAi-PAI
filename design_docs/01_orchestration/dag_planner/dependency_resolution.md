@@ -8,7 +8,7 @@
 | Title | `DAGScheduler`: ordering, skipping, cancel and kill |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (as built) |
-| Implementation status | Implemented |
+| Implementation status | Implemented; Verified (DAG tests + 26 integration tests passed 2026-12-11); small defects F13 |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [task_graph_design.md](task_graph_design.md), [task_lifecycle.md](../execution_engine/task_lifecycle.md) |
@@ -27,7 +27,7 @@
 
 ## 3. Implementation status
 
-Implemented and verified: `tests/planning/test_dag_scheduler.py`, `test_dag_cancel_llm_on_failure.py` (pass 2026-12-11); integration `tests/integration/test_device_dag_flow.py`, `test_task_controls.py`, `test_recovery_repository.py` exist (not run in this pass).
+Implemented and verified: `tests/planning/test_dag_scheduler.py`, `test_dag_cancel_llm_on_failure.py` (pass 2026-12-11); integration `tests/integration/test_device_dag_flow.py`, `test_task_controls.py`, `test_recovery_repository.py` pass (deep audit, 26 passed across five integration files).
 
 ## 4. Limitations
 
@@ -35,8 +35,19 @@ Implemented and verified: `tests/planning/test_dag_scheduler.py`, `test_dag_canc
 - No conditional edges or fan-out; failure always skips dependants (a decision, see [ADR-0002](../../99_architecture_decisions/ADR-0002-typed-dataflow-proposal-triage.md)).
 - `dag_scheduler.py` is 848 lines with run bookkeeping, history persistence and admin views in one class.
 
+## Deep audit 2026-12-11
+
+Run: `tests/planning/test_dag_scheduler.py`, `test_dag_cancel_llm_on_failure.py` pass; integration `test_device_dag_flow.py`, `test_task_controls.py`, `test_recovery_repository.py`, `test_retry_idempotency_recovery.py`, `test_retry_visibility.py` = 26 passed.
+
+Read line by line: bookkeeping is single-threaded on one event loop, so ready-launch, `_propagate_skips`, `cancel` of a pending node and `kill_run` (pending first, then running) cannot interleave inside a loop step; a pending node cancelled by the user is added to `skipped` and its dependants follow at the next iteration. Cancelling a running node cancels the runtime task and the node's future, and sets `user_cancelled` so a DB error while unwinding is still reported as cancelled. Cycles raise `RuntimeError` (no `DagResult`).
+
+Defects: duplicate ids inside one `execute()` are collapsed with a warning, the earlier task never runs and the run reports completed (F13; the verifier and decomposer refuse duplicates, so only a plan that bypasses them reaches this). `_runs[request_id]` is overwritten by a second overlapping `execute()` with the same id and removed by the first to finish (F13). Reproductions: `b_adversarial.py` sections 1 and 7.
+
+Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md); test mapping: [test_traceability.md](../test_traceability.md).
+
 ## 5. Change history
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |

@@ -8,7 +8,7 @@
 | Title | Redacted crash reports from device agents |
 | Module | [03 Device management](README.md) |
 | Status | Approved (as built) |
-| Implementation status | Verified |
+| Implementation status | Implemented (storage, bounds, upload Verified; redaction Verified WEAK for env-style and URL secrets) |
 | Owner | Device management |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
@@ -52,6 +52,10 @@ home paths, user names, tokens and e-mails.
 ## 7. Implementation Status and Verification
 
 Verified. `tests/devices/test_crash_reports.py` (redaction, field bounding, per-user store, expiry and cap, damaged file, device-credential permissions) is inside the 109-pass run; `device/tests/test_device_crash_reports.py` is inside the 489-pass run (2026-12-11).
+
+## Deep audit 2026-12-11
+
+The device-side `crash.redact` was run against 20 strings ([device_agent_deep_audit.md](device_agent_deep_audit.md) row 28). It redacts home paths, JWTs, `pai_enr_` tokens, `bearer`, `password=x`, `api_key: x` and e-mail addresses. It does NOT redact `PAI_PASSWORD=x`, `DATABASE__PASSWORD=x`, `SECURITY__JWT_SECRET=x`, `OPENAI_API_KEY=sk-...` (the `\b` anchor sits inside the name), URL credentials (`https://user:pw@host`), quoted-key dicts (`{'password': 'x'}`), pydantic `input_value='x'`, AWS or GitHub tokens and private-key headers. Files are 0600 and 5 are kept (ran: 10 written, 5 kept). A config validation error that echoes `PAI_PASSWORD=...` would be stored and uploaded unredacted by the device; the server-side redaction (`pai/devices/crash_reports.py`) has the same pattern family and was not re-run in this pass.
 
 ## 8. Change History
 

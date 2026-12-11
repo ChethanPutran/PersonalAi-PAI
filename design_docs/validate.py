@@ -39,6 +39,23 @@ for f in sorted((repo / "docs").rglob("*.md")) + [repo / n for n in ("README.md"
         path = target.split("#")[0]
         if path and not (f.parent / path).resolve().exists():
             problems.append(f"broken link in {f.relative_to(repo)}: {target}")
+
+# coverage register: every listed item exists, every package/plugin has a row
+cov = ROOT / "COVERAGE.md"
+if cov.exists():
+    ctext = cov.read_text()
+    listed = set(re.findall(r"^\| `([^`]+)` \|", ctext, re.M))
+    for item in listed:
+        if not (repo / item).exists():
+            problems.append(f"COVERAGE.md lists a missing path: {item}")
+    expected = set()
+    for base in ("src/pai", "device/src/pai_device", "plugin_registry/plugins", "frontend/lib"):
+        for x in (repo / base).iterdir():
+            if x.name.startswith(("__", ".")) or x.name in ("ReadMe.md", "version.py"):
+                continue
+            expected.add(f"{base}/{x.name}")
+    for item in sorted(expected - listed):
+        problems.append(f"COVERAGE.md has no row for: {item}")
 print(f"{len(docs)} documents, {len(ids)} ids")
 print("\n".join(problems) or "OK: no problems")
 sys.exit(1 if problems else 0)

@@ -78,3 +78,7 @@ Numbering in the comments skips step 5 (cosmetic).
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial audit document | Design documentation pass |
+
+## Deep audit 2026-12-11
+
+**ISS-0099 CONFIRMED:** `grep -rn "cors\.enabled\|shutdown_timeout" src` finds only the config model; `server/application.py:52-63` always installs `CORSMiddleware`. CORS itself behaves as configured (evil origin: 400, no allow header; `localhost:3000`: echoed with credentials, run). **ISS-0103 CONFIRMED:** `/system/health` and `/system/info` hard-code `"1.0.0"` (`routes/system.py:53,60`).

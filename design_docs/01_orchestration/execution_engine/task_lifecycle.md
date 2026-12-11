@@ -8,7 +8,7 @@
 | Title | Runtime tasks: lifecycle, retry, recovery |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (as built) |
-| Implementation status | Implemented |
+| Implementation status | Implemented; Verified for retry, recovery, controls; defects F8-F12, F17 |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [dependency_resolution.md](../dag_planner/dependency_resolution.md), [execution_records_and_provenance.md](execution_records_and_provenance.md) |
@@ -26,7 +26,7 @@
 
 ## 3. Implementation status
 
-Implemented and verified by passing tests (2026-12-11): `tests/tasks/` (apply_authorization persistence, confirm trace, legacy rows, non-retryable failures, retryable opt-out, task fail undelivered, trace id, user errors, output descriptor, repository), `tests/orchestration/test_builtin_executor_retry.py`. Integration (`tests/integration/test_retry_idempotency_recovery.py`, `test_retry_visibility.py`, `test_task_controls.py`) exists, not run in this pass.
+Implemented and verified by passing tests (2026-12-11): `tests/tasks/` (apply_authorization persistence, confirm trace, legacy rows, non-retryable failures, retryable opt-out, task fail undelivered, trace id, user errors, output descriptor, repository), `tests/orchestration/test_builtin_executor_retry.py`. Integration (`tests/integration/test_retry_idempotency_recovery.py`, `test_retry_visibility.py`, `test_task_controls.py`, `test_recovery_repository.py`, `test_device_dag_flow.py`) was run in the deep audit: 26 passed.
 
 ## 4. Limitations
 
@@ -34,8 +34,21 @@ Implemented and verified by passing tests (2026-12-11): `tests/tasks/` (apply_au
 - `manager.py` is 1497 lines (ISS-0004).
 - Not audited in depth: task persistence layer (`storage/`), push-completion path (`test_complete_via_push.py` exists).
 
+## Deep audit 2026-12-11
+
+Run (2026-12-11): `tests/tasks` plus the five integration files, all passed (see [test_traceability.md](../test_traceability.md)). Read line by line:
+- Idempotency join is find-then-create, not atomic (F8, reproduced: 2 tasks, 2 device invokes when resolution yields); the key ignores content (F9); lookup loads every task of the session and is not indexed (F12).
+- Timeout and caller cancellation do not reach the device (F10, reproduced: the fake device only ever receives `invoke`); with ISS-0018 a retry after a timeout can run the action twice.
+- A once-approved task asks again on every retry (F11, reproduced: 3 approvals, 3 attempts).
+- Cancel during backoff and recovery behave as documented (F14, F15 refuted as risks; `test_T5`).
+- `retry_count` on a spec is the budget and 0 means the default 3 (F17). `mark_retrying` clears result, error and `dispatched_at` (ISS-0003 as built).
+- `TaskRepository.recover_orphaned` is dead code (F16).
+
+Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md); test mapping: [test_traceability.md](../test_traceability.md).
+
 ## 5. Change history
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |

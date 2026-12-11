@@ -8,7 +8,7 @@
 | Title | Capability routing and device selection |
 | Module | [01 Orchestration](README.md) |
 | Status | Approved (as built) |
-| Implementation status | Implemented |
+| Implementation status | Implemented; partially Verified; two small defects (F25, F26) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [request_pipeline.md](request_pipeline.md); plugin system and device management modules (not yet written) |
@@ -36,11 +36,20 @@ Implemented. Evidence: `tests/orchestration/test_executor_for.py`, `test_builtin
 ## 5. Known limitations
 
 - `capability_router.py` is 985 lines mixing indexing, scoring and diagnosis.
-- `capability_resolver.py` and `device_selector.py` were skimmed, not audited line by line.
+- `capability_resolver.py` and `device_selector.py` were read line by line in the deep audit; they have no direct tests and two small defects (below).
 - Permission awareness is only as complete as device reports: only Linux reports per-plugin permissions today (CLAUDE.md).
+
+## Deep audit 2026-12-11
+
+Router read: `resolve` sorts by `(preferred device first, -score, device_id)` and `DeviceSelector` takes `targets[0]`; `_executor_for`, gating of user-switched families, decision record and output-shape conflict are asserted by the named tests (pass). **Not tested**: `DeviceSelector` and `CapabilityResolver` (faked everywhere), ranking and index invalidation (indirect only).
+
+Defects found: `DeviceSelector.select(targets=[])` mutable default makes the "ask the router" fallback dead (F25); `CapabilityResolver.get_status` returns un-awaited coroutines (F26). The decomposer reads `precondition` and `metadata` under names the router does not use, so the plan-time shell whitelist never runs (F7, ISS-0029): the index entry has `precondition` beside `parameters` and `plugin_metadata`.
+
+Full list with reproductions: [deep_audit_findings.md](deep_audit_findings.md); test mapping: [test_traceability.md](test_traceability.md).
 
 ## 6. Change history
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |

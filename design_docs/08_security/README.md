@@ -107,3 +107,8 @@ partly elsewhere (`tests/voice`, `tests/chat`, `tests/server`, `tests/plugins`);
 |---|---|---|
 | 2026-12-11 | 0.1 | Module map created |
 | 2026-12-11 | 1.0 | Audited: nine feature documents, claim check, gap list |
+
+## Deep audit 2026-12-11
+
+- [authorization_matrix_results.md](authorization_matrix_results.md) (PAI-SEC-010): dynamic authorization matrix and adversarial pipeline results
+- [security_code_sweep.md](security_code_sweep.md) (PAI-SEC-011): dangerous-call sweep, SSRF, uploads, JWT, CORS, secret files

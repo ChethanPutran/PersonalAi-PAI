@@ -86,3 +86,8 @@ See section 4. Also consider an ADR for the retention period and who may read th
 ## 12. References
 
 `src/pai/security/README.md` ("default consent and audit stores are in-memory").
+
+## Deep audit 2026-12-11
+
+**ISS-0010 CONFIRMED by reading** (`security/audit/repository.py:5-25`: `InMemoryAuditRepository`, `MAX_EVENTS = 10_000`, trimmed from the front, lost on restart). The matrix run
+exercised audit writes (denials, once-approvals, grants) but no durable sink exists; "all authorization decisions are written to the audit log" holds only for the process lifetime.

@@ -91,3 +91,13 @@ orchestrator attribution and reset), `test_llm_cost.py`, `test_llm_breakdown_cre
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+
+## 8. Deep audit 2026-12-11
+
+Full results: [llm_robustness_audit.md](llm_robustness_audit.md) (PAI-LLM-008).
+
+- **Race (High)**: `UsageGuard.check` is a pre-call comparison of recorded spend with the limit. Against a localhost fake provider (0.20 USD per call, limit 0.50 USD) 10 and 40 concurrent calls all passed the check and spent 2.00 and 8.00 USD. The "refused once used >= limit" statement holds only for sequential calls.
+- Streams closed early (barge-in, disconnect) record no usage (usage arrives only in the final chunk): 0 calls, 0.00 USD recorded for a cut stream.
+- Attribution works for plain and streamed calls made under `orchestrator.run` or agent supervision (alice: 2 calls, 0.40 USD).
+- ISS-0083 CONFIRMED by reading (`limits.py:85`); ISS-0080 CONFIRMED by reading (voice STT/TTS unattributed, never limited); generation costs default to `null` and so cannot be limited.
+- Implementation status: LLM token path Implemented but the limit is advisory under concurrency; downgrade from "Verified" for the claim "refused once used >= limit".

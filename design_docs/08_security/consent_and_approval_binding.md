@@ -131,3 +131,18 @@ Grant expiry on a clock-skewed SQLite value is handled (`_aware`, `models.py:39-
 ## 12. References
 
 `CLAUDE.md` "Security Notes" (shell, input grant scope); `tests/consent/consent_kit.py`.
+
+## Deep audit 2026-12-11
+
+Adversarial cases run through the real classes ([authorization_matrix_results.md](authorization_matrix_results.md), section 5.5). Verified outcomes:
+
+| Attempt | Result |
+|---|---|
+| Reuse an approval for params A on params B (`pwd` -> `pwd; id`, `pwd `, `PWD`) | asks again (hash over canonical JSON; exact for the pinned key) |
+| Vary an unpinned parameter (`cwd` added) under a `keys=[command]` grant | runs (by design; `BOUND_PARAMETERS["shell.exec"] = ("command",)` pins only the command). For `transfer.send` the pinned keys are `path` and `to_device`, so `dest_path` can vary under a session grant |
+| Widen binding: `any`, `keys=[timeoutSec]`, unknown key, empty keys | `binding_too_broad`, `binding_too_broad`, `binding_invalid`, validation error |
+| `always` on HIGH, session on camera control | `scope_not_allowed` |
+| Another session, another user | asks again |
+| Replay `grant_from_confirmation` for the same task twice | the service accepts it (a re-approval replaces the first grant: one row); the route blocks it with 409 because the task is no longer PAUSED. Service-level calls (agents) are not guarded |
+
+Not verified: grants and `find_grant` against PostgreSQL; `agent_tools` widening (see [authorization_pipeline.md](authorization_pipeline.md) deep audit).

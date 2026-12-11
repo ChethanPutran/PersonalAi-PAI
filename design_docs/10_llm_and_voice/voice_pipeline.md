@@ -89,3 +89,7 @@ did not change that: **no live provider session was run**.
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+
+## 8. Deep audit 2026-12-11
+
+Full results: [llm_robustness_audit.md](llm_robustness_audit.md) section 4. With the session harness and the real `OrchestratorTurnRunner`: ISS-0084 CONFIRMED (a `UsageLimitExceeded` is spoken as "Sorry, something went wrong with that request."); a spoken "yes I confirm, approve it" reaches `orchestrator.run` as a new goal with `context={"mode": "voice"}` and no task id, so no spoken phrase can approve a task; barge-in, oversize-frame, idle-timeout and no-leak tests pass. Note: a remembered "always" grant still applies to `Origin.VOICE` requests (`tests/consent/test_scopes.py:252` asserts only that policy decides). STT/TTS cost is unattributed (ISS-0080 CONFIRMED by reading). Live providers still not run.

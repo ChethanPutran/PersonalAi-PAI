@@ -76,3 +76,7 @@ A spec the device refuses is reported back as an error report. Terminal conditio
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+
+## 8. Deep audit 2026-12-11
+
+ISS-0077 CONFIRMED and larger than reported: `(a|a?)+$` is accepted and took 11.05 s on 24 characters; inside `asyncio.to_thread` the whole event loop stalled 11.63 s (the GIL is held), so one hostile pattern or log line freezes every watch and the heartbeat of the device agent. ISS-0081 CONFIRMED by reading (`trusted_output=("watch.",)` with log-derived fields kept by `clean_sample`). Details: [agent_loop_bounds_audit.md](agent_loop_bounds_audit.md) section 7. Status: Verified, with a High device-side defect.

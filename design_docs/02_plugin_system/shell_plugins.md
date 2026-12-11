@@ -8,7 +8,7 @@
 | Title | `shell.exec`: whitelisted commands without a shell, asked every time |
 | Module | [02 Plugin system](README.md) |
 | Status | Approved (documents the system as built) |
-| Implementation status | Partially Implemented (`shell_server` Verified; native `shell` untested; the backend plan-time check described in CLAUDE.md does not exist) |
+| Implementation status | Partially Implemented (`shell_server` invoke-time whitelist Verified by adversarial run, with the gaps in the deep-audit section; native `shell` untested; the backend plan-time check described in CLAUDE.md does not exist) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [plugin_catalogue.md](plugin_catalogue.md), [manifest_and_schema.md](manifest_and_schema.md); security module (consent binding, risk) |
@@ -36,6 +36,10 @@ Partially Implemented. `shell_server` Verified: `tests/plugins/test_shell_server
 - Native `shell` whitelist includes mutating commands (`cp`, `mv`, `mkdir`); `find`/`git` option hardening is documented for `shell_server` only (whether the native library applies it is unknown, needs verification).
 - Whitelist is prefix based: `cat` allows any file readable by the agent user (no path jail on `cat/head/tail/grep`; only `cwd` is jailed in `shell_server`). Server device plugin `files_server` has stronger path rules than `shell_server`'s read commands.
 - The whitelist cannot be edited per device through the settings UI (`shell*` has no `configSchema`); it is an environment variable on the device (`PAI_SHELL_WHITELIST`).
+
+## Deep audit 2026-12-11
+
+`shell_server` was driven with adversarial commands ([server_plugin_adversarial_tests.md](server_plugin_adversarial_tests.md), section 4). The device-side check CLAUDE.md describes ("whitelist enforced at invoke time") is real and holds against metacharacters, newlines, quoting, prefix tricks, `find -exec` family, `git -c/--output/--ext-diff/--no-index`, docker host options and cwd escape (symlink, `..`, `/`). It does NOT hold for: arguments (`cat /abs/path`, `cat ~/.ssh/id_rsa`-style absolute paths are read from anywhere; only `cwd` is rooted), repository config (`git status` executed a `core.fsmonitor` command), output size (`communicate()` buffers everything), and redaction (key blocks, `-pSECRET`, env-style names). The backend plan-time check is still absent (ISS-0029: the device-side half is CONFIRMED present, the plan-time half is not in this module's scope).
 
 ## 6. Change history
 
