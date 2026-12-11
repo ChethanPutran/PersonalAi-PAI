@@ -308,18 +308,28 @@ async def session_factory() -> AsyncGenerator[
 
 @pytest.fixture(scope="session", autouse=True)
 def _tests_ignore_local_overrides():
-    """`Config()` merges `config/overrides.yaml` over config.yaml, and that file is whatever the machine's admin saved in the
-    admin panel (a managed-servers switch, the LLM provider, `tracing.tool_results: full` ...). Tests must see the committed
-    config.yaml only, or they pass on CI and fail on a configured dev machine (ISS-0208)."""
-    from pai.config.app import Config
+    """`Config()` merges `config/overrides.yaml` over config.yaml, and the repo's copy is whatever this machine's admin saved
+    in the admin panel (a managed-servers switch, the LLM provider, `tracing.tool_results: full` ...). Tests must see the
+    committed config.yaml only, or they pass on CI and fail on a configured dev machine (ISS-0208). Only THE REPO's file is
+    skipped: a test that writes its own overrides.yaml in a temp directory still has it read."""
+    from pathlib import Path
+
+    from pydantic_settings.sources import YamlConfigSettingsSource
+
     from pai.config.loader import load_config
 
-    saved = Config.model_config.get("yaml_file")
-    files = [saved] if isinstance(saved, (str, bytes)) else list(saved or [])
-    Config.model_config["yaml_file"] = [f for f in files if not str(f).endswith("overrides.yaml")]
+    repo_overrides = (Path(__file__).resolve().parent.parent / "config" / "overrides.yaml").resolve()
+    original = YamlConfigSettingsSource._read_file
+
+    def read_file(self, file_path):
+        if Path(file_path).resolve() == repo_overrides:
+            return {}
+        return original(self, file_path)
+
+    YamlConfigSettingsSource._read_file = read_file
     load_config.cache_clear()
     yield
-    Config.model_config["yaml_file"] = saved
+    YamlConfigSettingsSource._read_file = original
     load_config.cache_clear()
 
 
