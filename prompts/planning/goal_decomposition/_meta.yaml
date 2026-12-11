@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.2
+current: v1.3.3
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -130,3 +130,11 @@ versions:
     notes: >
       files.read_many may take every entry of a files.list result as {"$ref": {"task": "<id>", "path": "/entries/*"}}
       (trace 6faad075: the model tried a whole listing as `paths`). Everything else as v1.3.1.
+  v1.3.3:
+    created_at: "2026-12-11"
+    notes: >
+      Same text as v1.3.2, reordered so everything that does not change between requests comes first: the section on
+      using one task's result (with its examples) moves up in front of CONTEXT, so the model server's prefix cache
+      covers it (the time, capability list, memory, devices and goal follow; the output format stays last). Trace
+      6faad075: 8.3k prompt tokens, 3.7k of them the unchanging system prompt, were all prefilled again on each call
+      (about 800 tokens/s on the local model).
