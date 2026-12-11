@@ -15,8 +15,12 @@ import pytest
 REGISTRY = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins"
 
 
+def _latest(pid):
+    return max((d.name for d in (REGISTRY / pid).iterdir()), key=lambda v: tuple(int(x) for x in v.split(".")))
+
+
 def load(pid: str, module: str):
-    path = REGISTRY / pid / "1.0.0" / "linux" / "artifact" / f"{module}.py"
+    path = REGISTRY / pid / _latest(pid) / "linux" / "artifact" / f"{module}.py"
     spec = importlib.util.spec_from_file_location(f"{pid}_under_test", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -29,7 +33,7 @@ DOCKER = load("docker_server", "docker_server_plugin")
 
 
 def manifest(pid):
-    return json.loads((REGISTRY / pid / "1.0.0" / "linux" / "manifest.json").read_text())
+    return json.loads((REGISTRY / pid / _latest(pid) / "linux" / "manifest.json").read_text())
 
 
 def call(mod, cap, **params):
@@ -41,7 +45,7 @@ def test_manifest_and_code_offer_the_same_capabilities_on_server_devices_only(pi
     m = manifest(pid)
     assert m["id"] == pid and m["type"] == "python" and m["deviceTypes"] == ["server"] and m["runtime"]["kind"] == "server"
     assert [c["id"] for c in m["capabilities"]] == list(mod.CAPABILITIES)
-    assert (REGISTRY / pid / "1.0.0" / "linux" / "artifact" / m["platforms"]["linux"]["artifact"].split("/")[-1]).is_file()
+    assert (REGISTRY / pid / _latest(pid) / "linux" / "artifact" / m["platforms"]["linux"]["artifact"].split("/")[-1]).is_file()
     assert call(mod, "nope.nope")["error"] == "unknown_capability"
 
 

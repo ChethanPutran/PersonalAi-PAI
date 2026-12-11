@@ -1,0 +1,380 @@
+{
+  "schemaVersion": 2,
+  "id": "git_server",
+  "name": "Git (server)",
+  "version": "1.0.1",
+  "type": "python",
+  "author": "PAI",
+  "license": "MIT",
+  "description": "Read-only git questions on this server: status, log, diff, show and branches, only inside folders you allow.",
+  "runtime": {
+    "kind": "server",
+    "nativeModule": "pai.git.server",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/git_server_plugin.py",
+      "entrypoint": "create_plugin"
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "server"
+  ],
+  "permissions": [
+    "filesystem"
+  ],
+  "capabilities": [
+    {
+      "id": "git.status",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": false,
+      "description": "Branch and changed files of a repository (staged, modified, untracked).",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The repository folder, inside the folders this plugin may use."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "clean": {
+            "type": "boolean"
+          },
+          "changed": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string",
+            "description": "one line per change: two status letters then the path"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "git.log",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": true,
+      "description": "Recent commits (hash, author, date, subject), optionally for one author, text, time or file.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The repository folder, inside the folders this plugin may use."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 20
+          },
+          "author": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "description": "e.g. 2 weeks ago or 2026-12-01"
+          },
+          "grep": {
+            "type": "string",
+            "description": "Only commits whose message matches."
+          },
+          "ref": {
+            "type": "string",
+            "description": "Branch, tag or commit to start from."
+          },
+          "file": {
+            "type": "string",
+            "description": "Only commits that touched this path inside the repository."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string",
+            "description": "one commit per line: short hash, author, date, subject separated by tabs"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "git.diff",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": true,
+      "description": "What changed: working tree, staged changes (staged), or between refs (ref, ref2); stat_only gives the summary.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The repository folder, inside the folders this plugin may use."
+          },
+          "ref": {
+            "type": "string"
+          },
+          "ref2": {
+            "type": "string"
+          },
+          "staged": {
+            "type": "boolean"
+          },
+          "stat_only": {
+            "type": "boolean"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "empty": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "git.show",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": true,
+      "description": "One commit: author, date, message and the files it changed (patch=true adds the full diff).",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The repository folder, inside the folders this plugin may use."
+          },
+          "ref": {
+            "type": "string",
+            "default": "HEAD"
+          },
+          "patch": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "git.branch",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": false,
+      "description": "The branches of a repository with their latest commit and upstream (all=true adds remote branches).",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The repository folder, inside the folders this plugin may use."
+          },
+          "all": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "Refuses repositories whose config would run commands (filter, diff, merge drivers, include).",
+    "features": [
+      "git.status",
+      "git.log",
+      "git.diff",
+      "git.show",
+      "git.branch"
+    ],
+    "fixes": [],
+    "breaking": []
+  },
+  "metadata": {
+    "allowedRoots": [
+      "/data/pai"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "allowedPaths": {
+        "type": "array",
+        "title": "Folders PAI may look for repositories in",
+        "description": "PAI can read git history and status only for repositories inside these folders on this server.",
+        "items": {
+          "type": "string"
+        },
+        "default": [
+          "/data/pai"
+        ],
+        "maxItems": 50,
+        "x-pai": {
+          "widget": "paths",
+          "suggestions": [
+            {
+              "label": "Home folder",
+              "path": "~"
+            },
+            {
+              "label": "System logs",
+              "path": "/var/log"
+            },
+            {
+              "label": "Data",
+              "path": "/data"
+            },
+            {
+              "label": "Workspace",
+              "path": "/workspace"
+            },
+            {
+              "label": "Services",
+              "path": "/srv"
+            },
+            {
+              "label": "Mounted disks",
+              "path": "/mnt"
+            }
+          ]
+        }
+      },
+      "deniedPaths": {
+        "type": "array",
+        "title": "Folders PAI must never touch",
+        "description": "Always off limits, even inside an allowed folder. System folders and common secret folders are blocked regardless.",
+        "items": {
+          "type": "string"
+        },
+        "default": [
+          "~/.ssh",
+          "~/.gnupg",
+          "~/.aws",
+          "~/.kube",
+          "~/.docker",
+          "~/.config/gcloud",
+          "~/.password-store",
+          "~/.local/share/keyrings"
+        ],
+        "maxItems": 50,
+        "x-pai": {
+          "widget": "paths"
+        }
+      }
+    }
+  }
+}

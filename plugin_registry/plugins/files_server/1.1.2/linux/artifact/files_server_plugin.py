@@ -27,10 +27,6 @@ import tarfile
 import zipfile
 import shutil
 import stat
-import subprocess
-import sys
-import json
-import select
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -492,60 +488,6 @@ def _walk_files(root: str, glob: Optional[str], limit: int):
                 yield entry.path
 
 
-REGEX_FILE_SECONDS = 1.0     # one file's worth of regex matching; a pattern that needs longer is killed, not waited for
-
-_WORKER = (
-    "import sys, json, re\n"
-    "first = json.loads(sys.stdin.readline())\n"
-    "rx = re.compile(first['p'], first['f'])\n"
-    "for raw in sys.stdin:\n"
-    "    lines = json.loads(raw)\n"
-    "    sys.stdout.write(json.dumps([i for i, l in enumerate(lines) if rx.search(l)]) + '\\n')\n"
-    "    sys.stdout.flush()\n"
-)
-
-
-class _RegexWorker:
-    """Regex matching in a separate, killable process: ``re`` backtracking holds the GIL, so a thread cannot be
-    interrupted and one catastrophic pattern would freeze the whole device agent."""
-
-    def __init__(self, pattern: str, flags: int) -> None:
-        self.proc = subprocess.Popen([sys.executable, "-I", "-c", _WORKER], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, start_new_session=True)
-        self.proc.stdin.write((json.dumps({"p": pattern, "f": int(flags)}) + "\n").encode())
-        self.proc.stdin.flush()
-
-    def hits(self, lines: List[str], seconds: float) -> Optional[List[int]]:
-        """Indexes of the matching lines, or None when the budget ran out (the worker is then killed)."""
-        try:
-            self.proc.stdin.write((json.dumps(lines) + "\n").encode())
-            self.proc.stdin.flush()
-            ready, _, _ = select.select([self.proc.stdout], [], [], seconds)
-            if ready:
-                line = self.proc.stdout.readline()
-                if line:
-                    return json.loads(line)
-        except (OSError, ValueError):
-            pass
-        self.close()
-        return None
-
-    def close(self) -> None:
-        try:
-            os.killpg(self.proc.pid, 9)
-        except OSError:
-            pass
-        for stream in (self.proc.stdin, self.proc.stdout):
-            try:
-                stream.close()
-            except OSError:
-                pass
-        try:
-            self.proc.wait(timeout=2)
-        except subprocess.SubprocessError:
-            pass
-
-
 def _grep(params: Dict[str, Any]) -> Dict[str, Any]:
     """Matching lines of a file or of every file in a folder, found ON the device: only the matches travel back."""
     real = check_path(params.get("path"))
@@ -555,9 +497,8 @@ def _grep(params: Dict[str, Any]) -> Dict[str, Any]:
     if not os.path.exists(real):
         return _fail("file_not_found", f"'{params.get('path')}' does not exist.")
     flags = re.IGNORECASE if params.get("ignore_case") in (True, "true") else 0
-    use_regex = params.get("regex") in (True, "true")
     try:
-        rx = re.compile(needle if use_regex else re.escape(needle), flags)
+        rx = re.compile(needle if params.get("regex") in (True, "true") else re.escape(needle), flags)
     except re.error as exc:
         return _fail("bad_parameter", f"'pattern' is not a valid regular expression: {exc}")
     try:
@@ -589,19 +530,10 @@ def _grep(params: Dict[str, Any]) -> Dict[str, Any]:
         files.sort(reverse=True)
     if max_files is not None:
         files = files[:max_files]
-    deadline = time.monotonic() + GREP_BUDGET_SECONDS
-    worker = _RegexWorker(needle, flags) if use_regex else None
-    try:
-        return _grep_scan(files, real, rx, worker, deadline, context, cap)
-    finally:
-        if worker is not None:
-            worker.close()
-
-
-def _grep_scan(files: List[str], real: str, rx, worker: Optional[_RegexWorker], deadline: float, context: int, cap: int) -> Dict[str, Any]:
     out: List[str] = []
     matches = files_with = scanned = skipped = 0
     truncated = False
+    deadline = time.monotonic() + GREP_BUDGET_SECONDS
     for path in files:
         if time.monotonic() > deadline or matches >= cap:
             truncated = True
@@ -621,14 +553,7 @@ def _grep_scan(files: List[str], real: str, rx, worker: Optional[_RegexWorker], 
             skipped += 1
             continue
         scanned += 1
-        if worker is None:
-            hit = [i for i, line in enumerate(lines) if rx.search(line)]
-        else:
-            found = worker.hits(lines, min(REGEX_FILE_SECONDS, max(0.05, deadline - time.monotonic())))
-            if found is None:
-                return _fail("pattern_too_slow", "That regular expression takes too long to match and was stopped.",
-                             "Use a simpler pattern, or search for plain text (regex: false).")
-            hit = found
+        hit = [i for i, line in enumerate(lines) if rx.search(line)]
         if not hit:
             continue
         files_with += 1

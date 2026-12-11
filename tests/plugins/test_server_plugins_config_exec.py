@@ -15,8 +15,12 @@ REG = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins"
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 
 
+def _latest(pid):
+    return max((d.name for d in (REG / pid).iterdir()), key=lambda v: tuple(int(x) for x in v.split(".")))
+
+
 def load(pid, mod):
-    spec = importlib.util.spec_from_file_location(pid + "_cfgexec", REG / pid / "1.0.0/linux/artifact" / f"{mod}.py")
+    spec = importlib.util.spec_from_file_location(pid + "_cfgexec", REG / pid / _latest(pid) / "linux/artifact" / f"{mod}.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m

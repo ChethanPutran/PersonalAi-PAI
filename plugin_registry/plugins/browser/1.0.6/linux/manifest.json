@@ -172,7 +172,6 @@
                     "navigate",
                     "fill",
                     "click",
-                    "select",
                     "wait",
                     "screenshot"
                   ]
@@ -210,12 +209,6 @@
           },
           "url": {
             "type": "string"
-          },
-          "screenshots": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "text": {
             "type": "string"

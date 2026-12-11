@@ -40,19 +40,6 @@ def http_failure(status: Optional[int], url: str, title: str = "") -> Optional[D
     return out
 
 
-# The manifest names parameters in camelCase; the code uses snake_case. Both spellings are accepted.
-_ALIASES = {"waitUntil": "wait_until", "submitSelector": "submit_selector", "startUrl": "start_url", "userId": "user_id"}
-
-
-def normalize_params(params: Any) -> Dict[str, Any]:
-    """The parameters with every manifest (camelCase) name also under its snake_case name; an explicit snake_case wins."""
-    out: Dict[str, Any] = dict(params) if isinstance(params, dict) else {}
-    for camel, snake in _ALIASES.items():
-        if camel in out and snake not in out:
-            out[snake] = out[camel]
-    return out
-
-
 class BrowserPlugin:
     def __init__(self, config: Dict[str, Any]) -> None:
         self.config = config or {}
@@ -86,13 +73,6 @@ class BrowserPlugin:
             self._pw = None
 
     async def invoke(self, capability: str, parameters: Dict[str, Any]) -> Any:
-        parameters = normalize_params(parameters)
-        missing = {"browser.navigate": ("url",), "browser.fillForm": ("url", "fields"), "browser.fill_form": ("url", "fields"),
-                   "browser.book": ("start_url", "steps")}.get(capability, ())
-        for name in missing:
-            if name not in parameters:
-                shown = {"start_url": "startUrl"}.get(name, name)
-                return {"ok": False, "error": "missing_required_param", "message": f"Missing required parameter: {shown}"}
         if capability == "browser.navigate":
             return await self._navigate(parameters)
         if capability in ("browser.fillForm", "browser.fill_form"):   # fill_form: name used before 1.0.3
@@ -243,7 +223,6 @@ class BrowserPlugin:
                     wait_until="domcontentloaded",
                     timeout=30_000,
                 )
-                shots: list = []
                 for step in params["steps"]:
                     action = step["action"]
                     if action == "fill":
@@ -259,28 +238,17 @@ class BrowserPlugin:
                         await page.select_option(
                             step["selector"], step["value"]
                         )
-                    elif action == "navigate":
-                        await page.goto(step["url"], wait_until="domcontentloaded", timeout=30_000)
-                    elif action == "screenshot":
-                        shots.append(str(self._out_dir / f"book_{int(time.time())}_{len(shots)}.png"))
-                        await page.screenshot(path=shots[-1], full_page=True)
                     elif action == "wait":
-                        # the manifest says "ms" (milliseconds); "seconds" is the older name
-                        seconds = float(step["seconds"]) if "seconds" in step else float(step.get("ms", 500)) / 1000.0
-                        await asyncio.sleep(min(max(seconds, 0.0), 60.0))
-                    else:
-                        return {"ok": False, "error": "bad_parameter", "message": f"Unknown step action: {action}"}
+                        await asyncio.sleep(float(step.get("seconds", 1)))
                 body = await page.inner_text("body")
                 return {
                     "ok": True,
                     "url": page.url,
                     "text": body[:20_000],
-                    "screenshots": shots or None,
                 }
             finally:
                 await self._save_state(ctx, user_id)
                 await ctx.close()
-
 
 def create_plugin(config: Dict[str, Any]) -> BrowserPlugin:
     """Entry point for the device agent.

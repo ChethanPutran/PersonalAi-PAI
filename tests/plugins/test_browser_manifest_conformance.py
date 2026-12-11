@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-PLUGIN = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "browser" / "1.0.6" / "linux"
+PLUGIN = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "browser" / "1.0.7" / "linux"
 MANIFEST = json.loads((PLUGIN / "manifest.json").read_text())
 
 
