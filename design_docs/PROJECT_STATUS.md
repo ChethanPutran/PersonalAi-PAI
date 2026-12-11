@@ -8,7 +8,7 @@
 
 ## Overall
 PAI is a working backend (FastAPI), Flutter app and separate device agent. The documentation system was established on 2026-12-11 and
-now covers every module (149 documents, 139 ids, 5 ADRs, 208 logged issues; deep second-pass audit done, coverage register in [COVERAGE.md](COVERAGE.md)). Percentages are not given: they would be invented.
+now covers every module (143 documents, 133 ids, 5 ADRs, 208 logged issues; deep second-pass audit done, coverage register in [COVERAGE.md](COVERAGE.md)). Percentages are not given: they would be invented.
 No application source was changed by this work; every finding is a suggestion in [ISSUES.md](ISSUES.md).
 
 ## Module status
@@ -59,7 +59,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
-| 2026-12-11 | Feature docs added: trace_diagnostics (PAI-OBS-007) and plan_checks (PAI-ORCH-017); files_server 1.1.4 and the file-parameter hint (#209, ISS-0209) recorded |
+| 2026-12-11 | Feature docs added: trace_diagnostics (PAI-OBS-007) and plan_checks (PAI-ORCH-017); files_server 1.1.4 and the file-parameter hint (#209, ISS-0210) recorded |
 | 2026-12-11 | Trace 194f5523 work recorded: envelope fix for file handles, plan checks, tool-result capture mode, repeated-value warning, failure attribution and code references for admin_ai (ISS-0199 to ISS-0208; source changes uncommitted) |
 | 2026-12-11 | Engineering docs moved from `docs/` into `design_docs/` ([ADR-0005](99_architecture_decisions/ADR-0005-engineering-designs-live-in-design-docs.md)) |
 | 2026-12-11 | Deep audit (second pass, 6 areas, authorization matrix of 240 routes); coverage register added |
