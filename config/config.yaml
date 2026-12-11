@@ -169,8 +169,8 @@ llm_routes:
 # model with neither is never checked. Too-large prompts are refused before the call and max_tokens is lowered to what fits.
 llm_context:
   enforce: true            # false = only record ctx_* attributes in the trace
-  # windows:
-  #   Qwen/Qwen3-32B-AWQ: 16384
+  windows:
+    Qwen/Qwen3-32B-AWQ: 32768   # pai-llm-server runs with LLM_MAX_LEN=32768 (.env)
 
 # MODEL REGISTRY: which models exist, what they can do (tool_use, reasoning, vision, context) and what they cost.
 # Token prices (LLM cost) and voice prices (STT per minute / TTS per 1K characters) are read from this file; at

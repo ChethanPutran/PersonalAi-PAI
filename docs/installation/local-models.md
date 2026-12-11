@@ -43,7 +43,7 @@ The `llm-server` service (compose profile `llm-local`) runs vLLM in a container 
 toolkit (`docker info | grep -i nvidia`).
 
 ```bash
-# .env (all optional): LLM_GPU=0  LLM_MODEL=Qwen/Qwen3-32B-AWQ  LLM_MAX_LEN=16384  HF_TOKEN=...  LLM_API_KEY=...
+# .env (all optional): LLM_GPU=0  LLM_MODEL=Qwen/Qwen3-32B-AWQ  LLM_MAX_LEN=16384  HF_TOKEN=...  LLM_API_KEY=...  LLM_BIND=127.0.0.1
 docker compose -f docker/docker-compose.yml --profile llm-local up -d llm-server
 docker compose -f docker/docker-compose.yml logs -f llm-server     # first start downloads about 20 GB
 ```
@@ -51,9 +51,15 @@ docker compose -f docker/docker-compose.yml logs -f llm-server     # first start
 For development use `docker compose -f compose.dev.yaml --profile llm-local up -d` (same service and settings, next to the
 backend and the device agent).
 
-Weights are cached in `./models`. The port is published on `127.0.0.1:8001` only. Use `base_url: "http://localhost:8001/v1"` when
+Weights are cached in `./models`. The port is published on `127.0.0.1:8001` only, unless `LLM_BIND=<host ip>` is set (for
+example the VPN or LAN address); then always set `LLM_API_KEY` as well, since the API has no other login and is plain HTTP.
+The healthcheck uses vLLM's `/health`, which needs no key (`/v1/models` does once a key is set). Use `base_url: "http://localhost:8001/v1"` when
 PAI runs on the host and `base_url: "http://llm-server:8000/v1"` when `pai-api` runs in the same compose project. If you set
 `LLM_API_KEY`, also put it in `.env` as `LLM_PROVIDER__API_KEY`.
+
+**Context window.** `LLM_MAX_LEN` is vLLM's `--max-model-len` (default 16384). Qwen3-32B supports about 32K: with
+`LLM_MAX_LEN=32768` the KV cache must still fit the GPU at `LLM_GPU_UTIL`. Set the same number under `llm_context.windows`
+in `config/config.yaml`, so PAI's token budget guard budgets against what the server really runs with.
 
 ## 2. Point PAI at it
 
