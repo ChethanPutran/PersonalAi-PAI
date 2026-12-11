@@ -4,6 +4,9 @@ Nothing here changes a repository. Every call is ``git`` run with a fixed argume
 the owner allowed, and hardened against what a repository's own config could otherwise make git run:
 
 * ``core.fsmonitor``, ``core.hooksPath``, ``core.pager``, external diff and text-conversion programs are switched off;
+* a repository whose own config names a program git would run (``filter.*.clean|smudge|process``, ``diff.*.textconv|command``,
+  ``merge.*.driver``, ``include``/``includeIf``) is REFUSED (``unsafe_repository_config``):
+  ``-c`` overrides cannot name drivers that are not known in advance;
 * refs and file names are validated and always come after ``--``; a ref can never start with ``-``;
 * the user's and the system's git config are not read; output is cut at 100 KB; every call has a time limit.
 
@@ -88,6 +91,21 @@ def _rel(value: Any) -> str:
     return value
 
 
+# Config keys (lower-cased) through which a repository's own config makes git execute a program.
+EXEC_KEY = re.compile(r"^(filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.(driver|recursive)"
+                      r"|(include|includeif)\..*)$")
+
+
+def unsafe_config_keys(text: str) -> List[str]:
+    """Keys from ``git config --list -z`` output that make git run a program."""
+    bad = []
+    for entry in text.split("\x00"):
+        key = entry.split("\n", 1)[0].strip().lower()
+        if key and EXEC_KEY.match(key):
+            bad.append(key)
+    return bad
+
+
 def _git(repo: str, *args: str) -> Dict[str, Any]:
     exe = shutil.which("git")
     if exe is None:
@@ -95,6 +113,13 @@ def _git(repo: str, *args: str) -> Dict[str, Any]:
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0",
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "HOME": "/nonexistent"}
     try:
+        listed = subprocess.run([exe, "--no-pager", "-C", repo, "config", "--list", "-z"], capture_output=True,
+                                timeout=TIMEOUT, check=False, env=env)
+        if listed.returncode == 0:
+            bad = unsafe_config_keys(listed.stdout.decode("utf-8", "replace"))
+            if bad:
+                return _fail("unsafe_repository_config", "This repository's config names a program git would run ("
+                             + ", ".join(sorted(set(bad))[:5]) + "), so PAI will not run git there.")
         done = subprocess.run([exe, *HARDEN, "-C", repo, *args], capture_output=True, timeout=TIMEOUT, check=False, env=env)
     except subprocess.TimeoutExpired:
         return _fail("timeout", f"git did not finish within {TIMEOUT} s.")

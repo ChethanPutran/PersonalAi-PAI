@@ -3,6 +3,7 @@
 The command is never given to a shell: it is split into arguments (``shlex``) and executed directly, so ``;  & | > < $ ` ``
 and newlines are rejected outright and cannot be smuggled in. On top of the same prefix whitelist as the desktop plugin:
 
+* git runs with the config hardened (fsmonitor, hooks, pager off) and is refused in a repository whose config names a program;
 * the default list only LOOKS (no cp, mv, mkdir, no interactive tools); ``PAI_SHELL_WHITELIST`` (semicolon separated)
   REPLACES it;
 * a few options that turn a looking command into a changing one are refused (``find -exec/-delete``, ``git -c``,
@@ -95,6 +96,43 @@ def _denied_option(argv: List[str]) -> Optional[str]:
     return None
 
 
+GIT_EXEC_KEY = re.compile(r"^(filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.(driver|recursive)"
+                          r"|(include|includeif)\..*)$")
+# Overrides given through the environment: command-line scope, so the repository config cannot undo them.
+GIT_OVERRIDES = (("core.fsmonitor", "false"), ("core.hooksPath", "/dev/null"), ("core.pager", "cat"),
+                  ("core.sshCommand", "false"), ("protocol.ext.allow", "never"), ("diff.external", ""),
+                  ("gc.auto", "0"), ("core.untrackedCache", "false"))
+
+
+def _git_env(cwd: str) -> Dict[str, str]:
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0",
+           "HOME": os.environ.get("HOME", "/nonexistent"), "GIT_CONFIG_COUNT": str(len(GIT_OVERRIDES))}
+    env["HOME"] = "/nonexistent"
+    for i, (k, v) in enumerate(GIT_OVERRIDES):
+        env[f"GIT_CONFIG_KEY_{i}"] = k
+        env[f"GIT_CONFIG_VALUE_{i}"] = v
+    return env
+
+
+def _git_unsafe_keys(cwd: str, env: Dict[str, str]) -> List[str]:
+    """Config keys of the repository at ``cwd`` that make git run a program (listing config runs nothing)."""
+    try:
+        done = subprocess.run(["git", "--no-pager", "config", "--list", "-z"], cwd=cwd, capture_output=True, timeout=15,
+                              check=False, env={k: v for k, v in env.items() if not k.startswith("GIT_CONFIG_KEY")
+                                                and not k.startswith("GIT_CONFIG_VALUE") and k != "GIT_CONFIG_COUNT"})
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if done.returncode != 0:
+        return []
+    out = []
+    for entry in done.stdout.decode("utf-8", "replace").split("\x00"):
+        key = entry.split("\n", 1)[0].strip().lower()
+        if key and GIT_EXEC_KEY.match(key):
+            out.append(key)
+    return out
+
+
 def _clip(data: bytes) -> str:
     text = data[:OUTPUT_MAX].decode("utf-8", "replace")
     return redact(text) + ("\n[output cut]" if len(data) > OUTPUT_MAX else "")
@@ -128,8 +166,15 @@ def run(params: Dict[str, Any]) -> Dict[str, Any]:
     if cwd is None:
         return _fail("cwd_outside_allowed_roots", f"'{params.get('cwd')}' is not a folder inside this device's allowed shell folders.")
     limit = _timeout(params)
+    env = None
+    if os.path.basename(argv[0]) == "git":
+        env = _git_env(cwd)
+        bad = _git_unsafe_keys(cwd, env)
+        if bad:
+            return _fail("unsafe_repository_config", "This repository's config names a program git would run ("
+                         + ", ".join(sorted(set(bad))[:5]) + "), so git is not run there.")
     try:
-        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 start_new_session=True)
     except FileNotFoundError:
         return _fail("command_not_found", f"'{argv[0]}' is not installed on this server.")
