@@ -14,7 +14,7 @@ from pai.core.lifecycle import Lifecycle
 from pai.event_bus.bus import EventBus
 from pai.llm.router import LLMRouter
 from pai.memory.manager import MemoryManager
-from pai.observability.tracer import get_tracer
+from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.observability.views import plan_view
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS, DeviceCannotDo, GoalDecomposer, PlanValidationError
@@ -24,7 +24,8 @@ from pai.planning.models import (
     PlanStatus,
     TaskSpec,
 )
-from pai.planning.coverage import coverage_issues, device_issues
+from pai.planning.coverage import (coverage_issues, device_issues, device_param_issues, missing_device_kind,
+                                   redundant_listing_issues, unmet_requests)
 from pai.planning.plan_verifier import PlanVerifier
 from pai.storage.repositories.chat import ChatRepository
 
@@ -207,25 +208,41 @@ class Planner(Lifecycle):
             #         (save a file) or a named device ("in catanzaro") that no step runs on ----
             devices = [] if asked else await self.goal_decomposer._online_devices((context or {}).get("user_id")) \
                 if hasattr(self.goal_decomposer, "_online_devices") else []
-            gaps = [] if asked else coverage_issues(goal, plan.tasks)
-            device_gaps = [] if asked else device_issues(goal, plan.tasks, devices)
+            offered = None if asked else await self._offered_capabilities((context or {}).get("user_id"))
+            missing_kind = None if asked else missing_device_kind(goal, plan.tasks, devices)
+            if missing_kind:
+                # "send it to my phone" and no phone is connected: another device would put the file where the user did
+                # not ask (trace 194f5523). Re-planning cannot invent a phone: ask.
+                span.set_attribute("device_kind_missing", missing_kind)
+                plan, verification, asked = self._ask_device_kind(goal, context, missing_kind, devices), {"valid": True, "issues": []}, True
+            gaps = [] if asked else coverage_issues(goal, plan.tasks, offered)
+            device_gaps = [] if asked else [*device_issues(goal, plan.tasks, devices), *device_param_issues(goal, plan.tasks, devices)]
+            # Soft gaps the verifier does not report (a listing that only feeds per-file greps, a dropped notification):
+            # they cost one re-plan, but never reject a plan that is otherwise fine.
+            soft = [] if asked else [i for i in [*gaps, *redundant_listing_issues(plan.tasks)] if i not in verification["issues"]]
             only_gaps = all(i in gaps for i in verification["issues"])
-            if replans < MAX_REPLANS and (gaps or device_gaps) and only_gaps:
+            if replans < MAX_REPLANS and (gaps or device_gaps or soft) and only_gaps:
                 replans += 1
-                feedback = [*gaps, *device_gaps]
+                feedback = [*dict.fromkeys([*gaps, *soft]), *device_gaps]
                 span.set_attribute("replan_for_coverage", feedback)
                 logger.info("Plan {} misses what the goal asks for; re-planning once: {}", plan.id, feedback)
                 await self._status(context, "Adjusting the plan...")
                 retry_plan, retry_verification = await self._plan_and_verify(
                     goal, {**context, "plan_feedback": feedback}, tracer, span, show_all=False)
-                retry_device_gaps = device_issues(goal, retry_plan.tasks, devices)
+                retry_device_gaps = [*device_issues(goal, retry_plan.tasks, devices),
+                                     *device_param_issues(goal, retry_plan.tasks, devices)]
+                retry_soft = [i for i in [*coverage_issues(goal, retry_plan.tasks, offered),
+                                          *redundant_listing_issues(retry_plan.tasks)]
+                              if i not in retry_verification["issues"]]
                 span.set_attribute("replan_valid", retry_verification["valid"] and not retry_device_gaps)
-                before = len(verification["issues"]) + len(device_gaps)
-                after = len(retry_verification["issues"]) + len(retry_device_gaps)
+                before = len(verification["issues"]) + len(device_gaps) + len(soft)
+                after = len(retry_verification["issues"]) + len(retry_device_gaps) + len(retry_soft)
                 # Keep the retry only if it is better; either way the original context is what the plan records.
                 if after < before:
                     plan, verification, device_gaps = retry_plan, retry_verification, retry_device_gaps
                     plan.context = context
+            if not asked:
+                self._add_reply_notes(plan.tasks, unmet_requests(goal, plan.tasks, offered))
             if device_gaps:
                 # Running on the wrong device puts the result where the user did not ask for it: reject, say why.
                 verification = {**verification, "valid": False, "issues": [*verification["issues"], *device_gaps]}
@@ -278,6 +295,43 @@ class Planner(Lifecycle):
             "session_id": context.get("session_id"), "request_id": context.get("request_id") or "",
             "stage": "planning", "message": message,
         })
+
+    async def _offered_capabilities(self, user_id: Optional[str]) -> Optional[set]:
+        """The capability ids this user can use now, or None when that cannot be told (checks that need it then skip)."""
+        router = getattr(self.goal_decomposer, "capability_router", None)
+        if router is None or not user_id:
+            return None
+        try:
+            return set(await router.describe_capabilities_with_schema(user_id))
+        except Exception as exc:
+            logger.debug("Planner: could not list offered capabilities: {}", exc)
+            return None
+
+    @staticmethod
+    def _add_reply_notes(tasks: list[TaskSpec], notes: List[str]) -> None:
+        """Put what the plan cannot do into the closing reply's raw material, so the user is told instead of it being dropped
+        silently. Only for a plan that runs tools (a chat-only plan claims nothing)."""
+        if not notes or not any(t.capability and t.capability not in CHAT_CAPABILITY_IDS for t in tasks):
+            return
+        reply = next((t for t in reversed(tasks) if t.capability == CHAT_CAPABILITY_ID), None)
+        if reply is None:
+            return
+        have = str((reply.parameters or {}).get("answer") or "").strip()
+        reply.parameters = {**(reply.parameters or {}), "raw": True,
+                            "answer": "\n".join(x for x in (have, *notes) if x)}
+
+    @staticmethod
+    def _ask_device_kind(goal: str, context: Dict[str, Any], kind: str, devices: List[Dict[str, str]]) -> Plan:
+        """A plan that is only the question: the goal names a kind of device ("my phone") that is not connected."""
+        names = [d["name"] for d in devices][:6]
+        task = TaskSpec(
+            id="task_1", name="Ask which device", type=TaskType.ONE_SHOT, capability=CHAT_ASK_CAPABILITY_ID,
+            parameters={"question": f"No {kind} is connected right now, so I can't send the file there. Which of your "
+                                    f"devices should I use instead?",
+                        "options": [*names, "Cancel"]},
+        )
+        return Plan(id=f"plan_{uuid.uuid4().hex[:12]}", goal=goal, tasks=[task], context=context,
+                    metadata={"planner": "default", "asked": "device_kind"})
 
     @staticmethod
     def _ask_for_paths(goal: str, context: Dict[str, Any]) -> Plan:
@@ -335,7 +389,7 @@ class Planner(Lifecycle):
             metadata={"planner": "default"},
         )
         span.set_attribute("plan_id", plan.id)
-        span.set_attribute("plan", plan_view(plan))
+        set_attribute_once(span, "plan", plan_view(plan))
 
         logger.info(
             "Created plan {} with {} tasks",

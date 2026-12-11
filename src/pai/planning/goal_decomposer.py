@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from pai.common.enums.task import TaskType
 from pai.memory.manager import MemoryManager, _looks_like_retry
-from pai.observability.tracer import get_tracer
+from pai.observability.tracer import get_tracer, set_attribute_once
 from collections import OrderedDict
 
 from pai.orchestration.capability_router import CapabilityRouter
@@ -516,7 +516,7 @@ class GoalDecomposer(Lifecycle):
                 response = sanitized.clean_text
 
                 span.set_attribute("response_length", len(response))
-                span.set_attribute("response", response)
+                set_attribute_once(span, "response", response)
             except Exception as exc:
                 logger.exception("LLM goal decomposition failed: {}", exc)
                 span.set_error(f"llm_failed: {exc}")
@@ -615,12 +615,31 @@ class GoalDecomposer(Lifecycle):
         try:
             from pai.devices.models import DeviceStatus
             devices = await dm.list_devices(user_id)
-            return [{"id": str(d.id), "name": str(getattr(d, "name", "") or d.id),
-                     "type": str(getattr(d, "device_type", "") or "")}
-                    for d in devices if getattr(d, "status", None) == DeviceStatus.ONLINE]
+            out = []
+            for d in devices:
+                if getattr(d, "status", None) != DeviceStatus.ONLINE:
+                    continue
+                # "online" also covers a device that only keeps sending HTTP heartbeats (a browser tab): it has no live
+                # connection to run a task on, and the plan would fail there (trace 194f5523 listed "Chrome on Linux").
+                if not await self._has_live_connection(dm, d.id):
+                    continue
+                out.append({"id": str(d.id), "name": str(getattr(d, "name", "") or d.id),
+                            "type": str(getattr(d, "device_type", "") or "")})
+            return out
         except Exception as exc:                       # the plan still works without device names
             logger.warning("GoalDecomposer: could not list devices: {}", exc)
             return []
+
+    @staticmethod
+    async def _has_live_connection(dm: Any, device_id: Any) -> bool:
+        """True when the device has a live connection; True too when that cannot be asked (keep the old behaviour)."""
+        check = getattr(dm, "is_connected", None)
+        if check is None:
+            return True
+        try:
+            return bool(await check(str(device_id)))
+        except Exception:
+            return True
 
     @staticmethod
     def _devices_block(devices: List[Dict[str, str]]) -> str:
@@ -924,8 +943,10 @@ class GoalDecomposer(Lifecycle):
         """
         
 
-        # TODO: Check if the capability requires confirmation or HTL add requires_confirmation to the task spec and set it accordingly. 
-        # This is a temporary fix until the capability spec is updated to include requires_confirmation.
+        # `TaskSpec.requires_confirmation` is NOT set here, on purpose: nothing the model writes can set it (it is not read
+        # from the model's output at all), and the real gate is decided at run time from the manifest, the user's grants and
+        # taint (`SecurityManager.authorize` -> `task.confirm` span). So it is False in every plan view, including for a
+        # capability that will ask. Read the `task.confirm` span to see whether the user was asked.
         tasks: List[TaskSpec] = []
         issues: List[ParameterIssue] = []
         seen_ids: set[str] = set()

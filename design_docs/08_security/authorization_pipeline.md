@@ -43,6 +43,8 @@ that the user's decision, not the model's, let it run.
 `apply_authorization` (445) stores the outcome, `_confirm_gate` (977) asks the user when needed, and `_execute` re-authorizes with
 `approved=task.requires_confirmation` (about line 1119) just before dispatch and calls `verify_task_tokens`.
 
+Note (2026-12-11, CLAUDE.md corrected): `TaskSpec.requires_confirmation` is never read from model output; the decomposer leaves it `False`, so it is only a seed. Whether a call asks is decided at run time from the manifest, the user's grants and taint (`SecurityManager.authorize`, the `task.confirm` span). See ISS-0207.
+
 `SecurityManager.authorize` (`manager.py:194-402`), in order, each step returning DENY on failure:
 
 1. Plugin enabled for this user (`UserPluginRepository.is_enabled`, line 265).

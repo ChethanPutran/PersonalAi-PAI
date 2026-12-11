@@ -330,7 +330,7 @@ Things that bit before, so they do not come back:
 
 ## Security Notes
 
-- `requires_confirmation` on `TaskSpec` is **always read from the capability manifest**, never from LLM output — an adversarial LLM cannot skip confirmation gates
+- `requires_confirmation` on `TaskSpec` is **never read from LLM output** (the decomposer ignores it and leaves it `False`; it is a seed, so a plan view shows `false` even for a capability that will ask). The gate is decided at **run time** from the manifest, the user's grants and taint (`SecurityManager.authorize` -> the `task.confirm` span) — an adversarial LLM cannot skip confirmation gates
 - `PromptGuard` sanitizes all memory/history before it enters the planning prompt
 - Shell plugin capabilities enforce a whitelist prefix check at plugin invoke time, on the device. The backend has NO plan-time whitelist check wired today (`GoalDecomposer._check_precondition` is called but is a no-op for real manifests because it reads `command_prefix` while manifests say `commandPrefix`; `PluginGuard.check` is never called and would raise): design_docs ISS-0009, ISS-0029
 - `shell.exec` is HIGH risk, not hard-denied: it asks **every time** ("once"), or once per **session** for that exact command. Never "always", never "any command": `consent.binding.BOUND_PARAMETERS` makes the server refuse (`binding_too_broad`) and ignore any grant that doesn't pin `command`, and the dialog hides "Any parameters" (`required_binding_keys`). It can't be scheduled (nobody to approve; `ScheduleValidator.preflight`). Hard denies are now only CRITICAL-risk actions (e.g. `system.execute`); `SystemRestrictionsPolicy.BLOCKED` exists but names permissions that cannot be registered, so it never matches (design_docs ISS-0012).
