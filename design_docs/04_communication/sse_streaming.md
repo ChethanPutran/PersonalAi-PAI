@@ -1,0 +1,89 @@
+# SSE Streaming and the Per-User Task Event Log
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-COM-008 |
+| Title | Server-sent events: chat reply stream, session task stream, per-user replayable task event log |
+| Module | [04 Communication](README.md) |
+| Status | Approved (as built) |
+| Implementation status | Verified (memory log, SSE framing and JetStream backend tests run 2026-12-11, section 5) |
+| Owner | Communication |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related Documents | [event_bus.md](event_bus.md), [websocket_architecture.md](websocket_architecture.md), [01 task lifecycle](../01_orchestration/execution_engine/task_lifecycle.md) |
+| Related ADRs | none yet |
+| Implementation References | `src/pai/event_bus/task_log.py`, `src/pai/orchestration/task_event_publisher.py`, `src/pai/api/routes/task_stream.py`, `src/pai/api/routes/tasks.py:134-168,391-530`, `src/pai/api/routes/chat.py:373-500`, `src/pai/orchestration/streaming.py`, `src/pai/config/models/task_events.py` |
+
+## 2. Problem Statement
+
+The app must show a reply as it is generated and task progress as it happens, survive reconnects without polling or stale lists, and never show one user's events to another.
+
+## 3. Goals and Non-Goals
+
+### Goals
+- Three streams with bounded memory; slow consumers lose events visibly (`gap`/`resync`), never silently.
+- Exactly-once-ish resume for the per-user task stream through `Last-Event-ID`.
+
+### Non-Goals
+- Durable event history beyond the log's retention; replay for the chat reply stream or the session stream ("The bus is live-only", `task_stream.py:121`).
+
+## 4. Current Implementation
+
+### 4.1 Chat reply stream: `POST /chat/stream` (`chat.py:405`)
+
+Runs the orchestrator with an `_SseHub` as `ReplySink` (lossless, unbounded queue: the producer is an LLM, the consumer a socket) and also forwards the request's `chat.status` bus events. Frames: `retry: 3000`, `event: <name>` / `data: <json>`, `: keep-alive` comments, final `done` carrying the text. If the client disconnects (`is_disconnected` polled) the run is cancelled, which cancels the model stream and tasks. Replies go through `StreamingSanitizer` upstream of the sink (CLAUDE.md "never bypass"): tested in `tests/chat/test_chat_streaming.py` (not part of the recorded run; see section 5).
+
+### 4.2 Session task stream (`task_stream.py`, `tasks.py:391-530`)
+
+`WS /tasks/{session_id}/stream?token=` (also carries confirmation requests) and `GET /tasks/{session_id}/events` (SSE) share `SessionEventStream`: it subscribes to `task.*` and `dag.*` on the event bus and keeps events whose payload `session_id` matches, in a bounded drop-oldest queue (100). Access rule (`check_stream_access`): an existing session of another user is refused (4403 / 403); a session that does not exist yet is allowed (the first POST creates it under the caller). SSE frames carry a per-connection `id:` that cannot be resumed; heartbeat comment every 15 s; the generator checks `should_stop` every second so shutdown ends streams promptly.
+
+### 4.3 Per-user task event log (`GET /tasks/events`, `tasks.py:134`)
+
+- `TaskEventPublisher` (`orchestration/task_event_publisher.py`) subscribes to `task.*`/`dag.*`, drops `task.stream` and `task.control_ack`, drops events with no `user_id` (counted `dropped_no_owner`), serialises task payloads exactly like the REST API (`serialize_task`) and appends to the owner's log only.
+- `TaskEventLog` interface: `append`, `replay(user, after_seq)`, `subscribe`, `latest_seq`, `close`. Two backends chosen by `task_events.backend`:
+
+| | `InMemoryTaskEventLog` (default) | `JetStreamTaskEventLog` (optional) |
+|---|---|---|
+| Bound | ring of `buffer_size` (1000) per user, `max_users` 10 000 LRU (users with a live subscriber are kept), optional `ttl_seconds`; subscriber queue 256 | JetStream file stream `PAI_TASK_EVENTS`, subject `pai.tasks.<user>`, `max_age` 24 h, `max_msgs_per_user` 1000 |
+| `seq` | per user, strictly increasing, reset by a restart | the stream sequence: stable across restarts, not contiguous |
+| Gap detection | `after_seq` older than the ring or newer than latest -> `gap` | each message carries `prev` (the user's previous seq); the first replayed event must have `prev == after`, else `gap` |
+| Slow consumer | queue full -> drop everything queued, set `needs_resync` | JetStream consumer |
+
+- `build_task_event_log` falls back to memory with a warning if JetStream is unreachable.
+- Route: Bearer header only (a query token is refused, 401). `parse_resume_point`: `Last-Event-ID` wins over `?after=`; malformed = fresh. The generator subscribes BEFORE replaying (so nothing falls in between) and drops events with `seq <= sent`; frames: `retry: 3000`, optional replay, `ready {seq, replayed}`, live events with `id: <seq>`, `resync {seq, reason: history_unavailable|slow_consumer}`, `: keep-alive` every 15 s. Only the caller's own log is read.
+
+### 4.4 Event names
+
+`task.created|updated|started|dispatched|completed|failed|cancelled|paused|resumed|retrying|confirmation_requested|stream|control_ack`, `dag.started|completed|failed|task_started|task_finished`, `chat.delta|reply_done|status` (`event_bus/events.py`).
+
+## 5. Status with evidence
+
+Verified: `tests/task_events/` (5 files: SSE framing, per-user log, status bridge, confirmation socket route, JetStream) passed in `.venv/bin/python -m pytest tests/channels tests/transfer tests/task_events tests/server/test_terminal_api.py device/tests/test_terminal.py device/tests/test_transfer.py tests/executors tests/orchestration/test_builtin_executor_retry.py tests/integration/test_task_controls.py -q -p no:cacheprovider` -> 469 passed (2026-12-11, no skips reported). `test_task_events_jetstream.py` is guarded by a docker-image check; run alone with `-rs` it reported `5 passed` and no skip, i.e. it started a throwaway `nats:2.10-alpine` container (it is the only test in this audit that used an external service, and it cleaned up after itself). `tests/chat/test_chat_streaming.py` was not run here.
+
+## 6. Claims in CLAUDE.md checked against the code
+
+| CLAUDE.md says | Verdict |
+|---|---|
+| "`POST /chat/stream` is SSE" | Confirmed (`chat.py:405,494`) |
+| "The orchestrator pushes sanitized text into a `ReplySink`" | Confirmed (`orchestration/streaming.py:17-23`, `_SseHub`) |
+| "Never bypass `StreamingSanitizer`" | Not re-audited here (orchestrator/security) |
+
+## 7. Known Limitations
+
+1. The in-memory log is per process and resets on restart (clients get `resync`); with several backend instances only JetStream shares state.
+2. `GET /tasks/{session_id}/events` and the WebSocket cannot resume; a reconnect misses events (by design, documented).
+3. The login JWT travels in the query string for the session WebSocket (`tasks.py:408`); see [websocket_architecture.md](websocket_architecture.md) section 6/7.
+4. Task payload `data` may contain parameters/results: the log stores whatever the bus event contained (`serialize_task`); sensitive masking applied in traces (`mask_parameters`) is not obviously applied here (needs verification of `tasks/serialization.py`).
+5. JetStream `append` re-reads `latest_seq` per user on the first append after a restart, and `replay` waits up to 2 s per message; a stuck consumer can delay a reconnecting client by that long.
+
+## 8. Tests
+
+`tests/task_events/{test_task_events,test_task_sse,test_status_bridge_task_events,test_confirmation_socket_route,test_task_events_jetstream}.py`, `tests/chat/test_chat_streaming.py` (not run), `tests/voice/*` (voice stream, out of scope).
+
+## 9. Change History
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |

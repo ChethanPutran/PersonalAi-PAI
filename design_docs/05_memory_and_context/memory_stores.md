@@ -1,0 +1,56 @@
+# Memory Stores
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-MEM-005 |
+| Title | The six memory stores (one table) |
+| Module | [05 Memory and context](README.md) |
+| Status | Approved (as built) |
+| Implementation status | Implemented (knowledge graph: Partially Implemented, write-only) |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related | [memory_architecture.md](memory_architecture.md), [memory_safety_guard.md](memory_safety_guard.md) |
+| Implementation references | `src/pai/memory/{short_term,episodic,long_term,vector_store,knowledge_graph,procedural}.py`, `config/models/memory.py` |
+
+## 2. Current implementation
+
+| Store | Backing | Who may write (guard matrix) | Per-user rule on READ | Quarantined data | Bounds |
+|---|---|---|---|---|---|
+| Short-term (`ShortTermMemory`) | in-process `deque`, TTL `ttl_seconds` (86400), `size` max; lost on restart; only backend `memory` (`create_short_term_memory` raises `NotImplementedError` otherwise, `short_term.py:187`) | any source | `get_recent` raises `ValueError` without `user_id` (`short_term.py:104`) | never added; also filtered on read (`:119`) | deque maxlen |
+| Episodic (`EpisodicMemory`) | SQLite `episodes` table (`data/episodic.db`, aiosqlite) | any source | `search_text`, `get_recent`, `count` call `_require_user` (`episodic.py:20-22`) | stored flagged (importance 0.0) for forensics; filtered on read (`:222,255`) | `prune`: `episodic_retention_days` 180, `max_episodes_per_user` 5000 |
+| Semantic (`VectorStore`) | ChromaDB (`data/chroma`, collection `pai_memory`), sentence-transformers embedder; falls back to an in-process list when Chroma is unavailable | user, assistant, system | NOT enforced by the store: `search(query, where=...)` takes an optional filter (`vector_store.py:450`); the manager always passes `{"user_id": {"$eq": ...}}` (`manager.py:943-946`) | only clean, successful turns are ever added | `delete_many`, `delete_by_metadata`; no age-based retention was found in the store |
+| Long-term (`LongTermMemory`) | SQLite `memories` table (`data/long_term.db`), preference key per user | USER and SYSTEM only | `get_preference_record`, `get_relevant`, `count_preferences` require `user_id` (`long_term.py:214,234`); `retrieve(query)` does NOT (`long_term.py:303-343`) | never stored (a QUARANTINE verdict for a preference is refused outright) | `max_preferences_per_user` 200; `consolidate` drops rows older than 30 days AND importance < 0.2 |
+| Knowledge graph (`KnowledgeGraph`) | Neo4j (optional, `knowledge_graph.enabled`, off in config.yaml); node ids `<user>:<kind>:<slug>` | USER and SYSTEM only | write-only: nothing reads it back | n/a | labels and relations validated by regex before being interpolated into Cypher (`knowledge_graph.py:33`) and drawn from `_GRAPH_MAP` |
+| Procedural (`ProceduralMemory`) | JSON file `data/procedural.json` (`WorkflowFile` v2, `{user: {goal_pattern: Workflow}}`), atomic `.tmp` replace | USER and SYSTEM only | `add_workflow`, `get_workflow` raise `ValueError` without `user_id` (`procedural.py:82,109`) | n/a (steps are validated capability ids, `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`) | 20 steps, 200 workflows per user (oldest dropped); legacy ownerless file is discarded, not shared (`procedural.py:61-69`) |
+
+Notes:
+- The two SQLite memory databases are separate from the main PostgreSQL database (CLAUDE.md "Main database").
+- Short-term records and episodic records share the `MemoryRecord` dataclass; `content` is the dict `{"query", "response"}` for turns.
+- `FactExtractor` (`extraction.py`) is rule-based and closed-vocabulary: names, city, a few profile keys, likes/dislikes/prefers,
+  at most 5 facts per message, statements only, clause-like values dropped. Only user-authored text is passed to it
+  (`manager.py:677-678`, only when the user verdict is ALLOW).
+- `models.py:MemoryRecord` clamps importance to 0..1.
+
+## 3. Status with evidence
+
+Implemented. `tests/memory/test_memory.py` covers short-term newest-first and per-user, long-term per-user, episodic per-user search,
+vector add/find; `test_sqlite_path.py` covers URL-to-path resolution; `test_memory_pipeline.py` covers isolation in every layer
+(`test_users_are_fully_isolated_in_every_layer`). Run 2026-12-11: `tests/memory`: 69 passed. Not run: any test against real Neo4j or a
+downloaded embedding model (the vector test uses a `tmp_path`; whether it exercised Chroma or the fallback was not checked).
+
+## 4. Known limitations
+
+- Per-user isolation of the vector index and of `LongTermMemory.retrieve` depends on the caller, not on the store (rows above). No
+  current caller misuses them: `retrieve` has no caller outside the class; `vector_store.search` has one (the manager).
+- `ShortTermMemory.get(memory_id)` and `EpisodicMemory.get(memory_id)` are not user-scoped; neither has a caller outside the package.
+- `episodic.get_recent` fetches `limit*3` rows then drops quarantined ones, so a user whose newest rows are mostly quarantined may get fewer than `limit`.
+- Preference recall filters by keyword (`get_relevant`, `long_term.py:225-275`), not by embedding.
+- Single-process only: short-term and procedural files have no cross-worker coordination.
+
+## 5. Change history
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-11 | 1.0 | Initial document | Design docs system |

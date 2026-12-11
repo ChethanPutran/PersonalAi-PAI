@@ -1,0 +1,58 @@
+# Project Status
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-STATUS-001 |
+| Last updated | 2026-12-11 |
+| Basis | All 14 modules audited by reading source and running the relevant tests; depth per module is in each module README ("not audited"). |
+
+## Overall
+PAI is a working backend (FastAPI), Flutter app and separate device agent. The documentation system was established on 2026-12-11 and
+now covers every module (131 documents, 121 ids, 5 ADRs, 123 logged issues). Percentages are not given: they would be invented.
+No application source was changed by this work; every finding is a suggestion in [ISSUES.md](ISSUES.md).
+
+## Module status
+
+| Module | Docs | Test evidence (2026-12-11) |
+|---|---|---|
+| 00 Foundation | [README](00_project_foundation/README.md) | `tests/common utils prompts config` 204 passed |
+| 01 Orchestration | [README](01_orchestration/README.md) | 730 passed (32 live deselected) |
+| 02 Plugin system | [README](02_plugin_system/README.md) | 408 passed; 62 manifests valid |
+| 03 Device management | [README](03_device_management/README.md) | 109 backend + 489 device passed |
+| 04 Communication | [README](04_communication/README.md) | 469 + 96 device channel + 5 NATS passed |
+| 05 Memory and context | [README](05_memory_and_context/README.md) | 69 passed |
+| 06 Executors | [README](06_executors/README.md) | covered by the 04 run |
+| 07 Observability | [README](07_observability/README.md) | observability 53, causal 56, admin AI 27 passed |
+| 08 Security | [README](08_security/README.md) | 153 passed, 2 skipped |
+| 09 API and server | [README](09_api_and_server/README.md) | 297 passed, 1 failed (missing `asyncpg` in venv); node 134 of 140 reported passed |
+| 10 LLM, voice, media | [README](10_llm_and_voice/README.md) | 265 passed (fakes, no live providers) |
+| 11 Agents and automation | [README](11_agents_and_automation/README.md) | 204 + 20 passed |
+| 12 Built-in plugins | [README](12_builtin_plugins/README.md) | 111 passed, 4 skipped (`openpyxl`, `docx`, `PIL` missing in venv) |
+| 13 Frontend | [README](13_frontend/README.md) | 206 passed, 2 golden failures; `flutter analyze` 129 infos |
+
+Per-feature design and implementation status is in [INDEX.md](INDEX.md). "Verified" appears only where the auditor ran the tests and named the result.
+
+## Not started (designs exist)
+`foreach` fan-out ([PAI-ORCH-006](01_orchestration/dag_planner/foreach_fan_out.md)); attempt ids, output record and provenance ([PAI-ORCH-008](01_orchestration/execution_engine/execution_records_and_provenance.md)); large value spilling ([PAI-ORCH-009](01_orchestration/execution_engine/large_value_spilling.md)). Conditional edges deferred.
+
+## Highest-severity findings (5 High, 29 Medium, 85 Low in ISSUES.md)
+- ISS-0028 `browser_linux` manifest parameter names do not match the plugin code (end-to-end not run).
+- ISS-0056 trace error text is stored unredacted (secrets in exception messages reach traces, the causal graph and admin AI).
+- ISS-0077 watch-pattern ReDoS on the device (planner-supplied patterns, no approval).
+- ISS-0078 agent calls to ask-first built-ins may skip the confirmation dialog (needs end-to-end verification).
+- ISS-0106 unauthenticated `WS /devices/ws/translate` and `/ws/permissions` (unbounded buffer; no callers).
+Medium themes: logins are never re-checked against the DB (7-day tokens survive user deletion), no login rate limit, in-memory audit log, unwired `PluginGuard`, network scope always denies, `ServerExecutor` never runs its handlers, control-frame keys mismatch between app and backend, voice STT/TTS outside usage limits.
+Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
+
+## Major outstanding work
+1. Triage and fix the 5 High issues (separate code changes; the owner decides).
+2. Build the three Proposed orchestration designs (`TODO.md` "Task data flow").
+3. Owner decision for [ADR-0004](99_architecture_decisions/ADR-0004-fan-out-security-settings.md).
+4. Review the three judgement-call placements from the 2026-12-11 `docs/` move (ISS-0122, camera plan, routines plan). (CLAUDE.md was corrected on 2026-12-11 for the contradictions found; the code-side fixes remain open in ISSUES.md.)
+5. Second-pass audits of the areas each README lists as not audited (e.g. Kotlin/native Android code, line-level scheduler logic, PostgreSQL behaviour, live providers).
+
+## Change history
+| Date | Change |
+|---|---|
+| 2026-12-11 | Engineering docs moved from `docs/` into `design_docs/` ([ADR-0005](99_architecture_decisions/ADR-0005-engineering-designs-live-in-design-docs.md)) |
+| 2026-12-11 | Initial status; all modules audited |

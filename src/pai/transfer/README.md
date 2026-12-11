@@ -75,7 +75,7 @@ read-only device locks them all. The destination's own device still re-checks on
 
 ## Staging for task references
 With `orchestration.task_reference_file_staging` on, a task that takes a file from an earlier task but runs on another device
-triggers a real `transfer.send` (approval and all) before it runs; see `staging.py` and docs/task-references-design.md section 21.
+triggers a real `transfer.send` (approval and all) before it runs; see `staging.py` and design_docs/01_orchestration/dag_planner/task_references_design.md section 21.
 
 ## Files held for server-side tasks
 `transfer.stage` (asks first) copies a device's file to the server's `ArtifactStore` (`artifacts.py`, `data/artifacts/`, 1 h, owner only);

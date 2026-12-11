@@ -1,0 +1,212 @@
+# PAI Engineering Design Index
+
+> Central directory of all engineering design documentation. Update this index whenever a document is created, renamed, moved, or deprecated.
+> Last audit pass: 2026-12-11 (all 14 modules; depth and gaps are stated in each module README under "not audited").
+
+## Project overview
+- [System Architecture](ARCHITECTURE.md) (PAI-ARCH-001)
+- [Project Status](PROJECT_STATUS.md) (PAI-STATUS-001)
+- [Issues found during audits](ISSUES.md) (PAI-ISSUES-001)
+- [Documentation rules](README.md) · [Feature template](TEMPLATE.md) · [ADR template](99_architecture_decisions/ADR_TEMPLATE.md)
+- [Project foundation](00_project_foundation/README.md)
+
+## Modules
+
+| # | Module | README | Audit status | Updated |
+|---|---|---|---|---|
+| 00 | Project foundation | [README](00_project_foundation/README.md) | **Audited** | 2026-12-11 |
+| 01 | Orchestration | [README](01_orchestration/README.md) | **Audited** | 2026-12-11 |
+| 02 | Plugin system | [README](02_plugin_system/README.md) | **Audited** (native, Kotlin and in-tree plugin suites not run) | 2026-12-11 |
+| 03 | Device management | [README](03_device_management/README.md) | **Audited** (terminal, watch, transfer, channels, indexer not yet) | 2026-12-11 |
+| 04 | Communication | [README](04_communication/README.md) | **Audited** | 2026-12-11 |
+| 05 | Memory and context | [README](05_memory_and_context/README.md) | **Audited** | 2026-12-11 |
+| 06 | Executors | [README](06_executors/README.md) | **Audited** | 2026-12-11 |
+| 07 | Observability | [README](07_observability/README.md) | **Audited** | 2026-12-11 |
+| 08 | Security | [README](08_security/README.md) | **Audited** | 2026-12-11 |
+| 09 | API and server | [README](09_api_and_server/README.md) | **Audited** | 2026-12-11 |
+| 10 | LLM, voice and media | [README](10_llm_and_voice/README.md) | **Audited** | 2026-12-11 |
+| 11 | Agents and automation | [README](11_agents_and_automation/README.md) | **Audited** | 2026-12-11 |
+| 12 | Built-in plugin families | [README](12_builtin_plugins/README.md) | **Audited** | 2026-12-11 |
+| 13 | Frontend | [README](13_frontend/README.md) | **Audited** | 2026-12-11 |
+
+## Feature design documents
+(generated from each document's header table by `regen_index.py` logic; module READMEs are in the table above)
+
+### 00 Project Foundation
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-FND-001 | [Configuration system](00_project_foundation/configuration_system.md) | Approved | Implemented |
+| PAI-FND-002 | [Prompt registry and prompt versions](00_project_foundation/prompt_registry_and_versions.md) | Approved | Implemented |
+| PAI-FND-003 | [Lifecycle protocol and the Manager pattern](00_project_foundation/lifecycle_and_manager_pattern.md) | Approved | Implemented |
+| PAI-FND-004 | [Versioning and release tooling](00_project_foundation/versioning_and_release_tooling.md) | Approved | Implemented |
+| PAI-FND-005 | [Project layout, entry points, CI and shared utilities](00_project_foundation/project_layout_and_tooling.md) | Approved | Implemented |
+| PAI-FND-006 | [PAI capability map: status and TODO](00_project_foundation/capability_map_status.md) | Snapshot | Not re-audited |
+
+### 01 Orchestration
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-ORCH-001 | [Request Pipeline (TaskOrchestrator)](01_orchestration/request_pipeline.md) | Approved | Implemented |
+| PAI-ORCH-002 | [Capability Routing](01_orchestration/capability_routing.md) | Approved | Implemented |
+| PAI-ORCH-003 | [Task Graph Design (planning)](01_orchestration/dag_planner/task_graph_design.md) | Approved | Implemented |
+| PAI-ORCH-004 | [Dependency Resolution and DAG Execution](01_orchestration/dag_planner/dependency_resolution.md) | Approved | Implemented |
+| PAI-ORCH-005 | [Task Output Transfer (task references)](01_orchestration/dag_planner/task_output_transfer.md) | Approved | Implemented behind `orchestrator.task_references` |
+| PAI-ORCH-006 | [Fan-out and Aggregation (`foreach`)](01_orchestration/dag_planner/foreach_fan_out.md) | Proposed | **Not Started** |
+| PAI-ORCH-007 | [Task Lifecycle (TaskManager)](01_orchestration/execution_engine/task_lifecycle.md) | Approved | Implemented |
+| PAI-ORCH-008 | [Execution Records and Provenance](01_orchestration/execution_engine/execution_records_and_provenance.md) | Proposed | **Not Started** |
+| PAI-ORCH-009 | [Large Value Spilling](01_orchestration/execution_engine/large_value_spilling.md) | Proposed | **Not Started** |
+| PAI-ORCH-010 | [Scheduled Actions](01_orchestration/task_scheduler/scheduled_actions.md) | Approved | Implemented |
+| PAI-ORCH-011 | [Task-to-task references (long-form design)](01_orchestration/dag_planner/task_references_design.md) | Approved for phases 0 to 3 and the `*` projection | Implemented behind `orchestrator.task_references` |
+| PAI-ORCH-012 | [Typed Dataflow and Artifact Management System (proposal)](01_orchestration/dag_planner/typed_dataflow_proposal.md) | Partially accepted | Only the accepted parts are planned |
+| PAI-ORCH-013 | [Shell-style script planner (future work)](01_orchestration/dag_planner/shell_script_planner_design.md) | Proposed | Not Started |
+
+### 02 Plugin System
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-PLG-001 | [Plugin Architecture](02_plugin_system/plugin_architecture.md) | Approved | Implemented |
+| PAI-PLG-002 | [Capability Discovery](02_plugin_system/capability_discovery.md) | Approved | Implemented |
+| PAI-PLG-003 | [Plugin Lifecycle](02_plugin_system/plugin_lifecycle.md) | Approved | Partially Implemented |
+| PAI-PLG-004 | [Manifest and Schema](02_plugin_system/manifest_and_schema.md) | Approved | Verified |
+| PAI-PLG-005 | [Plugin Versioning and Release](02_plugin_system/plugin_versioning_and_release.md) | Approved | Partially Implemented |
+| PAI-PLG-006 | [Remote Install Operations](02_plugin_system/remote_install_operations.md) | Approved | Implemented |
+| PAI-PLG-007 | [Device Plugin State: Reconcile, Permission Reports, Per-Device Settings](02_plugin_system/device_plugin_state.md) | Approved | Implemented |
+| PAI-PLG-008 | [Plugin Catalogue](02_plugin_system/plugin_catalogue.md) | Approved | Implemented |
+| PAI-PLG-009 | [Files Plugins (files, files_android, files_server)](02_plugin_system/files_plugins.md) | Approved | Implemented |
+| PAI-PLG-010 | [Shell Plugins (shell, shell_server)](02_plugin_system/shell_plugins.md) | Approved | Partially Implemented |
+| PAI-PLG-011 | [Browser Plugin (browser_linux)](02_plugin_system/browser_plugin.md) | Approved | Partially Implemented |
+| PAI-PLG-012 | [Computer Control Plugin (computer_control_linux, computer_control_android)](02_plugin_system/computer_control_plugin.md) | Approved | Implemented |
+
+### 03 Device Management
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-DEV-001 | [Device Architecture](03_device_management/device_architecture.md) | Approved | Implemented |
+| PAI-DEV-002 | [Device Registration](03_device_management/device_registration.md) | Approved | Implemented |
+| PAI-DEV-003 | [Remote Execution](03_device_management/remote_execution.md) | Approved | Partially Implemented |
+| PAI-DEV-004 | [Device Enrollment and Credentials](03_device_management/device_enrollment_and_credentials.md) | Approved | Verified |
+| PAI-DEV-005 | [Remote Access Switches](03_device_management/remote_access_switches.md) | Approved | Verified for storage, push and the device-side re-check |
+| PAI-DEV-006 | [Device Agent Package (`pai-device`)](03_device_management/device_agent_package.md) | Approved | Implemented |
+| PAI-DEV-007 | [Managed Cloud Server](03_device_management/managed_cloud_server.md) | Approved | Verified at unit and API level with fakes |
+| PAI-DEV-008 | [Device and Backend Updates](03_device_management/device_updates.md) | Approved | Implemented |
+| PAI-DEV-009 | [Device Crash Reports](03_device_management/crash_reports.md) | Approved | Verified |
+
+### 04 Communication
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-COM-001 | [WebSocket Architecture](04_communication/websocket_architecture.md) | Approved | Implemented |
+| PAI-COM-002 | [Event Bus](04_communication/event_bus.md) | Approved | Implemented for local mode |
+| PAI-COM-003 | [Message Protocol](04_communication/message_protocol.md) | Approved | Partially Implemented |
+| PAI-COM-004 | [File Transfer Relay](04_communication/file_transfer_relay.md) | Approved | Verified for the backend broker and the Python device sender/receiver |
+| PAI-COM-005 | [Live Channels and Log Tail](04_communication/channels_log_tail.md) | Approved | Verified for the server and the Python device runner |
+| PAI-COM-006 | [Live Terminal](04_communication/live_terminal.md) | Approved | Verified |
+| PAI-COM-007 | [Push Notifications](04_communication/notifications.md) | Approved | Implemented |
+| PAI-COM-008 | [SSE Streaming and the Per-User Task Event Log](04_communication/sse_streaming.md) | Approved | Verified |
+| PAI-COM-009 | [Channels: live streams from a device (long-form design)](04_communication/channels_design.md) | Approved as designed | Implemented and Verified for `log.tail` |
+| PAI-COM-010 | [Channels (log tail): work items](04_communication/channels_todo.md) | Approved work plan | Phase status inside the original below is not re-audited |
+
+### 05 Memory And Context
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-MEM-001 | [Memory Architecture](05_memory_and_context/memory_architecture.md) | Approved | Implemented |
+| PAI-MEM-002 | [Context Management (sessions and execution context)](05_memory_and_context/context_management.md) | Approved | Implemented |
+| PAI-MEM-003 | [Memory Safety Guard (anti-poisoning)](05_memory_and_context/memory_safety_guard.md) | Approved | Implemented |
+| PAI-MEM-004 | [Recall for Prompts](05_memory_and_context/recall_for_prompts.md) | Approved | Implemented |
+| PAI-MEM-005 | [Memory Stores](05_memory_and_context/memory_stores.md) | Approved | Implemented |
+
+### 06 Executors
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-EXE-001 | [Executor Architecture](06_executors/executor_architecture.md) | Approved | Partially Implemented |
+| PAI-EXE-002 | [Device Executor Protocol](06_executors/device_executor_protocol.md) | Approved | Partially Implemented |
+| PAI-EXE-003 | [Builtin and Server Executors](06_executors/builtin_and_server_executors.md) | Approved | `BuiltinExecutor` Implemented |
+
+### 07 Observability
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-OBS-001 | [Tracing Architecture](07_observability/tracing_architecture.md) | Approved | Implemented |
+| PAI-OBS-002 | [Execution Trace (storage and access)](07_observability/execution_trace.md) | Approved | Implemented |
+| PAI-OBS-003 | [Failure Analysis (causal graph, diagnosis, replay, proposals)](07_observability/failure_analysis.md) | Approved | Implemented |
+| PAI-OBS-004 | [Redaction and Sensitive Data in Traces](07_observability/redaction_and_sensitive_data.md) | Approved | Partially Implemented |
+| PAI-OBS-005 | [Admin AI Assistant](07_observability/admin_ai_assistant.md) | Approved | Implemented |
+| PAI-OBS-006 | [Logging, Resource Monitoring and Component Health](07_observability/logging_and_health.md) | Approved | Partially Implemented |
+
+### 08 Security
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-SEC-001 | [Authorization Pipeline](08_security/authorization_pipeline.md) | Approved | Implemented |
+| PAI-SEC-002 | [Authentication and Tokens](08_security/authentication_and_tokens.md) | Approved | Implemented |
+| PAI-SEC-003 | [Consent and Approval Binding](08_security/consent_and_approval_binding.md) | Approved | Implemented |
+| PAI-SEC-004 | [Risk Registry and Policies](08_security/risk_registry_and_policies.md) | Approved | Implemented |
+| PAI-SEC-005 | [Permissions and Scopes](08_security/permissions_and_scopes.md) | Approved | Partially implemented |
+| PAI-SEC-006 | [Prompt and Plugin Guards](08_security/prompt_and_plugin_guards.md) | Approved | `PromptGuard` and `StreamingSanitizer` |
+| PAI-SEC-007 | [Remote Access Rule](08_security/remote_access_rule.md) | Approved | Implemented |
+| PAI-SEC-008 | [Audit Log](08_security/audit_log.md) | Approved | Partially implemented |
+| PAI-SEC-009 | [Taint and Untrusted Data (security view)](08_security/taint_and_untrusted_data.md) | Approved | Implemented |
+
+### 09 Api And Server
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-API-001 | [App Factory and Lifespan](09_api_and_server/app_factory_and_lifespan.md) | Approved | Implemented |
+| PAI-API-002 | [API Routes and Middleware](09_api_and_server/api_routes_and_middleware.md) | Approved | Implemented |
+| PAI-API-003 | [Admin Panel](09_api_and_server/admin_panel.md) | Approved | Implemented |
+| PAI-API-004 | [Storage and Migrations](09_api_and_server/storage_and_migrations.md) | Approved | Partially implemented |
+| PAI-API-005 | [User Accounts and Settings](09_api_and_server/user_accounts_and_settings.md) | Approved | Implemented with gaps |
+| PAI-API-006 | [API Authorization Review](09_api_and_server/authorization_review.md) | Audit record | n/a |
+
+### 10 Llm And Voice
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-LLM-001 | [LLM Router and Providers](10_llm_and_voice/llm_router_and_providers.md) | Approved | Verified |
+| PAI-LLM-002 | [Model Registry and Pricing](10_llm_and_voice/model_registry_and_pricing.md) | Approved | Verified |
+| PAI-LLM-003 | [Usage Limits and Cost Tracking](10_llm_and_voice/usage_limits_and_cost_tracking.md) | Approved | Partially Implemented |
+| PAI-LLM-004 | [Realtime Voice Pipeline](10_llm_and_voice/voice_pipeline.md) | Approved | Verified against fakes and local test doubles |
+| PAI-LLM-005 | [Vision: `image.describe`](10_llm_and_voice/vision_image_describe.md) | Approved | Verified against a fake model |
+| PAI-LLM-006 | [Media Generation (image, speech, video)](10_llm_and_voice/media_generation.md) | Approved | Verified against fake HTTP |
+| PAI-LLM-007 | [Hybrid camera awareness plan](10_llm_and_voice/camera_awareness_plan.md) | Proposed | Not audited |
+
+### 11 Agents And Automation
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-AGT-001 | [ReAct Agent Runtime](11_agents_and_automation/react_agent_runtime.md) | Approved | Verified |
+| PAI-AGT-002 | [Agent Tools and Safety](11_agents_and_automation/agent_tools_and_safety.md) | Approved | Partially Implemented |
+| PAI-AGT-003 | [Computer Control (agent side and contract)](11_agents_and_automation/computer_control_contract.md) | Approved | Partially Implemented |
+| PAI-AGT-004 | [Watchers (long-running job monitoring)](11_agents_and_automation/watchers.md) | Approved | Verified |
+| PAI-AGT-005 | [Legacy `pai.agents` (BaseAgent, AgentManager)](11_agents_and_automation/legacy_agents.md) | Deprecated | Partially Implemented stubs |
+| PAI-AGT-006 | [Plan: routines, cross-device handoff, integrations, intelligence](11_agents_and_automation/routines_handoff_integrations_plan.md) | Proposed | Not audited |
+
+### 12 Builtin Plugins
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-BIP-001 | [Web search built-in plugin](12_builtin_plugins/web_search.md) | Approved | Implemented |
+| PAI-BIP-002 | [Maps built-in plugin](12_builtin_plugins/maps.md) | Approved | Implemented |
+| PAI-BIP-003 | [Notes built-in plugin](12_builtin_plugins/notes.md) | Approved | Implemented |
+| PAI-BIP-004 | [Documents: format registry and spreadsheet tools](12_builtin_plugins/documents_and_formats.md) | Approved | Implemented |
+| PAI-BIP-005 | [Document uploads, index and chat attachments](12_builtin_plugins/document_uploads_index_and_attachments.md) | Approved | Implemented |
+| PAI-BIP-006 | [Document OCR and `document.ask`](12_builtin_plugins/document_ocr_and_ask.md) | Approved | Partially verified |
+| PAI-BIP-007 | [Service provider contract](12_builtin_plugins/provider_contract.md) | Approved | Verified |
+| PAI-BIP-008 | [Built-in plugin switching and the `text` family](12_builtin_plugins/builtin_switching_and_text.md) | Approved | Verified |
+
+### 13 Frontend
+| ID | Document | Design status | Implementation status |
+|---|---|---|---|
+| PAI-FE-001 | [App Architecture and State Management](13_frontend/app_architecture.md) | Approved | Implemented |
+| PAI-FE-002 | [API Client and Realtime Channels](13_frontend/api_client_and_realtime.md) | Approved | Implemented |
+| PAI-FE-003 | [Device Plugin Runtime (Dart and Android/Linux native)](13_frontend/device_plugin_runtime.md) | Approved | Partially Implemented |
+| PAI-FE-004 | [Feature Folders and Screens](13_frontend/feature_screens.md) | Approved | Partially Implemented |
+| PAI-FE-005 | [Frontend Testing and Goldens](13_frontend/testing_and_goldens.md) | Approved | Partially Implemented |
+
+## Architecture Decision Records
+| ADR | Title | Status |
+|---|---|---|
+| [ADR-0001](99_architecture_decisions/ADR-0001-design-docs-vs-docs-folder.md) | `design_docs/` for designs, `docs/` for guides | Superseded in part by ADR-0005 |
+| [ADR-0005](99_architecture_decisions/ADR-0005-engineering-designs-live-in-design-docs.md) | Engineering designs live in `design_docs/`; `docs/` keeps only guides | Accepted |
+| [ADR-0002](99_architecture_decisions/ADR-0002-typed-dataflow-proposal-triage.md) | Take only part of the typed-dataflow proposal | Accepted |
+| [ADR-0003](99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md) | Fan-out aggregation: registered aggregators only | Accepted (direction) |
+| [ADR-0004](99_architecture_decisions/ADR-0004-fan-out-security-settings.md) | Fan-out limits are security settings | Proposed |
+
+## Operational guides kept in `docs/` (not designs; index: [docs/README.md](../docs/README.md); see ADR-0005)
+[ci-workflows](../docs/developer_guides/ci-workflows.md), [cloud-infa-integration](../docs/user_guides/cloud-infa-integration.md) (operator guide for the managed cloud server; design in [PAI-DEV-007](03_device_management/managed_cloud_server.md)), [configuration-and-secrets](../docs/installation/configuration-and-secrets.md), [contribution](../docs/developer_guides/contribution.md), [deploy-gcp](../docs/installation/deploy-gcp.md), [local-development](../docs/getting_started/local-development.md), [local-models](../docs/installation/local-models.md), [test](../docs/api_reference/test.md) (REST testing guide), [testing](../docs/developer_guides/testing.md), [update-setup](../docs/installation/update-setup.md).
+
+## Status definitions
+Design: Proposed, In Review, Approved, Deprecated, Superseded. Implementation: Not Started, In Progress, Partially Implemented, Implemented, Verified. "Not yet audited" means the source was not read; nothing is claimed. Open issues: [ISSUES.md](ISSUES.md). See [README.md](README.md) section 6.
+
+## Maintenance
+See [README.md](README.md). Run the link check in section 10 of that file after every change.

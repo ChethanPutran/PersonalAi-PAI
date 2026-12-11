@@ -84,7 +84,7 @@ the deployment guide for Google Cloud, for example, says its full flow has not b
 | Admin panel and Settings editor with live reload | Implemented | Live DAGs, traces with token and cost charts, usage and credits, persistent event history. See [Admin panel](#admin-panel). |
 | Signed automatic updates | Implemented, needs one-time key setup | Clients install nothing until a signing key is configured. See [Releases and updates](#releases-and-updates). |
 | Flutter client (Android, Linux desktop) | Implemented | Also acts as a device that executes plugins. |
-| GCP deployment | Experimental | [`docs/deploy-gcp.md`](docs/deploy-gcp.md) says it has not been run end to end. |
+| GCP deployment | Experimental | [`docs/installation/deploy-gcp.md`](docs/installation/deploy-gcp.md) says it has not been run end to end. |
 | Local-first sync, eval harness, temporal-graph memory | Planned | See [`TODO.md`](TODO.md). |
 
 ## Architecture
@@ -309,7 +309,7 @@ To add a plugin:
 4. `src/pai/plugins/manifest.schema.json` mirrors the Pydantic models in `manifest_models.py`; change both together.
 
 The `agent` plugin is built in (nothing to install, off until enabled). Contract for `computer_control`:
-[`docs/computer_control.md`](docs/computer_control.md).
+[`src/pai/agent/COMPUTER_CONTROL.md`](src/pai/agent/COMPUTER_CONTROL.md).
 
 ## Distributed execution
 
@@ -368,7 +368,7 @@ git push -u origin feat/your-feature-name
 - Required CI checks must pass before merge. After a merge run `git fetch --prune origin` and start the next task from the
   new `origin/voice-enabled-features`.
 
-The full rules are in [`docs/contribution.md`](docs/contribution.md), which is the source of truth for this workflow.
+The full rules are in [`docs/developer_guides/contribution.md`](docs/developer_guides/contribution.md), which is the source of truth for this workflow.
 The `main` branch is where release tags are cut (see [Releases and updates](#releases-and-updates)).
 
 ## Testing
@@ -469,7 +469,7 @@ frontend/           Flutter app (Android, Linux, macOS, Windows, web)
 tests/              per-area test folders (admin, config, llm, voice, plugins, tasks, security, …)
 scripts/            helper scripts (bump_plugin.py, run_backend.sh, create_admin.sh, …)
 docker/             Dockerfile and docker-compose.yml
-docs/               capability contracts (computer_control.md)
+docs/               user-facing and operational guides (see docs/README.md); designs are in design_docs/
 ```
 
 ## Documentation
@@ -482,13 +482,14 @@ docs/               capability contracts (computer_control.md)
 | Security model | [`src/pai/security/README.md`](src/pai/security/README.md) |
 | Device agent | [`device/README.md`](device/README.md) |
 | Flutter client | [`frontend/README.md`](frontend/README.md) |
-| Run everything from source (server, agent, desktop, Android) | [`docs/local-development.md`](docs/local-development.md) |
-| Configuration and secrets (what each setting and `.env` variable does) | [`docs/configuration-and-secrets.md`](docs/configuration-and-secrets.md) |
-| Testing, known flaky areas and CI lessons | [`docs/testing.md`](docs/testing.md) |
-| CI workflows (what each does, secrets, reading a failure) | [`docs/ci-workflows.md`](docs/ci-workflows.md) |
-| Set up and test automatic updates | [`docs/update-setup.md`](docs/update-setup.md) |
-| Deploy on a Google Cloud VM | [`docs/deploy-gcp.md`](docs/deploy-gcp.md) |
-| Architecture and conventions | [`CLAUDE.md`](CLAUDE.md), [`docs/`](docs/) |
+| Run everything from source (server, agent, desktop, Android) | [`docs/getting_started/local-development.md`](docs/getting_started/local-development.md) |
+| Configuration and secrets (what each setting and `.env` variable does) | [`docs/installation/configuration-and-secrets.md`](docs/installation/configuration-and-secrets.md) |
+| Testing, known flaky areas and CI lessons | [`docs/developer_guides/testing.md`](docs/developer_guides/testing.md) |
+| CI workflows (what each does, secrets, reading a failure) | [`docs/developer_guides/ci-workflows.md`](docs/developer_guides/ci-workflows.md) |
+| Set up and test automatic updates | [`docs/installation/update-setup.md`](docs/installation/update-setup.md) |
+| Deploy on a Google Cloud VM | [`docs/installation/deploy-gcp.md`](docs/installation/deploy-gcp.md) |
+| All guides (index) | [`docs/README.md`](docs/README.md) |
+| Architecture, designs and decisions | [`CLAUDE.md`](CLAUDE.md), [`design_docs/INDEX.md`](design_docs/INDEX.md) |
 
 ## License
 

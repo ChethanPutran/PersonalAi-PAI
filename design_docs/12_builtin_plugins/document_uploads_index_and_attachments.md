@@ -1,0 +1,75 @@
+# Document uploads, index and chat attachments
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-BIP-005 |
+| Title | Uploaded documents, the search index and files attached to a chat message |
+| Module | [12 Built-in plugins](README.md) |
+| Status | Approved (as built) |
+| Implementation status | Implemented. Verified: `tests/documents/test_uploads.py` (8) and `test_chat_attachments.py` (10) passed 2026-12-11 |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related | [documents_and_formats](documents_and_formats.md), [document_ocr_and_ask](document_ocr_and_ask.md), [memory module (not yet written)](../05_memory_and_context/README.md) |
+| Implementation references | `src/pai/documents/uploads.py` (`DocumentUploads`), `index.py` (`DocumentIndex`, `policy_from_effective`), `service.py` (`DocumentService`), `attachments.py`, `src/pai/api/routes/documents.py` |
+
+## 2. Problem
+
+Users hand PAI files from the app or the web; PAI must store them per user, make them searchable only when asked, and let a chat message
+quote a file, without a file ever becoming an instruction or leaking across users.
+
+## 3. Current implementation
+
+**Uploads** (`uploads.py`): files live at `<dir>/<sha1(user_id)[:24]>/<doc_id>.bin` (+ `.json` record; the user id is never a path;
+`doc_id` must match `doc_[0-9a-f]{16}`; blob mode 0600). Limits: 25 MB per file, 200 files per user, 2 indexing jobs in parallel. Rules at
+upload: name must have an extension, `BLOCKED_EXTENSIONS` refused (415), empty refused, pdf must start `%PDF`, docx/xlsx must start `PK`.
+Records load lazily; a job found `queued/indexing` after a restart becomes `stopped` with a reason. Someone else's file = 404 `file not found`.
+`edit()` serialises per file with a lock, runs the change in a thread, keeps the previous bytes as `<id>.prev`, replaces atomically, and
+drops a now-stale index of that file.
+
+**Lifecycle**: `uploaded -> queued -> indexing -> indexed`; `stop` keeps what was indexed, `cancel` removes the partial index,
+`unindex` removes the index but keeps the file, `delete` removes both. Uploading never indexes on its own; indexing starts only on request
+(`POST /documents/uploads/{id}/index` or `document.index`). Extraction runs in a thread: text types, docx (regex over `document.xml`,
+64 MB cap), xlsx (via `tables.read_workbook`, 2000 rows), pdf via the optional `pypdf` (encrypted PDFs refused; a scanned PDF has no text,
+the error points to OCR, see [OCR](document_ocr_and_ask.md)). Chunks: paragraph-first, 1800 chars, 200 overlap; at most 2000 per file,
+200 000 per user; embedded in batches of 32 so Stop/Cancel lands between batches.
+
+**Index** (`DocumentIndex`, a vector-store collection): chunks tagged `user_id`, `device_id`, `path`, `ordinal`, `page`. Device files and
+uploads share it; uploads use the pseudo device `server` (`SERVER_DEVICE_ID`) and a virtual path `/uploads/<id>/<name>`. Search is
+per user and filtered by the device's CURRENT path policy at query time, so a chunk of a folder the user later removed is not returned;
+uploads need no policy (`service.search_policies`: always the owner's). Devices only write/remove their own chunks and the owner must
+own the device (`routes/documents.py:61-64`). The policy comes from the Files plugin's settings (`indexDocuments` must be on;
+`FILES_PLUGIN_IDS = files, files_android, files_server`) and the target device's remote-use switch applies when the request comes from
+elsewhere (`remote_access_denial`).
+
+**Chat attachments** (`attachments.py`): `POST /chat` and `/chat/stream` accept up to 5 upload ids. Text is read once (12 000 chars per
+file, 30 000 total), handed ONLY to the reply step as an `ATTACHED FILES` data block after `PromptGuard` escapes boundary tokens, never to
+the planner; the stored message keeps `{id, name, truncated}`, never the text. Unknown/foreign ids fail with 404 before anything is stored.
+
+**Download**: `GET /documents/uploads/{id}/download` returns the owner's file as `attachment` with `nosniff` and `no-store`.
+
+## 4. Status with evidence
+
+Implemented. Both test files passed in the module run (111 passed, 4 skipped). The chat prompt side (`chat.reply` v1.6.0+ `attachments_block`)
+is listed in [prompt_registry_and_versions](../00_project_foundation/prompt_registry_and_versions.md); orchestrator wiring belongs to module 01.
+
+## 5. Known limitations
+
+- Device chunks and the `server` pseudo device share one namespace: a user device whose id is literally `server` would collide with the upload
+  index and bypass the path policy (policy `{}`) for chunks it wrote. Affects only the owner's own data; needs verification whether device ids
+  are client-chosen. Suggested: reserve the id at registration.
+- Upload records are one JSON file each and loaded fully into memory at first use; the user directory is not cleaned if the process dies between blob and record write.
+- `read_text` reads the whole `.bin` (25 MB max) into memory to extract; PDFs go through `pypdf` in a thread with no time limit.
+- Indexing of images requires OCR first; chat attachments do not support images.
+- `document.index all` indexes at most 20 files per call and processes them sequentially.
+
+## 6. Tests
+
+`tests/documents/test_uploads.py`, `test_chat_attachments.py`, `test_document_output_shapes.py`.
+
+## 7. Change history
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-11 | 1.0 | Initial document | Design docs system |

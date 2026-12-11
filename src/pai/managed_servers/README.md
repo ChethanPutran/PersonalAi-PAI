@@ -4,7 +4,7 @@ One PAI-run container per user, running `pai-device` (`docker/Dockerfile.device`
 can run heavy tasks in the cloud. It shows up as an ordinary `server` device; plugins run on it through
 `DeviceExecutor` like on any other device.
 
-**Status:** complete (service, routes, provisioner, app and web UI, hardening). Operator and user guide: `docs/cloud-infa-integration.md`.
+**Status:** complete (service, routes, provisioner, app and web UI, hardening). Operator and user guide: `docs/user_guides/cloud-infa-integration.md`.
 
 ## API (`src/pai/api/routes/servers.py`)
 `GET /servers/options`, `GET /servers/me`, `POST /servers` (202), `PATCH /servers/me`, `POST /servers/me/start|stop` (202),

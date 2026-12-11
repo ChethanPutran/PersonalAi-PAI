@@ -1,0 +1,71 @@
+# Manifest and Schema
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-PLG-004 |
+| Title | Plugin manifest: model, JSON Schema, two-layer validation, permissions |
+| Module | [02 Plugin system](README.md) |
+| Status | Approved (documents the system as built) |
+| Implementation status | Verified (manifest model, schema parity, validation and permission resolution: tests run 2026-12-11) |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related | [plugin_architecture.md](plugin_architecture.md), [plugin_versioning_and_release.md](plugin_versioning_and_release.md), [plugin_catalogue.md](plugin_catalogue.md); `plugin_registry/README.md` (author guide, partly stale, see 5) |
+| Implementation references | `src/pai/plugins/manifest.py` (`PluginManifest`), `manifest_models.py` (`CapabilitySpec`, `CapabilityParameter`, `ParametersSchema`, `PluginRuntime`, `Precondition`, `Changelog`, `PlatformSpec`), `manifest_enums.py`, `manifest_install.py` (`validate_dict`, `build_model`, `lint_manifest`, `load_manifest_file`, `load_manifest_directory`, `pai-validate-manifests`), `manifest.schema.json`, `manifest_info.py` (`PluginInfo`), `config_schema.py`, `src/pai/common/enums/permission.py` (`PermissionResource`, `RiskLevel`, `ConsentScope`), `src/pai/security/permissions/registry.py` |
+
+## 2. Problem
+
+The manifest is the source of truth for what a plugin may do and how dangerous each action is. It is read by the installer,
+the planner (parameters, output shape), the security layer (risk, confirmation, permissions, preconditions) and the UI. A bad or
+hostile manifest must be rejected before any binary is fetched, and two validators (schema and models) must never disagree.
+
+## 3. Current implementation
+
+### 3.1 Shape (top level)
+
+Required: `schemaVersion` (int, 1..2 today), `id` (`^[a-z][a-z0-9._-]*$`), `name`, `version` (`X.Y.Z` per `pai.version.is_valid_version`), `author`, `license`, `type` (`native|kotlin|swift|python|javascript`), `runtime`, `capabilities` (at least one). Optional: `description`, `changelog` (`summary/features/fixes/breaking`), `platforms` (`{linux|android|...: {artifact, entrypoint?}}`), `architectures`, `deviceTypes`, `permissions` (list of `PermissionResource`), `dependencies` (pip), `postInstall` (list of argv lists), `metadata` (free form; `allowedRoots` / `allowedPrefixes` live here and are referenced by preconditions), `configSchema`.
+`runtime`: `kind` (`server|device`), `nativeModule` (required, non-empty), `minPaiVersion`, `minAppVersion` (validated as versions).
+Every model is `extra="forbid"` and frozen, except parameter schemas (`extra="allow"`, so unknown JSON-Schema keywords such as `format` survive for prompt building).
+
+### 3.2 Capability fields (`CapabilitySpec`)
+
+`id`, `description`, `risk` (low|medium|high|critical; when absent it is INFERRED: `requireConfirmation` + `precondition` = high, `requireConfirmation` alone = medium, else low), `requireConfirmation`, `confirmationReason`, `confirmationPreview`, `precondition` (`pathInRoots|commandPrefix|envPresent|consentFlag` + `field` + `allowedRootsRef`/`allowedPrefixesRef`), `permissions` (resources this capability uses), `retryable` (false = never auto re-sent), `controls` (pause/cancel behaviour), `taskType` (`one_shot|long_running|stream`; declared here, never taken from the LLM), `timeoutSeconds` (0..3600), `maxGrantScope` (can only make "remember my approval" stricter than the risk default), `sensitiveResult`, `outputSchema` (shape of the result, used by the planner's `$ref` checks), `parameters` (JSON-Schema subset: object with `properties`, `required`, nested types, `enum`, `pattern`, `minimum/maximum`, `minLength/maxLength`, `default`, `sensitive`, and `x-pai-kind: file` for parameters that name a file on the executing device). Semantic checks: `required` must be a subset of `properties` (recursively), `array` needs `items`, duplicate capability ids are rejected, `runtime.kind=server` requires `deviceTypes` to contain `server` and `device` forbids it.
+
+### 3.3 Two validation layers
+
+`load_manifest_file(path)` = layer 1 `Draft202012Validator` over `manifest.schema.json` (reports every path/message at once, `ManifestError`) then layer 2 `PluginManifest.model_validate` (semantic rules; also rejects `schemaVersion` above `MANIFEST_SCHEMA_MAX`). `tests/plugins/test_manifest_schema.py` keeps them equal: same fields, same required set, same enums (`DevicePlatform`, `DeviceArchitecture`, `DeviceType`, `PermissionResource`, `RiskLevel`, `ConsentScope`, `TaskType`, `CancelMode`, `PluginLanguage`, `PreconditionType`, `RuntimeKind`), same strictness, and all 62 real manifests pass both. `pai-validate-manifests <path>...` is the CLI (needs at least one path; with none it prints usage and exits 2); it lints single files (`lint_manifest`: array without `items`, object without `properties`) but not directories (`load_manifest_directory` does not call it). `plugin_registry/tests/install_plugin_manifest.sh` wraps the same checks, and `.github/workflows/plugin-manifests.yml` runs them in CI together with packaging.
+
+### 3.4 Permissions
+
+- Two places declare permissions: top-level `permissions` (what the plugin as a whole needs; used by device permission reports and the router's `not_allowed_on_device`) and per-capability `permissions` (used by authorization).
+- `tests/security/test_manifest_permissions_resolve.py` checks every capability-level resource of every shipped manifest resolves to a registered permission declaration whose first action is known to the role policy, and is a `PermissionResource`; otherwise the capability would be denied for everyone. It does NOT check top-level `permissions`, and it does not check that a capability that needs a permission declares one (see the catalogue: `browser` declares none at either level; `computer.apps.launch` declares none on purpose).
+- `system` must not be used for plugins (it maps to `system.execute`, CRITICAL, hard-denied: CLAUDE.md). Server plugins use `server` and `process`.
+
+### 3.5 Per-device settings schema (`configSchema`)
+
+Used by `files`, `files_server`, `git_server`. A JSON-Schema subset validated server-side by `config_schema.py` regardless of client: types `string` (enum, maxLength, pattern), `boolean`, `integer|number` (min/max), `array` of strings (max 200 items; `x-pai.widget: paths` normalises to absolute, no `..`, de-duplicated). Unknown keys are rejected; `null` resets a key to its default. Stored per (device, plugin); see [device_plugin_state.md](device_plugin_state.md).
+
+### 3.6 Catalog projection
+
+`PluginManifest.to_info` -> `PluginInfo`: display only (no schemas), carries `runtimeKind`, `runtimeSpec`, capability ids, `requiresConfirmation` (any capability), `packageUrl/checksum/size`, `builtin`, `compatible`/`incompatibleReason`. `manifest.json` is served in full at `GET /plugins/{id}/manifest.json`.
+
+## 4. Implementation status
+
+Verified for the validation stack. `.venv/bin/python -m pytest tests/plugins tests/security/test_manifest_permissions_resolve.py -q -p no:cacheprovider` -> 408 passed (2026-12-11), including 136 collected cases in `test_manifest_schema.py`, 73 in `test_manifests_and_device_enums.py`. `.venv/bin/pai-validate-manifests plugin_registry/plugins` printed OK for all 62 manifests; `pai-sync-versions` reported the schema range 1-2 in sync.
+
+## 5. Known limitations
+
+- **`schemaVersion` 2 has no encoded meaning.** The range is checked, but nothing in the models or schema differs between 1 and 2 (the seven Python server plugins and every `browser` version use 2; native/Kotlin plugins use 1). The reason for the bump is not documented in the code read (needs verification with the owner).
+- **`manifest_keys.py` is dead and wrong** (`K.Cap.REQUIRE_CONFIRMATION = "require_Confirmation"`); the file's docstring says never to write literals, and no code imports it. Delete or fix.
+- **`plugin_registry/README.md` is stale in places.** Its quick start places `manifest.json` at `<id>/1.0.0/manifest.json` with artifact `server/hello_plugin.py` and platform `linux`; section 2 shows the library next to the manifest and claims "two supported layouts" but shows one. The code requires `<id>/<version>/<platform>/manifest.json` and artifacts in `<platform>/artifact/` (`PluginPackager._collect_artifacts`; the example would be skipped with a warning at discovery). The validation, version-control and release sections match the code.
+- **Manifest parameter names versus plugin code can drift and nothing checks it**: `browser` 1.0.6 declares `waitUntil`, `submitSelector`, `startUrl` but its code reads `wait_until`, `submit_selector`, `start_url` ([browser_plugin.md](browser_plugin.md)). The shipped `files_server`/`shell_server` tests do check manifest against code for their own plugins (`test_the_manifest_whitelist_matches_the_code`, `test_it_offers_the_desktop_files_capabilities_with_the_same_confirmation_rules_and_more`); there is no generic conformance test.
+- `lint_manifest` array-without-`items` branch can never fire (the model already rejects it).
+- Risk is mostly inferred: 273 of the 361 capability entries across all 62 manifests have no explicit `risk` (it comes from `requireConfirmation` and `precondition`), so a review of risk is implicit in two booleans. A capability with `requireConfirmation: false` and no `risk` is silently `low` even if it reads sensitive data (see the catalogue).
+- `PluginManifest.from_dict` is described as a "legacy-shaped entry point kept for compatibility"; callers were not enumerated.
+
+## 6. Change history
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |

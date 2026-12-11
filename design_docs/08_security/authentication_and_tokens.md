@@ -1,0 +1,117 @@
+# Authentication and Tokens
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-SEC-002 |
+| Title | Authentication, login JWT, device-scoped JWT, task tokens |
+| Module | [08 Security](README.md) |
+| Status | Approved (as built) |
+| Implementation status | Implemented |
+| Owner | Security module (no named owner) |
+| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Version | 1.0 |
+| Related Documents | [authorization_pipeline.md](authorization_pipeline.md), [../03_device_management/README.md](../03_device_management/README.md) (enrollment flow, device registration), [../09_api_and_server/README.md](../09_api_and_server/README.md) |
+| Related ADRs | none yet |
+| Implementation References | `src/pai/security/tokens/auth.py`, `tokens/device_scope.py`, `tokens/issuer.py`, `tokens/validator.py`, `src/pai/api/middleware/auth.py`, `src/pai/server/application.py:39`, `src/pai/config/app.py:130-140` |
+
+## 2. Problem Statement
+
+Three different bearers exist: a person logged in, a managed container that must act only as one device, and a short proof that one
+task was authorized. They must not be interchangeable.
+
+## 3. Goals and Non-Goals
+
+### Goals
+- No forgeable login (no default or weak signing secret).
+- A device credential cannot do anything a login can, except a fixed list of device routes for its own device.
+- Task tokens bind to plugin, capability, device and task.
+
+### Non-Goals
+- Refresh tokens or sliding sessions (`auth/refresh` is a public path, see below; token lifetime is a fixed 7 days).
+- Encryption at rest: `SECURITY__ENCRYPTION_KEY` is required but nothing uses it (`config/app.py` comment).
+
+## 4. Current Implementation
+
+### Login token (`tokens/auth.py`)
+- Passwords: bcrypt, 12 rounds, input truncated to 72 bytes (`auth.py:50`, `102-104`, `127`); `verify_password` never raises and refuses a non-bcrypt
+  stored hash with a warning (172-182). Async wrappers run bcrypt in a thread (201-208).
+- JWT: HS256, claims `sub`, `iat`, `exp` (`create_access_token`, 215-242); lifetime `PAI_JWT_EXPIRES_MINUTES`, default 10080 (7 days) (43-45).
+- Secret rules (`validate_jwt_secret`, 70-82): empty or blank, any value in `_PLACEHOLDER_SECRETS` (case-insensitive, 62-65), or under 32
+  characters raise `ValueError`. `create_app` calls `configure_jwt_secret(config.secrets.jwt_secret)` first, so the server does not start
+  with a bad secret (`server/application.py:39`). Outside a server the env var `SECURITY__JWT_SECRET` is read on first use (91-95).
+  The config field `jwt_secret` has no default (`config/app.py:134-137`).
+- `decode_access_token` returns `None` on missing, expired, invalid, wrong-key, `typ=device` or no `sub` (245-287). It never raises.
+- `security.authentication.access_token_expire_minutes` (30) is not used for signing, as CLAUDE.md says.
+
+### Device token (`tokens/device_scope.py`)
+- `create_device_token`: HS256, `sub`, `dev`, `typ=device`, 7 days (33-39); same secret as login. `decode_device_token` requires `typ=device` (51).
+- Enrollment secrets: `pai_enr_` + 32 random bytes, only the SHA-256 is stored (58-64); lifetime constant 15 minutes (29). Minting and
+  `POST /devices/enroll` are module 03.
+- `device_path_allowed(method, path, device_id)` is a regex allow-list (74-100): register, token refresh, own heartbeat / crash-report /
+  remote-access, plugin catalog reads and install reports, own plugin config and permissions, transfers. `{dev}` is substituted with the
+  token's own device id, so another device's path does not match.
+- `enforce_device_scope` returns 403 when a route body names a device other than the token's (103-107).
+
+### `AuthMiddleware` (`api/middleware/auth.py`)
+- Public: a fixed set of exact paths (18-40, including `/auth/login`, `/auth/register`, `/auth/refresh`, `/devices/enroll`) and the prefixes
+  `/admin/static/`, `/theme/` (50).
+- Token from `Authorization: Bearer`, else the `access_token` cookie, else `?token=` only for `GET /tasks/{session}/events` (70-84).
+- Order: `decode_access_token`; if `None`, `decode_device_token`; a device token on a path not in the allow-list gets 403 `device_scope`
+  (98-109). State carries `user_id` and `device_scope` (135).
+
+### Task tokens (`tokens/issuer.py`, `validator.py`)
+HMAC-SHA256 over canonical JSON, key `os.urandom(32)` per process, 300 s TTL, compared with `hmac.compare_digest`. Tokens are never persisted,
+so a server restart invalidates all outstanding tokens; `TaskManager` re-authorizes just before dispatch. `models.py` (`SecurityToken`) is unused.
+
+### Limitations and known issues
+- `decode_device_token` and `decode_access_token` do not require the `exp` claim (`jwt.decode` default); only a holder of the secret could mint one without it.
+- A login token signed with a short secret raises a warning in tests only (`InsecureKeyLengthWarning` seen in `test_jwt_secret.py`); the server path refuses short secrets.
+- `/auth/refresh` is public; whether it requires a valid token is in the API module and was not audited here.
+- Rotating `SECURITY__JWT_SECRET` signs out every user and device at once (same key for both bearer types).
+
+## 5. Proposed Design
+
+None.
+
+### Security and reliability
+Fail closed: every decode path returns `None` on error. Logs record the first 8 characters of ids, never tokens (`auth.py` middleware lines 103, 130).
+
+## 6. Design Alternatives
+
+A separate signing key for device tokens would let an operator revoke devices without logging users out; not implemented.
+
+## 7. Implementation Plan
+
+| Step | Task | Status | Reference |
+|---|---|---|---|
+| 1 | Secret validation at startup | Done | `auth.py:70-95` |
+| 2 | Device-scoped credential and allow-list | Done | `device_scope.py` |
+| 3 | Separate key or revocation list for device tokens | Not started | none |
+
+## 8. Implementation Status
+
+Implemented, Verified. `tests/security/test_jwt_secret.py` (9 tests: unusable secrets refused, no default, env var, legacy variable ignored,
+round trip, old public default cannot forge a login, rekey, whitespace), `tests/security/test_device_enrollment.py` (8 tests), 153 passed in
+the combined run on 2026-12-11.
+
+## 9. Testing and Validation
+
+Acceptance: a token minted with another secret, with `typ=device`, or expired decodes to `None`; a device token on `/chat` or another device's
+path is refused. Not covered by a test found: the `?token=` query path is limited to the SSE route.
+
+## 10. Known Limitations and Future Work
+
+See section 4. Also: no token revocation list; deleting a device does not by itself invalidate its 7-day token (it can still call the allow-list
+paths until expiry; whether those routes check the device still exists was not audited, needs verification).
+
+## 11. Change History
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-11 | 1.0 | Initial document | Design docs system |
+
+## 12. References
+
+`CLAUDE.md` "Security Notes" (login tokens, device credentials); `docs/api_reference/test.md`.

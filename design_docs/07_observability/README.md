@@ -1,0 +1,74 @@
+# 07 Observability
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-OBS-000 |
+| Parent | [Design index](../INDEX.md) |
+| Last audited | 2026-12-11 (source read; `tests/observability`: 53 passed; `tests/causal`: 56 passed; `tests/admin/test_admin_ai.py`: 27 passed) |
+
+## Responsibilities
+
+Records what the system did (request traces), hides what must not be kept (redaction, per-capability masking), explains failures
+(deterministic causal analysis), lets an admin ask questions about them (read-only assistant), and reports process, resource and
+component health. It does **not** do audit logging of authorization decisions (security) or LLM cost accounting (llm), though it
+carries cost on LLM events.
+
+## Packages
+
+| Package | Role |
+|---|---|
+| `src/pai/observability/` | `Tracer`, `TraceStore`, redaction, sensitive masking, device frames, views, logging, resource monitor, system stats, component health; contract page `TRACING.md` |
+| `src/pai/causal/` | graph builder, analyzer, compare, replay, proposals (stdlib only); `README.md` |
+| `src/pai/admin_ai/` | read-only ReAct assistant, source reader; `README.md` |
+| `api/routes/observability.py`, `api/routes/admin_ai.py` | `/system/traces/*`, `POST /system/ai/ask` (admin only) |
+
+## Documents
+
+| Document | Scope | Design status | Implementation |
+|---|---|---|---|
+| [tracing_architecture.md](tracing_architecture.md) (PAI-OBS-001) | tracer, spans, events, conventions, config | Approved (as built) | Implemented (Verified, 53 passed) |
+| [execution_trace.md](execution_trace.md) (PAI-OBS-002) | JSONL format, store, blobs, retention, API | Approved (as built) | Implemented (Verified) |
+| [failure_analysis.md](failure_analysis.md) (PAI-OBS-003) | `pai.causal`: graph, diagnose, replay, proposals, `/why` | Approved (as built) | Implemented (Verified, 56 passed) |
+| [redaction_and_sensitive_data.md](redaction_and_sensitive_data.md) (PAI-OBS-004) | secret redaction, per-capability masking | Approved (as built) | Partially Implemented (error text unredacted) |
+| [admin_ai_assistant.md](admin_ai_assistant.md) (PAI-OBS-005) | admin Ask AI | Approved (as built) | Implemented (Verified, 27 passed) |
+| [logging_and_health.md](logging_and_health.md) (PAI-OBS-006) | Loguru, resource monitor, system stats, health | Approved (as built) | Partially Implemented (not covered by tests run here) |
+
+## Related ADRs
+
+None yet. Candidate: whether to adopt OpenTelemetry export or drop it from the documented stack; whether event `error` text must be redacted at the tracer.
+
+## Cross-module dependencies
+
+Everything emits spans (orchestration, executors, devices, memory, documents, voice, transfer, watch, terminal). `pai.causal` reads names and
+keys of orchestration spans (`dag.task:*`, `router.resolve`, `state.snapshot`). Plugin manifests feed `sensitive.load_manifest`. Admin panel JS reads traces.
+
+## CLAUDE.md claim check
+
+| Claim | Result |
+|---|---|
+| Traces at `data/traces/<date>/<request_id>.jsonl` | Confirmed (`store.py` `_persist`; sample file read). Lifecycle traces use `<kind>_<id>`. |
+| Tech stack "Tracing (OpenTelemetry)" | **Contradicted**: no OpenTelemetry code or dependency (grep `src`, `pyproject.toml`). |
+| `pai.causal` stdlib only, offline, read-only, replay admin only, `/why` own requests only | Confirmed (imports; `observability.py` routes use `get_current_admin`; `assist.py` `_diagnose` owner check). |
+| Admin AI read-only, admin only, six read tools + source tools, tool output is untrusted data | Confirmed (`tools.py`, `source.py`, `assistant.py` `_observe`, `admin_ai.py`). |
+| Package READMEs (`admin_ai`, `causal`): "Traces are already redacted when stored" (not a CLAUDE.md claim) | **Partly contradicted**: attributes are redacted, `TraceEvent.error` is not (reproduced). |
+
+## Known gaps (module level)
+
+- Event `error` text is stored unredacted; no PII redaction.
+- `tracing.enabled` and `tracing.folder` config keys are unused; no OpenTelemetry.
+- `GET /system/traces` reports a page-length `total`; trace id can collide across users when the client reuses an Idempotency-Key.
+- `observability/filters.py` is dead; logs have no redaction layer.
+- Causal tests use synthetic traces only; logging/health/system stats untested here.
+
+## Not audited
+
+Admin panel JavaScript (`api/admin/static/js/`, traces, graph and AI widget), `tests/admin/js`, the live admin AI test, `prompts/admin/assistant`,
+per-component span coverage listed in TRACING.md section 6 (not checked span by span), `views.py` field by field, `system_stats` GPU paths on real hardware,
+`tests/leaks`, `ResourceMonitor` config defaults, and the Flutter side of `/why`.
+
+## Change history
+
+| Date | Version | Change |
+|---|---|---|
+| 2026-12-11 | 0.1 | Module map created |
+| 2026-12-11 | 1.0 | Audit: sources read, tests run, six documents written |
