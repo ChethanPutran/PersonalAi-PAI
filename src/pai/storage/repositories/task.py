@@ -5,12 +5,12 @@ import logging
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pai.storage.models import TaskModel
 from pai.tasks.models import Task, TaskStatus, TaskType
-from pai.tasks.store import TaskNotFoundError
+from pai.tasks.store import FINAL_STORED_STATUSES, StaleTaskWrite, TaskNotFoundError
 
 
 logger = logging.getLogger(__name__)
@@ -84,19 +84,26 @@ class TaskRepository:
         return task
 
     async def save(self, task: Task) -> Task:
+        """Write the task, unless that would move it out of a final state another writer already stored.
+
+        One conditional UPDATE (not read-then-write), so a ``cancel()`` committed between this caller's read and
+        its save cannot be undone by the stale copy: ``StaleTaskWrite`` instead. Writing the same final status
+        again, and every non-final transition, are unaffected.
+        """
         now = datetime.now(timezone.utc)
         async with self.session_factory() as session:
-            row = await session.get(TaskModel, task.id)
-            if row is None:
-                raise TaskNotFoundError(task.id)
-
-            row.status = task.status.value
-            row.user_id = task.user_id
-            row.session_id = task.session_id
-            row.parent_task_id = task.parent_task_id
-            row.payload = task.to_dict()
-            row.updated_at = now
-
+            result = await session.execute(
+                update(TaskModel)
+                .where(TaskModel.id == task.id,
+                       or_(TaskModel.status == task.status.value,
+                           TaskModel.status.notin_(FINAL_STORED_STATUSES)))
+                .values(status=task.status.value, user_id=task.user_id, session_id=task.session_id,
+                        parent_task_id=task.parent_task_id, payload=task.to_dict(), updated_at=now))
+            if result.rowcount == 0:
+                await session.rollback()
+                if await session.get(TaskModel, task.id) is None:
+                    raise TaskNotFoundError(task.id)
+                raise StaleTaskWrite(task.id)
             await session.commit()
         return task
 

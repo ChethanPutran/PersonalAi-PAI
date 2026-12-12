@@ -53,3 +53,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
 | 2026-12-12 | 1.2 | Idempotent create is serialized per key in `TaskManager.run` (`_creating`); the "not atomic" limitation is closed for one process | ISS-0140 |
+| 2026-12-12 | 1.3 | `TaskRepository.save` cannot move a task out of COMPLETED/CANCELLED (`StaleTaskWrite`); a late result after a cancel is dropped | ISS-0229 |

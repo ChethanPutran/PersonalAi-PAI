@@ -9,6 +9,17 @@ from pai.tasks.models import Task, TaskStatus
 class TaskNotFoundError(KeyError):
     """Raised when a task does not exist."""
 
+
+class StaleTaskWrite(Exception):
+    """A save from an out-of-date copy would have moved a task out of a state that is final in the store.
+
+    ``COMPLETED`` and ``CANCELLED`` are final (``tasks/lifecycle.py``). A late result from a copy read before a
+    ``cancel()`` must not turn the user's cancel back into "completed"; the caller keeps what the store says.
+    """
+
+
+FINAL_STORED_STATUSES = ("completed", "cancelled")
+
 class TaskStoreProtocol(Protocol):
     async def create(self, task: Task) -> Task: ...
     async def save(self, task: Task) -> Task: ...
@@ -68,8 +79,12 @@ class TaskStore:
 
     async def save(self, task: Task) -> Task:
         async with self._lock:
-            if task.id not in self._tasks:
+            current = self._tasks.get(task.id)
+            if current is None:
                 raise TaskNotFoundError(task.id)
+            if (current is not task and current.status.value in FINAL_STORED_STATUSES
+                    and task.status != current.status):
+                raise StaleTaskWrite(task.id)
 
             self._tasks[task.id] = task
             self._evict_terminal()

@@ -44,7 +44,7 @@ from pai.tasks.models import (
     utc_now,
 )
 from pai.tasks.user_errors import error_fields
-from pai.tasks.store import TaskStoreProtocol
+from pai.tasks.store import StaleTaskWrite, TaskStoreProtocol
 from pai.tasks.store import TaskStore
 from pai.common.manager import Manager
 
@@ -1228,7 +1228,13 @@ class TaskManager(Manager):
                                     reason=task_result.error or "Execution failed")
                         if task_result.success:
                             TaskLifecycle.complete(task, task_result)
-                            await self.store.save(task)
+                            try:
+                                await self.store.save(task)
+                            except StaleTaskWrite:
+                                # cancel() finalized the task while the action ran: the user's decision stands
+                                logger.info("Task {} finished after it was cancelled: keeping CANCELLED", task.id)
+                                sched_span.set_attribute("late_result_discarded", True)
+                                return task_result
                             await self._publish("task.completed", task.to_dict())
                         else:
                             sched_span.set_attribute("result", task_result_view(task_result, task.capability))
@@ -1361,7 +1367,13 @@ class TaskManager(Manager):
             # when we are really giving up — a retried attempt is not a failure to the user.
             if not task.terminal:
                 TaskLifecycle.fail(task, error, result)
-            await self.store.save(task)
+            try:
+                await self.store.save(task)
+            except StaleTaskWrite:
+                # cancel() (or a completion) finalized the task while this attempt ran: nothing to fail or retry
+                logger.info("Task {} already final in the store: not failing or retrying it", task.id)
+                span.set_attribute("action", "stale_ignored")
+                return result
 
             if not will_retry:
                 await self._publish("task.failed", task.to_dict())

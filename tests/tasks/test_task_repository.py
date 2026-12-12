@@ -81,3 +81,36 @@ async def test_new_fields_roundtrip_and_tokens_are_never_persisted(session_facto
     async with session_factory() as s:
         row = (await s.execute(select(TaskModel).where(TaskModel.id == t.id))).scalar_one()
     assert "SECRET.TOKEN" not in str(row.payload)
+
+
+@pytest.mark.asyncio
+async def test_a_stale_copy_cannot_overwrite_a_cancelled_or_completed_task(session_factory):
+    """cancel() saves CANCELLED while _execute still holds a RUNNING copy; its later save must not undo the cancel."""
+    from pai.tasks.lifecycle import TaskLifecycle
+    from pai.tasks.store import StaleTaskWrite
+    repo = TaskRepository(session_factory)
+    t = make("x")
+    await repo.create(t)
+    t.mark_initialized(capability="x", device_id="d", executor_id="e")
+    t.mark_queued()
+    t.mark_running()
+    await repo.save(t)
+
+    stale = await repo.require(t.id)                      # what _execute holds
+    cancelled = await repo.require(t.id)                  # what cancel() holds
+    TaskLifecycle.cancel(cancelled, "user")
+    await repo.save(cancelled)
+
+    from pai.tasks.models import TaskResult
+    TaskLifecycle.complete(stale, TaskResult(task_id=t.id, success=True))
+    with pytest.raises(StaleTaskWrite):
+        await repo.save(stale)
+    assert (await repo.require(t.id)).status == TaskStatus.CANCELLED
+
+    # re-saving the same final state, and every non-final transition, still works
+    await repo.save(await repo.require(t.id))
+    other = make("y")
+    await repo.create(other)
+    other.mark_initialized(capability="x", device_id="d", executor_id="e")
+    await repo.save(other)
+    assert (await repo.require(other.id)).status == TaskStatus.INITIALIZED
