@@ -21,7 +21,7 @@ val keyProps = Properties().apply {
 
 android {
     namespace = "com.example.pai_mobile"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

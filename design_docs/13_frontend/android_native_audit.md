@@ -73,3 +73,4 @@ No Kotlin or JNI tests exist (`find frontend/android -name '*Test*'` finds none)
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First version | Deep audit |
+| 2026-12-12 | 1.1 | Android build moved to Gradle 9.3.1 / AGP 9.1.1 and `compileSdk` 37 (`build.gradle.kts` forces every plugin library to 37 in `afterEvaluate`, because `flutter_pcm_sound` pins 33 and its androidx dependencies need 34+); Gradle heap 3 GB, Kotlin daemon 1 GB (see ISS-0228). Verified by `flutter build apk --debug` only; not launched on a device in this change | Flutter 3.50 refuses Gradle < 9.3.1 and AGP < 9.1.1 |
