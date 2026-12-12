@@ -70,6 +70,10 @@ class ResultOutbox:
             out.append(frame)
         return out
 
+    def ids(self) -> List[str]:
+        """Request ids of the results held (file names only: cheap enough for every heartbeat)."""
+        return sorted(p.stem for p in self.dir.glob("*.json")) if self.dir.is_dir() else []
+
     def remove(self, request_id: str) -> None:
         self._path(request_id).unlink(missing_ok=True)
 

@@ -80,3 +80,31 @@ async def test_other_devices_and_unknown_connections_are_left_alone():
     assert ex.reconcile_device("d3", [], []) == 0           # a device whose connection we never noted
     assert not run.done()
     run.cancel()
+
+
+# ---- the heartbeat lease: a connected device that went silent on a running task (ISS-0242) ------------------------
+
+@pytest.mark.asyncio
+async def test_a_heartbeat_that_omits_an_old_request_fails_it_but_never_a_young_one():
+    ex = DeviceExecutor(device_manager=_DM())
+    await ex.start()
+    old = await _start(ex, _task())
+    await asyncio.sleep(0.12)
+    young = await _start(ex, _task())
+    # both requests are in flight; only the one older than min_age can be judged
+    assert ex.reconcile_device("d1", [], [], min_age=0.1) == 1
+    res = await asyncio.wait_for(old, 1)
+    assert res.success is False and "is connected and does not know" in res.error
+    assert not young.done()
+    young.cancel()
+
+
+@pytest.mark.asyncio
+async def test_a_heartbeat_that_lists_the_request_keeps_it():
+    ex = DeviceExecutor(device_manager=_DM())
+    await ex.start()
+    run = await _start(ex, _task())
+    await asyncio.sleep(0.05)
+    assert ex.reconcile_device("d1", [_request_id(ex)], [], min_age=0.01) == 0
+    assert not run.done()
+    run.cancel()

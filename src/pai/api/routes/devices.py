@@ -695,6 +695,14 @@ async def dispatch_device_frame(
         await device_manager.registry.heartbeat(device_id)
         await device_manager.mark_seen(device_id)
         extra = frame.model_extra or {}
+        tasks = extra.get("tasks")
+        if isinstance(tasks, dict):                    # the device's lease: what it is running right now
+            device_executor = context.orchestrator.executor_manager.get("device_executor")
+            running, unsent = tasks.get("running"), tasks.get("unsent")
+            if device_executor is not None and isinstance(running, list) and isinstance(unsent, list):
+                device_executor.reconcile_device(
+                    device_id, [str(r) for r in running], [str(r) for r in unsent],
+                    min_age=device_executor.lease_min_age_seconds)
         if "resources" in extra or "profile" in extra:
             await _ingest_resources(context, await device_manager.get(device_id), extra)
         await websocket.send_json({"type": "heartbeat_ack", "device_id": device_id})

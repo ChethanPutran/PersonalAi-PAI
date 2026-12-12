@@ -258,3 +258,15 @@ async def test_the_connected_frame_is_answered_with_what_is_running_and_what_is_
     await agent._drain_invokes()
     for t in list(agent._background):
         t.cancel()
+
+
+@pytest.mark.asyncio
+async def test_every_heartbeat_carries_the_lease(agent, monkeypatch):
+    agent.plugins = Plugins()
+    agent.plugins.mode = "hold"
+    await agent._handle_ws_message(invoke("run1", "k1"))
+    await agent.plugins.started.wait()
+    agent.outbox.save({"type": "result", "request_id": "done1", "result": {"ok": True}})
+    assert agent._task_report() == {"running": ["run1"], "unsent": ["done1"]}
+    agent.plugins.gate.set()
+    await agent._drain_invokes()
