@@ -106,7 +106,7 @@ def _whisper_server_stt(c: VoiceConfig) -> STTProvider:
     """Self-hosted OpenAI-compatible Whisper (pai-whisper). No key needed unless the server demands one."""
     w = c.whisper
     return OpenAIBatchSTT(api_key=w.api_key or "none", api_base=w.api_base, model=w.model,
-                          timeout=w.timeout_seconds, client=None)
+                          timeout=w.timeout_seconds, partial_interval=w.partial_interval_seconds, client=None)
 
 
 def _vosk_stt(c: VoiceConfig) -> STTProvider:

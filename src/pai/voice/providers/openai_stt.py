@@ -34,6 +34,9 @@ from pai.voice.providers.errors import VoiceProviderError
 
 _REALTIME_RATE = 24000          # the realtime API takes PCM16 @ 24 kHz
 _MAX_UTTERANCE_BYTES = 16000 * 2 * 120     # batch buffer cap: 2 minutes @ 16 kHz
+_PARTIAL_MIN_NEW_SECONDS = 0.4              # interim captions: wait for this much new audio before asking again
+_PARTIAL_MAX_SECONDS = 30.0                 # ... and stop re-sending an utterance longer than this (the final still runs)
+_PARTIAL_MAX_FAILURES = 3                   # ... and give up on captions for this utterance after this many failures in a row
 
 
 # ------------------------------------------------------------------ typed wire messages
@@ -253,20 +256,46 @@ class _BatchStream:
             self._buf += pcm
 
     async def partials(self) -> AsyncIterator[TranscriptEvent]:
-        return
-        yield  # pragma: no cover  (makes this an async generator that yields nothing)
+        """Interim captions: every ``partial_interval`` seconds the audio so far is transcribed again (only when the
+        provider was given an interval, i.e. a self-hosted server where it costs nothing). The final text still comes
+        from ``finish()``; a failed caption is skipped, never raised."""
+        interval = self._p._partial_interval
+        if interval <= 0:
+            return
+        min_new = int(self._rate * 2 * _PARTIAL_MIN_NEW_SECONDS)
+        max_bytes = int(self._rate * 2 * _PARTIAL_MAX_SECONDS)
+        sent = failures = 0
+        while not self._closed:
+            await asyncio.sleep(interval)
+            size = len(self._buf)
+            if self._closed or size - sent < min_new or size > max_bytes:
+                continue
+            sent = size
+            try:
+                text = await self._request(bytes(self._buf[:size]), final=False)
+            except VoiceProviderError:
+                failures += 1
+                if failures >= _PARTIAL_MAX_FAILURES:
+                    return
+                continue
+            failures = 0
+            if text and not self._closed:
+                yield TranscriptEvent(text=text)
 
     async def finish(self) -> str:
         if self._closed or not self._buf:
             self._closed = True
             return ""
         self._closed = True
+        return await self._request(bytes(self._buf), final=True)
+
+    async def _request(self, pcm: bytes, *, final: bool) -> str:
         wav = io.BytesIO()
         with wave.open(wav, "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)
             w.setframerate(self._rate)
-            w.writeframes(bytes(self._buf))
+            w.writeframes(pcm)
         data = {"model": self._p._model, "response_format": "json"}
         if self._language:
             data["language"] = self._language
@@ -289,11 +318,12 @@ class _BatchStream:
             text = _BatchResponse.model_validate_json(resp.content).text.strip()
         except ValidationError:
             return ""
-        try:
-            payload = json.loads(resp.content)
-        except ValueError:
-            payload = {}
-        self._p._after_request(audio_seconds=len(self._buf) / 2 / self._rate, payload=payload if isinstance(payload, dict) else {})
+        if final:                                   # interim captions are not accounted (they would count audio twice)
+            try:
+                payload = json.loads(resp.content)
+            except ValueError:
+                payload = {}
+            self._p._after_request(audio_seconds=len(pcm) / 2 / self._rate, payload=payload if isinstance(payload, dict) else {})
         return text
 
     async def aclose(self) -> None:
@@ -312,8 +342,11 @@ class OpenAIBatchSTT:
         api_base: str = "https://api.openai.com/v1",
         model: str = "gpt-4o-transcribe",
         timeout: float = 20.0,
+        partial_interval: float = 0.0,
         client: Optional[httpx.AsyncClient] = None,
     ) -> None:
+        self._partial_interval = max(0.0, partial_interval)
+        self.supports_partials = self._partial_interval > 0     # live captions by re-transcribing; off unless asked for
         self._api_key = api_key
         self._api_base = api_base.rstrip("/")
         self._model = model

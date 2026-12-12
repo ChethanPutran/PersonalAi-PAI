@@ -70,7 +70,7 @@ download code was not read line by line).
 - `voice.stt: whisper_server` (`voice.whisper.{api_base, model, api_key, timeout_seconds}`) is `OpenAIBatchSTT` pointed at the `pai-whisper`
   compose service (profile `whisper` in `compose.dev.yaml`: an OpenAI-compatible faster-whisper server, default image
   `ghcr.io/speaches-ai/speaches:latest-cuda`, pinned to GPU `${WHISPER_GPU:-1}`, model cache volume `pai-whisper-cache`, not published on the host).
-  One request per utterance, no partial captions, no per-minute cost. The image, its `/health` path and cache directory were written from memory of
+  The final text is one request per utterance; live captions (`voice.whisper.partial_interval_seconds`, default 1.5, 0 = off) re-transcribe the audio so far (utterances up to 30 s, about 0.7 s per call on the A6000, never counted as billed audio, a failing caption is skipped), no per-minute cost. The image, its `/health` path and cache directory were written from memory of
   the project and NOT run here: check them on first `docker compose --profile whisper up`.
 - Shipped default is now the free local pair: `stt: vosk` with `vosk-model-en-us-0.22` (large, 1.8 GB, downloaded on first use into `models_dir`,
   on the `pai-data` volume) and `tts: piper`. AIRouter settings stay in the file for switching back.
@@ -150,6 +150,7 @@ did not change that: **no live provider session was run**.
 | 2026-12-12 | 1.5 | Mic button in the user web chat (`api/user/chat.html`): hands-free session over `WS /voice/stream` (capture by AudioWorklet, downsampled to `input_sample_rate`, queued PCM playback dropped on `assistant.interrupted`, captions and replies shown as chat bubbles in the same chat session). Hidden when the browser has no `getUserMedia`/`AudioWorklet`; needs https or localhost. Verified by syntax check and page served only, not with a real microphone | Web chat had no voice entry point |
 | 2026-12-12 | 1.6 | `pai-https` Caddy service in `compose.yaml` / `compose.dev.yaml` (`docker/Caddyfile`, `tls internal`, `default_sni` so IP URLs work, port 8443, `docs/https.md`) | Web chat voice needs a secure context; the site was opened over `http://<lan-ip>:8000` |
 | 2026-12-12 | 1.7 | A failed batch STT call (HTTP error, timeout) raises `VoiceProviderError`; the session emits `stt_failed` to the client; `voice.whisper.timeout_seconds` 30 -> 120; the Whisper model must be installed once (ISS-0223); `espeak` added to the backend image | Web chat showed "Listening…" forever when the speech server failed |
+| 2026-12-12 | 1.8 | Live captions for `whisper_server`: `OpenAIBatchSTT(partial_interval=...)` re-transcribes the buffer while the user talks and the web chat shows it in the status line; `voice.whisper.partial_interval_seconds` | Whisper gave no partial text, so the user saw only "Listening…" |
 
 ## 8. Deep audit 2026-12-11
 

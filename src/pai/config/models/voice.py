@@ -69,11 +69,13 @@ class AIRouterVoiceConfig(BaseModel):
 
 class WhisperServerConfig(BaseModel):
     """A self-hosted, OpenAI-compatible Whisper server (the `pai-whisper` compose service): used when `voice.stt` is
-    `whisper_server`. One request per utterance, so no partial captions. Free: no per-minute cost is recorded."""
+    `whisper_server`. The final text is one request per utterance; live captions come from re-transcribing the audio so far
+    every `partial_interval_seconds` (0 = no live captions). Free: no per-minute cost is recorded."""
     api_base: str = "http://pai-whisper:8000/v1"
     model: str = "Systran/faster-whisper-large-v3"
     api_key: Optional[str] = Field(default=None, repr=False)    # only if the server was started with one
     timeout_seconds: float = Field(default=30.0, gt=1)
+    partial_interval_seconds: float = Field(default=1.5, ge=0)   # live caption cadence while the user talks; 0 = off
 
 
 class WakeWordConfig(BaseModel):

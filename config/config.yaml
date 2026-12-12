@@ -463,7 +463,8 @@ prompts:
 voice:
   enabled: true
   # Choose providers here. "auto" = OpenAI when a key is available, otherwise the FREE local engines.
-  # airouter STT is one request per utterance, so there are no live partial captions while speaking.
+  # airouter STT is one request per utterance, so there are no live partial captions while speaking. whisper_server and vosk do
+  # show live captions (whisper_server: voice.whisper.partial_interval_seconds, 0 = off).
   stt: vosk                    # auto | airouter | openai_realtime | openai_batch | vosk (free, offline) | whisper_server (own GPU container) | fake
   tts: piper                   # auto | airouter | openai | piper (free, offline) | espeak (free, tiny) | fake
   
