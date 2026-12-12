@@ -308,6 +308,7 @@ async def voice_stream(websocket: WebSocket) -> None:
             language=start.language, voice=start.voice or await _voice_for_session(context, svc, user_id),
             vad_sensitivity=start.vad_sensitivity, vad_pause=start.vad_pause,
             on_close=lambda reason: _close_socket(websocket),
+            event_bus=getattr(getattr(context, "orchestrator", None), "event_bus", None),
         )
         svc.register(session)
         await wire.event(svc.ready_event(

@@ -175,3 +175,28 @@ async def test_every_notes_capability_returns_what_its_declared_output_says(stor
     await run("notes.organize", {"action": "rename_tag", "tag": "x", "to": "y"})
     await run("notes.export", {})
     await run("notes.delete", {"id": b["id"]})
+
+
+@pytest.mark.asyncio
+async def test_a_note_is_found_by_title_when_the_planner_has_no_id(store):
+    h = await _caps(store)
+    a = await h["notes.create"]({"title": "Shopping list", "body": "milk"}, user_id="u1")
+    await h["notes.create"]({"title": "Ideas"}, user_id="u1")
+    assert (await h["notes.get"]({"id": "shopping_list"}, user_id="u1"))["id"] == a["id"]
+    assert (await h["notes.update"]({"id": "Shopping List", "body": "bread"}, user_id="u1"))["body"] == "bread"
+    assert (await h["notes.tag"]({"id": "shopping list", "add": ["home"]}, user_id="u1"))["tags"] == ["home"]
+    assert await h["notes.delete"]({"id": "shopping_list"}, user_id="u1") == {"deleted": a["id"]}
+    with pytest.raises(NoteError, match="not found"):
+        await h["notes.get"]({"id": "shopping_list"}, user_id="u1")
+
+
+@pytest.mark.asyncio
+async def test_two_notes_with_one_title_delete_nothing_and_another_users_note_never_matches(store):
+    h = await _caps(store)
+    a = await h["notes.create"]({"title": "Todo"}, user_id="u1")
+    await h["notes.create"]({"title": "todo"}, user_id="u1")
+    with pytest.raises(NoteError, match="More than one"):
+        await h["notes.delete"]({"id": "todo"}, user_id="u1")
+    assert (await store.get("u1", a["id"]))["title"] == "Todo"
+    with pytest.raises(NoteError, match="not found"):
+        await h["notes.delete"]({"id": "todo"}, user_id="u2")

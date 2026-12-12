@@ -1062,7 +1062,15 @@ class TaskManager(Manager):
         # cancel() cancels the asyncio task, which raises CancelledError here.
         asked_at = time.time()
         span.set_attribute("outcome", "waiting")             # stays this if the server stops before an answer
-        await pause_event.wait()
+        resolved = {"task_id": task.id, "user_id": task.user_id, "session_id": task.session_id,
+                    "requested_by_device": (task.metadata or {}).get("source_device_id")}
+        try:
+            await pause_event.wait()
+        except asyncio.CancelledError:
+            # deny (cancel) or the run was stopped: tell every client that still shows the prompt to close it
+            self._emit(EventType.TASK_CONFIRMATION_RESOLVED, {**resolved, "outcome": "denied"})
+            raise
+        self._emit(EventType.TASK_CONFIRMATION_RESOLVED, {**resolved, "outcome": "approved"})
         span.set_attribute("wait_ms", round((time.time() - asked_at) * 1000, 1))
         span.set_attribute("outcome", "approved")
 

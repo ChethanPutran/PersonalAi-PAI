@@ -28,7 +28,7 @@ Typed in `models.py` (the single source of truth).
 
 `session.start` / `session.update` may carry `vad_sensitivity` (`low|normal|high`) and `vad_pause` (`quick|normal|relaxed`): the user's own tuning, applied to that session's VAD by scaling the admin's `voice.vad` values (`pai/voice/vad_presets.py`); `normal` or absent = the admin's values. An unknown word is refused (`extra=forbid`, enum).
 | ← client | binary | raw PCM16LE mono at `output_sample_rate`, between `assistant.audio.start` / `.end` |
-| ← client | text | `session.ready`, `state`, `speech.started/stopped`, `transcript.partial/final`, `assistant.status`, `assistant.text.delta/done`, `assistant.audio.start/end`, `assistant.interrupted`, `error`, `pong`, `session.ended` |
+| ← client | text | `session.ready`, `state`, `speech.started/stopped`, `transcript.partial/final`, `assistant.status`, `approval.requested`, `approval.resolved`, `assistant.text.delta/done`, `assistant.audio.start/end`, `assistant.interrupted`, `error`, `pong`, `session.ended` |
 
 On `assistant.interrupted` the client **must drop audio it has queued but not yet played**.
 Clients should enable platform echo cancellation (the server also ignores speech that never
@@ -86,3 +86,7 @@ Detection runs ON THE USER'S DEVICE (openWakeWord models); the server never list
 openWakeWord words plus any custom model an admin put in `voice.wake_word.custom_dir` (`<id>.onnx` / `<id>.tflite`), `GET /voice/wake-words/{id}/model`
 serves a custom model to a signed-in device, and `POST /voice/wake-words/requests` lets a user ask for a phrase of their own. An admin trains the model with
 openWakeWord, drops the files in `custom_dir`, and marks the request done (`GET /admin/voice/wake-requests`, `POST .../{id}/resolve`). See `wake_words.py`.
+
+## Approval prompts
+
+A risky step in a voice conversation waits for the user. The session subscribes to `task.confirmation_requested` / `task.confirmation_resolved` (same user, same conversation, asked for by this device) and sends `approval.requested` {task_id, capability, reason, confirmation} and `approval.resolved` {task_id, outcome}. The web page opens its approval dialog; the answer is a click (`POST /tasks/{id}/confirm`). Nothing in this package can approve: a spoken "yes" is an ordinary message (`Origin.VOICE`), and `tests/voice/test_approval_prompt.py` fails if the package gains a confirm call. The frame carries only the server's masked summary, never raw parameters.

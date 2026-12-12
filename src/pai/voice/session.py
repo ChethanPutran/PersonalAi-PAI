@@ -20,7 +20,7 @@ import re
 import time
 import uuid
 from collections import deque
-from typing import Awaitable, Callable, List, Optional, Protocol
+from typing import Any, Awaitable, Callable, List, Optional, Protocol
 
 from loguru import logger
 from pydantic import BaseModel
@@ -33,7 +33,7 @@ from pai.voice.audio import pcm_duration_ms
 from pai.voice.chunker import SpeechChunker, speakable
 from pai.voice.models import (
     AssistantAudioEnd, AssistantAudioStart, AssistantInterrupted, AssistantStatus,
-    AssistantTextDelta, AssistantTextDone, ClientMessage, ErrorEvent, InputText,
+    ApprovalRequested, ApprovalResolved, AssistantTextDelta, AssistantTextDone, ClientMessage, ErrorEvent, InputText,
     InterruptReason, Ping, Pong, ResponseCancel, ServerEvent, SessionEnd, SessionEnded,
     SessionUpdate, SpeechStarted, SpeechStopped, StateChanged, TranscriptFinal,
     TranscriptPartial, VoiceState,
@@ -146,11 +146,13 @@ class VoiceSession:
         vad_sensitivity: Optional[VadSensitivity] = None,
         vad_pause: Optional[VadPause] = None,
         on_close: Optional[Callable[[str], Awaitable[None]]] = None,
+        event_bus: Any = None,
     ) -> None:
         self.config = config
         self.stt, self.tts, self.runner = stt, tts, runner
         self.user_id, self.chat_session_id, self.device_id = user_id, chat_session_id, device_id
         self._send_event, self._send_audio, self._on_close = send_event, send_audio, on_close
+        self._bus, self._bus_subs = event_bus, []     # approval prompts of this conversation (see _on_approval_*)
         self.input_rate = input_sample_rate or config.input_sample_rate
         self.language = language or config.language
         self.voice = voice          # None = each engine uses the voice from its own settings
@@ -171,6 +173,12 @@ class VoiceSession:
 
     async def start(self) -> None:
         self._watchdog = asyncio.create_task(self._watch(), name="voice.watchdog")
+        if self._bus is not None:
+            try:
+                self._bus_subs = [await self._bus.subscribe("task.confirmation_requested", self._on_approval_requested),
+                                  await self._bus.subscribe("task.confirmation_resolved", self._on_approval_resolved)]
+            except Exception as exc:                  # no prompts on screen, voice itself keeps working
+                logger.warning("voice: approval prompts unavailable: {}", exc)
         await self._emit(StateChanged(state=self.state))      # tell the client where we start
 
     async def close(self, reason: str = "closed") -> None:
@@ -181,6 +189,10 @@ class VoiceSession:
             self._watchdog.cancel()
         await self._cancel_turn()
         await self._drop_utterance()
+        for sub in self._bus_subs:
+            with contextlib.suppress(Exception):
+                await self._bus.unsubscribe(sub)
+        self._bus_subs = []
         for t in list(self._bg):
             t.cancel()
         await asyncio.gather(*self._bg, return_exceptions=True)
@@ -189,6 +201,28 @@ class VoiceSession:
         if self._on_close:
             with contextlib.suppress(Exception):
                 await self._on_close(reason)
+
+    # ---------------------------------------------------------- approval prompts (shown, never spoken-approved)
+
+    def _mine(self, data: dict) -> bool:
+        """Same user and conversation, and asked for by this device (or by none): no other tab/device shows it."""
+        if data.get("user_id") != self.user_id or data.get("session_id") != self.chat_session_id:
+            return False
+        by = data.get("requested_by_device")
+        return not (by and self.device_id and by != self.device_id)
+
+    async def _on_approval_requested(self, event: Any) -> None:
+        d = event.data
+        if self._closed or not self._mine(d):
+            return
+        await self._emit(ApprovalRequested(task_id=str(d.get("task_id") or ""), capability=str(d.get("capability") or ""),
+                                           reason=str(d.get("reason") or ""), confirmation=d.get("confirmation")))
+
+    async def _on_approval_resolved(self, event: Any) -> None:
+        d = event.data
+        if self._closed or not self._mine(d):
+            return
+        await self._emit(ApprovalResolved(task_id=str(d.get("task_id") or ""), outcome=str(d.get("outcome") or "")))
 
     async def _watch(self) -> None:
         lim = self.config.limits

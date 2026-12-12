@@ -154,6 +154,24 @@ class AssistantStatus(_Msg):
     message: str = ""
 
 
+class ApprovalRequested(_Msg):
+    """A step of this voice conversation needs the user's approval. The page shows its approval dialog and the
+    answer is a click on the page (the tasks API): nothing the user SAYS can approve it (Origin.VOICE). Carries only
+    the server's masked summary, never the raw parameters."""
+    type: Literal["approval.requested"] = "approval.requested"
+    task_id: str
+    capability: str = ""
+    reason: str = ""
+    confirmation: Optional[dict] = None
+
+
+class ApprovalResolved(_Msg):
+    """The prompt was answered (here or on another device): the page closes its dialog."""
+    type: Literal["approval.resolved"] = "approval.resolved"
+    task_id: str
+    outcome: str = ""            # approved | denied
+
+
 class AssistantTextDelta(_Msg):
     type: Literal["assistant.text.delta"] = "assistant.text.delta"
     turn_id: str
@@ -206,6 +224,6 @@ class SessionEnded(_Msg):
 
 ServerEvent = Union[
     SessionReady, StateChanged, SpeechStarted, SpeechStopped, TranscriptPartial,
-    TranscriptFinal, AssistantStatus, AssistantTextDelta, AssistantTextDone,
+    TranscriptFinal, AssistantStatus, ApprovalRequested, ApprovalResolved, AssistantTextDelta, AssistantTextDone,
     AssistantAudioStart, AssistantAudioEnd, AssistantInterrupted, ErrorEvent, Pong, SessionEnded,
 ]

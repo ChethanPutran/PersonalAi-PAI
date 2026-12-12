@@ -6,6 +6,7 @@ import re
 from dataclasses import replace
 from typing import Any, Dict, List
 
+from pai.common.ref_match import AmbiguousRef, resolve_ref
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.plugins.manifest_enums import PluginLanguage, RuntimeKind
 from pai.plugins.manifest_info import PluginInfo
@@ -73,6 +74,23 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> Li
         return {"id": n["id"], "title": n["title"], "tags": n["tags"], "updated_at": n["updated_at"],
                 "preview": n["body"][:200]}
 
+    async def _ref(user_id: str, ref: Any) -> str:
+        """A note's id from its id or its title (the planner cannot know the generated id)."""
+        text = str(ref or "")
+        try:
+            await store.get(user_id, text)
+            return text
+        except NoteError:
+            pass
+        try:
+            hit = resolve_ref(text, await store.list(user_id, limit=100_000), id_of=lambda n: n["id"],
+                              name_of=lambda n: n["title"], noun="note")
+        except AmbiguousRef as exc:
+            raise NoteError(str(exc)) from exc
+        if hit is None:
+            raise NoteError("Note not found.")
+        return hit["id"]
+
     async def _create(p: Dict[str, Any], *, user_id: str, **_):
         return await store.create(user_id, _text(p.get("title"), "title", 200, True),
                                   _text(p.get("body"), "body", max_chars), p.get("tags") or [])
@@ -83,7 +101,7 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> Li
                                                               tag=str(p.get("tag") or "").strip(), limit=limit)]}
 
     async def _get(p, *, user_id: str, **_):
-        return await store.get(user_id, str(p.get("id") or ""))
+        return await store.get(user_id, await _ref(user_id, p.get("id")))
 
     async def _update(p, *, user_id: str, **_):
         f: Dict[str, Any] = {}
@@ -95,10 +113,10 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> Li
             f["tags"] = p["tags"] or []
         if not f:
             raise NoteError("Nothing to change: give a title, body or tags.")
-        return await store.update(user_id, str(p.get("id") or ""), f)
+        return await store.update(user_id, await _ref(user_id, p.get("id")), f)
 
     async def _delete(p, *, user_id: str, **_):
-        nid = str(p.get("id") or "")
+        nid = await _ref(user_id, p.get("id"))
         links = (await store.get(user_id, nid)).get("links", [])
         await store.delete(user_id, nid)
         for other in links:                              # drop the now dangling links on the other side
@@ -135,7 +153,7 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> Li
         return {"results": [{**brief(n), "score": sc, "snippet": _snippet(n["body"], tokens)} for sc, n in scored[:limit]]}
 
     async def _tag(p, *, user_id: str, **_):
-        nid = str(p.get("id") or "")
+        nid = await _ref(user_id, p.get("id"))
         add, remove = _tagset(p.get("add")), _tagset(p.get("remove"))
         if not add and not remove:
             raise NoteError("Nothing to change: give tags to add or remove.")
@@ -144,7 +162,7 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> Li
         return {"id": nid, "tags": (await store.update(user_id, nid, {"tags": tags}))["tags"]}
 
     async def _link(p, *, user_id: str, **_):
-        a, b = str(p.get("id") or ""), str(p.get("to") or "")
+        a, b = await _ref(user_id, p.get("id")), await _ref(user_id, p.get("to"))
         action = str(p.get("action") or "link")
         if action not in ("link", "unlink"):
             raise NoteError("action must be 'link' or 'unlink'.")
@@ -206,7 +224,7 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> Li
 
     def obj(props, req=()):
         return {"type": "object", "properties": props, "required": list(req)}
-    nid = {"type": "string", "description": "Note id from notes.list."}
+    nid = {"type": "string", "description": "Note id from notes.list, or the note's exact title."}
     caps = [
         BuiltinCapability("notes.create", "Save a new note (title, text, optional tags).",
                           obj({"title": {"type": "string"}, "body": {"type": "string"},

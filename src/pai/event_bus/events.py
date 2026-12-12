@@ -19,6 +19,7 @@ class EventType(StrEnum):
     TASK_FAILED = "task.failed"
     TASK_CANCELLED = "task.cancelled"
     TASK_CONFIRMATION_REQUESTED = "task.confirmation_requested"
+    TASK_CONFIRMATION_RESOLVED = "task.confirmation_resolved"      # answered (approved / denied) on ANY device
     TASK_STREAM = "task.stream"
     TASK_CONTROL_ACK = "task.control_ack"
     TASK_RETRYING = "task.retrying"

@@ -13,6 +13,7 @@ from pai.agent.errors import AgentError
 from pai.agent.plugin import AGENT_PLUGIN_ID, agent_plugin_info
 from pai.agent.models import AgentLimits, AgentSpec, AgentState
 from pai.agent.runtime import AgentRuntime
+from pai.common.ref_match import AmbiguousRef, resolve_ref
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 
 
@@ -49,16 +50,25 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
                 "hint": "The agent works in the background. Follow it live in the app; send it a "
                         "message with agent.message, stop it with agent.cancel."}
 
+    def _aid(user_id: str, ref: Any) -> str:
+        """An agent's id from its id or its name (the planner cannot know the generated id)."""
+        try:
+            hit = resolve_ref(ref, runtime.list(user_id), id_of=lambda i: i.id, name_of=lambda i: i.name or "",
+                              noun="agent")
+        except AmbiguousRef as exc:
+            raise ValueError(str(exc)) from exc
+        return hit.id if hit is not None else str(ref)       # unknown stays as given: the runtime says "not found"
+
     async def _message(params: Dict[str, Any], *, user_id: str, **_):
         try:
-            await runtime.send(user_id, str(params["agent_id"]), str(params.get("text") or ""))
+            await runtime.send(user_id, _aid(user_id, params["agent_id"]), str(params.get("text") or ""))
         except AgentError as exc:
             raise ValueError(str(exc)) from exc
         return {"delivered": True}
 
     async def _status(params: Dict[str, Any], *, user_id: str, **_):
         try:
-            run = runtime.get(user_id, str(params["agent_id"]))
+            run = runtime.get(user_id, _aid(user_id, params["agent_id"]))
         except AgentError as exc:
             raise ValueError(str(exc)) from exc
         recent = [e.wire() for e in run.log.snapshot(limit=int(params.get("events", 10) or 10))]
@@ -66,7 +76,7 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
 
     async def _cancel(params: Dict[str, Any], *, user_id: str, **_):
         try:
-            info = await runtime.cancel(user_id, str(params["agent_id"]))
+            info = await runtime.cancel(user_id, _aid(user_id, params["agent_id"]))
         except AgentError as exc:
             raise ValueError(str(exc)) from exc
         return {"agent_id": info.id, "state": info.state.value}
@@ -76,7 +86,7 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
         return {"agents": [i.model_dump(mode="json", include={"id", "name", "goal", "state", "steps", "created_at"})
                            for i in runtime.list(user_id, state)]}
 
-    agent_id = {"agent_id": {"type": "string"}}
+    agent_id = {"agent_id": {"type": "string", "description": "Id (from agent.list) or the agent's name."}}
     _s = {"type": "string"}
     _info = {"id": _s, "name": _s, "goal": _s, "state": _s, "steps": {"type": "integer"}, "created_at": _s}
     caps = [
