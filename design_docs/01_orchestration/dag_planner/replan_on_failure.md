@@ -53,11 +53,20 @@ Implemented 2026-12-12, off by default.
 4. A step that completed is never undone when its dependents are replaced (no rollback or compensation).
 5. Replacement plans are recorded when they start; resuming an interrupted replacement uses its own stage number.
 
+## 10a. Stale outputs and obsolete tasks (why neither needs machinery here)
+
+The roadmap asked for invalidating stale outputs and cancelling obsolete tasks when a plan is replaced. Both are handled by the design, not by extra code:
+
+- **Stale outputs.** A replan runs inside the same run, after the failure. Steps that COMPLETED are never changed or re-run, so their outputs cannot become stale. A failed step has no output. The steps skipped because of it never ran and are dropped from the results. The replacement plan sees the real outputs of what worked (as data) and is told not to repeat it. What a replan cannot do is change a completed step: if the right fix needs an earlier step redone differently, the replan can plan a new step that does it, but the old output stays in the results (it is not hidden, and the reply is composed from all of it).
+- **Obsolete tasks.** When a step fails, the DAG already cancels the model calls still running (`cancel_llm_on_failure`) and skips its dependents; by the time the replan starts nothing of the old plan is running. A plan RESUMED after a restart supersedes the interrupted plan atomically (PAI-ORCH-020), so the old plan can never run again.
+- **History.** Nothing is overwritten: the original plan, the replacement plan (`kind: replan`, version 2, parent = the original), the `plan.replan` note in the results, the `REPLACED_BY` edge in the causal graph and the per-attempt records (`task_attempts`, under the replacement's own stage number) all remain.
+
 ## 11. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-12 | Added; off by default |
+| 1.1 | 2026-12-12 | Section 10a: why stale-output invalidation and cancelling obsolete tasks need no extra machinery |
 
 ## 12. References
 
