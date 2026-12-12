@@ -102,6 +102,6 @@ class ChatStatus {
     );
   }
 
-  bool get isTerminal => stage == 'done' || stage == 'failed' || stage == 'completed';
+  bool get isTerminal => stage == 'done' || stage == 'failed' || stage == 'completed' || stage == 'superseded';
   bool get isFailure => stage == 'failed';
 }

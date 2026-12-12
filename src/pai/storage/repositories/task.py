@@ -168,6 +168,22 @@ class TaskRepository:
             raise TaskNotFoundError(task_id)
         return task
 
+    async def get_by_idempotency_key(
+        self, key: str, *, user_id: Optional[str] = None, session_id: Optional[str] = None,
+    ) -> Optional[Task]:
+        """The task stored under ``key`` (one indexed lookup: the column is UNIQUE), optionally only if it is this
+        user's / session's."""
+        if not key:
+            return None
+        async with self.session_factory() as session:
+            stmt = select(TaskModel).where(TaskModel.idempotency_key == key)
+            if user_id is not None:
+                stmt = stmt.where(TaskModel.user_id == user_id)
+            if session_id is not None:
+                stmt = stmt.where(TaskModel.session_id == session_id)
+            row = (await session.execute(stmt)).scalars().first()
+            return self._row_to_task(row) if row is not None else None
+
     async def list(
         self,
         *,

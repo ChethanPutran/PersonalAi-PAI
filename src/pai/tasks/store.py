@@ -47,6 +47,9 @@ class TaskStoreProtocol(Protocol):
         session_id: Optional[str] = None,
         limit: Optional[int] = None,
     ) -> List[Task]: ...
+    async def get_by_idempotency_key(
+        self, key: str, *, user_id: Optional[str] = None, session_id: Optional[str] = None,
+    ) -> Optional[Task]: ...
     async def count(
         self,
         *, status: Optional[TaskStatus] = None,
@@ -123,6 +126,16 @@ class TaskStore:
     async def delete(self, task_id: str) -> bool:
         async with self._lock:
             return self._tasks.pop(task_id, None) is not None
+
+    async def get_by_idempotency_key(
+        self, key: str, *, user_id: Optional[str] = None, session_id: Optional[str] = None,
+    ) -> Optional[Task]:
+        async with self._lock:
+            for task in self._tasks.values():
+                if (task.idempotency_key == key and (user_id is None or task.user_id == user_id)
+                        and (session_id is None or task.session_id == session_id)):
+                    return task
+        return None
 
     async def list(
         self,

@@ -63,3 +63,20 @@ async def test_migration_adds_the_column_backfills_and_keeps_the_newest_duplicat
             await c.execute(text("INSERT INTO tasks (id, status, created_at, payload, idempotency_key) "
                                  "VALUES ('x', 'created', '2026-03-01', '{}', 'r:b')"))
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_lookup_by_key_uses_the_column_and_respects_user_and_session(session_factory):
+    repo = TaskRepository(session_factory)
+    t = make("r:1")
+    t.user_id, t.session_id = "u1", "s1"
+    await repo.create(t)
+    assert (await repo.get_by_idempotency_key("r:1")).id == t.id
+    assert (await repo.get_by_idempotency_key("r:1", user_id="u1", session_id="s1")).id == t.id
+    assert await repo.get_by_idempotency_key("r:1", user_id="other") is None
+    assert await repo.get_by_idempotency_key("r:1", session_id="other") is None
+    assert await repo.get_by_idempotency_key("nope") is None and await repo.get_by_idempotency_key("") is None
+    store = TaskStore()
+    await store.create(t)
+    assert (await store.get_by_idempotency_key("r:1", user_id="u1")).id == t.id
+    assert await store.get_by_idempotency_key("r:1", user_id="x") is None
