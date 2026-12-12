@@ -22,8 +22,8 @@ pytestmark = pytest.mark.skipif(not (have_vosk and have_piper), reason="local vo
 
 
 def local_cfg(**kw) -> VoiceConfig:
-    return VoiceConfig(stt=STTProviderName.VOSK, tts=TTSProviderName.PIPER, models_dir=str(MODELS),
-                       auto_download_models=False, **kw)
+    return VoiceConfig(speech_to_text={"provider": "vosk"}, text_to_speech={"provider": "piper"},
+                       local_models={"directory": str(MODELS), "auto_download": False}, **kw)
 
 
 async def synth_16k(tts, text: str) -> bytes:
@@ -108,15 +108,15 @@ def test_download_is_restricted_to_known_hosts_and_zip_slip_is_blocked(tmp_path,
 
 def test_auto_uses_the_free_local_engines_without_an_api_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    cfg = VoiceConfig(models_dir=str(MODELS), auto_download_models=False)          # defaults = auto
-    assert (cfg.stt, cfg.tts) == (STTProviderName.AUTO, TTSProviderName.AUTO)
+    cfg = VoiceConfig(local_models={"directory": str(MODELS), "auto_download": False})          # defaults = auto
+    assert (cfg.speech_to_text.provider, cfg.text_to_speech.provider) == (STTProviderName.AUTO, TTSProviderName.AUTO)
     stt, tts = factory.create_stt(cfg), factory.create_tts(cfg)
     assert (stt.name, tts.name) == ("vosk", "piper") and stt.supports_partials
 
 
 def test_auto_prefers_openai_when_a_key_is_present(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    cfg = VoiceConfig(models_dir=str(MODELS), auto_download_models=False)
+    cfg = VoiceConfig(local_models={"directory": str(MODELS), "auto_download": False})
     assert factory.create_stt(cfg).name.startswith("openai")
     assert factory.create_tts(cfg).name.startswith("openai")
 
@@ -124,10 +124,10 @@ def test_auto_prefers_openai_when_a_key_is_present(monkeypatch):
 def test_explicit_choice_is_honoured_and_openai_without_key_explains_the_free_option(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(VoiceConfigurationError, match="vosk"):
-        factory.create_stt(VoiceConfig(stt=STTProviderName.OPENAI_REALTIME))
+        factory.create_stt(VoiceConfig(speech_to_text={"provider": "openai_realtime"}))
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")                                # key present, still local
     assert factory.create_stt(local_cfg()).name == "vosk"
-    assert factory.create_tts(VoiceConfig(tts=TTSProviderName.ESPEAK)).name == "espeak"
+    assert factory.create_tts(VoiceConfig(text_to_speech={"provider": "espeak"})).name == "espeak"
 
 
 def test_any_other_engine_can_be_plugged_in_by_name():

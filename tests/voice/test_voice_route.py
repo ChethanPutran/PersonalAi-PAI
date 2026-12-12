@@ -176,17 +176,16 @@ def test_voice_unavailable_is_reported_cleanly():
 
 
 def test_service_build_never_raises_and_falls_back_to_free_engines_without_a_key(monkeypatch, tmp_path):
-    from pai.config.models.voice import STTProviderName, TTSProviderName
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     # Explicitly OpenAI but no key: voice is reported unavailable (and the reason says how to fix it).
-    svc = VoiceService.build(VoiceConfig(stt=STTProviderName.OPENAI_REALTIME), runner=object())
+    svc = VoiceService.build(VoiceConfig(speech_to_text={"provider": "openai_realtime"}), runner=object())
     assert not svc.available and "API key" in svc.unavailable_reason and "vosk" in svc.unavailable_reason
     # Default "auto" with no key: the free local engines take over (when installed + models present).
     svc = VoiceService.build(
-        VoiceConfig(stt=STTProviderName.FAKE, tts=TTSProviderName.FAKE), runner=object())
+        VoiceConfig(speech_to_text={"provider": "fake"}, text_to_speech={"provider": "fake"}), runner=object())
     assert svc.available
     # Nothing usable at all (missing models, downloads off): still no exception.
-    svc = VoiceService.build(VoiceConfig(models_dir=str(tmp_path), auto_download_models=False), runner=object())
+    svc = VoiceService.build(VoiceConfig(local_models={"directory": str(tmp_path), "auto_download": False}), runner=object())
     assert not svc.available and svc.unavailable_reason
 
 

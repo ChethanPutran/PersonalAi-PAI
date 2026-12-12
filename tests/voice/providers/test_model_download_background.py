@@ -61,7 +61,8 @@ def test_service_starts_unavailable_then_turns_on_when_the_model_arrives(tmp_pat
     monkeypatch.setattr(local_models, "_download", _fake_download(release, calls))
     monkeypatch.setattr("pai.voice.providers.factory.create_tts", lambda c, **k: object())
     monkeypatch.setattr("pai.voice.providers.vosk_stt.VoskSTT", lambda path: ("stt", path), raising=False)
-    cfg = VoiceConfig(stt="vosk", tts="piper", models_dir=str(tmp_path), vosk_model="vosk-model-x", auto_download_models=True)
+    cfg = VoiceConfig(speech_to_text={"provider": "vosk", "vosk": {"model": "vosk-model-x"}}, text_to_speech={"provider": "piper"},
+                      local_models={"directory": str(tmp_path), "auto_download": True})
     svc = VoiceService.build(cfg, runner=object())
     assert svc.stt is None and "downloading" in svc._reason
     release.set()
@@ -75,7 +76,8 @@ def test_failed_download_is_reported_not_raised(tmp_path, monkeypatch):
     def boom(url, dest):
         raise RuntimeError("network down")
     monkeypatch.setattr(local_models, "_download", boom)
-    cfg = VoiceConfig(stt="vosk", tts="espeak", models_dir=str(tmp_path), vosk_model="vosk-model-x", auto_download_models=True)
+    cfg = VoiceConfig(speech_to_text={"provider": "vosk", "vosk": {"model": "vosk-model-x"}}, text_to_speech={"provider": "espeak"},
+                      local_models={"directory": str(tmp_path), "auto_download": True})
     svc = VoiceService.build(cfg, runner=object())
     deadline = time.monotonic() + 5
     while "failed" not in svc._reason and time.monotonic() < deadline:

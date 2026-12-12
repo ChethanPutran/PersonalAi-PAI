@@ -140,9 +140,9 @@ def test_an_empty_registry_has_nothing_to_compare_with():
 def test_the_shipped_config_selects_models_the_registry_knows_for_the_voice_roles():
     r = load_registry(SHIPPED)
     cfg = yaml.safe_load((REPO / "config" / "config.yaml").read_text())
-    a = cfg["voice"]["airouter"]
-    assert r.stt_price(a["stt_model"]) is not None and r.tts_price(a["tts_model"]) is not None
-    assert a["stt_cost_per_minute_usd"] is None and a["tts_cost_per_1k_chars_usd"] is None      # prices come from models.yaml
+    stt, tts = cfg["voice"]["speech_to_text"]["airouter"], cfg["voice"]["text_to_speech"]["airouter"]
+    assert r.stt_price(stt["model"]) is not None and r.tts_price(tts["model"]) is not None
+    assert stt["cost_per_minute_usd"] is None and tts["cost_per_1k_chars_usd"] is None      # prices come from models.yaml
     assert cfg["models_file"] == "config/models.yaml"
 
 

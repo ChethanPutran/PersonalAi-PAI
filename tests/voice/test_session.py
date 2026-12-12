@@ -247,6 +247,27 @@ async def test_silence_or_unintelligible_audio_starts_no_turn():
     await harness.session.close()
 
 
+async def test_stt_failure_is_reported_to_the_client_not_swallowed():
+    from pai.voice.providers.errors import VoiceProviderError
+
+    class BrokenSTT(FakeSTT):
+        async def open(self, *, sample_rate, language):
+            stream = await super().open(sample_rate=sample_rate, language=language)
+
+            async def boom():
+                raise VoiceProviderError("the speech server answered HTTP 404")
+            stream.finish = boom
+            return stream
+    harness = Harness(stt=BrokenSTT(["hello"]))
+    await harness.session.start()
+    await harness.say()
+    await harness.settle(0.3)
+    errors = [e for e in harness.of(ErrorEvent) if e.code == "stt_failed"]
+    assert errors and "HTTP 404" in errors[0].message
+    assert harness.runner.calls == [] and not harness.of(TranscriptFinal)
+    await harness.session.close()
+
+
 async def test_tts_failure_does_not_break_the_text_reply():
     class BrokenTTS(FakeTTS):
         async def synthesize(self, text, *, voice=None, language=None):

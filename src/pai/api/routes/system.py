@@ -165,7 +165,7 @@ async def models_registry(context: PAIAppContext = Depends(get_app_context)):
 # ---- settings editor ------------------------------------------------------------------------------------------
 
 class SettingsChange(BaseModel):
-    """`set`: {"voice.airouter.voice": "nova", "llm_routes": {...}}; `reset`: dotted paths to take back to config.yaml."""
+    """`set`: {"voice.text_to_speech.piper.voice": "en_US-ryan-medium", "llm_routes": {...}}; `reset`: dotted paths to take back to config.yaml."""
     set: Dict[str, Any] = Field(default_factory=dict, max_length=500)
     reset: List[str] = Field(default_factory=list, max_length=500)
 

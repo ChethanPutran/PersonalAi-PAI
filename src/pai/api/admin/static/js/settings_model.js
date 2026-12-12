@@ -8,7 +8,9 @@
 
 const MAX_DEPTH = 8;
 
-const titleCase = (s) => String(s).replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+const ACRONYMS = { api: 'API', usd: '(USD)', stt: 'STT', tts: 'TTS', url: 'URL', ai: 'AI', id: 'ID' };
+const titleCase = (s) => String(s).replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
+  .replace(/\b\w+\b/g, (w) => ACRONYMS[w.toLowerCase()] || w);
 
 /** Follow $ref / allOf / anyOf(+null) to the real node. Siblings of a $ref (description, default) win. */
 export function resolve(schema, node) {
@@ -54,6 +56,8 @@ export function resolve(schema, node) {
 
 function kindOf(schema, node) {
   if (node.__union) return { kind: 'json' };
+  // a string with a labelled list of usual values ([{value, label}]): a dropdown that also takes any other value ("Custom...")
+  if (node.type === 'string' && Array.isArray(node['x-choices']) && node['x-choices'].length) return { kind: 'choice', options: node['x-choices'] };
   if (Array.isArray(node.enum)) return { kind: node['x-open-enum'] ? 'combo' : 'enum', options: node.enum };   // open enum: any value is valid, the list is suggestions
   if (node.const !== undefined) return { kind: 'enum', options: [node.const] };
   switch (node.type) {
@@ -73,15 +77,18 @@ function kindOf(schema, node) {
 
 function build(schema, node, path, secrets, depth) {
   const { node: n, nullable } = resolve(schema, node);
-  const label = titleCase(path.split('.').pop());
+  const label = n['x-label'] || titleCase(path.split('.').pop());
   const description = n.description || '';
-  if (secrets.has(path)) return { path, label, description, kind: 'secret', secret: true, nullable };
+  // `x-visible-when`: [{ path, in: [values] }, ...] (OR). The section/field is shown only while one condition holds, e.g. an
+  // engine's settings only while that engine is the selected provider.
+  const visibleWhen = Array.isArray(n['x-visible-when']) ? n['x-visible-when'] : undefined;
+  if (secrets.has(path)) return { path, label, description, kind: 'secret', secret: true, nullable, visibleWhen };
   if (n.properties && depth < MAX_DEPTH && !n.__union) {
     const children = Object.entries(n.properties).map(([k, v]) => build(schema, v, `${path}.${k}`, secrets, depth + 1));
-    return { path, label, description, kind: 'group', children };
+    return { path, label, description, kind: 'group', children, visibleWhen };
   }
   const { kind, options, itemKind } = kindOf(schema, n);
-  const f = { path, label, description, kind, nullable, secret: false, default: n.default };
+  const f = { path, label, description, kind, nullable, secret: false, default: n.default, visibleWhen };
   if (options) f.options = options;
   if (itemKind) f.itemKind = itemKind;
   if (kind === 'int' || kind === 'number') {
@@ -177,6 +184,7 @@ export function parseInput(field, raw) {
       try { return typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { fail(`not valid JSON: ${e.message}`); }
       return undefined;
     }
+    case 'choice':
     case 'combo':
     case 'string':
     default:
@@ -281,3 +289,19 @@ const SECTION_ICONS = {
   managed_servers: 'devices', features: 'sliders', prompts: 'edit', secrets: 'lock',
 };
 export function sectionIcon(key) { return SECTION_ICONS[key] || 'sliders'; }
+
+
+/** Is a field/section shown? `valueOf(path)` gives the value a setting has right now (edited or saved). No condition = shown. */
+export function isVisible(node, valueOf) {
+  const conds = node && node.visibleWhen;
+  if (!Array.isArray(conds) || !conds.length) return true;
+  return conds.some((c) => (c.in || []).map(String).includes(String(valueOf(c.path))));
+}
+
+/** Every setting path some section's visibility depends on (changing one of them must redraw the form). */
+export function controllingPaths(children) {
+  const out = new Set();
+  const walk = (list) => { for (const c of list) { for (const cond of c.visibleWhen || []) out.add(cond.path); if (c.kind === 'group') walk(c.children); } };
+  walk(children);
+  return out;
+}

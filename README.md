@@ -230,7 +230,7 @@ uv run pai-validate-config      # check the YAML files without starting the serv
   own figures at `GET /account/usage`.
 - **Voice.** Configure engines under `voice:`. STT: `airouter`, `openai_realtime`, `openai_batch`, `vosk` (offline),
   `auto`. TTS: `airouter`, `openai`, `piper` (offline), `espeak`, `auto`. Offline engines: `uv sync --extra voice-local`.
-  AIRouter speech uses the models and prices in `voice.airouter` and `models.yaml`. Wire protocol:
+  AIRouter speech uses the models and prices in `voice.speech_to_text.airouter` / `voice.text_to_speech.airouter` and `models.yaml`. Wire protocol:
   [`src/pai/voice/README.md`](src/pai/voice/README.md).
 - **Admin panel and reload.** Settings edits are validated with the real config model and saved to `overrides.yaml`.
   `POST /system/reload` applies models/routes/prices, voice, starting credits and history retention to the running

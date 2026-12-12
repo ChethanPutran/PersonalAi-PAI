@@ -17,7 +17,7 @@ test('every section of the config appears and every leaf has a usable control', 
   const all = tree.flatMap((s) => leaves(s.children));
   assert.ok(all.length > 150, `only ${all.length} settings`);
   for (const f of all) {
-    assert.ok(['bool', 'int', 'number', 'string', 'enum', 'combo', 'multi', 'list', 'json', 'secret'].includes(f.kind), `${f.path}: ${f.kind}`);
+    assert.ok(['bool', 'int', 'number', 'string', 'enum', 'choice', 'combo', 'multi', 'list', 'json', 'secret'].includes(f.kind), `${f.path}: ${f.kind}`);
     if (f.kind === 'enum' || f.kind === 'multi') assert.ok(f.options.length > 0, `${f.path} has no options`);
   }
 });
@@ -27,10 +27,22 @@ test('enum settings are dropdowns with exactly the allowed values', needsSchema,
   const byPath = Object.fromEntries(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
   assert.equal(byPath['llm_provider.provider'].kind, 'enum');
   assert.ok(byPath['llm_provider.provider'].options.includes('airouter'));
-  assert.deepEqual(byPath['voice.stt'].options.sort(), ['airouter', 'auto', 'fake', 'openai_batch', 'openai_realtime', 'vosk', 'whisper_server']);
+  assert.deepEqual(byPath['voice.speech_to_text.provider'].options.sort(), ['airouter', 'auto', 'fake', 'openai_batch', 'openai_realtime', 'vosk', 'whisper_server']);
   assert.equal(byPath['prompts.guard.mode'] ? byPath['prompts.guard.mode'].kind : 'enum', 'enum');
   assert.equal(byPath['plugins.plugin_artifact_store'].kind, 'enum');
   assert.equal(byPath['devices.allowed_architectures']?.kind ?? 'multi', 'multi');
+});
+
+test('the Piper voice is a labelled dropdown that still accepts any other voice name', needsSchema, () => {
+  const tree = fieldsOf(real.schema, real.secret_paths);
+  const f = Object.fromEntries(tree.flatMap((s) => leaves(s.children)).map((x) => [x.path, x]))['voice.text_to_speech.piper.voice'];
+  assert.equal(f.kind, 'choice');
+  const ids = f.options.map((o) => o.value);
+  assert.ok(ids.includes('en_US-ryan-medium') && ids.includes('en_US-lessac-medium'));
+  assert.ok(f.options.every((o) => o.label && /male|female/.test(o.label)));
+  assert.equal(parseInput(f, 'en_US-someone-new-medium'), 'en_US-someone-new-medium');   // not limited to the list
+  assert.equal(parseInput(f, 'en_US-ryan-high'), 'en_US-ryan-high');
+  assert.equal(toInput(f, 'en_US-ryan-high'), 'en_US-ryan-high');
 });
 
 test('a setting that accepts any model id is a free-text combo with suggestions, not a closed dropdown', needsSchema, () => {
@@ -57,7 +69,7 @@ test('booleans, bounded numbers, lists and free-form maps get the right controls
 test('secrets are locked, never editable', needsSchema, () => {
   const tree = fieldsOf(real.schema, real.secret_paths);
   const by = Object.fromEntries(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
-  for (const p of ['redis.password', 'llm_provider.api_key', 'voice.airouter.api_key']) { assert.equal(by[p].kind, 'secret', p); assert.equal(by[p].secret, true); }
+  for (const p of ['redis.password', 'llm_provider.api_key', 'voice.speech_to_text.airouter.api_key']) { assert.equal(by[p].kind, 'secret', p); assert.equal(by[p].secret, true); }
   assert.ok(!Object.keys(by).some((p) => p.startsWith('secrets')));
 });
 
@@ -128,4 +140,40 @@ test('resolve follows refs, nullable unions and keeps sibling defaults', () => {
   const r = resolve(schema, { anyOf: [{ $ref: '#/$defs/Mode' }, { type: 'null' }], default: 'a' });
   assert.equal(r.nullable, true); assert.deepEqual(r.node.enum, ['a', 'b']); assert.equal(r.node.default, 'a');
   assert.equal(resolve(schema, { anyOf: [{ type: 'string' }, { type: 'array' }] }).node.__union, true);
+});
+
+// ---------- voice: each engine's settings sit with its provider and show only while it is selected ------------------
+test('voice engines are grouped per provider and shown only for the selected one', needsSchema, async () => {
+  const { isVisible, controllingPaths } = await import('../../../src/pai/api/admin/static/js/settings_model.js');
+  const tree = fieldsOf(real.schema, real.secret_paths);
+  const voice = tree.find((s) => s.key === 'voice');
+  const group = (list, key) => list.find((c) => c.path.endsWith(`.${key}`));
+  const stt = group(voice.children, 'speech_to_text'), tts = group(voice.children, 'text_to_speech');
+  assert.equal(stt.label, 'Speech-to-text (listening)');
+  assert.equal(stt.children[0].path, 'voice.speech_to_text.provider');          // the provider comes first, then its engines
+  assert.equal(tts.children[0].path, 'voice.text_to_speech.provider');
+  const engines = (g) => g.children.filter((c) => c.kind === 'group').map((c) => c.path.split('.').pop());
+  assert.deepEqual(engines(stt).sort(), ['airouter', 'openai', 'vosk', 'whisper']);
+  assert.deepEqual(engines(tts).sort(), ['airouter', 'espeak', 'openai', 'piper']);
+
+  const state = { 'voice.speech_to_text.provider': 'whisper_server', 'voice.text_to_speech.provider': 'piper' };
+  const shown = (g) => engines(g).filter((e) => isVisible(group(g.children, e), (p) => state[p]));
+  assert.deepEqual(shown(stt), ['whisper']);
+  assert.deepEqual(shown(tts), ['piper']);
+  state['voice.speech_to_text.provider'] = 'openai_realtime'; state['voice.text_to_speech.provider'] = 'espeak';
+  assert.deepEqual(shown(stt), ['openai']);
+  assert.deepEqual(shown(tts), ['espeak']);
+  state['voice.speech_to_text.provider'] = 'auto'; state['voice.text_to_speech.provider'] = 'fake';
+  assert.deepEqual(shown(stt), []);                                             // auto/fake have no settings of their own
+  assert.deepEqual(shown(tts), []);
+
+  const offline = group(voice.children, 'local_models');                       // shared by Vosk and Piper: shown for either
+  assert.ok(isVisible(offline, () => 'vosk') && !isVisible(offline, () => 'whisper_server'));
+  assert.ok(controllingPaths(voice.children).has('voice.speech_to_text.provider'));
+
+  const all = leaves(voice.children);
+  const key = all.find((f) => f.path === 'voice.speech_to_text.openai.api_key');
+  assert.equal(key.kind, 'secret');                                             // keys stay in .env, with their own place per engine
+  assert.equal(all.find((f) => f.path === 'voice.speech_to_text.airouter.cost_per_minute_usd').label, 'Cost per minute (USD)');
+  assert.equal(all.find((f) => f.path === 'voice.text_to_speech.openai.api_base').label, 'API base');
 });

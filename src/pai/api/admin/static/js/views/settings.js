@@ -6,13 +6,13 @@ import { icon } from '../icons.js';
 import { get, post, api } from '../api.js';
 import { btn, busy, toast, confirmDialog, errorState, pageHead, callout, skeletonRows } from '../ui.js';
 import { modelPicker, describe } from '../model_picker.js';
-import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, providerPreset, readView, writeView, sectionIcon } from '../settings_model.js';
+import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, providerPreset, readView, writeView, sectionIcon, isVisible, controllingPaths } from '../settings_model.js';
 
 const RISKY = ['security.', 'api.', 'admin.', 'database.', 'redis.'];
 
 export async function mount(container, ctx) {
   let alive = true;
-  let snap = null; let tree = []; let fields = new Map();          // path -> field
+  let snap = null; let tree = []; let fields = new Map(); let controlPaths = new Set();          // path -> field; settings that decide which sections are shown
   let start = {};                                                  // path -> value the form started from
   let edits = {}; let resets = new Set(); let clientErrors = {}; let serverErrors = {};
   let section = null; let query = ''; let lastReload = null;
@@ -38,6 +38,7 @@ export async function mount(container, ctx) {
       try { models = (await get('/system/models')).llm || []; suggestions = models.map((m) => m.name); } catch { models = []; suggestions = []; }     // optional
       tree = fieldsOf(snap.schema, snap.secret_paths);
       fields = new Map(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
+      controlPaths = controllingPaths(tree.flatMap((s) => s.children));
       start = {};
       for (const f of fields.values()) if (!f.secret) start[f.path] = effective(f, snap);
       const remembered = !section ? readView(sessionStorage, tree.map((s) => s.key)) : null;      // first load of this view: back where the person was
@@ -102,6 +103,7 @@ export async function mount(container, ctx) {
         if (sameValue(value, start[f.path])) delete edits[f.path]; else edits[f.path] = value;
       } catch (e) { clientErrors[f.path] = e.message; }
       updateRow(f);
+      if (controlPaths.has(f.path)) renderBody();                  // e.g. choosing another provider swaps the sections shown under it
     };
     if (f.kind === 'secret') {
       return h('div', { class: 'secret-box' }, icon('lock'), h('input', { class: 'input', id, disabled: true, value: '••••••••', 'aria-label': `${f.label} (secret)` }),
@@ -114,6 +116,21 @@ export async function mount(container, ctx) {
         f.nullable || cur === undefined || cur === null ? h('option', { value: '' }, '(not set)') : null,
         orphan ? h('option', { value: String(cur), selected: true }, `${cur} (current)`) : null,
         f.options.map((o) => h('option', { value: String(o), selected: String(o) === String(cur) }, String(o))));
+    }
+    if (f.kind === 'choice') {
+      const CUSTOM = '__custom__', known = f.options.map((o) => String(o.value));
+      const curS = cur === undefined || cur === null ? '' : String(cur);
+      const orphan = curS !== '' && !known.includes(curS);              // never show a different value than the real one
+      const text = h('input', { class: 'input', id: `${id}-custom`, value: curS, placeholder: 'a name the provider publishes, e.g. en_US-ryan-medium',
+        autocomplete: 'off', spellcheck: 'false', oninput: (e) => onValue(e.target.value) });
+      text.hidden = true;
+      const sel = h('select', { class: 'select', id, onchange: (e) => {
+        if (e.target.value === CUSTOM) { text.hidden = false; text.focus(); } else { text.hidden = true; onValue(e.target.value); } } },
+        f.nullable || curS === '' ? h('option', { value: '' }, '(not set)') : null,
+        orphan ? h('option', { value: curS, selected: true }, `${curS} (current)`) : null,
+        f.options.map((o) => h('option', { value: String(o.value), selected: String(o.value) === curS }, o.label)),
+        h('option', { value: CUSTOM }, 'Custom name…'));
+      return h('div', { class: 'choice' }, sel, text);
     }
     if (f.kind === 'combo') return modelInput({ id, value: toInput(f, cur), options: f.options, onChange: onValue });
     if (f.path === 'llm_routes') return routesControl(id, cur, onValue);
@@ -222,12 +239,17 @@ export async function mount(container, ctx) {
     if (cur) { if (cur.offsetLeft < nav.scrollLeft) nav.scrollLeft = cur.offsetLeft - 8; else if (cur.offsetLeft + cur.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = cur.offsetLeft + cur.offsetWidth - nav.clientWidth + 8; }
   }
 
+  /** The value a setting has right now (edited, else saved, else default): what a section's `x-visible-when` looks at. */
+  const valueNow = (path) => { const f = fields.get(path); return f ? current(f) : undefined; };
   function renderGroup(children, depth) {
     const out = [];
     for (const c of children) {
+      // a section that belongs to another provider than the selected one is hidden; searching shows it, marked as not in use
+      const inactive = !isVisible(c, valueNow);
+      if (inactive && !query) continue;
       if (c.kind === 'group') {
         const inner = renderGroup(c.children, depth + 1);
-        if (inner.length) out.push(h('div', { class: 'set-group' }, h('h4', {}, c.label, h('code', { class: 'set-path' }, c.path)), c.description ? h('p', { class: 'faint' }, c.description) : null, ...inner));
+        if (inner.length) out.push(h('div', { class: `set-group${inactive ? ' inactive' : ''}` }, h('h4', {}, c.label, inactive ? h('span', { class: 'faint' }, ' (not the selected provider)') : null, h('code', { class: 'set-path' }, c.path)), c.description ? h('p', { class: 'faint' }, c.description) : null, ...inner));
       } else if (matches(c, query)) out.push(buildRow(c));
     }
     return out;

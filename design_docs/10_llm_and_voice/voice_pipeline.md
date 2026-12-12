@@ -53,7 +53,7 @@ sentence to approve a risky action.
 STT: `openai_realtime`, `openai_batch`, `airouter`, `vosk` (free, local), `fake`. TTS: `openai`, `airouter` (whole WAV per sentence), `piper`,
 `espeak`, `fake`. `auto` picks OpenAI when a key exists, otherwise the local engines. `VoiceService.build` never raises: failures
 leave voice "unavailable" with a reason. `reload()` swaps providers on a settings reload and closes the old ones after 120 s.
-Local models download once into `voice.models_dir` (only from alphacephei.com and huggingface.co over HTTPS per the package README; the
+Local models download once into `voice.local_models.directory` (only from alphacephei.com and huggingface.co over HTTPS per the package README; the
 download code was not read line by line).
 
 ### 3.4 Per-user microphone tuning (2026-12-12)
@@ -67,12 +67,12 @@ download code was not read line by line).
 - Tests: `tests/voice/test_vad_presets.py`; `frontend/test/voice/voice_tuning_test.dart` (written but NOT run: no Flutter SDK on this machine).
 ### 3.5 Self-hosted Whisper and voice health (2026-12-12)
 
-- `voice.stt: whisper_server` (`voice.whisper.{api_base, model, api_key, timeout_seconds}`) is `OpenAIBatchSTT` pointed at the `pai-whisper`
+- `voice.speech_to_text.provider: whisper_server` (`voice.speech_to_text.whisper.{api_base, model, api_key, timeout_seconds}`) is `OpenAIBatchSTT` pointed at the `pai-whisper`
   compose service (profile `whisper` in `compose.dev.yaml`: an OpenAI-compatible faster-whisper server, default image
   `ghcr.io/speaches-ai/speaches:latest-cuda`, pinned to GPU `${WHISPER_GPU:-1}`, model cache volume `pai-whisper-cache`, not published on the host).
-  One request per utterance, no partial captions, no per-minute cost. The image, its `/health` path and cache directory were written from memory of
+  The final text is one request per utterance; live captions (`voice.speech_to_text.whisper.partial_interval_seconds`, default 1.5, 0 = off) re-transcribe the audio so far (utterances up to 30 s, about 0.7 s per call on the A6000, never counted as billed audio, a failing caption is skipped), no per-minute cost. The image, its `/health` path and cache directory were written from memory of
   the project and NOT run here: check them on first `docker compose --profile whisper up`.
-- Shipped default is now the free local pair: `stt: vosk` with `vosk-model-en-us-0.22` (large, 1.8 GB, downloaded on first use into `models_dir`,
+- Shipped default is now the free local pair: `speech_to_text.provider: vosk` with `vosk-model-en-us-0.22` (large, 1.8 GB, downloaded on first use into `local_models.directory`,
   on the `pai-data` volume) and `tts: piper`. AIRouter settings stay in the file for switching back.
 - `GET /admin/voice` (`pai/voice/health.py`, admin only, read-only, no keys): chosen engines, whether voice can start (and why not), live sessions,
   local model files (present, size) and, for `whisper_server`, one 3 s probe of the server's `/health`. Shown as the Voice card on the admin Resources page.
@@ -147,6 +147,13 @@ did not change that: **no live provider session was run**.
 | 2026-12-12 | 1.2 | Per-user VAD sensitivity and pause (`vad_sensitivity`, `vad_pause`) | Users in noisy rooms or with slow speech need their own setting |
 | 2026-12-12 | 1.3 | Wake-word catalog, custom-word requests, settings UI, on-device openWakeWord detector | Hands-free start of a voice session |
 | 2026-12-12 | 1.4 | Missing local models (Vosk, Piper) download on a background thread; `VoiceModelPending`; the service starts unavailable and rebuilds itself when the download ends; stale `.part` files removed | Server start-up blocked on a 1.8 GB download (ISS-0220) |
+| 2026-12-12 | 1.5 | Mic button in the user web chat (`api/user/chat.html`): hands-free session over `WS /voice/stream` (capture by AudioWorklet, downsampled to `input_sample_rate`, queued PCM playback dropped on `assistant.interrupted`, captions and replies shown as chat bubbles in the same chat session). Hidden when the browser has no `getUserMedia`/`AudioWorklet`; needs https or localhost. Verified by syntax check and page served only, not with a real microphone | Web chat had no voice entry point |
+| 2026-12-12 | 1.6 | `pai-https` Caddy service in `compose.yaml` / `compose.dev.yaml` (`docker/Caddyfile`, `tls internal`, `default_sni` so IP URLs work, port 8443, `docs/https.md`) | Web chat voice needs a secure context; the site was opened over `http://<lan-ip>:8000` |
+| 2026-12-12 | 1.7 | A failed batch STT call (HTTP error, timeout) raises `VoiceProviderError`; the session emits `stt_failed` to the client; `voice.whisper.timeout_seconds` 30 -> 120; the Whisper model must be installed once (ISS-0223); `espeak` added to the backend image | Web chat showed "Listening…" forever when the speech server failed |
+| 2026-12-12 | 1.8 | Live captions for `whisper_server`: `OpenAIBatchSTT(partial_interval=...)` re-transcribes the buffer while the user talks and the web chat shows it in the status line; `voice.whisper.partial_interval_seconds` | Whisper gave no partial text, so the user saw only "Listening…" |
+| 2026-12-12 | 1.9 | `voice.piper_voice` is a labelled dropdown in admin Settings (`config/models/voice_catalog.py`: 21 checked Piper voices, male and female, US and British; schema key `x-choices`, editor kind `choice` with a "Custom name…" entry; any other name still validates and an unlisted current value shows as "(current)") | Changing the voice meant knowing Piper's file names |
+| 2026-12-12 | 2.0 | **Voice config restructured** (breaking, no migration: the old flat keys are rejected as unknown): `voice.speech_to_text` and `voice.text_to_speech` each hold `provider` plus one block per engine (`openai`, `airouter`, `whisper`, `vosk` / `openai`, `airouter`, `piper`, `espeak`, each with its own `api_base`/`api_key`/`model`/`voice`), `voice.local_models` {directory, auto_download} for Vosk and Piper; new `espeak.voice`; admin Settings shows only the block of the selected provider (schema `x-visible-when`, `x-label`) and redraws when the provider changes. Saved overrides must use the new keys (a flat `voice.stt` in `overrides.yaml` stops startup) | Voice settings were one long flat list; users could not tell which belonged to the chosen engine |
+| 2026-12-12 | 2.1 | **Per-user voice settings on the web Settings page** (new "Voice" section). (a) Assistant voice: `GET/PUT /voice/voices`, `POST /voice/voices/sample` (`pai/voice/user_voice.py`); the choice is stored in `users.voice_prefs` (JSON, new column added by `upgrade_schema`) and used by `/voice/stream` unless `session.start.voice` is given. `PiperTTS` now holds several voices (`piper.max_loaded_voices`, LRU; only catalog names are ever loaded or downloaded; a voice still downloading falls back to the default and the sample route answers 202). Admin switch `text_to_speech.user_can_choose_voice`; samples only for the local engines (paid engines would cost money per click), 1.5 s per-user rate limit. (b) Microphone sensitivity and pause length are kept in the browser (`voice-prefs.js`, `localStorage`) and sent in `session.start` as `vad_sensitivity` / `vad_pause`. (c) Wake words: the page lists `GET /voice/wake-words` and sends custom-phrase requests; detection still runs in the PAI app, not the browser. Tests: `tests/voice/test_user_voice.py`, `tests/admin/js/voice_prefs.test.mjs` | Users could not choose how PAI sounds or tune the microphone from the web |
 
 ## 8. Deep audit 2026-12-11
 

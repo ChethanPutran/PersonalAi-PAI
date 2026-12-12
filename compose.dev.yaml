@@ -14,7 +14,7 @@
 # llm-server (profile llm-local, off by default): vLLM on GPU ${LLM_GPU:-0}; settings in .env: LLM_MODEL, LLM_GPU,
 # LLM_MAX_LEN, LLM_GPU_UTIL, LLM_THINKING (server default for Qwen3 thinking, false), HF_TOKEN, LLM_API_KEY. The backend reaches it at http://llm-server:8000/v1, the host at
 # http://localhost:8001/v1 (set llm_provider.provider: local and base_url in config/overrides.yaml).
-#   docker compose -f compose.dev.yaml --profile whisper up -d pai-whisper   # GPU speech-to-text (voice.stt: whisper_server), GPU ${WHISPER_GPU:-1}
+#   docker compose -f compose.dev.yaml --profile whisper up -d pai-whisper   # GPU speech-to-text (voice.speech_to_text.provider: whisper_server), GPU ${WHISPER_GPU:-1}
 services:
   # PostgreSQL main database (image built from docker/Dockerfile.database). Not published on the host; the backend
   # reaches it as pai-database:5432. The password is DATABASE__PASSWORD from .env (the same value the backend uses).
@@ -191,9 +191,11 @@ services:
     profiles: [llm-local]
 
   # Self-hosted speech-to-text (faster-whisper behind an OpenAI-compatible /v1/audio/transcriptions) on ONE GPU. Used by
-  # voice.stt: whisper_server (voice.whisper.api_base http://pai-whisper:8000/v1). Not published on the host.
+  # voice.speech_to_text.provider: whisper_server (voice.speech_to_text.whisper.api_base http://pai-whisper:8000/v1). Not published on the host.
   # Env (.env): WHISPER_GPU (default 1: GPUs 0 and 3 are full of vLLM), WHISPER_IMAGE. Needs the NVIDIA container toolkit.
-  # The model named in voice.whisper.model is downloaded on its first request into the pai-whisper-cache volume.
+  # The model named in voice.speech_to_text.whisper.model is NOT downloaded on a request (404 "not installed locally"): install it once with
+  # docker exec pai-backend python -c "import urllib.request as u;u.urlopen(u.Request('http://pai-whisper:8000/v1/models/Systran/faster-whisper-large-v3',data=b'',method='POST'),timeout=1800)"
+  # (it is kept in the pai-whisper-cache volume).
   pai-whisper:
     image: ${WHISPER_IMAGE:-ghcr.io/speaches-ai/speaches:latest-cuda}
     container_name: pai-whisper
@@ -217,6 +219,24 @@ services:
     restart: unless-stopped
     profiles: [whisper]
 
+  # HTTPS in front of the backend (Caddy, private CA). Open https://<PAI_HTTPS_HOST>:${PAI_HTTPS_PORT:-8443};
+  # needed for the microphone in the web chat. Trust the root certificate once: docs/https.md.
+  pai-https:
+    image: caddy:2
+    container_name: pai-https
+    restart: unless-stopped
+    depends_on: [pai-backend]
+    ports: ["${PAI_HTTPS_PORT:-8443}:443"]
+    environment:
+      PAI_HTTPS_HOST: ${PAI_HTTPS_HOST:-localhost}
+      PAI_PORT: ${PAI_PORT:-8000}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - pai-https-data:/data
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
+
 volumes:
   pai-whisper-cache:
     name: pai-whisper-cache
@@ -224,6 +244,8 @@ volumes:
     name: personalai-pai_pai-db-data
   pai-device:
     name: pai-device
+  pai-https-data:
+    name: pai-https-data
   pai-data:
     name: personalai-pai_pai-data
   pai-logs:

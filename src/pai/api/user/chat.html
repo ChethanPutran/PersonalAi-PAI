@@ -117,6 +117,12 @@ mark.hit.cur{background:rgba(255,150,0,.65);outline:1px solid rgba(255,150,0,.9)
 .box:focus-within{border-color:var(--acc)}
 textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;padding:6px 0;line-height:1.5}
 .send{border-radius:11px;min-width:44px;height:40px}
+.mic{border-radius:11px;width:40px;height:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.mic.on{background:var(--acc);border-color:var(--acc);color:var(--on);animation:micpulse 1.6s ease-in-out infinite}
+.mic.hear{box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 35%,transparent)}
+@keyframes micpulse{50%{opacity:.78}}
+@media(prefers-reduced-motion:reduce){.mic.on{animation:none}}
+.live{max-width:780px;margin:0 auto 6px;color:var(--mut);font-size:.88rem;min-height:1.3em;text-align:center}
 .cmds{max-width:780px;margin:0 auto 6px;background:var(--card);border:1px solid var(--bd);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.15);overflow:hidden}
 .cmds button{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left;border:0;background:none;padding:9px 14px;cursor:pointer}
 .cmds button[aria-selected=true],.cmds button:hover{background:var(--bg)}
@@ -178,8 +184,10 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
     <div class="composer">
       <div class="banner" id="banner" hidden role="alert"></div>
       <div class="cmds" id="cmds" role="listbox" aria-label="Slash commands" hidden></div>
+      <div class="live" id="live" aria-live="polite" hidden></div>
       <form class="box" id="form">
         <textarea id="input" rows="1" placeholder="Ask PAI to do something, or type / for commands" aria-label="Message" maxlength="8000"></textarea>
+        <button class="btn mic" id="mic" type="button" aria-label="Start voice conversation" aria-pressed="false" title="Talk to PAI"><svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         <button class="btn primary send" id="send" type="submit" aria-label="Send">Send</button>
       </form>
       <div class="fine">PAI can run actions on your devices. Risky ones ask for approval.</div>
@@ -188,6 +196,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 </div>
 
 <script src="/web-device.js"></script>
+<script src="/voice-prefs.js"></script>
 <script>
 "use strict";
 const API = "/api/v1", TOKEN_KEY = "pai.settings.token";
@@ -328,7 +337,7 @@ function renderList(){
 }
 function refreshList(){ if (searchTerm) runSearch(); else renderList(); }
 async function loadSessions(){ try { sessions = await api("/chat/sessions?limit=100"); renderList(); } catch (e) { showBanner(e.message); } }
-async function openSession(id, term){
+async function openSession(id, term){ if (typeof voiceStop === "function") voiceStop();
   if (busy) return;
   closeSide(); showBanner("");
   try {
@@ -341,7 +350,7 @@ async function openSession(id, term){
     if (term) openFind(term); else if (!$("find").hidden) highlightThread($("fq").value.trim());
   } catch (e) { showBanner(e.message); }
 }
-function newChat(){
+function newChat(){ if (typeof voiceStop === "function") voiceStop();
   if (busy) return;
   closeFind(); sessionId = null; setTitle(""); history.replaceState(null, "", location.pathname);
   hello(); renderList(); closeSide(); showBanner(""); $("input").focus();
@@ -517,6 +526,109 @@ function pickCmd(c){
   if (!c.usage.includes("[")) { $("cmds").hidden = true; }
 }
 function runUi(text){ if (text.trim().toLowerCase() === "/new") { $("input").value = ""; autosize(); cmdMenu(); newChat(); return true; } return false; }
+
+
+/* ---------- voice: hands-free conversation over WS /voice/stream (server does VAD, STT, TTS, barge-in) ---------- */
+const voice = { ws: null, ctx: null, stream: null, node: null, rate: 16000, outRate: 24000, srcs: [], next: 0,
+                inAudio: false, carry: null, bot: null, botText: "", botId: null, on: false };
+function voiceLive(t){ const l = $("live"); l.textContent = t || ""; l.hidden = !t; }
+function voiceUi(on){ const b = $("mic"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+  b.setAttribute("aria-label", on ? "Stop voice conversation" : "Start voice conversation"); b.title = on ? "Stop listening" : "Talk to PAI"; if (!on) b.classList.remove("hear"); }
+function voiceStopPlayback(){ for (const s of voice.srcs) { try { s.onended = null; s.stop(); } catch {} } voice.srcs = []; voice.next = 0; voice.carry = null; }
+function voicePlay(buf){
+  if (!voice.ctx) return;
+  let u8 = new Uint8Array(buf);
+  if (voice.carry) { const m = new Uint8Array(voice.carry.length + u8.length); m.set(voice.carry); m.set(u8, voice.carry.length); u8 = m; voice.carry = null; }
+  if (u8.length & 1) { voice.carry = u8.slice(u8.length - 1); u8 = u8.subarray(0, u8.length - 1); }
+  const n = u8.length >> 1; if (!n) return;
+  const i16 = new Int16Array(u8.buffer, u8.byteOffset, n), ab = voice.ctx.createBuffer(1, n, voice.outRate), ch = ab.getChannelData(0);
+  for (let i = 0; i < n; i++) ch[i] = i16[i] / 32768;
+  const src = voice.ctx.createBufferSource(); src.buffer = ab; src.connect(voice.ctx.destination);
+  const at = Math.max(voice.ctx.currentTime + 0.03, voice.next); src.start(at); voice.next = at + ab.duration;
+  voice.srcs.push(src); src.onended = () => { voice.srcs = voice.srcs.filter(x => x !== src); };
+}
+function voiceBot(){ if (!voice.bot) { voice.bot = addBot(); voice.botText = ""; } return voice.bot; }
+function voiceEvent(d){
+  switch (d.type) {
+    case "session.ready": voice.outRate = d.output_sample_rate || 24000; voiceLive("Listening…"); break;
+    case "speech.started": $("mic").classList.add("hear"); voiceLive("Listening…"); break;
+    case "speech.stopped": $("mic").classList.remove("hear"); break;
+    case "transcript.partial": voiceLive(d.text); break;
+    case "transcript.final":
+      voiceLive(""); showBanner(""); if (!d.text) break;
+      if (!thread.querySelector(".msg")) thread.replaceChildren();
+      voice.bot = null; addUser(d.text); stick = true; toBottom(true); break;
+    case "assistant.status": voiceLive(d.message || ""); break;
+    case "assistant.text.delta": { const { b } = voiceBot(); voiceLive(""); voice.botText += d.delta; b.innerHTML = markdown(voice.botText); toBottom(); break; }
+    case "assistant.text.done": { const { b } = voiceBot(); b.innerHTML = markdown(d.text || voice.botText || "(no reply)"); voice.bot = null; toBottom(); break; }
+    case "assistant.audio.start": voice.inAudio = true; voice.next = 0; break;
+    case "assistant.audio.end": voice.inAudio = false; break;
+    case "assistant.interrupted": voiceStopPlayback(); voice.bot = null; break;
+    case "error": showBanner(d.message || "Voice error."); break;
+    case "session.ended": voiceStop(); break;
+  }
+}
+const WORKLET = "class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('pai-mic',P)";
+async function voiceStart(){
+  if (voice.on) return;
+  if (!window.isSecureContext) { showBanner("Voice needs a secure page. Open https://" + location.hostname + ":8443" + location.pathname + " instead (the browser blocks the microphone on plain http addresses like " + location.host + ")."); return; }
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext || !window.AudioWorklet) { showBanner("This browser can't capture audio for voice."); return; }
+  if (!deviceId) deviceId = (window.PAIWebDevice && (PAIWebDevice.id() || await PAIWebDevice.start(token))) || null;
+  if (!deviceId) { showBanner("Couldn't register this browser as a device. Reload and try again."); return; }
+  showBanner(""); voice.on = true; voiceUi(true); voiceLive("Connecting…");
+  try {
+    const cap = await api("/voice/capabilities");
+    if (!cap.available) throw new Error("Voice isn't available: " + (cap.reason || "not configured") );
+    voice.rate = cap.input_sample_rate || 16000;
+    voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    voice.ctx = new AudioContext(); await voice.ctx.resume();
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+    await voice.ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+    if (!sessionId) sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).replace(/-/g, "");
+    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + API + "/voice/stream?token=" + encodeURIComponent(token));
+    ws.binaryType = "arraybuffer"; voice.ws = ws;
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "session.start", session_id: sessionId, device_id: deviceId, input_sample_rate: voice.rate, ...(window.PAIVoicePrefs ? PAIVoicePrefs.load() : {}), client: { name: "pai-web", version: "1" } }));
+      const src = voice.ctx.createMediaStreamSource(voice.stream); voice.node = new AudioWorkletNode(voice.ctx, "pai-mic");
+      const ratio = voice.ctx.sampleRate / voice.rate; let acc = [], accN = 0;
+      voice.node.port.onmessage = e => {
+        if (ws.readyState !== 1) return;
+        acc.push(e.data); accN += e.data.length;
+        const need = Math.round(ratio * voice.rate * 0.04);                 // ~40 ms per frame
+        if (accN < need) return;
+        const f = new Float32Array(accN); let o = 0; for (const a of acc) { f.set(a, o); o += a.length; } acc = []; accN = 0;
+        const n = Math.floor(f.length / ratio), out = new Int16Array(n);
+        for (let i = 0; i < n; i++) { const a = Math.floor(i * ratio), z = Math.min(f.length, Math.floor((i + 1) * ratio)); let sum = 0; for (let k = a; k < z; k++) sum += f[k];
+          const v = Math.max(-1, Math.min(1, sum / Math.max(1, z - a))); out[i] = v < 0 ? v * 32768 : v * 32767; }
+        ws.send(out.buffer);
+      };
+      src.connect(voice.node);
+    };
+    ws.onmessage = e => { if (typeof e.data === "string") { try { voiceEvent(JSON.parse(e.data)); } catch {} } else if (voice.inAudio) voicePlay(e.data); };
+    ws.onclose = ev => {
+      const why = { 4401: "Please sign in again.", 4403: "That chat belongs to someone else.", 4429: "Too many voice sessions are open.", 4503: "Voice isn't available right now." }[ev.code];
+      if (why) showBanner(why);
+      if (ev.code === 4401) signOut(); else voiceStop();
+    };
+    ws.onerror = () => {};
+  } catch (e) {
+    showBanner(e.name === "NotAllowedError" ? "Microphone access was blocked. Allow it in the browser's site settings." : (e.message || "Couldn't start voice."));
+    voiceStop();
+  }
+}
+function voiceStop(){
+  if (!voice.on) return;
+  voice.on = false;
+  try { if (voice.ws && voice.ws.readyState === 1) { voice.ws.send(JSON.stringify({ type: "session.end" })); } voice.ws && voice.ws.close(); } catch {}
+  try { voice.node && voice.node.disconnect(); } catch {}
+  voiceStopPlayback();
+  if (voice.stream) voice.stream.getTracks().forEach(t => t.stop());
+  if (voice.ctx) voice.ctx.close().catch(() => {});
+  Object.assign(voice, { ws: null, ctx: null, stream: null, node: null, inAudio: false, bot: null });
+  voiceUi(false); voiceLive(""); loadSessions();
+}
+$("mic").onclick = () => voice.on ? voiceStop() : voiceStart();
+window.addEventListener("pagehide", voiceStop);
 
 /* ---------- UI wiring ---------- */
 function autosize(){ const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 200) + "px"; }

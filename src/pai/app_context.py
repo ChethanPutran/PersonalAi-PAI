@@ -178,13 +178,13 @@ def create_app_context(config: Config) -> PAIAppContext:
     for note in model_registry.warnings:
         logger.warning("models registry: {}", note)
     pricing = {**model_registry.llm_pricing(), **config.llm_pricing}
-    air = config.voice.airouter
-    if air.stt_cost_per_minute_usd is None:
-        air.stt_cost_per_minute_usd = model_registry.stt_price(air.stt_model)
-    if air.tts_cost_per_1k_chars_usd is None:
-        air.tts_cost_per_1k_chars_usd = model_registry.tts_price(air.tts_model)
+    air_stt, air_tts = config.voice.speech_to_text.airouter, config.voice.text_to_speech.airouter
+    if air_stt.cost_per_minute_usd is None:
+        air_stt.cost_per_minute_usd = model_registry.stt_price(air_stt.model)
+    if air_tts.cost_per_1k_chars_usd is None:
+        air_tts.cost_per_1k_chars_usd = model_registry.tts_price(air_tts.model)
     model_roles = {"default": str(config.llm_provider.model_name), **{r: str(m) for r, m in config.llm_routes.items()}}
-    for note in check_configured(model_registry, model_roles, stt=air.stt_model, tts=air.tts_model,
+    for note in check_configured(model_registry, model_roles, stt=air_stt.model, tts=air_tts.model,
                                reasoning=config.llm_reasoning):
         logger.warning("models registry: {}", note)
 
@@ -543,7 +543,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         updates=update_service,
         model_registry=model_registry,
         running_settings=running_settings,
-        model_roles={**model_roles, "stt": air.stt_model or "", "tts": air.tts_model or ""},
+        model_roles={**model_roles, "stt": air_stt.model or "", "tts": air_tts.model or ""},
     )
 
 

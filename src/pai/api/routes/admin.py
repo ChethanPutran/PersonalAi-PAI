@@ -426,7 +426,7 @@ async def database_health(request: Request, admin_id: str = Depends(get_current_
 async def voice_health(admin_id: str = Depends(get_current_admin),
                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
     """Voice engines and their health: chosen STT/TTS, whether voice can start, local model files (present, size), live
-    sessions and, for `voice.stt: whisper_server`, whether the Whisper container answers. Read-only, no keys."""
+    sessions and, for `voice.speech_to_text.provider: whisper_server`, whether the Whisper container answers. Read-only, no keys."""
     from pai.voice.health import voice_health as collect
     service = getattr(context, "voice", None)
     if service is None:
