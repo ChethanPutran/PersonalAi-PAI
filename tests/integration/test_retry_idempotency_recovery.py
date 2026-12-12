@@ -277,3 +277,37 @@ async def test_two_concurrent_runs_of_the_same_key_create_and_execute_one_task(r
     assert len(await rig.tm.list()) == 1
     assert len(dev.invokes) == 1
     assert r1.success and r2.success
+
+
+def _store_refuses_final_writes(rig, status):
+    """What the repository does when cancel() finalized the task between the executor's read and its save."""
+    from pai.tasks.store import StaleTaskWrite
+    real = rig.store.save
+    rig.refused = 0
+    async def save(task):
+        if task.status == status:
+            rig.refused += 1
+            raise StaleTaskWrite(task.id)
+        return await real(task)
+    rig.store.save = save
+
+
+async def test_a_result_that_arrives_after_the_task_was_cancelled_does_not_announce_completion(rig):
+    dev = Device(rig, lambda n, f: ok(rig, f))
+    _store_refuses_final_writes(rig, TaskStatus.COMPLETED)
+    await asyncio.wait_for(rig.dag.execute([spec("a")], ctx()), 10)
+    await asyncio.sleep(.1); await dev.close()
+    names = [n for n, _ in rig.events]
+    assert "task.completed" not in names and "task.failed" not in names      # not turned into a failure either
+    assert rig.refused == 1
+
+
+async def test_a_failure_that_arrives_after_the_task_was_cancelled_is_not_retried_or_announced(rig):
+    dev = Device(rig, lambda n, f: bad(rig, f))
+    _store_refuses_final_writes(rig, TaskStatus.FAILED)
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=3, base_delay_seconds=0.01))
+    await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("a")], ctx()), 10)
+    await asyncio.sleep(.2); await dev.close()
+    names = [n for n, _ in rig.events]
+    assert len(dev.invokes) == 1 and "task.retrying" not in names and "task.failed" not in names
+    assert rig.refused == 1                       # handled once, not re-driven through the generic error path
