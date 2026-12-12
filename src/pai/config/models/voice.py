@@ -10,6 +10,7 @@ class STTProviderName(StrEnum):
     OPENAI_BATCH = "openai_batch"         # one request per utterance (no partials)
     AIROUTER = "airouter"                 # AIRouter /audio/transcriptions, one request per utterance (no partials)
     VOSK = "vosk"                         # FREE, offline, streaming with partials (CPU)
+    WHISPER_SERVER = "whisper_server"     # self-hosted Whisper (pai-whisper container, GPU), one request per utterance
     FAKE = "fake"                         # tests / demos
 
 
@@ -66,6 +67,15 @@ class AIRouterVoiceConfig(BaseModel):
     tts_timeout_seconds: float = Field(default=30.0, gt=1)
 
 
+class WhisperServerConfig(BaseModel):
+    """A self-hosted, OpenAI-compatible Whisper server (the `pai-whisper` compose service): used when `voice.stt` is
+    `whisper_server`. One request per utterance, so no partial captions. Free: no per-minute cost is recorded."""
+    api_base: str = "http://pai-whisper:8000/v1"
+    model: str = "Systran/faster-whisper-large-v3"
+    api_key: Optional[str] = Field(default=None, repr=False)    # only if the server was started with one
+    timeout_seconds: float = Field(default=30.0, gt=1)
+
+
 class VoiceConfig(BaseModel):
     """Realtime voice interaction (see pai/voice)."""
     enabled: bool = True
@@ -86,6 +96,7 @@ class VoiceConfig(BaseModel):
     piper_voice: str = "en_US-lessac-medium"
 
     airouter: AIRouterVoiceConfig = Field(default_factory=AIRouterVoiceConfig)
+    whisper: WhisperServerConfig = Field(default_factory=WhisperServerConfig)
 
     language: Optional[str] = None                 # e.g. "en"; None = auto-detect
 

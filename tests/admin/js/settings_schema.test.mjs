@@ -27,7 +27,7 @@ test('enum settings are dropdowns with exactly the allowed values', needsSchema,
   const byPath = Object.fromEntries(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
   assert.equal(byPath['llm_provider.provider'].kind, 'enum');
   assert.ok(byPath['llm_provider.provider'].options.includes('airouter'));
-  assert.deepEqual(byPath['voice.stt'].options.sort(), ['airouter', 'auto', 'fake', 'openai_batch', 'openai_realtime', 'vosk']);
+  assert.deepEqual(byPath['voice.stt'].options.sort(), ['airouter', 'auto', 'fake', 'openai_batch', 'openai_realtime', 'vosk', 'whisper_server']);
   assert.equal(byPath['prompts.guard.mode'] ? byPath['prompts.guard.mode'].kind : 'enum', 'enum');
   assert.equal(byPath['plugins.plugin_artifact_store'].kind, 'enum');
   assert.equal(byPath['devices.allowed_architectures']?.kind ?? 'multi', 'multi');

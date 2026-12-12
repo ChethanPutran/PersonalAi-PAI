@@ -40,7 +40,7 @@ function lineChart(series, { width = 640, height = 160, pad = 28 } = {}) {
 
 export async function mount(container, ctx) {
   const hist = { rss: [], tasks: [], active: [], cpu: [] };
-  let sys = null; let db = null;
+  let sys = null; let db = null; let voice = null;
   const page = h('div', { class: 'page' });
   container.append(page);
   let timer = null; let alive = true;
@@ -53,9 +53,9 @@ export async function mount(container, ctx) {
 
   async function load(force = false) {
     try {
-      const [o, sy, dbh] = await Promise.all([get('/admin/overview'), get('/admin/system').catch(() => null), get('/admin/database').catch(() => null)]);
+      const [o, sy, dbh, vo] = await Promise.all([get('/admin/overview'), get('/admin/system').catch(() => null), get('/admin/database').catch(() => null), get('/admin/voice').catch(() => null)]);
       if (!alive) return;
-      sys = sy; db = dbh;
+      sys = sy; db = dbh; voice = vo;
       withRemoteLlm(sy);
       if (sy?.cpu?.percent != null) { hist.cpu.push(sy.cpu.percent); if (hist.cpu.length > MAX_POINTS) hist.cpu.shift(); }
       const push = (arr, v) => { arr.push(v); if (arr.length > MAX_POINTS) arr.shift(); };
@@ -205,6 +205,22 @@ export async function mount(container, ctx) {
       h('p', { class: 'faint card-note' }, 'Click a row for its processes. CPU is the share of one core (200 % = two cores busy). Components running in another container or machine are not listed here; the GPU table covers them.'));
   }
 
+  /** Voice: chosen engines, whether voice can start, local model files, and the Whisper container when it is the STT. */
+  function voiceCard() {
+    if (!voice) return null;
+    const w = voice.whisper_server;
+    const rows = [['Speech to text', voice.stt || '—'], ['Text to speech', voice.tts || '—'],
+      ['Live captions', voice.partial_captions ? 'yes' : 'no (one request per utterance)'],
+      ['Sessions', `${voice.active_sessions ?? 0} active (max ${voice.max_sessions_per_user ?? '—'} per user)`]];
+    if (w) rows.push(['Whisper server', w.reachable ? `reachable, ${w.latency_ms} ms` : 'not reachable'], ['Whisper model', w.model], ['Whisper URL', w.url]);
+    for (const m of voice.local_models || []) rows.push([`${m.engine} model`, `${m.model}: ${m.downloaded ? (m.size_bytes != null ? fmtBytes(m.size_bytes) : 'downloaded') : 'not downloaded yet (fetched on first use)'}`]);
+    const reason = voice.reason || (w && !w.reachable ? w.error : '');
+    return h('div', { class: 'card', id: 'voice-card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Voice'),
+      h('span', { class: `chip ${voice.ok ? 'completed' : 'failed'}` }, voice.ok ? 'healthy' : (voice.enabled === false ? 'off' : 'down'))),
+      h('div', { class: 'card-body' }, reason ? h('div', { class: 'callout danger', role: 'alert' }, reason) : null,
+        h('dl', { class: 'kv' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))]))));
+  }
+
   function llmCard() {
     const l = sys?.llm_server;
     if (!l) return null;
@@ -263,7 +279,7 @@ export async function mount(container, ctx) {
         ...resourceGroups(o.resources).map((g) => h('div', { class: 'kv-group' }, h('h3', { class: 'kv-title' }, g.title),
           h('dl', { class: 'kv' }, g.rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))))));
 
-    fresh.append(stats, ...[databaseCard(), healthCard()].filter(Boolean), h('div', { class: 'grid two' }, chart, dist), h('div', { class: 'grid two' }, [componentsCard(), llmCard()].filter(Boolean)), h('div', { class: 'grid two' }, [gpuCard()].filter(Boolean)), h('div', { class: 'grid two' }, comps, vit));
+    fresh.append(stats, ...[databaseCard(), voiceCard(), healthCard()].filter(Boolean), h('div', { class: 'grid two' }, chart, dist), h('div', { class: 'grid two' }, [componentsCard(), llmCard()].filter(Boolean)), h('div', { class: 'grid two' }, [gpuCard()].filter(Boolean)), h('div', { class: 'grid two' }, comps, vit));
     morph(body, fresh);
     refreshDetail();
   }

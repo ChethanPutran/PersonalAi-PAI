@@ -252,3 +252,12 @@ def test_database_admin_link_follows_the_host_used_to_reach_the_server():
     assert f(u, "pai.example.org").startswith("http://pai.example.org:8082/")
     assert f("https://dbadmin.example.org/x", "100.1.1.1") == "https://dbadmin.example.org/x"
     assert f(None, "h") is None and f(u, None) == u
+
+
+def test_voice_health_is_admin_only_and_has_no_keys(harness):
+    c = harness.client
+    assert c.get("/api/v1/admin/voice").status_code == 401
+    assert c.get("/api/v1/admin/voice", headers=harness.user["h"]).status_code == 403
+    r = harness.get("/voice")
+    assert r.status_code == 200
+    assert "api_key" not in json.dumps(r.json()).lower()
