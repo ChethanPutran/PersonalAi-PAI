@@ -97,14 +97,17 @@ async def test_remote_invoke_is_refused_when_off_and_local_is_not(agent):
 
     await agent._handle_ws_message({"type": "invoke", "request_id": "r1", "capability": "camera.capture",
                                     "source_device_id": "A"})
+    await agent._drain_invokes()
     assert not ran and "turned off" in agent._sent[-1]["error"]
 
     await agent._handle_ws_message({"type": "invoke", "request_id": "r2", "capability": "camera.capture",
                                     "source_device_id": None})          # web / schedule: remote too
+    await agent._drain_invokes()
     assert not ran
 
     await agent._handle_ws_message({"type": "invoke", "request_id": "r3", "capability": "camera.capture",
                                     "source_device_id": "B"})
+    await agent._drain_invokes()
     assert ran == ["camera.capture"]
 
 
@@ -130,4 +133,5 @@ async def test_backend_task_events_are_never_run_as_invocations(agent):
     await agent._handle_ws_message({"type": "task.completed", "id": "x", "capability": "schedule.create"})
     assert ran == []
     await agent._handle_ws_message({"type": "invoke", "request_id": "r1", "capability": "x"})
+    await agent._drain_invokes()
     assert len(ran) == 1

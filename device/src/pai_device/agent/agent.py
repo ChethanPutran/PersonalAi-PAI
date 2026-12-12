@@ -44,6 +44,7 @@ from ..path_policy import PathPolicy, apply_roots_env, has_policy
 from ..plugin_config_store import PluginConfigStore
 from ..indexer import DocumentIndexer, enabled as index_enabled, policy_changed as index_policy_changed
 from ..outbox import ResultOutbox
+from ..invoke_guard import InvokeDedup
 from ..plugins import DevicePluginManager
 from ..transfer import TransferHandler
 from ..transfer.client import TransferClient
@@ -57,6 +58,21 @@ from pai_device.channels import ChannelRunner
 from pai_device.terminal import TerminalRunner
 
 logger = logging.getLogger(__name__)
+
+# How many invokes this device runs at once. The backend already limits what it sends to one device; this is the
+# device's own floor, so a misbehaving or older backend cannot pile unbounded work onto a phone.
+MAX_CONCURRENT_INVOKES = 8
+# A cancel waits this long for the invoke to unwind before it reports ``failure`` (the backend gives up after 3 s).
+CANCEL_WAIT_SECONDS = 2.0
+
+
+def _deadline(value: Any) -> Optional[float]:
+    """The backend's per-task time limit in seconds; None (no limit) when absent, not a number or not positive."""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    return seconds if 0 < seconds < float("inf") else None
 
 
 # WebSocket close codes emitted by the backend that require special handling.
@@ -145,6 +161,13 @@ class DeviceAgent:
         self.device_switches: Dict[str, bool] = {"allow_log_streaming": False, "allow_terminal": False,
                                                  "allow_resource_reporting": True}      # on by default; the owner can turn it off
         self._active_tasks = 0
+        # Every invoke runs as its own asyncio task, keyed by the backend's request_id, so a ``control`` (cancel) frame
+        # can be read and honoured while it runs (ISS-0017). ``MAX_CONCURRENT_INVOKES`` bounds how many run at once.
+        self._invokes: Dict[str, asyncio.Task] = {}
+        self._control_tasks: set[asyncio.Task] = set()
+        self._invoke_slots = asyncio.Semaphore(MAX_CONCURRENT_INVOKES)
+        # The same idempotency key never runs twice (ISS-0018).
+        self.dedup = InvokeDedup()
         self._hb_sent_at: Optional[float] = None
         self._rtt_ms: Optional[float] = None
         self._resources = ResourceCollector(disk_path=self.config.state_dir if hasattr(self.config, "state_dir") else None,
@@ -248,6 +271,8 @@ class DeviceAgent:
 
         for t in list(self._transfer_tasks):
             t.cancel()
+        for t in list(self._invokes.values()) + list(self._control_tasks):
+            t.cancel()                       # running invokes: no result is sent for work cut short by a shutdown
         await self.watches.shutdown()
         await self.ws.close()
         await self.plugins.shutdown()
@@ -559,11 +584,15 @@ class DeviceAgent:
 
         # Only an explicit invoke (or the legacy ``task`` envelope) runs a capability on this device.
         if msg_type in ("invoke", "task") and message.get("request_id") and message.get("capability"):
-            self._active_tasks += 1
-            try:
-                await self._handle_task(message)
-            finally:
-                self._active_tasks -= 1
+            self._start_invoke(message)
+            return
+
+        # pause / resume / cancel of a running invoke. Answered from its own task: waiting for the plugin to stop
+        # must not hold up the receive loop.
+        if msg_type == "control":
+            task = asyncio.create_task(self._handle_control(message), name=f"control:{message.get('request_id')}")
+            self._control_tasks.add(task)
+            task.add_done_callback(self._control_tasks.discard)
             return
 
         if msg_type == "device.presence":                 # another of the user's devices went online / offline
@@ -967,34 +996,44 @@ class DeviceAgent:
             })
             return
 
+        # The same idempotency key must not run twice: join the run in progress, or replay its recent success.
+        key = str(message.get("idempotency_key") or "")
+        if key:
+            hit = self.dedup.lookup(key)
+            if hit is not None:
+                kind, value = hit
+                logger.info("Task %s repeats idempotency key %s (%s): not running it again", request_id, key, kind)
+                payload = value if kind == "done" else await asyncio.shield(value)
+                await self._send_result({
+                    "type": "result", "request_id": request_id, "result": payload,
+                    "device_timing": timing(), "deduplicated": True,
+                })
+                return
+
+        if not self.builtins.handles(capability):
+            refusal = self._enforce_plugin_config(capability, parameters)
+            if refusal:
+                logger.warning("Task %s refused by plugin settings: %s", request_id, refusal)
+                await self.ws.send({
+                    "type": "result", "request_id": request_id, "success": False, "error": refusal,
+                    "result": {"ok": False, "error": refusal},
+                    "device_timing": timing(),
+                })
+                return
+
         logger.info(
             "Dispatching task %s (capability=%s)", request_id, capability
         )
         t_run = time.perf_counter()
+        if key:
+            self.dedup.start(key)
+        payload: Dict[str, Any] = {"ok": False, "error": "Cancelled on the device"}
         try:
-            if self.builtins.handles(capability):
-                result = await self.builtins.invoke(
-                    capability, parameters,
-                )
-                payload = {"ok": True, "data": result}
-                logger.info("Task %s completed (capability=%s, %s)", request_id, capability, _describe_result(result))
-            else:
-                refusal = self._enforce_plugin_config(capability, parameters)
-                if refusal:
-                    logger.warning("Task %s refused by plugin settings: %s", request_id, refusal)
-                    await self.ws.send({
-                        "type": "result", "request_id": request_id, "success": False, "error": refusal,
-                        "result": {"ok": False, "error": refusal},
-                        "device_timing": timing(),
-                    })
-                    return
-                result = await self.plugins.invoke(capability, parameters)
-                payload = {"ok": True, "data": result}
-                logger.info("Task %s completed (capability=%s, %s)", request_id, capability, _describe_result(result))
-                logger.debug("Task %s result: %.2000s", request_id, result)
-        except Exception as exc:
-            logger.exception("Task %s failed (capability=%s)", request_id, capability)
-            payload = {"ok": False, "error": str(exc)}
+            payload = await self._run_capability(request_id, capability, parameters, message.get("timeout_seconds"))
+        finally:
+            # Also on cancel: whoever joined this run gets an answer, and a retry may run again.
+            if key:
+                self.dedup.finish(key, payload)
 
         run_ms = round((time.perf_counter() - t_run) * 1000, 1)
         await self._send_result({
@@ -1003,6 +1042,92 @@ class DeviceAgent:
             "result": payload,
             "device_timing": timing(),
         })
+
+    async def _run_capability(self, request_id: str, capability: str, parameters: Dict[str, Any],
+                              timeout: Any) -> Dict[str, Any]:
+        """Run one capability and return the result payload. Raises only ``CancelledError`` (a cancel frame)."""
+        limit = _deadline(timeout)
+        try:
+            async with asyncio.timeout(limit) as deadline:
+                if self.builtins.handles(capability):
+                    result = await self.builtins.invoke(capability, parameters)
+                else:
+                    result = await self.plugins.invoke(capability, parameters)
+            logger.info("Task %s completed (capability=%s, %s)", request_id, capability, _describe_result(result))
+            logger.debug("Task %s result: %.2000s", request_id, result)
+            return {"ok": True, "data": result}
+        except TimeoutError as exc:
+            if limit is None or not deadline.expired():          # the plugin's own TimeoutError, not our deadline
+                logger.exception("Task %s failed (capability=%s)", request_id, capability)
+                return {"ok": False, "error": str(exc) or "TimeoutError"}
+            logger.warning("Task %s (capability=%s) stopped: it ran longer than %ss", request_id, capability, limit)
+            return {"ok": False, "error": f"Timed out on the device after {limit:g}s", "code": "device_timeout"}
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("Task %s failed (capability=%s)", request_id, capability)
+            return {"ok": False, "error": str(exc)}
+
+    # ------------------------------------------------------------------
+    # Running invokes: one task each, cancellable (ISS-0017)
+    # ------------------------------------------------------------------
+
+    def _start_invoke(self, message: Dict[str, Any]) -> None:
+        request_id = str(message["request_id"])
+        if request_id in self._invokes:
+            logger.warning("Ignoring invoke %s: this request_id is already running", request_id)
+            return
+        task = asyncio.create_task(self._run_invoke(message), name=f"invoke:{request_id}")
+        self._invokes[request_id] = task
+        task.add_done_callback(lambda t, rid=request_id: self._invokes.pop(rid, None))
+
+    async def _run_invoke(self, message: Dict[str, Any]) -> None:
+        self._active_tasks += 1
+        try:
+            async with self._invoke_slots:
+                await self._handle_task(message)
+        except asyncio.CancelledError:
+            # The backend asked us to stop and has already stopped waiting: no result frame, nothing to resend.
+            logger.info("Task %s cancelled by the backend", message.get("request_id"))
+        finally:
+            self._active_tasks -= 1
+
+    async def _drain_invokes(self) -> None:
+        """Wait for every running invoke (tests, shutdown)."""
+        while self._invokes:
+            await asyncio.gather(*list(self._invokes.values()), return_exceptions=True)
+
+    async def _handle_control(self, message: Dict[str, Any]) -> None:
+        """``control``: cancel stops a running invoke and acks; pause / resume are not supported and say so.
+
+        The ack carries ``operation`` and ``status`` (the names the backend matches on): ``success`` = it stopped,
+        ``unknown`` = nothing of that request is running here (finished, or never started), ``failure`` = it did not
+        stop in time (a plugin blocked in synchronous code can only stop at its next await), ``none`` = not supported.
+        """
+        request_id = str(message.get("request_id") or "")
+        operation = str(message.get("operation") or message.get("op") or "")
+        if operation == "cancel":
+            task = self._invokes.get(request_id)
+            if task is None:
+                status = "unknown"
+            else:
+                task.cancel()
+                done, _ = await asyncio.wait({task}, timeout=CANCEL_WAIT_SECONDS)
+                status = "success" if done else "failure"
+        else:
+            status = "none"
+        logger.info("Control %s for %s: %s", operation or "?", request_id, status)
+        try:
+            await self.ws.send({
+                "type": "control_ack",
+                "request_id": request_id,
+                "task_id": message.get("task_id"),
+                "operation": operation or "none",
+                "status": status,
+                "success": status in ("success", "unknown"),
+            })
+        except Exception as exc:
+            logger.warning("Could not send the control ack for %s: %s", request_id, exc)
 
     async def _send_result(self, frame: Dict[str, Any]) -> None:
         """Send a finished task's result. It is kept on disk until the backend acknowledges it (``result_ack``), so a

@@ -83,6 +83,7 @@ row marked Covered means "a document discusses this path", not "the design is co
 | `device/src/pai_device/files_policy.py` | - | [PAI-PLG-013](02_plugin_system/server_plugin_adversarial_tests.md) | Name match only (verify) |
 | `device/src/pai_device/indexer` | - | [PAI-DEV-000](03_device_management/README.md), [PAI-DEV-006](03_device_management/device_agent_package.md), [PAI-FE-001](13_frontend/app_architecture.md), [PAI-FE-004](13_frontend/feature_screens.md), [PAI-FE-007](13_frontend/client_security_review.md) | Name match only (verify) |
 | `device/src/pai_device/outbox.py` | [PAI-EXE-002](06_executors/device_executor_protocol.md) | - | Covered |
+| `device/src/pai_device/invoke_guard.py` | [PAI-DEV-003](03_device_management/remote_execution.md) | - | Covered |
 | `device/src/pai_device/path_policy.py` | - | [PAI-COM-010](04_communication/channels_todo.md) | Mentioned only |
 | `device/src/pai_device/plugin_config_store.py` | - | - | **GAP: no design doc** |
 | `device/src/pai_device/plugins.py` | [PAI-DEV-003](03_device_management/remote_execution.md), [PAI-FND-007](00_project_foundation/issue_verification_2026_12_11.md), [PAI-PLG-001](02_plugin_system/plugin_architecture.md), [PAI-PLG-011](02_plugin_system/browser_plugin.md) | - | Covered |

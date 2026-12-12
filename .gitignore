@@ -78,3 +78,6 @@ pai-device.local.yaml
 
 # Hugging Face weights cached by the llm-server container (docker/docker-compose.yml)
 /models/
+
+# local notes, not committed
+/problems.md
