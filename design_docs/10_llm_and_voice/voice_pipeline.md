@@ -146,6 +146,7 @@ did not change that: **no live provider session was run**.
 | 2026-12-12 | 1.1 | Added `whisper_server` STT, `pai-whisper` service, `GET /admin/voice`, local-engine defaults | Voice failed with no AIRouter key; better local STT on a free GPU |
 | 2026-12-12 | 1.2 | Per-user VAD sensitivity and pause (`vad_sensitivity`, `vad_pause`) | Users in noisy rooms or with slow speech need their own setting |
 | 2026-12-12 | 1.3 | Wake-word catalog, custom-word requests, settings UI, on-device openWakeWord detector | Hands-free start of a voice session |
+| 2026-12-12 | 1.4 | Missing local models (Vosk, Piper) download on a background thread; `VoiceModelPending`; the service starts unavailable and rebuilds itself when the download ends; stale `.part` files removed | Server start-up blocked on a 1.8 GB download (ISS-0220) |
 
 ## 8. Deep audit 2026-12-11
 

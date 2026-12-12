@@ -10,6 +10,7 @@ from loguru import logger
 
 from pai.config.models.voice import VoiceConfig
 from pai.voice.models import Capabilities, Limits, SessionReady
+from pai.voice.providers.errors import VoiceModelPending
 from pai.voice.protocols import STTProvider, TTSProvider
 from pai.voice.session import TurnRunner
 
@@ -30,7 +31,7 @@ class VoiceService:
         self._base_runner = runner                  # kept so a settings reload can rebuild the providers
 
     @classmethod
-    def build(cls, config: VoiceConfig, runner: TurnRunner, cost_tracker=None) -> "VoiceService":
+    def build(cls, config: VoiceConfig, runner: TurnRunner, cost_tracker=None, _owner: "VoiceService | None" = None) -> "VoiceService":
         """Never raises: a deployment without voice keys must still start the server."""
         if not config.enabled:
             svc = cls(config, stt=None, tts=None, runner=None, unavailable_reason="voice is disabled")
@@ -39,17 +40,31 @@ class VoiceService:
                 from pai.voice.providers.factory import create_stt, create_tts
                 svc = cls(config, stt=create_stt(config, cost_tracker=cost_tracker),
                           tts=create_tts(config, cost_tracker=cost_tracker), runner=runner)
+            except VoiceModelPending as exc:
+                logger.info("Voice waiting for a model download: {}", exc)
+                svc = cls(config, stt=None, tts=None, runner=None, unavailable_reason=str(exc))
+                exc.future.add_done_callback(lambda fut, owner=(_owner or svc): owner._model_download_done(fut, config, cost_tracker))
             except Exception as exc:
                 logger.warning("Voice unavailable: {}", exc)
                 svc = cls(config, stt=None, tts=None, runner=None, unavailable_reason=str(exc))
         svc._base_runner = runner
         return svc
 
+    def _model_download_done(self, fut, config: VoiceConfig, cost_tracker) -> None:
+        """Runs on the download thread. Success: rebuild the providers (the next missing model, if any, starts its own
+        download and comes back here). Failure: say why voice stays off. Skipped if settings changed meanwhile."""
+        if self.config is not config:
+            return
+        if fut.exception() is not None:
+            self._reason = f"model download failed: {fut.exception()}"
+            return
+        self.reload(config, cost_tracker)
+
     def reload(self, config: VoiceConfig, cost_tracker=None, *, close_after_seconds: float = 120.0) -> None:
         """Apply new voice settings to the RUNNING service (settings reload). Sessions already open keep the providers
         they started with (closed after a grace period); new sessions use the new ones."""
         import asyncio
-        fresh = type(self).build(config, self._base_runner, cost_tracker)
+        fresh = type(self).build(config, self._base_runner, cost_tracker, _owner=self)
         old = [p for p in (self.stt, self.tts) if p is not None]
         self.config, self.stt, self.tts, self.runner, self._reason = fresh.config, fresh.stt, fresh.tts, fresh.runner, fresh._reason
         try:

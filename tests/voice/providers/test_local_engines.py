@@ -100,7 +100,7 @@ def test_download_is_restricted_to_known_hosts_and_zip_slip_is_blocked(tmp_path,
             z.writestr("../escaped.txt", "pwned")
     monkeypatch.setattr(local_models, "_download", evil_download)
     with pytest.raises(VoiceConfigurationError, match="unsafe"):
-        ensure_vosk_model(str(tmp_path / "models"), "vosk-model-evil-0.1", download=True)
+        local_models._fetch_vosk(str(tmp_path / "models"), "vosk-model-evil-0.1")
     assert not (tmp_path / "escaped.txt").exists()
 
 

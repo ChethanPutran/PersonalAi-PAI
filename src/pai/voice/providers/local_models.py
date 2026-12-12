@@ -9,19 +9,58 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import zipfile
+from concurrent.futures import Future
 from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 from loguru import logger
 
-from pai.voice.providers.errors import VoiceConfigurationError
+from pai.voice.providers.errors import VoiceConfigurationError, VoiceModelPending
 
 _NAME = re.compile(r"^[A-Za-z0-9._-]{3,80}$")           # a model *name*, never a path
 VOSK_URL = "https://alphacephei.com/vosk/models/{name}.zip"
 PIPER_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/{lang}/{locale}/{speaker}/{quality}/{name}{ext}"
 _ALLOWED_HOSTS = {"alphacephei.com", "huggingface.co"}
+
+
+_jobs: dict[str, Future] = {}
+_jobs_lock = threading.Lock()
+
+
+def _background(key: str, models_dir: str, fn, what: str) -> Future:
+    """Run a model download on a daemon thread (one per ``key``), so server start-up never waits for it.
+    Returns the running job's Future; a second request for the same model joins the first."""
+    with _jobs_lock:
+        job = _jobs.get(key)
+        if job is not None and not job.done():
+            return job
+        if not any(not j.done() for j in _jobs.values()):
+            _remove_stale_parts(models_dir)          # leftovers of downloads a restart killed (none is running now)
+        job = _jobs[key] = Future()
+
+    def run() -> None:
+        try:
+            logger.info("Downloading {} in the background (one time); voice turns on when it is ready", what)
+            fn()
+            logger.info("Downloaded {}", what)
+            job.set_result(True)
+        except BaseException as exc:                 # noqa: BLE001 - reported through the future, never raised here
+            logger.warning("Download of {} failed: {}", what, exc)
+            job.set_exception(exc)
+
+    threading.Thread(target=run, name=f"model-download-{key}", daemon=True).start()
+    return job
+
+
+def _remove_stale_parts(models_dir: str) -> None:
+    for p in Path(models_dir).glob("*.part"):
+        try:
+            p.unlink()
+        except OSError:
+            pass
 
 
 def _check_name(name: str) -> str:
@@ -55,7 +94,12 @@ def ensure_vosk_model(models_dir: str, name: str, *, download: bool) -> Path:
         raise VoiceConfigurationError(
             f"Vosk model '{name}' not found in {models_dir}. Download it from "
             f"{VOSK_URL.format(name=name)} and unzip it there, or set voice.auto_download_models: true.")
-    logger.info("Downloading Vosk model {} (one time)…", name)
+    job = _background(f"vosk:{name}", models_dir, lambda: _fetch_vosk(models_dir, name), f"Vosk model {name}")
+    raise VoiceModelPending(f"Vosk model '{name}' is downloading in the background; voice will start when it is ready", job)
+
+
+def _fetch_vosk(models_dir: str, name: str) -> None:
+    target = Path(models_dir) / name
     zip_path = Path(models_dir) / f"{name}.zip"
     _download(VOSK_URL.format(name=name), zip_path)
     try:
@@ -69,7 +113,6 @@ def ensure_vosk_model(models_dir: str, name: str, *, download: bool) -> Path:
         zip_path.unlink(missing_ok=True)
     if not target.exists():
         raise VoiceConfigurationError(f"archive did not contain the expected folder '{name}'")
-    return target
 
 
 def ensure_piper_voice(models_dir: str, name: str, *, download: bool) -> Path:
@@ -85,8 +128,10 @@ def ensure_piper_voice(models_dir: str, name: str, *, download: bool) -> Path:
             + ("" if m else " (expected a name like en_US-lessac-medium)")
             + ". Get it from https://huggingface.co/rhasspy/piper-voices or set voice.auto_download_models: true.")
     lang, country, speaker, quality = m.groups()
-    logger.info("Downloading Piper voice {} (one time)…", name)
-    for ext in (".onnx", ".onnx.json"):
-        _download(PIPER_URL.format(lang=lang, locale=f"{lang}_{country}", speaker=speaker,
-                                   quality=quality, name=name, ext=ext), Path(models_dir) / f"{name}{ext}")
-    return onnx
+    def fetch() -> None:
+        for ext in (".onnx.json", ".onnx"):               # the .onnx last: its presence marks a finished download
+            _download(PIPER_URL.format(lang=lang, locale=f"{lang}_{country}", speaker=speaker,
+                                       quality=quality, name=name, ext=ext), Path(models_dir) / f"{name}{ext}")
+
+    job = _background(f"piper:{name}", models_dir, fetch, f"Piper voice {name}")
+    raise VoiceModelPending(f"Piper voice '{name}' is downloading in the background; voice will start when it is ready", job)
