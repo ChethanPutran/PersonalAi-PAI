@@ -343,6 +343,12 @@ class TaskManager(Manager):
             await self._record_attempt(task, result, "completed_late")
             await self._publish("task.completed", task.to_dict())
             await self._publish("task.reconciled", task.to_dict())
+            hook = getattr(self, "on_reconciled", None)
+            if hook is not None:
+                try:
+                    await hook(task)                      # tell the user (late_result_notice); never fails the reconcile
+                except Exception as exc:                  # noqa: BLE001
+                    logger.warning("on_reconciled hook failed for task {}: {}", task.id, exc)
             span.set_attribute("reconciled", True)
             logger.warning("Task {} had failed as 'may have run'; the device's late result shows it completed", task_id)
             return task

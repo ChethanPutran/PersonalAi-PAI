@@ -55,10 +55,15 @@ class _WS:
         self.sent.append(f)
 
 
-def test_agent_keeps_a_result_while_offline_and_resends_it_after_reconnect(tmp_path):
+def _agent(tmp_path, up):
     agent = object.__new__(DeviceAgent)
-    agent.ws = _WS(up=False)
+    agent.ws = _WS(up=up)
     agent.outbox = ResultOutbox(tmp_path)
+    return agent
+
+
+def test_agent_keeps_a_result_while_offline_and_resends_it_after_reconnect(tmp_path):
+    agent = _agent(tmp_path, up=False)
 
     async def go():
         await agent._send_result(frame("r9"))
@@ -68,5 +73,24 @@ def test_agent_keeps_a_result_while_offline_and_resends_it_after_reconnect(tmp_p
         agent.ws.up = True
         await agent._flush_outbox()
         assert agent.ws.sent[0]["late"] is True and agent.ws.sent[0]["request_id"] == "r9"
+        assert len(agent.outbox.pending()) == 1          # sent is not delivered: it stays until the backend acknowledges
+        await agent._handle_ws_message({"type": "result_ack", "request_id": "r9"})
         assert agent.outbox.pending() == []
+    asyncio.run(go())
+
+
+def test_a_sent_result_stays_until_acknowledged_so_one_lost_in_flight_is_resent(tmp_path):
+    agent = _agent(tmp_path, up=True)
+
+    async def go():
+        await agent._send_result(frame("r1"))
+        assert agent.ws.sent[0]["request_id"] == "r1"
+        assert len(agent.outbox.pending()) == 1          # the socket took it, nobody confirmed
+        await agent._flush_outbox()                      # the connection dropped and came back
+        assert [f.get("late") for f in agent.ws.sent] == [None, True]
+        await agent._handle_ws_message({"type": "result_ack", "request_id": "r1"})
+        await agent._handle_ws_message({"type": "result_ack", "request_id": "unknown"})      # harmless
+        assert agent.outbox.pending() == []
+        await agent._flush_outbox()
+        assert len(agent.ws.sent) == 2                   # nothing left to resend
     asyncio.run(go())

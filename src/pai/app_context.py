@@ -344,6 +344,22 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     orchestrator.session_summarizer = session_summarizer
 
+    async def _tell_user_task_reconciled(task: Any) -> None:
+        """A step reported as failed ("may have run") really completed: say so in its chat session."""
+        from pai.orchestration.late_result_notice import build_notice
+        from pai.storage.repositories.chat import ChatRepository
+        notice = await build_notice(task, orchestrator.plan_repo)
+        if notice is None:
+            return
+        session_id, plan_id, message = notice
+        async with database.session() as db_session:           # its own session that COMMITS (see api/routes/plans.py)
+            await ChatRepository(db_session).append_message(
+                session_id, "assistant", message, plan_id=plan_id, task_id=task.id, status="completed",
+                metadata={"reconciled_task": task.id})
+            await db_session.commit()
+
+    task_manager.on_reconciled = _tell_user_task_reconciled
+
     capability_router.register_change_listener(
         orchestrator.sweep_stale_capability_memories,
     )
