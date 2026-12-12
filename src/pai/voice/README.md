@@ -25,6 +25,8 @@ Typed in `models.py` (the single source of truth).
 |---|---|---|
 | → server | binary | raw PCM16LE mono at `input_sample_rate` (20–100 ms per frame) |
 | → server | text | `session.start` (first!), `input.text`, `response.cancel`, `session.update`, `ping`, `session.end` |
+
+`session.start` / `session.update` may carry `vad_sensitivity` (`low|normal|high`) and `vad_pause` (`quick|normal|relaxed`): the user's own tuning, applied to that session's VAD by scaling the admin's `voice.vad` values (`pai/voice/vad_presets.py`); `normal` or absent = the admin's values. An unknown word is refused (`extra=forbid`, enum).
 | ← client | binary | raw PCM16LE mono at `output_sample_rate`, between `assistant.audio.start` / `.end` |
 | ← client | text | `session.ready`, `state`, `speech.started/stopped`, `transcript.partial/final`, `assistant.status`, `assistant.text.delta/done`, `assistant.audio.start/end`, `assistant.interrupted`, `error`, `pong`, `session.ended` |
 

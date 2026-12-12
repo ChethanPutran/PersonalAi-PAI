@@ -140,6 +140,7 @@ async def voice_stream(websocket: WebSocket) -> None:
             user_id=user_id, chat_session_id=chat_session_id, device_id=start.device_id,
             send_event=wire.event, send_audio=wire.audio, input_sample_rate=input_rate,
             language=start.language, voice=start.voice,
+            vad_sensitivity=start.vad_sensitivity, vad_pause=start.vad_pause,
             on_close=lambda reason: _close_socket(websocket),
         )
         svc.register(session)

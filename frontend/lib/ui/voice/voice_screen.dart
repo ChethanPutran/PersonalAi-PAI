@@ -4,6 +4,7 @@ import '../../chat/chat_service.dart';
 import '../../services/voice/voice_controller.dart';
 import '../../services/voice/voice_events.dart';
 import '../../services/voice/voice_socket.dart';
+import '../../services/voice/voice_tuning.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 
@@ -20,12 +21,14 @@ class VoiceScreen extends StatefulWidget {
   final VoiceController? controller; // injectable for tests
   final ChatService? chat;
   final String deviceId;
+  final VoiceTuning initialTuning;
 
   const VoiceScreen({
     super.key,
     this.controller,
     this.chat,
     required this.deviceId,
+    this.initialTuning = const VoiceTuning(),
   }) : assert(controller != null || chat != null,
             'pass a controller, or a ChatService to build one');
 
@@ -33,11 +36,13 @@ class VoiceScreen extends StatefulWidget {
     BuildContext context, {
     required ChatService chat,
     required String deviceId,
-  }) {
+  }) async {
+    final tuning = await VoiceTuningStore.load(); // the user's saved choices go out in session.start
+    if (!context.mounted) return;
     return Navigator.of(context).push<void>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => VoiceScreen(chat: chat, deviceId: deviceId),
+        builder: (_) => VoiceScreen(chat: chat, deviceId: deviceId, initialTuning: tuning),
       ),
     );
   }
@@ -59,6 +64,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
           api: widget.chat!.api,
           chat: widget.chat!,
           deviceId: widget.deviceId,
+          tuning: widget.initialTuning,
         );
     _c.start();
   }
@@ -68,6 +74,19 @@ class _VoiceScreenState extends State<VoiceScreen> {
     _typed.dispose();
     _c.dispose();
     super.dispose();
+  }
+
+  void _openTuning() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (_) => _TuningSheet(
+        initial: _c.tuning,
+        onChanged: (t) {
+          _c.setTuning(t);
+          VoiceTuningStore.save(t);
+        },
+      ),
+    );
   }
 
   Future<void> _end() async {
@@ -141,6 +160,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
                               style: Theme.of(context).textTheme.labelMedium?.copyWith(
                                   color: scheme.onSurfaceVariant, letterSpacing: 4)),
                           const Spacer(),
+                          HudIconButton(
+                            tooltip: 'Microphone settings',
+                            icon: Icons.tune,
+                            onPressed: _openTuning,
+                          ),
                           HudIconButton(
                             tooltip: 'Type instead',
                             icon: _showKeyboard
@@ -301,6 +325,69 @@ class _RoundButton extends StatelessWidget {
                 color: onPressed == null ? scheme.onSurfaceVariant.withValues(alpha: 0.5) : scheme.onSurfaceVariant,
                 letterSpacing: 2)),
       ],
+    );
+  }
+}
+
+/// Two plain choices; each change applies to the live call at once and is remembered on this device.
+class _TuningSheet extends StatefulWidget {
+  final VoiceTuning initial;
+  final ValueChanged<VoiceTuning> onChanged;
+  const _TuningSheet({required this.initial, required this.onChanged});
+
+  @override
+  State<_TuningSheet> createState() => _TuningSheetState();
+}
+
+class _TuningSheetState extends State<_TuningSheet> {
+  late VoiceTuning _t = widget.initial;
+
+  void _set(VoiceTuning t) {
+    setState(() => _t = t);
+    widget.onChanged(t);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Theme.of(context).textTheme.titleSmall;
+    final hint = Theme.of(context).textTheme.bodySmall;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Microphone sensitivity', style: label),
+            Text('High hears a quiet voice or a far microphone. Low ignores a noisy room.', style: hint),
+            const SizedBox(height: 8),
+            SegmentedButton<VoiceSensitivity>(
+              key: const Key('voice-sensitivity'),
+              segments: const [
+                ButtonSegment(value: VoiceSensitivity.low, label: Text('Low')),
+                ButtonSegment(value: VoiceSensitivity.normal, label: Text('Normal')),
+                ButtonSegment(value: VoiceSensitivity.high, label: Text('High')),
+              ],
+              selected: {_t.sensitivity},
+              onSelectionChanged: (s) => _set(_t.copyWith(sensitivity: s.first)),
+            ),
+            const SizedBox(height: 20),
+            Text('Pause before PAI answers', style: label),
+            Text('Quick replies sooner after you stop. Relaxed waits for slower speakers.', style: hint),
+            const SizedBox(height: 8),
+            SegmentedButton<VoicePause>(
+              key: const Key('voice-pause'),
+              segments: const [
+                ButtonSegment(value: VoicePause.quick, label: Text('Quick')),
+                ButtonSegment(value: VoicePause.normal, label: Text('Normal')),
+                ButtonSegment(value: VoicePause.relaxed, label: Text('Relaxed')),
+              ],
+              selected: {_t.pause},
+              onSelectionChanged: (s) => _set(_t.copyWith(pause: s.first)),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

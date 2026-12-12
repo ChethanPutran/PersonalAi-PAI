@@ -40,6 +40,7 @@ from pai.voice.models import (
 )
 from pai.voice.protocols import STTProvider, STTStream, TTSProvider
 from pai.voice.vad import EnergyVAD, VadEventKind
+from pai.voice.vad_presets import VadPause, VadSensitivity, tuned_vad
 
 SendEvent = Callable[[ServerEvent], Awaitable[None]]
 SendAudio = Callable[[bytes], Awaitable[None]]
@@ -141,6 +142,8 @@ class VoiceSession:
         input_sample_rate: Optional[int] = None,
         language: Optional[str] = None,
         voice: Optional[str] = None,
+        vad_sensitivity: Optional[VadSensitivity] = None,
+        vad_pause: Optional[VadPause] = None,
         on_close: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> None:
         self.config = config
@@ -151,7 +154,8 @@ class VoiceSession:
         self.language = language or config.language
         self.voice = voice or config.voice
 
-        self.vad = EnergyVAD(config.vad, self.input_rate)
+        self.vad_sensitivity, self.vad_pause = vad_sensitivity, vad_pause
+        self.vad = EnergyVAD(tuned_vad(config.vad, vad_sensitivity, vad_pause), self.input_rate)
         self.state = VoiceState.IDLE
         self._turn: Optional[_Turn] = None
         self._utt: Optional[_Utterance] = None
@@ -210,7 +214,7 @@ class VoiceSession:
             if ev.kind == VadEventKind.SPEECH_START:
                 await self._begin_utterance(ev.pre_roll)
             elif ev.kind == VadEventKind.SPEECH_END:
-                if ev.speech_ms < self.config.vad.min_utterance_ms:
+                if ev.speech_ms < self.vad.config.min_utterance_ms:
                     await self._discard_noise()          # a click or cough, not speech
                 else:
                     await self._end_utterance()
@@ -232,6 +236,10 @@ class VoiceSession:
         elif isinstance(msg, SessionUpdate):
             self.language = msg.language or self.language
             self.voice = msg.voice or self.voice
+            if msg.vad_sensitivity or msg.vad_pause:         # takes effect from the next audio frame
+                self.vad_sensitivity = msg.vad_sensitivity or self.vad_sensitivity
+                self.vad_pause = msg.vad_pause or self.vad_pause
+                self.vad.config = tuned_vad(self.config.vad, self.vad_sensitivity, self.vad_pause)
         elif isinstance(msg, InputText):
             await self._start_turn(msg.text.strip(), reason=InterruptReason.NEW_INPUT)
         elif isinstance(msg, SessionEnd):

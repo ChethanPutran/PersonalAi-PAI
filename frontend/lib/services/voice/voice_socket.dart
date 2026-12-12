@@ -72,7 +72,7 @@ enum VoiceConnection { idle, connecting, connected, reconnecting, closed }
 ///   fatal error event.
 class VoiceSocket {
   final VoiceTransportFactory _factory;
-  final SessionStartMsg _start;
+  SessionStartMsg _start;
   final Duration _initialBackoff;
   final Duration _maxBackoff;
   final int _maxAttempts;
@@ -222,6 +222,10 @@ class VoiceSocket {
       _open(first: false);
     });
   }
+
+  /// Remembers the user's voice choices so a reconnect starts the session with them too.
+  void setTuning({required String sensitivity, required String pause}) =>
+      _start = _start.copyWith(vadSensitivity: sensitivity, vadPause: pause);
 
   /// Sends a control message. Silently dropped while disconnected (controls are
   /// only meaningful for the live connection).
