@@ -96,8 +96,18 @@ download code was not read line by line).
   voice screen (same as the Talk button) and listens again when the call ends. Audio is scored on the device and dropped.
 - **Verified here:** `scripts/wake_word_reference.py` runs the same pipeline in Python on the real models: model input/output names and shapes match, 8 mel frames per chunk,
   and a Piper-synthesized "hey jarvis" scores 0.998 while unrelated speech stays at 0.000.
-- **NOT run:** all Dart (no Flutter SDK here), and in particular the `onnxruntime` package calls (`OnnxWakeInference`), whose API was written from memory, and the
-  `pubspec.lock` (run `flutter pub get`). Android background listening is NOT built: the detector listens only while the app is open (a foreground microphone service is the next step).
+- **Background listening and the panel (Android):** `WakeWordService` (Kotlin, `android/.../wake/`, foreground service of type `microphone`, permissions
+  `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MICROPHONE`) keeps the process allowed to use the microphone in the background so the detector (in the Flutter engine) keeps
+  hearing the word. It records nothing; it shows a notification ("Listening for ...", "Turn off" button, which also switches the setting off). Android only lets such a
+  service START while the app is visible, so `WakeWordController` starts it when wake words are on and the app is in front; if Android refuses, the background does not listen.
+  **On the wake word with the app in the background, no screen opens**: `BackgroundVoiceSession` runs the normal voice session (same server and chat history) and the floating
+  accessibility panel (`PaiOverlay`) opens by itself showing Listening / Thinking / Speaking, what was heard and an **End voice** button (`pai/overlay` `setVoice`, action `voice_end`);
+  the notification text follows the same phases. It ends on End, after 10 s of silence at the start, 15 s idle afterwards, or 5 min. With the app in front the voice screen opens as before.
+- **Limits:** the panel needs the user's Accessibility switch for PAI (without it only the notification shows state); if the app is removed from recents the engine and the
+  detector stop (the service alone cannot hear the word); some phone makers kill background services unless battery optimisation is turned off for PAI; on Android 13+ the user must
+  allow notifications or the service runs without a visible notification.
+- **NOT run:** all Dart and Kotlin (no Flutter SDK or Android build here), in particular the `onnxruntime` package calls (`OnnxWakeInference`, written from memory), the
+  foreground-service start rules on a real phone, and `pubspec.lock` (run `flutter pub get`).
 - Tests: `tests/voice/test_wake_words.py`; `frontend/test/voice/wake_word_test.dart`, `frontend/test/voice/wake/wake_pipeline_test.dart`, `wake_word_controller_test.dart` (written, NOT run: no Flutter SDK here).
 
 ## 4. Security Claims Checked

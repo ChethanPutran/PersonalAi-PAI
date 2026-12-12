@@ -40,6 +40,13 @@
                 android:resource="@xml/pai_accessibility_service" />
         </service>
 
+        <!-- Wake word: lets PAI keep listening for the wake word while the app is in the background. It only shows a
+             notification ("Listening for your wake word", with a Turn off button); the user switches the wake word on. -->
+        <service
+            android:name="com.example.pai_mobile.wake.WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <!-- Opened from Android Settings > Accessibility > PAI computer control (the service's own settings). -->
         <activity
             android:name="com.pai.agent.accessibility.PaiOverlaySettingsActivity"
@@ -91,6 +98,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/> 
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Wake word: a foreground service of type microphone (see WakeWordService) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <!-- echo cancellation / audio routing for realtime voice -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>

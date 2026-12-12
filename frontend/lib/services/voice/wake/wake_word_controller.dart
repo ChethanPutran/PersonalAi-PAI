@@ -3,26 +3,46 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../wake_word.dart';
+import 'wake_background.dart';
 
-/// Keeps the detector in step with the user's choice: starts it when wake words are on, a word is picked and the app is in
-/// front; stops it otherwise; and hands the microphone to the voice screen when the word is heard.
+/// Keeps the detector in step with the user's choice. It listens when wake words are on and a word is picked, and either the
+/// app is in front or the microphone foreground service is running (Android), which is what allows listening in the background.
+/// When the word is heard the detector stops (it frees the microphone) and [onWake] runs: with the app in front it opens the
+/// voice screen; in the background it runs a hands-free voice turn shown in the accessibility panel, without opening the app.
 class WakeWordController {
   final WakeWordDetector detector;
   final Future<WakeWordInfo?> Function(String id) resolveWord;
 
-  /// Opens the voice screen; completes when the user ends the call.
-  final Future<void> Function() onWake;
+  /// [inBackground] is true when the app was not in front: do not open any screen. Completes when the conversation ends.
+  final Future<void> Function(bool inBackground) onWake;
+  final WakeBackground background;
 
-  WakeWordController({required this.detector, required this.resolveWord, required this.onWake}) {
+  WakeWordController({
+    required this.detector,
+    required this.resolveWord,
+    required this.onWake,
+    this.background = const NoWakeBackground(),
+  }) {
     WakeWordChoiceStore.changes.addListener(_onChoice);
+    background.onTurnedOff = _turnedOffFromNotification;
   }
 
   bool _foreground = true;
   bool _inCall = false;
   bool _disposed = false;
+  bool _serviceRunning = false;
   String? error;
 
   void _onChoice() => unawaited(refresh());
+
+  /// "Turn off" on the notification: the user's setting goes off, which stops everything through [refresh].
+  void _turnedOffFromNotification() {
+    _serviceRunning = false;
+    unawaited(() async {
+      final c = await WakeWordChoiceStore.load();
+      await WakeWordChoiceStore.save(c.copyWith(enabled: false));
+    }());
+  }
 
   void setForeground(bool value) {
     if (_foreground == value) return;
@@ -33,20 +53,31 @@ class WakeWordController {
   Future<void> refresh() async {
     if (_disposed) return;
     if (!detector.supported) return;
-    if (_inCall || !_foreground) {
-      await detector.stop();
-      return;
-    }
     final choice = await WakeWordChoiceStore.load();
     final id = choice.wordId;
-    if (!choice.enabled || id == null) {
+    final wanted = choice.enabled && id != null;
+    if (!wanted) {
       await detector.stop();
+      await _stopService();
+      return;
+    }
+    if (_inCall) {
+      await detector.stop(); // the voice session needs the microphone
       return;
     }
     try {
       final word = await resolveWord(id);
       if (word == null) {
         await detector.stop();
+        return;
+      }
+      // Android only starts a microphone service while the app is visible, so start it now; once running it lets the
+      // detector keep listening after the app goes to the background.
+      if (_foreground && background.available && !_serviceRunning) {
+        _serviceRunning = await background.start('Listening for "${word.label}"');
+      }
+      if (!_foreground && !_serviceRunning) {
+        await detector.stop(); // no service: Android would cut the microphone in the background anyway
         return;
       }
       error = null;
@@ -57,13 +88,22 @@ class WakeWordController {
     }
   }
 
+  Future<void> _stopService() async {
+    if (!_serviceRunning) return;
+    _serviceRunning = false;
+    await background.stop();
+  }
+
   void _heard() {
     if (_inCall || _disposed) return;
     _inCall = true;
+    final inBackground = !_foreground;
     unawaited(() async {
-      await detector.stop(); // the voice screen needs the microphone
+      await detector.stop(); // free the microphone for the voice session
       try {
-        await onWake();
+        await onWake(inBackground);
+      } catch (e) {
+        debugPrint('[WakeWordController] voice after wake word failed: $e');
       } finally {
         _inCall = false;
         await refresh();
@@ -74,6 +114,8 @@ class WakeWordController {
   Future<void> dispose() async {
     _disposed = true;
     WakeWordChoiceStore.changes.removeListener(_onChoice);
+    background.onTurnedOff = null;
     await detector.stop();
+    await _stopService();
   }
 }

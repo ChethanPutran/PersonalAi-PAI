@@ -142,6 +142,22 @@ class OverlayController {
   bool _busy = false;
   OverlaySummary? _last;
 
+  /// Called when the user taps "End voice" on the panel (a wake-word voice turn running in the background).
+  VoidCallback? onVoiceEnd;
+
+  /// Shows a background voice turn in the panel (phase: listening | thinking | speaking). The panel opens by itself.
+  Future<void> showVoice(String phase, String heard) async {
+    try {
+      await _channel.invokeMethod<void>('setVoice', {'phase': phase, 'heard': heard});
+    } catch (_) {}
+  }
+
+  Future<void> clearVoice() async {
+    try {
+      await _channel.invokeMethod<void>('setVoice', <String, Object?>{});
+    } catch (_) {}
+  }
+
   /// Whether the floating button is switched on (the native side stores the user's choice).
   Future<bool> isEnabled() async => (await _channel.invokeMethod<bool>('isEnabled')) ?? true;
   Future<void> setEnabled(bool on) => _channel.invokeMethod<void>('setEnabled', {'enabled': on});
@@ -191,6 +207,8 @@ class OverlayController {
           if (id != null) await agents.cancel(id);
         case 'talk':
           await openVoice();
+        case 'voice_end':
+          onVoiceEnd?.call();
       }
     } catch (e) {
       debugPrint('[OverlayController] $action failed: $e');

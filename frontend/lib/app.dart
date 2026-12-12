@@ -29,6 +29,10 @@ import 'services/voice/wake_word.dart';
 import 'services/voice/wake/openwakeword_detector.dart';
 import 'services/voice/wake/wake_models.dart';
 import 'services/voice/wake/wake_word_controller.dart';
+import 'services/voice/wake/wake_background.dart';
+import 'services/voice/wake/background_voice.dart';
+import 'services/voice/voice_controller.dart';
+import 'services/voice/voice_tuning.dart';
 
 import 'package:path_provider/path_provider.dart';
 
@@ -124,7 +128,9 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   TransferHandler? _transfers;            // sends / receives files for the backend (see lib/transfer)
   TransferTracker? _transferTracker;      // live progress shown in the Transfers screen
   CloudServerController? _cloudServer;    // the user's PAI-managed cloud server (Profile → Devices)
-  WakeWordController? _wakeWord;          // listens for the chosen wake word while the app is in front
+  WakeWordController? _wakeWord;          // listens for the chosen wake word (also in the background on Android)
+  BackgroundVoiceSession? _backgroundVoice; // a wake-word conversation running without opening the app
+  WakeBackground? _wakeBackground;
   OverlayController? _overlay;
   TaskService? _taskService;
   ScheduleService? _scheduleService;
@@ -280,8 +286,32 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         }
         return null;
       },
-      onWake: _openVoiceFromOverlay,
+      background: _wakeBackground ??= AndroidWakeBackground.platformAvailable ? AndroidWakeBackground() : const NoWakeBackground(),
+      // In front: the voice screen. In the background: NO screen, a hands-free turn shown in the accessibility panel.
+      onWake: (inBackground) => inBackground ? _runBackgroundVoice() : _openVoiceFromOverlay(),
     );
+  }
+
+  /// The wake word was heard while the app is in the background: talk without opening the app. The floating accessibility
+  /// panel (and the service notification, when the panel is off) shows listening / thinking / speaking and an End button.
+  Future<void> _runBackgroundVoice() async {
+    final chat = _chatService;
+    final id = deviceId;
+    if (chat == null || id == null || _backgroundVoice != null) return;
+    final tuning = await VoiceTuningStore.load();
+    final overlay = _overlay;
+    final session = BackgroundVoiceSession(
+      controller: VoiceController.create(api: api, chat: chat, deviceId: id, tuning: tuning),
+      hud: _PanelHud(overlay, _wakeBackground),
+    );
+    _backgroundVoice = session;
+    overlay?.onVoiceEnd = () => unawaited(session.end());
+    try {
+      await session.run();
+    } finally {
+      overlay?.onVoiceEnd = null;
+      _backgroundVoice = null;
+    }
   }
 
   /// Back in the foreground: an agent may have been paused or finished while the app was away.
@@ -1540,5 +1570,31 @@ class _BootScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+
+/// Shows a background voice turn in the accessibility panel and, always, in the service notification.
+class _PanelHud implements VoiceHud {
+  _PanelHud(this._overlay, this._background);
+  final OverlayController? _overlay;
+  final WakeBackground? _background;
+
+  static String _text(String phase) => switch (phase) {
+        'thinking' => 'PAI is thinking…',
+        'speaking' => 'PAI is speaking…',
+        _ => 'PAI is listening…',
+      };
+
+  @override
+  Future<void> show(String phase, String heard) async {
+    await _overlay?.showVoice(phase, heard);
+    await _background?.update(_text(phase));
+  }
+
+  @override
+  Future<void> hide() async {
+    await _overlay?.clearVoice();
+    await _background?.update('Listening for your wake word');
   }
 }
