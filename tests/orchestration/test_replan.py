@@ -264,3 +264,22 @@ def test_when_the_chat_step_comes_last_the_pre_written_answer_is_not_used_after_
     result = run_body(o, plan)
     assert said == [] and len(composed) == 1                               # composed from the real, combined results
     assert result["status"] == "completed" and result["results"][-1]["reply"] == "composed from the real results"
+
+
+def test_a_repaired_failure_leaves_a_closed_set_lesson_on_the_original_plan():
+    new = Plan(goal="g", tasks=[spec("task_1", "files.read", {"path": "/data/a.log"})])
+    results, completed, failed = state()
+    original = old_plan()
+    run(make(Planner(new), Dag(completed_dag)), original, results, completed, failed)
+    assert original.metadata["corrections"] == ["step_bad_input"]                         # a code, never the error text
+    assert "invalid parameter" not in str(original.metadata)
+
+
+def test_failures_that_are_not_about_the_plan_teach_nothing_and_existing_lessons_are_kept():
+    new = Plan(goal="g", tasks=[spec("task_1", "files.read", {"path": "/data/a.log"})])
+    results, completed, failed = state()
+    results[1]["failure_class"] = "verification_failed"
+    original = old_plan()
+    original.metadata["corrections"] = ["wrong_device"]
+    run(make(Planner(new), Dag(completed_dag)), original, results, completed, failed)
+    assert original.metadata["corrections"] == ["wrong_device", "step_result_check"]

@@ -949,6 +949,14 @@ class TaskOrchestrator(Manager):
             all_completed.extend(dag_result.completed)
             all_failed.extend(dag_result.failed + dag_result.skipped)
             ok = not dag_result.failed and not dag_result.skipped and not extra
+            # What had to be repaired, as closed-set codes: kept with the goal's procedure only if the whole run then
+            # succeeds (memory stores pitfalls only for a successful run) and only when plan_lessons is on.
+            from pai.planning.lessons import MAX_PITFALLS, from_failure_classes
+            from pai.planning.recovery import failure_class_of
+            learned = [p.value for p in from_failure_classes(failure_class_of(f).value for f in failed)]
+            if learned and isinstance(getattr(plan, "metadata", None), dict):
+                have = list(plan.metadata.get("corrections") or [])
+                plan.metadata["corrections"] = (have + [c for c in learned if c not in have])[:MAX_PITFALLS]
             await self._record_plan_ended(new_plan, "completed" if ok else "failed", {
                 "completed": list(dag_result.completed), "failed": list(dag_result.failed) + list(dag_result.skipped)})
             span.set_attribute("outcome", "completed" if ok else "failed")
