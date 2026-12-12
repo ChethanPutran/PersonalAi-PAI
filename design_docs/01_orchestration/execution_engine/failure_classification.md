@@ -1,0 +1,78 @@
+# Failure Classification and Recovery Actions
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-ORCH-019 |
+| Title | Failure classification: class, recovery action, retry decision |
+| Module | [01 Orchestration](../README.md) |
+| Status | Approved |
+| Implementation status | Implemented: classification, retry decision, backoff factor and jitter. The recovery actions other than `retry` are recorded, not yet acted on (device re-selection, replanning and verification are later roadmap phases) |
+| Created / Updated | 2026-12-12 / 2026-12-12 |
+| Version | 1.0 |
+| Related | [task_lifecycle.md](task_lifecycle.md) (PAI-ORCH-007), [execution_records_and_provenance.md](execution_records_and_provenance.md), [../../06_executors/device_executor_protocol.md](../../06_executors/device_executor_protocol.md) |
+| Implementation references | `src/pai/tasks/failure.py` (`FailureClass`, `RecoveryAction`, `FailureAnalysis`, `classify_failure`), `tasks/manager.py` (`_handle_failure`), `tasks/models.py` (`TaskRetryPolicy.delay_for`, `Task.failure_class`) |
+
+## 2. Problem Statement
+
+Retry was one boolean (`retryable`) plus a fixed exponential backoff. Every failure the executor did not mark was retried the same way: a missing parameter was retried three times with backoff, a rate limit was retried after a couple of seconds, a permission denial relied on one `isinstance` check, and nothing recorded WHY a task failed beyond a message string. Later recovery (re-select a device, repair an input, replan a subgraph, ask the user) needs a stable name for the kind of failure.
+
+## 3. Goals and Non-Goals
+
+Goals: one deterministic classifier (no model); a closed set of failure classes; a recovery action per class; the retry loop and the trace use it; unknown errors keep today's behaviour (retry with backoff).
+
+Non-goals (separate roadmap items): acting on `reselect_device`, `repair_input` and `replan`; compensation and rollback; post-execution verification (it will produce `verification_failed`).
+
+## 4. Design
+
+`classify_failure(error, exc=, timed_out=, executor_retryable=)` returns a frozen `FailureAnalysis(failure_class, action, retryable, reason, may_have_run, backoff_factor)`.
+
+Precedence: (1) an executor that said `retryable=False` is never retried; (2) `timed_out`; (3) the exception type; (4) message patterns, specific before general; (5) `UNKNOWN`.
+
+| Class | Action | Same call retried? | `may_have_run` | Backoff |
+|---|---|---|---|---|
+| transient, network, executor_unavailable | retry | yes | no | x1 |
+| rate_limit | retry | yes | no | x4 |
+| external_service (502/503/504) | retry | yes | no | x2 |
+| timeout | retry | yes | **yes** (outcome unknown) | x1 |
+| device_lost | reselect_device | yes | **yes** | x1 |
+| invalid_input | repair_input | no | no | |
+| missing_dependency | replan | no | no | |
+| permission | ask_user | no | no | |
+| resource_exhausted | reselect_device | no | no | |
+| verification_failed, plan_error | replan | no | no | |
+| unknown | retry | yes (today's behaviour) | no | x1 |
+
+A permission failure is a decision, not a glitch: it is never retried and no recovery may replace it with a broader action.
+
+`TaskManager._handle_failure` computes the analysis, retries only if the executor, the classification, the manifest (`task.retryable`) and the budget all allow it, stores `Task.failure_class`, and records `failure_class`, `recovery_action` and `may_have_run` on the `task.handle_failure` span. `TaskRetryPolicy.delay_for(attempt, factor)` multiplies the wait by the class's factor and spreads it by `jitter` (default +/-20%) so many tasks failing together do not retry in the same instant.
+
+## 5. Behaviour changes
+
+- Exceptions that are inputs errors (`ValueError`, `TypeError`, `KeyError`), a missing file or module, and `PermissionError` are no longer retried by the generic error path (they used to be, except `PermissionError`).
+- Device and executor failures whose text names an invalid parameter, a missing dependency or a denial are no longer retried; a plugin that marks its own failure retryable is still subject to the text rules (see limitation 2).
+
+## 8. Implementation Status
+
+Implemented (2026-12-12): module, retry integration, `Task.failure_class`, jitter and backoff factor.
+
+## 9. Testing and Validation
+
+`.venv/bin/python -m pytest tests/tasks/test_failure_classification.py tests/integration/test_retry_idempotency_recovery.py -q`: 22 table cases, precedence, `may_have_run`, backoff/jitter, a rate limit waiting 4x and an input error attempted once with its class stored.
+
+## 10. Known Limitations and Future Work
+
+1. `may_have_run` is recorded but nothing yet refuses a retry of a non-idempotent action after a timeout; that needs per-capability `side_effects` declarations (roadmap phase 3).
+2. Message patterns are heuristics. An executor cannot yet say "retry this despite the text"; `TaskResult.retryable` defaults to true, so only an explicit `False` is distinguishable.
+3. `reselect_device`, `repair_input` and `replan` are advice for later phases, not behaviour.
+
+## 11. Change History
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0 | 2026-12-12 | Added |
+
+## 12. References
+
+[task_lifecycle.md](task_lifecycle.md), [../../ISSUES.md](../../ISSUES.md) (ISS-0233).

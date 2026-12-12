@@ -46,7 +46,7 @@ class Device:
 
 
 async def start(rig, tm, delay, retries=2):
-    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=retries, base_delay_seconds=delay, max_delay_seconds=delay))
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=retries, base_delay_seconds=delay, max_delay_seconds=delay, jitter=0.0))
     dag = DAGScheduler(event_bus=rig.bus, task_manager=tm)
     run = asyncio.create_task(dag.execute([spec("a", retries)], ctx()))
     return tm, run

@@ -2,6 +2,8 @@
 import asyncio
 import dataclasses
 
+import pytest
+
 from pai.common.enums.permission import Origin
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.dag_scheduler import DAGScheduler
@@ -321,3 +323,29 @@ async def test_a_failure_that_arrives_after_the_task_was_cancelled_is_not_retrie
     names = [n for n, _ in rig.events]
     assert len(dev.invokes) == 1 and "task.retrying" not in names and "task.failed" not in names
     assert rig.refused == 1                       # handled once, not re-driven through the generic error path
+
+
+async def test_a_rate_limit_waits_four_times_longer_before_the_retry(rig):
+    async def behave(n, f):
+        await (device_sends(rig, type="result", request_id=f["request_id"], success=False, error="HTTP 429 Too Many Requests")
+               if n == 1 else ok(rig, f))
+    dev = Device(rig, behave)
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=2, base_delay_seconds=0.05, jitter=0.0))
+    out = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("a")], ctx()), 10)
+    await asyncio.sleep(.2); await dev.close()
+    assert out.status == "completed" and len(dev.invokes) == 2
+    retrying = [d for n, d in rig.events if n == "task.retrying"]
+    assert len(retrying) == 1
+    assert retrying[0]["retry"]["delay_seconds"] == pytest.approx(0.2)         # 0.05 * 4 (rate_limit)
+
+
+async def test_an_input_error_is_not_retried_and_the_failure_class_is_kept_on_the_task(rig):
+    dev = Device(rig, lambda n, f: device_sends(
+        rig, type="result", request_id=f["request_id"], success=False, error="invalid parameter 'path': must be a string"))
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=3, base_delay_seconds=0.01))
+    out = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("a", retry_count=3)], ctx()), 10)
+    await asyncio.sleep(.2); await dev.close()
+    assert out.status == "failed" and len(dev.invokes) == 1                    # budget 3, one attempt
+    task = (await rig.tm.list(status=TaskStatus.FAILED))[0]
+    assert task.failure_class == "invalid_input"
+    assert "task.retrying" not in [n for n, _ in rig.events]
