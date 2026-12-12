@@ -6,6 +6,7 @@ from pai.utils.structured import parse_structured
 from typing import Any, Dict
 from zoneinfo import ZoneInfo
 
+from pai.common.ref_match import resolve_ref
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.orchestration.builtin_plugins import BuiltinPlugin
 from pai.scheduler.validation import (
@@ -191,15 +192,17 @@ def build_schedule_capabilities(
         }
 
     async def _delete(params: Dict[str, Any], *, user_id: str, **_):
-        sid = params["schedule_id"]
         async with session_factory() as session:
             repo = ScheduleRepository(session)
-            row = await repo.get(sid)
-            if row is None or row.user_id != user_id:
-                raise ValueError(f"Schedule {sid} not found")
-            await repo.delete(sid)
+            # The planner cannot know a UUID (trace 74ab03249dc9): accept the id or the reminder's title.
+            row = resolve_ref(params["schedule_id"], await repo.list_for_user(user_id),
+                              id_of=lambda r: r.id, name_of=lambda r: r.title, noun="schedule")
+            if row is None:
+                raise ValueError(f"Schedule {params['schedule_id']} not found")
+            deleted_id = row.id
+            await repo.delete(deleted_id)
             await session.commit()
-        return {"deleted": sid}
+        return {"deleted": deleted_id}
 
     return [
         BuiltinCapability(
@@ -258,7 +261,10 @@ def build_schedule_capabilities(
         ),
         BuiltinCapability(
             id="schedule.delete",
-            description="Delete a reminder/schedule by id.",
+            description=(
+                "Delete a reminder/schedule. schedule_id is its id (from schedule.list or schedule.create) or, "
+                "if the id is not known, its exact title as the user said it; never invent an id."
+            ),
             parameters={
                 "type": "object",
                 "properties": {"schedule_id": {"type": "string"}},

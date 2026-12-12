@@ -132,3 +132,47 @@ async def test_different_things_are_not_duplicates(create, session_factory):
     assert (await create.handler({**base, "title": "Call dad"}, user_id=USER))["id"] != one["id"]
     assert (await create.handler({**base, "interval_seconds": 900}, user_id=USER))["id"] != one["id"]
     assert (await create.handler({**base, "body": "now"}, user_id=USER))["id"] != one["id"]
+
+
+# --- schedule.delete: the planner cannot know UUIDs (trace 74ab03249dc9 passed a made-up slug) ---
+
+@pytest.fixture
+def caps(session_factory, scheduler, validator):
+    return {c.id: c for c in build_schedule_capabilities(session_factory, scheduler, validator)}
+
+
+async def test_delete_by_real_id(caps, session_factory):
+    out = await caps["schedule.create"].handler({"title": "Stretch reminder", "repeat": "interval",
+                                                 "interval_seconds": 600}, user_id=USER)
+    assert await caps["schedule.delete"].handler({"schedule_id": out["id"]}, user_id=USER) == {"deleted": out["id"]}
+    assert await stored(session_factory, out["id"]) is None
+
+
+async def test_delete_by_title_when_the_id_is_not_an_id(caps, session_factory):
+    out = await caps["schedule.create"].handler({"title": "Stretch reminder", "repeat": "interval",
+                                                 "interval_seconds": 600}, user_id=USER)
+    res = await caps["schedule.delete"].handler({"schedule_id": "stretch_reminder"}, user_id=USER)
+    assert res == {"deleted": out["id"]} and await stored(session_factory, out["id"]) is None
+
+
+async def test_delete_unknown_still_fails_and_ambiguous_title_deletes_nothing(caps, session_factory):
+    delete = caps["schedule.delete"].handler
+    with pytest.raises(ValueError, match="not found"):
+        await delete({"schedule_id": "nothing_like_this"}, user_id=USER)
+    ids = []
+    for i in (600, 700):
+        ids.append((await caps["schedule.create"].handler(
+            {"title": "Drink water", "repeat": "interval", "interval_seconds": i}, user_id=USER))["id"])
+    with pytest.raises(ValueError, match="More than one"):
+        await delete({"schedule_id": "drink water"}, user_id=USER)
+    assert all([await stored(session_factory, i) for i in ids])
+
+
+async def test_delete_never_matches_another_users_schedule(caps, session_factory):
+    out = await caps["schedule.create"].handler({"title": "Private", "repeat": "interval",
+                                                 "interval_seconds": 600}, user_id=USER)
+    with pytest.raises(ValueError, match="not found"):
+        await caps["schedule.delete"].handler({"schedule_id": out["id"]}, user_id="someone-else")
+    with pytest.raises(ValueError, match="not found"):
+        await caps["schedule.delete"].handler({"schedule_id": "private"}, user_id="someone-else")
+    assert await stored(session_factory, out["id"]) is not None

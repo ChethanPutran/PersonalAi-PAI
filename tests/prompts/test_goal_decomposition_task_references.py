@@ -12,7 +12,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.3.5"
+    assert t.version == "v1.3.6"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)                           # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
@@ -97,4 +97,5 @@ def test_v135_stage_sections_appear_only_when_asked_and_the_old_text_is_unchange
     assert "plan.continue" in staged and "RESULTS OF THE FIRST STAGE" not in staged
     second = t.render(task_references=True, stage_results="- task_1 (files.list) returned: a.log", **BASE)
     assert "RESULTS OF THE FIRST STAGE" in second and "a.log" in second and "PLANNING IN STAGES" not in second
-    assert _get("v1.3.4").render(task_references=True, **BASE) == base       # off = exactly the previous text
+    assert _get("v1.3.4").render(task_references=True, **BASE) == _get("v1.3.5").render(task_references=True, **BASE)   # off = exactly the previous text
+    assert "Never make up an id" in base and "Never make up an id" not in _get("v1.3.5").render(task_references=True, **BASE)

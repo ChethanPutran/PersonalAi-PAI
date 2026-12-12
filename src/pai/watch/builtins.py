@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 
 from pydantic import ValidationError
 
+from pai.common.ref_match import AmbiguousRef, resolve_ref
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.watch.models import LogTarget, ProcessTarget, WatchSpec
 from pai.watch.service import WatchService
@@ -47,6 +48,15 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
             raise ValueError(str(exc)) from exc
         return {**view, "hint": "I will notify you when it finishes, fails or looks stuck. Ask me how it is going any time."}
 
+    def _wid(user_id: str, ref: Any) -> str:
+        """A watch's id from its id or its name (the planner cannot know the generated id)."""
+        try:
+            hit = resolve_ref(ref, service.list(user_id), id_of=lambda w: w["id"], name_of=lambda w: w.get("name") or "",
+                              noun="watch")
+        except AmbiguousRef as exc:
+            raise ValueError(str(exc)) from exc
+        return hit["id"] if hit is not None else str(ref)
+
     async def _list(params: Dict[str, Any], *, user_id: str, **_):
         return {"watches": service.list(user_id, active_only=bool(params.get("active_only", False)))}
 
@@ -54,7 +64,7 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
         wid = params.get("watch_id")
         if wid:
             try:
-                return service.get(user_id, str(wid))
+                return service.get(user_id, _wid(user_id, wid))
             except KeyError as exc:
                 raise ValueError(str(exc)) from exc
         rows = service.list(user_id, active_only=True) or service.list(user_id)[:3]
@@ -64,11 +74,11 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
 
     async def _stop(params: Dict[str, Any], *, user_id: str, **_):
         try:
-            return await service.stop(user_id, str(params["watch_id"]))
+            return await service.stop(user_id, _wid(user_id, params["watch_id"]))
         except KeyError as exc:
             raise ValueError(str(exc)) from exc
 
-    watch_id = {"watch_id": {"type": "string"}}
+    watch_id = {"watch_id": {"type": "string", "description": "Id (from watch.list) or the watch's name."}}
     _s = {"type": "string"}
     # The view the service returns (spec and last_event are open: they follow the watch kind).
     _view = {"type": "object", "additionalProperties": True,
