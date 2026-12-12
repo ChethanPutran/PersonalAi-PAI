@@ -71,7 +71,16 @@ services:
       PAI_OVERRIDES_FILE: /app/data/overrides.yaml
       # Development settings kept in git, merged over config.yaml and under the admin's saved overrides.
       PAI_CONFIG_EXTRA: config/config-dev.yaml
+      # The container sees the mounted path (empty when unset = push disabled), not the host path from .env.
+      FIREBASE_CREDENTIALS: ${FIREBASE_CREDENTIALS:+/run/secrets/pai_sak.json}
     volumes:
+      # Firebase service account: set FIREBASE_CREDENTIALS=<host path> in .env and it is mounted here.
+      # Unset = /dev/null is mounted and push stays disabled; a wrong path fails at `up`.
+      - type: bind
+        source: ${FIREBASE_CREDENTIALS:-/dev/null}
+        target: /run/secrets/pai_sak.json
+        read_only: true
+        bind: { create_host_path: false }
       - ./src:/app/src
       - ./device/src:/app/device/src
       - ./config:/app/config
