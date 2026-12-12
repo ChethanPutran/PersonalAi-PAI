@@ -68,8 +68,8 @@ Implemented 2026-12-12.
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-12 | Added |
+| 1.1 | 2026-12-12 | Resume an interrupted plan (`prepare_resume`, `run_resume`, `POST /plans/{id}/resume`, `prior_outputs`) |
 
 ## 12. References
 
 [task_lifecycle.md](task_lifecycle.md), [../../ISSUES.md](../../ISSUES.md) (ISS-0003, ISS-0235).
-| 1.1 | 2026-12-12 | Resume an interrupted plan (`prepare_resume`, `run_resume`, `POST /plans/{id}/resume`, `prior_outputs`) |

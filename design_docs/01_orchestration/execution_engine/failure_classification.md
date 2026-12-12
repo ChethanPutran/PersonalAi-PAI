@@ -8,7 +8,7 @@
 | Title | Failure classification: class, recovery action, retry decision |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
-| Implementation status | Implemented: classification, retry decision, backoff factor and jitter. The recovery actions other than `retry` are recorded, not yet acted on (device re-selection, replanning and verification are later roadmap phases) |
+| Implementation status | Implemented: classification, retry decision, backoff factor and jitter. `retry` and `reselect_device` are acted on (a task whose device was lost moves to another capable device, see below); `repair_input`, `replan` and `ask_user` are acted on by replanning (PAI-ORCH-022) and the irreversible-retry gate (PAI-ORCH-021) |
 | Created / Updated | 2026-12-12 / 2026-12-12 |
 | Version | 1.0 |
 | Related | [task_lifecycle.md](task_lifecycle.md) (PAI-ORCH-007), [execution_records_and_provenance.md](execution_records_and_provenance.md), [../../06_executors/device_executor_protocol.md](../../06_executors/device_executor_protocol.md) |
@@ -53,6 +53,10 @@ A permission failure is a decision, not a glitch: it is never retried and no rec
 - Exceptions that are inputs errors (`ValueError`, `TypeError`, `KeyError`), a missing file or module, and `PermissionError` are no longer retried by the generic error path (they used to be, except `PermissionError`).
 - Device and executor failures whose text names an invalid parameter, a missing dependency or a denial are no longer retried; a plugin that marks its own failure retryable is still subject to the text rules (see limitation 2).
 
+## 4a. Device re-selection (`reselect_device`)
+
+When a retry follows a `device_lost` failure, `TaskManager._reselect_device` runs after the backoff and before the call is sent again: it asks the capability resolver and device selector for another device that offers the capability (never one already tried: `Task.metadata["tried_devices"]`), points the task at it and re-authorizes it with `authorize_task`, which replays the trusted facts kept on the task (origin, agent, source device, scope) and applies the NEW device's remote-access switches and permissions. The move happens only on a plain ALLOW. It never happens when the plan NAMED a device (`device_pinned`), when the task carries untrusted values, or when the new device would need an approval, a denial included: the task then keeps retrying where it was, as before. `task.device_changed` is published with `from_device_id` / `to_device_id`. A failure that `may_have_run` on an `irreversible` capability is not retried at all, so it is never moved either.
+
 ## 8. Implementation Status
 
 Implemented (2026-12-12): module, retry integration, `Task.failure_class`, jitter and backoff factor.
@@ -65,13 +69,14 @@ Implemented (2026-12-12): module, retry integration, `Task.failure_class`, jitte
 
 1. `may_have_run` is recorded but nothing yet refuses a retry of a non-idempotent action after a timeout; that needs per-capability `side_effects` declarations (roadmap phase 3).
 2. Message patterns are heuristics. An executor cannot yet say "retry this despite the text"; `TaskResult.retryable` defaults to true, so only an explicit `False` is distinguishable.
-3. `reselect_device`, `repair_input` and `replan` are advice for later phases, not behaviour.
+3. `repair_input` and `replan` act through the replanning flag (off by default); `ask_user` through the irreversible-retry gate and the confirmation gate.
 
 ## 11. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-12 | Added |
+| 1.1 | 2026-12-12 | `reselect_device` is acted on: a lost device's task moves to another capable device when it can be authorized without asking again |
 
 ## 12. References
 
