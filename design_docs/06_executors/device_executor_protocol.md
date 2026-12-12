@@ -125,3 +125,13 @@ Backend side Implemented. Evidence: the 469-test run listed in [executor_archite
 | 2026-12-12 | 1.1 | A timed-out task now sends the device a cancel (executor wait and manager deadline) | ISS-0115, ISS-0139 |
 | 2026-12-12 | 1.2 | In-flight tasks fail after a grace period when their device disconnects (`DeviceManager.on_disconnect`, `DeviceExecutor.disconnect_grace_seconds`) | ISS-0227 |
 | 2026-12-12 | 1.3 | Per-device cap on one-shot calls | ISS-0240 |
+
+## Late results: a device that answers after the backend gave up (ISS-0252)
+
+- **Before:** a result sent while the socket was down was lost on the device (`ws.send` raised, nothing kept), and a result arriving after the backend stopped waiting (timeout, disconnect grace over) was dropped (`deliver_result` found no pending future). The task stayed FAILED with `may_have_run`, although the action had happened.
+- **Device:** `pai_device/outbox.py` (`ResultOutbox`, `<state_dir>/outbox/<request_id>.json`, 0600, at most 50 files of 256 KiB, 24 h) keeps the frame when `DeviceAgent._send_result` cannot send it; after every (re)connect `_flush_outbox` resends them marked `late: true` and removes a file only after its send succeeded.
+- **Executor:** `DeviceExecutor` remembers the requests it gave up on (`_abandoned`, bounded 500, request id -> task id + device). A `result` for one of them from THAT device goes to `late_result_handler` (bound lazily to `TaskManager.accept_late_result` in the device WS route); from another device it is ignored.
+- **Task:** `TaskManager.accept_late_result` changes only a task that is FAILED with `metadata.may_have_run` (set by `_handle_failure`) and only on SUCCESS: FAILED -> COMPLETED, `metadata.reconciled_late_result`, attempt status `completed_late`, events `task.completed` + `task.reconciled`. Cancelled, retrying, completed or unknown-outcome-free tasks are never touched; a late failure only records an attempt.
+- **Not done:** no rollback (device actions cannot be undone), no restart of steps that depended on the task, no postcondition re-check for a late result, and the device removes a file after a successful send without a server acknowledgement (a send accepted by the socket but lost before the server read it is not resent).
+- Tests: `tests/executors/test_late_result.py`, `device/tests/test_result_outbox.py`.
+

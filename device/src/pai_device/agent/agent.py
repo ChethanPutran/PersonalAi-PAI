@@ -43,6 +43,7 @@ from ..resources import ResourceCollector
 from ..path_policy import PathPolicy, apply_roots_env, has_policy
 from ..plugin_config_store import PluginConfigStore
 from ..indexer import DocumentIndexer, enabled as index_enabled, policy_changed as index_policy_changed
+from ..outbox import ResultOutbox
 from ..plugins import DevicePluginManager
 from ..transfer import TransferHandler
 from ..transfer.client import TransferClient
@@ -110,6 +111,7 @@ class DeviceAgent:
             enroll_token=config.enroll_token, token_file=self.state_dir / "device_token",
         )
         self.ws = WSClient(config.ws_url, self.api)
+        self.outbox = ResultOutbox(self.state_dir / "outbox")
         self.plugins = DevicePluginManager(config.plugin_dir)
         # Effective per-plugin settings (the user's choices), persisted so they apply before/without the backend.
         self.config_store = PluginConfigStore(self.state_dir / "plugin_config")
@@ -367,6 +369,7 @@ class DeviceAgent:
                     "agent_version": self.config.app_version,
                     "channels": self.channels.kinds(),        # the kinds of live stream this device can produce
                 })
+                await self._flush_outbox()
 
                 try:
                     await self._ws_message_loop()
@@ -990,12 +993,32 @@ class DeviceAgent:
             payload = {"ok": False, "error": str(exc)}
 
         run_ms = round((time.perf_counter() - t_run) * 1000, 1)
-        await self.ws.send({
+        await self._send_result({
             "type": "result",
             "request_id": request_id,
             "result": payload,
             "device_timing": timing(),
         })
+
+    async def _send_result(self, frame: Dict[str, Any]) -> None:
+        """Send a finished task's result; if the connection is down, keep it and resend after the next connect."""
+        try:
+            await self.ws.send(frame)
+        except Exception as exc:
+            kept = self.outbox.save(frame)
+            logger.warning("Could not send result of %s (%s): %s", frame.get("request_id"), exc,
+                           "kept to resend after reconnect" if kept else "NOT kept")
+
+    async def _flush_outbox(self) -> None:
+        """Resend results kept while offline (marked ``late``); a file goes only after its send succeeded."""
+        for frame in self.outbox.pending():
+            try:
+                await self.ws.send(frame)
+            except Exception as exc:
+                logger.warning("Resend of %s failed, will try after the next connect: %s", frame.get("request_id"), exc)
+                return
+            self.outbox.remove(str(frame.get("request_id") or ""))
+            logger.info("Resent late result of %s", frame.get("request_id"))
 
     # ------------------------------------------------------------------
     # Background loops

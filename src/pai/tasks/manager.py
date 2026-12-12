@@ -308,6 +308,52 @@ class TaskManager(Manager):
                 return task
         return None
 
+    async def accept_late_result(self, task_id: str, result: TaskResult) -> Optional[Task]:
+        """A device answered AFTER we gave up waiting (timeout, lost connection): record what really happened.
+
+        Only a task that is FAILED with ``may_have_run`` (the failure said "unknown outcome") is touched, and only
+        a SUCCESS changes it: FAILED -> COMPLETED, ``metadata.reconciled_late_result``. Nothing is rolled back or
+        re-run: a task that was cancelled, is being retried, or finished another way keeps its state (the retry
+        carries the same idempotency key, so the device does not repeat the work). Steps that depended on it are
+        not restarted; the user sees the true outcome and can re-ask. Postconditions are not re-checked here.
+        """
+        tracer = get_tracer()
+        async with tracer.span("task.late_result", task_id=task_id, success=result.success) as span:
+            task = await self.store.get(task_id)
+            if task is None:
+                span.set_attribute("skipped", "unknown_task")
+                return None
+            if task.status != TaskStatus.FAILED or not task.metadata.get("may_have_run"):
+                span.set_attribute("skipped", f"status_{task.status.value}")
+                logger.info("Late result for task {} ignored (task is {})", task_id, task.status.value)
+                return task
+            if not result.success:
+                span.set_attribute("skipped", "late_failure")
+                await self._record_attempt(task, result, "failed_late")
+                return task
+            result = result.model_copy(update={
+                "executor_id": task.executor_id, "started_at": task.started_at,
+                "completed_at": utc_now()})
+            self._reconcile_complete(task, result)
+            try:
+                await self.store.save(task)
+            except StaleTaskWrite:
+                span.set_attribute("skipped", "stale")
+                return await self.store.get(task_id)
+            await self._record_attempt(task, result, "completed_late")
+            await self._publish("task.completed", task.to_dict())
+            await self._publish("task.reconciled", task.to_dict())
+            span.set_attribute("reconciled", True)
+            logger.warning("Task {} had failed as 'may have run'; the device's late result shows it completed", task_id)
+            return task
+
+    @staticmethod
+    def _reconcile_complete(task: Task, result: TaskResult) -> None:
+        """FAILED -> COMPLETED, allowed only here (the lifecycle table keeps FAILED -> COMPLETED illegal)."""
+        task.mark_completed(result)
+        task.metadata["reconciled_late_result"] = True
+        task.metadata.pop("may_have_run", None)
+
     async def join_existing(self, task: Task, wait: bool) -> TaskResult | None:
         if not wait:
             return None
@@ -1493,6 +1539,8 @@ class TaskManager(Manager):
             if not task.terminal:
                 TaskLifecycle.fail(task, error, result)
             task.failure_class = analysis.failure_class.value
+            if analysis.may_have_run:
+                task.metadata["may_have_run"] = True            # a late `result` from the device may still correct this
             try:
                 await self.store.save(task)
             except StaleTaskWrite:

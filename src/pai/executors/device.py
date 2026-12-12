@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import sys
 import time
 import uuid
-from typing import Any, Dict, Optional
+from collections import OrderedDict
+from typing import Any, Awaitable, Callable, Dict, Optional
 
 from loguru import logger
 
@@ -108,6 +110,12 @@ class DeviceExecutor(BaseExecutor):
         # task_id → (request_id, device_id)
         self._in_flight: Dict[str, tuple[str, str]] = {}
 
+        # Requests this executor GAVE UP on (timeout, lost device) while the device may still finish and answer:
+        # request_id -> (task_id, device_id). Bounded; a late `result` frame for one of them goes to
+        # ``late_result_handler(task_id, TaskResult)`` (TaskManager.accept_late_result) instead of being dropped.
+        self._abandoned: "OrderedDict[str, tuple[str, str]]" = OrderedDict()
+        self.max_abandoned: int = 500
+        self.late_result_handler: Optional[Callable[[str, TaskResult], Awaitable[Any]]] = None
         # (request_id, operation) → Future[DeviceFrame] for control acks
         self._pending_acks: Dict[tuple[str, str], asyncio.Future] = {}
         self.control_ack_timeout: float = 5.0
@@ -307,7 +315,62 @@ class DeviceExecutor(BaseExecutor):
 
             
     # Called by the WebSocket route when a device sends a `result` frame
-    def deliver_result(self, request_id: str, frame: DeviceFrame) -> bool:
+    @staticmethod
+    def _apply_frame(frame: DeviceFrame, task_result: TaskResult) -> str:
+        """Put a device's `result` frame into ``task_result``. Returns "completed", "device_reported_failure" or
+        "action_failed" (shared by the normal path and a late result)."""
+        # A reply can itself report failure; don't count it as success.
+        if frame.failed:
+            task_result.success = False
+            task_result.error = frame.error or "Device reported failure"
+            task_result.output = frame.result
+            return "device_reported_failure"
+        res = plugin_failure(frame.result)
+        if res is not None:
+            # The device answered, but the plugin says the action did not happen (e.g. Android
+            # refused a gesture: {"ok": false, "error": "gesture_failed", "message": ...}).
+            task_result.success = False
+            task_result.error = str(res.get("message") or res.get("error") or "Device action failed")
+            task_result.output = res
+            # Re-sending the identical call cannot fix these: the caller must change the
+            # request (observe again, pick another element). The plugin may also say so itself.
+            retryable = device_result_retryable(res)
+            if retryable is not None:
+                task_result.retryable = retryable
+            return "action_failed"
+        task_result.success = True
+        task_result.output = frame.result
+        return "completed"
+
+    def _deliver_late(self, request_id: str, frame: DeviceFrame, device_id: Optional[str]) -> bool:
+        """A `result` for a request we stopped waiting on. Hand it to the task layer when it is the device we asked."""
+        entry = self._abandoned.get(request_id)
+        if entry is None:
+            logger.debug("DeviceExecutor: no pending future for request_id={}", request_id)
+            return False
+        task_id, expected_device = entry
+        if device_id is not None and device_id != expected_device:
+            logger.warning("DeviceExecutor: late result for {} came from {}, not {}: ignored",
+                           request_id, device_id, expected_device)
+            return False
+        del self._abandoned[request_id]
+        handler = self.late_result_handler
+        if handler is None:
+            return False
+        result = TaskResult(task_id=task_id, success=False, device_id=expected_device)
+        self._apply_frame(frame, result)
+        try:
+            asyncio.get_running_loop().create_task(handler(task_id, result))
+        except RuntimeError:
+            return False
+        return True
+
+    def _remember_abandoned(self, request_id: str, task_id: str, device_id: str) -> None:
+        self._abandoned[request_id] = (task_id, device_id)
+        while len(self._abandoned) > self.max_abandoned:
+            self._abandoned.popitem(last=False)
+
+    def deliver_result(self, request_id: str, frame: DeviceFrame, device_id: Optional[str] = None) -> bool:
         """
         Resolve the pending future for `request_id`, if any.
 
@@ -316,8 +379,7 @@ class DeviceExecutor(BaseExecutor):
         """
         fut = self._pending.pop(request_id, None)
         if fut is None:
-            logger.debug("DeviceExecutor: no pending future for request_id={}", request_id)
-            return False
+            return self._deliver_late(request_id, frame, device_id)
         if not fut.done():
             fut.set_result(frame)
             return True
@@ -411,6 +473,7 @@ class DeviceExecutor(BaseExecutor):
             span.set_attribute("source_device_id", payload.source_device_id)
 
             task_result = TaskResult(task_id=task_id, success=False, device_id=device_id)
+            answered = False
             frame_trace.bind(request_id, device_id=device_id, task_id=task_id, capability=capability)
             t_sent = time.perf_counter()
             try:
@@ -421,32 +484,15 @@ class DeviceExecutor(BaseExecutor):
                     frame: DeviceFrame = await asyncio.wait_for(fut, timeout=timeout)
                 else:
                     frame = await fut
+                answered = True
 
                 span.set_attribute("timing", device_timing(frame, (time.perf_counter() - t_sent) * 1000))
                 span.set_attribute("device_response", mask_frame(capability, frame.model_dump(mode="json", exclude_none=True)))
-                # A reply can itself report failure; don't count it as success.
-                if frame.failed:
-                    span.set_error("device_reported_failure")
-                    task_result.success = False
-                    task_result.error = frame.error or "Device reported failure"
-                    task_result.output = frame.result
-                elif plugin_failure(frame.result) is not None:
-                    # The device answered, but the plugin says the action did not happen (e.g. Android
-                    # refused a gesture: {"ok": false, "error": "gesture_failed", "message": ...}).
-                    res = plugin_failure(frame.result)
-                    span.set_error("action_failed")
-                    task_result.success = False
-                    task_result.error = str(res.get("message") or res.get("error") or "Device action failed")
-                    task_result.output = res
-                    # Re-sending the identical call cannot fix these: the caller must change the
-                    # request (observe again, pick another element). The plugin may also say so itself.
-                    retryable = device_result_retryable(res)
-                    if retryable is not None:
-                        task_result.retryable = retryable
-                else:
+                outcome = self._apply_frame(frame, task_result)
+                if outcome == "completed":
                     span.set_attribute("status", "completed")
-                    task_result.success = True
-                    task_result.output = frame.result
+                else:
+                    span.set_error(outcome)
 
             except asyncio.TimeoutError:
                 span.set_error("timeout")
@@ -466,8 +512,10 @@ class DeviceExecutor(BaseExecutor):
                 task_result.error = str(exc)
             finally:
                 self._pending.pop(request_id, None)
-                if task_id: 
+                if task_id:
                     self._in_flight.pop(task_id, None)
+                    if not answered and not isinstance(sys.exc_info()[1], asyncio.CancelledError):
+                        self._remember_abandoned(request_id, task_id, device_id)
                 span.set_attribute("frames", frame_trace.unbind(request_id))
                 span.set_attribute("result", task_result_view(task_result, capability))
                 # The plugin's real answer (what `tool.result` is meant to be). Its content is subject to
