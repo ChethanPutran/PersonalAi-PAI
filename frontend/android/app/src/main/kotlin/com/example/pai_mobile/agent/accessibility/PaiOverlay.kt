@@ -44,6 +44,9 @@ class PaiOverlay(private val ctx: Context) {
     /** The approval the panel was last opened for on its own (so closing it by hand does not reopen it). */
     private var autoOpenedFor: String? = null
 
+    /** The panel was opened by a wake-word voice turn (it closes by itself when the turn ends, unless the user opened it). */
+    private var autoOpenedForVoice = false
+
     fun show() {
         if (button != null) { render(); return }
         val b = TextView(ctx).apply {
@@ -80,6 +83,16 @@ class PaiOverlay(private val ctx: Context) {
         else if (pending != autoOpenedFor && button != null) {
             autoOpenedFor = pending
             if (panel == null) openPanel()
+        }
+        // A wake-word voice turn: show the panel without tapping anything, and tidy up when the turn is over.
+        if (OverlayHub.state.voice != null) {
+            if (!autoOpenedForVoice && button != null) {
+                autoOpenedForVoice = true
+                if (panel == null) openPanel()
+            }
+        } else if (autoOpenedForVoice) {
+            autoOpenedForVoice = false
+            if (pending == null) closePanel()
         }
         val p = panel ?: return
         buildPanel(p)
@@ -149,6 +162,12 @@ class PaiOverlay(private val ctx: Context) {
         val appAlive = OverlayHub.channel != null
         p.addView(label("PAI", 14f, bold = true))
         p.addView(label(if (appAlive) s.status else "Open PAI to see and control your agent", 13f, "#DADCE0"))
+
+        s.voice?.let { v ->
+            p.addView(label(when (v.phase) { "thinking" -> "Thinking…"; "speaking" -> "Speaking…"; else -> "Listening…" }, 15f, "#8AB4F8", bold = true).apply { setPadding(0, dp(10), 0, 0) })
+            if (v.heard.isNotBlank()) p.addView(label("“${v.heard}”", 13f, "#DADCE0"))
+            p.addView(wide("End voice", "#D93025") { OverlayHub.send("voice_end") })
+        }
 
         s.approval?.let { a ->
             p.addView(label("Needs your approval", 12f, if (a.risk == "high" || a.risk == "critical") "#F28B82" else "#FDD663", bold = true).apply { setPadding(0, dp(10), 0, 0) })

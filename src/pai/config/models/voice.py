@@ -76,6 +76,14 @@ class WhisperServerConfig(BaseModel):
     timeout_seconds: float = Field(default=30.0, gt=1)
 
 
+class WakeWordConfig(BaseModel):
+    """Wake words (on-device detection with openWakeWord; see pai/voice/wake_words.py)."""
+    enabled: bool = True                           # offer wake words in the apps
+    custom_dir: str = "./data/wake_words"          # trained custom models: <id>.onnx / <id>.tflite (put there by an admin)
+    requests_file: str = "./data/wake_word_requests.json"
+    max_open_requests_per_user: int = Field(default=3, ge=1, le=20)
+
+
 class VoiceConfig(BaseModel):
     """Realtime voice interaction (see pai/voice)."""
     enabled: bool = True
@@ -117,3 +125,5 @@ class VoiceConfig(BaseModel):
     # Segments synthesized at the same time while an earlier one is playing (playback stays in order).
     # A remote TTS takes seconds per request, so 1 means an audible gap at every sentence.
     tts_prefetch: int = Field(default=2, ge=1, le=4)
+
+    wake_word: WakeWordConfig = Field(default_factory=WakeWordConfig)

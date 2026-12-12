@@ -78,6 +78,38 @@ download code was not read line by line).
   local model files (present, size) and, for `whisper_server`, one 3 s probe of the server's `/health`. Shown as the Voice card on the admin Resources page.
   Tests: `tests/voice/test_health.py`, `tests/admin/test_admin_api.py::test_voice_health_is_admin_only_and_has_no_keys`.
 
+### 3.6 Wake words (2026-12-12)
+
+- **Engine: openWakeWord, on the device.** The server only provides the list and the custom models (`pai/voice/wake_words.py`, `voice.wake_word.*`).
+  `GET /voice/wake-words` (pretrained words from openWakeWord: alexa, hey_mycroft, hey_jarvis, hey_rhasspy, timer, weather, plus custom models found in
+  `custom_dir`), `GET /voice/wake-words/{id}/model?format=onnx|tflite` (custom only; id and format matched against fixed patterns, no caller path, symlinks refused),
+  `POST /voice/wake-words/requests` ("ask for my own phrase": 3 to 40 letters/digits/spaces/apostrophes, at most `max_open_requests_per_user` open).
+- **Custom words** are trained by a person (openWakeWord's training notebook), not by PAI. The admin drops `<id>.onnx`/`.tflite` in `custom_dir` and marks the request
+  done (`GET /admin/voice/wake-requests`, `POST /admin/voice/wake-requests/{id}/resolve`); the word then shows in every user's list. Requests are a small JSON file, not a table.
+- **App:** Profile -> Preferences -> "Wake word": on/off switch, dropdown of the words, "Ask for my own wake word". The choice is saved per device.
+- **Detector (Flutter, on the device):** `frontend/lib/services/voice/wake/`. `WakePipeline` is the openWakeWord streaming pipeline behind a `WakeInference`
+  interface: 80 ms chunks (1280 samples) of 16 kHz PCM16, a 1760-sample mel window (480 samples of context), mel = output / 10 + 2, an embedding of the last 76 mel
+  frames per chunk, the word model over the last 16 embeddings. `WakeTrigger` (threshold 0.5, 2 chunks in a row, 5 warm-up chunks, 2 s cooldown) turns scores into
+  detections. `OnnxWakeInference` runs the three models with the `onnxruntime` package; `WakeModelStore` downloads the pretrained models once from the openWakeWord v0.5.1
+  release and checks pinned SHA-256 values (a mismatch is refused), and fetches custom models from this server. `OpenWakeWordDetector` owns the microphone;
+  `WakeWordController` (started in `app.dart`) listens only while the app is in front and a word is switched on, stops the detector to free the microphone, opens the
+  voice screen (same as the Talk button) and listens again when the call ends. Audio is scored on the device and dropped.
+- **Verified here:** `scripts/wake_word_reference.py` runs the same pipeline in Python on the real models: model input/output names and shapes match, 8 mel frames per chunk,
+  and a Piper-synthesized "hey jarvis" scores 0.998 while unrelated speech stays at 0.000.
+- **Background listening and the panel (Android):** `WakeWordService` (Kotlin, `android/.../wake/`, foreground service of type `microphone`, permissions
+  `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MICROPHONE`) keeps the process allowed to use the microphone in the background so the detector (in the Flutter engine) keeps
+  hearing the word. It records nothing; it shows a notification ("Listening for ...", "Turn off" button, which also switches the setting off). Android only lets such a
+  service START while the app is visible, so `WakeWordController` starts it when wake words are on and the app is in front; if Android refuses, the background does not listen.
+  **On the wake word with the app in the background, no screen opens**: `BackgroundVoiceSession` runs the normal voice session (same server and chat history) and the floating
+  accessibility panel (`PaiOverlay`) opens by itself showing Listening / Thinking / Speaking, what was heard and an **End voice** button (`pai/overlay` `setVoice`, action `voice_end`);
+  the notification text follows the same phases. It ends on End, after 10 s of silence at the start, 15 s idle afterwards, or 5 min. With the app in front the voice screen opens as before.
+- **Limits:** the panel needs the user's Accessibility switch for PAI (without it only the notification shows state); if the app is removed from recents the engine and the
+  detector stop (the service alone cannot hear the word); some phone makers kill background services unless battery optimisation is turned off for PAI; on Android 13+ the user must
+  allow notifications or the service runs without a visible notification.
+- **NOT run:** all Dart and Kotlin (no Flutter SDK or Android build here), in particular the `onnxruntime` package calls (`OnnxWakeInference`, written from memory), the
+  foreground-service start rules on a real phone, and `pubspec.lock` (run `flutter pub get`).
+- Tests: `tests/voice/test_wake_words.py`; `frontend/test/voice/wake_word_test.dart`, `frontend/test/voice/wake/wake_pipeline_test.dart`, `wake_word_controller_test.dart` (written, NOT run: no Flutter SDK here).
+
 ## 4. Security Claims Checked
 
 | Claim | Result | Evidence |
@@ -113,6 +145,7 @@ did not change that: **no live provider session was run**.
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
 | 2026-12-12 | 1.1 | Added `whisper_server` STT, `pai-whisper` service, `GET /admin/voice`, local-engine defaults | Voice failed with no AIRouter key; better local STT on a free GPU |
 | 2026-12-12 | 1.2 | Per-user VAD sensitivity and pause (`vad_sensitivity`, `vad_pause`) | Users in noisy rooms or with slow speech need their own setting |
+| 2026-12-12 | 1.3 | Wake-word catalog, custom-word requests, settings UI, on-device openWakeWord detector | Hands-free start of a voice session |
 
 ## 8. Deep audit 2026-12-11
 

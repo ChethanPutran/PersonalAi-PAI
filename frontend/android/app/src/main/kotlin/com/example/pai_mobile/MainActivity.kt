@@ -6,9 +6,12 @@ import android.provider.Settings
 import com.pai.agent.accessibility.OverlayApproval
 import com.pai.agent.accessibility.OverlayHub
 import com.pai.agent.accessibility.OverlayState
+import com.pai.agent.accessibility.OverlayVoice
 import com.pai.agent.bridge.PluginChannel
 import com.example.pai_mobile.resources.ResourceProbe
 import com.example.pai_mobile.update.UpdateInstaller
+import com.example.pai_mobile.wake.WakeBridge
+import com.example.pai_mobile.wake.WakeWordService
 import com.pai.agent.permissions.PermissionManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -66,10 +69,36 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "isEnabled" -> result.success(OverlayHub.isEnabled(this))
+                // A wake-word voice turn running in the background: the panel shows it (null/absent = none).
+                "setVoice" -> {
+                    val phase = call.argument<String>("phase")
+                    OverlayHub.setVoice(
+                        if (phase == null) null
+                        else OverlayVoice(phase, call.argument<String>("heard") ?: "")
+                    )
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
         OverlayHub.channel = overlay
+        // Wake word: the foreground microphone service (Dart side: lib/services/voice/wake/wake_background.dart)
+        val wake = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WakeWordService.CHANNEL)
+        wake.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    try {
+                        WakeWordService.start(applicationContext, call.argument<String>("text") ?: "Listening for your wake word")
+                        result.success(true)
+                    } catch (e: Exception) { result.success(false) }
+                }
+                "update" -> { WakeWordService.update(applicationContext, call.argument<String>("text") ?: ""); result.success(null) }
+                "stop" -> { WakeWordService.stop(applicationContext); result.success(null) }
+                "running" -> result.success(WakeWordService.running)
+                else -> result.notImplemented()
+            }
+        }
+        WakeBridge.channel = wake
         // Resource figures for the backend (Dart side: lib/device/resource_reporter.dart)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ResourceProbe.CHANNEL)
             .setMethodCallHandler(ResourceProbe(applicationContext))
@@ -85,6 +114,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        WakeBridge.channel = null
+        OverlayHub.setVoice(null)
         OverlayHub.channel = null          // the engine is going away: the panel falls back to "Open PAI"
         super.cleanUpFlutterEngine(flutterEngine)
     }
