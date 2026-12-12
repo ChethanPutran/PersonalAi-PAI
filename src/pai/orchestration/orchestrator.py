@@ -65,6 +65,7 @@ from pai.security.guards.stream_guard import StreamingSanitizer
 from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.recovery import (carried_after_failure, rename_tasks, repeated_calls, replan_decision,
                                    replan_stage)
+from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import CONTINUE_CAPABILITY_ID, should_continue, stage_digest, stage_untrusted, taint_stage
 from pai.planning.planner import Planner
 from pai.plugins.manager import PluginManager
@@ -770,6 +771,7 @@ class TaskOrchestrator(Manager):
         stage: int = 1,
         carried: Optional[Dict[str, Any]] = None,
         prior_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
+        context_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Run a plan and keep a record of it (``plans`` table): written before the first step and closed after the
         last, so a plan that was running when the process died shows as ``interrupted`` and not as running forever."""
@@ -777,7 +779,7 @@ class TaskOrchestrator(Manager):
         try:
             result = await self._execute_plan_body(
                 plan=plan, task_specs=task_specs, context=context, reply_sink=reply_sink, stage=stage,
-                carried=carried, prior_outputs=prior_outputs)
+                carried=carried, prior_outputs=prior_outputs, context_outputs=context_outputs)
         except asyncio.CancelledError:
             await self._record_plan_ended(plan, "interrupted", None)
             raise
@@ -882,6 +884,7 @@ class TaskOrchestrator(Manager):
     async def _replan_failed_steps(
         self, *, plan: Any, ran_specs: list[TaskSpec], failed: list[Dict[str, Any]], context: ExecutionContext,
         stage: int, attempt: int, all_results: list, all_completed: list, all_failed: list,
+        context_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> Optional[list[TaskSpec]]:
         """Ask the planner to replace the steps that failed because of their own call, run the replacement, and merge
         the outcome into the plan's results IN PLACE. Returns the replacement steps that ran, or None when nothing was
@@ -927,7 +930,7 @@ class TaskOrchestrator(Manager):
             span.set_attribute("replacement_plan_id", new_plan.id)
             span.set_attribute("replacement_steps", [t.id for t in tool_new])
             try:
-                dag_result = await self.dag_scheduler.execute(tool_new, context=ctx)
+                dag_result = await self.dag_scheduler.execute(tool_new, context=ctx, context_outputs=context_outputs)
             except Exception as exc:                                    # noqa: BLE001
                 logger.exception("Replacement plan {} failed to run: {}", new_plan.id, exc)
                 dag_result = DagResult(status=DagStatus.FAILED, failed=[t.id for t in tool_new])
@@ -972,6 +975,7 @@ class TaskOrchestrator(Manager):
         stage: int = 1,
         carried: Optional[Dict[str, Any]] = None,
         prior_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
+        context_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
 
         tracer = get_tracer()
@@ -1014,6 +1018,7 @@ class TaskOrchestrator(Manager):
                         # a later stage shares the request id; its stage keeps its runtime tasks apart
                         context=context if stage <= 1 else dataclasses.replace(context, stage=stage),
                         prior_outputs=prior_outputs,
+                        context_outputs=context_outputs,
                     )
                 except Exception as exc:
                     logger.exception("DAG execution failed: {}", exc)
@@ -1039,7 +1044,9 @@ class TaskOrchestrator(Manager):
 
                 # Seam: the plan-level result is still the legacy dict shape
                 # (consumed by chat routes / memory), so convert here once.
-                all_results.extend(r.model_dump(mode="json") for r in dag_result.results)
+                # `stage` says which plan of the request a result belongs to: a later stage names an earlier stage's step
+                # `s<stage>_<id>` (planning/stage_refs.py), because every plan numbers its steps task_1.. again
+                all_results.extend({**r.model_dump(mode="json"), "stage": stage} for r in dag_result.results)
                 self._explain_failures(all_results)
                 all_completed.extend(dag_result.completed)
                 all_failed.extend(dag_result.failed + dag_result.skipped)
@@ -1065,7 +1072,8 @@ class TaskOrchestrator(Manager):
                     break
                 new_specs = await self._replan_failed_steps(
                     plan=plan, ran_specs=ran_specs, failed=decision.failed, context=context, stage=stage,
-                    attempt=attempt, all_results=all_results, all_completed=all_completed, all_failed=all_failed)
+                    attempt=attempt, all_results=all_results, all_completed=all_completed, all_failed=all_failed,
+                    context_outputs=context_outputs)
                 if new_specs is None:
                     break
                 replanned = True
@@ -1169,6 +1177,8 @@ class TaskOrchestrator(Manager):
             results = previous.get("results") or []
             digest = stage_digest(results)
             untrusted = stage_untrusted(results)
+            prior = prior_outputs_for_next_stage(results)               # earlier steps this stage may reference
+            span.set_attribute("referenceable_steps", sorted(prior))
             span.set_attribute("stage_results_chars", len(digest))
             span.set_attribute("stage_untrusted", untrusted)
             self._emit(EventType.CHAT_STATUS, {
@@ -1177,7 +1187,7 @@ class TaskOrchestrator(Manager):
             try:
                 plan = await self.planner.create_plan(
                     goal, {**planning_context, "stage": stage, "max_stages": self.staged_max_stages,
-                           "stage_results": digest})
+                           "stage_results": digest, "prior_tasks": prior_task_map(prior)})
                 if untrusted:
                     taint_stage(plan.tasks)
             except Exception as exc:                                    # noqa: BLE001
@@ -1190,7 +1200,8 @@ class TaskOrchestrator(Manager):
             span.set_attribute("task_count", len(plan.tasks))
             span.set_attribute("plan", plan_view(plan))
             result = await self._execute_plan(plan=plan, task_specs=plan.tasks, context=context,
-                                              reply_sink=reply_sink, stage=stage, carried=previous)
+                                              reply_sink=reply_sink, stage=stage, carried=previous,
+                                              context_outputs=prior)
             return plan, plan.tasks, result
 
         # =============================================================

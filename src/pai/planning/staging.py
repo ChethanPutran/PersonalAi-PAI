@@ -15,6 +15,7 @@ import json
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from pai.planning.models import TaskSpec
+from pai.planning.stage_refs import stage_label
 from pai.planning.taint import TAINTED_INPUTS_KEY, output_untrusted
 
 CONTINUE_CAPABILITY_ID = "plan.continue"
@@ -45,7 +46,7 @@ def stage_digest(results: Iterable[Mapping[str, Any]]) -> str:
     """What the finished stage produced, as plain bounded text (one block per task). Untrusted DATA."""
     lines: List[str] = []
     for r in _entries(results)[:MAX_ENTRIES]:
-        who = f"{r.get('spec_id') or r.get('task_id')} ({r.get('capability') or '?'})"
+        who = f"{stage_label(r) or r.get('spec_id') or r.get('task_id')} ({r.get('capability') or '?'})"
         if r.get("success") is False or r.get("status") in ("failed", "skipped", "cancelled"):
             kind = f" ({r['failure_class']})" if r.get("failure_class") else ""      # what kind of failure, when known
             lines.append(f"- {who}: did not succeed{kind}: {str(r.get('error') or r.get('status') or '')[:200]}")
