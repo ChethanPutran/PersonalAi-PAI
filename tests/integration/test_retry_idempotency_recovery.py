@@ -217,3 +217,45 @@ async def test_the_manager_deadline_runs_the_executor_cancel_before_giving_up(ri
     except asyncio.TimeoutError:
         pass
     assert told == [1]
+
+async def _until_invoked(dev, n=1):
+    for _ in range(100):
+        if len(dev.invokes) >= n:
+            return
+        await asyncio.sleep(.02)
+    raise AssertionError("the device never received the invoke")
+
+
+async def test_a_task_waiting_on_a_device_that_disconnects_fails_fast_not_at_its_timeout(rig):
+    async def never(n, f): await asyncio.sleep(30)
+    dev = Device(rig, never)
+    rig.dev_exec.disconnect_grace_seconds = 0.1
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=0, base_delay_seconds=0.01))
+    run = asyncio.create_task(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute(
+        [spec("a", timeout=60)], ctx()))
+    await _until_invoked(dev)
+    await rig.dm.detach_connection("dev-1")                       # the socket dropped, nobody reconnects
+    out = await asyncio.wait_for(run, 5)                          # not 60 s (and not forever for long-running)
+    await dev.close()
+    assert out.status == "failed"
+    task = (await rig.tm.list(status=TaskStatus.FAILED))[0]
+    assert "disconnected" in (task.error or "").lower()
+
+
+async def test_a_device_that_reconnects_within_the_grace_period_keeps_its_task(rig):
+    async def answer_late(n, f):
+        await asyncio.sleep(.3)
+        await ok(rig, f)
+    dev = Device(rig, answer_late)
+    rig.dev_exec.disconnect_grace_seconds = 2
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=0, base_delay_seconds=0.01))
+    run = asyncio.create_task(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute(
+        [spec("a", timeout=60)], ctx()))
+    await _until_invoked(dev)
+    old = rig.dm._connections["dev-1"]
+    await rig.dm.detach_connection("dev-1")
+    rig.dm._connections["dev-1"] = old                            # reconnected before the grace period ran out
+    out = await asyncio.wait_for(run, 5)
+    await dev.close()
+    await rig.dev_exec.shutdown()                                 # cancels the grace watcher still counting down
+    assert out.status == "completed"

@@ -109,6 +109,8 @@ Backend side Implemented. Evidence: the 469-test run listed in [executor_archite
 5. After a timeout or cancel a late `result` frame is dropped with a debug log; nothing records that the action may have run.
 6. `ServerExecutor.invoke`, `DeviceExecutor.invoke` are dead code (ISS-0020).
 
+7a. **Disconnect.** A dropped device keeps its in-flight tasks for `disconnect_grace_seconds` (30 s: a socket often returns within seconds, and a result that arrives after the reconnect still resolves the task). If it is still not connected afterwards the tasks fail with a retryable `DeviceDisconnectedError`; before ISS-0227 they waited for their timeout, or forever when they had none. The failure says the action may or may not have run.
+
 ## 7. Tests
 
 `tests/executors/test_device_timing.py`, `tests/integration/test_task_controls.py`, `tests/integration/test_device_dag_flow.py`, `tests/integration/test_retry_idempotency_recovery.py` (rig with a scripted device, `tests/integration/rig.py`). Gaps: no unit test for `plugin_failure` nesting or `NON_RETRYABLE_DEVICE_ERRORS` (only through the rig), none for a result arriving after cancel, none for the Dart key names.
@@ -119,3 +121,4 @@ Backend side Implemented. Evidence: the 469-test run listed in [executor_archite
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
 | 2026-12-12 | 1.1 | A timed-out task now sends the device a cancel (executor wait and manager deadline) | ISS-0115, ISS-0139 |
+| 2026-12-12 | 1.2 | In-flight tasks fail after a grace period when their device disconnects (`DeviceManager.on_disconnect`, `DeviceExecutor.disconnect_grace_seconds`) | ISS-0227 |
