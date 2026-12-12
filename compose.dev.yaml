@@ -53,21 +53,6 @@ services:
       retries: 3
       start_period: 10s
 
-  # ./plugin_registry belongs to you (host uid) but the backend runs as uid 1000, so it could not create the package
-  # folder of a new plugin in plugin_registry/.packages and silently skipped it ("Permission denied" in the log).
-  # This one-shot job, run as root before the backend starts, makes that folder writable.
-  # Same for ./config: the admin Settings page saves config/overrides.yaml there (a temp file + rename, so the FOLDER must
-  # be writable by uid 1000, else "Permission denied: /app/config/overrides.yaml.xxxx"). Only the folder is opened,
-  # not the files in it. On a shared machine anyone can then replace config.yaml; tighten it if that matters.
-  pai-fix-perms:
-    image: pai-backend:dev
-    user: root
-    restart: "no"
-    entrypoint: ["sh", "-c", "mkdir -p /app/plugin_registry/.packages && chmod -R a+rwX /app/plugin_registry/.packages && chmod a+rwx /app/config"]
-    volumes:
-      - ./plugin_registry:/app/plugin_registry
-      - ./config:/app/config
-
   pai-backend:
     build:
       context: .
@@ -76,12 +61,14 @@ services:
     container_name: pai-backend
     restart: unless-stopped
     depends_on:
-      pai-fix-perms:
-        condition: service_completed_successfully
       pai-database:
         condition: service_healthy
     ports: ["${PAI_PORT:-8000}:${PAI_PORT:-8000}"]
     env_file: .env
+    environment:
+      # What the admin Settings page saves, and the built plugin packages (voice, config.yaml: plugins.plugin_local_artifact_path),
+      # live in the data volume, which the backend owns: no root job has to open the bind-mounted folders any more.
+      PAI_OVERRIDES_FILE: /app/data/overrides.yaml
     volumes:
       - ./src:/app/src
       - ./device/src:/app/device/src

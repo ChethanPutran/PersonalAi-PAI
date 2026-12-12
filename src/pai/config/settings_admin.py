@@ -21,7 +21,7 @@ import yaml
 from pydantic import ValidationError
 
 #: Where admin edits are saved (relative to the working directory, like config.yaml). Merged over config.yaml.
-OVERRIDES_FILE = "config/overrides.yaml"
+from pai.config.paths import OVERRIDES_FILE          # PAI_OVERRIDES_FILE moves it out of the bind-mounted config folder
 BASE_FILE = "config/config.yaml"
 
 _SECRET_NAME = re.compile(r"(?:^|_)(?:password|secret|token|api_key|private_key)$|_key$", re.I)

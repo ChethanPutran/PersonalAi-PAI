@@ -90,3 +90,4 @@ Implemented and verified by `.venv/bin/python -m pytest tests/config -q -p no:ca
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-12 | 1.1 | `PAI_OVERRIDES_FILE` (`pai/config/paths.py`) sets where admin settings are saved (default `config/overrides.yaml`; compose sets `/app/data/overrides.yaml`, the data volume, and the old file is copied once); the plugin package folder defaults to `./data/plugin_packages` | The backend (uid 1000) could not write the bind-mounted config and plugin_registry folders; the root `pai-fix-perms` job is gone (ISS-0219) |

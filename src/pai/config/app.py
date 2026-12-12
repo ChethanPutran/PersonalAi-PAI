@@ -9,6 +9,7 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
+from pai.config.paths import OVERRIDES_FILE
 from pai.config.models.app import AppConfig, APIConfig, SeverConfig
 from pai.config.models.context import ContextConfig
 from pai.config.models.database import DatabaseConfig
@@ -148,7 +149,7 @@ class Config(BaseSettings):
 
     model_config = SettingsConfigDict(
         # config.yaml, then the settings saved from the admin panel (they win; the file may not exist)
-        yaml_file=["config/config.yaml", "config/overrides.yaml"],
+        yaml_file=["config/config.yaml", OVERRIDES_FILE],
         yaml_file_encoding="utf-8",
         extra="forbid",
         validate_default=True,

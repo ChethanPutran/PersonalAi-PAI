@@ -36,7 +36,7 @@ def test_the_settings_that_used_to_be_silently_ignored_now_take_effect():
     c = Config.model_validate(copy.deepcopy(SHIPPED))
     assert c.executor.max_concurrent_tasks == 5
     assert c.security.authentication.refresh_token_expiration_days == 7
-    assert str(c.plugins.plugin_local_artifact_path) == "plugin_registry/.packages" and c.storage.artifacts_directory == "./artifacts"
+    assert str(c.plugins.plugin_local_artifact_path) == "data/plugin_packages" and c.storage.artifacts_directory == "./artifacts"
 
 
 def test_no_other_yaml_files_are_left_that_the_loader_ignores():
