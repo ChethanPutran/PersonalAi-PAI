@@ -1,0 +1,72 @@
+"""Staged planning: plan only what can be known now, run it, then plan the rest from the real results.
+
+Some goals cannot be planned in one go ("open the 3 largest log files": which files? only listing them tells). With
+`orchestrator.staged_planning` on, the planner may end a plan with the `plan.continue` step instead of guessing. After
+that stage ran, the orchestrator plans again; the second planner call sees what the first stage produced as a bounded,
+boundary-wrapped DATA block (`stage_results`), never as instructions. Pure functions here, no I/O and no model.
+
+Safety: the second stage's values reach the planner through MODEL TEXT, which `$ref` taint tracking cannot follow. So
+when any first-stage output may hold text an outsider wrote (everything not on `taint.TRUSTED_OUTPUT_*`), EVERY task of
+the next stage is marked tainted: none can use a remembered approval or a pre-approval, each asks again, once-only.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, Iterable, List, Mapping, Optional
+
+from pai.planning.models import TaskSpec
+from pai.planning.taint import TAINTED_INPUTS_KEY, output_untrusted
+
+CONTINUE_CAPABILITY_ID = "plan.continue"
+STAGE_TAINT_PARAM = "stage_results"          # the name recorded in `tainted_inputs` for a task planned from stage results
+
+MAX_ENTRY_CHARS = 1200                       # one task's output in the digest
+MAX_DIGEST_CHARS = 6000                      # the whole digest
+MAX_ENTRIES = 20
+
+
+def has_continue(tasks: Iterable[Any]) -> bool:
+    """True when a plan ends by asking to be continued."""
+    return any(getattr(t, "capability", None) == CONTINUE_CAPABILITY_ID for t in tasks)
+
+
+def should_continue(tasks: Iterable[Any], result: Mapping[str, Any], *, stage: int, max_stages: int) -> bool:
+    """Plan again only when the stage asked for it, everything in it succeeded, and the stage budget allows."""
+    return (stage < max_stages and result.get("status") == "completed" and not result.get("failed")
+            and has_continue(tasks))
+
+
+def _entries(results: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
+    return [r for r in results if isinstance(r, Mapping) and r.get("capability") != CONTINUE_CAPABILITY_ID
+            and not str(r.get("capability") or "").startswith("chat.")]
+
+
+def stage_digest(results: Iterable[Mapping[str, Any]]) -> str:
+    """What the finished stage produced, as plain bounded text (one block per task). Untrusted DATA."""
+    lines: List[str] = []
+    for r in _entries(results)[:MAX_ENTRIES]:
+        who = f"{r.get('spec_id') or r.get('task_id')} ({r.get('capability') or '?'})"
+        if r.get("success") is False or r.get("status") in ("failed", "skipped", "cancelled"):
+            lines.append(f"- {who}: did not succeed: {str(r.get('error') or r.get('status') or '')[:200]}")
+            continue
+        out = r.get("output")
+        text = out if isinstance(out, str) else json.dumps(out, default=str, ensure_ascii=False)
+        text = " ".join(str(text).split())
+        lines.append(f"- {who} returned: {text[:MAX_ENTRY_CHARS]}{'…' if len(text) > MAX_ENTRY_CHARS else ''}")
+    digest = "\n".join(lines)
+    return digest[:MAX_DIGEST_CHARS]
+
+
+def stage_untrusted(results: Iterable[Mapping[str, Any]]) -> bool:
+    """True when any successful task of the stage returned something an outsider may have written."""
+    return any(output_untrusted(str(r.get("capability") or "")) for r in _entries(results)
+               if r.get("success") is not False and r.get("status") not in ("failed", "skipped", "cancelled"))
+
+
+def taint_stage(tasks: List[TaskSpec]) -> List[TaskSpec]:
+    """Mark every non-chat task of a stage planned from untrusted results: each asks again, once-only."""
+    for t in tasks:
+        if (t.capability or "").startswith("chat."):
+            continue
+        t.metadata = {**(t.metadata or {}), TAINTED_INPUTS_KEY: [STAGE_TAINT_PARAM]}
+    return tasks

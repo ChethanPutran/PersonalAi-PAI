@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.4
+current: v1.3.5
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -20,6 +20,8 @@ variables:
   source_device:      "Originating device id (optional)"
   devices_block:      "The user's online devices, one `- name (kind)` line each (optional; omitted when unknown)"
   plan_feedback:      "Issues the plan checker found in the previous attempt (optional; omitted on a first plan)"
+  staged_planning:    "True when the plan may end with plan.continue and be planned again from the first stage's results (optional; off when missing)"
+  stage_results:      "What the first stage returned, bounded plain text (optional; present only when planning the second stage)"
   task_references:    "True when a task may use an earlier task's result as a parameter (optional; off when missing)"
 
 versions:
@@ -145,3 +147,11 @@ versions:
       The device rule says "mobile"/"smartphone" mean phone, "laptop"/"desktop" are both a computer, an OFFLINE device is
       never used, and a kind with no online device is told to the user (or asked, offering only devices that could
       really stand in), never guessed from another kind (trace 6965c768: "notify my mobile" offered the server).
+  v1.3.5:
+    created_at: "2026-12-12"
+    notes: >
+      Staged planning (orchestrator.staged_planning), ported from the old v1.2.7 onto v1.3.4. Two optional sections:
+      PLANNING IN STAGES (end the plan with plan.continue instead of guessing a value a later step depends on; no
+      chat.reply in that plan), placed before CONTEXT so it stays in the cached prefix, and RESULTS OF THE FIRST STAGE
+      (what the first stage returned, untrusted data, plan only the remaining steps), placed with the per-request
+      parts. New variables `staged_planning` and `stage_results`; with both off the prompt renders as v1.3.4 does.

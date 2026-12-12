@@ -62,7 +62,7 @@ def caps(session_factory, tracker=None, memory=None, pm=None, dm=None, guard=Non
 def test_all_ids_and_every_capability_is_declared():
     ids = set(caps(None))
     assert ids == {"plugin.list", "capability.list", "account.activity", "usage.get", "memory.search", "calc.eval",
-                   "time.now", "time.convert", "request.diagnose"}
+                   "time.now", "time.convert", "request.diagnose", "plan.continue"}
 
 
 @pytest.mark.asyncio

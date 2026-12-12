@@ -186,6 +186,11 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
         return clock.convert(str(params.get("time") or ""), str(params.get("from_timezone") or ""),
                              str(params.get("to_timezone") or ""))
 
+    # ------------------------------------------------------------------ plan.continue (staged planning)
+    async def _plan_continue(params: Dict[str, Any], **_):
+        """A marker, not an action: the orchestrator plans the rest of the goal from this stage's results."""
+        return {"continue": True, "reason": " ".join(str(params.get("reason") or "").split())[:200]}
+
     obj = lambda props, req=(): {"type": "object", "properties": props, **({"required": list(req)} if req else {})}  # noqa: E731
     return [
         BuiltinCapability(
@@ -243,6 +248,14 @@ def build_assist_capabilities(*, plugin_manager, capability_router, device_manag
             output=_MOMENT,
             handler=_time_now),
         BuiltinCapability(
+            id="plan.continue",
+            description=("Staged planning: end a plan with this when a later step depends on what the earlier steps find "
+                         "(which files, what a page says) and cannot be planned yet. The earlier steps run, then you are "
+                         "asked to plan the rest with their results. Do not add a chat.reply to such a plan."),
+            parameters=obj({"reason": {"type": "string", "description": "What the next stage needs from this one."}}),
+            output={"type": "object", "properties": {"continue": {"type": "boolean"}, "reason": {"type": "string"}}},
+            handler=_plan_continue),
+        BuiltinCapability(
             id="time.convert",
             description="Convert a clock time today from one time zone to another, e.g. 15:00 from Europe/London to Asia/Tokyo.",
             parameters=obj({"time": {"type": "string", "description": "15:00 or 3:00 pm"},
@@ -256,7 +269,7 @@ from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (decl
 
 PLUGIN = BuiltinPlugin(
     id="assist", title="Assistant helpers",
-    prefixes=("plugin.", "capability.", "account.", "usage.", "request.", "memory.", "calc.", "time."),
+    prefixes=("plugin.", "capability.", "account.", "usage.", "request.", "memory.", "calc.", "time.", "plan."),
     requires=("plugin_manager", "capability_router", "device_manager", "memory_manager", "session_factory"),
     trusted_output=("calc.eval", "capability.list", "plugin.list", "account.activity", "usage.get", "time."),
     build=lambda deps: build_assist_capabilities(

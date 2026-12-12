@@ -104,7 +104,7 @@ device/               — SEPARATE installable package `pai-device` (import name
 
 prompts/
   chat/reply/       — versioned, current v1.7.0 (see its _meta.yaml)
-  planning/goal_decomposition/  — versioned, current v1.3.4
+  planning/goal_decomposition/  — versioned, current v1.3.5
   agent/react/      — versioned, current v1.2.0
   admin/assistant/  — versioned, current v1.2.0
 
@@ -422,6 +422,12 @@ Things that bit before, so they do not come back:
 - **Vision** (`src/pai/vision/`, see its README): `image.describe` (builtin, asks first) sends a photo/screenshot from an earlier task to the `vision` LLM route (`llm_routes.vision`; a model with `vision` in models.yaml). `LLMMessage.images` carries pictures (user messages only); traces never contain the pixels. Tests: `.venv/bin/python -m pytest tests/vision -q`.
 - **Server-produced files**: `artifact.create` (builtin) makes a text file held in the `ArtifactStore`; a later device task takes it as a file reference and `FileStager` copies it server -> device through `transfer.send` (`from_device: "server"`, asks first).  `transfer.send` itself may take it as `path` (the whole result, the one reference it accepts; `to_device` stays written): the scheduler sets `from_device: "server"` and marks `path` tainted, so it asks every time, once only. Section 26 of the design doc; tests: `.venv/bin/python -m pytest tests/transfer/test_server_produced_files.py -q`.
 - Tests: `.venv/bin/python -m pytest tests/planning/test_task_references.py tests/prompts/test_goal_decomposition_task_references.py -q`.
+
+## Staged planning (plan, run, plan the rest)
+
+- Behind `orchestrator.staged_planning` (default off, `staged_planning_max_stages` 2): when a later step depends on what an earlier one finds ("open the 3 largest logs"), the planner ends the plan with the builtin `plan.continue` (a marker, LOW risk, offered only while the flag is on and a stage is left; prompt `goal_decomposition` v1.3.5) instead of guessing. After that stage ran, `TaskOrchestrator._run_next_stage` plans again; the second planner call sees the first stage's outputs as a bounded (6000 chars), boundary-escaped DATA block (`stage_results`, via `PromptGuard.inspect_request`), never as instructions. Code: `pai/planning/staging.py`; the plan has no automatic `chat.reply` while it ends with the marker; `plan.completed` is published only after the last stage; the reply is composed from ALL stages' results (`_execute_plan(carried=...)`).
+- **Taint**: stage-two values arrive through model text, which `$ref` taint cannot follow, so when any first-stage output is untrusted (`taint.output_untrusted`) EVERY non-chat task of the next stage is marked tainted (`tainted_inputs: ["stage_results"]`): no remembered grant or pre-approval, once-only approval each. If stage two cannot be planned the user still gets a reply written from stage one.
+- Tests: `.venv/bin/python -m pytest tests/planning/test_staged_planning.py -q`.
 
 ## Chat attachments (files with a message)
 

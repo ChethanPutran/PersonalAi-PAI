@@ -12,7 +12,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.3.4"
+    assert t.version == "v1.3.5"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)                           # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
@@ -87,3 +87,14 @@ def test_what_does_not_change_between_requests_comes_first_so_the_model_server_c
         common += 1
     assert common / len(a) > 0.9, f"only {common} of {len(a)} characters lead without change"
     assert a.rstrip().endswith("]") and a.index("## OUTPUT FORMAT") > a.index("## USER GOAL")   # the output format still comes last
+
+
+def test_v135_stage_sections_appear_only_when_asked_and_the_old_text_is_unchanged():
+    t = _get()
+    base = t.render(task_references=True, **BASE)
+    assert "PLANNING IN STAGES" not in base and "RESULTS OF THE FIRST STAGE" not in base
+    staged = t.render(task_references=True, staged_planning=True, **BASE)
+    assert "plan.continue" in staged and "RESULTS OF THE FIRST STAGE" not in staged
+    second = t.render(task_references=True, stage_results="- task_1 (files.list) returned: a.log", **BASE)
+    assert "RESULTS OF THE FIRST STAGE" in second and "a.log" in second and "PLANNING IN STAGES" not in second
+    assert _get("v1.3.4").render(task_references=True, **BASE) == base       # off = exactly the previous text
