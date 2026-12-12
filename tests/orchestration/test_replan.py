@@ -33,6 +33,7 @@ class Dag:
 
     async def execute(self, tasks, context, **kw):
         self.runs.append((list(tasks), context))
+        self.kwargs = kw
         if self.raises:
             raise self.raises
         return self.results(tasks)
@@ -283,3 +284,14 @@ def test_failures_that_are_not_about_the_plan_teach_nothing_and_existing_lessons
     original.metadata["corrections"] = ["wrong_device"]
     run(make(Planner(new), Dag(completed_dag)), original, results, completed, failed)
     assert original.metadata["corrections"] == ["wrong_device", "step_result_check"]
+
+
+def test_a_replacement_keeps_the_earlier_stage_outputs_available_for_references():
+    new = Plan(goal="g", tasks=[spec("task_1", "files.read", {"path": "/data/a.log"})])
+    dag = Dag(completed_dag)
+    results, completed, failed = state()
+    prior = {"s1_task_1": {"output": {"entries": ["/data/a.log"]}, "capability": "files.list"}}
+    asyncio.run(make(Planner(new), dag)._replan_failed_steps(
+        plan=old_plan(), ran_specs=ran(), failed=[results[1]], context=CTX, stage=2, attempt=1,
+        all_results=results, all_completed=completed, all_failed=failed, context_outputs=prior))
+    assert dag.kwargs["context_outputs"] is prior

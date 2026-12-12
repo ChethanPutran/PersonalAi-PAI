@@ -66,7 +66,7 @@ Built from the architecture assessment of the planning engine (plan, run, verify
 | `resource_routing: on` and manifest `needsGpu` (default stays `shadow`) | [PAI-ORCH-016](01_orchestration/resource_aware_routing.md) | Built; owner decision to enable | The shadow data that PAI-ORCH-016 section 6 asks for |
 | Tooling: `scripts/run_tests_parallel.py` (whole suite in about 150 s), `pytest-xdist` | `CLAUDE.md` | Merged | |
 
-Deliberately NOT built: receding-horizon (MPC-style) planning, HTN method libraries, automatic resume at startup (a step with an unknown outcome must not re-run unattended), a unique database column for the idempotency key (needs a migration decision), `$ref` across staged-planning stages, milestones in the staged output, a heartbeat lease for a task running on a device that stays connected but silent (the call's own timeout covers it). The decision points and reasons are in the design docs' "Known limitations".
+Deliberately NOT built: receding-horizon (MPC-style) planning, HTN method libraries, automatic resume at startup (a step with an unknown outcome must not re-run unattended), a unique database column for the idempotency key (needs a migration decision), a heartbeat lease for a task running on a device that stays connected but silent (the call's own timeout covers it). The decision points and reasons are in the design docs' "Known limitations".
 
 ## Not started (designs exist)
 `foreach` fan-out ([PAI-ORCH-006](01_orchestration/dag_planner/foreach_fan_out.md)); attempt ids and the read-back of stored outputs ([PAI-ORCH-008](01_orchestration/execution_engine/execution_records_and_provenance.md)); large value spilling ([PAI-ORCH-009](01_orchestration/execution_engine/large_value_spilling.md)). Conditional edges deferred.

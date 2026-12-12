@@ -149,3 +149,17 @@ def test_runtime_task_keys_are_per_stage_and_stage_one_keeps_the_original_form()
     assert c1.task_key("task_1") == "req:task_1"                    # unchanged: recovery and old rows still match
     assert c2.task_key("task_1") == "req:s2:task_1" != c1.task_key("task_1")
     assert c2.task_key_prefix.startswith(c1.task_key_prefix)
+
+
+def test_the_next_stage_is_told_which_earlier_steps_it_may_reference_and_gets_their_outputs():
+    plan = Plan(id="p2", goal="g", tasks=[spec("a", "files.read", parameters={"path": "/x"}), spec("b", "chat.reply")], context={})
+    planner, executed = _Planner(plan), []
+    previous = {"status": "completed", "failed": [], "results": [
+        {"spec_id": "task_1", "task_id": "rt-1", "capability": "files.list", "success": True, "stage": 1, "device_id": "d1",
+         "output": {"entries": ["/data/pai/big.log"]}}]}
+    run_stage(planner, executed, previous=previous)
+    ctx = planner.calls[0]
+    assert ctx["prior_tasks"] == {"s1_task_1": "files.list"}                         # what the planner may reference
+    assert "s1_task_1 (files.list) returned" in ctx["stage_results"]                 # the digest uses the same ids
+    given = executed[0]["context_outputs"]
+    assert given["s1_task_1"]["output"] == {"entries": ["/data/pai/big.log"]} and given["s1_task_1"]["device_id"] == "d1"

@@ -62,3 +62,11 @@ Implemented, off by default. First written 2026-12-09 against prompt v1.2.7; por
 ## 12. References
 
 - [task_references_design.md](task_references_design.md), [plan_checks.md](plan_checks.md)
+
+## Cross-stage references and milestones (1.3)
+
+- A stage-2 (or replacement) step may pass an earlier stage's output with `{"$ref": {"task": "s1_task_1", "path": "/x"}}`. Label = `s<stage>_<step id>` (`pai/planning/stage_refs.py`). Failed steps, `chat.` and `plan.` steps and steps without output are not referenceable.
+- `GoalDecomposer._normalize_tasks(prior_tasks=)` and `PlanVerifier._validate_references` accept such a ref without `depends_on` and take the producer capability from `plan.context["prior_tasks"]` (so output shapes are still checked).
+- `DAGScheduler.execute(context_outputs=)` seeds outputs, handles and taint for those labels; they never run and never appear in results. Taint applies as for any `$ref`.
+- Optional `milestone` (2 to 4 words, at most 60 characters) on a step is kept in `metadata["milestone"]`.
+- Prompt v1.3.8 documents both. Tests: `tests/planning/test_cross_stage_refs.py`.

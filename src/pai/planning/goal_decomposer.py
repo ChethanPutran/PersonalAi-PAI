@@ -641,7 +641,8 @@ class GoalDecomposer(Lifecycle):
                 span.set_attribute("raw_task_count", len(raw_tasks))
 
                 tasks = self._normalize_tasks(raw_tasks, capabilities, allow_references=self.task_references,
-                                              devices=devices, default_device=device_named_in(goal, devices))
+                                              devices=devices, default_device=device_named_in(goal, devices),
+                                              prior_tasks=context.get("prior_tasks") or None)
                 ungrounded = self._ungrounded_destructive(tasks, f"{goal}\n{history_block}") \
                     or self._ungrounded_content(tasks, goal, history_block)
                 if ungrounded:
@@ -1069,6 +1070,7 @@ class GoalDecomposer(Lifecycle):
         allow_references: bool = False,
         devices: Optional[List[Dict[str, str]]] = None,
         default_device: Optional[str] = None,
+        prior_tasks: Optional[Dict[str, str]] = None,
     ) -> List[TaskSpec]:
         """
         Layer 1 — Schema-level validation 
@@ -1134,7 +1136,8 @@ class GoalDecomposer(Lifecycle):
             # checks below run on the other parameters, and a referenced one counts as given.
             refs = GoalDecomposer._task_references(task_id, capability, params_in, schema, allow_references)
             for param, r in refs.items():
-                producer = next((t.capability for t in tasks if t.id == r.task), None)
+                # (an earlier STAGE's step is named s<stage>_<id>: its capability comes from the hand-over, stage_refs.py)
+                producer = next((t.capability for t in tasks if t.id == r.task), None) or (prior_tasks or {}).get(r.task)
                 why = file_reference_problem(producer, capability, param, r.pointer)
                 if why:
                     raise ValueError(f"Task {task_id}: {why}")
@@ -1201,11 +1204,16 @@ class GoalDecomposer(Lifecycle):
                 # Reading another task's output means waiting for it; and the schema's declared type per
                 # referenced parameter is kept so the value can be checked when it exists. Set here from the
                 # capability schema, never from what the model wrote.
-                depends_on += [t for t in dict.fromkeys(r.task for r in refs.values()) if t not in depends_on]
+                # (a step of an earlier stage has already run: there is nothing in THIS plan to wait for)
+                depends_on += [t for t in dict.fromkeys(r.task for r in refs.values())
+                               if t not in depends_on and t not in (prior_tasks or {})]
                 props = (schema.get("properties") if isinstance(schema, dict) else None) or {}
                 spec_kwargs["metadata"] = {EXPECTED_TYPES_KEY: {
                     k: props[k]["type"] for k in refs if isinstance(props.get(k), dict) and isinstance(props[k].get("type"), str)}}
 
+            milestone = " ".join(str(raw.get("milestone") or "").split())[:60]
+            if milestone:                                    # optional label for the part of the goal this step serves
+                spec_kwargs["metadata"] = {**(spec_kwargs.get("metadata") or {}), "milestone": milestone}
             if entry.get("requires_confirmation"):
                 # Display only: the manifest says this capability asks. The real gate is still decided at run time
                 # (grants, taint, risk), so `requires_confirmation` stays False and nothing reads this key to decide.
