@@ -50,7 +50,7 @@ Envelope: JSON object with a string `type`. Correlation: `request_id` (invoke/re
 | Type | Dir | Sender / receiver | Notes |
 |---|---|---|---|
 | `connected` | B->D | `devices.py:811` | carries `remote_access`, `device_switches` |
-| `ping`/`pong`, `heartbeat`/`heartbeat_ack` | both | route / agent | 90 s stale timeout |
+| `ping`/`pong`, `heartbeat`/`heartbeat_ack` | both | route / agent | 90 s stale timeout; the device's heartbeat also carries `tasks {running, unsent}` (lease, ISS-0258) |
 | `error` | B->D | auth failures | then close 4401/4003/4500 |
 | `invoke` | B->D | `DeviceExecutor` | `DeviceMessage` fields: `request_id`, `task_id`, `capability`, `parameters`, `idempotency_key`, `attempt`, `source_device_id` |
 | `result` | D->B | agent/app | `result`, `success`, `error`, optional `device_timing` |
@@ -105,3 +105,4 @@ Suggested direction (not decided): extend the channels approach (Pydantic models
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
 | 2026-12-12 | 1.1 | `control_ack` fields aligned (`operation`, `status`); invoke frame carries `timeout_seconds` | ISS-0017, ISS-0108, ISS-0256 |
 | 2026-12-13 | 1.2 | `device.tasks` frame (device reports running / unsent request ids after reconnect) | ISS-0257 |
+| 2026-12-13 | 1.3 | Heartbeat carries `tasks` (lease) | ISS-0258 |

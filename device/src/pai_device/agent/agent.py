@@ -1140,17 +1140,16 @@ class DeviceAgent:
             logger.warning("Could not send result of %s (%s): %s", frame.get("request_id"), exc,
                            "kept to resend after reconnect" if kept else "NOT kept")
 
+    def _task_report(self) -> Dict[str, Any]:
+        """The invokes running here and the finished results still held (waiting to be sent or acknowledged)."""
+        return {"running": sorted(self._invokes), "unsent": self.outbox.ids()}
+
     async def _report_tasks(self) -> None:
         """Tell the backend what this device is running and which finished results it still holds, after every
         (re)connect. The backend stops waiting for requests it sent earlier that are in neither list (this device
         restarted and lost them, or never got them) instead of waiting out their timeout."""
         try:
-            await self.ws.send({
-                "type": "device.tasks",
-                "device_id": self.device_id,
-                "running": sorted(self._invokes),
-                "unsent": sorted(str(f.get("request_id")) for f in self.outbox.pending() if f.get("request_id")),
-            })
+            await self.ws.send({"type": "device.tasks", "device_id": self.device_id, **self._task_report()})
         except Exception as exc:
             logger.warning("Could not report running tasks: %s", exc)
 
@@ -1188,6 +1187,7 @@ class DeviceAgent:
                     await self.ws.send({
                         "type": "heartbeat",
                         "device_id": self.device_id,
+                        "tasks": self._task_report(),       # the lease: what this device is running right now
                         **extra,
                     })
                     logger.debug("WS heartbeat sent")

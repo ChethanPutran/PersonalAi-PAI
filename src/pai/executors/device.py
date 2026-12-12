@@ -119,6 +119,9 @@ class DeviceExecutor(BaseExecutor):
         # reconnecting and does not list it never got it, or lost it in a restart (see ``reconcile_device``).
         self._sent_at: Dict[str, float] = {}
         self._connected_at: Dict[str, float] = {}
+        # A heartbeat report only counts for requests older than this (the report was built before the device could
+        # have seen anything newer; a heartbeat is built at most one network trip before it arrives).
+        self.lease_min_age_seconds: float = 15.0
         self.max_abandoned: int = 500
         self.late_result_handler: Optional[Callable[[str, TaskResult], Awaitable[Any]]] = None
         # (request_id, operation) → Future[DeviceFrame] for control acks
@@ -146,15 +149,22 @@ class DeviceExecutor(BaseExecutor):
         """The device's connection was just accepted (call before the ``connected`` frame is sent)."""
         self._connected_at[device_id] = time.monotonic()
 
-    def reconcile_device(self, device_id: str, running: Iterable[str], unsent: Iterable[str]) -> int:
+    def reconcile_device(self, device_id: str, running: Iterable[str], unsent: Iterable[str], *,
+                         min_age: Optional[float] = None) -> int:
         """A device that just (re)connected says what it is running (``running``) and which finished results it still
         holds (``unsent``, resent right after). Every request we are still waiting on that was sent on an EARLIER
         connection and is in neither list is not coming back: the device never received it, or restarted and lost it.
         Fail those now instead of waiting out the timeout (a long-running task has none). The error is the same
         "may or may not have run" one a disconnect gives, so a non-idempotent action is not retried blindly.
+        With ``min_age`` (a heartbeat's report, ISS-0242) the cut-off is not the connection start but "sent at least
+        ``min_age`` seconds ago": the device built its report before it could have seen anything newer, so a
+        connected device that went silent on a running task is found within one heartbeat, with no per-task timer.
         Returns how many requests were failed."""
         known = set(running) | set(unsent)
-        since = self._connected_at.get(device_id)
+        if min_age is not None:
+            since = time.monotonic() - min_age
+        else:
+            since = self._connected_at.get(device_id)
         if since is None:
             return 0                    # we never saw this connection start: nothing can be told apart safely
         failed = 0
@@ -166,8 +176,8 @@ class DeviceExecutor(BaseExecutor):
             if request_id in known or sent >= since:
                 continue
             fut.set_exception(DeviceDisconnectedError(
-                f"Device {device_id} reconnected and does not know this request; "
-                f"the action may or may not have run"))
+                f"Device {device_id} {'reconnected' if min_age is None else 'is connected'} and does not know this "
+                f"request; the action may or may not have run"))
             failed += 1
         if failed:
             logger.warning("DeviceExecutor: failed {} task(s) the reconnected device {} no longer has", failed, device_id)
