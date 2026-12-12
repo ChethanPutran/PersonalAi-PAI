@@ -32,7 +32,7 @@ table, per-user views.
 
 ## 4. Decisions (owner, 2026-12-11)
 
-1. `config.yaml` ships with `orchestration.resource_routing: shadow` (the code default is `off`).
+1. `config.yaml` ships with `orchestration.resource_routing: "on"` (quoted: bare `on` is a YAML boolean; the code default is `off`). Before the switch, `scripts/compare_resource_routing.py` replayed 2000 seeded synthetic decisions: the scorer replaced the router's pick in 43% and cut poor picks (saturated CPU, starving memory, dying battery, hot, 3+ tasks) from 1020 to 582. That is a model of the policy, not field data; the live `GET /system/routing/shadow` figures (agreement, stressed_choice, outcomes) remain the check, and `shadow` is the one-line rollback.
 2. Decisions are kept in a bounded in-memory ring buffer (last 500) plus the trace; no new table.
 3. A decision where a device was pinned (preferred device, user or agent choice) is NOT a free choice: it is skipped for scoring and only counted.
 

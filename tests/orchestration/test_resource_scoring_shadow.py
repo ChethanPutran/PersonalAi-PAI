@@ -166,4 +166,4 @@ def test_admin_endpoint(tmp_path):
         admin, bob = reg("admin@example.com"), reg("bob@example.com")
         assert client.get("/api/v1/system/routing/shadow", headers=bob).status_code == 403
         body = client.get("/api/v1/system/routing/shadow", headers=admin).json()
-        assert body["mode"] in ("off", "shadow") and body["decisions"] == 0 and body["recent"] == []
+        assert body["mode"] in ("off", "shadow", "on") and body["decisions"] == 0 and body["recent"] == []
