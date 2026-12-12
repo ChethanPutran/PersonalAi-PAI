@@ -157,12 +157,17 @@ class DAGScheduler(Lifecycle):
         context: ExecutionContext,
         wait: bool = True,
         prior_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
+        context_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> DagResult:
         """Run the plan. ``prior_outputs`` maps a step id to what that step already produced
         (``{"output": ..., "task_id": <runtime task>, "device_id": ...}``): such a step is NOT run again, it counts as
         completed and its dependents read its stored output (``$ref`` included). Used to resume a plan and to keep valid
         work when a plan is replaced. Only ids that are in ``tasks`` are used; the caller is responsible for the
-        outputs being the ones this run should trust (they are the user's own earlier attempt, never model text)."""
+        outputs being the ones this run should trust (they are the user's own earlier attempt, never model text).
+
+        ``context_outputs`` are steps of EARLIER STAGES (staged planning), keyed ``s<stage>_<id>`` (planning/stage_refs.py):
+        not part of this run (never run, never in the results), only readable through ``$ref``. A step that references
+        one has that dependency satisfied; its output is untrusted when the capability that made it is, as inside a plan."""
 
         tracer = get_tracer()
 
@@ -294,7 +299,7 @@ class DAGScheduler(Lifecycle):
                             raise
 
             def _unknown_deps(t: TaskSpec) -> List[str]:
-                return [d for d in t.depends_on if d not in task_map]
+                return [d for d in t.depends_on if d not in task_map and d not in external]
 
             def _propagate_skips() -> None:
                 """Skip (transitively) everything that can no longer run."""
@@ -347,6 +352,17 @@ class DAGScheduler(Lifecycle):
                                                    or (spec.metadata or {}).get(TAINTED_INPUTS_KEY)
                                                    or any(r.task in tainted for r in _refs_of(spec))):
                             tainted.add(tid)
+            external = set(context_outputs or {})
+            for label, prior in (context_outputs or {}).items():
+                if isinstance(prior, dict) and "output" in prior:
+                    outputs[label] = prior["output"]
+                    fh = file_from_output(prior.get("capability"), prior["output"], prior.get("device_id"), label)
+                    if fh is not None:
+                        handles[label] = fh
+                    if self.taint_tracking and output_untrusted(str(prior.get("capability") or "")):
+                        tainted.add(label)
+                else:
+                    external.discard(label)
             running: Dict[asyncio.Task, str] = {}
             failed_errors: Dict[str, str] = {}      # task id -> why it failed (for the trace: the span of a task that
             try:                                    # never ran, or died before its own span, has no other record)
@@ -357,7 +373,7 @@ class DAGScheduler(Lifecycle):
                     for tid, t in task_map.items():
                         if tid in started or tid in skipped:
                             continue
-                        if all(d in completed for d in t.depends_on):
+                        if all(d in completed or d in external for d in t.depends_on):
                             started.add(tid)
                             run.mark_running(tid)
                             fut = asyncio.create_task(run_one(t), name=f"dag:{tid}")

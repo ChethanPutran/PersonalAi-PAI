@@ -47,7 +47,7 @@ from pai.tasks.user_errors import error_fields
 from pai.tasks.attempts import attempt_values
 from pai.tasks.failure import RecoveryAction, classify_failure
 from pai.tasks.verification import verify_output
-from pai.tasks.store import StaleTaskWrite, TaskStoreProtocol
+from pai.tasks.store import DuplicateIdempotencyKey, StaleTaskWrite, TaskStoreProtocol
 from pai.tasks.store import TaskStore
 from pai.common.manager import Manager
 
@@ -649,7 +649,17 @@ class TaskManager(Manager):
                 logger.info("Task {} already exists for key {} — joining", existing.id, idempotency_key)
                 release()
                 return await self.join_existing(existing, wait)
-            return await self._run_planned(task_spec, context, wait, idempotency_key, release)
+            try:
+                return await self._run_planned(task_spec, context, wait, idempotency_key, release)
+            except DuplicateIdempotencyKey:
+                # Another worker stored this step first (the unique column caught it): join that task.
+                existing = await self.find_by_idempotency_key(
+                    idempotency_key, user_id=context.user_id, session_id=context.session_id)
+                if existing is None:
+                    raise
+                logger.info("Task {} stored first for key {} — joining", existing.id, idempotency_key)
+                release()
+                return await self.join_existing(existing, wait)
         finally:
             release()
 

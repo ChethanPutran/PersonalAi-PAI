@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.7
+current: v1.3.8
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -170,4 +170,11 @@ versions:
       a reason to ask for more access, a denied or declined step is not replaced by another way of doing the same
       thing, otherwise just say what was and was not done) and a different heading for the untrusted data block
       (`stage_results` now carries what ran and what failed). With `recovery` off the prompt renders as v1.3.6 does.
+  v1.3.8:
+    created_at: "2026-12-12"
+    notes: >
+      Staged planning and recovery can reference an earlier step: the data block now names steps `s<stage>_<id>`
+      and, with task_references on, a paragraph says to pass a value on as a `$ref` instead of retyping a cut value
+      (not through depends_on: the step already ran). Rule 2 also asks for an optional `milestone` label. With
+      stage_results absent the prompt renders as v1.3.7 does apart from the milestone sentence.
 

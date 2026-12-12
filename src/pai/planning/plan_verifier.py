@@ -156,6 +156,7 @@ class PlanVerifier(Lifecycle):
         The planner already rejects bad ones; this also covers plans that reach the scheduler another way."""
         issues: List[str] = []
         ids = {t.id for t in plan.tasks}
+        prior = (plan.context or {}).get("prior_tasks") or {}       # steps of earlier stages: label -> capability
         for task in plan.tasks:
             try:
                 refs = find_refs(task.parameters)
@@ -168,11 +169,13 @@ class PlanVerifier(Lifecycle):
             for param, ref in refs.items():
                 if ref.task == task.id:
                     issues.append(f"Task {task.id}: {param!r} refers to its own output")
+                elif ref.task in prior and ref.task not in ids:
+                    pass                                                  # an earlier stage's step: already ran
                 elif ref.task not in ids:
                     issues.append(f"Task {task.id}: {param!r} refers to unknown task {ref.task}")
                 elif ref.task not in task.depends_on:
                     issues.append(f"Task {task.id}: {param!r} reads {ref.task}, which it does not depend on")
-                producer = next((t.capability for t in plan.tasks if t.id == ref.task), None)
+                producer = next((t.capability for t in plan.tasks if t.id == ref.task), None) or prior.get(ref.task)
                 why = ref_denied(task.capability, param, producer=producer, pointer=ref.pointer)
                 if why:
                     issues.append(f"Task {task.id}: {why}")

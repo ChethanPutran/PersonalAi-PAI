@@ -18,6 +18,18 @@ class StaleTaskWrite(Exception):
     """
 
 
+class DuplicateIdempotencyKey(Exception):
+    """A task with this idempotency key is already stored (a unique column in the database).
+
+    The in-process claim in ``TaskManager.run`` normally prevents it; this is the last guard when two workers or a
+    restart race. The caller finds the stored task and joins it instead of running the step twice.
+    """
+
+    def __init__(self, key: str) -> None:
+        super().__init__(f"idempotency key already used: {key}")
+        self.key = key
+
+
 FINAL_STORED_STATUSES = ("completed", "cancelled")
 
 class TaskStoreProtocol(Protocol):
@@ -71,6 +83,8 @@ class TaskStore:
                 raise ValueError(
                     f"Task already exists: {task.id}"
                 )
+            if task.idempotency_key and any(t.idempotency_key == task.idempotency_key for t in self._tasks.values()):
+                raise DuplicateIdempotencyKey(task.idempotency_key)
 
             self._tasks[task.id] = task
             self._evict_terminal()

@@ -39,6 +39,7 @@ SESSION_ID = "live-session"
 
 LLM_URL = os.environ.get("PAI_LIVE_LLM_URL", "http://127.0.0.1:8001/v1")
 LLM_MODEL = os.environ.get("PAI_LIVE_LLM_MODEL", "Qwen/Qwen3-32B-AWQ")
+LLM_KEY = os.environ.get("PAI_LIVE_LLM_API_KEY") or None      # only from the environment, never from a file
 
 # The dev stack's devices and what is installed + enabled on each (as in the failing trace e3db6e91).
 LAPTOP = "31eeec7e-e46c-4454-976f-b285f94afd5f"
@@ -117,7 +118,7 @@ async def build_router(tmp: Path) -> CapabilityRouter:
 
 async def build_planner(tmp: Path) -> Planner:
     cfg = LLMProviderConfig(provider="local", base_url=LLM_URL, model_name=LLM_MODEL, temperature=0.2,
-                            max_tokens=4096, timeout=180, max_retries=1)
+                            max_tokens=4096, timeout=180, max_retries=1, **({"api_key": LLM_KEY} if LLM_KEY else {}))
     llm = LLMRouter(default_config=cfg)
     llm.register_route("planner", llm.default_route.provider, LLM_MODEL)
     router = await build_router(tmp)
@@ -126,6 +127,13 @@ async def build_planner(tmp: Path) -> Planner:
         prompt_registry=PromptRegistry(PromptRegistryConfig(root=str(ROOT / "prompts"), frozen=True)),
         prompt_tracker=PromptVersionTracker(session_factory=None, enabled=False),
         prompt_guard=PromptGuard(PromptsGuardConfig()))
+    version = os.environ.get("PAI_LIVE_PROMPT_VERSION")            # diagnostic: plan with an older prompt, to compare
+    if version:
+        prompts = planner.goal_decomposer.prompts
+        original = prompts.get
+        prompts.get = lambda pid, version_=None, **kw: original(
+            pid, version=version if pid == "planning.goal_decomposition" else kw.get("version", version_), **{
+                k: v for k, v in kw.items() if k != "version"})
     # The same switches the orchestrator sets from config/overrides.yaml (task references on, retrieval off).
     planner.goal_decomposer.task_references = True
     planner.verifier.task_references = True
