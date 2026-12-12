@@ -81,3 +81,13 @@ def test_a_real_run_reports_a_passing_and_a_failing_project(rtp, tmp_path):
     assert not ko.ok and ko.counts == {"failed": 1, "passed": 1} and any("test_boom" in f for f in ko.failures)
     assert "test_boom" in ko.log.read_text()
     assert "FAIL" in rtp.describe(ko) and rtp.describe(ok).startswith("ok")
+
+
+def test_xdist_workers_can_be_added_for_a_directory(rtp, tmp_path):
+    pytest.importorskip("xdist")
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "test_x.py").write_text("\n".join(f"def test_{i}(): assert True" for i in range(6)))
+    logs = tmp_path / "logs"; logs.mkdir()
+    r = rtp.run_one(str(proj), logs, rtp.child_env(), ["-n", "2"])
+    assert r.ok and r.counts["passed"] == 6          # xdist accepted the flag and every test still ran once
