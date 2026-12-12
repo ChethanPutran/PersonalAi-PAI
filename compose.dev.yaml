@@ -217,6 +217,24 @@ services:
     restart: unless-stopped
     profiles: [whisper]
 
+  # HTTPS in front of the backend (Caddy, private CA). Open https://<PAI_HTTPS_HOST>:${PAI_HTTPS_PORT:-8443};
+  # needed for the microphone in the web chat. Trust the root certificate once: docs/https.md.
+  pai-https:
+    image: caddy:2
+    container_name: pai-https
+    restart: unless-stopped
+    depends_on: [pai-backend]
+    ports: ["${PAI_HTTPS_PORT:-8443}:443"]
+    environment:
+      PAI_HTTPS_HOST: ${PAI_HTTPS_HOST:-localhost}
+      PAI_PORT: ${PAI_PORT:-8000}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - pai-https-data:/data
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
+
 volumes:
   pai-whisper-cache:
     name: pai-whisper-cache
@@ -224,6 +242,8 @@ volumes:
     name: personalai-pai_pai-db-data
   pai-device:
     name: pai-device
+  pai-https-data:
+    name: pai-https-data
   pai-data:
     name: personalai-pai_pai-data
   pai-logs:

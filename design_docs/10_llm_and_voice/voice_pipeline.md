@@ -147,6 +147,8 @@ did not change that: **no live provider session was run**.
 | 2026-12-12 | 1.2 | Per-user VAD sensitivity and pause (`vad_sensitivity`, `vad_pause`) | Users in noisy rooms or with slow speech need their own setting |
 | 2026-12-12 | 1.3 | Wake-word catalog, custom-word requests, settings UI, on-device openWakeWord detector | Hands-free start of a voice session |
 | 2026-12-12 | 1.4 | Missing local models (Vosk, Piper) download on a background thread; `VoiceModelPending`; the service starts unavailable and rebuilds itself when the download ends; stale `.part` files removed | Server start-up blocked on a 1.8 GB download (ISS-0220) |
+| 2026-12-12 | 1.5 | Mic button in the user web chat (`api/user/chat.html`): hands-free session over `WS /voice/stream` (capture by AudioWorklet, downsampled to `input_sample_rate`, queued PCM playback dropped on `assistant.interrupted`, captions and replies shown as chat bubbles in the same chat session). Hidden when the browser has no `getUserMedia`/`AudioWorklet`; needs https or localhost. Verified by syntax check and page served only, not with a real microphone | Web chat had no voice entry point |
+| 2026-12-12 | 1.6 | `pai-https` Caddy service in `compose.yaml` / `compose.dev.yaml` (`docker/Caddyfile`, `tls internal`, `default_sni` so IP URLs work, port 8443, `docs/https.md`) | Web chat voice needs a secure context; the site was opened over `http://<lan-ip>:8000` |
 
 ## 8. Deep audit 2026-12-11
 

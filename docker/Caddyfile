@@ -1,0 +1,21 @@
+# HTTPS front for the PAI backend (service `pai-https` in compose.yaml / compose.dev.yaml).
+# Browsers only allow the microphone (web chat voice) on https or localhost.
+# PAI_HTTPS_HOST = the name or IP you type in the browser (default localhost). `tls internal` = Caddy's own
+# private CA signs the certificate; trust its root once per browser (see docs/https.md).
+# WebSockets (voice, chat status, devices) are proxied as is. Streams (SSE) are not buffered.
+{
+	auto_https disable_redirects
+	# an IP address in the URL sends no server name: fall back to this certificate
+	default_sni {$PAI_HTTPS_HOST:localhost}
+}
+
+{$PAI_HTTPS_HOST:localhost} {
+	tls internal
+	encode zstd gzip
+	reverse_proxy pai-backend:{$PAI_PORT:8000} {
+		flush_interval -1
+		transport http {
+			read_timeout 0
+		}
+	}
+}
