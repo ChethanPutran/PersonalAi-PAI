@@ -665,3 +665,93 @@ async def test_a_task_with_no_other_capable_device_keeps_retrying_where_it_was(r
     task = (await tm.list())[0]
     await dev1.close()
     assert out.status == "failed" and task.device_id == "dev-1" and "task.device_changed" not in [n for n, _ in rig.events]
+
+
+# ---------------------------------------------------------------- recovery waits for the device
+
+async def _interrupted_on_dev1(rig):
+    """A task whose call reached dev-1, then the server stops (graceful): INITIALIZED + recoverable, as after a restart."""
+    async def never(n, f): await asyncio.sleep(30)
+    dev = Device(rig, never)
+    tm1 = await rig.make_tm()
+    run = asyncio.create_task(DAGScheduler(event_bus=rig.bus, task_manager=tm1).execute(
+        [spec("a", kind=TaskType.LONG_RUNNING, capability="monitor.watch")], ctx("req-wait")))
+    for _ in range(60):
+        await asyncio.sleep(.05)
+        if await tm1.list(status=TaskStatus.RUNNING): break
+    task_id = (await tm1.list(status=TaskStatus.RUNNING))[0].id
+    await tm1.shutdown()
+    run.cancel()
+    await asyncio.gather(run, return_exceptions=True)
+    await dev.close()
+    return task_id
+
+
+async def test_a_recovered_task_waits_for_its_device_instead_of_being_sent_into_a_dead_connection(rig):
+    task_id = await _interrupted_on_dev1(rig)
+    conn = rig.dm._connections.pop("dev-1")                       # the device is NOT back when the server starts
+    dev = Device(rig, lambda n, f: ok(rig, f))
+    tm2 = await rig.make_tm()
+    rig.dm.on_connect(tm2.device_connected)                       # what the app context wires
+    await asyncio.sleep(.5)
+    assert dev.invokes == []                                      # nothing was sent while the device was away
+    held = await tm2.get(task_id)
+    assert held.status == TaskStatus.INITIALIZED and held.retry_count == 0     # and no retry budget was burned
+
+    await rig.dm.attach_connection("dev-1", conn)                 # the device reconnects
+    for _ in range(80):
+        await asyncio.sleep(.05)
+        if (await tm2.get(task_id)).status == TaskStatus.COMPLETED: break
+    await dev.close()
+    assert (await tm2.get(task_id)).status == TaskStatus.COMPLETED and len(dev.invokes) == 1
+
+
+async def test_a_device_that_never_comes_back_is_tried_anyway_after_the_wait(rig):
+    import time
+    task_id = await _interrupted_on_dev1(rig)
+    rig.dm._connections.pop("dev-1")
+    tm2 = await rig.make_tm()
+    tm2.recovery_device_wait_seconds = 0.4
+    t0 = time.monotonic()
+    await tm2._wait_for_task_device(task_id)                       # nobody connects: it gives up waiting by itself
+    waited = time.monotonic() - t0
+    assert 0.3 <= waited < 3, waited                               # after the patience: not at once, not never
+    assert tm2._awaiting_device == {}                              # and leaves nothing registered behind
+
+
+async def test_a_connection_that_arrives_while_the_task_starts_waiting_is_not_missed(rig):
+    task_id = await _interrupted_on_dev1(rig)
+    rig.dm._connections.pop("dev-1")
+    tm2 = await rig.make_tm()
+    tm2.recovery_device_wait_seconds = 30
+    waiter = asyncio.create_task(tm2._wait_for_task_device(task_id))
+    await asyncio.sleep(.1)
+    assert "dev-1" in tm2._awaiting_device                         # it is waiting
+    tm2.device_connected("dev-1")
+    await asyncio.wait_for(waiter, 2)                              # released at once, not after 30 s
+    assert tm2._awaiting_device == {}
+
+
+async def test_a_task_cancelled_while_it_waits_is_never_sent_when_the_device_returns(rig):
+    task_id = await _interrupted_on_dev1(rig)
+    conn = rig.dm._connections.pop("dev-1")
+    dev = Device(rig, lambda n, f: ok(rig, f))
+    tm2 = await rig.make_tm()
+    rig.dm.on_connect(tm2.device_connected)
+    await asyncio.sleep(.3)
+    await tm2.cancel(task_id)
+    await rig.dm.attach_connection("dev-1", conn)
+    await asyncio.sleep(.5)
+    await dev.close()
+    assert dev.invokes == [] and (await tm2.get(task_id)).status == TaskStatus.CANCELLED
+
+
+async def test_a_recovered_task_whose_device_is_connected_is_sent_at_once(rig):
+    task_id = await _interrupted_on_dev1(rig)                      # dev-1 stays connected
+    dev = Device(rig, lambda n, f: ok(rig, f))
+    tm2 = await rig.make_tm()
+    for _ in range(60):
+        await asyncio.sleep(.05)
+        if (await tm2.get(task_id)).status == TaskStatus.COMPLETED: break
+    await dev.close()
+    assert (await tm2.get(task_id)).status == TaskStatus.COMPLETED and len(dev.invokes) == 1

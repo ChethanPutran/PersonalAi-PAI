@@ -451,6 +451,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         busy=_server_busy,
         provider=_server_provider(ms_cfg, config.secrets.provisioner_token))
     device_manager.on_activity(managed_servers.touch)
+    device_manager.on_connect(task_manager.device_connected)       # recovered tasks wait for their device
 
 
 

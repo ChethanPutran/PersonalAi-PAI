@@ -73,6 +73,10 @@ class TaskManager(Manager):
         self._shutting_down = False
         self.cancel_ack_timeout: float = 3.0   # how long a cancel waits for the device to confirm
         self._recovery_tasks: set[asyncio.Task] = set()
+        # A recovered task that needs a device waits for that device to be connected (it is not re-sent into a dead
+        # connection, which would only burn its retries); after this many seconds it is sent anyway, as before.
+        self.recovery_device_wait_seconds: float = 300.0
+        self._awaiting_device: Dict[str, Dict[str, asyncio.Event]] = {}
         self.store = store
         self.scheduler = scheduler
         self.executor_manager = executor_manager
@@ -378,9 +382,42 @@ class TaskManager(Manager):
                 data = {**data, "error_info": error_fields(raw, data.get("capability"))}
         await super()._publish(event_type, data, **kw)
 
+    def device_connected(self, device_id: str) -> None:
+        """Device manager hook: tasks recovered after a restart that were waiting for this device may go now."""
+        for event in list(self._awaiting_device.get(device_id, {}).values()):
+            event.set()
+
+    async def _wait_for_task_device(self, task_id: str) -> None:
+        """Hold a recovered device task until its device is connected (or ``recovery_device_wait_seconds`` passed)."""
+        task = await self.store.get(task_id)
+        device_manager = getattr(self.scheduler, "device_manager", None)
+        if task is None or device_manager is None or not (task.plugin and task.device_id):
+            return                                          # not a device task (built-ins run on the server)
+        # Register BEFORE asking: a connection that lands between the question and the registration would otherwise
+        # fire the hook with nobody listening and the task would sit out the whole wait.
+        event = asyncio.Event()
+        self._awaiting_device.setdefault(task.device_id, {})[task_id] = event
+        try:
+            if await device_manager.is_connected(task.device_id):
+                return
+            logger.info("Recovered task {} waits for device {} to reconnect", task_id, task.device_id)
+            await asyncio.wait_for(event.wait(), self.recovery_device_wait_seconds)
+        except asyncio.TimeoutError:
+            logger.warning("Device {} did not come back within {:.0f}s: sending task {} anyway",
+                           task.device_id, self.recovery_device_wait_seconds, task_id)
+        finally:
+            waiting = self._awaiting_device.get(task.device_id, {})
+            waiting.pop(task_id, None)
+            if not waiting:
+                self._awaiting_device.pop(task.device_id, None)
+
     def _spawn_recovery(self, task_id: str) -> None:
         async def _go() -> None:
             try:
+                await self._wait_for_task_device(task_id)
+                current = await self.store.get(task_id)
+                if current is None or current.terminal:     # cancelled (or finished) while it waited: do not send it
+                    return
                 await self.submit(task_id, wait=False)
             except Exception:
                 logger.exception("Recovery submit failed for task {}", task_id)

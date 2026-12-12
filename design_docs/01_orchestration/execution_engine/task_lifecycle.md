@@ -43,6 +43,7 @@ Run (2026-12-11): `tests/tasks` plus the five integration files, all passed (see
 - Cancel during backoff and recovery behave as documented (F14, F15 refuted as risks; `test_T5`).
 - `retry_count` on a spec is the budget and 0 means the default 3 (F17). `mark_retrying` clears result, error and `dispatched_at` (ISS-0003 as built).
 - `TaskRepository.recover_orphaned` (dead code, F16) was deleted (ISS-0231); restart recovery is `TaskManager.recover_unfinished`.
+- A recovered DEVICE task (plugin + device id) now waits for its device to be connected before it is re-sent (`_wait_for_task_device`, released by `DeviceManager.on_connect` -> `TaskManager.device_connected`, or after `recovery_device_wait_seconds`, default 300 s, then sent anyway as before); a task cancelled or finished while it waited is not sent. Before, recovery ran before devices reconnected, so the first re-send hit a dead connection and burned retry budget (ISS-0242).
 
 Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md); test mapping: [test_traceability.md](../test_traceability.md).
 
@@ -56,3 +57,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-12 | 1.3 | `TaskRepository.save` cannot move a task out of COMPLETED/CANCELLED (`StaleTaskWrite`); a late result after a cancel is dropped | ISS-0229 |
 | 2026-12-12 | 1.4 | Dead `recover_orphaned` removed | ISS-0231 |
 | 2026-12-12 | 1.5 | A retry after a lost device may move the task to another device that is authorized without asking again (`_reselect_device`) | ISS-0241 |
+| 2026-12-12 | 1.6 | A recovered device task waits for its device to reconnect before it is re-sent | ISS-0242 |

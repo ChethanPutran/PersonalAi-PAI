@@ -63,6 +63,7 @@ class DeviceManager(Manager):
         self._capability_router: Any = None
         self._activity_hooks: List[Callable[[str], None]] = []
         self._disconnect_hooks: List[Callable[[str], None]] = []
+        self._connect_hooks: List[Callable[[str], None]] = []
         self._config = config
         self._prune_task: Optional[asyncio.Task] = None
         self.resource_service: Any = None        # DeviceResourceService (set by app_context): told when a device is deleted
@@ -70,6 +71,11 @@ class DeviceManager(Manager):
     def on_activity(self, hook: Callable[[str], None]) -> None:
         """Call ``hook(device_id)`` whenever work is sent to a device (the managed-server idle timer listens)."""
         self._activity_hooks.append(hook)
+
+    def on_connect(self, hook: Callable[[str], None]) -> None:
+        """Call ``hook(device_id)`` (synchronously, it must not block) once a device's connection is registered and the
+        device is online (the task manager uses it to send work that was waiting for the device)."""
+        self._connect_hooks.append(hook)
 
     def on_disconnect(self, hook: Callable[[str], None]) -> None:
         """Call ``hook(device_id)`` (synchronously, it must not block) when a device's connection is dropped."""
@@ -782,6 +788,11 @@ class DeviceManager(Manager):
                 "status": "online",
                 "user_id": getattr(device, "user_id", None),
             })
+            for hook in self._connect_hooks:
+                try:
+                    hook(device_id)
+                except Exception as exc:        # a listener must never break a connection
+                    logger.debug("connect hook failed: {}", exc)
             await self._publish(EventType.DEVICE_CONNECTED, {
                 "device_id": device_id,
                 "user_id": getattr(device, "user_id", None),
