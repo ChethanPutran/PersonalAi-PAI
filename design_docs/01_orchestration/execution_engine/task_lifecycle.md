@@ -37,7 +37,7 @@ Implemented and verified by passing tests (2026-12-11): `tests/tasks/` (apply_au
 ## Deep audit 2026-12-11
 
 Run (2026-12-11): `tests/tasks` plus the five integration files, all passed (see [test_traceability.md](../test_traceability.md)). Read line by line:
-- Idempotency join is find-then-create, not atomic (F8, reproduced: 2 tasks, 2 device invokes when resolution yields); the key ignores content (F9); lookup loads every task of the session and is not indexed (F12).
+- Idempotency join: concurrent `run()`s of one key are serialized until the runtime task is stored (ISS-0140, fixed in process; no unique DB column, so a second backend process could still race); the key ignores content (F9); lookup loads every task of the session and is not indexed (F12).
 - Timeout and caller cancellation do not reach the device (F10, reproduced: the fake device only ever receives `invoke`); with ISS-0018 a retry after a timeout can run the action twice.
 - A once-approved task asks again on every retry (F11, reproduced: 3 approvals, 3 attempts).
 - Cancel during backoff and recovery behave as documented (F14, F15 refuted as risks; `test_T5`).
@@ -52,3 +52,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
+| 2026-12-12 | 1.2 | Idempotent create is serialized per key in `TaskManager.run` (`_creating`); the "not atomic" limitation is closed for one process | ISS-0140 |

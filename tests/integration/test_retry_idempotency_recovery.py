@@ -259,3 +259,21 @@ async def test_a_device_that_reconnects_within_the_grace_period_keeps_its_task(r
     await dev.close()
     await rig.dev_exec.shutdown()                                 # cancels the grace watcher still counting down
     assert out.status == "completed"
+
+async def test_two_concurrent_runs_of_the_same_key_create_and_execute_one_task(rig):
+    """The key is checked, then the capability is resolved and authorized (awaits), then the task is created:
+    a second run() arriving in that window used to pass the check too and run the action twice."""
+    dev = Device(rig, lambda n, f: ok(rig, f))
+    real_resolve = rig.tm.capability_resolver.resolve
+
+    async def slow_resolve(*a, **k):
+        await asyncio.sleep(.1)                                  # the window between the check and the create
+        return await real_resolve(*a, **k)
+    rig.tm.capability_resolver.resolve = slow_resolve
+    c = ctx("req-race")
+    r1, r2 = await asyncio.wait_for(asyncio.gather(
+        rig.tm.run(spec("a"), c), rig.tm.run(spec("a"), c)), 10)
+    await asyncio.sleep(.1); await dev.close()
+    assert len(await rig.tm.list()) == 1
+    assert len(dev.invokes) == 1
+    assert r1.success and r2.success
