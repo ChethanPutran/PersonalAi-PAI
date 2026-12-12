@@ -17,6 +17,8 @@ import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import 'account_sections.dart';
 import 'cloud_server_section.dart';
+import 'wake_word_section.dart';
+import '../../services/voice/wake_word.dart';
 
 class ProfileScreen extends StatefulWidget {
   final ProfileService service;
@@ -339,6 +341,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ];
       case _ProfileTab.preferences:
         return [
+          _CollapsibleSection(
+            title: 'Wake word',
+            children: [WakeWordSection(service: WakeWordService(widget.service.api))],
+          ),
           _CollapsibleSection(
             title: 'Settings',
             children: [

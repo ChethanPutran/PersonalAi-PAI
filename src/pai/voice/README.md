@@ -78,3 +78,10 @@ voice reports `voice_unavailable` with the reason.
 ## Not verified against live services
 The OpenAI request/event shapes were written from the documented API and tested against
 local fakes only. Run a real session once with a key before relying on them.
+
+## Wake words
+
+Detection runs ON THE USER'S DEVICE (openWakeWord models); the server never listens for it. `GET /voice/wake-words` lists the pretrained
+openWakeWord words plus any custom model an admin put in `voice.wake_word.custom_dir` (`<id>.onnx` / `<id>.tflite`), `GET /voice/wake-words/{id}/model`
+serves a custom model to a signed-in device, and `POST /voice/wake-words/requests` lets a user ask for a phrase of their own. An admin trains the model with
+openWakeWord, drops the files in `custom_dir`, and marks the request done (`GET /admin/voice/wake-requests`, `POST .../{id}/resolve`). See `wake_words.py`.

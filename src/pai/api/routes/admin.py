@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import io
 import wave
-from typing import Any, AsyncIterator, Dict, Optional
+from typing import Any, AsyncIterator, Dict, Literal, Optional
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from loguru import logger
+from pydantic import BaseModel
 
 from pai.api.admin.events import AdminEventStream, admin_sse
 from pai.api.admin.models import (
@@ -431,6 +432,35 @@ async def voice_health(admin_id: str = Depends(get_current_admin),
     if service is None:
         return {"enabled": False, "available": False, "ok": False, "reason": "voice is not configured"}
     return await collect(service, service.config)
+
+
+class WakeResolveBody(BaseModel):
+    status: Literal["done", "rejected"]
+    note: str = ""
+    word_id: Optional[str] = None
+
+
+@router.get("/voice/wake-requests")
+async def wake_requests(admin_id: str = Depends(get_current_admin),
+                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    """Users' requests for a wake word of their own (newest first). Train the model with openWakeWord, put
+    `<id>.onnx` / `<id>.tflite` in `voice.wake_word.custom_dir`, then mark the request done."""
+    from pai.api.routes.voice import wake_store
+    items = sorted(await wake_store(context).all(), key=lambda r: r.created_at, reverse=True)
+    return {"requests": [r.model_dump() for r in items]}
+
+
+@router.post("/voice/wake-requests/{request_id}/resolve")
+async def resolve_wake_request(request_id: str, body: WakeResolveBody, admin_id: str = Depends(get_current_admin),
+                               context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    from pai.api.routes.voice import wake_store
+    from pai.voice.wake_words import WakeRequestError
+    try:
+        req = await wake_store(context).resolve(request_id, body.status, body.note, body.word_id)
+    except WakeRequestError:
+        raise HTTPException(status_code=404, detail="request not found") from None
+    logger.info("wake word request {} marked {} by admin {}", request_id, body.status, admin_id[:8])
+    return req.model_dump()
 
 
 def _reachable_admin_url(url: Optional[str], host: Optional[str]) -> Optional[str]:

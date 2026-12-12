@@ -78,6 +78,20 @@ download code was not read line by line).
   local model files (present, size) and, for `whisper_server`, one 3 s probe of the server's `/health`. Shown as the Voice card on the admin Resources page.
   Tests: `tests/voice/test_health.py`, `tests/admin/test_admin_api.py::test_voice_health_is_admin_only_and_has_no_keys`.
 
+### 3.6 Wake words (2026-12-12)
+
+- **Engine: openWakeWord, on the device.** The server only provides the list and the custom models (`pai/voice/wake_words.py`, `voice.wake_word.*`).
+  `GET /voice/wake-words` (pretrained words from openWakeWord: alexa, hey_mycroft, hey_jarvis, hey_rhasspy, timer, weather, plus custom models found in
+  `custom_dir`), `GET /voice/wake-words/{id}/model?format=onnx|tflite` (custom only; id and format matched against fixed patterns, no caller path, symlinks refused),
+  `POST /voice/wake-words/requests` ("ask for my own phrase": 3 to 40 letters/digits/spaces/apostrophes, at most `max_open_requests_per_user` open).
+- **Custom words** are trained by a person (openWakeWord's training notebook), not by PAI. The admin drops `<id>.onnx`/`.tflite` in `custom_dir` and marks the request
+  done (`GET /admin/voice/wake-requests`, `POST /admin/voice/wake-requests/{id}/resolve`); the word then shows in every user's list. Requests are a small JSON file, not a table.
+- **App:** Profile -> Preferences -> "Wake word": on/off switch, dropdown of the words, "Ask for my own wake word". The choice is saved per device.
+- **Not done yet:** the on-device detector. `WakeWordDetector` is the seam; the shipped `UnavailableWakeWordDetector` reports `supported: false` and the settings say listening is not available yet.
+  Next: an ONNX runtime path in the Flutter app (Android needs a background microphone service), then opening the voice session on detection.
+- The pretrained word names were written from memory of openWakeWord's model list; check them against `openwakeword.MODELS` when the detector is added.
+- Tests: `tests/voice/test_wake_words.py`; `frontend/test/voice/wake_word_test.dart` (written, NOT run: no Flutter SDK here).
+
 ## 4. Security Claims Checked
 
 | Claim | Result | Evidence |
@@ -113,6 +127,7 @@ did not change that: **no live provider session was run**.
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
 | 2026-12-12 | 1.1 | Added `whisper_server` STT, `pai-whisper` service, `GET /admin/voice`, local-engine defaults | Voice failed with no AIRouter key; better local STT on a free GPU |
 | 2026-12-12 | 1.2 | Per-user VAD sensitivity and pause (`vad_sensitivity`, `vad_pause`) | Users in noisy rooms or with slow speech need their own setting |
+| 2026-12-12 | 1.3 | Wake-word catalog, custom-word requests, settings UI (detector pending) | Hands-free start of a voice session |
 
 ## 8. Deep audit 2026-12-11
 
