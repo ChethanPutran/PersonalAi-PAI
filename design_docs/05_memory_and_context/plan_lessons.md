@@ -30,7 +30,9 @@ The planner corrects a bad plan at most `MAX_REPLANS` (2) times per request (bro
 
 ## 5. Proposed Design
 
-1. `Planner.create_plan` collects every checker message that led to a re-plan (validation errors, verifier issues, coverage and device gaps, the listing-as-path hint). If at least one re-plan happened, `plan.metadata["corrections"]` is `classify(messages)`: codes from the closed `Pitfall` enum (`broken_json`, `file_parameter`, `unknown_capability`, `reference_not_allowed`, `wrong_device`, `missing_dependency`, `missing_step`). `classify` matches substrings of messages that PlanVerifier / GoalDecomposer write themselves; unrecognised text is ignored.
+1. `Planner.create_plan` collects every checker message that led to a re-plan (validation errors, verifier issues, coverage and device gaps, the listing-as-path hint). If at least one re-plan happened, `plan.metadata["corrections"]` is `classify(messages)`: codes from the closed `Pitfall` enum (`broken_json`, `file_parameter`, `unknown_capability`, `reference_not_allowed`, `wrong_device`, `missing_dependency`, `missing_step`; a replan adds `step_bad_input`, `step_needed_missing`, `step_result_check`, see 1a). `classify` matches substrings of messages that PlanVerifier / GoalDecomposer write themselves; unrecognised text is ignored.
+1a. **Lessons from a replan** (`orchestrator.replan_on_failure`, PAI-ORCH-022): when steps failed because of their own call and a replacement ran, `lessons.from_failure_classes` maps the failure classes the task manager recorded to fixed codes (`invalid_input` -> `step_bad_input`, `missing_dependency` -> `step_needed_missing`, `verification_failed` -> `step_result_check`; every other class, a permission denial, a timeout or a lost device included, teaches nothing) and appends them to the ORIGINAL plan's `plan.metadata["corrections"]`. They are stored with the procedure only when the whole run then succeeded, like the others, and the planner later reads the fixed hint text, never the error.
+
 2. After a SUCCESSFUL run the orchestrator passes those codes to `store_interaction(pitfalls=...)`, only when `orchestrator.plan_lessons` is on. `MemoryManager` writes them through `remember_procedure`, so the usual `MemoryGuard` applies. `ProceduralMemory.add_workflow` validates every code against the enum (anything else raises) and keeps at most `MAX_PITFALLS` (5) per workflow.
 3. Recall returns the codes on `RecalledProcedure.pitfalls`; `recall_for_prompt` adds one fixed-text `KNOWN PITFALL: <hint>` line per code beside `KNOWN PROCEDURE`. The text comes from `HINTS` in code; a stored code that is not in the enum is skipped.
 
@@ -53,6 +55,7 @@ Implemented behind `orchestrator.plan_lessons` (default off). The first version 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-12 | Added; off by default |
+| 1.1 | 2026-12-12 | Lessons from a replan: three more fixed codes (`step_bad_input`, `step_needed_missing`, `step_result_check`) |
 
 ## 12. References
 
