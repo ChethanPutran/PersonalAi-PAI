@@ -48,7 +48,7 @@ Implemented, off by default. First written 2026-12-09 against prompt v1.2.7; por
 ## 10. Known Limitations and Future Work
 
 - Costs one more planner call, only for goals that use the marker.
-- Not run against a live model: whether the planner uses `plan.continue` sensibly is unmeasured (the live planner tests in `tests/planning/live/` have no staged case).
+- **Measured live (2026-12-12, Qwen3-32B-AWQ, `tests/planning/live/test_staged_live.py`, staging ON, stage 1 of 2):** 0 of 3 discovery goals ("the largest log in /tmp/pai", "the most recently changed file", "find the config file") stopped at `plan.continue`; all 3 were solved in ONE plan by `files.list(sort, limit)` followed by `files.read` with the path passed as `{"$ref": ... "/entries/0"}`, so no second planning call was needed and nothing was guessed. 0 of 3 fully specified goals (a time question, a named file, small talk) used `plan.continue`. **Decision: `orchestrator.staged_planning` stays off by default**; with task references on it buys nothing for these goals and costs a planner call whenever it does fire. It remains the fallback for goals whose next step genuinely cannot be written from references (for example a choice that needs the model to read what a page said).
 - A stage-two plan sees only the digest, not full outputs; a very large listing is cut.
 - Stage-two runtime tasks have the idempotency key `<request_id>:s2:<task_id>` (ISS-0226): every stage shares the request id and numbers its tasks `task_1`.. again, so the plain key made stage two join stage one's finished task. A restarted stage-two run is still shown from the stage-one key prefix in the DAG snapshot view (cosmetic).
 
@@ -58,6 +58,7 @@ Implemented, off by default. First written 2026-12-09 against prompt v1.2.7; por
 |---|---|---|
 | 1.0 | 2026-12-12 | Added; off by default |
 | 1.1 | 2026-12-12 | Fix: stage-two task keys carry the stage (`ExecutionContext.stage`, `task_key`), ISS-0226 |
+| 1.2 | 2026-12-12 | Live measurement; default stays off |
 
 ## 12. References
 

@@ -414,6 +414,10 @@ Things that bit before, so they do not come back:
 
 - **Tool results in the reply prompt** (`orchestration.tool_summary_block_max_size`, default 4000) are fitted by `orchestration/result_block.fit_json`: compact JSON, long text fields shortened step by step so EVERY list item keeps a place; trailing items are dropped (and counted) only when short fields still do not fit. Never cut the JSON string (a plain `[:N]` once left the reply seeing 1 of 5 papers). Tests: `tests/orchestration/test_result_block.py`.
 
+## Live planner tests (a real model)
+
+- `tests/planning/live/` builds the real planner stack (prompt, decomposer, verifier, manifests) and calls a real model. They are deselected by default (`-m 'not live_llm'`); run them on purpose: `PAI_LIVE_LLM_URL=http://<host>:8001/v1 PAI_LIVE_LLM_API_KEY="$(grep '^LLM_API_KEY=' .env | cut -d= -f2-)" .venv/bin/python -m pytest tests/planning/live -m live_llm -q -o addopts=""`. The key is read from the environment only. `PAI_LIVE_PROMPT_VERSION=v1.3.6` plans with an older prompt to compare. A real model is stochastic: one failure is a sample, not a verdict; rerun and compare versions before changing a prompt. State of play: `design_docs/ISSUES.md` ISS-0247 / ISS-0248.
+
 ## Capability retrieval (what the planner is shown)
 
 - `orchestration.capability_retrieval` (default off) shows the planner only the capabilities that fit the goal; `capability_retrieval_mode` picks how: `hybrid` (keywords first; the model only when they are not confident: no model call for obvious goals), `keywords` (`planning/capability_select.py`, no model) or `llm` (`planning/llm_capability_select.py`): a small model (`capability_selector_route`, default `chat`) picks FAMILIES from a one-line-per-family list, then the tools of each family with more than 6 capabilities. Always offered: `chat.`, `schedule.`, `task.`, `shell.` + the last plan's capabilities.
