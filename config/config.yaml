@@ -464,8 +464,8 @@ voice:
   enabled: true
   # Choose providers here. "auto" = OpenAI when a key is available, otherwise the FREE local engines.
   # airouter STT is one request per utterance, so there are no live partial captions while speaking.
-  stt: airouter                # auto | airouter | openai_realtime | openai_batch | vosk (free, offline) | fake
-  tts: airouter                # auto | airouter | openai | piper (free, offline) | espeak (free, tiny) | fake
+  stt: vosk                    # auto | airouter | openai_realtime | openai_batch | vosk (free, offline) | whisper_server (own GPU container) | fake
+  tts: piper                   # auto | airouter | openai | piper (free, offline) | espeak (free, tiny) | fake
   
   # AIRouter speech (used when stt/tts above is `airouter`). Every value is read from here.
   airouter:
@@ -482,13 +482,18 @@ voice:
     stt_timeout_seconds: 30
     tts_timeout_seconds: 30
     
+  # Self-hosted Whisper (voice.stt: whisper_server): compose profile `whisper` starts the pai-whisper service on GPU ${WHISPER_GPU:-1}.
+  whisper:
+    api_base: http://pai-whisper:8000/v1
+    model: Systran/faster-whisper-large-v3     # downloaded on first use
+    timeout_seconds: 30
   # api_key: set voice.api_key here or the OPENAI_API_KEY environment variable (OpenAI only)
   voice: alloy                 # OpenAI voice name (ignored by the local engines)
   # Free local engines: pip install 'ai-personal-agent[voice-local]'. Models are downloaded
   # once into models_dir on first use (set auto_download_models: false to forbid downloads).
   models_dir: ./data/voice_models
   auto_download_models: true
-  vosk_model: vosk-model-small-en-us-0.15      # other languages: https://alphacephei.com/vosk/models
+  vosk_model: vosk-model-en-us-0.22            # large (1.8 GB, downloaded on first use); small: vosk-model-small-en-us-0.15; other languages: https://alphacephei.com/vosk/models
   piper_voice: en_US-lessac-medium             # other voices: https://huggingface.co/rhasspy/piper-voices
   language: null               # e.g. "en"; null = auto-detect
   input_sample_rate: 16000     # PCM16 mono sent by clients
