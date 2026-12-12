@@ -74,3 +74,35 @@ def openai_voice_choices() -> List[Dict[str, str]]:
     """The built-in OpenAI speech voices (the service also accepts newer ones: use "Custom name...")."""
     return [{"value": v, "label": v.capitalize()} for v in
             ("alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse")]
+
+
+def whisper_model_choices() -> List[Dict[str, str]]:
+    """Models the self-hosted Whisper server (Speaches) can load, as Hugging Face ids. Install one once (docs/voice.md)."""
+    return [
+        {"value": "Systran/faster-whisper-large-v3", "label": "Large v3 (best accuracy, ~3 GB, needs a GPU)"},
+        {"value": "deepdml/faster-whisper-large-v3-turbo-ct2", "label": "Large v3 Turbo (near large-v3 accuracy, much faster)"},
+        {"value": "Systran/faster-distil-whisper-large-v3", "label": "Distil Large v3 (English, fast)"},
+        {"value": "Systran/faster-whisper-large-v2", "label": "Large v2"},
+        {"value": "Systran/faster-whisper-medium", "label": "Medium (multilingual)"},
+        {"value": "Systran/faster-whisper-medium.en", "label": "Medium (English only)"},
+        {"value": "Systran/faster-whisper-small", "label": "Small (multilingual, runs on CPU)"},
+        {"value": "Systran/faster-whisper-small.en", "label": "Small (English only, runs on CPU)"},
+        {"value": "Systran/faster-whisper-base", "label": "Base (multilingual, fastest useful)"},
+        {"value": "Systran/faster-whisper-base.en", "label": "Base (English only)"},
+        {"value": "Systran/faster-whisper-tiny", "label": "Tiny (multilingual, lowest accuracy)"},
+        {"value": "Systran/faster-whisper-tiny.en", "label": "Tiny (English only)"},
+    ]
+
+
+_LANGUAGES = (
+    ("en", "English"), ("hi", "Hindi"), ("kn", "Kannada"), ("ta", "Tamil"), ("te", "Telugu"), ("ml", "Malayalam"),
+    ("mr", "Marathi"), ("bn", "Bengali"), ("gu", "Gujarati"), ("pa", "Punjabi"), ("ur", "Urdu"),
+    ("es", "Spanish"), ("fr", "French"), ("de", "German"), ("it", "Italian"), ("pt", "Portuguese"), ("nl", "Dutch"),
+    ("ru", "Russian"), ("pl", "Polish"), ("tr", "Turkish"), ("ar", "Arabic"), ("zh", "Chinese"), ("ja", "Japanese"),
+    ("ko", "Korean"), ("id", "Indonesian"), ("vi", "Vietnamese"), ("th", "Thai"), ("uk", "Ukrainian"), ("sv", "Swedish"),
+)
+
+
+def language_choices() -> List[Dict[str, str]]:
+    """Language codes (ISO 639-1) for speech recognition. Not set = detect the language (Whisper) / the model's own (Vosk)."""
+    return [{"value": code, "label": f"{name} ({code})"} for code, name in _LANGUAGES]

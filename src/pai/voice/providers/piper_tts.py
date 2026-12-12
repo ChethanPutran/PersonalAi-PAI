@@ -79,6 +79,10 @@ class PiperTTS:
     def is_allowed(self, name: str) -> bool:
         return name in self._allowed
 
+    def permit(self, name: str) -> None:
+        """Let ``name`` be prepared and spoken (the admin sample route checks it against the catalog first)."""
+        self._allowed.add(name)
+
     def is_installed(self, name: str) -> bool:
         onnx = self._dir / f"{name}.onnx"
         return onnx.exists() and Path(f"{onnx}.json").exists()

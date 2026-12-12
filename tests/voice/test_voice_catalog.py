@@ -38,3 +38,24 @@ def test_community_jarvis_voice_is_offered_and_fetched_from_its_own_repo(tmp_pat
     assert urls == [(COMMUNITY_PIPER["en_GB-jarvis-medium"][1].format(ext=e), f"en_GB-jarvis-medium{e}")
                     for e in (".onnx.json", ".onnx")]
     assert all(u.startswith("https://huggingface.co/jgkawell/jarvis/") for u, _ in urls)
+
+
+def test_language_and_whisper_model_are_dropdowns_in_the_schema():
+    from pai.config.models.voice import VoiceConfig
+    props = VoiceConfig.model_json_schema()["properties"]
+    lang = props["language"]
+    assert any(c["value"] == "en" for c in _choices(lang))
+    schema = VoiceConfig.model_json_schema()
+    whisper = schema["$defs"]["WhisperServerConfig"]["properties"]["model"]
+    assert whisper["default"] in {c["value"] for c in whisper["x-choices"]}
+    piper = schema["$defs"]["PiperConfig"]["properties"]["voice"]
+    assert piper["x-preview"] == "tts"
+
+
+def _choices(node):
+    if "x-choices" in node:
+        return node["x-choices"]
+    for alt in node.get("anyOf", []):
+        if "x-choices" in alt:
+            return alt["x-choices"]
+    return []
