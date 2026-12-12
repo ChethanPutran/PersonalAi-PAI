@@ -56,6 +56,7 @@ dependencies:
   path: ^1.9.1
   archive: ^4.0.7
   record: ^7.2.0
+  onnxruntime: ^1.4.1          # runs the openWakeWord models on the device (wake word)
   flutter_pcm_sound: ^3.3.3
   flutter_markdown_plus: ^1.0.12   # chat markdown (flutter_markdown is discontinued)
   url_launcher: ^6.3.1            # open links after the user confirms the URL

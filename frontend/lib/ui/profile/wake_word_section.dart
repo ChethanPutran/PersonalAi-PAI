@@ -7,12 +7,9 @@ import '../../services/voice/wake_word.dart';
 /// phrase of your own. An admin trains custom words; the request list shows where each one stands.
 class WakeWordSection extends StatefulWidget {
   final WakeWordService service;
-  final WakeWordDetector detector;
-  const WakeWordSection({
-    super.key,
-    required this.service,
-    this.detector = const UnavailableWakeWordDetector(),
-  });
+  /// Whether this device can listen for the word (the detector's `supported`).
+  final bool listeningSupported;
+  const WakeWordSection({super.key, required this.service, this.listeningSupported = false});
 
   @override
   State<WakeWordSection> createState() => _WakeWordSectionState();
@@ -128,9 +125,9 @@ class _WakeWordSectionState extends State<WakeWordSection> {
             key: const Key('wake-enabled'),
             contentPadding: EdgeInsets.zero,
             title: const Text('Listen for a wake word'),
-            subtitle: Text(widget.detector.supported
-                ? 'Detected on this device; audio is not sent anywhere until you say it.'
-                : 'Your choice is saved, but listening for it is not available in this version of the app yet.'),
+            subtitle: Text(widget.listeningSupported
+                ? 'Heard on this device only while the app is open; the audio is scored here and never sent or stored.'
+                : 'This device cannot listen for a wake word. Your choice is saved for devices that can.'),
             value: _choice.enabled,
             onChanged: (v) => _set(_choice.copyWith(enabled: v)),
           ),

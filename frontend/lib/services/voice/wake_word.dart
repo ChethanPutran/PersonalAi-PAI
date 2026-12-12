@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/api/api_client.dart';
@@ -84,6 +85,9 @@ class WakeWordChoiceStore {
   static const _kEnabled = 'voice.wake_enabled';
   static const _kWord = 'voice.wake_word';
 
+  /// Bumped on every save so a running detector can follow the user's change at once.
+  static final ValueNotifier<int> changes = ValueNotifier<int>(0);
+
   static Future<WakeWordChoice> load() async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -98,6 +102,7 @@ class WakeWordChoiceStore {
       final p = await SharedPreferences.getInstance();
       await p.setBool(_kEnabled, c.enabled);
       if (c.wordId != null) await p.setString(_kWord, c.wordId!);
+      changes.value++;
     } catch (_) {}
   }
 }

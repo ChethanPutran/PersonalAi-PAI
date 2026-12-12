@@ -87,10 +87,18 @@ download code was not read line by line).
 - **Custom words** are trained by a person (openWakeWord's training notebook), not by PAI. The admin drops `<id>.onnx`/`.tflite` in `custom_dir` and marks the request
   done (`GET /admin/voice/wake-requests`, `POST /admin/voice/wake-requests/{id}/resolve`); the word then shows in every user's list. Requests are a small JSON file, not a table.
 - **App:** Profile -> Preferences -> "Wake word": on/off switch, dropdown of the words, "Ask for my own wake word". The choice is saved per device.
-- **Not done yet:** the on-device detector. `WakeWordDetector` is the seam; the shipped `UnavailableWakeWordDetector` reports `supported: false` and the settings say listening is not available yet.
-  Next: an ONNX runtime path in the Flutter app (Android needs a background microphone service), then opening the voice session on detection.
-- The pretrained word names were written from memory of openWakeWord's model list; check them against `openwakeword.MODELS` when the detector is added.
-- Tests: `tests/voice/test_wake_words.py`; `frontend/test/voice/wake_word_test.dart` (written, NOT run: no Flutter SDK here).
+- **Detector (Flutter, on the device):** `frontend/lib/services/voice/wake/`. `WakePipeline` is the openWakeWord streaming pipeline behind a `WakeInference`
+  interface: 80 ms chunks (1280 samples) of 16 kHz PCM16, a 1760-sample mel window (480 samples of context), mel = output / 10 + 2, an embedding of the last 76 mel
+  frames per chunk, the word model over the last 16 embeddings. `WakeTrigger` (threshold 0.5, 2 chunks in a row, 5 warm-up chunks, 2 s cooldown) turns scores into
+  detections. `OnnxWakeInference` runs the three models with the `onnxruntime` package; `WakeModelStore` downloads the pretrained models once from the openWakeWord v0.5.1
+  release and checks pinned SHA-256 values (a mismatch is refused), and fetches custom models from this server. `OpenWakeWordDetector` owns the microphone;
+  `WakeWordController` (started in `app.dart`) listens only while the app is in front and a word is switched on, stops the detector to free the microphone, opens the
+  voice screen (same as the Talk button) and listens again when the call ends. Audio is scored on the device and dropped.
+- **Verified here:** `scripts/wake_word_reference.py` runs the same pipeline in Python on the real models: model input/output names and shapes match, 8 mel frames per chunk,
+  and a Piper-synthesized "hey jarvis" scores 0.998 while unrelated speech stays at 0.000.
+- **NOT run:** all Dart (no Flutter SDK here), and in particular the `onnxruntime` package calls (`OnnxWakeInference`), whose API was written from memory, and the
+  `pubspec.lock` (run `flutter pub get`). Android background listening is NOT built: the detector listens only while the app is open (a foreground microphone service is the next step).
+- Tests: `tests/voice/test_wake_words.py`; `frontend/test/voice/wake_word_test.dart`, `frontend/test/voice/wake/wake_pipeline_test.dart`, `wake_word_controller_test.dart` (written, NOT run: no Flutter SDK here).
 
 ## 4. Security Claims Checked
 
@@ -127,7 +135,7 @@ did not change that: **no live provider session was run**.
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
 | 2026-12-12 | 1.1 | Added `whisper_server` STT, `pai-whisper` service, `GET /admin/voice`, local-engine defaults | Voice failed with no AIRouter key; better local STT on a free GPU |
 | 2026-12-12 | 1.2 | Per-user VAD sensitivity and pause (`vad_sensitivity`, `vad_pause`) | Users in noisy rooms or with slow speech need their own setting |
-| 2026-12-12 | 1.3 | Wake-word catalog, custom-word requests, settings UI (detector pending) | Hands-free start of a voice session |
+| 2026-12-12 | 1.3 | Wake-word catalog, custom-word requests, settings UI, on-device openWakeWord detector | Hands-free start of a voice session |
 
 ## 8. Deep audit 2026-12-11
 
