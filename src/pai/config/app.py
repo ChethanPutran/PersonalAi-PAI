@@ -260,6 +260,7 @@ class Config(BaseSettings):
 
         self.llm_provider.api_key = self.secrets.llm_api_key
         # AIRouter speech uses the same gateway: reuse the LLM key unless a voice-specific one is set.
-        if (self.voice.airouter.api_key is None and self.llm_provider.provider.value == "airouter"
-                and self.secrets.llm_api_key):
-            self.voice.airouter.api_key = self.secrets.llm_api_key
+        if self.llm_provider.provider.value == "airouter" and self.secrets.llm_api_key:
+            for engine in (self.voice.speech_to_text.airouter, self.voice.text_to_speech.airouter):
+                if engine.api_key is None:
+                    engine.api_key = self.secrets.llm_api_key

@@ -52,13 +52,14 @@ def diff_settings(running: Mapping[str, Any], new: Mapping[str, Any]) -> List[st
 # ─────────────────────────────────────────────────────── the live groups
 
 def _fill_voice_prices(config: Any, registry: Any) -> Any:
-    """Voice prices that are null in the config come from models.yaml (the same rule as at startup)."""
-    air = config.voice.airouter
-    if air.stt_cost_per_minute_usd is None:
-        air.stt_cost_per_minute_usd = registry.stt_price(air.stt_model)
-    if air.tts_cost_per_1k_chars_usd is None:
-        air.tts_cost_per_1k_chars_usd = registry.tts_price(air.tts_model)
-    return air
+    """Voice prices that are null in the config come from models.yaml (the same rule as at startup).
+    Returns (the AIRouter speech-to-text section, the AIRouter text-to-speech section)."""
+    stt, tts = config.voice.speech_to_text.airouter, config.voice.text_to_speech.airouter
+    if stt.cost_per_minute_usd is None:
+        stt.cost_per_minute_usd = registry.stt_price(stt.model)
+    if tts.cost_per_1k_chars_usd is None:
+        tts.cost_per_1k_chars_usd = registry.tts_price(tts.model)
+    return stt, tts
 
 
 def _reload_llm(context: Any, config: Any) -> str:
@@ -69,11 +70,11 @@ def _reload_llm(context: Any, config: Any) -> str:
     router.reconfigure(config.llm_provider, routes=dict(config.llm_routes), pricing=pricing,
                        reasoning=dict(config.llm_reasoning), reasoning_support=registry.reasoning_support(),
                        context=config.llm_context, context_windows=registry.context_windows())
-    air = _fill_voice_prices(config, registry)
+    air_stt, air_tts = _fill_voice_prices(config, registry)
     roles = {"default": str(config.llm_provider.model_name), **{r: str(m) for r, m in config.llm_routes.items()}}
     context.model_registry = registry
-    context.model_roles = {**roles, "stt": air.stt_model or "", "tts": air.tts_model or ""}
-    for note in [*registry.warnings, *check_configured(registry, roles, stt=air.stt_model, tts=air.tts_model,
+    context.model_roles = {**roles, "stt": air_stt.model or "", "tts": air_tts.model or ""}
+    for note in [*registry.warnings, *check_configured(registry, roles, stt=air_stt.model, tts=air_tts.model,
                                                                 reasoning=config.llm_reasoning)]:
         logger.warning("models registry: {}", note)
     return f"model '{config.llm_provider.model_name}', {len(config.llm_routes)} route(s), {len(pricing)} priced model(s)"

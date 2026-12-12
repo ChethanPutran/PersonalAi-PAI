@@ -24,15 +24,16 @@ def test_prices_come_from_the_registry_and_config_overrides_win(tmp_path):
     """)
     cfg = isolated_config(tmp_path)
     cfg.models_file = str(p)
-    cfg.voice.airouter.stt_model, cfg.voice.airouter.tts_model = "s/model", "t/model"
-    cfg.voice.airouter.stt_cost_per_minute_usd = None
-    cfg.voice.airouter.tts_cost_per_1k_chars_usd = 0.5                        # an explicit config value wins over the registry
+    stt, tts = cfg.voice.speech_to_text.airouter, cfg.voice.text_to_speech.airouter
+    stt.model, tts.model = "s/model", "t/model"
+    stt.cost_per_minute_usd = None
+    tts.cost_per_1k_chars_usd = 0.5                        # an explicit config value wins over the registry
     from pai.config.models.llm import ModelPrice
     cfg.llm_pricing = {"a/other": ModelPrice(input_per_million=9, output_per_million=9)}
     ctx = create_app_context(cfg)
     pricing = ctx.orchestrator.planner.llm.pricing
     assert pricing["a/cheap"].input_per_million == 1 and pricing["a/other"].input_per_million == 9
-    assert cfg.voice.airouter.stt_cost_per_minute_usd == 0.002 and cfg.voice.airouter.tts_cost_per_1k_chars_usd == 0.5
+    assert stt.cost_per_minute_usd == 0.002 and tts.cost_per_1k_chars_usd == 0.5
     assert ctx.model_roles["stt"] == "s/model" and ctx.model_registry.llm["a/cheap"].tool_use is True
 
 

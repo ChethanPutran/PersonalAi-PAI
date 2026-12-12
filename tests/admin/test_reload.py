@@ -71,16 +71,16 @@ async def test_settings_that_need_a_restart_are_listed_and_not_marked_as_running
 async def test_voice_providers_are_rebuilt_with_the_new_models_and_prices(tmp_path):
     ctx, new = make(tmp_path)
     from pai.config.models.voice import STTProviderName, TTSProviderName
-    new.voice.stt, new.voice.tts = STTProviderName.AIROUTER, TTSProviderName.AIROUTER           # the test config uses fake voice
-    new.voice.airouter.api_key = "sk-air-v1-test"
-    new.voice.airouter.stt_model = "openai/whisper-1"                                         # priced in models.yaml: 0.006/min
-    new.voice.airouter.voice = "nova"
+    new.voice.speech_to_text.provider, new.voice.text_to_speech.provider = STTProviderName.AIROUTER, TTSProviderName.AIROUTER   # the test config uses fake voice
+    new.voice.speech_to_text.airouter.api_key = new.voice.text_to_speech.airouter.api_key = "sk-air-v1-test"
+    new.voice.speech_to_text.airouter.model = "openai/whisper-1"                              # priced in models.yaml: 0.006/min
+    new.voice.text_to_speech.airouter.voice = "nova"
     old_stt = ctx.voice.stt
     r = await run(ctx, new)
     assert r["ok"] and "voice" in [a["group"] for a in r["applied"]]
     assert ctx.voice.stt is not old_stt and ctx.voice.stt._model == "openai/whisper-1"
     assert ctx.voice.stt._per_minute == 0.006 and ctx.voice.tts._default_voice == "nova"       # price filled from the registry
-    assert ctx.voice.config.airouter.voice == "nova"
+    assert ctx.voice.config.text_to_speech.airouter.voice == "nova"
 
 
 async def test_credits_follow_the_config_but_an_admin_set_balance_wins(tmp_path):

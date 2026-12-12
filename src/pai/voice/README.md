@@ -55,7 +55,8 @@ text into a `ReplySink` (`orchestration/streaming.py`).
   authorization pipeline as typed text.
 * Limits: per-user concurrent sessions, utterance length, idle and total duration, frame size.
 
-## Providers — chosen by config (`voice.stt`, `voice.tts`)
+## Providers — chosen by config (`voice.speech_to_text.provider`, `voice.text_to_speech.provider`)
+Each side has its own block per engine (`voice.speech_to_text.vosk`, `voice.text_to_speech.piper`, ...); only the block of the selected provider is used, and the admin Settings page shows only that one.
 | | OpenAI (needs a key) | **Free / local (no key)** |
 |---|---|---|
 | STT | `openai_realtime` (streaming, partials) · `openai_batch` | **`vosk`** — streaming with partials, CPU, ~40 MB model |
@@ -65,12 +66,12 @@ text into a `ReplySink` (`orchestration/streaming.py`).
 free engines — so voice works out of the box. Install them with
 `pip install 'ai-personal-agent[voice-local]'`; models download once into `voice.models_dir`
 (only from alphacephei.com / huggingface.co over HTTPS, written atomically, zip-slip checked).
-Other languages/voices: set `voice.vosk_model` / `voice.piper_voice`.
+Other languages/voices: set `voice.speech_to_text.vosk.model` / `voice.text_to_speech.piper.voice`.
 
 Any other engine plugs in with one call and is then selected by name in the config:
 ```python
 from pai.voice.providers.factory import register_stt, register_tts
-register_tts("my_engine", lambda cfg: MyTTS(...))        # voice.tts: my_engine
+register_tts("my_engine", lambda cfg: MyTTS(...))        # voice.text_to_speech.provider: my_engine
 ```
 `VoiceService.build` never raises: if nothing usable is configured the server still starts and
 voice reports `voice_unavailable` with the reason.

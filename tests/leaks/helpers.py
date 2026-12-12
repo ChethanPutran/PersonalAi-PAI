@@ -83,7 +83,7 @@ def isolated_config(tmp_path):
     c.logging.log_dir = tmp_path / "logs"
     # No model downloads / real engines in tests: voice uses the fakes unless a test replaces it.
     from pai.config.models.voice import STTProviderName, TTSProviderName
-    c.voice.stt, c.voice.tts = STTProviderName.FAKE, TTSProviderName.FAKE
-    c.voice.models_dir = str(tmp_path / "voice_models")
-    c.voice.auto_download_models = False
+    c.voice.speech_to_text.provider, c.voice.text_to_speech.provider = STTProviderName.FAKE, TTSProviderName.FAKE
+    c.voice.local_models.directory = str(tmp_path / "voice_models")
+    c.voice.local_models.auto_download = False
     return c

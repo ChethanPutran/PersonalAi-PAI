@@ -462,41 +462,56 @@ prompts:
 # ============================================================
 voice:
   enabled: true
-  # Choose providers here. "auto" = OpenAI when a key is available, otherwise the FREE local engines.
-  # airouter STT is one request per utterance, so there are no live partial captions while speaking. whisper_server and vosk do
-  # show live captions (whisper_server: voice.whisper.partial_interval_seconds, 0 = off).
-  stt: vosk                    # auto | airouter | openai_realtime | openai_batch | vosk (free, offline) | whisper_server (own GPU container) | fake
-  tts: piper                   # auto | airouter | openai | piper (free, offline) | espeak (free, tiny) | fake
-  
-  # AIRouter speech (used when stt/tts above is `airouter`). Every value is read from here.
-  airouter:
-    api_base: https://api.airouter.in/v1
-    # api_key: omit to reuse LLM_PROVIDER__API_KEY (when llm_provider is airouter) or AIROUTER_API_KEY
-    stt_model: microsoft/mai-transcribe-2      # GET /v1/models?type=transcription
-    tts_model: openai/tts-1                    # GET /v1/models?type=speech
-    voice: alloy                               # voice names are per provider (openai: alloy, nova, onyx, ...)
-    tts_speed: null                            # null = model default (openai/tts-1: 0.25-4)
-    # Voice prices (USD): null = taken from models.yaml (speech.stt per_minute_cost / speech.tts per_1k_chars_cost);
-    # set a number here to override it for this deployment.
-    stt_cost_per_minute_usd: null
-    tts_cost_per_1k_chars_usd: null
-    stt_timeout_seconds: 30
-    tts_timeout_seconds: 30
-    
-  # Self-hosted Whisper (voice.stt: whisper_server): compose profile `whisper` starts the pai-whisper service on GPU ${WHISPER_GPU:-1}.
-  whisper:
-    api_base: http://pai-whisper:8000/v1
-    model: Systran/faster-whisper-large-v3     # NOT downloaded automatically: POST http://pai-whisper:8000/v1/models/<model> once (3 GB), else every request is a 404
-    timeout_seconds: 120                       # a cold model load after Whisper idled out can take over a minute
-  # api_key: set voice.api_key here or the OPENAI_API_KEY environment variable (OpenAI only)
-  voice: alloy                 # OpenAI voice name (ignored by the local engines)
-  # Free local engines: pip install 'ai-personal-agent[voice-local]'. Models are downloaded
-  # once into models_dir on first use (set auto_download_models: false to forbid downloads).
-  models_dir: ./data/voice_models
-  auto_download_models: true
-  vosk_model: vosk-model-en-us-0.22            # large (1.8 GB, downloaded on first use); small: vosk-model-small-en-us-0.15; other languages: https://alphacephei.com/vosk/models
-  piper_voice: en_US-lessac-medium             # other voices: https://huggingface.co/rhasspy/piper-voices
   language: null               # e.g. "en"; null = auto-detect
+
+  # ---- Speech-to-text: how the assistant listens. Pick the provider, then set ONLY its block (the others are ignored).
+  #   auto = OpenAI when a key is available, otherwise Vosk | vosk (free, offline, live captions) | whisper_server (your GPU,
+  #   live captions) | openai_realtime (paid, live captions) | openai_batch (paid) | airouter (paid, no live captions) | fake
+  speech_to_text:
+    provider: vosk
+    vosk:
+      model: vosk-model-en-us-0.22            # large (1.8 GB, downloaded on first use); small: vosk-model-small-en-us-0.15; other languages: https://alphacephei.com/vosk/models
+    whisper:                                  # compose profile `whisper` starts the pai-whisper service on GPU ${WHISPER_GPU:-1}
+      api_base: http://pai-whisper:8000/v1
+      model: Systran/faster-whisper-large-v3  # NOT downloaded automatically: POST http://pai-whisper:8000/v1/models/<model> once (3 GB), else every request is a 404
+      timeout_seconds: 120                    # a cold model load after Whisper idled out can take over a minute
+      partial_interval_seconds: 1.5           # live caption cadence while you speak; 0 = off
+    openai:                                   # api_key: the OPENAI_API_KEY environment variable (or set it here)
+      api_base: https://api.openai.com/v1
+      model: gpt-4o-transcribe
+    airouter:                                 # api_key: AIROUTER_API_KEY, or the LLM key when llm_provider is airouter
+      api_base: https://api.airouter.in/v1
+      model: microsoft/mai-transcribe-2       # GET /v1/models?type=transcription
+      cost_per_minute_usd: null               # null = taken from models.yaml (speech.stt per_minute_cost)
+      timeout_seconds: 30
+
+  # ---- Text-to-speech: the assistant's voice. Same rule: provider first, then only its block.
+  #   auto = OpenAI when a key is available, otherwise Piper, otherwise eSpeak | piper (free, natural) | espeak (free, robotic)
+  #   | openai (paid, streams) | airouter (paid) | fake
+  text_to_speech:
+    provider: piper
+    piper:
+      voice: en_US-lessac-medium              # pick from the Settings dropdown, or any name from https://huggingface.co/rhasspy/piper-voices
+    espeak:
+      voice: en                               # en+m3 = male, en+f3 = female
+    openai:                                   # api_key: the OPENAI_API_KEY environment variable (or set it here)
+      api_base: https://api.openai.com/v1
+      model: gpt-4o-mini-tts
+      voice: alloy                            # alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, verse
+    airouter:                                 # api_key: AIROUTER_API_KEY, or the LLM key when llm_provider is airouter
+      api_base: https://api.airouter.in/v1
+      model: openai/tts-1                     # GET /v1/models?type=speech
+      voice: alloy                            # voice names are per provider (openai: alloy, nova, onyx, ...)
+      speed: null                             # null = model default (openai/tts-1: 0.25-4)
+      cost_per_1k_chars_usd: null             # null = taken from models.yaml (speech.tts per_1k_chars_cost)
+      timeout_seconds: 30
+
+  # ---- Offline engines (Vosk, Piper): pip install 'ai-personal-agent[voice-local]'. Models download once on first use.
+  local_models:
+    directory: ./data/voice_models
+    auto_download: true                       # false = never download
+
+  # ---- Audio and conversation behaviour
   input_sample_rate: 16000     # PCM16 mono sent by clients
   output_sample_rate: 24000    # PCM16 mono sent back
   barge_in: true

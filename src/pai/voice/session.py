@@ -153,7 +153,7 @@ class VoiceSession:
         self._send_event, self._send_audio, self._on_close = send_event, send_audio, on_close
         self.input_rate = input_sample_rate or config.input_sample_rate
         self.language = language or config.language
-        self.voice = voice or config.voice
+        self.voice = voice          # None = each engine uses the voice from its own settings
 
         self.vad_sensitivity, self.vad_pause = vad_sensitivity, vad_pause
         self.vad = EnergyVAD(tuned_vad(config.vad, vad_sensitivity, vad_pause), self.input_rate)

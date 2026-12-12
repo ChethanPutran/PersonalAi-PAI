@@ -49,8 +49,8 @@ def isolated_config(tmp: Path, *, test_capabilities: bool = True, history: int =
     cfg.logging.log_dir = tmp / "logs"
     cfg.tracing.folder = str(tmp / "traces")
     cfg.tracing.persist_dir = str(tmp / "traces")          # the TraceStore reads persist_dir (default: the REAL data/traces)
-    cfg.voice.stt, cfg.voice.tts = STTProviderName.FAKE, TTSProviderName.FAKE
-    cfg.voice.models_dir = str(tmp / "voice_models")
+    cfg.voice.speech_to_text.provider, cfg.voice.text_to_speech.provider = STTProviderName.FAKE, TTSProviderName.FAKE
+    cfg.voice.local_models.directory = str(tmp / "voice_models")
     cfg.llm_cost.ledger_path = str(tmp / "llm_usage.jsonl")      # never write into the real ./data
     cfg.admin.history_dir = str(tmp / "admin_history")
     cfg.llm_cost.credits_path = str(tmp / "llm_credits.json")

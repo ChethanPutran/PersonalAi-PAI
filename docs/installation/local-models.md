@@ -125,7 +125,7 @@ llm:
 
 - `llm_reasoning` (reasoning effort per role) is only sent to the `airouter` provider; it has no effect on `local`. Use `llm_provider.thinking` there.
 - Cost tracking records 0 for local models (price 0 in `models.yaml`), so usage limits never block them.
-- Voice has its own engines (`voice.tts: piper|espeak`, see `src/pai/voice/README.md`); this page is about the LLM only.
+- Voice has its own engines (`voice.text_to_speech.provider: piper|espeak`, see `src/pai/voice/README.md`); this page is about the LLM only.
 - Tests: `.venv/bin/python -m pytest tests/llm/test_local_provider.py -q`.
 
 ## Resource figures in the admin panel

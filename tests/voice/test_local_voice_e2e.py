@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from pai.config.models.voice import STTProviderName, TTSProviderName, VoiceConfig
+from pai.config.models.voice import VoiceConfig
 from pai.voice.audio import resample
 from pai.voice.providers import factory
 from test_session import Harness, ScriptedRunner, cfg, quiet
@@ -17,8 +17,8 @@ pytestmark = pytest.mark.skipif(
 
 
 def local_cfg() -> VoiceConfig:
-    return VoiceConfig(stt=STTProviderName.VOSK, tts=TTSProviderName.PIPER, models_dir=str(MODELS),
-                       auto_download_models=False)
+    return VoiceConfig(speech_to_text={"provider": "vosk"}, text_to_speech={"provider": "piper"},
+                       local_models={"directory": str(MODELS), "auto_download": False})
 
 
 async def synth_16k(tts, text: str) -> bytes:

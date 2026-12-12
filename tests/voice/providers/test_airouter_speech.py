@@ -7,7 +7,7 @@ import httpx
 import pytest
 import yaml
 
-from pai.config.models.voice import STTProviderName, TTSProviderName, VoiceConfig
+from pai.config.models.voice import VoiceConfig
 from pai.voice.audio import sine
 from pai.voice.providers import factory
 from pai.voice.providers.airouter import AIRouterSTT, AIRouterTTS, wav_to_pcm
@@ -24,10 +24,23 @@ def wav(pcm: bytes, rate=24000, channels=1, data_size=None, bits=16) -> bytes:
 
 
 def cfg(**air) -> VoiceConfig:
+    """An AIRouter-for-both VoiceConfig. Keyword names are the old flat ones (api_key, stt_model, tts_model, voice,
+    tts_speed, stt_cost_per_minute_usd, ...); they are spread over the two nested airouter sections."""
     base = dict(api_key="sk-air-v1-t", api_base="https://api.test/v1", stt_model="m/stt", tts_model="m/tts",
                 voice="alloy")
     base.update(air)
-    return VoiceConfig(stt=STTProviderName.AIROUTER, tts=TTSProviderName.AIROUTER, airouter=base)
+    shared = {"api_key": base.get("api_key"), "api_base": base["api_base"]}
+    stt = {**shared, "model": base.get("stt_model")}
+    tts = {**shared, "model": base.get("tts_model"), "voice": base.get("voice")}
+    for src, dst in (("stt_cost_per_minute_usd", "cost_per_minute_usd"), ("stt_timeout_seconds", "timeout_seconds")):
+        if src in base:
+            stt[dst] = base[src]
+    for src, dst in (("tts_speed", "speed"), ("tts_cost_per_1k_chars_usd", "cost_per_1k_chars_usd"),
+                     ("tts_timeout_seconds", "timeout_seconds")):
+        if src in base:
+            tts[dst] = base[src]
+    return VoiceConfig(speech_to_text={"provider": "airouter", "airouter": stt},
+                       text_to_speech={"provider": "airouter", "airouter": tts})
 
 
 def client(handler) -> httpx.AsyncClient:
@@ -38,9 +51,10 @@ def client(handler) -> httpx.AsyncClient:
 
 def test_shipped_config_selects_local_engines_and_keeps_airouter_models_ready():
     raw = yaml.safe_load((REPO / "config" / "config.yaml").read_text())["voice"]
-    assert raw["stt"] == "vosk" and raw["tts"] == "piper"          # free local engines; airouter stays configured
-    assert raw["airouter"]["stt_model"] == "microsoft/mai-transcribe-2"
-    assert raw["airouter"]["tts_model"] == "openai/tts-1"
+    stt, tts = raw["speech_to_text"], raw["text_to_speech"]
+    assert stt["provider"] == "vosk" and tts["provider"] == "piper"      # free local engines; airouter stays configured
+    assert stt["airouter"]["model"] == "microsoft/mai-transcribe-2"
+    assert tts["airouter"]["model"] == "openai/tts-1"
     VoiceConfig(**raw)                                        # the section validates
 
 
@@ -65,9 +79,9 @@ async def test_factory_uses_only_configured_values():
 
 def test_missing_models_or_key_are_clear_configuration_errors(monkeypatch):
     monkeypatch.delenv("AIROUTER_API_KEY", raising=False)
-    with pytest.raises(VoiceConfigurationError, match="stt_model"):
+    with pytest.raises(VoiceConfigurationError, match="speech_to_text.airouter.model"):
         factory.create_stt(cfg(stt_model=None))
-    with pytest.raises(VoiceConfigurationError, match="tts_model"):
+    with pytest.raises(VoiceConfigurationError, match="text_to_speech.airouter.model"):
         factory.create_tts(cfg(tts_model=None))
     with pytest.raises(VoiceConfigurationError, match="key"):
         factory.create_stt(cfg(api_key=None))
@@ -81,7 +95,7 @@ def test_the_llm_key_is_reused_when_airouter_is_the_llm_provider(monkeypatch):
     load_config.cache_clear()                 # load_config is cached: another test may have loaded it without the key
     try:
         c = load_config()
-        assert c.llm_provider.provider.value == "airouter" and c.voice.airouter.api_key == "sk-air-v1-llm"
+        assert c.llm_provider.provider.value == "airouter" and c.voice.speech_to_text.airouter.api_key == "sk-air-v1-llm"
     finally:
         load_config.cache_clear()
 
@@ -168,12 +182,13 @@ async def transcribe(stt, seconds=1.0):
 
 def test_shipped_voice_prices_come_from_models_yaml():
     from pai.config.model_registry import load_registry
-    raw = yaml.safe_load((REPO / "config" / "config.yaml").read_text())["voice"]["airouter"]
+    voice = yaml.safe_load((REPO / "config" / "config.yaml").read_text())["voice"]
+    stt, tts = voice["speech_to_text"]["airouter"], voice["text_to_speech"]["airouter"]
     reg = load_registry(REPO / "config" / "models.yaml")
-    assert raw["stt_cost_per_minute_usd"] is None and raw["tts_cost_per_1k_chars_usd"] is None      # null = from the registry
-    assert reg.stt_price(raw["stt_model"]) == 0.0017        # microsoft/mai-transcribe-2: $0.10 per hour of audio
-    assert reg.tts_price(raw["tts_model"]) == 0.015         # openai/tts-1: $15 per 1M characters
-    VoiceConfig(airouter=raw)
+    assert stt["cost_per_minute_usd"] is None and tts["cost_per_1k_chars_usd"] is None      # null = from the registry
+    assert reg.stt_price(stt["model"]) == 0.0017        # microsoft/mai-transcribe-2: $0.10 per hour of audio
+    assert reg.tts_price(tts["model"]) == 0.015         # openai/tts-1: $15 per 1M characters
+    VoiceConfig(**voice)
 
 
 async def test_stt_cost_uses_the_seconds_airouter_billed(tmp_path):

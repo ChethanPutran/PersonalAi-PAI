@@ -43,3 +43,24 @@ def piper_voice_choices() -> List[Dict[str, str]]:
             extra = ", ".join(x for x in (f"{q} quality", note) if x)
             out.append({"value": f"{locale}-{speaker}-{q}", "label": f"{name}, {gender}, {accent} ({extra})"})
     return out
+
+
+def espeak_voice_choices() -> List[Dict[str, str]]:
+    return [
+        {"value": "en", "label": "English (default)"},
+        {"value": "en+m3", "label": "English, male"},
+        {"value": "en+m7", "label": "English, male (deeper)"},
+        {"value": "en+f3", "label": "English, female"},
+        {"value": "en+f4", "label": "English, female (softer)"},
+        {"value": "en-gb", "label": "British English"},
+        {"value": "en-gb+m3", "label": "British English, male"},
+        {"value": "en-gb+f3", "label": "British English, female"},
+        {"value": "en-us", "label": "American English"},
+        {"value": "hi", "label": "Hindi"},
+    ]
+
+
+def openai_voice_choices() -> List[Dict[str, str]]:
+    """The built-in OpenAI speech voices (the service also accepts newer ones: use "Custom name...")."""
+    return [{"value": v, "label": v.capitalize()} for v in
+            ("alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse")]

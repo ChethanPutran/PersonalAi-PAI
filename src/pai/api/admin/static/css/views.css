@@ -345,3 +345,4 @@ tr.plab-row:hover, tr.plab-row:focus-visible { background: var(--bg-2); }
 .rs-table td.rs-differs { color: var(--warn); font-weight: 600; }
 @media (max-width: 720px) { .rs-head { flex-direction: column; } .rs-pen-note { margin-left: 0; flex-basis: 100%; } }
 .choice { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.set-group.inactive { opacity: .6; }

@@ -10,7 +10,7 @@ class _Svc:
 
 
 async def test_whisper_probe_reports_up_and_down():
-    cfg = VoiceConfig(stt="whisper_server")
+    cfg = VoiceConfig(speech_to_text={"provider": "whisper_server"})
     seen = {}
 
     def ok(request):
@@ -31,7 +31,7 @@ async def test_whisper_probe_reports_up_and_down():
 
 
 async def test_voice_health_combines_service_and_whisper_state():
-    cfg = VoiceConfig(stt="whisper_server", tts="fake")
+    cfg = VoiceConfig(speech_to_text={"provider": "whisper_server"}, text_to_speech={"provider": "fake"})
     async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(503))) as c:
         out = await voice_health(_Svc(), cfg, c)
     assert out["available"] is True and out["whisper_server"]["reachable"] is False and out["ok"] is False
@@ -39,7 +39,8 @@ async def test_voice_health_combines_service_and_whisper_state():
 
 
 def test_local_models_report_missing_and_present_files(tmp_path):
-    cfg = VoiceConfig(stt="vosk", tts="piper", models_dir=str(tmp_path), vosk_model="vosk-model-x", piper_voice="v1")
+    cfg = VoiceConfig(speech_to_text={"provider": "vosk", "vosk": {"model": "vosk-model-x"}},
+                      text_to_speech={"provider": "piper", "piper": {"voice": "v1"}}, local_models={"directory": str(tmp_path)})
     assert [m["downloaded"] for m in local_models(cfg)] == [False, False]
     (tmp_path / "vosk-model-x" / "am").mkdir(parents=True)
     (tmp_path / "vosk-model-x" / "am" / "final.mdl").write_bytes(b"x" * 10)

@@ -54,7 +54,7 @@ def test_no_other_yaml_files_are_left_that_the_loader_ignores():
     ("security.authentication.refresh_token_expire_days", "refresh_token_expiration_days"),
     ("storage.artifact_directory", "artifacts_directory"),
     ("plugins.local_artifact_path", "plugin_local_artifact_path"),
-    ("voice.airouter.stt_modle", "stt_model"),
+    ("voice.speech_to_text.airouter.modle", "model"),
 ])
 def test_a_typo_at_any_depth_is_reported_with_the_right_suggestion(path, suggestion):
     data = copy.deepcopy(SHIPPED)
@@ -105,8 +105,8 @@ def test_startup_refuses_a_typo_in_the_saved_admin_settings_too(tmp_path, monkey
         shutil.copy(REPO / "config" / f, tmp_path / "config" / f)
     monkeypatch.chdir(tmp_path)
     Config()                                                              # fine without overrides
-    (tmp_path / "config" / "overrides.yaml").write_text("voice:\n  airouter:\n    stt_modle: x/y\n")
-    with pytest.raises(ValueError, match="voice.airouter.stt_modle"):
+    (tmp_path / "config" / "overrides.yaml").write_text("voice:\n  speech_to_text:\n    airouter:\n      modle: x/y\n")
+    with pytest.raises(ValueError, match="voice.speech_to_text.airouter.modle"):
         Config()
 
 
@@ -136,9 +136,9 @@ def test_command_reports_invalid_values_and_broken_yaml_and_skips_missing_option
 
 
 def test_command_checks_files_in_order_so_overrides_can_fix_nothing_but_add(tmp_path):
-    over = {"voice": {"airouter": {"voice": "nova"}}}
+    over = {"voice": {"text_to_speech": {"airouter": {"voice": "nova"}}}}
     assert validate_files([write(tmp_path, "c.yaml", SHIPPED), write(tmp_path, "o.yaml", over)]) == 0
-    assert validate_files([write(tmp_path, "c.yaml", SHIPPED), write(tmp_path, "o2.yaml", {"voice": {"airouter": {"nope": 1}}})]) == 1
+    assert validate_files([write(tmp_path, "c.yaml", SHIPPED), write(tmp_path, "o2.yaml", {"voice": {"text_to_speech": {"airouter": {"nope": 1}}}})]) == 1
 
 
 def test_command_validates_the_model_registry(tmp_path, capsys):

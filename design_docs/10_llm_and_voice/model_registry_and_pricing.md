@@ -32,7 +32,7 @@ voice cost, startup checks and the admin table agree, and a typo in a price is n
 - Price resolution for an LLM call (`app_context.py:178`, `PriceBook`, `LLMProvider._account`): `llm_pricing` in config (per model)
   beats `models.yaml`; else the provider-wide `cost_per_million_input/output` of the provider config; else the cost the gateway
   reported (`usage.provider_cost_usd`); else unknown (`None`, never a made-up 0).
-- Voice prices: `voice.airouter.*_cost_*` that are `null` are filled from `speech.stt[].per_minute_cost` / `speech.tts[].per_1k_chars_cost`
+- Voice prices: `voice.speech_to_text.airouter.cost_per_minute_usd` and `voice.text_to_speech.airouter.cost_per_1k_chars_usd` that are `null` are filled from `speech.stt[].per_minute_cost` / `speech.tts[].per_1k_chars_cost`
   at startup and on reload (`app_context.py:180-183`, `reload.py:83-84`). The older TTS key `per_1m_chars_cost` is converted.
 - `check_configured(registry, roles, stt=, tts=, reasoning=)` returns human-readable problems: model not in the file, planner or
   agent model with `tool_use` false, vision role with `vision` false, no price, a `llm_reasoning` effort the model does not accept,

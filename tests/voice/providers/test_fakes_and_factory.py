@@ -75,34 +75,34 @@ def cfg(**kw):
 def test_factory_requires_key_for_openai(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(VoiceConfigurationError, match="API key"):
-        create_stt(cfg(stt=STTProviderName.OPENAI_REALTIME))
+        create_stt(cfg(speech_to_text={"provider": "openai_realtime"}))
     with pytest.raises(VoiceConfigurationError, match="API key"):
-        create_stt(cfg(stt=STTProviderName.OPENAI_BATCH))
+        create_stt(cfg(speech_to_text={"provider": "openai_batch"}))
     with pytest.raises(VoiceConfigurationError, match="API key"):
-        create_tts(cfg(tts=TTSProviderName.OPENAI))
+        create_tts(cfg(text_to_speech={"provider": "openai"}))
 
 
 def test_factory_key_from_config_or_env(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    assert isinstance(create_stt(cfg(api_key="k", stt=STTProviderName.OPENAI_REALTIME)), OpenAIRealtimeSTT)
+    assert isinstance(create_stt(cfg(speech_to_text={"provider": "openai_realtime", "openai": {"api_key": "k"}})), OpenAIRealtimeSTT)
     monkeypatch.setenv("OPENAI_API_KEY", "from-env")
-    assert isinstance(create_stt(cfg(stt=STTProviderName.OPENAI_BATCH)), OpenAIBatchSTT)
-    tts = create_tts(cfg(tts=TTSProviderName.OPENAI, output_sample_rate=16000, voice="nova"))
+    assert isinstance(create_stt(cfg(speech_to_text={"provider": "openai_batch"})), OpenAIBatchSTT)
+    tts = create_tts(cfg(text_to_speech={"provider": "openai", "openai": {"voice": "nova"}}, output_sample_rate=16000))
     assert isinstance(tts, OpenAITTS) and tts.sample_rate == 16000 and tts._default_voice == "nova"
     assert tts._api_key == "from-env"
-    assert create_tts(cfg(api_key="cfg-wins", tts=TTSProviderName.OPENAI))._api_key == "cfg-wins"
+    assert create_tts(cfg(text_to_speech={"provider": "openai", "openai": {"api_key": "cfg-wins"}}))._api_key == "cfg-wins"
 
 
 def test_factory_keyless_providers(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    assert isinstance(create_stt(cfg(stt=STTProviderName.FAKE)), FakeSTT)
-    fake = create_tts(cfg(tts=TTSProviderName.FAKE, output_sample_rate=8000))
+    assert isinstance(create_stt(cfg(speech_to_text={"provider": "fake"})), FakeSTT)
+    fake = create_tts(cfg(text_to_speech={"provider": "fake"}, output_sample_rate=8000))
     assert isinstance(fake, FakeTTS) and fake.sample_rate == 8000
     if EspeakTTS.available():
-        assert isinstance(create_tts(cfg(tts=TTSProviderName.ESPEAK)), EspeakTTS)
+        assert isinstance(create_tts(cfg(text_to_speech={"provider": "espeak"})), EspeakTTS)
 
 
 def test_factory_espeak_missing_binary(monkeypatch):
     monkeypatch.setattr(EspeakTTS, "available", staticmethod(lambda binary="espeak": False))
     with pytest.raises(VoiceConfigurationError, match="espeak"):
-        create_tts(cfg(tts=TTSProviderName.ESPEAK))
+        create_tts(cfg(text_to_speech={"provider": "espeak"}))

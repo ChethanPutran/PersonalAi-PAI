@@ -1,7 +1,7 @@
 """Voice health for the admin Resources page: which engines are chosen, whether they can work, how loaded voice is.
 
 Read-only. The only outbound call is one short GET to the self-hosted Whisper server's own `/health` (the URL the
-admin configured in `voice.whisper.api_base`), and only when `voice.stt` is `whisper_server`. No key is ever returned.
+admin configured in `voice.speech_to_text.whisper.api_base`), and only when `voice.speech_to_text.provider` is `whisper_server`. No key is ever returned.
 """
 from __future__ import annotations
 
@@ -31,15 +31,21 @@ def _local_model(models_dir: str, kind: str, name: str, target: Path, ready: boo
 
 
 def local_models(config: VoiceConfig) -> list:
-    root = Path(config.models_dir)
+    root = Path(config.local_models.directory)
     out = []
-    if str(getattr(config.stt, "value", config.stt)) in ("vosk", "auto"):
-        t = root / config.vosk_model
-        out.append(_local_model(config.models_dir, "vosk", config.vosk_model, t, (t / "am").exists() or (t / "conf").exists()))
-    if str(getattr(config.tts, "value", config.tts)) in ("piper", "auto"):
-        t = root / f"{config.piper_voice}.onnx"
-        out.append(_local_model(config.models_dir, "piper", config.piper_voice, t, t.exists() and Path(f"{t}.json").exists()))
+    if _provider(config.speech_to_text.provider) in ("vosk", "auto"):
+        name = config.speech_to_text.vosk.model
+        t = root / name
+        out.append(_local_model(str(root), "vosk", name, t, (t / "am").exists() or (t / "conf").exists()))
+    if _provider(config.text_to_speech.provider) in ("piper", "auto"):
+        name = config.text_to_speech.piper.voice
+        t = root / f"{name}.onnx"
+        out.append(_local_model(str(root), "piper", name, t, t.exists() and Path(f"{t}.json").exists()))
     return out
+
+
+def _provider(value: Any) -> str:
+    return str(getattr(value, "value", value))
 
 
 def _server_root(api_base: str) -> str:
@@ -48,7 +54,7 @@ def _server_root(api_base: str) -> str:
 
 
 async def probe_whisper(config: VoiceConfig, client: Optional[httpx.AsyncClient] = None) -> Dict[str, Any]:
-    w = config.whisper
+    w = config.speech_to_text.whisper
     url = f"{_server_root(w.api_base)}/health"
     own = client is None
     client = client or httpx.AsyncClient()
@@ -68,8 +74,8 @@ async def probe_whisper(config: VoiceConfig, client: Optional[httpx.AsyncClient]
 
 
 async def voice_health(service: Any, config: VoiceConfig, client: Optional[httpx.AsyncClient] = None) -> Dict[str, Any]:
-    stt = str(getattr(config.stt, "value", config.stt))
-    tts = str(getattr(config.tts, "value", config.tts))
+    stt = _provider(config.speech_to_text.provider)
+    tts = _provider(config.text_to_speech.provider)
     out: Dict[str, Any] = {
         "enabled": config.enabled,
         "available": bool(service is not None and service.available),

@@ -81,7 +81,7 @@ class VoiceService:
         exists was built, so its key (if it needs one) is present; otherwise both rows say why voice is unavailable."""
         from pai.common.provider import ProviderHealth
         rows = []
-        for kind, p, cfg_name in (("speech-to-text", self.stt, self.config.stt), ("text-to-speech", self.tts, self.config.tts)):
+        for kind, p, cfg_name in (("speech-to-text", self.stt, self.config.speech_to_text.provider), ("text-to-speech", self.tts, self.config.text_to_speech.provider)):
             if p is None:
                 name = str(getattr(cfg_name, "value", cfg_name))
                 rows.append(ProviderHealth(name, kind, False, name.startswith(self._KEYED), self._reason or "unavailable"))

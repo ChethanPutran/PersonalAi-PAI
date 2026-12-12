@@ -83,8 +83,8 @@ async def test_whisper_server_provider_uses_its_own_endpoint_and_needs_no_key():
     from pai.config.models.voice import VoiceConfig
     from pai.voice.providers.factory import create_stt
 
-    cfg = VoiceConfig(stt="whisper_server")
-    cfg.whisper.api_base = "http://pai-whisper:8000/v1"
+    cfg = VoiceConfig(speech_to_text={"provider": "whisper_server"})
+    cfg.speech_to_text.whisper.api_base = "http://pai-whisper:8000/v1"
     stt = create_stt(cfg)
     assert stt.name == "openai_batch" and stt._api_base == "http://pai-whisper:8000/v1"
     assert stt._model == "Systran/faster-whisper-large-v3"

@@ -15,8 +15,9 @@ def test_catalog_names_are_piper_names_unique_and_labelled():
 
 
 def test_the_default_voice_is_in_the_list_and_the_schema_carries_it():
-    default = VoiceConfig().piper_voice
+    default = VoiceConfig().text_to_speech.piper.voice
     assert default in {c["value"] for c in piper_voice_choices()}
-    prop = VoiceConfig.model_json_schema()["properties"]["piper_voice"]
+    from pai.config.models.voice import PiperConfig
+    prop = PiperConfig.model_json_schema()["properties"]["voice"]
     assert prop["x-choices"] == piper_voice_choices() and prop["type"] == "string"
-    assert VoiceConfig(piper_voice="en_US-anyone-medium").piper_voice == "en_US-anyone-medium"   # a custom name is still valid
+    assert PiperConfig(voice="en_US-anyone-medium").voice == "en_US-anyone-medium"   # a custom name is still valid

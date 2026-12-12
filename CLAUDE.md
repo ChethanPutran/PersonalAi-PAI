@@ -243,7 +243,7 @@ PAI_PASSWORD=...
 The model registry (`src/pai/config/model_registry.py`) is the one place for which models exist, what they can do
 (`tool_use`, `reasoning`, `vision`, context) and what they cost: `llm[]` (USD per million tokens), `speech.stt[]`
 (`per_minute_cost`), `speech.tts[]` (`per_1k_chars_cost`), `embeddings[]`, `decision[]`. It feeds LLM and voice cost
-tracking (`llm_pricing` in config.yaml overrides a price; `voice.airouter.*_cost_*: null` = take it from the registry),
+tracking (`llm_pricing` in config.yaml overrides a price; `voice.speech_to_text.airouter.cost_per_minute_usd` / `voice.text_to_speech.airouter.cost_per_1k_chars_usd: null` = take it from the registry),
 a startup check that configured models exist and that the planner/agent models support tools, and the admin
 "Models & prices" table (`GET /system/models`). A model missing from the file still works: its cost is whatever the
 provider reports, else unknown.
