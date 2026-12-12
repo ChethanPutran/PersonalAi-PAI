@@ -6,11 +6,12 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pai.storage.models import TaskModel
 from pai.tasks.models import Task, TaskStatus, TaskType
-from pai.tasks.store import FINAL_STORED_STATUSES, StaleTaskWrite, TaskNotFoundError
+from pai.tasks.store import FINAL_STORED_STATUSES, DuplicateIdempotencyKey, StaleTaskWrite, TaskNotFoundError
 
 
 logger = logging.getLogger(__name__)
@@ -78,9 +79,17 @@ class TaskRepository:
                 parent_task_id=task.parent_task_id,
                 created_at=task.created_at,
                 payload=task.to_dict(),
+                idempotency_key=task.idempotency_key or None,
                 updated_at=now,
             ))
-            await session.commit()
+            try:
+                await session.commit()
+            except IntegrityError as exc:
+                await session.rollback()
+                if task.idempotency_key and await session.scalar(
+                        select(TaskModel.id).where(TaskModel.idempotency_key == task.idempotency_key)):
+                    raise DuplicateIdempotencyKey(task.idempotency_key) from exc
+                raise
         return task
 
     async def save(self, task: Task) -> Task:
@@ -120,6 +129,7 @@ class TaskRepository:
                     parent_task_id=task.parent_task_id,
                     created_at=task.created_at,
                     payload=task.to_dict(),
+                    idempotency_key=task.idempotency_key or None,
                     updated_at=now,
                 ))
             else:
