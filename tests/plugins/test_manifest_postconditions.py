@@ -63,3 +63,9 @@ def test_a_wrong_postcondition_is_refused_by_the_schema_or_the_model(bad):
 def test_side_effects_must_be_one_of_the_known_words_and_there_is_a_cap_on_checks():
     refused(with_cap(sideEffects="sometimes"))
     refused(with_cap(postconditions=[{"type": "not_empty"}] * 21))
+
+
+def test_a_capability_can_declare_that_it_needs_a_gpu_and_the_default_is_no():
+    assert accepted(with_cap(needsGpu=True)).capabilities[0].needsGpu is True
+    assert accepted(with_cap()).capabilities[0].needsGpu is False
+    refused(with_cap(needsGpu="yes"))

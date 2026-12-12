@@ -238,6 +238,13 @@ class TaskManager(Manager):
         return TaskControls()
 
     @staticmethod
+    def _gpu_hint(capability: Optional[str], manifest: Any) -> Dict[str, Any]:
+        """``{"needs_gpu": True}`` for a capability whose manifest declares ``needsGpu``, else nothing (so a selector that
+        does not know the argument is never handed it)."""
+        spec = manifest.get_capability(capability) if manifest is not None and capability else None
+        return {"needs_gpu": True} if spec is not None and getattr(spec, "needsGpu", False) is True else {}
+
+    @staticmethod
     def contract_for(capability: Optional[str], manifest: Any = None) -> Dict[str, Any]:
         """What the manifest promises about ``capability``'s result: ``{"postconditions": [...], "side_effects": ...}``.
         Empty for a capability without a manifest entry (built-ins, unknown)."""
@@ -671,6 +678,7 @@ class TaskManager(Manager):
                     preferred_device=preferred,
                     targets=resolution.targets,
                     requester_device=context.source_device_id,
+                    **self._gpu_hint(resolution.capability, resolution.plugin_manifest),
                 )
                 sel_span.set_attribute("device_id", target.device_id)
                 sel_span.set_attribute("executor_id", target.executor_id)

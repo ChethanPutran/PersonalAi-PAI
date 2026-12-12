@@ -11,7 +11,7 @@
 | Implementation status | Implemented in shadow mode only (tests: `tests/orchestration/test_resource_scoring_shadow.py`): the scorer RECORDS what it would pick; it never changes the routing. Real ranking (`on`) is deliberately not implemented |
 | Owner | Orchestration |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Version | 1.4 |
 | Related Documents | [capability_routing.md](capability_routing.md), [../03_device_management/resource_reporting.md](../03_device_management/resource_reporting.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/orchestration/resource_scoring.py` (`score_device`, `score_candidates`, `ShadowLog`), `device_selector.py` (`_shadow`, `note_outcome`), `executors/device.py` (`in_flight_count`), config `orchestration.resource_routing`, route `GET /system/routing/shadow`, call sites `tasks/manager.py` and `orchestration/orchestrator.py` (`execute_action`) |
@@ -72,6 +72,14 @@ A few hundred free decisions with fresh data for every candidate; the disagreeme
 device" rate high enough to matter. Then add hysteresis (no flapping or stampedes onto the idlest device) and manifest hints behind a
 new mode. If free decisions turn out to be rare, stop here.
 
+## 6a. Acting on the score: `resource_routing: on` and `needsGpu` (2026-12-12, ISS-0245)
+
+The exit criteria above still gate turning this on in `config.yaml` (it ships as `shadow`). The mode exists so the owner can switch it on once the shadow numbers are good: `orchestration.resource_routing: on` (restart to apply).
+
+- **When it acts** (`DeviceSelector._shadow`, one code path with shadow mode): only on a FREE choice (two or more distinct devices, none pinned), and only when the scorer's best device is a different one, BOTH it and the router's pick have fresh data (a device that reported nothing is unknown, not worse), and the best scores at least `ACT_MARGIN` (10 points) better. Otherwise the router's order stands. The replacement is always one of the targets it was handed: it never invents or excludes a device. A scorer failure keeps the router's pick.
+- **`needsGpu`**: a capability may declare `needsGpu: true` in its manifest (models + JSON schema). The task manager then passes `needs_gpu=True` to the selector (only then, so other selectors are untouched) and the scorer weighs GPUs for that choice: `gpu_present` +20, `gpu_idle`/`gpu_busy` up to +/-25 from the least busy GPU, `no_gpu` -60 for a device that reports and has none. A device with no data is neutral. GPUs are ignored for every other capability.
+- Records carry `acted`; `GET /system/routing/shadow` summaries count `acted`.
+
 ## 7. Risks
 
 Stale or missing data (neutral, counted); stampede onto one idle device (later: in-flight counter + hysteresis); privacy (figures stay
@@ -104,3 +112,4 @@ executor in-flight count, admin-only endpoint).
 | 2026-12-11 | 1.1 | Shadow mode built; section 8 records the as-built details |
 | 2026-12-11 | 1.2 | Admin card for the shadow data added to the Devices tab |
 | 2026-12-11 | 1.3 | Card restyled (padding, mode chip, figure tiles with a tone, penalty chips, outcome and difference chips, wrapping penalty column); no data or behaviour change |
+| 2026-12-12 | 1.4 | `resource_routing: on` and the `needsGpu` rule | ISS-0245 |

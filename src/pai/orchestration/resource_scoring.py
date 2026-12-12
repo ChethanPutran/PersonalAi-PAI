@@ -22,10 +22,17 @@ WEIGHTS: Dict[str, float] = {
     "rtt": 10.0,          # scales up to 2 s round trip to PAI
     "task": 8.0,          # per task already running there (PAI's own, counted server side)
     "requester": 5.0,     # the device that asked is a candidate: saves a hop
+    # Only for a capability that declares needsGpu:
+    "gpu_present": 20.0,  # a GPU is reported
+    "gpu": 25.0,          # headroom around 50% busy on the least busy GPU
+    "no_gpu": 60.0,       # data says the device has no GPU at all
 }
 BATTERY_LOW_PCT = 20.0
 #: A pick this many points better than the router's pick, while the router's pick carries a penalty, is a "stressed choice".
 STRESSED_GAP = 15.0
+#: In ``resource_routing: on`` the scorer's pick replaces the router's only when it scores at least this much better and
+#: both have fresh data: a small difference is noise, and the router's order (preferred device, device type) stands.
+ACT_MARGIN = 10.0
 
 
 @dataclass
@@ -41,7 +48,7 @@ class Scored:
 
 
 def score_device(device_id: str, sample: Optional[Dict[str, Any]], in_flight: int = 0, is_requester: bool = False,
-                 weights: Optional[Dict[str, float]] = None) -> Scored:
+                 weights: Optional[Dict[str, float]] = None, needs_gpu: bool = False) -> Scored:
     """Score one device. ``sample`` is the service's ``latest()`` (sanitized, with ``stale``) or None."""
     w = {**WEIGHTS, **(weights or {})}
     reasons: List[Tuple[str, float]] = []
@@ -70,6 +77,16 @@ def score_device(device_id: str, sample: Optional[Dict[str, Any]], in_flight: in
             reasons.append(("metered", -w["metered"]))
         if n.get("rtt_ms") is not None:
             reasons.append(("rtt_high", -w["rtt"] * min(n["rtt_ms"] / 2000.0, 1.0)))
+        if needs_gpu:
+            gpus = sample.get("gpus") or []
+            if gpus:
+                reasons.append(("gpu_present", w["gpu_present"]))
+                utils = [g["util"] for g in gpus if isinstance(g, dict) and g.get("util") is not None]
+                if utils:
+                    free = min(utils)
+                    reasons.append(("gpu_busy" if free > 50 else "gpu_idle", w["gpu"] * (50.0 - free) / 50.0))
+            else:
+                reasons.append(("no_gpu", -w["no_gpu"]))             # the device reports, and it has none
     if in_flight:
         reasons.append(("busy", -w["task"] * in_flight))          # known to the server whatever the device reported
     if is_requester:
@@ -79,13 +96,13 @@ def score_device(device_id: str, sample: Optional[Dict[str, Any]], in_flight: in
 
 def score_candidates(device_ids: Sequence[str], samples: Dict[str, Optional[Dict[str, Any]]],
                      in_flight: Dict[str, int], requester: Optional[str] = None,
-                     weights: Optional[Dict[str, float]] = None) -> List[Scored]:
+                     weights: Optional[Dict[str, float]] = None, needs_gpu: bool = False) -> List[Scored]:
     """Scores for each distinct device, best first (ties keep the router's order: ``sorted`` is stable)."""
     seen: List[str] = []
     for d in device_ids:
         if d not in seen:
             seen.append(d)
-    scored = [score_device(d, samples.get(d), in_flight.get(d, 0), d == requester, weights) for d in seen]
+    scored = [score_device(d, samples.get(d), in_flight.get(d, 0), d == requester, weights, needs_gpu) for d in seen]
     return sorted(scored, key=lambda s: -s.score)
 
 
@@ -119,7 +136,7 @@ class ShadowLog:
             if pts < 0:
                 self.penalties[tag] += 1
         rec = {"at": time.time(), "capability": capability, "router_pick": router_pick, "shadow_pick": best.device_id,
-               "agrees": agrees, "stressed_choice": stressed, "candidates": [s.view() for s in scored], "outcome": None}
+               "agrees": agrees, "stressed_choice": stressed, "acted": False, "candidates": [s.view() for s in scored], "outcome": None}
         if len(self._ring) == self._ring.maxlen and self._ring:
             old = self._ring[0]
             self._by_key.pop(old.get("_key", ""), None)          # keep the index as bounded as the ring
