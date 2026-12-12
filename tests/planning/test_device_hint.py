@@ -59,3 +59,12 @@ def test_the_models_own_device_wins_and_no_hint_changes_nothing():
     out = run([{"id": "a", "capability": "files.list", "parameters": {"path": "/x"}, "device": "Laptop"}])
     assert out["files.list"].preferred_device == "dev-laptop"
     assert run([{"id": "a", "capability": "files.list", "parameters": {"path": "/x"}}], default_device=None)["files.list"].preferred_device is None
+
+
+def test_a_chat_step_ignores_a_device_the_model_pinned_on_it():
+    """ISS-0248: the model pinned `chat.reply` to a device, which fails the whole plan ('does not offer chat.reply')."""
+    entry = {"targets": [{"device_id": "dev-laptop"}]}                # chat.reply is not offered by the server device
+    assert GoalDecomposer._resolve_device("t1", "chat.reply", "catanzaro", entry, DEVICES) is None
+    # a real device capability still validates the hint
+    with pytest.raises(Exception):
+        GoalDecomposer._resolve_device("t1", "files.list", "catanzaro", entry, DEVICES)
