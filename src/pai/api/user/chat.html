@@ -570,7 +570,7 @@ function voiceEvent(d){
 const WORKLET = "class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('pai-mic',P)";
 async function voiceStart(){
   if (voice.on) return;
-  if (!window.isSecureContext) { showBanner("Voice needs a secure page: open PAI over https or at http://localhost:8000 (browsers block the microphone on plain http addresses like " + location.host + ")."); return; }
+  if (!window.isSecureContext) { showBanner("Voice needs a secure page. Open https://" + location.hostname + ":8443" + location.pathname + " instead (the browser blocks the microphone on plain http addresses like " + location.host + ")."); return; }
   if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext || !window.AudioWorklet) { showBanner("This browser can't capture audio for voice."); return; }
   if (!deviceId) deviceId = (window.PAIWebDevice && (PAIWebDevice.id() || await PAIWebDevice.start(token))) || null;
   if (!deviceId) { showBanner("Couldn't register this browser as a device. Reload and try again."); return; }
