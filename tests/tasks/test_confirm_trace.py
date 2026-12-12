@@ -104,3 +104,30 @@ async def test_cancelling_while_waiting_is_recorded_as_cancelled():
             await job
     (ev,) = _confirm(store)
     assert ev.attributes["outcome"] == "cancelled"
+
+
+async def test_answering_announces_that_the_prompt_is_resolved_so_other_screens_close_it():
+    """approve on the phone -> the web/voice dialogs close; deny (cancel) too."""
+    sent = []
+    m = _manager(confirmation_info=lambda task: _value(None))
+    m._emit = lambda event_type, data: sent.append((getattr(event_type, "value", event_type), data))
+    task = _task()
+    task.session_id = "chat1"
+    ev_ = asyncio.Event()
+
+    async def person():
+        await asyncio.sleep(0.02)
+        ev_.set()
+    await asyncio.gather(m._confirm_if_needed(task, ev_), person())
+    kinds = [k for k, _ in sent]
+    assert kinds == ["task.confirmation_requested", "task.confirmation_resolved"]
+    assert sent[1][1]["outcome"] == "approved" and sent[1][1]["session_id"] == "chat1" and sent[1][1]["user_id"] == "u"
+
+    sent.clear()
+    task.status = TaskStatus.RUNNING
+    job = asyncio.ensure_future(m._confirm_if_needed(task, asyncio.Event()))
+    await asyncio.sleep(0.02)
+    job.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await job
+    assert [(k, d.get("outcome")) for k, d in sent][-1] == ("task.confirmation_resolved", "denied")

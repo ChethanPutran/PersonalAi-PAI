@@ -20,6 +20,7 @@ async def home_page() -> HTMLResponse:
 _CHAT_PAGE = _PAGE.with_name("chat.html")
 _WEB_DEVICE_JS = _PAGE.with_name("web-device.js")
 _VOICE_PREFS_JS = _PAGE.with_name("voice-prefs.js")
+_APPROVAL_DIALOG_JS = _PAGE.with_name("approval-dialog.js")
 
 
 @router.get("/chat", response_class=HTMLResponse, include_in_schema=False)
@@ -45,6 +46,15 @@ async def voice_prefs_script() -> Response:
     if not _VOICE_PREFS_JS.is_file():
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
     return Response(_VOICE_PREFS_JS.read_text(encoding="utf-8"), media_type="application/javascript",
+                    headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/approval-dialog.js", include_in_schema=False)
+async def approval_dialog_script() -> Response:
+    """The web chat's own approval / confirm dialogs (no browser pop-ups). Static, public."""
+    if not _APPROVAL_DIALOG_JS.is_file():
+        return Response("/* not installed */", media_type="application/javascript", status_code=500)
+    return Response(_APPROVAL_DIALOG_JS.read_text(encoding="utf-8"), media_type="application/javascript",
                     headers={"Cache-Control": "no-cache"})
 
 

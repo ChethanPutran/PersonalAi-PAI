@@ -437,7 +437,9 @@ async def chat_stream(
     """Submit a goal and receive the reply as Server-Sent Events.
 
     Events: ``status`` {stage, message} while planning/running tools; ``step`` {task_id, capability,
-    state, error} as each plan task starts/finishes; ``delta`` {delta}
+    state, error} as each plan task starts/finishes; ``confirm`` {task_id, capability, reason, confirmation} when a step
+    needs the user's approval (the page answers with ``POST /tasks/{id}/confirm`` or ``/deny``), then ``confirm_done`` {task_id, outcome} when it was
+    answered on any device (the page closes its dialog); ``delta`` {delta}
     for each piece of the reply (already sanitized); ``done`` — the same JSON as
     ``POST /chat``'s ChatResponse; ``error`` {message}. Closing the connection stops the
     request (the user pressed stop).
@@ -492,9 +494,29 @@ async def chat_stream(
                          "state": "running" if started else (d.get("status") or "completed"),
                          "error": (str(d["error"])[:300] if d.get("error") else None)})
 
+    async def _on_confirm(event: Event) -> None:
+        """A step of THIS chat needs the user's approval: the web page shows its own dialog (the same choice the
+        app offers). Only the server-built, secret-masked `confirmation` goes out, never the raw parameters."""
+        d = event.data
+        if d.get("user_id") != user_id or not body.session_id or d.get("session_id") != body.session_id:
+            return
+        by = d.get("requested_by_device")             # asked for by another of the user's devices: that one answers
+        if by and body.device_id and by != body.device_id:
+            return
+        hub.put("confirm", {"task_id": d.get("task_id"), "capability": d.get("capability"),
+                            "reason": d.get("reason") or "", "confirmation": d.get("confirmation")})
+
+    async def _on_confirm_done(event: Event) -> None:
+        d = event.data
+        if d.get("user_id") != user_id or not body.session_id or d.get("session_id") != body.session_id:
+            return
+        hub.put("confirm_done", {"task_id": d.get("task_id"), "outcome": d.get("outcome")})
+
     sub_id = await orchestrator.event_bus.subscribe("chat.status", _on_status)
     step_ids = [await orchestrator.event_bus.subscribe(t, _on_step)
                 for t in ("dag.task_started", "dag.task_finished")]
+    step_ids.append(await orchestrator.event_bus.subscribe("task.confirmation_requested", _on_confirm))
+    step_ids.append(await orchestrator.event_bus.subscribe("task.confirmation_resolved", _on_confirm_done))
     runner = asyncio.create_task(_run(), name=f"chat_stream:{request_id}")
 
     async def _body():
