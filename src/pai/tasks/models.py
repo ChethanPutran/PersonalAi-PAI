@@ -1,5 +1,6 @@
 from __future__ import annotations
 import asyncio
+import random
 from enum import Enum, StrEnum
 
 from datetime import datetime, timedelta, timezone
@@ -257,10 +258,18 @@ class TaskRetryPolicy(BaseModel):
     default_max_retries: int = 3        # applied when the plan doesn't say
     base_delay_seconds: float = 2.0
     max_delay_seconds: float = 60.0
+    # Spread of the wait (+/- this fraction): many tasks failing together (a service blip, a rate limit) must not
+    # all retry in the same instant. 0 = exact exponential delays.
+    jitter: float = 0.2
 
-    def delay_for(self, attempt: int) -> float:
-        """Seconds to wait before retry number ``attempt`` (1-based)."""
-        return min(self.max_delay_seconds, self.base_delay_seconds * (2 ** max(0, attempt - 1)))
+    def delay_for(self, attempt: int, factor: float = 1.0) -> float:
+        """Seconds to wait before retry number ``attempt`` (1-based). ``factor`` stretches it (a rate limit waits
+        longer); the result is never above ``max_delay_seconds * max(factor, 1)`` nor below 0."""
+        cap = self.max_delay_seconds * max(factor, 1.0)
+        delay = min(cap, self.base_delay_seconds * (2 ** max(0, attempt - 1)) * max(factor, 0.0))
+        if self.jitter > 0:
+            delay *= 1 + random.uniform(-self.jitter, self.jitter)
+        return min(max(delay, 0.0), cap)                 # jitter never pushes a wait past the cap
 
 
 class RetryInfo(BaseModel):
@@ -435,6 +444,8 @@ class Task(BaseModel):
 
     # Error of the last failed attempt (the `error` field is cleared while retrying).
     last_error: Optional[str] = None
+    # FailureClass (pai.tasks.failure) of the latest failed attempt; what the retry / recovery decision was based on.
+    failure_class: Optional[str] = None
 
     # While waiting to retry: when the next attempt starts and how long the backoff is.
     next_retry_at: Optional[datetime] = None

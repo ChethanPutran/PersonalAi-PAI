@@ -1,0 +1,151 @@
+"""Failure classification: what kind of failure is this, and what should happen next?
+
+Pure functions, no I/O and no model. ``TaskManager._handle_failure`` asks ``classify_failure`` for a
+``FailureAnalysis`` and uses it for the retry decision, the backoff and the trace; later work (verification, plan
+repair) reads the same ``FailureClass`` to choose between retrying, repairing inputs, picking another device,
+replanning and asking the user.
+
+Rules, in this order (the first match wins):
+
+1. An explicit signal beats a guess: an executor that said ``retryable=False`` is never retried, whatever the text says.
+2. Exception types, then message patterns. A pattern is a heuristic, so the default for anything unrecognised
+   (``UNKNOWN``) keeps today's behaviour: retry with backoff.
+3. A permission failure is a decision by the user or the policy, never a glitch: it is not retried, and no recovery
+   may substitute a broader action for it (the action is ``ASK_USER``).
+
+``may_have_run`` is the honest part: a timeout or a dropped connection does not mean the action did not happen.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Optional
+
+
+class FailureClass(StrEnum):
+    TRANSIENT = "transient"                    # a plain glitch worth another try
+    NETWORK = "network"                        # connection reset, DNS, unreachable
+    RATE_LIMIT = "rate_limit"                  # 429 / quota: try again, but later
+    EXTERNAL_SERVICE = "external_service"      # 502/503/504 from something we call
+    EXECUTOR_UNAVAILABLE = "executor_unavailable"   # busy, restarting
+    DEVICE_LOST = "device_lost"                # the device went away mid-task
+    TIMEOUT = "timeout"                        # no answer in time: the outcome is UNKNOWN
+    INVALID_INPUT = "invalid_input"            # the same call can never work
+    MISSING_DEPENDENCY = "missing_dependency"  # a file, module or earlier result that is not there
+    PERMISSION = "permission"                  # denied by policy or the user
+    RESOURCE_EXHAUSTED = "resource_exhausted"  # out of memory / disk on that machine
+    VERIFICATION_FAILED = "verification_failed"    # the action ran, the result is not what was promised
+    PLAN_ERROR = "plan_error"                  # the plan itself is wrong
+    UNKNOWN = "unknown"
+
+
+class RecoveryAction(StrEnum):
+    RETRY = "retry"                  # same call again, with backoff
+    RESELECT_DEVICE = "reselect_device"     # same call on another capable device
+    REPAIR_INPUT = "repair_input"    # change the parameters (planner / user), then run again
+    REPLAN = "replan"                # replace this part of the plan
+    ASK_USER = "ask_user"            # a person has to decide
+    ABANDON = "abandon"              # nothing more to try
+
+
+@dataclass(frozen=True)
+class FailureAnalysis:
+    failure_class: FailureClass
+    action: RecoveryAction
+    retryable: bool                  # may the SAME call be sent again by the retry loop?
+    reason: str                      # one plain line, for traces and the UI
+    may_have_run: bool = False       # the outcome is unknown: the action may have taken effect
+    backoff_factor: float = 1.0      # multiplies the normal backoff delay (rate limits wait longer)
+
+    def to_dict(self) -> dict:
+        return {"class": self.failure_class.value, "action": self.action.value, "retryable": self.retryable,
+                "reason": self.reason, "may_have_run": self.may_have_run}
+
+
+_P = re.compile
+# (pattern, class) pairs tried in order against the lower-cased message. Specific before general.
+_PATTERNS = (
+    (_P(r"rate.?limit|too many requests|\b429\b|quota exceeded|throttl"), FailureClass.RATE_LIMIT),
+    (_P(r"permission denied|not permitted|not allowed|forbidden|\b403\b|unauthori[sz]ed|\b401\b|access denied|authorization denied"),
+     FailureClass.PERMISSION),
+    (_P(r"out of memory|no space left|disk full|resource exhausted|cannot allocate"), FailureClass.RESOURCE_EXHAUSTED),
+    (_P(r"disconnected|not connected|device .{0,40}offline|device .{0,40}not found|is offline"), FailureClass.DEVICE_LOST),
+    (_P(r"executor is busy|executor is not running|not running"), FailureClass.EXECUTOR_UNAVAILABLE),
+    (_P(r"timed out|timeout|did not respond|no reply"), FailureClass.TIMEOUT),
+    (_P(r"connection (reset|refused|aborted|closed)|network is unreachable|name or service not known|"
+        r"temporary failure in name resolution|broken pipe|\bnetwork\b"), FailureClass.NETWORK),
+    (_P(r"\b50[234]\b|bad gateway|service unavailable|gateway time-?out"), FailureClass.EXTERNAL_SERVICE),
+    (_P(r"verification failed|postcondition"), FailureClass.VERIFICATION_FAILED),
+    (_P(r"no module named|command not found|not installed|no such file|file not found|"
+        r"reference_needs_transfer|missing dependency"), FailureClass.MISSING_DEPENDENCY),
+    (_P(r"requires '|missing required|invalid (parameter|argument|input)|must be (a|an|one of)|is not one of|"
+        r"unknown (capability|parameter)|no_handler_for_capability|unsupported"), FailureClass.INVALID_INPUT),
+)
+
+_TABLE = {
+    #  class                                  action                          retryable  may_have_run  backoff
+    FailureClass.TRANSIENT:            (RecoveryAction.RETRY,           True,  False, 1.0),
+    FailureClass.NETWORK:              (RecoveryAction.RETRY,           True,  False, 1.0),
+    FailureClass.RATE_LIMIT:           (RecoveryAction.RETRY,           True,  False, 4.0),
+    FailureClass.EXTERNAL_SERVICE:     (RecoveryAction.RETRY,           True,  False, 2.0),
+    FailureClass.EXECUTOR_UNAVAILABLE: (RecoveryAction.RETRY,           True,  False, 1.0),
+    FailureClass.DEVICE_LOST:          (RecoveryAction.RESELECT_DEVICE, True,  True,  1.0),
+    FailureClass.TIMEOUT:              (RecoveryAction.RETRY,           True,  True,  1.0),
+    FailureClass.INVALID_INPUT:        (RecoveryAction.REPAIR_INPUT,    False, False, 1.0),
+    FailureClass.MISSING_DEPENDENCY:   (RecoveryAction.REPLAN,          False, False, 1.0),
+    FailureClass.PERMISSION:           (RecoveryAction.ASK_USER,        False, False, 1.0),
+    FailureClass.RESOURCE_EXHAUSTED:   (RecoveryAction.RESELECT_DEVICE, False, False, 1.0),
+    FailureClass.VERIFICATION_FAILED:  (RecoveryAction.REPLAN,          False, False, 1.0),
+    FailureClass.PLAN_ERROR:           (RecoveryAction.REPLAN,          False, False, 1.0),
+    FailureClass.UNKNOWN:              (RecoveryAction.RETRY,           True,  False, 1.0),   # today's behaviour
+}
+
+
+def _class_of_exception(exc: BaseException) -> Optional[FailureClass]:
+    name = type(exc).__name__
+    if isinstance(exc, PermissionError):
+        return FailureClass.PERMISSION
+    if name == "DeviceDisconnectedError":
+        return FailureClass.DEVICE_LOST
+    if isinstance(exc, (TimeoutError,)):                 # asyncio.TimeoutError is TimeoutError on 3.11+
+        return FailureClass.TIMEOUT
+    if isinstance(exc, MemoryError):
+        return FailureClass.RESOURCE_EXHAUSTED
+    if isinstance(exc, (ModuleNotFoundError, FileNotFoundError)):
+        return FailureClass.MISSING_DEPENDENCY
+    if isinstance(exc, ConnectionError):
+        return FailureClass.NETWORK
+    if isinstance(exc, (ValueError, TypeError, KeyError)):
+        return FailureClass.INVALID_INPUT
+    if name == "SchedulerError":
+        return FailureClass.EXECUTOR_UNAVAILABLE if getattr(exc, "retryable", False) else FailureClass.PLAN_ERROR
+    return None
+
+
+def classify_failure(
+    error: str = "",
+    *,
+    exc: Optional[BaseException] = None,
+    timed_out: bool = False,
+    executor_retryable: Optional[bool] = None,
+) -> FailureAnalysis:
+    """Classify one failed attempt. ``executor_retryable`` is the executor's own flag (None = it did not say)."""
+    text = (error or (str(exc) if exc is not None else "")).lower()
+
+    cls: Optional[FailureClass] = FailureClass.TIMEOUT if timed_out else None
+    if cls is None and exc is not None:
+        cls = _class_of_exception(exc)
+    if cls is None:
+        cls = next((c for pat, c in _PATTERNS if pat.search(text)), None)
+    if cls is None:
+        cls = FailureClass.UNKNOWN
+
+    action, retryable, may_have_run, factor = _TABLE[cls]
+    reason = f"{cls.value}: {(error or (str(exc) if exc is not None else '') or 'no details')[:160]}"
+
+    if executor_retryable is False and retryable:
+        # The executor knows its own error better than we do: it said this exact call cannot work.
+        return FailureAnalysis(cls, RecoveryAction.REPAIR_INPUT if cls is FailureClass.UNKNOWN else action,
+                               False, reason, may_have_run, factor)
+    return FailureAnalysis(cls, action, retryable, reason, may_have_run, factor)

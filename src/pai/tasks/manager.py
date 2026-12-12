@@ -44,6 +44,7 @@ from pai.tasks.models import (
     utc_now,
 )
 from pai.tasks.user_errors import error_fields
+from pai.tasks.failure import classify_failure
 from pai.tasks.store import StaleTaskWrite, TaskStoreProtocol
 from pai.tasks.store import TaskStore
 from pai.common.manager import Manager
@@ -1226,6 +1227,7 @@ class TaskManager(Manager):
                         return await self._handle_failure(
                                 task,
                                 f"Task timed out after {task.timeout} seconds",
+                                timed_out=True,
                             )
 
                     except Exception as exc:
@@ -1238,6 +1240,7 @@ class TaskManager(Manager):
                 return await self._handle_failure(
                     task,
                     f"Task timed out after {task.timeout} seconds",
+                    timed_out=True,
                 )
 
             except asyncio.CancelledError:
@@ -1266,7 +1269,8 @@ class TaskManager(Manager):
                 # Authorization failures are decisions, not glitches: never retry them.
                 return await self._handle_failure(
                     task, str(exc) or f"{type(exc).__name__} (no details)",
-                    retryable=not isinstance(exc, PermissionError) and getattr(exc, "retryable", True))
+                    retryable=not isinstance(exc, PermissionError) and getattr(exc, "retryable", True),
+                    exc=exc)
 
             finally:
                 self._running_tasks.pop(task_id, None)
@@ -1308,14 +1312,26 @@ class TaskManager(Manager):
     async def _handle_failure(
         self, task: Task, error: str, *, retryable: bool = True,
         result: Optional[TaskResult] = None,
+        exc: Optional[BaseException] = None, timed_out: bool = False,
     ) -> TaskResult | None:
-        """Fail the task; if budget remains and the error is transient, retry with backoff."""
+        """Fail the task; if budget remains and the error is transient, retry with backoff.
+
+        What kind of failure it was (``pai.tasks.failure``) decides whether a retry can help and how long to wait:
+        an input error is never retried, a rate limit waits longer. ``retryable=False`` (the executor's own
+        verdict) always wins.
+        """
         tracer = get_tracer()
-        will_retry = retryable and task.retryable and task.retry_count < task.max_retries
+        analysis = classify_failure(error, exc=exc, timed_out=timed_out,
+                                    executor_retryable=None if retryable else False)
+        will_retry = (retryable and analysis.retryable and task.retryable
+                      and task.retry_count < task.max_retries)
         async with tracer.span(
             "task.handle_failure",
             task_id=task.id,
             can_retry=will_retry,
+            failure_class=analysis.failure_class.value,
+            recovery_action=analysis.action.value,
+            may_have_run=analysis.may_have_run,
             error=error,
             retry_count=task.retry_count,
             max_retries=task.max_retries,
@@ -1338,6 +1354,7 @@ class TaskManager(Manager):
             # when we are really giving up — a retried attempt is not a failure to the user.
             if not task.terminal:
                 TaskLifecycle.fail(task, error, result)
+            task.failure_class = analysis.failure_class.value
             try:
                 await self.store.save(task)
             except StaleTaskWrite:
@@ -1352,7 +1369,7 @@ class TaskManager(Manager):
                 return result
 
             attempt = task.retry_count + 1
-            delay = self.retry_policy.delay_for(attempt)
+            delay = self.retry_policy.delay_for(attempt, analysis.backoff_factor)
             logger.warning("Retrying task {} ({}/{}) in {:.1f}s: {}",
                            task.id, attempt, task.max_retries, delay, error)
             span.set_attribute("action", "retry")
