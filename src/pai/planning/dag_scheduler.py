@@ -180,23 +180,21 @@ class DAGScheduler(Lifecycle):
             # Build id → task map
             # ------------------------------------------------------------------
             task_map: Dict[str, TaskSpec] = {}
+            duplicates: List[str] = []
             for task in tasks:
-                task_id = task.id
-                if task_id in task_map:
-                    logger.warning(
-                        "Duplicate task id '{}' in DAG — later entry "
-                        "overwrites earlier one. Earlier task: {}",
-                        task_id, self._dict(task),
-                    )
-                task_map[task_id] = task
-
-            if len(task_map) != total:
-                logger.warning(
-                    "DAG has {} tasks but only {} unique ids — "
-                    "{} duplicate id(s) collapsed",
-                    total, len(task_map), total - len(task_map),
-                )
-                dag_span.set_attribute("duplicate_ids", total - len(task_map))
+                if task.id in task_map and task.id not in duplicates:
+                    duplicates.append(task.id)
+                task_map[task.id] = task
+            if duplicates:
+                # Letting the later task overwrite the earlier one meant a step silently never ran (and its
+                # dependents read the wrong task). Refuse the whole run, the way a cycle is refused.
+                dup_str = ", ".join(duplicates)
+                logger.error("DAG has duplicate task id(s), refusing to execute: {}", dup_str)
+                dag_span.set_error(f"Duplicate task ids: {dup_str}")
+                dag_span.set_attribute("duplicate_ids", len(duplicates))
+                self._emit_model(EventType.DAG_FAILED, DagFailedEvent(
+                    error=f"Duplicate task ids: {dup_str}", **self._routing(context)))
+                raise RuntimeError(f"DAG has duplicate task id(s): {dup_str}")
 
             # ------------------------------------------------------------------
             # Cycle detection

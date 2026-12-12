@@ -133,3 +133,10 @@ def test_a_task_spec_read_back_from_a_dict_keeps_the_dataclass_retry_default():
     assert TaskSpec.from_dict(d).retry_count == 3
     d["retry_count"] = 0
     assert TaskSpec.from_dict(d).retry_count == 0                       # an explicit 0 still means 0
+
+def test_duplicate_task_ids_are_refused_like_a_cycle_and_nothing_runs():
+    """A later task with the same id used to overwrite the earlier one: that step silently never ran."""
+    tm = FakeTaskManager()
+    with pytest.raises(RuntimeError, match="duplicate"):
+        _run([_spec("a"), _spec("b"), _spec("a")], tm)
+    assert tm.runs == []

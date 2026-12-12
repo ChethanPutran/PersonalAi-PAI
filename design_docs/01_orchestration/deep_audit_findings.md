@@ -103,7 +103,7 @@ Run through `PlanVerifier` and `DAGScheduler` with fakes (`b_adversarial.py`):
 | `$ref` with no `depends_on` | Verifier: issue. Scheduler (refs on): dependency added (`_with_implied_dependencies`), runs in order, parameter marked tainted. |
 | `$ref` with references off | Verifier issue; scheduler fails the task `references_disabled`. |
 | `$ref` into `shell.exec`, `chat.reply`, `transfer.send`, `device_id` | refused by the verifier (`ref_denied`). |
-| Id lookalikes (fullwidth `ｔask_1`), trailing space, duplicate ids | lookalike/space ids are distinct strings and unknown targets are issues; duplicates refused by verifier and decomposer, collapsed silently by the scheduler (F13). |
+| Id lookalikes (fullwidth `ｔask_1`), trailing space, duplicate ids | lookalike/space ids are distinct strings and unknown targets are issues; duplicates refused by verifier and decomposer, and since ISS-0232 by the scheduler too (it used to collapse them silently, F13; overlapping `execute()` calls with one request id are still open). |
 | Cycle / self dependency / unknown dependency at the scheduler | cycle and self: `RuntimeError`; unknown: task failed and dependants skipped. |
 | Taint chain: tainted producer -> trusted task (`device.info`) -> consumer | consumer's parameter still marked tainted (taint follows the chain). `*` projection also marked. |
 | Model-supplied `metadata` (`tainted_inputs`, `file_refs`, `ref_param_types`) | dropped: `_normalize_tasks` never copies `raw["metadata"]`; only the schema-derived `ref_param_types` is set (`goal_decomposer.py:1050`). |
