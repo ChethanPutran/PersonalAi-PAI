@@ -8,9 +8,9 @@
 | Title | Persisted plans: the `plans` table, interrupted-plan sweep, read API |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
-| Implementation status | Implemented: record on start and end, parent link between stages, startup sweep, `GET /plans`. Resuming an interrupted plan and plan versions (replans) are later roadmap items that build on it |
+| Implementation status | Implemented: record on start and end, parent link between stages, startup sweep, `GET /plans`, and resuming an interrupted plan (`POST /plans/{id}/resume`, `DAGScheduler.execute(prior_outputs=)`). Replacement plans after a failure are a later roadmap item that builds on the same version fields |
 | Created / Updated | 2026-12-12 / 2026-12-12 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related | [task_lifecycle.md](task_lifecycle.md) (PAI-ORCH-007), [execution_records_and_provenance.md](execution_records_and_provenance.md), [../dag_planner/staged_planning.md](../dag_planner/staged_planning.md) (PAI-ORCH-018) |
 | Implementation references | `storage/models.py` (`PlanModel`), `storage/repositories/plan.py` (`PlanRepository`), `plans/record.py` (`plan_row`, `spec_record`, `spec_from_record`), `orchestration/orchestrator.py` (`_execute_plan` wrapper, `_record_plan_started/_ended`, `_sweep_interrupted_plans`, `_run_next_stage(parent_plan_id=)`), `api/routes/plans.py`, `app_context.py` |
 
@@ -22,7 +22,7 @@ A `Plan` was a dataclass that lived only inside one request's coroutine. After a
 
 Goals: keep every plan (the strategy) durably, with its stage and parent; end it with an honest status; show a plan that was running when the server died as `interrupted`; let the owner read their plans.
 
-Non-goals (separate items): resuming a plan; replacement plans (`version`, `superseded`); per-attempt output records.
+Non-goals (separate items): replacement plans after a failure (the `version` / `superseded` fields are used by resume and will be by replanning); per-attempt output records live in `task_attempts` (PAI-ORCH-008).
 
 ## 4. Design
 
@@ -38,6 +38,16 @@ At startup `TaskOrchestrator.initialize` calls `PlanRepository.mark_live_interru
 
 API (`/plans`, owner only, someone else's = 404): `GET /plans?status=&goal_id=&limit=` (newest first; `goal_id` lists a request's stages in order) and `GET /plans/{id}`.
 
+## 4a. Resuming an interrupted plan
+
+`POST /plans/{id}/resume` (owner only; 404 unknown or someone else's; 409 `not_interrupted` / `already_taken` / `not_resumable`; 503 when plans are not recorded). Only a plan whose status is `interrupted` can be resumed.
+
+1. `TaskOrchestrator.prepare_resume` validates and CLAIMS the plan: it moves it from `interrupted` to `superseded` with one conditional UPDATE, so two simultaneous resumes cannot both run it (the second gets `already_taken`).
+2. The steps of the plan are rebuilt from its record (`spec_from_record`; `requires_confirmation` is never stored). The outputs of steps that already COMPLETED come from `task_attempts` (`latest_completed_outputs`, newest wins, across the original run and earlier resumes: every plan row of the goal keeps its request id in `extra`). An attempt whose output was too big to keep is not reusable and runs again.
+3. The new plan is version N+1 of the same goal (`kind: resume`, `parent_plan_id` = the interrupted plan) and runs under a FRESH request id with the user as origin and `pre_approved=False`: every step that did not complete goes through authorization and the approval dialog exactly like a new request. Nothing the user approved before the restart exists any more; only stored outputs carry over.
+4. `DAGScheduler.execute(prior_outputs=)` does not run a reused step: it counts as completed (`DagResult.reused`), its dependents read its stored output (`$ref` included), and taint is computed as for a step that ran (an untrusted capability, a step that read a tainted one, or `tainted_inputs` on the spec).
+5. The route answers 202 at once (a risky step may wait for the user) and the orchestrator runs the job in its task tracker (shutdown cancels it and its plan closes as `interrupted`, so it can be resumed again). When it ends, the reply is added to the plan's chat session by the route with its own committing session (the orchestrator's chat repository only reads).
+
 ## 8. Implementation Status
 
 Implemented 2026-12-12.
@@ -51,7 +61,7 @@ Implemented 2026-12-12.
 1. Plans run by `execute_action` (direct actions, agents, schedules) have no `Plan` and are not recorded.
 2. A plan is recorded when it starts executing, not when it is created: a request that fails during planning leaves no row (the chat message and trace record that).
 3. `tasks` is a snapshot of the planned steps; the live state of each step is in the `tasks` table, joined by request id and step id (`<request_id>:<step id>` idempotency key, with a stage infix for stage 2+).
-4. Nothing re-runs an `interrupted` plan yet.
+4. A plan is resumed only on request; nothing resumes one automatically at startup (a step whose outcome is unknown, such as a timeout, must not be re-run unattended). A step that was running when the server died has no completed attempt, so it runs again: for an `irreversible` capability the user is asked first like any other run.
 
 ## 11. Change History
 
@@ -62,3 +72,4 @@ Implemented 2026-12-12.
 ## 12. References
 
 [task_lifecycle.md](task_lifecycle.md), [../../ISSUES.md](../../ISSUES.md) (ISS-0003, ISS-0235).
+| 1.1 | 2026-12-12 | Resume an interrupted plan (`prepare_resume`, `run_resume`, `POST /plans/{id}/resume`, `prior_outputs`) |

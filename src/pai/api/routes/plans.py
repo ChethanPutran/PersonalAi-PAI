@@ -6,9 +6,11 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from loguru import logger
 
-from pai.api.dependencies import get_current_user
+from pai.api.dependencies import get_current_user, get_source_device_id
 from pai.app_context import PAIAppContext, get_app_context
+from pai.plans.resume import PlanResumeError
 
 router = APIRouter(prefix="/plans", tags=["plans"])
 
@@ -38,3 +40,49 @@ async def get_plan(plan_id: str, user_id: str = Depends(get_current_user),
     if plan is None:
         raise HTTPException(404, "plan not found")
     return plan
+
+
+@router.post("/{plan_id}/resume", status_code=202)
+async def resume_plan(plan_id: str, user_id: str = Depends(get_current_user),
+                      source_device_id: Optional[str] = Depends(get_source_device_id),
+                      context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    """Run what is left of a plan that was ``interrupted`` (the server stopped while it ran).
+
+    Steps that already completed keep their stored output and are not run again; every other step goes through
+    authorization and the approval dialog exactly like a new request (nothing approved before the restart carries
+    over, and the user still decides every risky step). The answer is immediate (202); the reply is added to the
+    plan's chat session when the run ends. 404 unknown / someone else's, 409 not interrupted, already taken or its
+    steps were not kept."""
+    orchestrator = context.orchestrator
+    try:
+        job = await orchestrator.prepare_resume(plan_id=plan_id, user_id=user_id, source_device_id=source_device_id)
+    except PlanResumeError as exc:
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": exc.message})
+
+    async def finished(done_job: Any, outcome: Any) -> None:
+        """Put the outcome in the plan's chat session, the way the chat route does."""
+        from pai.api.routes.chat import _format_chat_message          # local: the chat module imports this app context
+        try:
+            if isinstance(outcome, BaseException):
+                status, message = "failed", f"Resuming the plan failed: {outcome}"
+            else:
+                status = outcome.get("status", "unknown")
+                message = _format_chat_message(goal=done_job.row["goal"], status=status,
+                                               results=list(outcome.get("results") or []),
+                                               failed=list(outcome.get("failed") or []))
+            if done_job.row.get("session_id"):
+                # Its own session that COMMITS: the orchestrator's chat repository (a session factory) only reads;
+                # nothing it flushes is ever committed (the chat route commits its own session the same way).
+                from pai.storage.repositories.chat import ChatRepository
+                async with context.database.session() as db_session:
+                    await ChatRepository(db_session).append_message(
+                        done_job.row["session_id"], "assistant", message, plan_id=done_job.plan.id, status=status,
+                        metadata={"resumed_from": done_job.row["id"], "reused": sorted(done_job.prior)})
+                    await db_session.commit()
+        except Exception as exc:                                       # noqa: BLE001
+            logger.warning("Could not store the reply of resumed plan {}: {}", done_job.plan.id, exc)
+
+    orchestrator.spawn_resume(job, finished)
+    return {"status": "resuming", "plan_id": job.plan.id, "resumed_from": plan_id, "request_id": job.context.request_id,
+            "session_id": job.row.get("session_id"), "reused": sorted(job.prior),
+            "remaining": [s.id for s in job.specs if s.id not in job.prior]}

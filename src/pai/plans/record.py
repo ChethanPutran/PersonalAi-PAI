@@ -59,11 +59,14 @@ def spec_from_record(rec: Dict[str, Any]) -> TaskSpec:
 def plan_row(
     plan: Plan, *, goal_id: str, user_id: Optional[str], session_id: Optional[str],
     stage: int = 1, parent_plan_id: Optional[str] = None, version: int = 1, kind: str = "initial",
-    status: str = "executing",
+    status: str = "executing", request_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """The column values for a new ``plans`` row."""
+    """The column values for a new ``plans`` row. ``request_id`` is the run that executes it (it differs from
+    ``goal_id`` for a resumed plan, whose attempts are filed under its own request id) and is kept in ``extra``."""
     tasks: List[Dict[str, Any]] = [spec_record(t) for t in plan.tasks]
     extra: Dict[str, Any] = _jsonable(plan.metadata or {})
+    if request_id:
+        extra["request_id"] = request_id
     if len(json.dumps(tasks)) > MAX_TASKS_JSON_BYTES:
         tasks, extra = [], {**extra, "tasks_truncated": True}      # too big to keep: it cannot be resumed
     return {

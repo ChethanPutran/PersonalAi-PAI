@@ -21,7 +21,8 @@ from pai.llm.context_window import PromptTooLarge
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.notifications.push_service import PushService
 from pai.planning.models import Plan, TaskSpec
-from pai.plans.record import plan_row
+from pai.plans.record import plan_row, spec_from_record
+from pai.plans.resume import PlanResumeError, ResumeJob, request_ids_of
 from pai.plugins.store import PluginArtifactStore
 from pai.prompts.registry import PromptRegistry
 from pai.prompts.registry import PromptRegistry
@@ -764,13 +765,15 @@ class TaskOrchestrator(Manager):
         reply_sink: Optional[ReplySink] = None,
         stage: int = 1,
         carried: Optional[Dict[str, Any]] = None,
+        prior_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Run a plan and keep a record of it (``plans`` table): written before the first step and closed after the
         last, so a plan that was running when the process died shows as ``interrupted`` and not as running forever."""
         await self._record_plan_started(plan, context, stage)
         try:
             result = await self._execute_plan_body(
-                plan=plan, task_specs=task_specs, context=context, reply_sink=reply_sink, stage=stage, carried=carried)
+                plan=plan, task_specs=task_specs, context=context, reply_sink=reply_sink, stage=stage,
+                carried=carried, prior_outputs=prior_outputs)
         except asyncio.CancelledError:
             await self._record_plan_ended(plan, "interrupted", None)
             raise
@@ -780,14 +783,74 @@ class TaskOrchestrator(Manager):
         await self._record_plan_ended(plan, "completed" if result.get("status") == "completed" else "failed", result)
         return result
 
+    async def prepare_resume(self, *, plan_id: str, user_id: str,
+                             source_device_id: Optional[str] = None) -> ResumeJob:
+        """Validate a resume and claim the plan. Raises ``PlanResumeError`` (stable code + HTTP status) when it cannot.
+
+        Only a plan that is ``interrupted`` (the server stopped while it ran) can be resumed. The claim moves it to
+        ``superseded`` atomically, so two resumes cannot both run it. What is carried over: the stored output of every
+        step that completed. What is not: any approval (every remaining step goes through authorization and the
+        confirmation dialog as for a new request)."""
+        repo = self.plan_repo
+        attempts = getattr(self.task_manager, "attempt_repo", None)
+        if repo is None or attempts is None:
+            raise PlanResumeError("not_recorded", "Plans are not recorded on this server.", 503)
+        row = await repo.get(plan_id, user_id=user_id)
+        if row is None:
+            raise PlanResumeError("not_found", "Plan not found.", 404)
+        if row["status"] != "interrupted":
+            raise PlanResumeError("not_interrupted", f"Only an interrupted plan can be resumed (this one is {row['status']}).")
+        if not row["tasks"]:
+            raise PlanResumeError("not_resumable", "The steps of this plan were not kept, so it cannot be resumed.")
+        specs = [spec_from_record(t) for t in row["tasks"]]
+        rows = await repo.list_for_goal(row["goal_id"], user_id=user_id)
+        found = await attempts.latest_completed_outputs(
+            request_ids_of(rows, row["goal_id"]), user_id=user_id, stage=row["stage"])
+        prior = {sid: v for sid, v in found.items() if sid in {s.id for s in specs}}
+        if not await repo.set_status(plan_id, "superseded", {"resumed": True}):
+            raise PlanResumeError("already_taken", "This plan was just resumed or changed by another request.")
+        plan = Plan(goal=row["goal"], tasks=specs, metadata={
+            "goal_id": row["goal_id"], "parent_plan_id": row["id"], "kind": "resume", "version": row["version"] + 1})
+        context = ExecutionContext(user_id=user_id, session_id=row["session_id"], origin=Origin.USER_DIRECT,
+                                   source_device_id=source_device_id, goal=row["goal"])
+        return ResumeJob(row=row, plan=plan, specs=specs, prior=prior, context=context)
+
+    async def run_resume(self, job: ResumeJob) -> Dict[str, Any]:
+        """Run a claimed resume: the steps that did not complete run through the normal path; the others are reused."""
+        result = await self._execute_plan(plan=job.plan, task_specs=job.specs, context=job.context,
+                                          stage=job.row["stage"], prior_outputs=job.prior)
+        return {**result, "resumed_from": job.row["id"], "reused": sorted(job.prior)}
+
+    async def resume_plan(self, *, plan_id: str, user_id: str,
+                          source_device_id: Optional[str] = None) -> Dict[str, Any]:
+        """``prepare_resume`` then ``run_resume`` in one call."""
+        job = await self.prepare_resume(plan_id=plan_id, user_id=user_id, source_device_id=source_device_id)
+        return await self.run_resume(job)
+
+    def spawn_resume(self, job: ResumeJob, on_done: Any) -> None:
+        """Run a claimed resume in the background (tracked: shutdown cancels it and its plan closes as ``interrupted``)
+        and hand the outcome to ``on_done(job, result_or_exception)``."""
+        async def _go() -> None:
+            try:
+                outcome: Any = await self.run_resume(job)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:                                   # noqa: BLE001
+                logger.exception("Resumed plan {} failed: {}", job.plan.id, exc)
+                outcome = exc
+            await on_done(job, outcome)
+        self._tracker.spawn(_go(), name=f"resume:{job.plan.id}")
+
     async def _record_plan_started(self, plan: Any, context: ExecutionContext, stage: int) -> None:
         if self.plan_repo is None or not isinstance(plan, Plan):
             return
         try:
             meta = plan.metadata or {}
             await self.plan_repo.create(plan_row(
-                plan, goal_id=context.request_id, user_id=context.user_id, session_id=context.session_id,
-                stage=stage, parent_plan_id=meta.get("parent_plan_id"), kind="initial" if stage <= 1 else "stage"))
+                plan, goal_id=meta.get("goal_id") or context.request_id, user_id=context.user_id,
+                session_id=context.session_id, stage=stage, parent_plan_id=meta.get("parent_plan_id"),
+                version=int(meta.get("version") or 1),
+                kind=meta.get("kind") or ("initial" if stage <= 1 else "stage"), request_id=context.request_id))
         except Exception as exc:                  # bookkeeping must never fail the request
             logger.warning("Could not record plan {}: {}", self._get_id(plan), exc)
 
@@ -821,6 +884,7 @@ class TaskOrchestrator(Manager):
         reply_sink: Optional[ReplySink] = None,
         stage: int = 1,
         carried: Optional[Dict[str, Any]] = None,
+        prior_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
 
         tracer = get_tracer()
@@ -862,6 +926,7 @@ class TaskOrchestrator(Manager):
                         tool_tasks,
                         # a later stage shares the request id; its stage keeps its runtime tasks apart
                         context=context if stage <= 1 else dataclasses.replace(context, stage=stage),
+                        prior_outputs=prior_outputs,
                     )
                 except Exception as exc:
                     logger.exception("DAG execution failed: {}", exc)
