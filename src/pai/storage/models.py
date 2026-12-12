@@ -23,9 +23,9 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# ===========================================================
+# ====================================================
 # Chat
-# ==========================================================
+# ===================================================
 from sqlalchemy import Text
 
 class ChatSessionModel(Base):
@@ -124,9 +124,9 @@ class ChatMessageModel(Base):
         back_populates="messages",
     )
     
-# ============================================================
+# =====================================================
 # Users
-# ============================================================
+# =====================================================
 
 class UserModel(Base):
     __tablename__ = "users"
@@ -170,9 +170,9 @@ class UserModel(Base):
     )
 
 
-# ============================================================
+# =====================================================
 # Devices
-# ============================================================
+# =====================================================
 
 class DeviceModel(Base):
     """
@@ -315,9 +315,9 @@ class TrustedDeviceModel(Base):
         {"sqlite_autoincrement": True},
     )
 
-# ============================================================
+# =====================================================
 # User plugins
-# ============================================================
+# =====================================================
 
 class UserPluginModel(Base):
     """
@@ -379,9 +379,9 @@ class PluginAuditModel(Base):
     )
 
 
-# ============================================================
+# =====================================================
 # Schedules
-# ============================================================
+# =====================================================
 
 class ScheduleModel(Base):
     __tablename__ = "schedules"
@@ -462,9 +462,9 @@ class ScheduleModel(Base):
 
     __table_args__ = (Index("ix_schedules_due", "enabled", "next_fire_at"),)
 
-# ============================================================
+# =====================================================
 # Tasks
-# ============================================================
+# =====================================================
 class TaskModel(Base):
     __tablename__ = "tasks"
 
@@ -497,9 +497,9 @@ class TaskModel(Base):
 
 
 
-# ============================================================
+# =====================================================
 # Plans
-# ============================================================
+# =====================================================
 class PlanModel(Base):
     """One plan the planner produced for a goal: the strategy, not the work (the work is in ``tasks``).
 
@@ -528,10 +528,44 @@ class PlanModel(Base):
 
     __table_args__ = (Index("ix_plans_user_status", "user_id", "status"),)
 
+# Task attempts
+# =====================================================
+class TaskAttemptModel(Base):
+    """What ONE attempt of a runtime task produced: its output (or error), who ran it and how it ended.
 
-# ============================================================
+    ``tasks`` keeps the latest state of a task; this keeps every attempt, so "which task produced this input?",
+    "why was it retried?" and "what can be reused after a restart?" have an answer. Outputs are capped
+    (``output_truncated``); the hash is always kept, so a consumer can tell which version it read.
+    """
+    __tablename__ = "task_attempts"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
+    task_id: Mapped[str] = mapped_column(String, index=True)                 # the runtime task (tasks.id)
+    request_id: Mapped[str] = mapped_column(String, index=True)              # the goal this attempt belongs to
+    spec_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)    # the planned step's id within its plan
+    stage: Mapped[int] = mapped_column(Integer, default=1)                   # staged planning: 1 for the first plan of a request
+    user_id: Mapped[Optional[str]] = mapped_column(String, index=True, nullable=True)
+    capability: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    attempt: Mapped[int] = mapped_column(Integer, default=0)                 # 0 = first try
+    status: Mapped[str] = mapped_column(String(16))                          # completed | failed
+    failure_class: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    may_have_run: Mapped[bool] = mapped_column(Boolean, default=False)       # a timeout / lost device: outcome unknown
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    executor_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    device_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    output: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    output_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    output_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    output_truncated: Mapped[bool] = mapped_column(Boolean, default=False)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (Index("ix_task_attempts_request_spec", "request_id", "spec_id"),)
+
+
+# =====================================================
 # Prompt renders
-# ============================================================
+# =====================================================
 class PromptRenderModel(Base):
     __tablename__ = "prompt_renders"
 
@@ -548,9 +582,9 @@ class PromptRenderModel(Base):
     extra: Mapped[dict] = mapped_column(JSON, default=dict)
 
     
-# ============================================================
+# =====================================================
 # Device plugins
-# ============================================================
+# =====================================================
 
 class DevicePluginModel(Base):
     """
@@ -614,9 +648,9 @@ class DevicePluginModel(Base):
     )
 
 
-# ============================================================
+# =====================================================
 # Consent grants ("allow for this session" / "always allow")
-# ============================================================
+# =====================================================
 class ConsentGrantModel(Base):
     """A standing approval. See pai.security.consent.models.ConsentGrant for the semantics."""
     __tablename__ = "consent_grants"

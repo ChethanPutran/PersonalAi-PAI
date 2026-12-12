@@ -69,7 +69,10 @@ async def _require_owned_task(
     caller cannot distinguish "doesn't exist" from "exists but is
     someone else's" by probing ids.
     """
-    task = await orchestrator.task_manager.get(task_id)
+    try:
+        task = await orchestrator.task_manager.get(task_id)
+    except TaskNotFoundError:           # the manager raises for an unknown id; without this it was a 500
+        task = None
     if task is None:
         raise HTTPException(404, "Task not found")
     if task.user_id and task.user_id != user_id:
@@ -176,6 +179,22 @@ async def get_task(
     """Get task details. Enforces ownership."""
     task = await _require_owned_task(task_id, user_id, orchestrator)
     return {"task": _serialize_task(task)}
+
+
+@router.get("/{task_id}/attempts")
+async def get_task_attempts(
+    task_id: str,
+    user_id: str = Depends(get_current_user),
+    orchestrator: TaskOrchestrator = Depends(get_orchestrator),
+) -> Dict[str, Any]:
+    """Every attempt of the task, oldest first: how it ended, why it failed (class, error, whether it may have run),
+    where it ran, and what it produced (output, its hash and size). Enforces ownership like `GET /tasks/{id}`."""
+    await _require_owned_task(task_id, user_id, orchestrator)
+    repo = getattr(orchestrator.task_manager, "attempt_repo", None)
+    if repo is None:
+        raise HTTPException(503, "attempts are not recorded on this server")
+    attempts = await repo.for_task(task_id, user_id=user_id)
+    return {"task_id": task_id, "attempts": attempts, "count": len(attempts)}
 
 
 # ============================================================

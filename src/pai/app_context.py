@@ -35,6 +35,7 @@ from pai.storage.database import Database, create_database
 from pai.storage.repositories.chat import ChatRepository
 from pai.storage.repositories.plan import PlanRepository
 from pai.storage.repositories.task import TaskRepository
+from pai.storage.repositories.task_attempt import TaskAttemptRepository
 from pai.tasks.models import TaskRetryPolicy
 from pai.api.admin.history import AdminHistory
 from pai.api.admin.service import AdminService
@@ -272,6 +273,7 @@ def create_app_context(config: Config) -> PAIAppContext:
             base_delay_seconds=config.tasks.retry_delay,
         ),
     )
+    task_manager.attempt_repo = TaskAttemptRepository(session_factory=database.sessionmaker)
 
     # Audit events (plugin enabled, device switches, cloud servers, terminals, denials, ...) also go on the bus so the
     # admin Events tab shows them next to task and device events.

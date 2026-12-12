@@ -44,6 +44,7 @@ from pai.tasks.models import (
     utc_now,
 )
 from pai.tasks.user_errors import error_fields
+from pai.tasks.attempts import attempt_values
 from pai.tasks.failure import classify_failure
 from pai.tasks.store import StaleTaskWrite, TaskStoreProtocol
 from pai.tasks.store import TaskStore
@@ -67,6 +68,7 @@ class TaskManager(Manager):
     ) -> None:
         super().__init__(session_factory=session_factory, event_bus=event_bus)
         self.retry_policy = retry_policy or TaskRetryPolicy()
+        self.attempt_repo: Optional[Any] = None   # storage.repositories.task_attempt.TaskAttemptRepository (set by the app context)
         self._shutting_down = False
         self.cancel_ack_timeout: float = 3.0   # how long a cancel waits for the device to confirm
         self._recovery_tasks: set[asyncio.Task] = set()
@@ -1207,6 +1209,7 @@ class TaskManager(Manager):
                                 logger.info("Task {} finished after it was cancelled: keeping CANCELLED", task.id)
                                 sched_span.set_attribute("late_result_discarded", True)
                                 return task_result
+                            await self._record_attempt(task, task_result, "completed")
                             await self._publish("task.completed", task.to_dict())
                         else:
                             sched_span.set_attribute("result", task_result_view(task_result, task.capability))
@@ -1309,6 +1312,18 @@ class TaskManager(Manager):
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await run
 
+    async def _record_attempt(self, task: Task, result: Optional[TaskResult], status: str,
+                              analysis: Any = None) -> None:
+        """Keep what this attempt produced (``task_attempts``). Best effort: never fails the task."""
+        if self.attempt_repo is None:
+            return
+        try:
+            values = attempt_values(task, result, status, analysis)
+            if values is not None:
+                await self.attempt_repo.record(values)
+        except Exception as exc:
+            logger.warning("Could not record attempt of task {}: {}", task.id, exc)
+
     async def _handle_failure(
         self, task: Task, error: str, *, retryable: bool = True,
         result: Optional[TaskResult] = None,
@@ -1362,6 +1377,7 @@ class TaskManager(Manager):
                 logger.info("Task {} already final in the store: not failing or retrying it", task.id)
                 span.set_attribute("action", "stale_ignored")
                 return result
+            await self._record_attempt(task, result, "failed", analysis)
 
             if not will_retry:
                 await self._publish("task.failed", task.to_dict())

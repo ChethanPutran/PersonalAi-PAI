@@ -8,9 +8,9 @@
 | Title | Per-attempt execution ids, stored output record, queryable provenance |
 | Module | [01 Orchestration](../README.md) |
 | Status | Proposed (one design for `TODO.md` items 5, 6 and 8, because all three share the attempt id) |
-| Implementation status | **Not Started** (current behaviour re-verified 2026-12-11) |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 0.1 |
+| Implementation status | **Partly implemented 2026-12-12**: the per-attempt output record (`task_attempts`, `TaskAttemptRepository`, `GET /tasks/{id}/attempts`) is built; the dataflow reads (`$ref` from the stored record, `DAGScheduler.execute(prior_outputs=)`) and the trace-span attempt id are not |
+| Created / Updated | 2026-12-11 / 2026-12-12 |
+| Version | 0.2 |
 | Related | [task_lifecycle.md](task_lifecycle.md), [task_output_transfer.md](../dag_planner/task_output_transfer.md), [ADR-0002](../../99_architecture_decisions/ADR-0002-typed-dataflow-proposal-triage.md) |
 | Implementation references (current, to be extended) | `tasks/models.py` (`Task.idempotency_key`, `retry_count`), `tasks/manager.py` (`run`, `retry`), `planning/dag_scheduler.py` (`_runtime_ids`), `tasks/values.py` (`describe_output`, `OutputDescriptor`), `observability` (`dag.task` spans with `inputs`), `src/pai/causal/` |
 
@@ -74,3 +74,5 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 |---|---|---|---|
 | 2026-12-11 | 0.1 | Initial proposal | Design docs system; combines TODO items 5, 6, 8 |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
+| 2026-12-12 | 0.2 | Per-attempt output record built: `task_attempts` table (`TaskAttemptModel`; task id, request id, step id, stage, attempt number, status, failure class, `may_have_run`, error, executor, device, output capped at 256 KiB with its sha256 and size), `tasks/attempts.py` (pure row builder), `TaskAttemptRepository` (`record`, `for_task`, `for_request`, `latest_completed_outputs(stage=)`), `TaskManager` records every completed and failed attempt best-effort, `GET /tasks/{id}/attempts` (owner only). Not built: reads from the record by later work (resume, cross-stage references) and the attempt id on `dag.task` spans | ISS-0003, ISS-0236 |
+
