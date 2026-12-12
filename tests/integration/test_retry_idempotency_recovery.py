@@ -782,3 +782,69 @@ async def test_a_gpu_capability_asks_the_selector_for_a_gpu_and_others_do_not(ri
         await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec(f"t{with_gpu}")], ctx(f"r{with_gpu}")), 10)
         await asyncio.sleep(.1); await dev.close()
     assert seen == [["needs_gpu"], []]
+
+# ---------------------------------------------------------------- an approval does not survive a restart
+
+class _AsksFirst:
+    """Authorization that always wants the user's approval (like a high-risk capability)."""
+    def __init__(self):
+        from rig import FakeSecurity
+        self._base = FakeSecurity()
+    def is_initialized(self): return True
+    async def authorize(self, **kw):
+        from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
+        return AuthorizationDecision(DecisionEffect.APPROVAL_REQUIRED, "needs approval", "r", tokens=[],
+                                     confirmation_reason="Allow it?")
+    async def authorize_task(self, task, approved=False):
+        return await self._base.authorize_task(task, approved)
+    def verify_task_tokens(self, task): ...
+    def audit_execution_started(self, **kw): ...
+    def audit_execution_completed(self, **kw): ...
+    def audit_execution_failed(self, **kw): ...
+
+
+async def _wait_for(predicate, tries=100):
+    for _ in range(tries):
+        if await predicate():
+            return True
+        await asyncio.sleep(.05)
+    return False
+
+
+async def test_a_task_approved_before_a_restart_asks_again_and_is_not_sent_without_a_new_approval(rig):
+    never_answers = Device(rig, lambda n, f: asyncio.sleep(30))
+    tm1 = await rig.make_tm(security=_AsksFirst())
+    run = asyncio.create_task(DAGScheduler(event_bus=rig.bus, task_manager=tm1).execute(
+        [spec("a", kind=TaskType.LONG_RUNNING, capability="monitor.watch")], ctx("req-appr")))
+    assert await _wait_for(lambda: _has(tm1, TaskStatus.PAUSED))                 # it asks first ...
+    task_id = (await tm1.list(status=TaskStatus.PAUSED))[0].id
+    await tm1.resume(task_id)                                                      # ... the user approves ...
+    assert await _wait_for(lambda: _sent(never_answers))                            # ... and it reaches the device
+    assert len(never_answers.invokes) == 1
+    await tm1.shutdown(); run.cancel()                                             # the server stops mid-flight
+    await asyncio.gather(run, return_exceptions=True)
+    await never_answers.close()
+
+    after = Device(rig, lambda n, f: ok(rig, f))
+    tm2 = await rig.make_tm(security=_AsksFirst())                                 # a new process recovers the task
+    assert await _wait_for(lambda: _has(tm2, TaskStatus.PAUSED))
+    held = await tm2.get(task_id)
+    assert held.status == TaskStatus.PAUSED and held.requires_confirmation         # it asks AGAIN
+    await asyncio.sleep(.3)
+    assert after.invokes == []                                                     # nothing was sent on the old approval
+    await tm2.resume(task_id)                                                      # only a new approval lets it through
+    assert await _wait_for(lambda: _done(tm2, task_id))
+    await after.close()
+    assert len(after.invokes) == 1
+
+
+async def _sent(device):
+    return bool(device.invokes)
+
+
+async def _has(tm, status):
+    return bool(await tm.list(status=status))
+
+
+async def _done(tm, task_id):
+    return (await tm.get(task_id)).status == TaskStatus.COMPLETED

@@ -47,6 +47,8 @@ Run (2026-12-11): `tests/tasks` plus the five integration files, all passed (see
 
 Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md); test mapping: [test_traceability.md](../test_traceability.md).
 
+- **An approval does not survive a restart (by design, tested).** `requires_confirmation` stays set on a task after the user approved it, and the approval itself is only an event (`task.confirmation_resolved`): nothing durable records it, and `pre_approved` is not persisted. A task recovered after a restart therefore pauses again behind the confirmation gate (`task.awaiting_confirmation`) and sends nothing to the device until the user approves it again; a remembered grant (session / always) still applies as for any run. Test: `tests/integration/test_retry_idempotency_recovery.py::test_a_task_approved_before_a_restart_asks_again_and_is_not_sent_without_a_new_approval` (ISS-0246).
+
 ## 5. Change history
 
 | Date | Version | Change | Reason |
@@ -58,3 +60,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-12 | 1.4 | Dead `recover_orphaned` removed | ISS-0231 |
 | 2026-12-12 | 1.5 | A retry after a lost device may move the task to another device that is authorized without asking again (`_reselect_device`) | ISS-0241 |
 | 2026-12-12 | 1.6 | A recovered device task waits for its device to reconnect before it is re-sent | ISS-0242 |
+| 2026-12-12 | 1.7 | Documented and tested: an approval given before a restart does not carry over | ISS-0246 |
