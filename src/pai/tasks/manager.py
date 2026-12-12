@@ -519,7 +519,7 @@ class TaskManager(Manager):
         # Idempotency: one (request, plan task) pair maps to exactly one runtime task.
         # A repeated run() (client retry, DAG re-drive, recovery) joins it instead of
         # creating — and executing — a duplicate.
-        idempotency_key = f"{context.request_id}:{task_id}"
+        idempotency_key = context.task_key(task_id)
         existing = await self.find_by_idempotency_key(
             idempotency_key, user_id=context.user_id, session_id=context.session_id)
         if existing is not None:

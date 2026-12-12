@@ -1,5 +1,6 @@
 """Retry with backoff, idempotency, graceful shutdown + restart recovery."""
 import asyncio
+import dataclasses
 
 from pai.common.enums.permission import Origin
 from pai.orchestration.execution_context import ExecutionContext
@@ -158,3 +159,17 @@ async def test_crash_leaves_running_task_and_restart_requeues_it_but_never_rerun
     await dev.close()
     assert (await tm2.get(t.id)).status == TaskStatus.COMPLETED
     assert len(dev.invokes) == 2            # 'done' once (before), 'crashed' once (after) — 'done' not re-run
+
+
+async def test_second_stage_task_with_the_same_id_is_executed_not_joined_to_the_first(rig):
+    """Staged planning reuses the request id for stage 2, and the planner numbers tasks task_1.. in every
+    plan. A stage-2 `task_1` must run on the device, not 'join' the finished stage-1 `task_1`."""
+    dev = Device(rig, lambda n, f: ok(rig, f))
+    c = ctx("req-staged")
+    c2 = dataclasses.replace(c, stage=2)                     # what the orchestrator hands the second stage
+    s1 = await asyncio.wait_for(rig.dag.execute([spec("task_1")], c), 10)
+    s2 = await asyncio.wait_for(
+        DAGScheduler(event_bus=rig.bus, task_manager=rig.tm).execute([spec("task_1")], c2), 10)
+    await dev.close()
+    assert s1.status == s2.status == "completed"
+    assert len(dev.invokes) == 2, "stage 2 joined stage 1's task and never reached the device"

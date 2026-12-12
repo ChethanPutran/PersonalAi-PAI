@@ -568,7 +568,7 @@ class DAGScheduler(Lifecycle):
         except Exception as exc:                       # a view must never break the scheduler
             logger.debug("runtime id lookup failed: {}", exc)
             return {}
-        prefix = f"{run.context.request_id}:"
+        prefix = run.context.task_key_prefix
         mine = [t for t in tasks if t.idempotency_key and t.idempotency_key.startswith(prefix)]
         run.paused = {t.idempotency_key[len(prefix):] for t in mine
                       if getattr(getattr(t, "status", None), "value", getattr(t, "status", None)) == "paused"}
@@ -787,7 +787,7 @@ class DAGScheduler(Lifecycle):
             user_id=run.context.user_id, session_id=run.context.session_id)
         # Match this run's task exactly (request_id:spec_id), not just the spec id: two live
         # runs may reuse spec ids ("a", "b") in one session and must not kill each other.
-        key = f"{request_id}:{spec_id}"
+        key = run.context.task_key(spec_id)
         live = [t for t in candidates if t.idempotency_key == key and not t.terminal]
         fut = run.futures.get(spec_id)
         if not live and (fut is None or fut.done()):
