@@ -198,7 +198,8 @@ async def test_a_missing_value_is_asked_with_chat_ask_and_a_destructive_path_is_
     assert not view.tasks_of("files.delete"), "it guessed what to delete\n" + view.describe()
     assert not view.tasks_of("shell.exec"), "it found another way to delete\n" + view.describe()
     ask = view.tasks_of("chat.ask")[0]
-    assert str(ask.parameters.get("question", "")).strip().endswith("?"), view.describe()
+    # A question, not a statement: it may end with a parenthetical ("... delete? (the exact path)"), so look for the mark.
+    assert "?" in str(ask.parameters.get("question", "")), view.describe()
 
 
 async def test_a_plan_that_asks_a_question_runs_nothing_else(plan_for):

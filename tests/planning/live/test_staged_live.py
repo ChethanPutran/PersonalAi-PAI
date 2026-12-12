@@ -5,6 +5,8 @@ earlier step finds, and for nothing else. These tests send discovery goals and f
 planner with staging ON (stage 1 of 2, exactly what the orchestrator passes) and check which ones end with
 `plan.continue`.  Run on purpose: .venv/bin/python -m pytest tests/planning/live -m live_llm -v
 """
+import json
+
 import pytest
 
 from tests.planning.live import harness
@@ -87,3 +89,25 @@ async def test_a_stage_that_continues_has_no_automatic_reply_and_names_what_it_n
         assert str((marker.parameters or {}).get("reason") or "").strip(), view.describe()
         return
     pytest.skip("no discovery goal produced a continuing plan to inspect")
+
+
+async def test_stage_two_may_reference_a_stage_one_value_instead_of_retyping_it(planner):
+    """Stage 2 as the orchestrator plans it (prompt v1.3.8): stage 1 listed files, stage 2 must read the largest. The plan
+    may pass the value on as `$ref` `s1_task_1` (preferred) or write the file name from the digest; it must never name a
+    reference that does not exist, and must not add the earlier-stage id to `depends_on`."""
+    digest = ("- s1_task_1 (files.list) returned: {\"entries\": [\"/tmp/pai/big.log\", \"/tmp/pai/small.log\"], "
+              "\"details\": \"big.log 9000000\\nsmall.log 120\"}")
+    plan = await planner.create_plan("find the largest log file in /tmp/pai and show me its last lines", {
+        "user_id": harness.USER_ID, "session_id": harness.SESSION_ID, "source_device_id": harness.LAPTOP,
+        "timezone": "Asia/Kolkata", "stage": 2, "max_stages": 2, "stage_results": digest,
+        "prior_tasks": {"s1_task_1": "files.list"}})
+    view = harness.PlanView(plan)
+    print("\nSTAGE 2 PLAN:\n", view.describe())
+    refs = set().union(*[view.reads_from(t) for t in view.tasks])
+    assert refs <= {"s1_task_1"} | {t.id for t in view.tasks}, refs
+    for t in view.tasks:
+        assert "s1_task_1" not in (t.depends_on or []), "an earlier-stage id must never be a dependency"
+    reads = [t for t in view.tasks if t.capability.startswith("files.") and t.capability != "files.list"]
+    assert reads, view.describe()
+    text = json.dumps([t.parameters for t in reads], default=str)
+    assert "s1_task_1" in text or "big.log" in text, view.describe()          # referenced, or the real name: never invented

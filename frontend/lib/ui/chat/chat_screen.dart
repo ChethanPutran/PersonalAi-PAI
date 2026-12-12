@@ -459,7 +459,13 @@ Future<void> _loadSessionsAndCurrent() async {
             gotAny = true;
             flush?.cancel();
             flush = null;
-            showAssistant(ev.response.message); // authoritative final text
+            if (ev.response.status == 'superseded') {
+              // A newer message of this session replaced this one while it was still being planned: that turn answers
+              // for both, so this one shows no reply of its own.
+              progress.note('superseded', 'Merged into your newer message');
+            } else {
+              showAssistant(ev.response.message); // authoritative final text
+            }
           case ChatStreamError():
             failedTurn = true;
             throw StateError(ev.message);
@@ -480,7 +486,7 @@ Future<void> _loadSessionsAndCurrent() async {
         idempotencyKey: key,
         attachments: attachments,
       );
-      showAssistant(res.message);
+      if (res.status != 'superseded') showAssistant(res.message);
     } finally {
       flush?.cancel();
       progress.finish(failed: failedTurn);
