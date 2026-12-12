@@ -498,6 +498,38 @@ class TaskModel(Base):
 
 
 # ============================================================
+# Plans
+# ============================================================
+class PlanModel(Base):
+    """One plan the planner produced for a goal: the strategy, not the work (the work is in ``tasks``).
+
+    A goal is a user request (``goal_id`` = its request id). It can have several plans: the stages of a staged
+    request (``stage``, each pointing at the previous one through ``parent_plan_id``) and, later, replacement plans
+    (``version``). Rows are never rewritten to hide history: a plan that stops being the current one gets another
+    status, it is not deleted.
+    """
+    __tablename__ = "plans"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    goal_id: Mapped[str] = mapped_column(String, index=True)
+    user_id: Mapped[Optional[str]] = mapped_column(String, index=True, nullable=True)
+    session_id: Mapped[Optional[str]] = mapped_column(String, index=True, nullable=True)
+    parent_plan_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    stage: Mapped[int] = mapped_column(Integer, default=1)
+    kind: Mapped[str] = mapped_column(String(16), default="initial")       # initial | stage | replan
+    status: Mapped[str] = mapped_column(String(16), index=True)            # created|executing|completed|failed|interrupted|cancelled|superseded
+    goal: Mapped[str] = mapped_column(Text, default="")
+    tasks: Mapped[list] = mapped_column(JSON)                              # the planned steps (see pai.plans.record)
+    outcome: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)   # ids of completed / failed steps once it ended
+    extra: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)     # plan.metadata (pitfall codes ...), truncated flags
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (Index("ix_plans_user_status", "user_id", "status"),)
+
+
+# ============================================================
 # Prompt renders
 # ============================================================
 class PromptRenderModel(Base):

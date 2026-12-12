@@ -22,6 +22,8 @@ class PlanStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    INTERRUPTED = "interrupted"    # the process stopped while it was running (see pai.plans)
+    SUPERSEDED = "superseded"      # replaced by a newer plan of the same goal
 
 
 class PlanTaskStatus(StrEnum):

@@ -33,6 +33,7 @@ from pai.security.guards.llm_guard import PromptGuard
 from pai.security.guards.plugin_guard import PluginGuard
 from pai.storage.database import Database, create_database
 from pai.storage.repositories.chat import ChatRepository
+from pai.storage.repositories.plan import PlanRepository
 from pai.storage.repositories.task import TaskRepository
 from pai.tasks.models import TaskRetryPolicy
 from pai.api.admin.history import AdminHistory
@@ -336,6 +337,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         plugin_guard=plugin_guard,
         prompt_guard=prompt_guard,
         orchestrator_config=config.orchestration,
+        plan_repo=PlanRepository(session_factory=database.sessionmaker),
     )
 
     orchestrator.session_summarizer = session_summarizer

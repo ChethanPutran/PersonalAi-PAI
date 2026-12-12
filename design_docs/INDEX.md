@@ -65,6 +65,7 @@
 | PAI-ORCH-017 | [Deterministic Plan Checks](01_orchestration/dag_planner/plan_checks.md) | Approved | Implemented |
 | PAI-ORCH-018 | [Staged Planning](01_orchestration/dag_planner/staged_planning.md) | Approved | Implemented, off by default (verified against fakes) |
 | PAI-ORCH-019 | [Failure Classification](01_orchestration/execution_engine/failure_classification.md) | Approved | Implemented (classification, retry decision, backoff; other recovery actions recorded only) |
+| PAI-ORCH-020 | [Plan Persistence](01_orchestration/execution_engine/plan_persistence.md) | Approved | Implemented (record, interrupted sweep, read API) |
 | PAI-ORCH-016 | [Resource-Aware Routing (shadow-mode scorer)](01_orchestration/resource_aware_routing.md) | Approved | Shadow only (routing unchanged) |
 
 ### 02 Plugin System

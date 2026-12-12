@@ -20,7 +20,8 @@ from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, TOOL_DATA, USER_PRO
 from pai.llm.context_window import PromptTooLarge
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.notifications.push_service import PushService
-from pai.planning.models import TaskSpec
+from pai.planning.models import Plan, TaskSpec
+from pai.plans.record import plan_row
 from pai.plugins.store import PluginArtifactStore
 from pai.prompts.registry import PromptRegistry
 from pai.prompts.registry import PromptRegistry
@@ -162,7 +163,7 @@ class TaskOrchestrator(Manager):
         command_registry: Optional[CommandRegistry] = None,
         prompt_guard: PromptGuard, 
         orchestrator_config: OrchestratorConfig = OrchestratorConfig(),
-        
+        plan_repo: Optional[Any] = None,           # storage.repositories.plan.PlanRepository; None = plans are not persisted
 
     ):
         super().__init__(event_bus=event_bus)
@@ -187,6 +188,7 @@ class TaskOrchestrator(Manager):
         self.device_selector = device_selector
         self.dag_scheduler = dag_scheduler
         self.chat_repo = chat_repo
+        self.plan_repo = plan_repo
         self.push_service = push_service
         self.prompts = prompt_registry
         self.prompt_tracker = prompt_tracker
@@ -281,6 +283,7 @@ class TaskOrchestrator(Manager):
                 )
                 raise
 
+        await self._sweep_interrupted_plans()
         self._initialized = True
         logger.info(
             "TaskOrchestrator initialized ({} components ready)",
@@ -669,7 +672,8 @@ class TaskOrchestrator(Manager):
                     stage += 1
                     plan, task_specs, result = await self._run_next_stage(
                         goal=planning_goal, planning_context=planning_context, previous=result,
-                        stage=stage, context=execution_context, reply_sink=reply_sink)
+                        stage=stage, context=execution_context, reply_sink=reply_sink,
+                        parent_plan_id=self._get_id(plan))
                 exec_span.set_attribute(
                     "status", result.get("status", "unknown"),
                 )
@@ -752,6 +756,63 @@ class TaskOrchestrator(Manager):
     # =============================================================
 
     async def _execute_plan(
+        self,
+        *,
+        plan: Any,
+        task_specs: list[TaskSpec],
+        context: ExecutionContext,
+        reply_sink: Optional[ReplySink] = None,
+        stage: int = 1,
+        carried: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Run a plan and keep a record of it (``plans`` table): written before the first step and closed after the
+        last, so a plan that was running when the process died shows as ``interrupted`` and not as running forever."""
+        await self._record_plan_started(plan, context, stage)
+        try:
+            result = await self._execute_plan_body(
+                plan=plan, task_specs=task_specs, context=context, reply_sink=reply_sink, stage=stage, carried=carried)
+        except asyncio.CancelledError:
+            await self._record_plan_ended(plan, "interrupted", None)
+            raise
+        except Exception:
+            await self._record_plan_ended(plan, "failed", None)
+            raise
+        await self._record_plan_ended(plan, "completed" if result.get("status") == "completed" else "failed", result)
+        return result
+
+    async def _record_plan_started(self, plan: Any, context: ExecutionContext, stage: int) -> None:
+        if self.plan_repo is None or not isinstance(plan, Plan):
+            return
+        try:
+            meta = plan.metadata or {}
+            await self.plan_repo.create(plan_row(
+                plan, goal_id=context.request_id, user_id=context.user_id, session_id=context.session_id,
+                stage=stage, parent_plan_id=meta.get("parent_plan_id"), kind="initial" if stage <= 1 else "stage"))
+        except Exception as exc:                  # bookkeeping must never fail the request
+            logger.warning("Could not record plan {}: {}", self._get_id(plan), exc)
+
+    async def _record_plan_ended(self, plan: Any, status: str, result: Optional[Dict[str, Any]]) -> None:
+        if self.plan_repo is None:
+            return
+        try:
+            outcome = None if result is None else {
+                "completed": list(result.get("completed") or []), "failed": list(result.get("failed") or [])}
+            await self.plan_repo.set_status(self._get_id(plan), status, outcome)
+        except Exception as exc:
+            logger.warning("Could not close the record of plan {}: {}", self._get_id(plan), exc)
+
+    async def _sweep_interrupted_plans(self) -> None:
+        """At startup a plan still marked running belongs to a process that no longer exists."""
+        if self.plan_repo is None:
+            return
+        try:
+            n = await self.plan_repo.mark_live_interrupted()
+            if n:
+                logger.warning("{} plan(s) were running when the server stopped: marked interrupted", n)
+        except Exception as exc:
+            logger.warning("Could not sweep interrupted plans: {}", exc)
+
+    async def _execute_plan_body(
         self,
         *,
         plan: Any,
@@ -924,7 +985,8 @@ class TaskOrchestrator(Manager):
         return result
 
     async def _run_next_stage(self, *, goal: str, planning_context: Dict[str, Any], previous: Dict[str, Any],
-                              stage: int, context: ExecutionContext, reply_sink: Optional[ReplySink] = None):
+                              stage: int, context: ExecutionContext, reply_sink: Optional[ReplySink] = None,
+                              parent_plan_id: Optional[str] = None):
         """Plan the rest of the goal from what the previous stage returned, then run it (planning/staging.py).
 
         The results reach the planner as a bounded data block. If any came from content an outsider may have written,
@@ -951,6 +1013,8 @@ class TaskOrchestrator(Manager):
                 logger.warning("Staged planning: stage {} could not be planned: {}", stage, exc)
                 span.set_error(f"stage_plan_failed: {exc}")
                 plan = self.planner.chat_only_plan(goal, planning_context)
+            if parent_plan_id and isinstance(plan, Plan):
+                plan.metadata["parent_plan_id"] = parent_plan_id          # kept on the plan's record (pai.plans)
             span.set_attribute("plan_id", plan.id)
             span.set_attribute("task_count", len(plan.tasks))
             span.set_attribute("plan", plan_view(plan))
