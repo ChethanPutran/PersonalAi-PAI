@@ -11,7 +11,7 @@ from pai.orchestration.capability_router import (
     CapabilityRouter,
     CapabilityTarget,
 )
-from pai.orchestration.resource_scoring import ShadowLog, score_candidates
+from pai.orchestration.resource_scoring import ACT_MARGIN, ShadowLog, score_candidates
 
 
 class DeviceSelector(Lifecycle):
@@ -56,6 +56,7 @@ class DeviceSelector(Lifecycle):
         preferred_device: Optional[str] = None,
         targets: List[CapabilityTarget] = [],
         requester_device: Optional[str] = None,
+        needs_gpu: bool = False,
     ) -> CapabilityTarget:
         """Choose a target for capability.
 
@@ -102,7 +103,10 @@ class DeviceSelector(Lifecycle):
                 },
             )
             span.set_attribute("candidate_count", len(targets))
-            self._shadow(span, task_spec, capability, targets, chosen, preferred_device, requester_device)
+            better = self._shadow(span, task_spec, capability, targets, chosen, preferred_device, requester_device,
+                                  needs_gpu)
+            if better is not None:                 # resource_routing: on, and the figures clearly favour another target
+                chosen = better
 
             logger.debug(
                 "DeviceSelector: {} → device={} executor={} (plugin={}, "
@@ -129,36 +133,54 @@ class DeviceSelector(Lifecycle):
             return 0
 
     def _shadow(self, span: Any, task_spec: Any, capability: str, targets: List[CapabilityTarget],
-                chosen: CapabilityTarget, preferred_device: Optional[str], requester_device: Optional[str]) -> None:
-        """Score the candidates and record the scorer's pick beside the router's. Pure bookkeeping: any failure is
-        swallowed, and the caller's choice is already made and is never touched."""
-        if self.resource_routing != "shadow":
-            return
+                chosen: CapabilityTarget, preferred_device: Optional[str], requester_device: Optional[str],
+                needs_gpu: bool = False) -> Optional[CapabilityTarget]:
+        """Score the candidates and record the scorer's pick beside the router's. Pure bookkeeping in ``shadow`` mode:
+        any failure is swallowed and the caller's choice is never touched.
+
+        In ``on`` mode it may return ANOTHER of the offered targets: only on a free choice (two or more devices, none
+        pinned), only when the scorer's best has fresh data and scores at least ``ACT_MARGIN`` better than the router's
+        pick. It never returns a target that was not offered and never excludes one."""
+        if self.resource_routing not in ("shadow", "on"):
+            return None
         try:
             self.shadow.count("total")
             device_ids = [t.device_id for t in targets if getattr(t, "requires_device", True)]
             if len(set(device_ids)) < 2:
                 self.shadow.count("single_target")
                 span.set_attribute("shadow", {"skipped": "single_target"})
-                return
+                return None
             if preferred_device:
                 self.shadow.count("pinned")                    # a pinned device is not a free choice
                 span.set_attribute("shadow", {"skipped": "pinned"})
-                return
+                return None
             svc = self.resources
             samples = {d: (svc.latest(d) if svc is not None else None) for d in set(device_ids)}
             scored = score_candidates(device_ids, samples, {d: self._in_flight(d) for d in set(device_ids)},
-                                      requester_device)
+                                      requester_device, needs_gpu=needs_gpu)
             rec = self.shadow.record(str(getattr(task_spec, "id", "") or id(task_spec)), capability, scored,
                                      chosen.device_id)
+            replacement = None
+            if self.resource_routing == "on":
+                by_id = {x.device_id: x for x in scored}
+                best, mine = scored[0], by_id.get(chosen.device_id)
+                # both need fresh data: a device that reported nothing is unknown, not worse
+                if (mine is not None and best.device_id != chosen.device_id and not best.no_data and not mine.no_data
+                        and best.score - mine.score >= ACT_MARGIN):
+                    replacement = next((t for t in targets if t.device_id == best.device_id), None)
+                    if replacement is not None:
+                        rec["acted"] = True
+                        self.shadow.count("acted")
             span.set_attribute("shadow", {k: rec[k] for k in
-                                          ("router_pick", "shadow_pick", "agrees", "stressed_choice", "candidates")})
+                                          ("router_pick", "shadow_pick", "agrees", "stressed_choice", "acted", "candidates")})
+            return replacement
         except Exception as exc:                               # never let bookkeeping touch routing
             logger.debug("DeviceSelector shadow scoring failed: {}", exc)
+            return None
 
     def note_outcome(self, task_spec_id: str, result: Any, duration_ms: Optional[float] = None) -> None:
         """Attach how a scored task ended to its shadow record (best effort, silent)."""
-        if self.resource_routing != "shadow":
+        if self.resource_routing not in ("shadow", "on"):
             return
         try:
             if isinstance(result, dict):

@@ -33,9 +33,11 @@ class OrchestratorConfig(BaseModel):
     task_references: bool = Field(default=False)
     # Resource-aware routing (design_docs/01_orchestration/resource_aware_routing.md). "shadow": when two or more devices
     # could run a capability, score them from their reported CPU/memory/battery/network and RECORD what the scorer would
-    # pick next to the router's pick (trace + GET /system/routing/shadow); routing itself is never changed. "off": nothing.
-    # Restart to apply.
-    resource_routing: Literal["off", "shadow"] = Field(default="off")
+    # pick next to the router's pick (trace + GET /system/routing/shadow); routing itself is never changed. "on": the same,
+    # and on a free choice (two or more devices, none pinned) the scorer's pick replaces the router's when it has fresh data
+    # and scores clearly better (resource_scoring.ACT_MARGIN); a capability that declares needsGpu also weighs the GPUs. It
+    # never excludes a device and never leaves the offered targets. "off": nothing. Restart to apply.
+    resource_routing: Literal["off", "shadow", "on"] = Field(default="off")
     # With task_references on: when a task that takes a file from an earlier task runs on another device than the one
     # that made it, copy the file there through the transfer relay first (the user approves the copy like any
     # transfer.send). Off = such a task fails with reference_needs_transfer. Off by default.

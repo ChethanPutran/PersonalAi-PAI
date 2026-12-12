@@ -755,3 +755,30 @@ async def test_a_recovered_task_whose_device_is_connected_is_sent_at_once(rig):
         if (await tm2.get(task_id)).status == TaskStatus.COMPLETED: break
     await dev.close()
     assert (await tm2.get(task_id)).status == TaskStatus.COMPLETED and len(dev.invokes) == 1
+
+
+async def test_a_gpu_capability_asks_the_selector_for_a_gpu_and_others_do_not(rig):
+    from types import SimpleNamespace
+    seen = []
+
+    class Spy:
+        def is_initialized(self): return True
+        async def select(self, **kw):
+            seen.append(sorted(k for k in kw if k == "needs_gpu"))
+            from rig import CapabilityTarget
+            return CapabilityTarget(capability=kw["capability"], plugin_id="p1", device_id="dev-1",
+                                    executor_id="device_executor", device_type="android", requires_device=True)
+    from rig import FakeResolver
+    for with_gpu in (True, False):
+        class R(FakeResolver):
+            async def resolve(self, spec, user_id):
+                r = await super().resolve(spec, user_id)
+                cap = SimpleNamespace(retryable=True, controls=None, postconditions=[], sideEffects=None, needsGpu=with_gpu)
+                r.plugin_manifest = SimpleNamespace(get_capability=lambda c: cap)
+                return r
+        dev = Device(rig, lambda n, f: ok(rig, f))
+        tm = await rig.make_tm(resolver=R())
+        tm.device_selector = Spy()
+        await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec(f"t{with_gpu}")], ctx(f"r{with_gpu}")), 10)
+        await asyncio.sleep(.1); await dev.close()
+    assert seen == [["needs_gpu"], []]

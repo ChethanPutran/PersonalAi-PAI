@@ -238,6 +238,9 @@ class CapabilitySpec(BaseModel):
     # What running it again does. `irreversible` (sends, deletes, buys...): when the outcome is UNKNOWN (a timeout, a
     # lost connection) it is never re-sent automatically. None = not declared = today's behaviour.
     sideEffects: Optional[SideEffects] = None
+    # The capability needs a GPU: where `orchestration.resource_routing` is `on`, devices that report a free GPU are
+    # preferred and devices that report none are penalized (never excluded). False = not declared.
+    needsGpu: bool = False
     parameters: ParametersSchema = Field(default_factory=ParametersSchema)
 
     @model_validator(mode="before")
