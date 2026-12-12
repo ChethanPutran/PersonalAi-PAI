@@ -3,8 +3,7 @@ Task scheduler for executors.
 """
 from __future__ import annotations
 
-import time
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict
 
 from loguru import logger
 
@@ -40,29 +39,9 @@ class ExecutorScheduler:
         self.device_manager = device_manager
         self._initialized = False
         self._running = False
-        self.queue: List[Tuple[Task,str]] = []  
 
         if register_defaults:
             self._register_default_executors()
-
-    # ------------------------------------------------------------------
-    # BUG FIX: normalize task inputs (TaskManager passes Task model, not dict)
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _as_dict(task: Any) -> Dict[str, Any]:
-        """Accept dicts, Task models, or anything with to_dict/model_dump."""
-        if task is None:
-            return {}
-        if isinstance(task, dict):
-            return task
-        if hasattr(task, "model_dump"):
-            return task.model_dump()
-        if hasattr(task, "to_dict"):
-            return task.to_dict()
-        if hasattr(task, "__dict__"):
-            return dict(task.__dict__)
-        return {}
 
     # ------------------------------------------------------------------
     # Registration
@@ -196,73 +175,6 @@ class ExecutorScheduler:
         )
 
            
-    def queue_task(self, task: Any, executor_id: str) -> None:
-        """
-        Queue a task for later execution.
-        """
-        self.queue.append((task, executor_id))
-        logger.info("Task {} queued for executor {}", task.id, executor_id)
-
-
-    async def run_queued_tasks(self) -> None:
-        """
-        Run all queued tasks.
-        """
-        while True:
-            while self.queue:
-                task, executor_id = self.queue.pop(0)
-                logger.info("Running queued task {} for executor {}", task.id, executor_id)
-                # Here you would typically call schedule_task or execute_task
-                # For simplicity, we just log the action
-                # In a real implementation, you might want to await schedule_task
-
-                # try to check if the executor is available
-                # If executor is available, schedule the task; otherwise, re-queue it
-                executor = self.manager.get(executor_id)
-                if executor and executor.is_available():
-                    async with get_tracer().span(
-                        "executor_scheduler.execute_task",
-                        task_id=task.id,
-                        executor_id=executor_id,
-                    ) as span:
-                        t0 = time.perf_counter()
-                        try:
-                            task.mark_running()
-                            result = await executor.execute_task(task)
-                            task.mark_completed(result=result)
-
-                            logger.info(
-                                "Task {} executed by executor {}: {}",
-                                task.id, executor_id, result
-                            )
-
-                            # Executors already return a structured result.
-                            # Preserve it rather than wrapping it multiple times.
-                            duration_ms = (time.perf_counter() - t0) * 1000
-            
-                            span.set_attribute("duration_ms", round(duration_ms, 1))
-                            span.set_attribute(
-                                "status",
-                                (result or {}).get("status", "completed")
-                                if isinstance(result, dict)
-                                else "completed",
-                            )
-            
-                        except Exception as exc:
-                            duration_ms = (time.perf_counter() - t0) * 1000
-                            logger.exception("Executor failed: {}", executor_id)
-                            span.set_error(f"{type(exc).__name__}: {exc}")
-                            span.set_attribute("duration_ms", round(duration_ms, 1))
-                            task.mark_failed(error=str(exc))  # Mark the task as failed
-                    
-                else:
-                    self.queue.append((task, executor_id))
-                    logger.info("Re-queuing task {} for executor {}", task.id, executor_id)
-
-    # ------------------------------------------------------------------
-    # Queries
-    # ------------------------------------------------------------------
-
     def get_executor(self, executor_name: str):
         return self.manager.get(executor_name)
 
@@ -294,7 +206,6 @@ class ExecutorScheduler:
             logger.info("ExecutorScheduler stopped")
 
     async def shutdown(self) -> None:
-        # TODO: Save state of queued tasks to disk or database for recovery on restart
         tracer = get_tracer()
         async with tracer.span("executor_scheduler.shutdown"):
             await self.manager.shutdown_all()
@@ -302,25 +213,6 @@ class ExecutorScheduler:
             self._initialized = False
             logger.info("ExecutorScheduler shutdown complete")
 
-    async def save_state(self) -> Dict[str, Any]:
-        """
-        Save the state of the scheduler, including queued tasks.
-        """
-        # TODO: Implement actual persistence logic (e.g., save to a database or file)
-        with get_tracer().span("executor_scheduler.save_state") as span:
-            span.set_attribute("queue_length", len(self.queue))
-            return {
-                "initialized": self._initialized,
-                "running": self._running,
-                "queue": [
-                    {
-                        "task": self._as_dict(task),
-                        "executor_id": executor_id,
-                    }
-                    for task, executor_id in self.queue
-                ],
-            }
-    
     @property
     def running(self) -> bool:
         return self._running

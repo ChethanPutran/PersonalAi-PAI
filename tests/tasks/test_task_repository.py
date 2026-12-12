@@ -35,26 +35,6 @@ async def test_list_filters(session_factory):
 
 
 @pytest.mark.asyncio
-async def test_recover_orphans(session_factory):
-    repo = TaskRepository(session_factory)
-    t = make("x")
-    await repo.create(t)
-
-    # Simulate crash mid-run: manually set RUNNING
-    t.mark_initialized(capability="x", device_id="d", executor_id="e")
-    t.mark_queued()
-    t.mark_running()
-    await repo.save(t)
-
-    recovered = await repo.recover_orphaned()
-    assert recovered == 1
-
-    reloaded = await repo.require(t.id)
-    assert reloaded.status == TaskStatus.FAILED
-    assert "Interrupted" in reloaded.error
-
-
-@pytest.mark.asyncio
 async def test_new_fields_roundtrip_and_tokens_are_never_persisted(session_factory):
     repo = TaskRepository(session_factory)
     t = make(

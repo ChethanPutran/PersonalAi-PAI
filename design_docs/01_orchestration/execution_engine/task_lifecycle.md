@@ -42,7 +42,7 @@ Run (2026-12-11): `tests/tasks` plus the five integration files, all passed (see
 - A once-approved task asks again on every retry (F11, reproduced: 3 approvals, 3 attempts).
 - Cancel during backoff and recovery behave as documented (F14, F15 refuted as risks; `test_T5`).
 - `retry_count` on a spec is the budget and 0 means the default 3 (F17). `mark_retrying` clears result, error and `dispatched_at` (ISS-0003 as built).
-- `TaskRepository.recover_orphaned` is dead code (F16).
+- `TaskRepository.recover_orphaned` (dead code, F16) was deleted (ISS-0231); restart recovery is `TaskManager.recover_unfinished`.
 
 Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md); test mapping: [test_traceability.md](../test_traceability.md).
 
@@ -54,3 +54,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
 | 2026-12-12 | 1.2 | Idempotent create is serialized per key in `TaskManager.run` (`_creating`); the "not atomic" limitation is closed for one process | ISS-0140 |
 | 2026-12-12 | 1.3 | `TaskRepository.save` cannot move a task out of COMPLETED/CANCELLED (`StaleTaskWrite`); a late result after a cancel is dropped | ISS-0229 |
+| 2026-12-12 | 1.4 | Dead `recover_orphaned` removed | ISS-0231 |

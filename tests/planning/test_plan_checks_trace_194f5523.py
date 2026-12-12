@@ -103,7 +103,6 @@ def planner(dec):
     p.goal_decomposer = dec
     p.verifier = PlanVerifier(None)
     p.verifier.task_references = True
-    p.active_plans, p._plan_lock = {}, asyncio.Lock()
     async def _noop(*a, **k): return None
     p._publish = _noop
     return p

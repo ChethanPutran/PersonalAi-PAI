@@ -642,35 +642,6 @@ class TaskManager(Manager):
                 source_device_id=context.source_device_id,
             ) as auth_span:
 
-                # # 3. Normalize and validate arguments
-                # normalized_args = await self._validate_and_normalize_arguments(
-                #     task=task,
-                #     capability=resolution,
-                # )
-
-                # # 4. Build authorization request from trusted sources
-                # auth_request = await self.authorizer.build_request(
-                #     user_id=context.user_id,
-                #     plugin_id=resolution.plugin_id,
-                #     capability_id=resolution.capability,
-                #     manifest=resolution.manifest,
-                #     arguments=normalized_args,
-                #     device_id=target.device_id,
-                #     task_id=task_dict.get("id"),
-                #     session_id=context.session_id,
-                #     agent_id=context.agent_id,
-                #     execution_origin=context.execution_origin,
-                # )
-
-                # # 5. Evaluate authorization
-                # decision = await self.authorizer.evaluate(auth_request)
-
-                # # 6. Resolve approval or deny
-                # authorization = await self.authorizer.enforce(
-                #     request=auth_request,
-                #     decision=decision,
-                # )
-                            
                 authorization = None
                 if target.requires_device:
                     # Plugin capability — needs full device+plugin authorization.

@@ -120,7 +120,7 @@ Every layer opens a span: `executor_manager.*`, `executor_scheduler.schedule_tas
 
 ## 7. Known Limitations
 
-1. `ExecutorScheduler.queue_task` / `run_queued_tasks` / `save_state` have no callers (grep `src/`). `run_queued_tasks` is an infinite `while True` loop that, when the target executor is unavailable, re-appends the task and loops without any `await`, so if it were ever started with an unavailable executor it would spin the event loop. The `stop()` and `shutdown()` TODOs (wait for in-flight tasks, persist queue) are open.
+1. The unused `ExecutorScheduler` queue (`queue_task` / `run_queued_tasks` / `save_state`, with a busy-spinning loop) was deleted (ISS-0231). The `stop()` TODO (wait for in-flight tasks) is still open; persisting queued tasks is not needed, because `TaskManager` persists tasks itself.
 2. `ExecutorConfig` (`config/models/executor.py`: `host`, `port`, `executors` URLs, `max_concurrent_tasks`, `allow_*`) is stored by `ExecutorManager` and read nowhere; `app_context.py:219-226` carries a comment saying so. There is no concurrency cap on executors; `orchestration.max_concurrent_tasks` says "No effect. Use executor.max_concurrent_tasks" (`config/models/orchestration.py:45`), and `executor.max_concurrent_tasks` is not read either.
 3. `ExecutorManager.deliver_result` is not called by anything (`devices.py:630,645` call the `device_executor` directly).
 4. `BaseExecutor.invoke` is abstract, so every executor has to implement a method nothing in the task path calls (`DeviceExecutor.invoke` is dead; `ServerExecutor.invoke` sends a frame type `"task"` the device does not know; `BuiltinExecutor.invoke` raises). See ISS-0020.
@@ -137,3 +137,4 @@ Every layer opens a span: `executor_manager.*`, `executor_scheduler.schedule_tas
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
+| 2026-12-12 | 1.1 | Removed the unused scheduler queue | ISS-0231 |

@@ -72,7 +72,6 @@ def _planner(decomposer):
     p._event_bus = None
     p.goal_decomposer = decomposer
     p.verifier = PlanVerifier(None)
-    p.active_plans, p._plan_lock = {}, asyncio.Lock()
     async def _noop(*a, **k): return None
     p._publish = _noop
     return p

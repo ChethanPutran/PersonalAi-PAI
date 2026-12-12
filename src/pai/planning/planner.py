@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import time
 import uuid
 from datetime import datetime, timezone
@@ -89,8 +88,6 @@ class Planner(Lifecycle):
             prompt_guard=prompt_guard 
         )
         self.verifier = PlanVerifier(capability_router=capability_router)
-        self.active_plans: Dict[str, Plan] = {}
-        self._plan_lock = asyncio.Lock()
         self._initialized = False
 
     async def initialize(self) -> None:
@@ -99,7 +96,6 @@ class Planner(Lifecycle):
         logger.info("Planner initialized")
 
     async def shutdown(self) -> None:
-        self.active_plans.clear()
         await self.goal_decomposer.shutdown()
         self._initialized = False
         logger.info("Planner shutdown complete")
@@ -110,7 +106,6 @@ class Planner(Lifecycle):
     async def get_status(self, *, user_id: Optional[str] = None) -> Dict[str, Any]:
         return {
             "initialized": self._initialized,
-            "active_plans": len(self.active_plans),
         }
 
     def chat_only_plan(self, goal: str, context: Optional[Dict[str, Any]] = None) -> Plan:
@@ -285,8 +280,6 @@ class Planner(Lifecycle):
                 plan.metadata["corrections"] = [c.value for c in classify(corrections)]
             plan.status = PlanStatus.VERIFIED
             plan.updated_at = datetime.now(timezone.utc)
-            async with self._plan_lock:
-                self.active_plans[plan.id] = plan
 
             await self._publish("plan.created", {
                 "plan_id": plan.id,
@@ -439,53 +432,6 @@ class Planner(Lifecycle):
                 )
 
         return plan, verification
-
-    async def replan(
-        self,
-        plan_id: str,
-        feedback: Dict[str, Any],
-    ) -> Plan:
-        async with self._plan_lock:
-            plan = self.active_plans.get(plan_id)
-        if plan is None:
-            raise ValueError(f"Plan not found: {plan_id}")
-
-        tracer = get_tracer()
-        async with tracer.span(
-            "planner.replan",
-            original_plan_id=plan_id,
-            feedback_keys=list(feedback.keys()),
-        ):
-            context = {
-                **(plan.context or {}),
-                "previous_plan_id": plan.id,
-                "feedback": feedback,
-            }
-
-            new_plan = await self.create_plan(goal=plan.goal, context=context)
-            new_plan.status = PlanStatus.ADAPTED
-            new_plan.metadata["replanned_from"] = plan.id
-
-            self._emit("plan.replanned",
-                       {
-                           "original_plan_id": plan.id,
-                           "new_plan_id": new_plan.id
-                       })
-
-            return new_plan
-
-    async def get_plan(self, plan_id: str) -> Optional[Plan]:
-        async with self._plan_lock:
-            return self.active_plans.get(plan_id)
-
-    async def cancel_plan(self, plan_id: str) -> bool:
-        async with self._plan_lock:
-            plan = self.active_plans.get(plan_id)
-            if plan is None:
-                return False
-            plan.status = PlanStatus.CANCELLED
-            plan.updated_at = datetime.now(timezone.utc)
-        return True
 
     @staticmethod
     def _collapse_to_question(tasks: list[TaskSpec]) -> None:
