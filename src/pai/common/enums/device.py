@@ -88,6 +88,7 @@ class DeviceMessageType(StrEnum):
     RESULT = "result"                  # device  → backend
     CONTROL = "control"                # backend → device (pause/resume/cancel)
     CONTROL_ACK = "control_ack"        # device  → backend
+    DEVICE_TASKS = "device.tasks"      # device  → backend, after every (re)connect: what it is running / holds unsent
 
     # ── Events (device → backend) ──
     EVENT = "event"

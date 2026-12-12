@@ -710,6 +710,16 @@ async def dispatch_device_frame(
             # Tell the device it can forget this result, whether it was taken, was a repeat or came too late.
             await websocket.send_json({"type": "result_ack", "request_id": frame.request_id})
 
+    elif ftype == DeviceMessageType.DEVICE_TASKS.value:
+        # What the device is running / still holds after (re)connecting: stop waiting for what it no longer has.
+        extra = frame.model_extra or {}
+        device_executor = context.orchestrator.executor_manager.get("device_executor")
+        if device_executor is not None:
+            running, unsent = extra.get("running"), extra.get("unsent")
+            if isinstance(running, list) and isinstance(unsent, list):       # a malformed report changes nothing
+                device_executor.reconcile_device(
+                    device_id, [str(r) for r in running], [str(r) for r in unsent])
+
     elif ftype == DeviceMessageType.CONTROL_ACK.value:
         device_executor = context.orchestrator.executor_manager.get("device_executor")
         if device_executor is None or not device_executor.handle_control_ack(frame):
@@ -888,6 +898,9 @@ async def device_websocket(websocket: WebSocket, device_id: str):
         logger.info("Device connection attached: %s", device_id)
 
         me = await device_manager.get(device_id)
+        _device_executor = context.orchestrator.executor_manager.get("device_executor")
+        if _device_executor is not None:
+            _device_executor.note_connected(device_id)        # requests sent from now on follow this frame
         await websocket.send_json({
             "type": "connected",
             "device_id": device_id,

@@ -7,7 +7,7 @@ import sys
 import time
 import uuid
 from collections import OrderedDict
-from typing import Any, Awaitable, Callable, Dict, Optional
+from typing import Any, Awaitable, Callable, Dict, Iterable, Optional
 
 from loguru import logger
 
@@ -114,6 +114,11 @@ class DeviceExecutor(BaseExecutor):
         # request_id -> (task_id, device_id). Bounded; a late `result` frame for one of them goes to
         # ``late_result_handler(task_id, TaskResult)`` (TaskManager.accept_late_result) instead of being dropped.
         self._abandoned: "OrderedDict[str, tuple[str, str]]" = OrderedDict()
+        # request_id → when it was sent (monotonic) and device_id → when its current connection was accepted. A request
+        # sent BEFORE the device's current connection travelled on an older one: a device that reports its tasks after
+        # reconnecting and does not list it never got it, or lost it in a restart (see ``reconcile_device``).
+        self._sent_at: Dict[str, float] = {}
+        self._connected_at: Dict[str, float] = {}
         self.max_abandoned: int = 500
         self.late_result_handler: Optional[Callable[[str, TaskResult], Awaitable[Any]]] = None
         # (request_id, operation) → Future[DeviceFrame] for control acks
@@ -136,6 +141,37 @@ class DeviceExecutor(BaseExecutor):
     def in_flight_count(self, device_id: str) -> int:
         """Tasks sent to ``device_id`` that have not come back yet (the load PAI itself put there)."""
         return sum(1 for _, dev in self._in_flight.values() if dev == device_id)
+
+    def note_connected(self, device_id: str) -> None:
+        """The device's connection was just accepted (call before the ``connected`` frame is sent)."""
+        self._connected_at[device_id] = time.monotonic()
+
+    def reconcile_device(self, device_id: str, running: Iterable[str], unsent: Iterable[str]) -> int:
+        """A device that just (re)connected says what it is running (``running``) and which finished results it still
+        holds (``unsent``, resent right after). Every request we are still waiting on that was sent on an EARLIER
+        connection and is in neither list is not coming back: the device never received it, or restarted and lost it.
+        Fail those now instead of waiting out the timeout (a long-running task has none). The error is the same
+        "may or may not have run" one a disconnect gives, so a non-idempotent action is not retried blindly.
+        Returns how many requests were failed."""
+        known = set(running) | set(unsent)
+        since = self._connected_at.get(device_id)
+        if since is None:
+            return 0                    # we never saw this connection start: nothing can be told apart safely
+        failed = 0
+        for request_id, dev in list(self._in_flight.values()):
+            sent = self._sent_at.get(request_id)
+            fut = self._pending.get(request_id)
+            if dev != device_id or fut is None or fut.done() or sent is None:
+                continue
+            if request_id in known or sent >= since:
+                continue
+            fut.set_exception(DeviceDisconnectedError(
+                f"Device {device_id} reconnected and does not know this request; "
+                f"the action may or may not have run"))
+            failed += 1
+        if failed:
+            logger.warning("DeviceExecutor: failed {} task(s) the reconnected device {} no longer has", failed, device_id)
+        return failed
 
     def _device_disconnected(self, device_id: str) -> None:
         """Device manager hook: start the grace period for tasks waiting on this device."""
@@ -479,6 +515,7 @@ class DeviceExecutor(BaseExecutor):
             t_sent = time.perf_counter()
             try:
                 self.device_manager.note_activity(device_id)
+                self._sent_at[request_id] = time.monotonic()
                 await self.device_manager.send(device_id, payload, **({"plugin": task.plugin} if task.plugin else {}))
 
                 if timeout is not None:
@@ -513,6 +550,7 @@ class DeviceExecutor(BaseExecutor):
                 task_result.error = str(exc)
             finally:
                 self._pending.pop(request_id, None)
+                self._sent_at.pop(request_id, None)
                 if task_id:
                     self._in_flight.pop(task_id, None)
                     if not answered and not isinstance(sys.exc_info()[1], asyncio.CancelledError):

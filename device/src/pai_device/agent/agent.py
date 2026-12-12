@@ -503,6 +503,7 @@ class DeviceAgent:
             logger.info("WS handshake complete for %s", self.device_id)
             self._apply_remote_access(message.get("remote_access"))
             await self._apply_device_switches(message.get("device_switches"))
+            await self._report_tasks()
             self._background.append(asyncio.create_task(self._sync_plugin_configs()))
             if not self._index_ok_once:
                 self._index_wake.set()
@@ -1138,6 +1139,20 @@ class DeviceAgent:
         except Exception as exc:
             logger.warning("Could not send result of %s (%s): %s", frame.get("request_id"), exc,
                            "kept to resend after reconnect" if kept else "NOT kept")
+
+    async def _report_tasks(self) -> None:
+        """Tell the backend what this device is running and which finished results it still holds, after every
+        (re)connect. The backend stops waiting for requests it sent earlier that are in neither list (this device
+        restarted and lost them, or never got them) instead of waiting out their timeout."""
+        try:
+            await self.ws.send({
+                "type": "device.tasks",
+                "device_id": self.device_id,
+                "running": sorted(self._invokes),
+                "unsent": sorted(str(f.get("request_id")) for f in self.outbox.pending() if f.get("request_id")),
+            })
+        except Exception as exc:
+            logger.warning("Could not report running tasks: %s", exc)
 
     async def _flush_outbox(self) -> None:
         """Resend every result the backend has not acknowledged (marked ``late``). A file goes only when its

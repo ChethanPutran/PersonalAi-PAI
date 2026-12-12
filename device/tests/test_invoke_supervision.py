@@ -239,3 +239,22 @@ async def test_the_same_request_id_twice_runs_once(agent):
     agent.plugins.gate.set()
     await agent._drain_invokes()
     assert agent.plugins.runs == 1
+
+
+# ---- after every (re)connect the device says what it is running and holds unsent ------------------------------------
+
+@pytest.mark.asyncio
+async def test_the_connected_frame_is_answered_with_what_is_running_and_what_is_unsent(agent):
+    agent.plugins = Plugins()
+    agent.plugins.mode = "hold"
+    await agent._handle_ws_message(invoke("run1", "k1"))
+    await agent.plugins.started.wait()
+    agent.outbox.save({"type": "result", "request_id": "done1", "result": {"ok": True}})
+    agent._sync_plugin_configs = lambda: asyncio.sleep(0)         # not what this test is about
+    await agent._handle_ws_message({"type": "connected"})
+    report = next(f for f in agent._sent if f["type"] == "device.tasks")
+    assert report["running"] == ["run1"] and report["unsent"] == ["done1"]
+    agent.plugins.gate.set()
+    await agent._drain_invokes()
+    for t in list(agent._background):
+        t.cancel()
