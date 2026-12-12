@@ -1,5 +1,6 @@
 """Staged planning: plan.continue, the stage digest, the taint rule and the orchestrator's second stage (no model)."""
 import asyncio
+import dataclasses
 from types import SimpleNamespace
 
 from pai.config.models.prompts import PromptRegistryConfig
@@ -137,3 +138,13 @@ def test_if_the_second_stage_cannot_be_planned_the_user_still_gets_a_reply_from_
     new_plan, tasks, result = run_stage(planner, executed)
     assert new_plan.id == "plan_chat" and [t.capability for t in tasks] == ["chat.reply"]
     assert executed[0]["carried"] is FIRST
+
+
+def test_runtime_task_keys_are_per_stage_and_stage_one_keeps_the_original_form():
+    from pai.common.enums.permission import Origin
+    from pai.orchestration.execution_context import ExecutionContext
+    c1 = ExecutionContext(user_id="u", session_id="s", origin=Origin.USER_DIRECT, request_id="req")
+    c2 = dataclasses.replace(c1, stage=2)
+    assert c1.task_key("task_1") == "req:task_1"                    # unchanged: recovery and old rows still match
+    assert c2.task_key("task_1") == "req:s2:task_1" != c1.task_key("task_1")
+    assert c2.task_key_prefix.startswith(c1.task_key_prefix)
