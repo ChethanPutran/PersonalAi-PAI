@@ -5,8 +5,11 @@
     .venv/bin/python scripts/run_tests_parallel.py -j 12        # more processes
     .venv/bin/python scripts/run_tests_parallel.py tests/planning tests/tasks   # only these directories
     .venv/bin/python scripts/run_tests_parallel.py --skip-leaks # leave tests/leaks out
+    .venv/bin/python scripts/run_tests_parallel.py --xdist 4    # ALSO split each directory over 4 xdist workers
 
-Why not pytest-xdist: it is not a project dependency, and splitting by directory needs nothing installed.
+Splitting by directory needs nothing but pytest. pytest-xdist (a dev dependency) is optional on top: `--xdist N`
+adds `-n N` to every directory except tests/leaks, which must never run under xdist. Do not combine a big `-j` with
+a big `--xdist` on a small machine: that is jobs x workers processes.
 
 What it does for you:
   * the slowest-looking directories start first (most test files), so the run does not end on one long straggler;
@@ -122,6 +125,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("-j", "--jobs", type=int, default=min(8, max(2, (os.cpu_count() or 4) // 2)),
                     help="pytest processes at once (default: half the cores, at most 8)")
     ap.add_argument("--skip-leaks", action="store_true", help="do not run tests/leaks at the end")
+    ap.add_argument("--xdist", type=int, default=0, metavar="N",
+                    help="also run each directory (not tests/leaks) on N pytest-xdist workers (default: off)")
     ap.add_argument("--log-dir", type=Path, help="where each directory's log goes (default: a temp folder)")
     ap.add_argument("--pytest-arg", action="append", default=[], metavar="ARG",
                     help="extra argument for every pytest process (repeatable), e.g. --pytest-arg=-x")
@@ -135,13 +140,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     log_dir = args.log_dir or Path(tempfile.mkdtemp(prefix="pai-tests-"))
     log_dir.mkdir(parents=True, exist_ok=True)
     env = child_env()
+    split = ["-n", str(args.xdist)] if args.xdist > 0 else []
 
     print(f"{len(todo)} test directories, {args.jobs} at a time"
           f"{', then tests/leaks alone' if leaks else ''}; logs in {log_dir}", flush=True)
     started = time.monotonic()
     results: List[DirResult] = []
     with cf.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        for r in cf.as_completed([pool.submit(run_one, p, log_dir, env, args.pytest_arg) for p in todo]):
+        for r in cf.as_completed([pool.submit(run_one, p, log_dir, env, [*split, *args.pytest_arg]) for p in todo]):
             res = r.result()
             results.append(res)
             print(describe(res), flush=True)
