@@ -209,47 +209,7 @@ class TaskRepository:
             await session.commit()
 
     # ------------------------------------------------------------------
-    # Startup recovery — resolve tasks left RUNNING/QUEUED by a crash
-    # ------------------------------------------------------------------
-
-    async def recover_orphaned(
-        self,
-        reason: str = "Interrupted by server restart",
-    ) -> int:
-        """Mark tasks stuck in transient states as FAILED.
-
-        Without this, a crash mid-run leaves tasks in RUNNING/QUEUED
-        forever — the Tasks UI shows them as live and cancel/pause
-        attempt to talk to a device that's no longer executing them.
-        Called once from TaskManager._on_initialize.
-        """
-        transient = (TaskStatus.RUNNING.value, TaskStatus.QUEUED.value)
-        now = datetime.now(timezone.utc)
-        recovered = 0
-
-        async with self.session_factory() as session:
-            stmt = select(TaskModel).where(TaskModel.status.in_(transient))
-            rows = (await session.execute(stmt)).scalars().all()
-
-            for row in rows:
-                task = self._row_to_task(row)
-                if task.terminal:
-                    continue
-                task.mark_failed(reason)
-                row.status = task.status.value
-                row.payload = task.to_dict()
-                row.updated_at = now
-                recovered += 1
-
-            await session.commit()
-
-        if recovered:
-            logger.warning(
-                "TaskRepository: recovered %d orphaned task(s) — %s",
-                recovered, reason,
-            )
-        return recovered
-
+    # Row <-> Task
     # ------------------------------------------------------------------
 
     @staticmethod

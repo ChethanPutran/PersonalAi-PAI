@@ -122,3 +122,14 @@ def test_every_result_says_which_capability_it_belongs_to_even_when_skipped():
     dumped = {(r.model_dump(mode="json").get("capability")) for r in out.results}
     assert dumped == {"files.write", "browser.navigate"}
     assert any(getattr(r, "spec_id", None) == "a" for r in out.results)
+
+
+def test_a_task_spec_read_back_from_a_dict_keeps_the_dataclass_retry_default():
+    """from_dict used to default retry_count to 0 while the dataclass says 3: a spec without the key changed meaning."""
+    from pai.planning.models import TaskSpec
+    d = TaskSpec(id="a", name="a", input="", type="one_shot", capability="notification.send").to_dict()
+    assert TaskSpec.from_dict(d).retry_count == d["retry_count"] == 3
+    d.pop("retry_count")
+    assert TaskSpec.from_dict(d).retry_count == 3
+    d["retry_count"] = 0
+    assert TaskSpec.from_dict(d).retry_count == 0                       # an explicit 0 still means 0

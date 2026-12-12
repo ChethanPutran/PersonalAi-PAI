@@ -122,7 +122,6 @@ class _Decomposer:
 def _planner(decomposer):
     p = Planner.__new__(Planner)
     p._event_bus, p.goal_decomposer, p.verifier = None, decomposer, PlanVerifier(None)
-    p.active_plans, p._plan_lock = {}, asyncio.Lock()
     return p
 
 

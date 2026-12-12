@@ -22,7 +22,6 @@ class PlanStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
-    ADAPTED = "adapted"
 
 
 class PlanTaskStatus(StrEnum):
@@ -116,7 +115,7 @@ class TaskSpec:
             preferred_device=data.get("preferred_device"),
             depends_on=list(data.get("depends_on", [])),
             timeout=data.get("timeout", 10),
-            retry_count=int(data.get("retry_count", 0)),
+            retry_count=int(data.get("retry_count", cls.retry_count)),
             metadata=dict(data.get("metadata", {})),
             status=status,
         )

@@ -24,7 +24,7 @@ rejected up front.
 - **`TaskSpec`** (planner currency, deliberately not the runtime `Task`): `id`, `capability`, `parameters`, `depends_on`, `timeout` (default 10 s), `retry_count`, `preferred_device`, `metadata`, plus `requires_confirmation`, `confirmation_reason`, `retryable` filled from the capability manifest, never from model output. **`Plan`** holds specs, `task_map()` and `dependencies()`.
 - **`GoalDecomposer`**: renders the versioned prompt (`planning.goal_decomposition`, variables declared in `_meta.yaml`, checked at `initialize()`), calls the LLM through `PromptGuard`, normalizes the JSON (`_normalize_tasks`), fills manifest-derived fields, can raise `ClarificationNeeded`, `DeviceCannotDo`, `PlanValidationError`.
 - **Capability retrieval** (`orchestration.capability_retrieval`, default off; modes `keywords|llm|hybrid`): shows the planner only the matching capability families. Any failure shows the full list; a plan naming an unshown capability is re-planned with everything. Trace attributes on `decomposer.decompose`.
-- **`Planner`**: wraps decomposer + verifier, holds `active_plans`, offers `chat_only_plan` for the fast route.
+- **`Planner`**: wraps decomposer + verifier (it no longer keeps plans: `active_plans`, `replan`, `get_plan` and `cancel_plan` were dead and leaked, ISS-0231), offers `chat_only_plan` for the fast route.
 - **`PlanVerifier.verify`**: capabilities exist for the user, parameters match the schema, references legal (`_validate_references`; with `task_references` off any reference is an issue), coverage check (`coverage.py`: a deterministic "does the plan contain the kind of step the goal asks for" test), device suitability.
 - Confirmation is never taken from the plan: `requires_confirmation` is re-read from the manifest (security note in CLAUDE.md).
 
@@ -72,4 +72,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
 | 2026-12-11 | 1.2 | Deterministic plan checks (device parameters, notify limit, redundant listing, live-connection device list); `requires_confirmation` wording corrected | Trace 194f5523 |
 | 2026-12-11 | 1.3 | Device kinds: `device_hint.KINDS` is the one word->type table (mobile/smartphone/iphone = phone, laptop = desktop = computer); the DEVICES block also lists OFFLINE devices and the kinds with none online; `missing_device_kind` covers "notify/ping/text my mobile" with any tool step and asks instead of guessing (question names an offline device of that kind). Tests: `tests/planning/test_plan_checks_trace_194f5523.py`, `test_device_choice_and_replan.py` | Trace 6965c768: "notify my mobile" asked which device is the phone and offered the server |
-
+| 2026-12-12 | 1.4 | Planner no longer holds `active_plans`; `replan`/`get_plan`/`cancel_plan` removed | ISS-0231 |
