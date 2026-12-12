@@ -173,3 +173,47 @@ async def test_second_stage_task_with_the_same_id_is_executed_not_joined_to_the_
     await dev.close()
     assert s1.status == s2.status == "completed"
     assert len(dev.invokes) == 2, "stage 2 joined stage 1's task and never reached the device"
+
+class SilentDevice:
+    """A device that receives the invoke and never answers; records every frame it is sent."""
+    def __init__(self, rig):
+        self.rig, self.frames, self.stop = rig, [], asyncio.Event()
+        self.task = asyncio.create_task(fake_device(rig, self.handle, self.stop))
+    async def handle(self, frame):
+        f = frame_dict(frame)
+        self.frames.append(f)
+        if f["type"] == "control":
+            await device_sends(self.rig, type="control_ack", request_id=f["request_id"],
+                               operation=f["operation"], status="success")
+    async def close(self):
+        self.stop.set(); await self.task
+    def ops(self):
+        return [f["operation"] for f in self.frames if f["type"] == "control"]
+
+
+async def test_a_timed_out_device_task_is_cancelled_on_the_device(rig):
+    """The backend gives up after the timeout; the device must be told to stop, or a retry can repeat the action."""
+    dev = SilentDevice(rig)
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=0, base_delay_seconds=0.01))
+    out = await asyncio.wait_for(
+        DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("a", timeout=0.3)], ctx()), 10)
+    await asyncio.sleep(.2); await dev.close()
+    assert out.status == "failed"
+    assert [f["type"] for f in dev.frames].count("invoke") == 1
+    assert "cancel" in dev.ops(), f"device was never told to stop; frames: {[f['type'] for f in dev.frames]}"
+
+
+async def test_the_manager_deadline_runs_the_executor_cancel_before_giving_up(rig):
+    tm = await rig.make_tm()
+    told = []
+
+    async def on_timeout():
+        told.append(1)
+        raise RuntimeError("a failing cancel must not hide the timeout")
+
+    try:
+        await tm._run_pausable("t", asyncio.sleep(5), 0.1, on_timeout=on_timeout)
+        raise AssertionError("expected a timeout")
+    except asyncio.TimeoutError:
+        pass
+    assert told == [1]

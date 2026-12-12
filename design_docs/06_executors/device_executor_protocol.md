@@ -90,7 +90,7 @@ must correlate replies, turn device-side failures into honest `TaskResult`s, giv
 - `pause_task` / `resume_task` (`_send_control`, `device.py:171-213`): need an `_in_flight` entry; wait `control_ack_timeout = 5.0 s`; same truthiness. Without an ack `TaskManager` answers 409 `control_not_acknowledged` and leaves the task running (`tasks/manager.py:1414-1445`).
 - The ack is matched on `(request_id, operation)` (`handle_control_ack`, `device.py:215-221`); a frame without `operation` can never match.
 - Tested end to end with a fake device in `tests/integration/test_task_controls.py` (acked pause, unacknowledged pause leaves the task running, cancel outcome recorded).
-- The timeout path (deadline expired in `TaskManager._run_pausable`) cancels the awaiting coroutine, which removes the pending future; it does **not** send a `control` cancel to the device (needs verification of `_handle_failure`: no such call was found).
+- The timeout path: when the executor's own wait times out, `DeviceExecutor` calls `cancel_task` (a `control` cancel, ack wait up to `cancel_ack_timeout`) before it reports the failure; when the `TaskManager` deadline passes first, `_run_pausable` runs `_cancel_on_executor` through its `on_timeout` hook. Both are best effort (a failing or unacknowledged cancel never hides the timeout), so a retry may still meet a device that ignored the frame (ISS-0115, ISS-0139; ISS-0018 is the device-side dedupe).
 
 ### 4.5 Shutdown
 
@@ -118,3 +118,4 @@ Backend side Implemented. Evidence: the 469-test run listed in [executor_archite
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
+| 2026-12-12 | 1.1 | A timed-out task now sends the device a cancel (executor wait and manager deadline) | ISS-0115, ISS-0139 |

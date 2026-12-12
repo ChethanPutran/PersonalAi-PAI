@@ -385,6 +385,11 @@ class DeviceExecutor(BaseExecutor):
                 span.set_attribute("device_response", {"error": f"no reply from device within {timeout}s"})
                 task_result.success = False
                 task_result.error = f"Device {device_id} did not respond in {timeout}s"
+                # Giving up here does not stop the device: tell it to, so a retry (same idempotency key) or the
+                # user's next attempt does not repeat an action that is still running over there.
+                acked = await self.cancel_task(task_id) if task_id else False
+                span.set_attribute("cancel_sent_on_timeout", True)
+                span.set_attribute("cancel_acked", acked)
 
             except Exception as exc:
                 span.set_error(f"{type(exc).__name__}: {exc}")
