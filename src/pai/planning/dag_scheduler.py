@@ -51,6 +51,10 @@ class _DagRun:
     killed: bool = False
     interrupted: bool = False                         # the server is shutting down: the run is archived for recovery, not as killed
     paused: set = field(default_factory=set)          # spec ids whose task a user has paused (refreshed with the runtime ids)
+    # Another execute() of the SAME request id started while this one was live and took the registry slot: this run
+    # stays reachable behind it (see _register_run / _unregister_run).
+    shadowed: Optional["_DagRun"] = None
+    done: bool = False
 
     def init_nodes(self) -> None:
         for tid, spec in self.task_map.items():
@@ -230,7 +234,7 @@ class DAGScheduler(Lifecycle):
             tainted: set[str] = set()         # spec ids whose output may hold text an outsider wrote (planning/taint.py)
             run = _DagRun(context=context, task_map=task_map)
             skipped, started, results = run.skipped, run.started, run.results
-            self._runs[context.request_id] = run
+            self._register_run(run)
             run.init_nodes()
             semaphore = asyncio.Semaphore(self.max_concurrency)
             started_at = time.perf_counter()
@@ -415,7 +419,7 @@ class DAGScheduler(Lifecycle):
                 if run.interrupted and not run.killed:
                     finished.interrupted, finished.status = True, DagRunStatus.CANCELLED
                 self._history.append(finished)
-                self._runs.pop(context.request_id, None)
+                self._unregister_run(run)
                 self._persist(finished)
 
             elapsed_total_s = time.perf_counter() - started_at
@@ -832,6 +836,36 @@ class DAGScheduler(Lifecycle):
         if task_id is None:
             raise ValueError(f"Task has no 'id' field: {data}")
         return str(task_id)
+
+    def _register_run(self, run: _DagRun) -> None:
+        """Make ``run`` the live run of its request id; a live one already there stays reachable behind it."""
+        rid = run.context.request_id
+        previous = self._runs.get(rid)
+        run.shadowed = previous if previous is not None and not previous.done else None
+        self._runs[rid] = run
+
+    def _unregister_run(self, run: _DagRun) -> None:
+        """Remove ``run`` from the registry without touching another live run of the same request id.
+
+        ``_runs`` used to be a plain assignment and ``pop``: with two overlapping execute() calls the first to
+        finish removed the other's entry, and cancelling the still-running one answered NOT_FOUND."""
+        run.done = True
+        rid = run.context.request_id
+        current = self._runs.get(rid)
+        if current is run:
+            behind = run.shadowed
+            while behind is not None and behind.done:
+                behind = behind.shadowed
+            if behind is not None:
+                self._runs[rid] = behind
+            else:
+                self._runs.pop(rid, None)
+            return
+        node = current                                    # a newer run owns the slot: unlink this one behind it
+        while node is not None and node.shadowed is not run:
+            node = node.shadowed
+        if node is not None:
+            node.shadowed = run.shadowed
 
     @staticmethod
     def _detect_cycle(task_map: Dict[str, Any]) -> List[str]:

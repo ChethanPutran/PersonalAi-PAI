@@ -140,3 +140,50 @@ def test_duplicate_task_ids_are_refused_like_a_cycle_and_nothing_runs():
     with pytest.raises(RuntimeError, match="duplicate"):
         _run([_spec("a"), _spec("b"), _spec("a")], tm)
     assert tm.runs == []
+
+
+def test_overlapping_runs_with_one_request_id_do_not_remove_each_others_live_entry():
+    """_runs was a plain assignment and pop: the run that finished first removed the other run's entry, so the
+    admin's cancel/kill of the still-running one answered NOT_FOUND."""
+    async def go():
+        tm = FakeTaskManager({"fast": .05, "slow": .6, "mid": .3})
+        dag = DAGScheduler(event_bus=FakeBus(), task_manager=tm)
+        ctx = ExecutionContext(user_id="u", session_id="s", request_id="same-request")
+        slow = asyncio.create_task(dag.execute([_spec("slow")], ctx))
+        await asyncio.sleep(.05)
+        mid = asyncio.create_task(dag.execute([_spec("mid")], ctx))
+        await asyncio.sleep(.05)
+        assert set(dag._runs["same-request"].task_map) == {"mid"}          # the newest owns the slot
+        await dag.execute([_spec("fast")], ctx)                            # newest of all, ends first
+        after_fast = set(dag._runs["same-request"].task_map)               # ... and hands the slot back
+        await mid
+        after_mid = set(dag._runs["same-request"].task_map)                # the middle one is gone: slow is left
+        await slow
+        return after_fast, after_mid, dict(dag._runs)
+    after_fast, after_mid, left = asyncio.run(go())
+    assert after_fast == {"mid"} and after_mid == {"slow"}
+    assert left == {}                                                      # everything is cleaned up at the end
+
+
+def test_a_run_that_ends_while_a_newer_one_owns_the_slot_unlinks_itself():
+    async def go():
+        tm = FakeTaskManager({"old": .1, "new": .5})
+        dag = DAGScheduler(event_bus=FakeBus(), task_manager=tm)
+        ctx = ExecutionContext(user_id="u", session_id="s", request_id="r")
+        old = asyncio.create_task(dag.execute([_spec("old")], ctx))
+        await asyncio.sleep(.03)
+        new = asyncio.create_task(dag.execute([_spec("new")], ctx))
+        await old                                                          # the OLDER one finishes first
+        mid_state = set(dag._runs["r"].task_map), dag._runs["r"].shadowed
+        await new
+        return mid_state, dict(dag._runs)
+    (live, shadowed), left = asyncio.run(go())
+    assert live == {"new"} and shadowed is None and left == {}
+
+
+def test_a_single_run_still_leaves_no_entry_behind():
+    async def go():
+        dag = DAGScheduler(event_bus=FakeBus(), task_manager=FakeTaskManager())
+        await dag.execute([_spec("a")], ExecutionContext(user_id="u", session_id="s"))
+        return dag._runs
+    assert asyncio.run(go()) == {}
