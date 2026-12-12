@@ -11,6 +11,7 @@ actual plugins.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import ctypes
 import hashlib
 import importlib.util
@@ -412,8 +413,16 @@ class PythonPluginAdapter(PluginAdapter):
             raise RuntimeError("Plugin not started")
         async with self._lock:
             try:
-                result = self._plugin.invoke(capability, parameters)
-                # Support both sync and async invoke implementations.
+                call = self._plugin.invoke
+                if inspect.iscoroutinefunction(call):
+                    result = await call(capability, parameters)
+                else:
+                    # A synchronous ``invoke`` (the documented reference interface) must not run on the event
+                    # loop: it would stop heartbeats, pings, cancel frames and every other task for as long as it
+                    # runs (ISS-0256). A worker thread keeps the loop free; a cancel or time limit then abandons
+                    # the thread's result (a thread cannot be killed) instead of freezing the agent.
+                    result = await asyncio.to_thread(call, capability, parameters)
+                # A plain function may still hand back an awaitable.
                 if hasattr(result, "__await__"):
                     result = await result
             except asyncio.CancelledError:
