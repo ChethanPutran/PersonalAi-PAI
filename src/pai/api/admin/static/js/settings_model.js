@@ -54,6 +54,8 @@ export function resolve(schema, node) {
 
 function kindOf(schema, node) {
   if (node.__union) return { kind: 'json' };
+  // a string with a labelled list of usual values ([{value, label}]): a dropdown that also takes any other value ("Custom...")
+  if (node.type === 'string' && Array.isArray(node['x-choices']) && node['x-choices'].length) return { kind: 'choice', options: node['x-choices'] };
   if (Array.isArray(node.enum)) return { kind: node['x-open-enum'] ? 'combo' : 'enum', options: node.enum };   // open enum: any value is valid, the list is suggestions
   if (node.const !== undefined) return { kind: 'enum', options: [node.const] };
   switch (node.type) {
@@ -177,6 +179,7 @@ export function parseInput(field, raw) {
       try { return typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { fail(`not valid JSON: ${e.message}`); }
       return undefined;
     }
+    case 'choice':
     case 'combo':
     case 'string':
     default:

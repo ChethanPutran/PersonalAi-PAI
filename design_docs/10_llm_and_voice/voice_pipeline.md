@@ -151,6 +151,7 @@ did not change that: **no live provider session was run**.
 | 2026-12-12 | 1.6 | `pai-https` Caddy service in `compose.yaml` / `compose.dev.yaml` (`docker/Caddyfile`, `tls internal`, `default_sni` so IP URLs work, port 8443, `docs/https.md`) | Web chat voice needs a secure context; the site was opened over `http://<lan-ip>:8000` |
 | 2026-12-12 | 1.7 | A failed batch STT call (HTTP error, timeout) raises `VoiceProviderError`; the session emits `stt_failed` to the client; `voice.whisper.timeout_seconds` 30 -> 120; the Whisper model must be installed once (ISS-0223); `espeak` added to the backend image | Web chat showed "Listening…" forever when the speech server failed |
 | 2026-12-12 | 1.8 | Live captions for `whisper_server`: `OpenAIBatchSTT(partial_interval=...)` re-transcribes the buffer while the user talks and the web chat shows it in the status line; `voice.whisper.partial_interval_seconds` | Whisper gave no partial text, so the user saw only "Listening…" |
+| 2026-12-12 | 1.9 | `voice.piper_voice` is a labelled dropdown in admin Settings (`config/models/voice_catalog.py`: 21 checked Piper voices, male and female, US and British; schema key `x-choices`, editor kind `choice` with a "Custom name…" entry; any other name still validates and an unlisted current value shows as "(current)") | Changing the voice meant knowing Piper's file names |
 
 ## 8. Deep audit 2026-12-11
 

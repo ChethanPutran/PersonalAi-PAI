@@ -17,7 +17,7 @@ test('every section of the config appears and every leaf has a usable control', 
   const all = tree.flatMap((s) => leaves(s.children));
   assert.ok(all.length > 150, `only ${all.length} settings`);
   for (const f of all) {
-    assert.ok(['bool', 'int', 'number', 'string', 'enum', 'combo', 'multi', 'list', 'json', 'secret'].includes(f.kind), `${f.path}: ${f.kind}`);
+    assert.ok(['bool', 'int', 'number', 'string', 'enum', 'choice', 'combo', 'multi', 'list', 'json', 'secret'].includes(f.kind), `${f.path}: ${f.kind}`);
     if (f.kind === 'enum' || f.kind === 'multi') assert.ok(f.options.length > 0, `${f.path} has no options`);
   }
 });
@@ -31,6 +31,18 @@ test('enum settings are dropdowns with exactly the allowed values', needsSchema,
   assert.equal(byPath['prompts.guard.mode'] ? byPath['prompts.guard.mode'].kind : 'enum', 'enum');
   assert.equal(byPath['plugins.plugin_artifact_store'].kind, 'enum');
   assert.equal(byPath['devices.allowed_architectures']?.kind ?? 'multi', 'multi');
+});
+
+test('the Piper voice is a labelled dropdown that still accepts any other voice name', needsSchema, () => {
+  const tree = fieldsOf(real.schema, real.secret_paths);
+  const f = Object.fromEntries(tree.flatMap((s) => leaves(s.children)).map((x) => [x.path, x]))['voice.piper_voice'];
+  assert.equal(f.kind, 'choice');
+  const ids = f.options.map((o) => o.value);
+  assert.ok(ids.includes('en_US-ryan-medium') && ids.includes('en_US-lessac-medium'));
+  assert.ok(f.options.every((o) => o.label && /male|female/.test(o.label)));
+  assert.equal(parseInput(f, 'en_US-someone-new-medium'), 'en_US-someone-new-medium');   // not limited to the list
+  assert.equal(parseInput(f, 'en_US-ryan-high'), 'en_US-ryan-high');
+  assert.equal(toInput(f, 'en_US-ryan-high'), 'en_US-ryan-high');
 });
 
 test('a setting that accepts any model id is a free-text combo with suggestions, not a closed dropdown', needsSchema, () => {

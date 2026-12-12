@@ -1,0 +1,45 @@
+"""Piper voices offered in the admin Settings dropdown (``voice.piper_voice``).
+
+Names are checked against https://huggingface.co/rhasspy/piper-voices (the folders that exist for each speaker). The
+setting itself stays free text: any other name Piper publishes still works (the dropdown has a "Custom..." entry), and
+a voice that is not in this list is kept and shown as "(current)". Pure data: nothing here imports the voice runtime.
+"""
+from __future__ import annotations
+
+from typing import Dict, List, Tuple
+
+# (speaker, accent, gender, [qualities that exist], note)
+_SPEAKERS: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = (
+    ("en_US", "ryan", "Ryan", "male", ("high", "medium"), "clear, natural"),
+    ("en_US", "joe", "Joe", "male", ("medium",), ""),
+    ("en_US", "john", "John", "male", ("medium",), ""),
+    ("en_US", "bryce", "Bryce", "male", ("medium",), ""),
+    ("en_US", "norman", "Norman", "male", ("medium",), ""),
+    ("en_US", "sam", "Sam", "male", ("medium",), ""),
+    ("en_US", "kusal", "Kusal", "male", ("medium",), ""),
+    ("en_US", "hfc_male", "HFC", "male", ("medium",), ""),
+    ("en_US", "danny", "Danny", "male", ("low",), "lower quality"),
+    ("en_GB", "alan", "Alan", "male", ("medium",), ""),
+    ("en_GB", "northern_english_male", "Northern English", "male", ("medium",), ""),
+    ("en_US", "lessac", "Lessac", "female", ("high", "medium"), "default"),
+    ("en_US", "amy", "Amy", "female", ("medium",), ""),
+    ("en_US", "kathleen", "Kathleen", "female", ("medium",), ""),
+    ("en_US", "kristin", "Kristin", "female", ("medium",), ""),
+    ("en_US", "hfc_female", "HFC", "female", ("medium",), ""),
+    ("en_US", "ljspeech", "LJ Speech", "female", ("high", "medium"), ""),
+    ("en_GB", "alba", "Alba", "female", ("medium",), ""),
+    ("en_GB", "jenny_dioco", "Jenny", "female", ("medium",), ""),
+    ("en_GB", "cori", "Cori", "female", ("high", "medium"), ""),
+    ("en_GB", "southern_english_female", "Southern English", "female", ("low",), "lower quality"),
+)
+
+
+def piper_voice_choices() -> List[Dict[str, str]]:
+    """``[{"value": "en_US-ryan-high", "label": "Ryan, male, US English (high quality, clear, natural)"}, ...]``."""
+    out: List[Dict[str, str]] = []
+    for locale, speaker, name, gender, qualities, note in _SPEAKERS:
+        accent = "US English" if locale == "en_US" else "British English"
+        for q in qualities:
+            extra = ", ".join(x for x in (f"{q} quality", note) if x)
+            out.append({"value": f"{locale}-{speaker}-{q}", "label": f"{name}, {gender}, {accent} ({extra})"})
+    return out

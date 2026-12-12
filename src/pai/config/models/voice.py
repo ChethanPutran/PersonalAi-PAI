@@ -3,6 +3,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from pai.config.models.voice_catalog import piper_voice_choices
+
 
 class STTProviderName(StrEnum):
     AUTO = "auto"                         # OpenAI if an API key is available, else Vosk (free, local)
@@ -103,7 +105,8 @@ class VoiceConfig(BaseModel):
     models_dir: str = "./data/voice_models"
     auto_download_models: bool = True              # fetch missing models on first use
     vosk_model: str = "vosk-model-small-en-us-0.15"
-    piper_voice: str = "en_US-lessac-medium"
+    piper_voice: str = Field(default="en_US-lessac-medium", json_schema_extra={"x-choices": piper_voice_choices()})
+    #   ^ Piper voice (voice.tts: piper). The admin Settings dropdown lists voice_catalog.py; any other published name works too
 
     airouter: AIRouterVoiceConfig = Field(default_factory=AIRouterVoiceConfig)
     whisper: WhisperServerConfig = Field(default_factory=WhisperServerConfig)

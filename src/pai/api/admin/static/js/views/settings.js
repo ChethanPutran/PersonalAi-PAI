@@ -115,6 +115,21 @@ export async function mount(container, ctx) {
         orphan ? h('option', { value: String(cur), selected: true }, `${cur} (current)`) : null,
         f.options.map((o) => h('option', { value: String(o), selected: String(o) === String(cur) }, String(o))));
     }
+    if (f.kind === 'choice') {
+      const CUSTOM = '__custom__', known = f.options.map((o) => String(o.value));
+      const curS = cur === undefined || cur === null ? '' : String(cur);
+      const orphan = curS !== '' && !known.includes(curS);              // never show a different value than the real one
+      const text = h('input', { class: 'input', id: `${id}-custom`, value: curS, placeholder: 'a name the provider publishes, e.g. en_US-ryan-medium',
+        autocomplete: 'off', spellcheck: 'false', oninput: (e) => onValue(e.target.value) });
+      text.hidden = true;
+      const sel = h('select', { class: 'select', id, onchange: (e) => {
+        if (e.target.value === CUSTOM) { text.hidden = false; text.focus(); } else { text.hidden = true; onValue(e.target.value); } } },
+        f.nullable || curS === '' ? h('option', { value: '' }, '(not set)') : null,
+        orphan ? h('option', { value: curS, selected: true }, `${curS} (current)`) : null,
+        f.options.map((o) => h('option', { value: String(o.value), selected: String(o.value) === curS }, o.label)),
+        h('option', { value: CUSTOM }, 'Custom name…'));
+      return h('div', { class: 'choice' }, sel, text);
+    }
     if (f.kind === 'combo') return modelInput({ id, value: toInput(f, cur), options: f.options, onChange: onValue });
     if (f.path === 'llm_routes') return routesControl(id, cur, onValue);
     if (f.kind === 'bool') {
