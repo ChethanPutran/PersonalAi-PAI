@@ -703,7 +703,9 @@ async def dispatch_device_frame(
         logger.info("Result from %s: request_id=%s", device_id, frame.request_id)
         device_executor = context.orchestrator.executor_manager.get("device_executor")
         if device_executor is not None and frame.request_id:
-            device_executor.deliver_result(frame.request_id, frame)
+            if device_executor.late_result_handler is None:     # the executor is registered after the app context is built
+                device_executor.late_result_handler = context.orchestrator.task_manager.accept_late_result
+            device_executor.deliver_result(frame.request_id, frame, device_id=device_id)
 
     elif ftype == DeviceMessageType.CONTROL_ACK.value:
         device_executor = context.orchestrator.executor_manager.get("device_executor")
