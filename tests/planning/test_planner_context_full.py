@@ -79,11 +79,13 @@ from pai.llm.context_window import PromptTooLarge
 
 def _shrinking_decomposer(monkeypatch, history_lines=12, always_too_big=False):
     seen = []
+    prompts = []
 
     class LLM:
         async def generate_request(self, req, route=None):
             text = req.messages[0].content
             seen.append(len(text))
+            prompts.append(text)
             if len(seen) == 1 or always_too_big:
                 raise PromptTooLarge("planner", "m", 16384, 16299, 700)
             return SimpleNamespace(content='[{"id":"task_1","name":"x","capability":"files.list","type":"one_shot","parameters":{}}]',
@@ -96,7 +98,8 @@ def _shrinking_decomposer(monkeypatch, history_lines=12, always_too_big=False):
     class Guard:
         def inspect_request(self, **kw):
             return SimpleNamespace(user_text=kw.get("user_text", ""), memory_block=kw.get("memory_block", ""),
-                                   history_block=kw.get("history_block", ""))
+                                   history_block=kw.get("history_block", ""),
+                                   tool_results_block=kw.get("tool_results_block", ""))
 
         def sanitize_response(self, raw_text, **kw):
             return SimpleNamespace(clean_text=raw_text)
@@ -111,6 +114,7 @@ def _shrinking_decomposer(monkeypatch, history_lines=12, always_too_big=False):
     monkeypatch.setattr(gd, "get_tracer", lambda: _Tracer())
     d = GoalDecomposer(LLM(), Router(), None, Repo(),
                        PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)), Tracker(), Guard())
+    d.captured = prompts
     return d, seen
 
 
@@ -126,3 +130,15 @@ async def test_still_too_large_after_one_shrink_keeps_the_clear_error(monkeypatc
     with pytest.raises(PromptTooLarge):
         await d.decompose("list my files", {"user_id": "u", "session_id": "s"})
     assert len(seen) == 2                                            # one shrink, one retry, then the clear error
+
+
+async def test_the_first_stage_results_survive_the_shrink_and_ask_again(monkeypatch):
+    """Staged planning: the second stage's planner prompt keeps its RESULTS block and plan.continue offer when the
+    prompt had to be shrunk and rendered again."""
+    d, seen = _shrinking_decomposer(monkeypatch)
+    d.staged_planning = True
+    await d.decompose("open the biggest log", {"user_id": "u", "session_id": "s", "stage": 1, "max_stages": 3,
+                                              "stage_results": "- task_1 (files.list) returned: big.log"})
+    assert len(d.captured) == 2
+    for text in d.captured:                                           # the first render and the shrunk one
+        assert "RESULTS OF THE FIRST STAGE" in text and "big.log" in text and "PLANNING IN STAGES" in text

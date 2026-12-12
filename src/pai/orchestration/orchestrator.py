@@ -60,6 +60,7 @@ from pai.planning.dag_models import DagResult, DagStatus
 from pai.tasks.user_errors import explain_error
 from pai.security.guards.stream_guard import StreamingSanitizer
 from pai.planning.dag_scheduler import DAGScheduler
+from pai.planning.staging import should_continue, stage_digest, stage_untrusted, taint_stage
 from pai.planning.planner import Planner
 from pai.plugins.manager import PluginManager
 from pai.common.enums.permission import Origin
@@ -219,6 +220,7 @@ class TaskOrchestrator(Manager):
                     getattr(decomposer, "llm", None), route=orchestrator_config.capability_selector_route,
                     timeout_seconds=orchestrator_config.capability_selector_timeout_seconds)
             decomposer.task_references = orchestrator_config.task_references
+            decomposer.staged_planning = orchestrator_config.staged_planning
         verifier = getattr(self.planner, "verifier", None)
         if verifier is not None:
             verifier.task_references = orchestrator_config.task_references
@@ -226,6 +228,8 @@ class TaskOrchestrator(Manager):
             self.dag_scheduler.task_references = orchestrator_config.task_references
             self.dag_scheduler.taint_tracking = orchestrator_config.task_reference_taint
         self.plan_lessons = orchestrator_config.plan_lessons
+        self.staged_planning = orchestrator_config.staged_planning
+        self.staged_max_stages = orchestrator_config.staged_planning_max_stages
         self.scheduler_service = scheduler_service
         self.prompt_guard = prompt_guard
         self._tracker = TaskTracker()
@@ -658,6 +662,13 @@ class TaskOrchestrator(Manager):
                     context=execution_context,
                     reply_sink=reply_sink,
                 )
+                stage = 1
+                while self.staged_planning and should_continue(
+                        task_specs, result, stage=stage, max_stages=self.staged_max_stages):
+                    stage += 1
+                    plan, task_specs, result = await self._run_next_stage(
+                        goal=planning_goal, planning_context=planning_context, previous=result,
+                        stage=stage, context=execution_context, reply_sink=reply_sink)
                 exec_span.set_attribute(
                     "status", result.get("status", "unknown"),
                 )
@@ -746,6 +757,8 @@ class TaskOrchestrator(Manager):
         task_specs: list[TaskSpec],
         context: ExecutionContext,
         reply_sink: Optional[ReplySink] = None,
+        stage: int = 1,
+        carried: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
 
         tracer = get_tracer()
@@ -759,9 +772,10 @@ class TaskOrchestrator(Manager):
             self._get_id(plan), len(tool_tasks), len(chat_tasks),
         )
 
-        all_results: list = []
-        all_completed: list = []
-        all_failed: list = []
+        # Staged planning: what the earlier stage(s) did is part of this result and of the reply.
+        all_results: list = list((carried or {}).get("results") or [])
+        all_completed: list = list((carried or {}).get("completed") or [])
+        all_failed: list = list((carried or {}).get("failed") or [])
 
         # ---------- Phase 1: tool tasks ----------
         if tool_tasks:
@@ -839,7 +853,7 @@ class TaskOrchestrator(Manager):
                 chat_params = self._to_dict(chat_task).get("parameters") or {}
                 answer = str(chat_params.get("answer") or "").strip()
                 raw = chat_params.get("raw") is True or str(chat_params.get("raw")).strip().lower() == "true"
-                tools_ran = bool(tool_tasks)
+                tools_ran = bool(tool_tasks) or bool(carried)
                 if asks:
                     # chat.ask: the planner's own question, shown as it is. No model call, nothing to compose.
                     reply = await self._ask_user(task=chat_task, context=context, reply_sink=reply_sink)
@@ -897,12 +911,50 @@ class TaskOrchestrator(Manager):
             ],
         }
 
-        await self._publish(
-            "plan.completed" if status == "completed" else "plan.failed",
-            result,
-        )
+        if not (self.staged_planning and should_continue(
+                task_specs, result, stage=stage, max_stages=self.staged_max_stages)):
+            # (a stage that is about to be continued is not the end of the request: no plan.completed yet)
+            await self._publish(
+                "plan.completed" if status == "completed" else "plan.failed",
+                result,
+            )
 
         return result
+
+    async def _run_next_stage(self, *, goal: str, planning_context: Dict[str, Any], previous: Dict[str, Any],
+                              stage: int, context: ExecutionContext, reply_sink: Optional[ReplySink] = None):
+        """Plan the rest of the goal from what the previous stage returned, then run it (planning/staging.py).
+
+        The results reach the planner as a bounded data block. If any came from content an outsider may have written,
+        every task of the new stage asks for approval again, once-only (the values came through model text, which
+        reference taint cannot follow). If the new plan cannot be made, the user still gets a reply written from what
+        the first stage did."""
+        tracer = get_tracer()
+        async with tracer.span("orchestrator.stage", stage=stage, max_stages=self.staged_max_stages) as span:
+            results = previous.get("results") or []
+            digest = stage_digest(results)
+            untrusted = stage_untrusted(results)
+            span.set_attribute("stage_results_chars", len(digest))
+            span.set_attribute("stage_untrusted", untrusted)
+            self._emit(EventType.CHAT_STATUS, {
+                "session_id": context.session_id, "request_id": context.request_id,
+                "stage": "planning", "message": "Planning the next step from what I found..."})
+            try:
+                plan = await self.planner.create_plan(
+                    goal, {**planning_context, "stage": stage, "max_stages": self.staged_max_stages,
+                           "stage_results": digest})
+                if untrusted:
+                    taint_stage(plan.tasks)
+            except Exception as exc:                                    # noqa: BLE001
+                logger.warning("Staged planning: stage {} could not be planned: {}", stage, exc)
+                span.set_error(f"stage_plan_failed: {exc}")
+                plan = self.planner.chat_only_plan(goal, planning_context)
+            span.set_attribute("plan_id", plan.id)
+            span.set_attribute("task_count", len(plan.tasks))
+            span.set_attribute("plan", plan_view(plan))
+            result = await self._execute_plan(plan=plan, task_specs=plan.tasks, context=context,
+                                              reply_sink=reply_sink, stage=stage, carried=previous)
+            return plan, plan.tasks, result
 
         # =============================================================
     # CHAT HANDLING
