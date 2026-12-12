@@ -51,3 +51,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
+| 2026-12-12 | 1.2 | The live-run registry keeps overlapping runs of one request id reachable | ISS-0234 |
