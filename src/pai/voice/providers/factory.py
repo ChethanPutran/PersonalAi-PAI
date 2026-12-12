@@ -102,6 +102,13 @@ def _openai_batch_stt(c: VoiceConfig) -> STTProvider:
                           client=None)
 
 
+def _whisper_server_stt(c: VoiceConfig) -> STTProvider:
+    """Self-hosted OpenAI-compatible Whisper (pai-whisper). No key needed unless the server demands one."""
+    w = c.whisper
+    return OpenAIBatchSTT(api_key=w.api_key or "none", api_base=w.api_base, model=w.model,
+                          timeout=w.timeout_seconds, client=None)
+
+
 def _vosk_stt(c: VoiceConfig) -> STTProvider:
     from pai.voice.providers.local_models import ensure_vosk_model
     from pai.voice.providers.vosk_stt import VoskSTT
@@ -150,7 +157,8 @@ def _auto_tts(c: VoiceConfig) -> TTSProvider:
 
 for _n, _f in {
     "auto": _auto_stt, "openai_realtime": _openai_realtime_stt, "openai_batch": _openai_batch_stt,
-    "airouter": _airouter_stt, "vosk": _vosk_stt, "fake": lambda c: FakeSTT(),
+    "airouter": _airouter_stt, "vosk": _vosk_stt, "whisper_server": _whisper_server_stt,
+    "fake": lambda c: FakeSTT(),
 }.items():
     register_stt(_n, _f)
 for _n, _f in {

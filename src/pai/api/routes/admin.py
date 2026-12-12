@@ -421,6 +421,18 @@ async def database_health(request: Request, admin_id: str = Depends(get_current_
     return out
 
 
+@router.get("/voice")
+async def voice_health(admin_id: str = Depends(get_current_admin),
+                       context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    """Voice engines and their health: chosen STT/TTS, whether voice can start, local model files (present, size), live
+    sessions and, for `voice.stt: whisper_server`, whether the Whisper container answers. Read-only, no keys."""
+    from pai.voice.health import voice_health as collect
+    service = getattr(context, "voice", None)
+    if service is None:
+        return {"enabled": False, "available": False, "ok": False, "reason": "voice is not configured"}
+    return await collect(service, service.config)
+
+
 def _reachable_admin_url(url: Optional[str], host: Optional[str]) -> Optional[str]:
     """`http://localhost:8082/..` -> `http://<host the browser used>:8082/..`. Other hosts are left alone."""
     from urllib.parse import urlsplit, urlunsplit

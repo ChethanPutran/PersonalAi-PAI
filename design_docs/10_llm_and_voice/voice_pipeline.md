@@ -56,6 +56,19 @@ leave voice "unavailable" with a reason. `reload()` swaps providers on a setting
 Local models download once into `voice.models_dir` (only from alphacephei.com and huggingface.co over HTTPS per the package README; the
 download code was not read line by line).
 
+### 3.3 Self-hosted Whisper and voice health (2026-12-12)
+
+- `voice.stt: whisper_server` (`voice.whisper.{api_base, model, api_key, timeout_seconds}`) is `OpenAIBatchSTT` pointed at the `pai-whisper`
+  compose service (profile `whisper` in `compose.dev.yaml`: an OpenAI-compatible faster-whisper server, default image
+  `ghcr.io/speaches-ai/speaches:latest-cuda`, pinned to GPU `${WHISPER_GPU:-1}`, model cache volume `pai-whisper-cache`, not published on the host).
+  One request per utterance, no partial captions, no per-minute cost. The image, its `/health` path and cache directory were written from memory of
+  the project and NOT run here: check them on first `docker compose --profile whisper up`.
+- Shipped default is now the free local pair: `stt: vosk` with `vosk-model-en-us-0.22` (large, 1.8 GB, downloaded on first use into `models_dir`,
+  on the `pai-data` volume) and `tts: piper`. AIRouter settings stay in the file for switching back.
+- `GET /admin/voice` (`pai/voice/health.py`, admin only, read-only, no keys): chosen engines, whether voice can start (and why not), live sessions,
+  local model files (present, size) and, for `whisper_server`, one 3 s probe of the server's `/health`. Shown as the Voice card on the admin Resources page.
+  Tests: `tests/voice/test_health.py`, `tests/admin/test_admin_api.py::test_voice_health_is_admin_only_and_has_no_keys`.
+
 ## 4. Security Claims Checked
 
 | Claim | Result | Evidence |
@@ -89,6 +102,7 @@ did not change that: **no live provider session was run**.
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+| 2026-12-12 | 1.1 | Added `whisper_server` STT, `pai-whisper` service, `GET /admin/voice`, local-engine defaults | Voice failed with no AIRouter key; better local STT on a free GPU |
 
 ## 8. Deep audit 2026-12-11
 

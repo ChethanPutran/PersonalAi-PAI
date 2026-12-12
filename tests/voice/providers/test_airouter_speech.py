@@ -36,9 +36,9 @@ def client(handler) -> httpx.AsyncClient:
 
 # ── config is the source of truth ───────────────────────────────────────────
 
-def test_shipped_config_selects_airouter_with_the_requested_models():
+def test_shipped_config_selects_local_engines_and_keeps_airouter_models_ready():
     raw = yaml.safe_load((REPO / "config" / "config.yaml").read_text())["voice"]
-    assert raw["stt"] == "airouter" and raw["tts"] == "airouter"
+    assert raw["stt"] == "vosk" and raw["tts"] == "piper"          # free local engines; airouter stays configured
     assert raw["airouter"]["stt_model"] == "microsoft/mai-transcribe-2"
     assert raw["airouter"]["tts_model"] == "openai/tts-1"
     VoiceConfig(**raw)                                        # the section validates
