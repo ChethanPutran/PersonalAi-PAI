@@ -357,6 +357,11 @@ async def _run_chat(
 
     # 3. Format + persist assistant turn
     status = result.get("status", "unknown")
+    if status == "superseded":
+        # A newer message of this session replaced this one while it was still being planned: that run answers for
+        # both. No assistant turn is stored for this one.
+        return ChatResponse(message="", status="superseded", session_id=session_id,
+                            request_id=result.get("request_id"), tasks=[])
     results_raw = list(result.get("results") or [])
     failed = list(result.get("failed") or [])
     tasks = _extract_tasks(results_raw)

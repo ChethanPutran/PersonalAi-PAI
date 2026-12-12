@@ -52,6 +52,12 @@ class OrchestratorConfig(BaseModel):
     # what a page says): the first stage runs, then the planner plans the rest from the real results
     # (planning/staging.py). Costs one more planner call, only for goals that need it. Off by default.
     staged_planning: bool = Field(default=False)
+    # What a NEW message in a session does while an earlier goal of the same session is still running
+    # (orchestration/session_runs.py). allow = start its own run at once (the old behaviour). amend = if the earlier goal
+    # is still being planned, replace it and plan both messages together; if it is already acting, wait for it
+    # (at most busy_session_wait_seconds, then go ahead). Off (allow) by default.
+    busy_session_policy: Literal["allow", "amend"] = Field(default="allow")
+    busy_session_wait_seconds: float = Field(default=120.0, ge=1.0, le=1800.0)
     staged_planning_max_stages: int = Field(default=2, ge=2, le=4)
     # When steps of a plan failed because of their OWN call (wrong input, something missing, a result that broke the
     # capability's postconditions) and nothing else, ask the planner to replace the failed part, keeping what worked
