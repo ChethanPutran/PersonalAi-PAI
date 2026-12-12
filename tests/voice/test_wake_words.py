@@ -89,3 +89,22 @@ def test_wake_words_can_be_switched_off(tmp_path):
     c = TestClient(make_app(tmp_path, enabled=False))
     assert c.get("/voice/wake-words").json()["words"] == []
     assert c.post("/voice/wake-words/requests", json={"phrase": "Hey Atlas"}).status_code == 404
+
+
+def test_admin_lists_and_resolves_requests_and_the_user_sees_the_outcome(tmp_path):
+    from pai.api.dependencies import get_current_admin
+    from pai.api.routes import admin as admin_routes
+
+    app = make_app(tmp_path)
+    app.include_router(admin_routes.router)
+    app.dependency_overrides[get_current_admin] = lambda: "admin-1"
+    c = TestClient(app)
+    c.post("/voice/wake-words/requests", json={"phrase": "Hey Atlas"})
+    listed = c.get("/admin/voice/wake-requests").json()["requests"]
+    assert [r["phrase"] for r in listed] == ["Hey Atlas"] and listed[0]["status"] == "open"
+    rid = listed[0]["id"]
+    assert c.post(f"/admin/voice/wake-requests/{rid}/resolve",
+                  json={"status": "done", "note": "ready", "word_id": "hey_atlas"}).json()["status"] == "done"
+    mine = c.get("/voice/wake-words").json()["requests"]
+    assert mine[0]["status"] == "done" and mine[0]["note"] == "ready" and mine[0]["word_id"] == "hey_atlas"
+    assert c.post("/admin/voice/wake-requests/nope/resolve", json={"status": "rejected"}).status_code == 404

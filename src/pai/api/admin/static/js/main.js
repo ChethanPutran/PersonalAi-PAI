@@ -25,6 +25,7 @@ export const ROUTES = [
   { id: 'plugins', label: 'Plugins', ic: 'puzzle', title: 'Plugins', mod: 'plugins', badge: 'pluginsTotal' },
   { id: 'artifacts', label: 'Artifacts', ic: 'code', title: 'Held files (artifacts)', mod: 'artifacts' },
   { id: 'users', label: 'Users', ic: 'users', title: 'Users', mod: 'users', badge: 'usersTotal' },
+  { id: 'wakewords', label: 'Wake words', ic: 'mic', title: 'Wake-word requests', mod: 'wake_requests' },
   { id: 'settings', label: 'Settings', ic: 'sliders', title: 'Settings', mod: 'settings' },
   { group: 'Develop' },
   { id: 'playground', label: 'Playground', ic: 'flask', title: 'Playground', mod: 'playground' },
