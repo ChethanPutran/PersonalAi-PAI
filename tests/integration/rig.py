@@ -66,15 +66,19 @@ DEFAULT_CONTROLS = {
 class FakeResolver:
     """Simulates the plugin manifest: `retryable_by_capability` {capability: retryable} and
     `controls_by_capability` {capability: TaskControls}."""
-    def __init__(self, retryable_by_capability=None, controls_by_capability=None):
+    def __init__(self, retryable_by_capability=None, controls_by_capability=None, contracts_by_capability=None):
         self.manifest_flags = retryable_by_capability
         self.controls = DEFAULT_CONTROLS if controls_by_capability is None else controls_by_capability
+        self.contracts = contracts_by_capability or {}      # {capability: {"postconditions": [...], "sideEffects": "..."}}
     def is_initialized(self): return True
     async def resolve(self, spec, user_id):
         flags, controls = self.manifest_flags or {}, self.controls
+        contracts = self.contracts
         def get_capability(c):
-            if c in flags or c in controls:
-                return SimpleNamespace(retryable=flags.get(c, True), controls=controls.get(c, TaskControls()))
+            if c in flags or c in controls or c in contracts:
+                k = contracts.get(c, {})
+                return SimpleNamespace(retryable=flags.get(c, True), controls=controls.get(c, TaskControls()),
+                                       postconditions=k.get("postconditions", []), sideEffects=k.get("sideEffects"))
             return None
         manifest = SimpleNamespace(get_capability=get_capability)
         return SimpleNamespace(capability=spec.capability, plugin_id="p1", plugin_manifest=manifest, targets=[])
