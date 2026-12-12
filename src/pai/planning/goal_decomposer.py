@@ -996,21 +996,25 @@ class GoalDecomposer(Lifecycle):
                     f"of {enum}"
                 )
 
-            # Type check (only fail on obvious mismatch, not on lossless coercion)
+            # Type check (only fail on obvious mismatch, not on lossless coercion). `_coerce_params` already ran, so
+            # a value still of the wrong type here is a real mismatch. None is "unset" (the schema default).
             t = spec.get("type")
-            if t == "integer" and not isinstance(value, int):
+            if value is None and t not in ("integer", "string", "boolean"):
+                continue
+            ok = {
+                # bool is an int in Python, but never a number or an integer in a schema
+                "integer": isinstance(value, int) and not isinstance(value, bool),
+                "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+                "string": isinstance(value, str),
+                "boolean": isinstance(value, bool),
+                "array": isinstance(value, list),
+                "object": isinstance(value, dict),
+            }.get(t, True)                      # no type, or one we do not know: the plugin decides
+            if not ok:
                 raise ValueError(
-                    f"{capability}: parameter {key!r} must be integer, got {type(value).__name__}"
+                    f"{capability}: parameter {key!r} must be {t}, got {type(value).__name__}"
                 )
-            if t == "string" and not isinstance(value, str):
-                raise ValueError(
-                    f"{capability}: parameter {key!r} must be string, got {type(value).__name__}"
-                )
-            if t == "boolean" and not isinstance(value, bool):
-                raise ValueError(
-                    f"{capability}: parameter {key!r} must be boolean, got {type(value).__name__}"
-                )
-    
+
     @staticmethod
     def _check_precondition(
         capability: str,
