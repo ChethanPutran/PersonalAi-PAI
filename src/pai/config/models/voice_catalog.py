@@ -34,6 +34,15 @@ _SPEAKERS: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = (
 )
 
 
+# Community voices that are not in rhasspy/piper-voices: name -> (label, download URL with {ext}). Only these exact
+# names may be fetched from outside that repository, and only from a host the downloader allows.
+COMMUNITY_PIPER: Dict[str, Tuple[str, str]] = {
+    "en_GB-jarvis-medium": (
+        "Jarvis, male, British English (medium quality, community voice by jgkawell)",
+        "https://huggingface.co/jgkawell/jarvis/resolve/main/en/en_GB/jarvis/medium/jarvis-medium{ext}"),
+}
+
+
 def piper_voice_choices() -> List[Dict[str, str]]:
     """``[{"value": "en_US-ryan-high", "label": "Ryan, male, US English (high quality, clear, natural)"}, ...]``."""
     out: List[Dict[str, str]] = []
@@ -42,6 +51,7 @@ def piper_voice_choices() -> List[Dict[str, str]]:
         for q in qualities:
             extra = ", ".join(x for x in (f"{q} quality", note) if x)
             out.append({"value": f"{locale}-{speaker}-{q}", "label": f"{name}, {gender}, {accent} ({extra})"})
+    out.extend({"value": v, "label": label} for v, (label, _url) in COMMUNITY_PIPER.items())
     return out
 
 
