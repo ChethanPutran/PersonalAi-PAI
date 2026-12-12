@@ -794,6 +794,8 @@ class GoalDecomposer(Lifecycle):
         gets to fix. Never taken from `parameters`."""
         if wanted is None or (isinstance(wanted, str) and not wanted.strip()):
             return None
+        if capability.startswith("chat."):
+            return None                                           # a reply is written on the server, never device work (ISS-0248)
         if not isinstance(wanted, str):
             raise ValueError(f"Task {task_id}: 'device' must be a device name from the DEVICES list")
         name = " ".join(wanted.split())
