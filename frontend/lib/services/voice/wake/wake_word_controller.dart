@@ -50,7 +50,17 @@ class WakeWordController {
     unawaited(refresh());
   }
 
-  Future<void> refresh() async {
+  Future<void> _queue = Future<void>.value();
+
+  /// Brings the detector and the service in line with the choice. Calls run one after another (a settings change and a
+  /// lifecycle change can arrive together; two at once would both see "service not running" and both start it).
+  Future<void> refresh() {
+    final next = _queue.then((_) => _refreshNow());
+    _queue = next.catchError((Object _) {});
+    return next;
+  }
+
+  Future<void> _refreshNow() async {
     if (_disposed) return;
     if (!detector.supported) return;
     final choice = await WakeWordChoiceStore.load();
