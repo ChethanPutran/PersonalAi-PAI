@@ -36,6 +36,7 @@ class EdgeType(StrEnum):
     CONSUMED = "CONSUMED"        # reserved for data lineage (Step 2)
     EXECUTED_ON = "EXECUTED_ON"  # reserved: operation ran on a device (Step 2)
     FAILED_BECAUSE = "FAILED_BECAUSE"  # reserved: analyzer output (Step 3)
+    REPLACED_BY = "REPLACED_BY"  # a step that failed because of its own call -> the step a replan put in its place
 
 
 class Evidence(StrEnum):

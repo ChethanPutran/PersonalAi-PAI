@@ -48,3 +48,4 @@ Implemented. `.venv/bin/python -m pytest tests/causal -q -p no:cacheprovider`: *
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Replaced the placeholder with an audited design | Design docs system |
+| 2026-12-12 | 1.1 | The causal graph has a `REPLACED_BY` edge from a step a replan replaced to its replacement (PAI-ORCH-022), so "why was a new plan generated?" is answered from the trace | ISS-0244 |
