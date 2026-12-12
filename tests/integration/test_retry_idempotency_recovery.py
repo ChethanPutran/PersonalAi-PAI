@@ -349,3 +349,46 @@ async def test_an_input_error_is_not_retried_and_the_failure_class_is_kept_on_th
     task = (await rig.tm.list(status=TaskStatus.FAILED))[0]
     assert task.failure_class == "invalid_input"
     assert "task.retrying" not in [n for n, _ in rig.events]
+
+
+class _Attempts:
+    def __init__(self, fail=False):
+        self.rows, self.fail = [], fail
+
+    async def record(self, values):
+        if self.fail:
+            raise RuntimeError("db down")
+        self.rows.append(values)
+
+
+async def test_every_attempt_of_a_retried_task_is_recorded_with_its_class_and_output(rig):
+    async def behave(n, f):
+        await (bad(rig, f) if n == 1 else device_sends(rig, type="result", request_id=f["request_id"], result={"entries": ["/a"]}))
+    dev = Device(rig, behave)
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=2, base_delay_seconds=0.01, jitter=0.0))
+    tm.attempt_repo = repo = _Attempts()
+    out = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("task_1")], ctx("req-att")), 10)
+    await asyncio.sleep(.2); await dev.close()
+    assert out.status == "completed"
+    first, second = repo.rows
+    assert (first["status"], first["attempt"], first["request_id"], first["spec_id"]) == ("failed", 0, "req-att", "task_1")
+    assert first["failure_class"] == "unknown" and first["error"] == "busy" and first["output"] is None
+    assert (second["status"], second["attempt"]) == ("completed", 1)
+    assert second["output"] == {"entries": ["/a"]} and len(second["output_hash"]) == 64 and second["device_id"]
+
+
+async def test_a_second_stage_attempt_is_filed_under_the_same_step_id(rig):
+    dev = Device(rig, lambda n, f: ok(rig, f))
+    rig.tm.attempt_repo = repo = _Attempts()
+    c2 = dataclasses.replace(ctx("req-stg"), stage=2)
+    await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=rig.tm).execute([spec("task_1")], c2), 10)
+    await asyncio.sleep(.1); await dev.close()
+    assert (repo.rows[0]["request_id"], repo.rows[0]["spec_id"]) == ("req-stg", "task_1")
+
+
+async def test_a_broken_attempt_store_never_fails_the_task(rig):
+    dev = Device(rig, lambda n, f: ok(rig, f))
+    rig.tm.attempt_repo = _Attempts(fail=True)
+    out = await asyncio.wait_for(rig.dag.execute([spec("task_1")], ctx()), 10)
+    await asyncio.sleep(.1); await dev.close()
+    assert out.status == "completed"
