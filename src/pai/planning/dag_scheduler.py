@@ -156,7 +156,13 @@ class DAGScheduler(Lifecycle):
         tasks: List[TaskSpec],
         context: ExecutionContext,
         wait: bool = True,
+        prior_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> DagResult:
+        """Run the plan. ``prior_outputs`` maps a step id to what that step already produced
+        (``{"output": ..., "task_id": <runtime task>, "device_id": ...}``): such a step is NOT run again, it counts as
+        completed and its dependents read its stored output (``$ref`` included). Used to resume a plan and to keep valid
+        work when a plan is replaced. Only ids that are in ``tasks`` are used; the caller is responsible for the
+        outputs being the ones this run should trust (they are the user's own earlier attempt, never model text)."""
 
         tracer = get_tracer()
 
@@ -310,6 +316,37 @@ class DAGScheduler(Lifecycle):
                                 task_id=tid, capability=t.capability, status="skipped", error=reason, **routing))
                             changed = True
 
+            reused: List[str] = []
+            for tid, prior in (prior_outputs or {}).items():
+                spec = task_map.get(tid)
+                if spec is None or not isinstance(prior, dict) or "output" not in prior:
+                    continue
+                reused.append(tid)
+                started.add(tid)
+                completed.add(tid)
+                outputs[tid] = prior["output"]
+                fh = file_from_output(spec.capability, prior["output"], prior.get("device_id"), tid)
+                if fh is not None:
+                    handles[tid] = fh
+                done = TaskResult(task_id=str(prior.get("task_id") or tid), success=True, output=prior["output"],
+                                  device_id=prior.get("device_id"), capability=spec.capability, spec_id=tid)
+                done.reused = True
+                results.append(done)
+                run.mark_done(tid, NodeStatus.COMPLETED, runtime_task_id=prior.get("task_id"))
+                self._emit_model(EventType.DAG_TASK_FINISHED, DagTaskFinishedEvent(
+                    task_id=tid, capability=spec.capability, status="completed", completed=len(completed),
+                    failed=0, skipped=0, total=len(task_map), **routing))
+            if self.taint_tracking and reused:
+                # Same rule as for a step that ran (output of an untrusted capability, or read from a tainted step),
+                # applied in dependency order because a reused step may itself have read a reused one.
+                pending = list(reused)
+                for _ in range(len(pending) + 1):
+                    for tid in pending:
+                        spec = task_map[tid]
+                        if tid not in tainted and (output_untrusted(spec.capability)
+                                                   or (spec.metadata or {}).get(TAINTED_INPUTS_KEY)
+                                                   or any(r.task in tainted for r in _refs_of(spec))):
+                            tainted.add(tid)
             running: Dict[asyncio.Task, str] = {}
             failed_errors: Dict[str, str] = {}      # task id -> why it failed (for the trace: the span of a task that
             try:                                    # never ran, or died before its own span, has no other record)
@@ -449,7 +486,7 @@ class DAGScheduler(Lifecycle):
 
             return DagResult(
                 status=status, results=results, completed=list(completed),
-                failed=list(failed), skipped=list(skipped),
+                failed=list(failed), skipped=list(skipped), reused=reused,
             )
 
     # ------------------------------------------------------------------

@@ -29,6 +29,7 @@ class DagResult(BaseModel):
     completed: List[str] = Field(default_factory=list)
     failed: List[str] = Field(default_factory=list)
     skipped: List[str] = Field(default_factory=list)
+    reused: List[str] = Field(default_factory=list)   # spec ids taken from `prior_outputs` instead of being run (also in `completed`)
 
 
 class CancelOutcome(StrEnum):

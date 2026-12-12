@@ -1,7 +1,7 @@
 """DB-backed record of task attempts (``task_attempts`` table)."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -48,12 +48,19 @@ class TaskAttemptRepository:
                 stmt = stmt.where(TaskAttemptModel.user_id == user_id)
             return [_view(r, with_output=with_output) for r in (await session.execute(stmt)).scalars().all()]
 
-    async def latest_completed_outputs(self, request_id: str, *, user_id: str, stage: int = 1) -> Dict[str, Dict[str, Any]]:
-        """spec id -> the newest COMPLETED attempt's output (with its hash) of one stage of a request, for reuse after a
-        restart or by a later stage. An attempt whose output was too big to keep is not reusable: it is left out."""
+    async def latest_completed_outputs(self, request_id: Union[str, Sequence[str]], *, user_id: str,
+                                       stage: int = 1) -> Dict[str, Dict[str, Any]]:
+        """spec id -> the newest COMPLETED attempt's output (with its hash, runtime task and device) of one stage, for
+        reuse after a restart or by a later stage. ``request_id`` may be several ids: the runs of one goal (the original
+        and each resume get their own request id). An attempt whose output was too big to keep is not reusable: it is
+        left out."""
+        ids = [request_id] if isinstance(request_id, str) else list(request_id)
+        found: List[Dict[str, Any]] = []
+        for rid in ids:
+            found.extend(await self.for_request(rid, user_id=user_id, with_output=True))
         out: Dict[str, Dict[str, Any]] = {}
-        for r in await self.for_request(request_id, user_id=user_id, with_output=True):     # oldest first: newest wins
+        for r in sorted(found, key=lambda a: a["ended_at"]):                   # oldest first: the newest wins
             if r["stage"] == stage and r["status"] == "completed" and r["spec_id"] and not r["output_truncated"]:
                 out[r["spec_id"]] = {"output": r["output"], "output_hash": r["output_hash"], "task_id": r["task_id"],
-                                     "attempt": r["attempt"]}
+                                     "attempt": r["attempt"], "device_id": r["device_id"]}
         return out
