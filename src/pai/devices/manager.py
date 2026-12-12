@@ -62,6 +62,7 @@ class DeviceManager(Manager):
         self._connections: Dict[str, DeviceConnection] = {}
         self._capability_router: Any = None
         self._activity_hooks: List[Callable[[str], None]] = []
+        self._disconnect_hooks: List[Callable[[str], None]] = []
         self._config = config
         self._prune_task: Optional[asyncio.Task] = None
         self.resource_service: Any = None        # DeviceResourceService (set by app_context): told when a device is deleted
@@ -69,6 +70,10 @@ class DeviceManager(Manager):
     def on_activity(self, hook: Callable[[str], None]) -> None:
         """Call ``hook(device_id)`` whenever work is sent to a device (the managed-server idle timer listens)."""
         self._activity_hooks.append(hook)
+
+    def on_disconnect(self, hook: Callable[[str], None]) -> None:
+        """Call ``hook(device_id)`` (synchronously, it must not block) when a device's connection is dropped."""
+        self._disconnect_hooks.append(hook)
 
     def note_activity(self, device_id: str) -> None:
         for hook in self._activity_hooks:
@@ -910,6 +915,12 @@ class DeviceManager(Manager):
                     )
 
             status_value = DeviceStatus.OFFLINE.value
+
+            for hook in self._disconnect_hooks:
+                try:
+                    hook(device_id)
+                except Exception as exc:        # a listener must never break the disconnect
+                    logger.debug("disconnect hook failed: {}", exc)
 
             try:
                 await self.registry.update_status(device_id, status_value)
