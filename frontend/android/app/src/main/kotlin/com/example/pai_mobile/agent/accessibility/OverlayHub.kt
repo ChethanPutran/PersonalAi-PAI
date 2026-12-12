@@ -14,11 +14,20 @@ data class OverlayApproval(
     val agentTools: Boolean = false,
 )
 
+/** A hands-free voice turn started by the wake word: shown in the panel while the app stays in the background. */
+data class OverlayVoice(
+    /** "listening" | "thinking" | "speaking" */
+    val phase: String,
+    /** What PAI heard so far (the user's words), may be empty. */
+    val heard: String = "",
+)
+
 data class OverlayState(
     val agentId: String? = null,
     val status: String = "No agent is running",
     val agentActive: Boolean = false,
     val approval: OverlayApproval? = null,
+    val voice: OverlayVoice? = null,
 )
 
 /**
@@ -49,8 +58,14 @@ object OverlayHub {
         notifyChanged()
     }
 
+    /** The agent/approval part comes from Flutter's poll; the voice part is pushed separately, so one never erases the other. */
     fun update(newState: OverlayState) {
-        state = newState
+        state = newState.copy(voice = state.voice)
+        notifyChanged()
+    }
+
+    fun setVoice(voice: OverlayVoice?) {
+        state = state.copy(voice = voice)
         notifyChanged()
     }
 

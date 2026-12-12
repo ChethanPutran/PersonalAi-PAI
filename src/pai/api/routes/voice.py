@@ -42,6 +42,67 @@ class VoiceCapabilities(BaseModel):
     output_sample_rate: int
 
 
+# ------------------------------------------------------------------ wake words (detection is on the device)
+
+class WakeWordRequestBody(BaseModel):
+    phrase: str
+
+
+def wake_store(context: PAIAppContext):
+    """One request store per app context, built from the live voice config."""
+    from pai.voice.wake_words import WakeRequestStore
+    svc = _service(context)
+    cfg = svc.config.wake_word if svc is not None else None
+    if cfg is None:
+        raise HTTPException(status_code=503, detail="voice is not configured")
+    cached = getattr(context, "_wake_store", None)
+    if cached is None or cached._cfg != cfg:
+        cached = context._wake_store = WakeRequestStore(cfg)        # type: ignore[attr-defined]
+    return cached
+
+
+@router.get("/wake-words")
+async def list_wake_words(user_id: str = Depends(get_current_user),
+                          context: PAIAppContext = Depends(get_app_context)) -> dict:
+    """The words the app can offer (openWakeWord's pretrained ones plus custom models an admin added) and this user's own requests."""
+    from pai.voice import wake_words as ww
+    svc = _service(context)
+    cfg = svc.config.wake_word if svc is not None else None
+    if cfg is None or not cfg.enabled:
+        return {"enabled": False, "engine": ww.ENGINE, "words": [], "requests": []}
+    mine = await wake_store(context).for_user(user_id)
+    return {"enabled": True, "engine": ww.ENGINE, "words": [w.model_dump() for w in ww.all_words(cfg)],
+            "requests": [r.model_dump(exclude={"user_id"}) for r in mine]}
+
+
+@router.get("/wake-words/{word_id}/model")
+async def wake_word_model(word_id: str, format: str = "onnx", _user: str = Depends(get_current_user),
+                          context: PAIAppContext = Depends(get_app_context)):
+    """A CUSTOM word's model file for the user's device (pretrained words come from the openWakeWord release)."""
+    from fastapi.responses import FileResponse
+    from pai.voice import wake_words as ww
+    svc = _service(context)
+    path = ww.model_path(svc.config.wake_word, word_id, format) if svc is not None else None
+    if path is None:
+        raise HTTPException(status_code=404, detail="no such wake word model")
+    return FileResponse(path, media_type="application/octet-stream", filename=path.name)
+
+
+@router.post("/wake-words/requests", status_code=201)
+async def request_wake_word(body: WakeWordRequestBody, user_id: str = Depends(get_current_user),
+                            context: PAIAppContext = Depends(get_app_context)) -> dict:
+    """Ask for a wake word of your own. An admin trains it with openWakeWord and adds it; you see the status in your list."""
+    from pai.voice.wake_words import WakeRequestError
+    svc = _service(context)
+    if svc is None or not svc.config.wake_word.enabled:
+        raise HTTPException(status_code=404, detail="wake words are off")
+    try:
+        req = await wake_store(context).submit(user_id, body.phrase)
+    except WakeRequestError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return req.model_dump(exclude={"user_id"})
+
+
 def _service(context: PAIAppContext) -> Optional[VoiceService]:
     return getattr(context, "voice", None)
 
