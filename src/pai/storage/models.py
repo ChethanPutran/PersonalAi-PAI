@@ -150,6 +150,8 @@ class UserModel(Base):
     personalization: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     # Monthly LLM spend limit in USD, set by an admin. NULL = the server default (llm_cost.default_user_limit_usd).
     usage_limit_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # The user's own voice choices ({"voice": "<tts voice id>"}); NULL = the server's voice. See pai.voice.user_voice.
+    voice_prefs: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False,

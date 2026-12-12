@@ -371,6 +371,43 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
       </form>
     </section>
 
+    <!-- Voice -->
+    <section class="panel" id="voice">
+      <h2>Voice</h2>
+      <p class="lead">How PAI sounds and listens when you talk to it. The microphone choices apply to this browser only.</p>
+      <div class="card pad" id="vc-voice">
+        <div class="field"><label for="vc-sel">Assistant voice</label>
+          <div class="actions" style="justify-content:flex-start">
+            <select class="input" id="vc-sel" style="max-width:360px"></select>
+            <button type="button" class="btn" id="vc-play" hidden>Play sample</button></div>
+          <span class="hint" id="vc-note"></span></div>
+      </div>
+      <div class="card pad" style="margin-top:14px">
+        <div class="two">
+          <div class="field"><label>Microphone sensitivity</label>
+            <div class="seg" id="vc-sens" role="group" aria-label="Microphone sensitivity">
+              <button type="button" data-v="low">Low</button><button type="button" data-v="normal">Normal</button><button type="button" data-v="high">High</button></div>
+            <span class="hint">High picks up quiet speech; low ignores background noise.</span></div>
+          <div class="field"><label>Pause before PAI answers</label>
+            <div class="seg" id="vc-pause" role="group" aria-label="Pause length">
+              <button type="button" data-v="quick">Quick</button><button type="button" data-v="normal">Normal</button><button type="button" data-v="relaxed">Relaxed</button></div>
+            <span class="hint">How long you can stop talking before PAI decides you are done.</span></div>
+        </div>
+      </div>
+      <div class="card pad" style="margin-top:14px" id="vc-wake">
+        <div class="field"><label>Wake words</label>
+          <span class="hint" id="vc-wake-note"></span>
+          <div id="vc-words" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"></div></div>
+        <form class="field" id="vc-req" hidden>
+          <label for="vc-phrase">Ask for your own wake word</label>
+          <div class="actions" style="justify-content:flex-start">
+            <input class="input" id="vc-phrase" maxlength="40" placeholder="e.g. hey buddy" style="max-width:300px">
+            <button class="btn primary" id="vc-send">Request</button></div>
+          <span class="hint">An administrator trains it and adds it to the list. Detection runs in the PAI app on your device, not in the browser.</span>
+          <div id="vc-reqs" class="hint"></div></form>
+      </div>
+    </section>
+
     <!-- Devices -->
     <section class="panel" id="devices">
       <h2>Devices</h2>
@@ -439,6 +476,7 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
   <div class="actions" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn" id="pcfg-cancel">Cancel</button><button type="button" class="btn primary" id="pcfg-save">Save</button></div></dialog>
 
 <script src="/web-device.js"></script>
+<script src="/voice-prefs.js"></script>
 <script>
 "use strict";
 const API = "/api/v1";
@@ -470,6 +508,7 @@ const ICON = {
   plug: '<path d="M9 2v6M15 2v6M7 8h10v4a5 5 0 0 1-10 0V8zM12 17v5"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',
 };
 function icon(name) {
@@ -543,7 +582,7 @@ function sw(on, label, onchange) {
 }
 
 /* ---- sections / nav ---- */
-const SECTIONS = [["profile", "Profile", "user"], ["personal", "Personalization", "sun"], ["devices", "Devices", "device"], ["plugins", "Plugins", "plug"],
+const SECTIONS = [["profile", "Profile", "user"], ["personal", "Personalization", "sun"], ["voice", "Voice", "mic"], ["devices", "Devices", "device"], ["plugins", "Plugins", "plug"],
   ["activity", "Activity", "clock"], ["security", "Security", "lock"], ["appearance", "Appearance", "sun"]];
 function buildNav() {
   const nav = $("#nav"); nav.replaceChildren();
@@ -1186,7 +1225,7 @@ async function start() {
     renderProfile(await api("/account/profile")); loadUsage();
   } catch (e) { if (e.status !== 401) { $("#global-error").textContent = e.message; $("#global-error").hidden = false; } return; }
   if (window.PAIWebDevice) await PAIWebDevice.start(store.get(TOKEN_KEY));   // this browser appears under Devices, kept online by heartbeats
-  await loadCloud(); await loadDevices(); loadPersonal(); loadPlugins(); loadActivity();
+  await loadCloud(); await loadDevices(); loadPersonal(); loadVoice(); loadWake(); loadPlugins(); loadActivity();
 }
 $("#login-form").addEventListener("submit", async e => {
   e.preventDefault(); const b = $("#login-btn"); setBusy(b, true, "Signing in…"); $("#login-error").hidden = true;
@@ -1203,7 +1242,73 @@ $("#signout").addEventListener("click", () => signOut(false));
 $("#plugin-search").addEventListener("input", renderPlugins);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && store.get(TOKEN_KEY) && !$("#app").hidden) { loadCloud(); loadDevices(); loadActivity(); } });
 
-fillSelects(); buildNav(); wireProfile(); wirePersonal(); wirePassword(); wireTheme();
+/* ---- voice ---- */
+const VPREF = window.PAIVoicePrefs;
+function wireVoicePrefs() {
+  const bind = (id, key) => {
+    const seg = $(id), cur = () => VPREF.load()[key];
+    const paint = () => { for (const b of seg.children) b.setAttribute("aria-pressed", String(b.dataset.v === cur())); };
+    for (const b of seg.children) b.addEventListener("click", () => { VPREF.save({ ...VPREF.load(), [key]: b.dataset.v }); paint(); toast("Saved for this browser"); });
+    paint();
+  };
+  bind("#vc-sens", "vad_sensitivity"); bind("#vc-pause", "vad_pause");
+}
+let voiceInfo = null, sampleAudio = null;
+async function loadVoice() {
+  const card = $("#vc-voice");
+  try { voiceInfo = await api("/voice/voices"); } catch (e) { voiceInfo = null; card.hidden = e.status === 503 || e.status === 404; if (!card.hidden) $("#vc-note").textContent = e.message; return; }
+  card.hidden = false;
+  const v = voiceInfo, sel = $("#vc-sel");
+  sel.replaceChildren(h("option", { value: "" }, "Server default" + (v.default ? ` (${v.default})` : "")),
+    ...v.voices.map(x => h("option", { value: x.value }, x.label + (x.installed === false ? " (downloads on first use)" : ""))));
+  sel.value = v.chosen || ""; sel.disabled = !v.can_choose;
+  $("#vc-play").hidden = !v.preview;
+  $("#vc-note").textContent = !v.can_choose ? "Your administrator chose the voice for everyone." :
+    v.status === "preparing" ? "Getting that voice ready…" : "Applies to your next voice conversation.";
+}
+async function playSample() {
+  const b = $("#vc-play"), voice = $("#vc-sel").value || (voiceInfo && voiceInfo.default) || "";
+  b.disabled = true;
+  try {
+    for (let i = 0; i < 12; i++) {
+      const token = store.get(TOKEN_KEY);
+      const r = await fetch(API + "/voice/voices/sample", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ voice }) });
+      if (r.status === 202) { $("#vc-note").textContent = "Getting that voice ready…"; await new Promise(f => setTimeout(f, 2500)); continue; }
+      if (!r.ok) { let d = null; try { d = await r.json(); } catch {} throw new Error(errText(d) || "Couldn't play the sample."); }
+      if (sampleAudio) sampleAudio.pause();
+      sampleAudio = new Audio(URL.createObjectURL(await r.blob())); await sampleAudio.play(); $("#vc-note").textContent = "Applies to your next voice conversation."; return;
+    }
+    throw new Error("The voice is still downloading. Try again in a minute.");
+  } catch (e) { toast(e.message || "Couldn't play the sample.", true); }
+  finally { b.disabled = false; }
+}
+async function chooseVoice() {
+  const sel = $("#vc-sel");
+  try { await api("/voice/voices", { method: "PUT", body: { voice: sel.value || null } }); toast("Voice saved"); loadVoice(); }
+  catch (e) { toast(e.message, true); loadVoice(); }
+}
+const REQ_LABEL = { open: "waiting for an administrator", done: "ready", rejected: "not accepted" };
+async function loadWake() {
+  const card = $("#vc-wake");
+  let w; try { w = await api("/voice/wake-words"); } catch { card.hidden = true; return; }
+  card.hidden = !w.enabled; if (!w.enabled) return;
+  $("#vc-wake-note").textContent = "Say one of these to start talking without touching the screen. Choose which one in the PAI app on your device.";
+  $("#vc-words").replaceChildren(...(w.words.length ? w.words.map(x => h("span", { class: "chip" }, x.label || x.phrase)) : [h("span", { class: "hint" }, "No wake words yet.")]));
+  $("#vc-req").hidden = false;
+  $("#vc-reqs").replaceChildren(...w.requests.map(r => h("div", {}, `“${r.phrase}”: ${REQ_LABEL[r.status] || r.status}` + (r.note ? ` (${r.note})` : ""))));
+}
+function wireVoice() {
+  wireVoicePrefs();
+  $("#vc-sel").addEventListener("change", chooseVoice);
+  $("#vc-play").addEventListener("click", playSample);
+  $("#vc-req").addEventListener("submit", async e => {
+    e.preventDefault(); const phrase = $("#vc-phrase").value.trim(); if (!phrase) return;
+    try { await api("/voice/wake-words/requests", { method: "POST", body: { phrase } }); $("#vc-phrase").value = ""; toast("Request sent"); loadWake(); }
+    catch (x) { toast(x.message, true); }
+  });
+}
+
+fillSelects(); buildNav(); wireProfile(); wirePersonal(); wirePassword(); wireTheme(); wireVoice();
 if (store.get(TOKEN_KEY)) start(); else showAuth();
 </script>
 </body>

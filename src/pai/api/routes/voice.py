@@ -7,13 +7,17 @@ import json
 import uuid
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
 from loguru import logger
 from pydantic import BaseModel, ValidationError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from pai.api.dependencies import get_current_user
+from pai.api.dependencies import get_current_user, get_db
 from pai.app_context import PAIAppContext, get_app_context
 from pai.security.tokens.auth import decode_access_token
+from pai.storage.models import UserModel
+from pai.voice import user_voice as uv
 from pai.voice.models import (
     ErrorEvent, ServerEvent, SessionStart, client_message_adapter,
 )
@@ -101,6 +105,102 @@ async def request_wake_word(body: WakeWordRequestBody, user_id: str = Depends(ge
     except WakeRequestError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     return req.model_dump(exclude={"user_id"})
+
+
+# ------------------------------------------------------------------ the user's own assistant voice
+
+class VoiceChoiceBody(BaseModel):
+    voice: Optional[str] = None            # empty / null = use the server's voice
+
+
+class VoiceSampleBody(BaseModel):
+    voice: str
+
+
+SAMPLE_WAIT_SECONDS = 20.0                 # how long a sample request waits for a voice that is still loading
+
+
+def _voice_service(context: PAIAppContext) -> VoiceService:
+    svc = _service(context)
+    if svc is None or not svc.available:
+        raise HTTPException(status_code=503, detail=svc.unavailable_reason if svc else "voice is not configured")
+    return svc
+
+
+async def _saved_voice(session: AsyncSession, user_id: str) -> Optional[str]:
+    prefs = (await session.execute(select(UserModel.voice_prefs).where(UserModel.id == user_id))).scalar_one_or_none()
+    voice = prefs.get("voice") if isinstance(prefs, dict) else None
+    return voice if isinstance(voice, str) else None
+
+
+@router.get("/voices")
+async def my_voice(user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context),
+                   session: AsyncSession = Depends(get_db)) -> dict:
+    """The voices this user may pick for the assistant, which one they use now, and whether a sample can be played."""
+    svc = _voice_service(context)
+    return uv.describe(svc, await _saved_voice(session, user_id))
+
+
+@router.put("/voices")
+async def choose_voice(body: VoiceChoiceBody, user_id: str = Depends(get_current_user),
+                       context: PAIAppContext = Depends(get_app_context),
+                       session: AsyncSession = Depends(get_db)) -> dict:
+    """Save the user's voice (empty = the server's). It applies to their next voice session; a voice that is not downloaded
+    yet starts downloading now and the assistant keeps using the server's voice until it is ready."""
+    svc = _voice_service(context)
+    wanted = (body.voice or "").strip() or None
+    if wanted is not None and wanted not in uv.allowed(svc):
+        raise HTTPException(status_code=422, detail="that voice is not on offer")
+    user = (await session.execute(select(UserModel).where(UserModel.id == user_id))).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    prefs = dict(user.voice_prefs or {})
+    if wanted:
+        prefs["voice"] = wanted
+    else:
+        prefs.pop("voice", None)
+    user.voice_prefs = prefs or None                    # a new dict: SQLAlchemy does not see an in-place change of a JSON value
+    await session.flush()
+    if wanted and hasattr(svc.tts, "prepare"):
+        svc.tts.prepare(wanted)
+    return uv.describe(svc, wanted)
+
+
+@router.post("/voices/sample")
+async def voice_sample(body: VoiceSampleBody, user_id: str = Depends(get_current_user),
+                       context: PAIAppContext = Depends(get_app_context)):
+    """A short spoken sample of one voice (WAV). Only for the free local engines. 202 = the voice is still downloading or
+    loading: ask again in a few seconds."""
+    svc = _voice_service(context)
+    if not uv.describe(svc, None)["preview"]:
+        raise HTTPException(status_code=403, detail="samples are only offered for the free local voices")
+    if body.voice not in uv.allowed(svc):
+        raise HTTPException(status_code=422, detail="that voice is not on offer")
+    if uv.too_soon(user_id):
+        raise HTTPException(status_code=429, detail="one sample at a time: wait a moment")
+    tts = svc.tts
+    if hasattr(tts, "ready") and not await tts.ready(body.voice, timeout=SAMPLE_WAIT_SECONDS):
+        status = tts.status(body.voice)
+        if status in ("failed", "unavailable"):
+            raise HTTPException(status_code=502, detail="that voice could not be prepared on the server")
+        return Response(status_code=202, content=json.dumps({"status": "preparing"}), media_type="application/json")
+    pcm = b"".join([c async for c in tts.synthesize(uv.SAMPLE_TEXT, voice=body.voice, language=None)])
+    return Response(content=uv.pcm_to_wav(pcm, tts.sample_rate), media_type="audio/wav",
+                    headers={"Cache-Control": "no-store"})
+
+
+async def _voice_for_session(context: PAIAppContext, svc: VoiceService, user_id: str) -> Optional[str]:
+    """The user's saved voice for a new session (None = the server's). Never raises: a missing database or a bad row means
+    the default voice."""
+    database = getattr(context, "database", None)
+    if database is None:
+        return None
+    try:
+        async with database.session() as session:
+            return uv.usable_choice(svc, await _saved_voice(session, user_id))
+    except Exception as exc:                                    # noqa: BLE001
+        logger.debug("could not read the voice choice of {}: {}", user_id[:8], exc)
+        return None
 
 
 def _service(context: PAIAppContext) -> Optional[VoiceService]:
@@ -200,7 +300,7 @@ async def voice_stream(websocket: WebSocket) -> None:
             config=svc.config, stt=svc.stt, tts=svc.tts, runner=svc.runner,   # type: ignore[arg-type]
             user_id=user_id, chat_session_id=chat_session_id, device_id=start.device_id,
             send_event=wire.event, send_audio=wire.audio, input_sample_rate=input_rate,
-            language=start.language, voice=start.voice,
+            language=start.language, voice=start.voice or await _voice_for_session(context, svc, user_id),
             vad_sensitivity=start.vad_sensitivity, vad_pause=start.vad_pause,
             on_close=lambda reason: _close_socket(websocket),
         )

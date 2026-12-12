@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+from pathlib import Path
 from typing import Callable, Dict, Optional, Union
 
 import httpx
@@ -139,8 +140,12 @@ def _openai_tts(c: VoiceConfig) -> TTSProvider:
 def _piper_tts(c: VoiceConfig) -> TTSProvider:
     from pai.voice.providers.local_models import ensure_piper_voice
     from pai.voice.providers.piper_tts import PiperTTS
-    return PiperTTS(ensure_piper_voice(c.local_models.directory, c.text_to_speech.piper.voice, download=c.local_models.auto_download),
-                    sample_rate=c.output_sample_rate)
+    from pai.config.models.voice_catalog import piper_voice_choices
+    t = c.text_to_speech
+    return PiperTTS(ensure_piper_voice(c.local_models.directory, t.piper.voice, download=c.local_models.auto_download),
+                    sample_rate=c.output_sample_rate, voices_dir=Path(c.local_models.directory),
+                    allowed_voices=[v["value"] for v in piper_voice_choices()] if t.user_can_choose_voice else (),
+                    auto_download=c.local_models.auto_download, max_loaded=t.piper.max_loaded_voices)
 
 
 def _espeak_tts(c: VoiceConfig) -> TTSProvider:

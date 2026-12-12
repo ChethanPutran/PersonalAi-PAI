@@ -48,6 +48,8 @@ MIGRATIONS: List[AddColumn] = [
     AddColumn("users", "personalization", "JSON"),
     # monthly LLM spend limit (USD) an admin sets per account; NULL = server default
     AddColumn("users", "usage_limit_usd", "REAL"),
+    # the user's chosen assistant voice
+    AddColumn("users", "voice_prefs", "JSON"),
     # per-device switches for remote plugin install / invocation (off by default)
     AddColumn("devices", "allow_remote_install", "BOOLEAN NOT NULL DEFAULT 0"),
     AddColumn("devices", "allow_remote_invoke", "BOOLEAN NOT NULL DEFAULT 0"),

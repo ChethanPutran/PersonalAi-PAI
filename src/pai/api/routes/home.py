@@ -19,6 +19,7 @@ async def home_page() -> HTMLResponse:
 
 _CHAT_PAGE = _PAGE.with_name("chat.html")
 _WEB_DEVICE_JS = _PAGE.with_name("web-device.js")
+_VOICE_PREFS_JS = _PAGE.with_name("voice-prefs.js")
 
 
 @router.get("/chat", response_class=HTMLResponse, include_in_schema=False)
@@ -35,6 +36,15 @@ async def web_device_script() -> Response:
     if not _WEB_DEVICE_JS.is_file():
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
     return Response(_WEB_DEVICE_JS.read_text(encoding="utf-8"), media_type="application/javascript",
+                    headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/voice-prefs.js", include_in_schema=False)
+async def voice_prefs_script() -> Response:
+    """The browser-side voice choices (mic sensitivity, pause length). Static, public."""
+    if not _VOICE_PREFS_JS.is_file():
+        return Response("/* not installed */", media_type="application/javascript", status_code=500)
+    return Response(_VOICE_PREFS_JS.read_text(encoding="utf-8"), media_type="application/javascript",
                     headers={"Cache-Control": "no-cache"})
 
 

@@ -136,6 +136,7 @@ class AIRouterTTSConfig(BaseModel):
 class PiperConfig(BaseModel):
     """Piper: free, offline, natural neural voice (CPU). The voice downloads on first use."""
     voice: str = Field(default="en_US-lessac-medium", json_schema_extra={"x-choices": piper_voice_choices()})   # any name from huggingface.co/rhasspy/piper-voices
+    max_loaded_voices: int = Field(default=3, ge=0, le=8, description="Other voices kept loaded at once for users who chose their own (about 100 MB of memory each); the least recently used is unloaded.")
 
 
 class EspeakConfig(BaseModel):
@@ -157,6 +158,10 @@ class TextToSpeechConfig(BaseModel):
         "x-label": "Piper (free, offline)", "x-visible-when": _when(_TTS_PROVIDER, "piper")})
     espeak: EspeakConfig = Field(default_factory=EspeakConfig, json_schema_extra={
         "x-label": "eSpeak (free, robotic)", "x-visible-when": _when(_TTS_PROVIDER, "espeak")})
+    user_can_choose_voice: bool = Field(
+        default=True,
+        description="Let each user pick their own voice from the list (user Settings page). Off = everyone hears the voice set below.",
+        json_schema_extra={"x-visible-when": _when(_TTS_PROVIDER, "piper", "espeak", "openai")})
 
 
 class LocalModelsConfig(BaseModel):

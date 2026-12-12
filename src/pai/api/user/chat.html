@@ -196,6 +196,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 </div>
 
 <script src="/web-device.js"></script>
+<script src="/voice-prefs.js"></script>
 <script>
 "use strict";
 const API = "/api/v1", TOKEN_KEY = "pai.settings.token";
@@ -587,7 +588,7 @@ async function voiceStart(){
     const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + API + "/voice/stream?token=" + encodeURIComponent(token));
     ws.binaryType = "arraybuffer"; voice.ws = ws;
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "session.start", session_id: sessionId, device_id: deviceId, input_sample_rate: voice.rate, client: { name: "pai-web", version: "1" } }));
+      ws.send(JSON.stringify({ type: "session.start", session_id: sessionId, device_id: deviceId, input_sample_rate: voice.rate, ...(window.PAIVoicePrefs ? PAIVoicePrefs.load() : {}), client: { name: "pai-web", version: "1" } }));
       const src = voice.ctx.createMediaStreamSource(voice.stream); voice.node = new AudioWorkletNode(voice.ctx, "pai-mic");
       const ratio = voice.ctx.sampleRate / voice.rate; let acc = [], accN = 0;
       voice.node.port.onmessage = e => {
