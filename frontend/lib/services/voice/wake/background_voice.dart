@@ -2,7 +2,6 @@ import 'dart:async';
 
 import '../voice_controller.dart';
 import '../voice_events.dart';
-import 'wake_background.dart';
 
 /// Where a background voice turn shows what it is doing: the floating accessibility panel and the notification.
 abstract class VoiceHud {
