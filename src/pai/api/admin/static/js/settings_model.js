@@ -90,6 +90,7 @@ function build(schema, node, path, secrets, depth) {
   const { kind, options, itemKind } = kindOf(schema, n);
   const f = { path, label, description, kind, nullable, secret: false, default: n.default, visibleWhen };
   if (options) f.options = options;
+  if (n['x-preview']) f.preview = n['x-preview'];        // a "Play sample" button next to the control (voices)
   if (itemKind) f.itemKind = itemKind;
   if (kind === 'int' || kind === 'number') {
     const lo = n.minimum ?? (n.exclusiveMinimum !== undefined ? n.exclusiveMinimum : undefined);

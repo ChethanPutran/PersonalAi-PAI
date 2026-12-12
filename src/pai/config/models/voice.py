@@ -3,7 +3,8 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
-from pai.config.models.voice_catalog import espeak_voice_choices, openai_voice_choices, piper_voice_choices
+from pai.config.models.voice_catalog import (espeak_voice_choices, language_choices, openai_voice_choices, piper_voice_choices,
+                                                  whisper_model_choices)
 
 
 class STTProviderName(StrEnum):
@@ -83,7 +84,7 @@ class WhisperServerConfig(BaseModel):
     per utterance; live captions come from re-transcribing the audio so far every `partial_interval_seconds`. Free: no
     per-minute cost is recorded. The server does NOT download its model by itself: install it once (docs/voice.md)."""
     api_base: str = "http://pai-whisper:8000/v1"
-    model: str = "Systran/faster-whisper-large-v3"
+    model: str = Field(default="Systran/faster-whisper-large-v3", json_schema_extra={"x-choices": whisper_model_choices()})
     api_key: Optional[str] = Field(default=None, repr=False)    # only if the server was started with one
     timeout_seconds: float = Field(default=30.0, gt=1)
     partial_interval_seconds: float = Field(default=1.5, ge=0)   # live caption cadence while the user talks; 0 = off
@@ -135,7 +136,7 @@ class AIRouterTTSConfig(BaseModel):
 
 class PiperConfig(BaseModel):
     """Piper: free, offline, natural neural voice (CPU). The voice downloads on first use."""
-    voice: str = Field(default="en_US-lessac-medium", json_schema_extra={"x-choices": piper_voice_choices()})   # any name from huggingface.co/rhasspy/piper-voices
+    voice: str = Field(default="en_US-lessac-medium", json_schema_extra={"x-choices": piper_voice_choices(), "x-preview": "tts"})   # any name from huggingface.co/rhasspy/piper-voices
     max_loaded_voices: int = Field(default=3, ge=0, le=8, description="Other voices kept loaded at once for users who chose their own (about 100 MB of memory each); the least recently used is unloaded.")
 
 
@@ -181,7 +182,8 @@ class WakeWordConfig(BaseModel):
 class VoiceConfig(BaseModel):
     """Realtime voice interaction (see pai/voice)."""
     enabled: bool = True
-    language: Optional[str] = Field(default=None, description="e.g. en; empty = detect the language")
+    language: Optional[str] = Field(default=None, description="Language you speak. Not set = detect it.",
+                                    json_schema_extra={"x-choices": language_choices()})
     speech_to_text: SpeechToTextConfig = Field(default_factory=SpeechToTextConfig, json_schema_extra={"x-label": "Speech-to-text (listening)"})
     text_to_speech: TextToSpeechConfig = Field(default_factory=TextToSpeechConfig, json_schema_extra={"x-label": "Text-to-speech (the assistant's voice)"})
     local_models: LocalModelsConfig = Field(default_factory=LocalModelsConfig, json_schema_extra={

@@ -178,13 +178,18 @@ async def voice_sample(body: VoiceSampleBody, user_id: str = Depends(get_current
         raise HTTPException(status_code=422, detail="that voice is not on offer")
     if uv.too_soon(user_id):
         raise HTTPException(status_code=429, detail="one sample at a time: wait a moment")
+    return await sample_response(svc, body.voice)
+
+
+async def sample_response(svc: VoiceService, voice: str):
+    """WAV of ``SAMPLE_TEXT`` in ``voice``; 202 while the voice is still downloading or loading; 502 when it cannot be prepared."""
     tts = svc.tts
-    if hasattr(tts, "ready") and not await tts.ready(body.voice, timeout=SAMPLE_WAIT_SECONDS):
-        status = tts.status(body.voice)
+    if hasattr(tts, "ready") and not await tts.ready(voice, timeout=SAMPLE_WAIT_SECONDS):
+        status = tts.status(voice)
         if status in ("failed", "unavailable"):
             raise HTTPException(status_code=502, detail="that voice could not be prepared on the server")
         return Response(status_code=202, content=json.dumps({"status": "preparing"}), media_type="application/json")
-    pcm = b"".join([c async for c in tts.synthesize(uv.SAMPLE_TEXT, voice=body.voice, language=None)])
+    pcm = b"".join([c async for c in tts.synthesize(uv.SAMPLE_TEXT, voice=voice, language=None)])
     return Response(content=uv.pcm_to_wav(pcm, tts.sample_rate), media_type="audio/wav",
                     headers={"Cache-Control": "no-store"})
 

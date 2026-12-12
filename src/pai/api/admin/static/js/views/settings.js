@@ -92,6 +92,31 @@ export async function mount(container, ctx) {
   }
 
   // ------------------------------------------------------------------ one field
+  // "Play sample": speaks one voice through the running Piper engine (the value in the control, saved or not).
+  let sampleAudio = null;
+  function sampleButton(getVoice) {
+    const b = btn('Play sample', { size: 'sm', ic: 'play', title: 'Hear this voice (downloads it first if needed)' });
+    const label = b.querySelector('span');
+    b.addEventListener('click', async () => {
+      const voice = getVoice();
+      if (!voice) { toast('Pick a voice first', 'error'); return; }
+      b.disabled = true;
+      try {
+        for (let i = 0; i < 20; i++) {
+          const res = await api('POST', '/admin/test/voice-sample', { body: { voice }, raw: true });
+          if (res.status === 202) { label.textContent = 'Getting the voice ready…'; await new Promise((r) => setTimeout(r, 2500)); continue; }
+          if (sampleAudio) sampleAudio.pause();
+          sampleAudio = new Audio(URL.createObjectURL(await res.blob()));
+          await sampleAudio.play();
+          return;
+        }
+        toast('The voice is still downloading. Try again in a minute.', 'error');
+      } catch (e) { toast(e.message || 'Could not play the sample', 'error'); }
+      finally { b.disabled = false; label.textContent = 'Play sample'; }
+    });
+    return b;
+  }
+
   function control(f) {
     const id = `set-${f.path.replace(/[^a-z0-9]/gi, '-')}`;
     const cur = current(f);
@@ -130,7 +155,7 @@ export async function mount(container, ctx) {
         orphan ? h('option', { value: curS, selected: true }, `${curS} (current)`) : null,
         f.options.map((o) => h('option', { value: String(o.value), selected: String(o.value) === curS }, o.label)),
         h('option', { value: CUSTOM }, 'Custom name…'));
-      return h('div', { class: 'choice' }, sel, text);
+      return h('div', { class: 'choice' }, sel, text, f.preview === 'tts' ? sampleButton(() => (text.hidden ? sel.value : text.value)) : null);
     }
     if (f.kind === 'combo') return modelInput({ id, value: toInput(f, cur), options: f.options, onChange: onValue });
     if (f.path === 'llm_routes') return routesControl(id, cur, onValue);

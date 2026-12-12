@@ -128,8 +128,13 @@ def ensure_piper_voice(models_dir: str, name: str, *, download: bool) -> Path:
             + ("" if m else " (expected a name like en_US-lessac-medium)")
             + ". Get it from https://huggingface.co/rhasspy/piper-voices or set voice.auto_download_models: true.")
     lang, country, speaker, quality = m.groups()
+    from pai.config.models.voice_catalog import COMMUNITY_PIPER
+    community = COMMUNITY_PIPER.get(name)
     def fetch() -> None:
         for ext in (".onnx.json", ".onnx"):               # the .onnx last: its presence marks a finished download
+            if community:
+                _download(community[1].format(ext=ext), Path(models_dir) / f"{name}{ext}")
+                continue
             _download(PIPER_URL.format(lang=lang, locale=f"{lang}_{country}", speaker=speaker,
                                        quality=quality, name=name, ext=ext), Path(models_dir) / f"{name}{ext}")
 
