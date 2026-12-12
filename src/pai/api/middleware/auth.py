@@ -24,6 +24,7 @@ _PUBLIC_PATHS: set[str] = {
     "/favicon.ico",
     "/chat",                                      # the web chat shell (no data; its API calls need a token)
     "/web-device.js",
+    "/voice-prefs.js",
     "/site.css",                                  # shared theme of the web pages (no data)                             # static helper script of the web pages (no data)
     f"{API_PREFIX}/health",
     f"{API_PREFIX}/system/health",
