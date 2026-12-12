@@ -14,6 +14,7 @@ import 'package:uuid/uuid.dart';
 import '../../chat/chat_service.dart';
 import '../../chat/chat_attachments.dart';
 import '../../chat/chat_stream.dart';
+import '../../chat/request_progress.dart';
 import '../../chat/dictation.dart';
 import '../../chat/dropped_files.dart';
 import 'chat_drop_zone.dart';
@@ -65,6 +66,9 @@ class _ChatScreenState extends State<ChatScreen> {
   // restored). Set asynchronously in _initStatusService.
   ChatStatusService? _statusService;
   ConfirmationService? _confirmationService;
+  // Stages and tool steps of the request running now (tap the status to read them), and of each finished reply.
+  RequestProgress? _progress;
+  final Map<String, RequestProgress> _progressByMessage = {};
   AuthService? _authListener;   // holds the dispose handle
 
   final controller = TextEditingController();
@@ -396,6 +400,8 @@ Future<void> _loadSessionsAndCurrent() async {
     final buf = StringBuffer();
     var index = -1;
     var gotAny = false;
+    var failedTurn = false;
+    final progress = _progress = RequestProgress();
 
     // A reply arrives as many tiny deltas. Rendering each one (rebuilding the list and re-parsing the
     // markdown, plus a scroll animation per token) makes long replies janky, so after the first token
@@ -437,7 +443,9 @@ Future<void> _loadSessionsAndCurrent() async {
       )) {
         switch (ev) {
           case ChatStreamStatus():
-            break; // the status WS already renders progress
+            progress.note(ev.stage, ev.message); // the header comes from the status WS; this keeps the full list
+          case ChatStreamStep():
+            progress.step(ev);
           case ChatStreamDelta():
             final first = !gotAny;
             gotAny = true;
@@ -453,6 +461,7 @@ Future<void> _loadSessionsAndCurrent() async {
             flush = null;
             showAssistant(ev.response.message); // authoritative final text
           case ChatStreamError():
+            failedTurn = true;
             throw StateError(ev.message);
         }
       }
@@ -474,6 +483,10 @@ Future<void> _loadSessionsAndCurrent() async {
       showAssistant(res.message);
     } finally {
       flush?.cancel();
+      progress.finish(failed: failedTurn);
+      if (!progress.isEmpty) _progressByMessage[msgId] = progress;
+      if (identical(_progress, progress)) _progress = null;
+      if (mounted) setState(() {});
     }
   }
 
@@ -693,10 +706,16 @@ Future<void> _loadSessionsAndCurrent() async {
         }
         final m = messages[i];
         final isLast = i == messages.length - 1;
-        return ChatMessageBubble(
+        final bubble = ChatMessageBubble(
           message: m,
           // The assistant message at the end of the list is still arriving while a turn is running.
           streaming: loading && isLast && m.role != 'user',
+        );
+        final done = _progressByMessage[m.id];
+        if (done == null) return bubble;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [_StatusLine.progress(done, onTap: () => _showProgress(done)), bubble],
         );
       },
     );
@@ -737,6 +756,21 @@ Future<void> _loadSessionsAndCurrent() async {
     );
   }
 
+  VoidCallback? _progressTap() {
+    final p = _progress;
+    return p == null ? null : () => _showProgress(p);
+  }
+
+  /// The sequence of stages and tool steps of one request, live while it runs.
+  void _showProgress(RequestProgress p) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _ProgressSheet(progress: p),
+    );
+  }
+
   Widget _buildStatusBubble() {
     final svc = _statusService;
 
@@ -747,7 +781,7 @@ Future<void> _loadSessionsAndCurrent() async {
       if (!loading) return const SizedBox.shrink();
       // Once the assistant's text is arriving, its blinking cursor says "working".
       if (messages.isNotEmpty && messages.last.role != 'user') return const SizedBox.shrink();
-      return const _StatusLine(message: 'Working…');
+      return _StatusLine(message: 'Working…', onTap: _progressTap());
     }
 
     // WS is live — show real status events.
@@ -760,9 +794,9 @@ Future<void> _loadSessionsAndCurrent() async {
           final waitingForFirstStage = status == null &&
               loading &&
               (messages.isEmpty || messages.last.role == 'user');
-          return waitingForFirstStage ? const _StatusLine(message: 'Working…') : const SizedBox.shrink();
+          return waitingForFirstStage ? _StatusLine(message: 'Working…', onTap: _progressTap()) : const SizedBox.shrink();
         }
-        return _StatusLine(message: status.message, failure: status.isFailure);
+        return _StatusLine(message: status.message, failure: status.isFailure, onTap: _progressTap());
       },
     );
   }
@@ -1066,28 +1100,98 @@ class ChatMessageBubble extends StatelessWidget {
 class _StatusLine extends StatelessWidget {
   final String message;
   final bool failure;
-  const _StatusLine({required this.message, this.failure = false});
+  final bool finished;
+  final VoidCallback? onTap;
+  const _StatusLine({required this.message, this.failure = false, this.finished = false, this.onTap});
+
+  /// The collapsed summary of a finished request ("Done · 3 steps"); tap to read the steps.
+  factory _StatusLine.progress(RequestProgress p, {VoidCallback? onTap}) =>
+      _StatusLine(message: p.title, failure: p.failed, finished: true, onTap: onTap);
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = failure ? scheme.error : scheme.primary;
+    final color = failure ? scheme.error : (finished ? scheme.onSurfaceVariant : scheme.primary);
+    final Widget lead = failure
+        ? Icon(Icons.error_outline, size: 16, color: color)
+        : finished
+            ? Icon(Icons.check_circle_outline, size: 16, color: color)
+            : ThinkingDots(color: color);
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        lead,
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            message.toUpperCase(),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color, letterSpacing: 1.8),
+          ),
+        ),
+        if (onTap != null) Icon(Icons.chevron_right, size: 16, color: color),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, PaiSpacing.xs, 2, PaiSpacing.md),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          failure ? Icon(Icons.error_outline, size: 16, color: color) : ThinkingDots(color: color),
-          const SizedBox(width: 10),
-          Flexible(
-            child: Text(
-              message.toUpperCase(),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color, letterSpacing: 1.8),
+      child: onTap == null
+          ? row
+          : Semantics(
+              button: true,
+              label: 'Show steps',
+              child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(6), child: row),
             ),
+    );
+  }
+}
+
+/// Bottom sheet listing a request's stages and tool steps in order, live while it runs.
+class _ProgressSheet extends StatelessWidget {
+  final RequestProgress progress;
+  const _ProgressSheet({required this.progress});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.6),
+        child: ListenableBuilder(
+          listenable: progress,
+          builder: (_, _) => ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, 0, PaiSpacing.lg, PaiSpacing.lg),
+            children: [
+              Text(progress.title, style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: PaiSpacing.sm),
+              if (progress.isEmpty) Text('Nothing yet…', style: TextStyle(color: scheme.onSurfaceVariant)),
+              for (final e in progress.entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 20,
+                        child: switch (e.state) {
+                          ProgressState.running => const SizedBox(
+                              width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
+                          ProgressState.ok => Icon(Icons.check, size: 16, color: scheme.primary),
+                          ProgressState.failed => Icon(Icons.close, size: 16, color: scheme.error),
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(e.text,
+                            style: TextStyle(color: e.state == ProgressState.failed ? scheme.error : null)),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
