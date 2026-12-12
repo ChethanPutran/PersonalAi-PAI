@@ -706,6 +706,9 @@ async def dispatch_device_frame(
             if device_executor.late_result_handler is None:     # the executor is registered after the app context is built
                 device_executor.late_result_handler = context.orchestrator.task_manager.accept_late_result
             device_executor.deliver_result(frame.request_id, frame, device_id=device_id)
+        if frame.request_id:
+            # Tell the device it can forget this result, whether it was taken, was a repeat or came too late.
+            await websocket.send_json({"type": "result_ack", "request_id": frame.request_id})
 
     elif ftype == DeviceMessageType.CONTROL_ACK.value:
         device_executor = context.orchestrator.executor_manager.get("device_executor")

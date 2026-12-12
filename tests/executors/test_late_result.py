@@ -103,3 +103,23 @@ async def test_late_failure_leaves_the_task_failed():
     await store.create(task)
     out = await _manager(store).accept_late_result(task.id, TaskResult(task_id=task.id, success=False, error="no"))
     assert out.status == TaskStatus.FAILED
+
+
+@pytest.mark.asyncio
+async def test_every_result_frame_is_acknowledged_to_the_device_even_when_nobody_waits_for_it():
+    from types import SimpleNamespace
+    from pai.api.routes.devices import dispatch_device_frame
+
+    ex = DeviceExecutor(device_manager=_DM())
+    sent = []
+
+    class WS:
+        async def send_json(self, data): sent.append(data)
+
+    ctx = SimpleNamespace(orchestrator=SimpleNamespace(
+        device_manager=SimpleNamespace(),
+        executor_manager=SimpleNamespace(get=lambda name: ex),
+        task_manager=SimpleNamespace(accept_late_result=None)))
+    frame = DeviceFrame(type="result", request_id="req-unknown", result={"ok": True})
+    await dispatch_device_frame(frame, device_id="d1", context=ctx, websocket=WS())
+    assert sent == [{"type": "result_ack", "request_id": "req-unknown"}]

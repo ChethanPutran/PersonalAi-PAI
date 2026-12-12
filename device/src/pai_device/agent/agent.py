@@ -522,6 +522,10 @@ class DeviceAgent:
         if msg_type == "pong":
             return
 
+        if msg_type == "result_ack":
+            self.outbox.remove(str(message.get("request_id") or ""))
+            return
+
         if msg_type == "heartbeat_ack":
             if self._hb_sent_at is not None:
                 self._rtt_ms = round((time.perf_counter() - self._hb_sent_at) * 1000, 1)
@@ -1001,24 +1005,25 @@ class DeviceAgent:
         })
 
     async def _send_result(self, frame: Dict[str, Any]) -> None:
-        """Send a finished task's result; if the connection is down, keep it and resend after the next connect."""
+        """Send a finished task's result. It is kept on disk until the backend acknowledges it (``result_ack``), so a
+        result lost on a dying connection is resent after the next connect, not only one that could not be sent."""
+        kept = self.outbox.save(frame)
         try:
             await self.ws.send(frame)
         except Exception as exc:
-            kept = self.outbox.save(frame)
             logger.warning("Could not send result of %s (%s): %s", frame.get("request_id"), exc,
                            "kept to resend after reconnect" if kept else "NOT kept")
 
     async def _flush_outbox(self) -> None:
-        """Resend results kept while offline (marked ``late``); a file goes only after its send succeeded."""
+        """Resend every result the backend has not acknowledged (marked ``late``). A file goes only when its
+        ``result_ack`` arrives; a repeat of a result the backend already has is ignored there and acknowledged again."""
         for frame in self.outbox.pending():
             try:
                 await self.ws.send(frame)
             except Exception as exc:
                 logger.warning("Resend of %s failed, will try after the next connect: %s", frame.get("request_id"), exc)
                 return
-            self.outbox.remove(str(frame.get("request_id") or ""))
-            logger.info("Resent late result of %s", frame.get("request_id"))
+            logger.info("Resent unacknowledged result of %s", frame.get("request_id"))
 
     # ------------------------------------------------------------------
     # Background loops
