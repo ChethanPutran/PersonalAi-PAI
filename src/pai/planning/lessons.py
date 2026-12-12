@@ -8,11 +8,11 @@ like every memory write.
 """
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 from typing import Iterable, List
 
 
-class Pitfall(str, Enum):
+class Pitfall(StrEnum):
     BROKEN_JSON = "broken_json"
     FILE_PARAMETER = "file_parameter"
     UNKNOWN_CAPABILITY = "unknown_capability"
