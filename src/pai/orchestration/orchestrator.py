@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import asyncio
+import contextlib
 import dataclasses
 import time
 from datetime import datetime, timezone
@@ -15,7 +16,10 @@ from loguru import logger
 from pai.documents.attachments import MAX_ATTACHMENTS, Attachment, render_block
 from pai.agents.manager import AgentManager
 from pai.config.models.orchestration import OrchestratorConfig
+from contextvars import ContextVar
+
 from pai.event_bus.events import EventType
+from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
 from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, TOOL_DATA, USER_PROMPT, estimate_tokens, prompt_breakdown
 from pai.llm.context_window import PromptTooLarge
 from pai.llm.models import LLMMessage, LLMRequest
@@ -138,6 +142,9 @@ def action_idempotency_key(request_id: str, capability: str, params: Dict[str, A
     return f"{request_id}:{capability}:{digest}"
 
 
+_RUN_HANDLE: ContextVar[Optional[ActiveRun]] = ContextVar("pai_run_handle", default=None)
+
+
 class TaskOrchestrator(Manager):
     name="TaskOrchestrator"
     def __init__(
@@ -236,6 +243,9 @@ class TaskOrchestrator(Manager):
             self.dag_scheduler.taint_tracking = orchestrator_config.task_reference_taint
         self.plan_lessons = orchestrator_config.plan_lessons
         self.staged_planning = orchestrator_config.staged_planning
+        self.session_runs = SessionRuns()
+        self.busy_session_policy = orchestrator_config.busy_session_policy
+        self.busy_session_wait_seconds = orchestrator_config.busy_session_wait_seconds
         self.staged_max_stages = orchestrator_config.staged_planning_max_stages
         self.replan_on_failure = orchestrator_config.replan_on_failure
         self.replan_max_attempts = orchestrator_config.replan_max_attempts
@@ -420,11 +430,51 @@ class TaskOrchestrator(Manager):
     # PUBLIC API
     # =============================================================
 
+    @staticmethod
+    def _superseded_result(request_id: Optional[str]) -> Dict[str, Any]:
+        """What a run returns when a newer message of the same session took its place (nothing was acted on)."""
+        return {"status": "superseded", "request_id": request_id, "plan_id": None, "results": [], "failed": [],
+                "message": ""}
+
+    async def _until_superseded(self, handle: Optional[ActiveRun], coro: Any) -> Any:
+        """Await ``coro`` (the planner) unless a newer message replaces this run first; None = replaced."""
+        if handle is None:
+            return await coro
+        work = asyncio.ensure_future(coro)
+        stop = asyncio.ensure_future(handle.superseded.wait())
+        try:
+            await asyncio.wait({work, stop}, return_when=asyncio.FIRST_COMPLETED)
+            if handle.superseded.is_set():
+                if not work.done():
+                    work.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await work
+                return None
+            return work.result()
+        finally:
+            stop.cancel()
+            if not work.done():
+                work.cancel()
+
     async def run(self, *, user_id: str, **kwargs: Any) -> Dict[str, Any]:
         """Run a goal for ``user_id`` (arguments: see :meth:`_run`). Every LLM call made while it runs is
         attributed to that user (per-account usage and limit); the attribution ends with the run."""
         token = current_user.set(user_id)
+        handle: Optional[ActiveRun] = None
+        handle_token = None
         try:
+            goal = kwargs.get("goal") or ""
+            if (getattr(self, "busy_session_policy", "allow") == "amend" and goal.strip() and not kwargs.get("agent_id")
+                    and not self.command_registry.is_command(goal)):
+                handle, kwargs["goal"] = self.session_runs.enter(user_id, kwargs.get("session_id"), goal)
+                handle_token = _RUN_HANDLE.set(handle)
+                if handle.behind is not None:
+                    self._emit(EventType.CHAT_STATUS, {
+                        "session_id": kwargs.get("session_id"), "request_id": kwargs.get("request_id"),
+                        "stage": "queued", "message": "Waiting for your previous request to finish..."})
+                    if not await self._wait_behind(handle):
+                        return self._superseded_result(kwargs.get("request_id"))
+                handle.phase = Phase.PLANNING
             return await self._run(user_id=user_id, **kwargs)
         except Exception:
             # A request that raised (empty plan, planner down, ...) never reaches the final status below, so a client
@@ -437,7 +487,27 @@ class TaskOrchestrator(Manager):
             })
             raise
         finally:
+            if handle is not None:
+                self.session_runs.leave(handle)
+            if handle_token is not None:
+                _RUN_HANDLE.reset(handle_token)
             current_user.reset(token)
+
+    async def _wait_behind(self, handle: ActiveRun) -> bool:
+        """Wait for the acting run this one is queued behind. False = a newer message replaced this one meanwhile."""
+        behind = handle.behind
+        waiters = {asyncio.ensure_future(behind.finished.wait()), asyncio.ensure_future(handle.superseded.wait())}
+        try:
+            await asyncio.wait(waiters, timeout=self.busy_session_wait_seconds, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for w in waiters:
+                w.cancel()
+        if handle.superseded.is_set():
+            return False
+        if not behind.finished.is_set():
+            logger.warning("Session {}: the earlier request is still running after {:.0f}s; going ahead",
+                           handle.key[1], self.busy_session_wait_seconds)
+        return True
 
     async def _run(
         self,
@@ -604,10 +674,19 @@ class TaskOrchestrator(Manager):
                     plan = self.planner.chat_only_plan(planning_goal, planning_context)
                     planner_span.set_attribute("fast_chat_path", True)
                 else:
-                    plan = await self.planner.create_plan(
+                    plan = await self._until_superseded(_RUN_HANDLE.get(None), self.planner.create_plan(
                         planning_goal,
                         planning_context,
-                    )
+                    ))
+                _handle = _RUN_HANDLE.get(None)
+                if _handle is not None and (plan is None or _handle.superseded.is_set()):
+                    planner_span.set_attribute("superseded", True)
+                    self._emit(EventType.CHAT_STATUS, {
+                        "session_id": execution_context.session_id, "request_id": execution_context.request_id,
+                        "stage": "superseded", "message": "Replaced by your newer message"})
+                    return self._superseded_result(execution_context.request_id)
+                if _handle is not None:
+                    _handle.phase = Phase.ACTING
                 plan_id = plan.id
                 task_specs = plan.tasks
 
