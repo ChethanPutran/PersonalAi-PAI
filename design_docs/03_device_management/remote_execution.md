@@ -62,8 +62,8 @@ blindly and without letting a device run work it was not asked for.
 
 ## 5. Known Limitations (confirmed in source)
 
-- **Control frames are not handled by the Python agent.** `DeviceExecutor.cancel_task/pause_task/resume_task` send a `control` frame and wait `cancel_ack_timeout` (3 s) for a `control_ack`. `device/src/pai_device` has no handler for `control` and never sends `control_ack` (grep): the frame falls to the "Unhandled WS message" warning and the backend gives up locally after 3 s while the plugin keeps running. The Android/Flutter agent was not audited here.
-- **Idempotency key and attempt are ignored on the device** (grep `idempotency_key` in `device/src`: no hit), although `DeviceMessage` says "a device that already ran this key must not run it again". A recovery re-send can run a capability twice on a Python device.
+- **(Fixed 2026-12-12, ISS-0017) Control frames were not handled by the Python agent.** The agent now answers them (section 5.1 below). Original finding:  `DeviceExecutor.cancel_task/pause_task/resume_task` send a `control` frame and wait `cancel_ack_timeout` (3 s) for a `control_ack`. `device/src/pai_device` has no handler for `control` and never sends `control_ack` (grep): the frame falls to the "Unhandled WS message" warning and the backend gives up locally after 3 s while the plugin keeps running. The Android/Flutter agent was not audited here.
+- **(Fixed 2026-12-12 for the key, ISS-0018; `attempt` is still unread) Idempotency key and attempt were ignored on the device** (grep `idempotency_key` in `device/src`: no hit), although `DeviceMessage` says "a device that already ran this key must not run it again". A recovery re-send can run a capability twice on a Python device.
 - `DeviceExecutor.invoke()` (the simple helper) sends no `source_device_id`, so a device treats it as remote. Nothing in `src/` calls it (grep).
 - The `DeviceExecutor` class docstring says it serves plugins with `runtime.kind == "native"`; since CLAUDE.md and `CapabilityRouter._executor_for` route every plugin with a downloadable artifact here, the docstring is stale.
 - Timeout means "no reply", not "did not run": the device may still complete the work.
@@ -80,6 +80,14 @@ blindly and without letting a device run work it was not asked for.
 
 Partially Implemented. Device-side gate: `device/tests/test_device_remote_access.py` and `test_transport_plugins.py` pass in the 489-test device run (2026-12-11, 1 skipped, unrelated). Backend `DeviceExecutor` behaviour is covered by executor tests under module 06 and was not re-run here. No test sends a `control` frame to the Python agent.
 
+### 5.1 Device-side supervision (2026-12-12, ISS-0017, ISS-0018, ISS-0256)
+
+- **One task per invoke.** `DeviceAgent._start_invoke` runs each `invoke` as an `asyncio` task keyed by `request_id` (at most `MAX_CONCURRENT_INVOKES` = 8 at once), so the receive loop keeps reading `ping`, `control`, terminal, channel, watch and transfer frames while a plugin runs. The same `request_id` twice runs once.
+- **Cancel.** `control` with `operation: cancel` (the old `op` spelling is accepted) cancels that task and waits up to 2 s for it to unwind, then sends `control_ack {operation, status}`: `success` stopped, `unknown` nothing of that request runs here (already finished: the backend counts it as acknowledged), `failure` did not stop in time, `none` for `pause`/`resume` (not supported). A cancelled invoke sends no result frame and nothing goes to the outbox.
+- **Time limit.** The invoke frame carries `timeout_seconds` (`get_task_timeout`; absent for long-running and stream tasks). The device stops the plugin at that limit and answers `{ok: false, code: "device_timeout"}`. The backend still times out on its own and sends a cancel, which then acks `unknown`.
+- **Duplicate keys.** `pai_device.invoke_guard.InvokeDedup` (in memory, 128 entries, 10 min, 256 KiB per result): a key that is running is joined (the second request gets the same result; cancelling the joiner leaves the first run alone), a recent success is replayed (`deduplicated: true` on the result frame), a failure, timeout or cancel is forgotten so a retry runs again.
+- **Not covered:** a plugin whose `invoke` is synchronous blocks the whole event loop and can stop only at its next await; subprocesses it started are not killed with it; Android was not audited (Dart handler fixed, ISS-0108); a socket drop does not cancel running work.
+
 ## Deep audit 2026-12-11
 
 Full evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) (PAI-DEV-010), section 4.1. Ran a fake backend frame stream against the real `DeviceAgent`:
@@ -95,3 +103,4 @@ Full evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) (PAI-D
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-12 | 1.1 | Device-side supervision: cancellable invoke tasks, `control_ack`, time limit, idempotency-key dedup (section 5.1) | ISS-0017, ISS-0018, ISS-0256 |

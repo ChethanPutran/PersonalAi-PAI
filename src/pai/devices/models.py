@@ -29,6 +29,7 @@ class DeviceMessage(BaseModel):
     timestamp: Optional[float] = None # An optional timestamp indicating when the request was created or processed.
     idempotency_key: Optional[str] = None # Stable across retries/recovery: a device that already ran this key must not run it again.
     attempt: int = 0 # 0 for the first send; increments on each retry/recovery re-send.
+    timeout_seconds: Optional[float] = None # Time limit the backend gave this call (None: no limit). The device stops the plugin when it is exceeded instead of letting it run on unseen.
     source_device_id: Optional[str] = None # Device the request came from (None: web/schedule/agent). A device that has remote use switched off refuses invokes whose source is not itself.
 
 

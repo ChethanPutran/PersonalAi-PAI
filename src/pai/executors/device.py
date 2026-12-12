@@ -452,6 +452,10 @@ class DeviceExecutor(BaseExecutor):
             if task_id:
                 self._in_flight[task_id] = (request_id, device_id)
 
+            timeout = get_task_timeout(task)
+            if timeout is not None and timeout == float("inf"):
+                timeout = None      # long-running / streaming: no deadline
+
             payload = DeviceMessage(
                 type=DeviceMessageType.INVOKE,
                 request_id=request_id,
@@ -460,12 +464,9 @@ class DeviceExecutor(BaseExecutor):
                 parameters=params,
                 idempotency_key=task.idempotency_key or task.id,
                 attempt=task.retry_count + task.recovery_count,
+                timeout_seconds=timeout,
                 source_device_id=self._source_device_of(task),
             )
-
-            timeout = get_task_timeout(task)
-            if timeout is not None and timeout == float("inf"):
-                timeout = None      # long-running / streaming: no deadline
 
             span.set_attribute("type", task.type)
             span.set_attribute("timeout", timeout)

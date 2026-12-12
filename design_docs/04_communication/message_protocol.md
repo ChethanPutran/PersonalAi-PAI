@@ -87,7 +87,7 @@ Partially Implemented. The catalogue was assembled by reading the senders and re
 ## 6. Known Limitations
 
 1. No single definition or version for the socket protocol; only channels have schema, fixtures and a version number.
-2. Python/Dart drift (section 4.3), including a functional break in control acknowledgement.
+2. Python/Dart drift (section 4.3). The control acknowledgement break is fixed (2026-12-12, ISS-0017/ISS-0108): both clients now send `control_ack` with `operation` + `status`. The invoke frame gained `timeout_seconds` (ISS-0256).
 3. Empty `src/pai/protocol/` package directory (stale `__pycache__` only) and a Dart header pointing at a file that does not exist.
 4. Free-form dicts for `transfer.*`, `terminal.*` and `device.*` frames: no validation on the sending side, hand validation on the receiving side.
 
@@ -102,3 +102,4 @@ Suggested direction (not decided): extend the channels approach (Pydantic models
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
+| 2026-12-12 | 1.1 | `control_ack` fields aligned (`operation`, `status`); invoke frame carries `timeout_seconds` | ISS-0017, ISS-0108, ISS-0256 |

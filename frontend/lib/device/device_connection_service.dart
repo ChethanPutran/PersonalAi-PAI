@@ -567,11 +567,13 @@ Future<void> _handleHeartbeat(Map<String, dynamic> message) async {
 
   Future<void> _handleControl(Map<String, dynamic> message) async {
     final requestId = message['request_id']?.toString() ?? '';
-    final op = DeviceControlOp.fromWire(message['op']?.toString());
+    // The backend names the field `operation` (`DeviceMessage.operation`); `op` is the old spelling.
+    final opName = (message['operation'] ?? message['op'])?.toString();
+    final op = DeviceControlOp.fromWire(opName);
 
     if (requestId.isEmpty || op == null) {
       debugPrint('[DeviceConnection] control: missing request_id or unknown op '
-          '(req=$requestId, op=${message['op']})');
+          '(req=$requestId, op=$opName)');
       return;
     }
 
@@ -599,10 +601,15 @@ Future<void> _handleHeartbeat(Map<String, dynamic> message) async {
       }
     }
 
+    // `operation` + `status` are what the backend matches the ack on (`DeviceExecutor.handle_control_ack`); `op` / `ok`
+    // are the old names, kept for an older backend.
     await send({
       'type': DeviceMessageType.controlAck.wire,
+      'operation': op.wire,
+      'status': ok ? 'success' : 'failure',
       'op': op.wire,
       'request_id': requestId,
+      'task_id': message['task_id'],
       'ok': ok,
       'error': ?error,
       'timestamp': DateTime.now().toUtc().toIso8601String(),
