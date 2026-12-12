@@ -10,3 +10,11 @@ class VoiceProviderError(ProviderError):
 
 class VoiceConfigurationError(VoiceProviderError):
     """The voice configuration cannot be used (e.g. a required API key is missing)."""
+
+
+class VoiceModelPending(VoiceConfigurationError):
+    """A local model is being downloaded in the background; voice becomes available when ``future`` finishes."""
+
+    def __init__(self, message: str, future) -> None:
+        super().__init__(message)
+        self.future = future
