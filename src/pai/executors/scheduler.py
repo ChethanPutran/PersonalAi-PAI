@@ -15,7 +15,12 @@ from pai.tasks.models import Task, TaskResult
 from pai.observability.tracer import get_tracer
 
 class SchedulerError(Exception):
-    pass
+    """The scheduler could not hand a task to an executor. ``retryable`` is False for wiring errors (no executor id,
+    unknown executor) that the same call cannot fix, True for conditions that can pass (the executor is restarting)."""
+
+    def __init__(self, message: str = "", *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.retryable = retryable
 
 class ExecutorScheduler:
     """
@@ -161,7 +166,7 @@ class ExecutorScheduler:
 
             if not executor.running:
                 span.set_error(f"executor_not_running:{executor_id}")
-                raise SchedulerError(f"Executor is not running: {executor_id}")
+                raise SchedulerError(f"Executor is not running: {executor_id}", retryable=True)
 
             if not executor.is_available():
                 raise RuntimeError(f"Executor is busy: {executor_id}")
