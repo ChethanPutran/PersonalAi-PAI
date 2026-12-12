@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.6
+current: v1.3.7
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -23,6 +23,7 @@ variables:
   staged_planning:    "True when the plan may end with plan.continue and be planned again from the first stage's results (optional; off when missing)"
   stage_results:      "What the first stage returned, bounded plain text (optional; present only when planning the second stage)"
   task_references:    "True when a task may use an earlier task's result as a parameter (optional; off when missing)"
+  recovery:           "True when an earlier plan for this goal partly failed and this one replaces the failed part (optional; off when missing)"
 
 versions:
   v1.0.0:
@@ -161,3 +162,12 @@ versions:
       Deleting a reminder: schedule.delete takes a real id (schedule.list / schedule.create output) or the reminder's
       title, never an invented id (trace 74ab03249dc9: "cancel that reminder" passed the made-up id
       stretch_reminder_30_minutes). Everything else as v1.3.5.
+  v1.3.7:
+    created_at: "2026-12-12"
+    notes: >
+      Recovery (orchestrator.replan_on_failure). New optional variable `recovery`: a fixed, trusted RECOVERY section
+      (plan only what is missing, never repeat a failed step with the same capability and parameters, a failure is never
+      a reason to ask for more access, a denied or declined step is not replaced by another way of doing the same
+      thing, otherwise just say what was and was not done) and a different heading for the untrusted data block
+      (`stage_results` now carries what ran and what failed). With `recovery` off the prompt renders as v1.3.6 does.
+

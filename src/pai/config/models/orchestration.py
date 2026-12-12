@@ -51,6 +51,11 @@ class OrchestratorConfig(BaseModel):
     # (planning/staging.py). Costs one more planner call, only for goals that need it. Off by default.
     staged_planning: bool = Field(default=False)
     staged_planning_max_stages: int = Field(default=2, ge=2, le=4)
+    # When steps of a plan failed because of their OWN call (wrong input, something missing, a result that broke the
+    # capability's postconditions) and nothing else, ask the planner to replace the failed part, keeping what worked
+    # (planning/recovery.py). Never for a permission denial, a timeout or a transient error. Off by default.
+    replan_on_failure: bool = Field(default=False)
+    replan_max_attempts: int = Field(default=1, ge=1, le=3)
     fast_route_timeout_seconds: float = Field(default=2.5, gt=0.2)
     # NOT READ ANYWHERE (kept only so existing config files and saved settings still load). Use instead:
     #   max_concurrent_tasks -> executor.max_concurrent_tasks, task_timeout_seconds -> the capability's timeoutSeconds

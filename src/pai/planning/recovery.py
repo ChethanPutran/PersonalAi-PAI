@@ -1,0 +1,138 @@
+"""Replanning after a failure: when it is allowed, what the planner is shown, and how progress is checked.
+
+Pure functions (no I/O, no model). The orchestrator uses them to decide whether to ask the planner for a replacement of
+the part of a plan that failed, behind ``orchestrator.replan_on_failure`` (default off). The rules are deliberately
+narrow, because a failure must never become a way around a decision:
+
+* Only a failure of the CALL itself is replanned: the input was wrong (``invalid_input``), something it needs is not
+  there (``missing_dependency``), the result was not what the manifest promised (``verification_failed``) or the plan
+  was wrong (``plan_error``). A permission denial, a transient glitch (the retry loop already handled it), a timeout
+  whose outcome is unknown, a lost device and anything unclassified are NOT: no replan happens if ANY failed step is
+  not in that set, so a denied step is never swapped for a different way of doing the same thing.
+* A replan has a budget (``replan_max_attempts``), and a replacement that contains a step with the same capability and
+  the same parameters as a step that already failed is refused: it would fail the same way.
+* The planner sees the outputs of what worked and what failed as the same boundary-escaped DATA block staged planning
+  uses; every replacement step still goes through normal authorization and the approval dialog.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterable, List, Mapping, Optional
+
+from pai.planning.models import TaskSpec
+from pai.tasks.failure import FailureClass, classify_failure
+
+REPLANNABLE = frozenset({
+    FailureClass.INVALID_INPUT, FailureClass.MISSING_DEPENDENCY, FailureClass.VERIFICATION_FAILED, FailureClass.PLAN_ERROR,
+})
+REPLAN_NOTE_CAPABILITY = "plan.replan"          # the note the reply sees (a result entry, not a runnable capability)
+
+
+@dataclass(frozen=True)
+class ReplanDecision:
+    allowed: bool
+    reason: str
+    failed: List[Dict[str, Any]] = field(default_factory=list)       # the failed tool steps (result entries)
+
+
+def _is_chat(entry: Mapping[str, Any]) -> bool:
+    return str(entry.get("capability") or "").startswith("chat.")
+
+
+def failed_steps(result: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """Result entries of tool steps that FAILED (a step skipped because a dependency failed is not itself a failure)."""
+    out = []
+    for r in result.get("results") or []:
+        if not isinstance(r, Mapping) or _is_chat(r) or r.get("status") == "skipped":
+            continue
+        if r.get("success") is False or r.get("status") in ("failed", "cancelled"):
+            out.append(dict(r))
+    return out
+
+
+def failure_class_of(entry: Mapping[str, Any]) -> FailureClass:
+    """The class the task manager recorded on the result, else the same classification of its error text."""
+    known = entry.get("failure_class")
+    if known:
+        try:
+            return FailureClass(known)
+        except ValueError:
+            pass
+    return classify_failure(str(entry.get("error") or "")).failure_class
+
+
+def replan_decision(result: Mapping[str, Any], *, replans_used: int, max_replans: int) -> ReplanDecision:
+    """May the failed part of this run be replaced? See the module docstring for why the rule is narrow."""
+    if replans_used >= max_replans:
+        return ReplanDecision(False, f"the replan budget ({max_replans}) is used up")
+    failed = failed_steps(result)
+    if not failed:
+        return ReplanDecision(False, "no step failed")
+    for r in failed:
+        cls = failure_class_of(r)
+        if cls not in REPLANNABLE:
+            who = r.get("spec_id") or r.get("task_id")
+            return ReplanDecision(False, f"step {who} failed as {cls.value}: that is not fixed by a different plan", failed)
+    return ReplanDecision(True, "every failed step failed because of its own call", failed)
+
+
+def fingerprint(capability: Optional[str], parameters: Optional[Mapping[str, Any]]) -> str:
+    """Same capability + same parameters (a `$ref` counts as its own text) = the same call."""
+    return f"{capability}|{json.dumps(parameters or {}, sort_keys=True, default=str)}"
+
+
+def repeated_calls(new_tasks: Iterable[TaskSpec], failed_specs: Iterable[TaskSpec]) -> List[str]:
+    """Ids of replacement steps that repeat a failed call exactly (the same capability with the same parameters)."""
+    bad = {fingerprint(t.capability, t.parameters) for t in failed_specs}
+    return [t.id for t in new_tasks if not (t.capability or "").startswith("chat.")
+            and fingerprint(t.capability, t.parameters) in bad]
+
+
+def carried_after_failure(result: Mapping[str, Any], failed: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """What the replacement run carries so the final reply can speak about ALL of it: the steps that worked (their
+    results) plus one note saying which steps were replaced and why. The failed results themselves are not carried:
+    they were replaced, so they must not make the final outcome 'failed'."""
+    failed_ids = {f.get("spec_id") or f.get("task_id") for f in failed}
+    worked = [dict(r) for r in result.get("results") or []
+              if isinstance(r, Mapping) and not _is_chat(r) and r.get("status") != "skipped"
+              and r.get("success") is not False and (r.get("spec_id") or r.get("task_id")) not in failed_ids]
+    note = {
+        "task_id": "replan", "status": "completed", "capability": REPLAN_NOTE_CAPABILITY, "success": True,
+        "output": {"replaced_steps": sorted(str(i) for i in failed_ids),
+                   "why": [f"{f.get('spec_id') or f.get('task_id')}: {str(f.get('error') or '')[:160]}" for f in failed]},
+    }
+    return {"results": [*worked, note],
+            "completed": [str(r.get("spec_id") or r.get("task_id")) for r in worked],
+            "failed": []}
+
+
+REPLAN_STAGE_BASE = 100
+
+
+def replan_stage(stage: int, n: int) -> int:
+    """The stage number the n-th replacement of a plan's stage ``stage`` runs under. It keys the runtime tasks
+    (``<request>:s<N>:<step>``) and the plan record, so it must not collide with the next staged-planning stage
+    (1, 2, 3...): replacements are numbered ``100*n + stage`` (101, 102, 201...)."""
+    return REPLAN_STAGE_BASE * n + max(1, stage)
+
+
+def _rename_refs(value: Any, mapping: Mapping[str, str]) -> Any:
+    if isinstance(value, dict):
+        if set(value) == {"$ref"} and isinstance(value["$ref"], dict) and value["$ref"].get("task") in mapping:
+            return {"$ref": {**value["$ref"], "task": mapping[value["$ref"]["task"]]}}
+        return {k: _rename_refs(v, mapping) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_rename_refs(v, mapping) for v in value]
+    return value
+
+
+def rename_tasks(tasks: List[TaskSpec], prefix: str) -> List[TaskSpec]:
+    """The replacement plan numbers its steps task_1.. again; prefix every id (``r1_task_1``) and rewrite ``depends_on``
+    and every ``$ref`` that names one of them, so results of the two plans can never be confused."""
+    import dataclasses
+    mapping = {t.id: f"{prefix}{t.id}" for t in tasks}
+    return [dataclasses.replace(
+        t, id=mapping[t.id], depends_on=[mapping.get(d, d) for d in t.depends_on],
+        parameters=_rename_refs(t.parameters or {}, mapping)) for t in tasks]
+
