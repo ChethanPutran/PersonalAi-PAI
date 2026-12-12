@@ -303,6 +303,9 @@ class TaskManager(Manager):
     async def find_by_idempotency_key(
         self, key: str, *, user_id: str, session_id: Optional[str],
     ) -> Optional[Task]:
+        lookup = getattr(self.store, "get_by_idempotency_key", None)
+        if lookup is not None:
+            return await lookup(key, user_id=user_id, session_id=session_id)
         for task in await self.store.list(user_id=user_id, session_id=session_id):
             if task.idempotency_key == key:
                 return task
