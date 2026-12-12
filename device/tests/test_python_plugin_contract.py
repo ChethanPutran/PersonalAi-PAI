@@ -60,3 +60,54 @@ def test_cancellation_is_not_swallowed():
 def test_helpers():
     assert contract_failure("a_b", "m", "h") == {"ok": False, "error": "a_b", "message": "m", "hint": "h"}
     assert contract_result("not a dict") == "not a dict"
+
+
+def test_a_synchronous_invoke_runs_off_the_event_loop():
+    """A blocking sync ``invoke`` must not freeze the loop (heartbeats, cancel frames, other tasks)."""
+    import threading
+    import time
+    seen = {}
+
+    class Blocking:
+        def invoke(self, c, p):
+            seen["thread"] = threading.current_thread()
+            time.sleep(0.3)
+            return {"ok": True}
+
+    async def go():
+        a = PythonPluginAdapter(); a._plugin = Blocking()
+        ticks = 0
+
+        async def ticker():
+            nonlocal ticks
+            while True:
+                await asyncio.sleep(0.02)
+                ticks += 1
+        t = asyncio.create_task(ticker())
+        r = await a.invoke("x", {})
+        t.cancel()
+        return r, ticks
+
+    r, ticks = asyncio.run(go())
+    assert r == {"ok": True}
+    assert seen["thread"] is not threading.main_thread()
+    assert ticks >= 5, "the loop was blocked while the plugin ran"
+
+
+def test_a_synchronous_invoke_can_be_cut_off_by_a_time_limit():
+    import time
+
+    class Blocking:
+        def invoke(self, c, p):
+            time.sleep(0.5)
+            return {"ok": True}
+
+    async def go():
+        a = PythonPluginAdapter(); a._plugin = Blocking()
+        t0 = time.perf_counter()
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.05):
+                await a.invoke("x", {})
+        return time.perf_counter() - t0
+
+    assert asyncio.run(go()) < 0.4

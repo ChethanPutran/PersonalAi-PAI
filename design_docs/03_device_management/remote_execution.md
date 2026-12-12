@@ -86,7 +86,8 @@ Partially Implemented. Device-side gate: `device/tests/test_device_remote_access
 - **Cancel.** `control` with `operation: cancel` (the old `op` spelling is accepted) cancels that task and waits up to 2 s for it to unwind, then sends `control_ack {operation, status}`: `success` stopped, `unknown` nothing of that request runs here (already finished: the backend counts it as acknowledged), `failure` did not stop in time, `none` for `pause`/`resume` (not supported). A cancelled invoke sends no result frame and nothing goes to the outbox.
 - **Time limit.** The invoke frame carries `timeout_seconds` (`get_task_timeout`; absent for long-running and stream tasks). The device stops the plugin at that limit and answers `{ok: false, code: "device_timeout"}`. The backend still times out on its own and sends a cancel, which then acks `unknown`.
 - **Duplicate keys.** `pai_device.invoke_guard.InvokeDedup` (in memory, 128 entries, 10 min, 256 KiB per result): a key that is running is joined (the second request gets the same result; cancelling the joiner leaves the first run alone), a recent success is replayed (`deduplicated: true` on the result frame), a failure, timeout or cancel is forgotten so a retry runs again.
-- **Not covered:** a plugin whose `invoke` is synchronous blocks the whole event loop and can stop only at its next await; subprocesses it started are not killed with it; Android was not audited (Dart handler fixed, ISS-0108); a socket drop does not cancel running work.
+- **Synchronous `invoke`** (the documented reference interface; every shipped plugin is async) runs in a worker thread (`asyncio.to_thread`), so it no longer blocks the loop. A cancel or time limit abandons its result: a thread cannot be killed, so the work may finish unseen. Coroutine plugins are awaited as before.
+- **Not covered:** subprocesses a plugin started are not killed with it; Android was not audited (Dart handler fixed, ISS-0108); a socket drop does not cancel running work.
 
 ## Deep audit 2026-12-11
 
@@ -104,3 +105,4 @@ Full evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) (PAI-D
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-12 | 1.1 | Device-side supervision: cancellable invoke tasks, `control_ack`, time limit, idempotency-key dedup (section 5.1) | ISS-0017, ISS-0018, ISS-0256 |
+| 2026-12-13 | 1.2 | Synchronous plugin `invoke` runs in a worker thread | ISS-0256 |
