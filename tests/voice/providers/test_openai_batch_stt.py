@@ -3,8 +3,10 @@ import json
 import wave
 
 import httpx
+import pytest
 
 from pai.voice.audio import sine
+from pai.voice.providers.errors import VoiceProviderError
 from pai.voice.providers.openai_stt import OpenAIBatchSTT
 
 
@@ -47,21 +49,26 @@ async def test_empty_utterance_makes_no_request():
     assert calls == []
 
 
-async def test_http_error_and_bad_json_return_empty():
-    for response in (httpx.Response(500, text="oops"), httpx.Response(200, text="not json")):
-        stt = make(lambda r, resp=response: resp)
-        stream = await stt.open(sample_rate=16000, language=None)
-        await stream.push(sine(300, 50, 16000))
-        assert await stream.finish() == ""
+async def test_http_error_raises_and_bad_json_returns_empty():
+    stt = make(lambda r: httpx.Response(404, text="model not installed"))
+    stream = await stt.open(sample_rate=16000, language=None)
+    await stream.push(sine(300, 50, 16000))
+    with pytest.raises(VoiceProviderError, match="HTTP 404"):
+        await stream.finish()
+    stt = make(lambda r: httpx.Response(200, text="not json"))
+    stream = await stt.open(sample_rate=16000, language=None)
+    await stream.push(sine(300, 50, 16000))
+    assert await stream.finish() == ""
 
 
-async def test_network_failure_returns_empty():
+async def test_network_failure_raises():
     def handler(request):
         raise httpx.ConnectError("down")
 
     stream = await make(handler).open(sample_rate=16000, language=None)
     await stream.push(sine(300, 50, 16000))
-    assert await stream.finish() == ""
+    with pytest.raises(VoiceProviderError):
+        await stream.finish()
 
 
 async def test_buffer_is_capped():

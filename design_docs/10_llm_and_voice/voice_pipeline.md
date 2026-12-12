@@ -149,6 +149,7 @@ did not change that: **no live provider session was run**.
 | 2026-12-12 | 1.4 | Missing local models (Vosk, Piper) download on a background thread; `VoiceModelPending`; the service starts unavailable and rebuilds itself when the download ends; stale `.part` files removed | Server start-up blocked on a 1.8 GB download (ISS-0220) |
 | 2026-12-12 | 1.5 | Mic button in the user web chat (`api/user/chat.html`): hands-free session over `WS /voice/stream` (capture by AudioWorklet, downsampled to `input_sample_rate`, queued PCM playback dropped on `assistant.interrupted`, captions and replies shown as chat bubbles in the same chat session). Hidden when the browser has no `getUserMedia`/`AudioWorklet`; needs https or localhost. Verified by syntax check and page served only, not with a real microphone | Web chat had no voice entry point |
 | 2026-12-12 | 1.6 | `pai-https` Caddy service in `compose.yaml` / `compose.dev.yaml` (`docker/Caddyfile`, `tls internal`, `default_sni` so IP URLs work, port 8443, `docs/https.md`) | Web chat voice needs a secure context; the site was opened over `http://<lan-ip>:8000` |
+| 2026-12-12 | 1.7 | A failed batch STT call (HTTP error, timeout) raises `VoiceProviderError`; the session emits `stt_failed` to the client; `voice.whisper.timeout_seconds` 30 -> 120; the Whisper model must be installed once (ISS-0223); `espeak` added to the backend image | Web chat showed "Listening…" forever when the speech server failed |
 
 ## 8. Deep audit 2026-12-11
 

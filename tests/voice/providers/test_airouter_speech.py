@@ -88,13 +88,14 @@ def test_the_llm_key_is_reused_when_airouter_is_the_llm_provider(monkeypatch):
 
 # ── STT ─────────────────────────────────────────────────────────────────────
 
-async def test_stt_has_no_partials_and_http_errors_return_empty():
+async def test_stt_has_no_partials_and_http_errors_raise():
     stt = factory.create_stt(cfg(), client=client(lambda r: httpx.Response(402, json={"error": {"type": "billing_error"}})))
     assert stt.supports_partials is False and stt.name == "airouter"
     stream = await stt.open(sample_rate=16000, language=None)
     await stream.push(sine(300, 100, 16000))
     assert [e async for e in stream.partials()] == []
-    assert await stream.finish() == ""
+    with pytest.raises(VoiceProviderError, match="HTTP 402"):
+        await stream.finish()
 
 
 # ── TTS ─────────────────────────────────────────────────────────────────────
@@ -206,7 +207,8 @@ async def test_no_configured_price_counts_the_call_but_not_a_cost():
 async def test_a_failed_transcription_costs_nothing_and_no_tracker_is_fine():
     t = CostTracker()
     stt = factory.create_stt(priced(), client=client(lambda r: httpx.Response(402, json={"error": {}})), cost_tracker=t)
-    assert await transcribe(stt) == ""
+    with pytest.raises(VoiceProviderError):
+        await transcribe(stt)
     assert t.summary()["total"]["calls"] == 0
     ok = factory.create_stt(priced(), client=client(lambda r: httpx.Response(200, json={"text": "x"})))
     assert await transcribe(ok) == "x"

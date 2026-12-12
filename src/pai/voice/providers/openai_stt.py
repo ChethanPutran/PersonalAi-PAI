@@ -280,10 +280,11 @@ class _BatchStream:
             )
         except httpx.HTTPError as exc:
             logger.warning("openai batch stt request failed: {}", exc)
-            return ""
+            # Raised (not ""): an empty transcript looks like silence and the user just sees "Listening..." forever.
+            raise VoiceProviderError("the speech server could not be reached or timed out") from exc
         if resp.status_code != 200:
             logger.warning("openai batch stt HTTP {}: {}", resp.status_code, resp.text[:200])
-            return ""
+            raise VoiceProviderError(f"the speech server answered HTTP {resp.status_code}")
         try:
             text = _BatchResponse.model_validate_json(resp.content).text.strip()
         except ValidationError:

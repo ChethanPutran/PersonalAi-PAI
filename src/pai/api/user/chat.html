@@ -554,7 +554,7 @@ function voiceEvent(d){
     case "speech.stopped": $("mic").classList.remove("hear"); break;
     case "transcript.partial": voiceLive(d.text); break;
     case "transcript.final":
-      voiceLive(""); if (!d.text) break;
+      voiceLive(""); showBanner(""); if (!d.text) break;
       if (!thread.querySelector(".msg")) thread.replaceChildren();
       voice.bot = null; addUser(d.text); stick = true; toBottom(true); break;
     case "assistant.status": voiceLive(d.message || ""); break;

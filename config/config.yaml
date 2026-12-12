@@ -485,8 +485,8 @@ voice:
   # Self-hosted Whisper (voice.stt: whisper_server): compose profile `whisper` starts the pai-whisper service on GPU ${WHISPER_GPU:-1}.
   whisper:
     api_base: http://pai-whisper:8000/v1
-    model: Systran/faster-whisper-large-v3     # downloaded on first use
-    timeout_seconds: 30
+    model: Systran/faster-whisper-large-v3     # NOT downloaded automatically: POST http://pai-whisper:8000/v1/models/<model> once (3 GB), else every request is a 404
+    timeout_seconds: 120                       # a cold model load after Whisper idled out can take over a minute
   # api_key: set voice.api_key here or the OPENAI_API_KEY environment variable (OpenAI only)
   voice: alloy                 # OpenAI voice name (ignored by the local engines)
   # Free local engines: pip install 'ai-personal-agent[voice-local]'. Models are downloaded

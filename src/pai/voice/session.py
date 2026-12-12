@@ -39,6 +39,7 @@ from pai.voice.models import (
     TranscriptPartial, VoiceState,
 )
 from pai.voice.protocols import STTProvider, STTStream, TTSProvider
+from pai.voice.providers.errors import VoiceProviderError
 from pai.voice.vad import EnergyVAD, VadEventKind
 from pai.voice.vad_presets import VadPause, VadSensitivity, tuned_vad
 
@@ -305,6 +306,9 @@ class VoiceSession:
         except Exception as exc:
             logger.warning("STT finish failed: {}", exc)
             text = ""
+            # Say so: otherwise the client just keeps showing "listening" while every utterance is lost.
+            detail = str(exc) if isinstance(exc, VoiceProviderError) else "an internal error"
+            await self._emit(ErrorEvent(code="stt_failed", message=f"I couldn't transcribe that: {detail}."))
         finally:
             with contextlib.suppress(Exception):
                 await utt.stream.aclose()

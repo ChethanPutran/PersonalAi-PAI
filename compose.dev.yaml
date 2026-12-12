@@ -193,7 +193,9 @@ services:
   # Self-hosted speech-to-text (faster-whisper behind an OpenAI-compatible /v1/audio/transcriptions) on ONE GPU. Used by
   # voice.stt: whisper_server (voice.whisper.api_base http://pai-whisper:8000/v1). Not published on the host.
   # Env (.env): WHISPER_GPU (default 1: GPUs 0 and 3 are full of vLLM), WHISPER_IMAGE. Needs the NVIDIA container toolkit.
-  # The model named in voice.whisper.model is downloaded on its first request into the pai-whisper-cache volume.
+  # The model named in voice.whisper.model is NOT downloaded on a request (404 "not installed locally"): install it once with
+  # docker exec pai-backend python -c "import urllib.request as u;u.urlopen(u.Request('http://pai-whisper:8000/v1/models/Systran/faster-whisper-large-v3',data=b'',method='POST'),timeout=1800)"
+  # (it is kept in the pai-whisper-cache volume).
   pai-whisper:
     image: ${WHISPER_IMAGE:-ghcr.io/speaches-ai/speaches:latest-cuda}
     container_name: pai-whisper
