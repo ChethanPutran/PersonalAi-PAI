@@ -308,3 +308,12 @@ Three larger pieces of work. Ideas 1 and 3 share the event log: every memory/fac
 ### Larger infrastructure work
 - [ ] Auto-update: a signed webhook with rollback for the server, `pai-device` self-update with crash-loop detection, app updaters, and an `update.available` broadcast.
 - [ ] Release pipeline: extend it to cover the runtime, not just plugins.
+
+## Skills (PAI-ORCH-023)
+
+Design: `design_docs/01_orchestration/skills.md` (proposed, nothing built). PAI-provided built-in skills as files in the repository, user forks and user-created skills, selected per request and shown to the planner as bounded data; a skill never grants authority.
+- [ ] **Backend slice 1:** `skills/<id>/SKILL.md` loader, `skills` / `skill_versions` tables, store, linter (unknown capability, size, secret-like text), keyword selector with a token cap, SKILLS block in a new `goal_decomposition` prompt version (and the agent ReAct prompt), trace attributes, `skills.enabled` off by default, tests including a "no authority" test.
+- [ ] **Backend slice 2:** `/skills` API (CRUD, fork, reset to default, dry run, versions and diff), `/skills` slash commands, upstream-update diff for forks, outcome counters (`skill_stats`).
+- [ ] **Admin and app screens:** admin Skills tab (usage, failures); Flutter Skills screen (separate PR, needs the Flutter SDK).
+- [ ] **Later:** admin-shared skills, "save this run as a skill" (draft from a completed plan, user-reviewed), model-assisted refinement from failed traces (diff the user accepts), optional link from a skill to an HTN method, import from a file/URL once untrusted-skill handling exists.
+- [ ] **Decide first:** are admin-shared skills in the first version? Built-ins only as repository files (proposed) or also admin-editable at run time? Should a skill's `parameters` drive `chat.ask` automatically?
