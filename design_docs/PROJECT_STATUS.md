@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | PAI-STATUS-001 |
-| Last updated | 2026-12-11 |
+| Last updated | 2026-12-12 |
 | Basis | All 14 modules audited by reading source and running the relevant tests; depth per module is in each module README ("not audited"). |
 
 ## Overall
@@ -50,8 +50,26 @@ Issues logged with this work: [ISS-0213 to ISS-0218](ISSUES.md).
 Decision point for the scorer: after a week or two of data, read the card's "Free choice" figure first. If real choices between devices are rare, stop; otherwise review the disagreements before building manifest hints and ranking (exit criteria in PAI-ORCH-016 section 6).
 Issue logged with this work: [ISS-0209](ISSUES.md) (duplicate test basename broke a single-process test run; fixed).
 
+## Planning-engine roadmap (2026-12-12): reliability, recovery, replanning
+
+Built from the architecture assessment of the planning engine (plan, run, verify, recover, replan), one pull request per item, each checked by the full parallel test run (about 4,200 tests, 0 failed). Everything that changes behaviour in a risky way is OFF by default.
+
+| Feature | Doc | State | Not yet verified |
+|---|---|---|---|
+| Correctness fixes: stage-two task keys, cancel on timeout, fail on disconnect, atomic idempotent create, stale-write guard, `ServerExecutor` retries, dead code removed, parameter validation, duplicate ids, overlapping runs (ISS-0226 to ISS-0234) | [task_lifecycle](01_orchestration/execution_engine/task_lifecycle.md), [device_executor_protocol](06_executors/device_executor_protocol.md) | Merged | Against a live device fleet |
+| Failure classification (class, recovery action, `may_have_run`, backoff, jitter) | [PAI-ORCH-019](01_orchestration/execution_engine/failure_classification.md) | Merged | Message heuristics on real device errors |
+| Plan persistence, interrupted-plan sweep, `GET /plans`, resume (`POST /plans/{id}/resume`) | [PAI-ORCH-020](01_orchestration/execution_engine/plan_persistence.md) | Merged | A real restart under load |
+| Per-attempt output records, `GET /tasks/{id}/attempts` | [PAI-ORCH-008](01_orchestration/execution_engine/execution_records_and_provenance.md) | Merged (reading outputs back by `$ref` across stages not built) | |
+| Manifest `postconditions` / `sideEffects`, `verification_failed`, irreversible-retry gate | [PAI-ORCH-021](01_orchestration/execution_engine/task_verification.md) | Merged | No shipped plugin declares them yet |
+| Replan after a failure (`orchestrator.replan_on_failure`, OFF), prompt v1.3.7, lessons from a replan | [PAI-ORCH-022](01_orchestration/dag_planner/replan_on_failure.md), [plan_lessons](05_memory_and_context/plan_lessons.md) | Merged, off by default | **Not run against a live model** |
+| Per-device concurrency cap, device re-selection after a lost device, recovery waits for the device to reconnect | [device_executor_protocol](06_executors/device_executor_protocol.md), [failure_classification](01_orchestration/execution_engine/failure_classification.md) | Merged | |
+| `resource_routing: on` and manifest `needsGpu` (default stays `shadow`) | [PAI-ORCH-016](01_orchestration/resource_aware_routing.md) | Built; owner decision to enable | The shadow data that PAI-ORCH-016 section 6 asks for |
+| Tooling: `scripts/run_tests_parallel.py` (whole suite in about 150 s), `pytest-xdist` | `CLAUDE.md` | Merged | |
+
+Deliberately NOT built: receding-horizon (MPC-style) planning, HTN method libraries, automatic resume at startup (a step with an unknown outcome must not re-run unattended), a unique database column for the idempotency key (needs a migration decision), `$ref` across staged-planning stages, milestones in the staged output, a heartbeat lease for a task running on a device that stays connected but silent (the call's own timeout covers it). The decision points and reasons are in the design docs' "Known limitations".
+
 ## Not started (designs exist)
-`foreach` fan-out ([PAI-ORCH-006](01_orchestration/dag_planner/foreach_fan_out.md)); attempt ids, output record and provenance ([PAI-ORCH-008](01_orchestration/execution_engine/execution_records_and_provenance.md)); large value spilling ([PAI-ORCH-009](01_orchestration/execution_engine/large_value_spilling.md)). Conditional edges deferred.
+`foreach` fan-out ([PAI-ORCH-006](01_orchestration/dag_planner/foreach_fan_out.md)); attempt ids and the read-back of stored outputs ([PAI-ORCH-008](01_orchestration/execution_engine/execution_records_and_provenance.md)); large value spilling ([PAI-ORCH-009](01_orchestration/execution_engine/large_value_spilling.md)). Conditional edges deferred.
 
 ## Highest-severity findings (16 High, 60 Medium, 122 Low in ISSUES.md after the deep audit)
 - ISS-0028 `browser_linux` manifest parameter names do not match the plugin code (end-to-end not run).
@@ -77,6 +95,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2026-12-12 | Planning-engine roadmap recorded (failure classification, plan persistence and resume, verification, replanning, device cap and re-selection, resource routing `on`); what is not built and why |
 | 2026-12-11 | Device presence history now pruned (`devices.presence_retention_days`, 90, anchor event kept); web Settings page has the resource-sharing switch |
 | 2026-12-11 | Recorded the three device features built after the audit (presence history, resource reporting, shadow routing scorer) with their unverified parts; counts updated (149 documents, 139 ids, 210 issues) |
 | 2026-12-11 | Plugin Lab 1.1: real planner filter (`only_capabilities`), live run progress and cancel, why-did-this-fail link, saved LLM test cases (PAI-PLG-014) |
