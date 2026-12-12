@@ -41,6 +41,7 @@ Authorization lives in security; this module calls it.
 | [dag_planner/plan_checks.md](dag_planner/plan_checks.md) | Deterministic checks on the model's plan (devices, notify limit, redundant listing, file parameters) and the single targeted retry | Approved (as built) | Implemented |
 | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) | Plan, run, then plan the rest from the real results (`plan.continue`), tainted when untrusted | Approved | Implemented, off by default |
 | [dag_planner/replan_on_failure.md](dag_planner/replan_on_failure.md) | Replace the failed part of a plan, keep what worked (`replan_on_failure`) | Approved | Implemented, off by default |
+| [skills.md](skills.md) | User- and PAI-provided skill files offered to the planner: built-in, forks, lint, selection, no authority | Proposed | Not started |
 | [execution_engine/failure_classification.md](execution_engine/failure_classification.md) | Failure class, recovery action and retry decision (`classify_failure`) | Approved | Implemented |
 | [execution_engine/plan_persistence.md](execution_engine/plan_persistence.md) | The `plans` table, interrupted-plan sweep and `GET /plans` | Approved | Implemented |
 | [execution_engine/task_verification.md](execution_engine/task_verification.md) | Manifest postconditions, `sideEffects`, result checks after success | Approved | Implemented |
