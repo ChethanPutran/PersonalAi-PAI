@@ -121,7 +121,7 @@ Every layer opens a span: `executor_manager.*`, `executor_scheduler.schedule_tas
 ## 7. Known Limitations
 
 1. The unused `ExecutorScheduler` queue (`queue_task` / `run_queued_tasks` / `save_state`, with a busy-spinning loop) was deleted (ISS-0231). The `stop()` TODO (wait for in-flight tasks) is still open; persisting queued tasks is not needed, because `TaskManager` persists tasks itself.
-2. `ExecutorConfig` (`config/models/executor.py`: `host`, `port`, `executors` URLs, `max_concurrent_tasks`, `allow_*`) is stored by `ExecutorManager` and read nowhere; `app_context.py:219-226` carries a comment saying so. There is no concurrency cap on executors; `orchestration.max_concurrent_tasks` says "No effect. Use executor.max_concurrent_tasks" (`config/models/orchestration.py:45`), and `executor.max_concurrent_tasks` is not read either.
+2. `ExecutorConfig`: `max_concurrent_tasks` and `allow_parallel_execution` now set the per-device cap on one-shot calls (`DeviceExecutor.max_in_flight_per_device`, applied by `ExecutorScheduler._apply_executor_limits`; ISS-0240). The rest of it (`host`, `port`, `executors` URLs, `allow_remote_execution`, `allow_local_execution`, `working_directory`) is still stored by `ExecutorManager` and read nowhere. `orchestration.max_concurrent_tasks` still says "No effect. Use executor.max_concurrent_tasks".
 3. `ExecutorManager.deliver_result` is not called by anything (`devices.py:630,645` call the `device_executor` directly).
 4. `BaseExecutor.invoke` is abstract, so every executor has to implement a method nothing in the task path calls (`DeviceExecutor.invoke` is dead; `ServerExecutor.invoke` sends a frame type `"task"` the device does not know; `BuiltinExecutor.invoke` raises). See ISS-0020.
 5. `executors/__init__.py` does not export `DeviceExecutor` or `BuiltinExecutor`; `base.py` and `scheduler.py` carry stale comments ("BUG FIX", "Here you would typically ...").
@@ -138,3 +138,4 @@ Every layer opens a span: `executor_manager.*`, `executor_scheduler.schedule_tas
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
 | 2026-12-12 | 1.1 | Removed the unused scheduler queue | ISS-0231 |
+| 2026-12-12 | 1.2 | `executor.max_concurrent_tasks` / `allow_parallel_execution` cap one-shot calls per device | ISS-0240 |

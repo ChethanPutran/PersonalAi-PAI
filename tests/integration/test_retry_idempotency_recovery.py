@@ -445,3 +445,87 @@ async def test_every_other_kind_of_action_is_still_retried_after_a_timeout(rig, 
         [spec("task_1", timeout=0.3, retry_count=2)], ctx()), 10)
     await asyncio.sleep(.2); await dev.close()
     assert out.status == "completed" and len(dev.invokes) == 2
+
+
+class _Gauge:
+    """Counts how many invokes the device holds at the same moment."""
+    def __init__(self): self.now, self.peak = 0, 0
+
+
+def _gauged(rig, gauge, hold=0.15):
+    async def behave(n, f):
+        gauge.now += 1
+        gauge.peak = max(gauge.peak, gauge.now)
+        await asyncio.sleep(hold)
+        gauge.now -= 1
+        await ok(rig, f)
+    return Device(rig, behave)
+
+
+async def test_a_device_never_holds_more_one_shot_calls_than_its_cap(rig):
+    gauge = _Gauge()
+    dev = _gauged(rig, gauge)
+    rig.dev_exec.max_in_flight_per_device = 2
+    tm = await rig.make_tm()
+    specs = [spec(f"t{i}") for i in range(6)]
+    out = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm, max_concurrency=6).execute(specs, ctx()), 20)
+    await asyncio.sleep(.2); await dev.close()
+    assert out.status == "completed" and len(dev.invokes) == 6                       # all of them ran ...
+    assert gauge.peak == 2                                                             # ... two at a time
+
+
+async def test_without_a_cap_nothing_is_held_back(rig):
+    gauge = _Gauge()
+    dev = _gauged(rig, gauge)
+    rig.dev_exec.max_in_flight_per_device = 0                                          # 0 = no limit
+    tm = await rig.make_tm()
+    specs = [spec(f"t{i}") for i in range(5)]
+    await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm, max_concurrency=5).execute(specs, ctx()), 20)
+    await asyncio.sleep(.2); await dev.close()
+    assert gauge.peak == 5
+
+
+async def test_long_running_tasks_do_not_use_up_the_one_shot_slots(rig):
+    gauge = _Gauge()
+    dev = _gauged(rig, gauge, hold=0.2)
+    rig.dev_exec.max_in_flight_per_device = 1
+    tm = await rig.make_tm()
+    specs = [spec("watch", kind=TaskType.LONG_RUNNING, capability="monitor.watch"), spec("a"), spec("b")]
+    await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm, max_concurrency=3).execute(specs, ctx()), 20)
+    await asyncio.sleep(.2); await dev.close()
+    assert len(dev.invokes) == 3 and gauge.peak == 2        # the watch plus ONE one-shot at a time (cap 1 applies to one-shots)
+
+
+async def test_a_task_cancelled_while_it_waits_for_a_slot_does_not_leak_the_slot(rig):
+    gauge = _Gauge()
+    dev = _gauged(rig, gauge, hold=0.3)
+    rig.dev_exec.max_in_flight_per_device = 1
+    tm = await rig.make_tm()
+    first = asyncio.create_task(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("t_first")], ctx("r-first")))
+    await asyncio.sleep(.1)
+    waiting = asyncio.create_task(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("t_wait")], ctx("r-wait")))
+    await asyncio.sleep(.1)
+    waiting.cancel()
+    await asyncio.gather(waiting, return_exceptions=True)
+    await asyncio.wait_for(first, 10)
+    out = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("t_after")], ctx("r-after")), 10)
+    await asyncio.sleep(.2); await dev.close()
+    assert out.status == "completed"                         # the slot came back: the next call was not stuck behind a ghost
+
+
+def test_the_cap_comes_from_executor_config_and_defaults_to_ten_per_device():
+    from pai.config.models.executor import ExecutorConfig
+    import types
+    from pai.executors.scheduler import ExecutorScheduler
+
+    def cap_for(cfg):
+        dev = types.SimpleNamespace(max_in_flight_per_device=-1)
+        mgr = types.SimpleNamespace(config=cfg, get=lambda name: dev if name == "device_executor" else None)
+        sched = ExecutorScheduler.__new__(ExecutorScheduler)
+        sched.manager = mgr
+        sched._apply_executor_limits()
+        return dev.max_in_flight_per_device
+    assert cap_for(ExecutorConfig()) == 10
+    assert cap_for(ExecutorConfig(max_concurrent_tasks=3)) == 3
+    assert cap_for(ExecutorConfig(max_concurrent_tasks=0)) == 0                         # 0 = no limit
+    assert cap_for(ExecutorConfig(max_concurrent_tasks=8, allow_parallel_execution=False)) == 1

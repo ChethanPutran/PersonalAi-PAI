@@ -111,6 +111,8 @@ Backend side Implemented. Evidence: the 469-test run listed in [executor_archite
 
 7a. **Disconnect.** A dropped device keeps its in-flight tasks for `disconnect_grace_seconds` (30 s: a socket often returns within seconds, and a result that arrives after the reconnect still resolves the task). If it is still not connected afterwards the tasks fail with a retryable `DeviceDisconnectedError`; before ISS-0227 they waited for their timeout, or forever when they had none. The failure says the action may or may not have run.
 
+7b. **Per-device cap.** `DeviceExecutor.max_in_flight_per_device` (from `executor.max_concurrent_tasks`, 0 = no limit; `allow_parallel_execution: false` = 1) is how many ONE-SHOT calls one device may hold at once. More wait for a slot, first come first served (an `asyncio.Semaphore` per device); a call cancelled while waiting gives nothing back to leak. Streams and long-running tasks are not counted: they hold a device for as long as they run and would starve everything else. The `TaskManager` deadline includes the wait, so a call that waits too long times out like any other (ISS-0240).
+
 ## 7. Tests
 
 `tests/executors/test_device_timing.py`, `tests/integration/test_task_controls.py`, `tests/integration/test_device_dag_flow.py`, `tests/integration/test_retry_idempotency_recovery.py` (rig with a scripted device, `tests/integration/rig.py`). Gaps: no unit test for `plugin_failure` nesting or `NON_RETRYABLE_DEVICE_ERRORS` (only through the rig), none for a result arriving after cancel, none for the Dart key names.
@@ -122,3 +124,4 @@ Backend side Implemented. Evidence: the 469-test run listed in [executor_archite
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
 | 2026-12-12 | 1.1 | A timed-out task now sends the device a cancel (executor wait and manager deadline) | ISS-0115, ISS-0139 |
 | 2026-12-12 | 1.2 | In-flight tasks fail after a grace period when their device disconnects (`DeviceManager.on_disconnect`, `DeviceExecutor.disconnect_grace_seconds`) | ISS-0227 |
+| 2026-12-12 | 1.3 | Per-device cap on one-shot calls | ISS-0240 |

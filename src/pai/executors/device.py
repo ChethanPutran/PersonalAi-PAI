@@ -18,7 +18,7 @@ from pai.observability.views import error_view, task_result_view
 from pai.observability.sensitive import mask_parameters, mask_result
 from pai.observability.frames import mask_frame
 from pai.common.enums.device import DeviceMessageType, DeviceControlOp, DeviceOpStatus
-from pai.tasks.models import Task, TaskResult, get_task_timeout, get_task_timeout
+from pai.tasks.models import Task, TaskResult, TaskType, get_task_timeout
 
 
 
@@ -116,6 +116,11 @@ class DeviceExecutor(BaseExecutor):
         # without this it would wait forever): tasks still waiting on a device that has not reconnected by then fail.
         self.disconnect_grace_seconds: float = 30.0
         self._grace_watchers: Dict[str, asyncio.Task] = {}
+        # How many ONE-SHOT calls one device may hold at once (0 = no limit). More wait their turn, first come first
+        # served, instead of piling onto a phone. Streams and long-running tasks are not counted: they hold a device for
+        # as long as they run and would starve everything else.
+        self.max_in_flight_per_device: int = 0
+        self._slots: Dict[str, asyncio.Semaphore] = {}
         on_disconnect = getattr(device_manager, "on_disconnect", None)
         if callable(on_disconnect):
             on_disconnect(self._device_disconnected)
@@ -331,7 +336,23 @@ class DeviceExecutor(BaseExecutor):
             src = (getattr(task, "metadata", None) or {}).get("source_device_id")
         return src or None
 
+    def _slot(self, device_id: str) -> asyncio.Semaphore:
+        slot = self._slots.get(device_id)
+        if slot is None or getattr(slot, "_pai_cap", None) != self.max_in_flight_per_device:
+            slot = asyncio.Semaphore(self.max_in_flight_per_device)
+            slot._pai_cap = self.max_in_flight_per_device                  # a changed cap starts a fresh queue
+            self._slots[device_id] = slot
+        return slot
+
     async def execute_task(self, task: Task) -> TaskResult:
+        """Send the task to its device (see ``_execute_task``), after waiting for a free slot on that device when a
+        per-device cap is set and the task is a one-shot call."""
+        if self.max_in_flight_per_device > 0 and task.device_id and task.type == TaskType.ONE_SHOT:
+            async with self._slot(task.device_id):
+                return await self._execute_task(task)
+        return await self._execute_task(task)
+
+    async def _execute_task(self, task: Task) -> TaskResult:
         capability = task.capability
         device_id = task.device_id
         params = task.parameters
