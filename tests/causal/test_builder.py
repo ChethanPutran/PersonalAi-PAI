@@ -154,3 +154,38 @@ def test_marked_spans_their_children_and_work_after_the_request_ended_are_side_e
     by = {n: g.node(n).attributes.get("side_effect_by") for n in ("pub", "work", "st", "mem", "old")}
     assert by == {"pub": "marked", "work": None, "st": "marked", "mem": "parent", "old": "after_trace_end"}
     assert not g.node("root").attributes.get("side_effect")
+
+
+def replan_trace(replacement=("r1_task_1",), failed=("t3",)):
+    """The failing trace plus an `orchestrator.replan` span: t3 failed, r1_task_1 replaced it and worked."""
+    e = failing_trace()
+    e.append(ev("span.start", "rp", "orchestrator.replan", 4.8, "root", {"attempt": 1, "failed_steps": list(failed)}))
+    e.append(ev("span.end", "rp", "orchestrator.replan", 6.0, "root",
+                {"attempt": 1, "failed_steps": list(failed), "replacement_steps": list(replacement), "outcome": "completed"}, dur=1200))
+    for sid, tid, ts in (("rs1", "r1_task_1", 5.0),):
+        attrs = {"task_id": tid, "capability": "files.write"}
+        e.append(ev("span.start", sid, "dag.task:files.write", ts, "rp", attrs))
+        e.append(ev("span.end", sid, "dag.task:files.write", ts + 1, "rp", dict(attrs, result={"success": True, "error": None}), dur=1000))
+    return e
+
+
+def test_a_replan_links_each_replaced_step_to_what_replaced_it():
+    g = build_graph(replan_trace())
+    edges = [(x.source, x.target, x.evidence) for x in g.edges if x.type == EdgeType.REPLACED_BY]
+    assert edges == [("task:t3", "task:r1_task_1", Evidence.VERIFIED_DEPENDENCY)]
+    assert g.node("task:t3").attributes["replaced_by"] == ["r1_task_1"]
+    assert g.node("task:r1_task_1").status == NodeStatus.OK
+
+
+def test_the_replan_edge_makes_the_failed_step_an_ancestor_of_its_replacement():
+    g = build_graph(replan_trace())
+    assert "task:t3" in [n.id for n in g.ancestors("task:r1_task_1", [EdgeType.REPLACED_BY])]
+
+
+def test_a_replan_that_names_steps_that_are_not_in_the_trace_adds_no_edge_and_does_not_crash():
+    g = build_graph(replan_trace(replacement=("r1_ghost",), failed=("t99",)))
+    assert [x for x in g.edges if x.type == EdgeType.REPLACED_BY] == []
+
+
+def test_a_trace_without_a_replan_has_no_replan_edges():
+    assert [x for x in build_graph(failing_trace()).edges if x.type == EdgeType.REPLACED_BY] == []

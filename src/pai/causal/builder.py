@@ -100,6 +100,7 @@ class GraphBuilder:
 
         self._add_plan_edges(graph, starts, ends, node_of, attempts)
         self._add_lineage_edges(graph, attempts)
+        self._add_replan_edges(graph, starts, ends, attempts)
         self._add_lifecycle_edges(graph, starts, ends, node_of)
         self._add_point_events(graph, point_events, node_of)
         self._mark_side_effects(graph, starts, ends, node_of, (trace_end or {}).get("timestamp"))
@@ -183,6 +184,23 @@ class GraphBuilder:
                     bad = [p.id for p in graph.parents(node.id, [EdgeType.DEPENDS_ON])
                            if p.status in (NodeStatus.FAILED, NodeStatus.SKIPPED)]
                     node.error = f"not run: dependency failed: {bad}" if bad else "not run"
+
+    def _add_replan_edges(self, graph: CausalGraph, starts: Dict[str, Any], ends: Dict[str, Any],
+                          attempts: Dict[str, List[str]]) -> None:
+        """An `orchestrator.replan` span names the steps it replaced and the steps it ran instead (orchestrator.py
+        `_replan_failed_steps`): failed step -> replacement, REPLACED_BY, verified (the orchestrator did exactly that).
+        Only steps that exist in the trace get an edge; ids a span names but the trace never shows are ignored."""
+        for span_id in set(starts) | set(ends):
+            ev = ends.get(span_id) or starts[span_id]
+            if ev.get("name") != "orchestrator.replan":
+                continue
+            attrs = {**((starts.get(span_id) or {}).get("attributes") or {}), **((ends.get(span_id) or {}).get("attributes") or {})}
+            failed = [str(i) for i in attrs.get("failed_steps") or [] if str(i) in attempts]
+            replacement = [str(i) for i in attrs.get("replacement_steps") or [] if str(i) in attempts]
+            for f in failed:
+                graph.node(attempts[f][-1]).attributes["replaced_by"] = replacement
+                for r in replacement:
+                    graph.add_edge(CausalEdge(attempts[f][-1], attempts[r][0], EdgeType.REPLACED_BY))
 
     def _add_lineage_edges(self, graph: CausalGraph, attempts: Dict[str, List[str]]) -> None:
         """Task references: a task span's `inputs` records say which earlier task's output it really consumed
