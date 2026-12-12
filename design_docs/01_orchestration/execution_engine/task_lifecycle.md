@@ -55,3 +55,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-12 | 1.2 | Idempotent create is serialized per key in `TaskManager.run` (`_creating`); the "not atomic" limitation is closed for one process | ISS-0140 |
 | 2026-12-12 | 1.3 | `TaskRepository.save` cannot move a task out of COMPLETED/CANCELLED (`StaleTaskWrite`); a late result after a cancel is dropped | ISS-0229 |
 | 2026-12-12 | 1.4 | Dead `recover_orphaned` removed | ISS-0231 |
+| 2026-12-12 | 1.5 | A retry after a lost device may move the task to another device that is authorized without asking again (`_reselect_device`) | ISS-0241 |

@@ -529,3 +529,139 @@ def test_the_cap_comes_from_executor_config_and_defaults_to_ten_per_device():
     assert cap_for(ExecutorConfig(max_concurrent_tasks=3)) == 3
     assert cap_for(ExecutorConfig(max_concurrent_tasks=0)) == 0                         # 0 = no limit
     assert cap_for(ExecutorConfig(max_concurrent_tasks=8, allow_parallel_execution=False)) == 1
+
+# ---------------------------------------------------------------- a second device to move to
+
+class _TwoDevices:
+    """dev-1 (the rig's) plus dev-2, both offering the capability; the selector takes the first target it is offered."""
+    def __init__(self, rig):
+        from types import SimpleNamespace
+        from pai.devices.models import DeviceInfo
+        from pai.devices.websocket import WebSocketDeviceConnection
+        from pai.common.enums.device import DeviceArchitecture, DevicePlatform, DeviceType
+        from rig import FakeWS
+        self.rig, self.ws2, self.invokes, self.stop = rig, FakeWS(), [], asyncio.Event()
+        self.conn2 = WebSocketDeviceConnection("dev-2", self.ws2)
+        self.info = DeviceInfo(id="dev-2", name="tablet", app_version="1", runtime_version="1", user_id="u",
+                               platform=list(DevicePlatform)[0], architecture=list(DeviceArchitecture)[0],
+                               device_type=list(DeviceType)[0])
+        self.SimpleNamespace = SimpleNamespace
+
+    async def start(self, answers=True):
+        from rig import fake_device
+        await self.conn2.connect()
+        await self.rig.dm.registry.register(self.info)
+        self.rig.dm._connections["dev-2"] = self.conn2
+        self.task = asyncio.create_task(fake_device(self.SimpleNamespace(ws=self.ws2), self._handle(answers), self.stop))
+
+    def _handle(self, answers):
+        async def handle(frame):
+            from pai.api.routes.devices import dispatch_device_frame
+            from pai.devices.models import DeviceFrame
+            f = frame_dict(frame)
+            if f["type"] != "invoke":
+                return
+            self.invokes.append(f)
+            if answers:
+                ctx = self.SimpleNamespace(orchestrator=self.SimpleNamespace(
+                    device_manager=self.rig.dm, executor_manager=self.rig.em, task_manager=self.rig.tm))
+                await dispatch_device_frame(DeviceFrame(type="result", request_id=f["request_id"], result={"from": "dev-2"}),
+                                            device_id="dev-2", context=ctx, websocket=self.ws2)
+        return handle
+
+    async def close(self):
+        self.stop.set(); await self.task
+
+
+def _targets(*ids):
+    from rig import CapabilityTarget
+    return [CapabilityTarget(capability="notification.send", plugin_id="p1", device_id=d, executor_id="device_executor",
+                             device_type="android", requires_device=True) for d in ids]
+
+
+class _Offers:
+    """Resolver that offers the capability on the given devices; selector that takes the first one offered."""
+    def __init__(self, base, *ids): self.base, self.ids = base, ids
+    def is_initialized(self): return True
+    async def resolve(self, spec, user_id):
+        r = await self.base.resolve(spec, user_id)
+        r.targets = _targets(*self.ids)
+        return r
+
+
+class _FirstTarget:
+    def is_initialized(self): return True
+    async def select(self, **kw): return kw["targets"][0]
+
+
+async def _lose_dev1_when_called(rig, dev1):
+    """dev-1 takes the call and then its connection drops for good (no grace period)."""
+    for _ in range(100):
+        if dev1.invokes:
+            break
+        await asyncio.sleep(.02)
+    await rig.dm.detach_connection("dev-1")
+
+
+async def _scenario(rig, *, spec_, security=None, answers=True, retries=3):
+    from rig import FakeResolver
+    rig.dev_exec.disconnect_grace_seconds = 0.05
+    dev1 = Device(rig, lambda n, f: asyncio.sleep(30))
+    two = _TwoDevices(rig)
+    await two.start(answers)
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=retries, base_delay_seconds=0.01, jitter=0.0), security=security,
+                           resolver=_Offers(FakeResolver(), "dev-1", "dev-2"))
+    tm.device_selector = _FirstTarget()
+    run = asyncio.create_task(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec_], ctx("r-move")))
+    await _lose_dev1_when_called(rig, dev1)
+    out = await asyncio.wait_for(run, 15)
+    await asyncio.sleep(.1)
+    task = (await tm.list())[0]
+    await dev1.close(); await two.close()
+    return out, task, dev1, two
+
+
+async def test_a_task_whose_device_vanished_moves_to_another_capable_device_and_completes(rig):
+    out, task, dev1, two = await _scenario(rig, spec_=spec("task_1", timeout=20, retry_count=3))
+    assert out.status == "completed" and task.status == TaskStatus.COMPLETED
+    assert len(dev1.invokes) == 1 and len(two.invokes) == 1                       # tried dev-1 once, finished on dev-2
+    assert task.device_id == "dev-2" and task.metadata["tried_devices"] == ["dev-1"]
+    assert "task.device_changed" in [n for n, _ in rig.events]
+
+
+async def test_a_task_the_user_pinned_to_a_device_is_never_moved(rig):
+    from pai.planning.models import TaskSpec
+    pinned = TaskSpec(id="task_1", name="t", input="", type=TaskType.ONE_SHOT, capability="notification.send",
+                      timeout=20, retry_count=2, preferred_device="dev-1")
+    out, task, dev1, two = await _scenario(rig, spec_=pinned, retries=2)
+    assert two.invokes == [] and task.device_id == "dev-1"                           # waited for / failed on ITS device
+    assert out.status == "failed" and task.metadata.get("device_pinned") is True
+
+
+async def test_a_task_is_not_moved_when_the_other_device_would_need_a_new_approval(rig):
+    from rig import FakeSecurity
+    from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
+
+    class AsksOnDev2(FakeSecurity):
+        async def authorize_task(self, task, approved=False):
+            if task.device_id == "dev-2":
+                return AuthorizationDecision(DecisionEffect.APPROVAL_REQUIRED, "needs approval", "r", tokens=[])
+            return await super().authorize_task(task, approved)
+    out, task, dev1, two = await _scenario(rig, spec_=spec("task_1", timeout=20, retry_count=2), security=AsksOnDev2(), retries=2)
+    assert two.invokes == [] and task.device_id == "dev-1"                           # no silent move past a consent decision
+    assert out.status == "failed"
+
+
+async def test_a_task_with_no_other_capable_device_keeps_retrying_where_it_was(rig):
+    from rig import FakeResolver
+    rig.dev_exec.disconnect_grace_seconds = 0.05
+    dev1 = Device(rig, lambda n, f: asyncio.sleep(30))
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=2, base_delay_seconds=0.01, jitter=0.0),
+                           resolver=_Offers(FakeResolver(), "dev-1"))
+    tm.device_selector = _FirstTarget()
+    run = asyncio.create_task(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("task_1", timeout=20, retry_count=2)], ctx("r-solo")))
+    await _lose_dev1_when_called(rig, dev1)
+    out = await asyncio.wait_for(run, 15)
+    task = (await tm.list())[0]
+    await dev1.close()
+    assert out.status == "failed" and task.device_id == "dev-1" and "task.device_changed" not in [n for n, _ in rig.events]

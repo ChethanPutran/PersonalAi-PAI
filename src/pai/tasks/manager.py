@@ -707,7 +707,8 @@ class TaskManager(Manager):
                     idempotency_key=idempotency_key,
                     source=(TaskSource.SCHEDULED if context.origin == Origin.SCHEDULED
                             else TaskSource.USER),
-                    metadata=dict(task_spec.metadata or {}),   # e.g. schedule_id, for history
+                    # e.g. schedule_id, for history; `device_pinned`: the plan NAMED a device, so a retry never moves it
+                    metadata={**dict(task_spec.metadata or {}), "device_pinned": bool(task_spec.preferred_device)},
                 )
                 release()                       # the task is stored: a concurrent run() of this key now joins it
                 create_span.set_attribute(
@@ -1338,6 +1339,51 @@ class TaskManager(Manager):
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await run
 
+    async def _reselect_device(self, task: Task) -> bool:
+        """After a device was lost, try the same call on another device that offers the capability.
+
+        Conservative on purpose: never for a task whose plan NAMED a device, never for a task carrying untrusted
+        values (those ask each time anyway), and only when the NEW device is authorized exactly as the first one was
+        (``authorize_task``, which replays the trusted facts kept on the task: origin, agent, source device, scope, and
+        applies the remote-access switches of the NEW device) with a plain ALLOW. A decision that would ask the user
+        again, or deny, keeps the task where it is: a retry must never go around a consent decision. Returns True when
+        the task now points at another device."""
+        if not task.plugin or task.metadata.get("device_pinned") or self._tainted(task):
+            return False
+        tried = list(task.metadata.get("tried_devices") or [])
+        if task.device_id and task.device_id not in tried:
+            tried.append(task.device_id)
+        spec = TaskSpec(id=task.spec_id or task.id, name=task.name, input="", type=task.type,
+                        capability=task.capability, parameters=dict(task.parameters or {}))
+        try:
+            resolution = await self.capability_resolver.resolve(spec, user_id=task.user_id)
+            targets = [t for t in resolution.targets if getattr(t, "requires_device", False) and t.device_id not in tried]
+            if not targets:
+                return False
+            target = await self.device_selector.select(
+                user_id=task.user_id, capability=resolution.capability, task_spec=spec, preferred_device=None,
+                targets=targets, requester_device=task.authorization.source_device_id)
+        except Exception as exc:                                       # noqa: BLE001  (no other device: keep the old one)
+            logger.info("No other device for task {}: {}", task.id, exc)
+            return False
+        before = (task.device_id, task.executor_id, task.authorization.scope, list(task.authorization.tokens))
+        task.device_id, task.executor_id = target.device_id, target.executor_id
+        task.authorization.scope = task.authorization.scope.with_device(target.device_id)
+        try:
+            decision = await self.authorizer.authorize_task(task)
+        except Exception as exc:                                       # noqa: BLE001
+            logger.info("Task {} not moved to {}: {}", task.id, target.device_id, exc)
+            decision = None
+        if decision is None or decision.effect != DecisionEffect.ALLOW:
+            task.device_id, task.executor_id, task.authorization.scope, task.authorization.tokens = before[0], before[1], before[2], before[3]
+            return False
+        task.authorization.tokens = list(decision.tokens)
+        task.metadata["tried_devices"] = tried
+        await self.store.save(task)
+        logger.warning("Task {} moved from {} to {} after the device was lost", task.id, before[0], target.device_id)
+        await self._publish("task.device_changed", {**task.to_dict(), "from_device_id": before[0], "to_device_id": target.device_id})
+        return True
+
     async def _record_attempt(self, task: Task, result: Optional[TaskResult], status: str,
                               analysis: Any = None) -> None:
         """Keep what this attempt produced (``task_attempts``). Best effort: never fails the task."""
@@ -1433,6 +1479,8 @@ class TaskManager(Manager):
             event = self._pause_events.get(task.id)
             if event is not None:
                 await event.wait()              # paused during the backoff: hold until resumed
+            if analysis.action is RecoveryAction.RESELECT_DEVICE:
+                span.set_attribute("device_changed", await self._reselect_device(task))
             return await self.submit(task.id, wait=True)
 
     # ------------------------------------------------------------------
