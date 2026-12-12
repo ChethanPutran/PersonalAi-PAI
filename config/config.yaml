@@ -218,7 +218,7 @@ executor:
 plugins:
   plugin_registry_path: ./plugin_registry/plugins
   plugin_artifact_store: local
-  plugin_local_artifact_path: ./plugin_registry/.packages
+  plugin_local_artifact_path: ./data/plugin_packages   # built plugin packages: in the data volume, which the backend owns (rebuilt from plugin_registry/ when missing)
 
   s3_config:
     bucket: null

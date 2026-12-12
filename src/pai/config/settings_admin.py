@@ -15,14 +15,13 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import yaml
 from pydantic import ValidationError
 
 #: Where admin edits are saved (relative to the working directory, like config.yaml). Merged over config.yaml.
-OVERRIDES_FILE = "config/overrides.yaml"
-BASE_FILE = "config/config.yaml"
+from pai.config.paths import BASE_FILE, EXTRA_CONFIG_FILES, OVERRIDES_FILE   # PAI_OVERRIDES_FILE moves it out of the bind-mounted config folder
 
 _SECRET_NAME = re.compile(r"(?:^|_)(?:password|secret|token|api_key|private_key)$|_key$", re.I)
 #: whole subtrees that are never editable here
@@ -171,6 +170,15 @@ def load_yaml_dict(path: str | Path) -> Dict[str, Any]:
 
 HEADER = ("# Settings saved from the admin panel. Merged OVER config/config.yaml at startup (restart to apply).\n"
           "# Edit in the admin panel (Settings), or delete a key here to fall back to config.yaml.\n")
+
+
+def load_base(path: str | Path = BASE_FILE, extras: Sequence[str] = EXTRA_CONFIG_FILES) -> Dict[str, Any]:
+    """What the settings page treats as "the defaults": config.yaml with the PAI_CONFIG_EXTRA files merged over it. The admin's
+    own saves go to the overrides file on top of this, so a value a dev file sets is shown as the default, not as an edit."""
+    out = load_yaml_dict(path)
+    for extra in extras:
+        out = deep_merge(out, load_yaml_dict(extra))
+    return out
 
 
 def write_overrides(path: str | Path, data: Mapping[str, Any]) -> None:

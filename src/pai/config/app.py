@@ -9,6 +9,7 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
+from pai.config.paths import CONFIG_FILES
 from pai.config.models.app import AppConfig, APIConfig, SeverConfig
 from pai.config.models.context import ContextConfig
 from pai.config.models.database import DatabaseConfig
@@ -147,8 +148,9 @@ class Config(BaseSettings):
     """Non-sensitive PAI configuration loaded only from YAML."""
 
     model_config = SettingsConfigDict(
-        # config.yaml, then the settings saved from the admin panel (they win; the file may not exist)
-        yaml_file=["config/config.yaml", "config/overrides.yaml"],
+        # config.yaml, then PAI_CONFIG_EXTRA files (compose.dev.yaml: config/config-dev.yaml), then the settings saved from the
+        # admin panel (they win; a file may not exist)
+        yaml_file=list(CONFIG_FILES),
         yaml_file_encoding="utf-8",
         extra="forbid",
         validate_default=True,
