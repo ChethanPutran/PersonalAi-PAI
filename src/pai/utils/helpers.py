@@ -1,11 +1,8 @@
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
-# Get current time in Kolkata
-kolkata_tz = ZoneInfo("Asia/Kolkata")
+from pai.utils.timezone import now
 
 
 def get_date() -> datetime:
-    """Get the current date in UTC as a string."""
-    kolkata_time = datetime.now(kolkata_tz)
-    return kolkata_time
+    """Current time in the configured timezone (``app.timezone``), timezone-aware."""
+    return now()

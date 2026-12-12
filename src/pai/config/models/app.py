@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field
-from pai.common.enums.common import TimeZones
+from pydantic import field_validator
+from pai.utils.timezone import DEFAULT_TIMEZONE, validate_timezone
 
 class AppConfig(BaseModel):
     """Application configuration."""
@@ -7,7 +8,12 @@ class AppConfig(BaseModel):
     description: str = Field(default="Context-Aware Autonomous Personal Agent System")
     version: str = Field(default="1.0.0")
     environment: str = Field(default="development")
-    timezone: TimeZones = Field(default=TimeZones.IST)
+    timezone: str = Field(default=DEFAULT_TIMEZONE, description="IANA timezone name (e.g. Asia/Kolkata, UTC); used for log times and local times")
+
+    @field_validator("timezone")
+    @classmethod
+    def _valid_timezone(cls, v: str) -> str:
+        return validate_timezone(v)
 
 class CORSConfig(BaseModel):
     """CORS configuration."""
