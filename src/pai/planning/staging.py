@@ -47,7 +47,8 @@ def stage_digest(results: Iterable[Mapping[str, Any]]) -> str:
     for r in _entries(results)[:MAX_ENTRIES]:
         who = f"{r.get('spec_id') or r.get('task_id')} ({r.get('capability') or '?'})"
         if r.get("success") is False or r.get("status") in ("failed", "skipped", "cancelled"):
-            lines.append(f"- {who}: did not succeed: {str(r.get('error') or r.get('status') or '')[:200]}")
+            kind = f" ({r['failure_class']})" if r.get("failure_class") else ""      # what kind of failure, when known
+            lines.append(f"- {who}: did not succeed{kind}: {str(r.get('error') or r.get('status') or '')[:200]}")
             continue
         out = r.get("output")
         text = out if isinstance(out, str) else json.dumps(out, default=str, ensure_ascii=False)

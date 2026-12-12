@@ -63,7 +63,9 @@ from pai.planning.dag_models import DagResult, DagStatus
 from pai.tasks.user_errors import explain_error
 from pai.security.guards.stream_guard import StreamingSanitizer
 from pai.planning.dag_scheduler import DAGScheduler
-from pai.planning.staging import should_continue, stage_digest, stage_untrusted, taint_stage
+from pai.planning.recovery import (carried_after_failure, rename_tasks, repeated_calls, replan_decision,
+                                   replan_stage)
+from pai.planning.staging import CONTINUE_CAPABILITY_ID, should_continue, stage_digest, stage_untrusted, taint_stage
 from pai.planning.planner import Planner
 from pai.plugins.manager import PluginManager
 from pai.common.enums.permission import Origin
@@ -234,6 +236,8 @@ class TaskOrchestrator(Manager):
         self.plan_lessons = orchestrator_config.plan_lessons
         self.staged_planning = orchestrator_config.staged_planning
         self.staged_max_stages = orchestrator_config.staged_planning_max_stages
+        self.replan_on_failure = orchestrator_config.replan_on_failure
+        self.replan_max_attempts = orchestrator_config.replan_max_attempts
         self.scheduler_service = scheduler_service
         self.prompt_guard = prompt_guard
         self._tracker = TaskTracker()
@@ -875,6 +879,81 @@ class TaskOrchestrator(Manager):
         except Exception as exc:
             logger.warning("Could not sweep interrupted plans: {}", exc)
 
+    async def _replan_failed_steps(
+        self, *, plan: Any, ran_specs: list[TaskSpec], failed: list[Dict[str, Any]], context: ExecutionContext,
+        stage: int, attempt: int, all_results: list, all_completed: list, all_failed: list,
+    ) -> Optional[list[TaskSpec]]:
+        """Ask the planner to replace the steps that failed because of their own call, run the replacement, and merge
+        the outcome into the plan's results IN PLACE. Returns the replacement steps that ran, or None when nothing was
+        run (the planner failed, offered no step, or only repeated a call that already failed): the failures stand.
+
+        What carries over: the steps that worked keep their results; the replaced failures (and the steps skipped
+        because of them) are dropped and one ``plan.replan`` note says which and why, so the reply can be honest about it.
+        Safety: the planner sees the outputs and the failures only as the boundary-escaped data block staging uses; every
+        replacement step is marked tainted (no remembered grant, no pre-approval: each asks again, once) and goes through
+        the normal authorization path; a replacement that repeats a failed call exactly is refused."""
+        tracer = get_tracer()
+        failed_ids = [str(f.get("spec_id") or f.get("task_id")) for f in failed]
+        async with tracer.span("orchestrator.replan", plan_id=self._get_id(plan), attempt=attempt, failed_steps=failed_ids) as span:
+            self._emit(EventType.CHAT_STATUS, {
+                "session_id": context.session_id, "request_id": context.request_id, "stage": "replanning",
+                "message": "A step could not be done as planned; trying another way..."})
+            planning_context = {**(getattr(plan, "context", None) or {}), "stage": self.staged_max_stages,
+                                "max_stages": self.staged_max_stages, "stage_results": stage_digest(all_results),
+                                "recovery": True}
+            try:
+                new_plan = await self.planner.create_plan(getattr(plan, "goal", "") or "", planning_context)
+            except Exception as exc:                                    # noqa: BLE001
+                logger.warning("Replan {} of plan {} could not be planned: {}", attempt, self._get_id(plan), exc)
+                span.set_error(f"replan_failed: {exc}")
+                return None
+            tool_new = [t for t in new_plan.tasks if not self._is_chat_task(t) and t.capability != CONTINUE_CAPABILITY_ID]
+            if not tool_new:
+                span.set_attribute("outcome", "nothing_to_run")
+                return None
+            repeated = repeated_calls(tool_new, [t for t in ran_specs if t.id in set(failed_ids)])
+            if repeated:
+                span.set_attribute("outcome", "no_progress")
+                span.set_attribute("repeated_calls", repeated)
+                logger.info("Replan {} repeats failed call(s) {}: not run", attempt, repeated)
+                return None
+            tool_new = taint_stage(rename_tasks(tool_new, f"r{attempt}_"))
+            new_stage = replan_stage(stage, attempt)
+            new_plan.tasks = tool_new
+            new_plan.metadata.update({"goal_id": context.request_id, "parent_plan_id": self._get_id(plan),
+                                      "kind": "replan", "version": attempt + 1})
+            ctx = dataclasses.replace(context, stage=new_stage)
+            await self._record_plan_started(new_plan, ctx, new_stage)
+            span.set_attribute("replacement_plan_id", new_plan.id)
+            span.set_attribute("replacement_steps", [t.id for t in tool_new])
+            try:
+                dag_result = await self.dag_scheduler.execute(tool_new, context=ctx)
+            except Exception as exc:                                    # noqa: BLE001
+                logger.exception("Replacement plan {} failed to run: {}", new_plan.id, exc)
+                dag_result = DagResult(status=DagStatus.FAILED, failed=[t.id for t in tool_new])
+                extra = [{"task_id": t.id, "status": "failed", "capability": t.capability, "error": str(exc) or type(exc).__name__}
+                         for t in tool_new]
+            else:
+                extra = []
+            carried = carried_after_failure({"results": all_results}, failed)
+            note = carried["results"][-1]
+            gone = {id(r) for r in all_results if isinstance(r, dict)
+                    and (r.get("status") == "skipped" or (r.get("spec_id") or r.get("task_id")) in failed_ids)}
+            skipped_ids = {str(r.get("task_id")) for r in all_results if isinstance(r, dict) and r.get("status") == "skipped"}
+            all_results[:] = [r for r in all_results if id(r) not in gone]
+            all_failed[:] = [i for i in all_failed if i not in set(failed_ids) and i not in skipped_ids]
+            all_results.append(note)
+            all_results.extend(r.model_dump(mode="json") for r in dag_result.results)
+            all_results.extend(extra)
+            self._explain_failures(all_results)
+            all_completed.extend(dag_result.completed)
+            all_failed.extend(dag_result.failed + dag_result.skipped)
+            ok = not dag_result.failed and not dag_result.skipped and not extra
+            await self._record_plan_ended(new_plan, "completed" if ok else "failed", {
+                "completed": list(dag_result.completed), "failed": list(dag_result.failed) + list(dag_result.skipped)})
+            span.set_attribute("outcome", "completed" if ok else "failed")
+            return tool_new
+
     async def _execute_plan_body(
         self,
         *,
@@ -965,6 +1044,25 @@ class TaskOrchestrator(Manager):
                 tools_span.set_attribute("completed", len(all_completed))
                 tools_span.set_attribute("failed", len(all_failed))
 
+        # ---------- Phase 1b: replace the steps that failed because of their own call (replan_on_failure) ----------
+        replanned = False
+        ran_specs: list[TaskSpec] = list(tool_tasks)
+        if tool_tasks and self.replan_on_failure:
+            for attempt in range(1, self.replan_max_attempts + 1):
+                decision = replan_decision({"results": all_results}, replans_used=attempt - 1,
+                                           max_replans=self.replan_max_attempts)
+                if not decision.allowed:
+                    if decision.failed:
+                        logger.info("Not replanning plan {}: {}", self._get_id(plan), decision.reason)
+                    break
+                new_specs = await self._replan_failed_steps(
+                    plan=plan, ran_specs=ran_specs, failed=decision.failed, context=context, stage=stage,
+                    attempt=attempt, all_results=all_results, all_completed=all_completed, all_failed=all_failed)
+                if new_specs is None:
+                    break
+                replanned = True
+                ran_specs.extend(new_specs)
+
         # ---------- Phase 2: chat task (always runs last) ----------
         for chat_task in chat_tasks:
             self._emit(EventType.CHAT_STATUS,{
@@ -987,7 +1085,7 @@ class TaskOrchestrator(Manager):
                     reply = await self._ask_user(task=chat_task, context=context, reply_sink=reply_sink)
                     self._pending().remember(context.user_id, context.session_id,
                                              getattr(plan, "goal", "") or "", reply)
-                elif answer and not raw and not all_failed:
+                elif answer and not raw and not all_failed and not replanned:
                     # chat.reply, raw=false: the planner's answer IS the reply, no model call. When tools ran it was
                     # written before them, so it is used only if every one succeeded; after a failure or a skip it
                     # cannot say what happened and the reply is composed from the real results.

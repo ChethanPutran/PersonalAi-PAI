@@ -859,6 +859,7 @@ class GoalDecomposer(Lifecycle):
             devices_block=devices_block,
             staged_planning=staged_planning,
             stage_results=stage_results,
+            recovery=bool(context.get("recovery")),         # replanning after a failure (orchestrator.replan_on_failure)
             source_device=(
                 context.get("source_device_id")
                 or context.get("device_id")

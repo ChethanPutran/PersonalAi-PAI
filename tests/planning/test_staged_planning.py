@@ -3,6 +3,7 @@ import asyncio
 import dataclasses
 from types import SimpleNamespace
 
+import pai.orchestration.builtin_plugin_list  # noqa: F401  registers which built-in outputs are trusted (taint allow-list)
 from pai.config.models.prompts import PromptRegistryConfig
 from pai.orchestration.orchestrator import TaskOrchestrator
 from pai.planning.models import Plan, TaskSpec
