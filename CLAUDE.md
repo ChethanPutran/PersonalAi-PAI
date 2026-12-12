@@ -24,6 +24,10 @@ uv sync
 # Run all tests (use the venv python)
 .venv/bin/python -m pytest tests/ -q
 
+# Run all tests FASTER: one pytest process per test directory, several at a time (tests/leaks last and alone).
+# Prefer this for a full check; add -j N, --skip-leaks, or list directories to run only those.
+.venv/bin/python scripts/run_tests_parallel.py
+
 # Run specific test directories
 .venv/bin/python -m pytest tests/prompts/ tests/security/ -q
 
@@ -320,6 +324,8 @@ Things that bit before, so they do not come back:
 - A widget test that awaits a stream's `close()` can hang if the screen never subscribed; pump past the screen's bounded waits instead (see `test/ui/screens_golden_test.dart`, "streaming assistant reply"). The HUD backdrop animates forever, so use a few fixed `pump`s, not `pumpAndSettle`.
 - Goldens (`test/goldens`) are regenerated on purpose: `flutter test test/ui --update-goldens --plain-name "<name>"`, then look at the images. `test/ui/failures/` holds committed failure images; leave them.
 - A test double that `implements PluginManager` (test/ui/fakes.dart) needs every member the screens read (`deviceId`, `hasSettingsKnown`...).
+
+**Parallel runner** (`scripts/run_tests_parallel.py`, standard library only; no pytest-xdist): runs every `tests/<area>` and `device/tests` as its own pytest process (`-j`, default half the cores, at most 8), biggest directories first, `tests/leaks` last and alone because it measures memory. Each directory's output goes to its own log (path printed at the end) and a failing directory shows its `FAILED` lines at once; exit status is 0 only if every directory passed. It sets a throwaway `SECURITY__JWT_SECRET` / `SECURITY__ENCRYPTION_KEY` for the children when your environment has none (a few tests in `tests/security` and `tests/task_events` need one and only passed before because another test file set it first); a real value is never replaced. If a directory fails only here, rerun it alone (`.venv/bin/python -m pytest <dir> -q`) before believing it. The one-process command above stays the reference for CI. Tests: `tests/utils/test_run_tests_parallel.py`.
 
 **Always-runnable subset** (no broken imports, no external services):
 ```bash
