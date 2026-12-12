@@ -52,6 +52,7 @@ Implemented by reading. No unit test covers `PushService`, `PushTokenRepository`
 5. The notification body carries file names and device names to the FCM service (third party); there is no switch to send generic text only (design choice to confirm).
 6. Dead tokens are never pruned: `send_each_for_multicast` results (invalid/unregistered tokens) are not inspected, so stale tokens accumulate until the device unregisters.
 7. `firebase-admin` credentials come only from the environment, outside the config schema (so not shown in the admin Settings editor; consistent with "secrets stay in `.env`").
+8. **Fixed (ISS-0222): push stayed disabled in Docker.** `FIREBASE_CREDENTIALS` in `.env` is a HOST path, but the backend runs in a container that did not mount the file, so `PushService` logged "FCM disabled" on every start. Both compose files now bind-mount `${FIREBASE_CREDENTIALS:-/dev/null}` read-only at `/run/secrets/pai_sak.json` (`create_host_path: false`, so a wrong path fails at `up`) and give the container `FIREBASE_CREDENTIALS=/run/secrets/pai_sak.json` (empty when unset = push disabled). The user only sets the host path in `.env`. Proof: after recreating `pai-backend` the log shows `FCM initialized from /run/secrets/pai_sak.json`; no automated test (compose wiring).
 
 ## 7. Tests
 
@@ -62,3 +63,4 @@ None dedicated. Related: `tests/server/test_account_and_remote_access_api.py` (t
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
+| 2026-12-12 | 1.1 | Compose mounts the Firebase credentials file into the backend container | ISS-0222: push disabled in Docker |
