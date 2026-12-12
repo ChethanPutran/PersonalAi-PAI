@@ -45,7 +45,8 @@ from pai.tasks.models import (
 )
 from pai.tasks.user_errors import error_fields
 from pai.tasks.attempts import attempt_values
-from pai.tasks.failure import classify_failure
+from pai.tasks.failure import RecoveryAction, classify_failure
+from pai.tasks.verification import verify_output
 from pai.tasks.store import StaleTaskWrite, TaskStoreProtocol
 from pai.tasks.store import TaskStore
 from pai.common.manager import Manager
@@ -156,6 +157,7 @@ class TaskManager(Manager):
         parent_task_id: Optional[str] = None,
         idempotency_key: Optional[str] = None,
         controls: Optional[TaskControls] = None,
+        contract: Optional[Dict[str, Any]] = None,
     ) -> Task:
 
         tracer = get_tracer()
@@ -199,6 +201,8 @@ class TaskManager(Manager):
                 retryable=task_spec.retryable,
                 # From the manifest / built-in definition, never from the plan or the LLM.
                 controls=controls or self.controls_for(task_spec.capability),
+                postconditions=list((contract or {}).get("postconditions") or []),
+                side_effects=(contract or {}).get("side_effects"),
             )
 
             await self.store.create(task)
@@ -228,6 +232,17 @@ class TaskManager(Manager):
             if cap is not None:
                 return getattr(cap, "controls", None) or TaskControls()
         return TaskControls()
+
+    @staticmethod
+    def contract_for(capability: Optional[str], manifest: Any = None) -> Dict[str, Any]:
+        """What the manifest promises about ``capability``'s result: ``{"postconditions": [...], "side_effects": ...}``.
+        Empty for a capability without a manifest entry (built-ins, unknown)."""
+        spec = manifest.get_capability(capability) if manifest is not None and capability else None
+        if spec is None:
+            return {}
+        posts = [p.model_dump(exclude_none=True) if hasattr(p, "model_dump") else dict(p)
+                 for p in (getattr(spec, "postconditions", None) or [])]
+        return {"postconditions": posts, "side_effects": getattr(spec, "sideEffects", None)}
 
     async def create_initialized(
         self,
@@ -268,6 +283,7 @@ class TaskManager(Manager):
                 parent_task_id=task_spec.metadata.get("parent_task_id"),
                 idempotency_key=idempotency_key,
                 controls=self.controls_for(resolution.capability, resolution.plugin_manifest),
+                contract=self.contract_for(resolution.capability, resolution.plugin_manifest),
             )
             span.set_attribute("task_id", task.id)
             span.set_attribute("runtime_task_id", task.id)
@@ -1190,6 +1206,16 @@ class TaskManager(Manager):
                             self._deadline(task),
                             on_timeout=lambda: self._cancel_on_executor(task, None),
                         )
+                        if task_result.success and task.postconditions:
+                            verdict = verify_output(task.postconditions, task_result.output)
+                            if not verdict.ok:
+                                # The call went through but the result is not what the manifest promised: that is a
+                                # failure of the TASK (never retried, see failure.VERIFICATION_FAILED), whatever the
+                                # executor said. The output is kept (attempt record) to show what came back.
+                                sched_span.set_attribute("verification_failures", verdict.failures)
+                                task_result = task_result.model_copy(update={
+                                    "success": False, "retryable": False,
+                                    "error": f"Verification failed: {verdict.summary()}"})
                         if task.plugin:
                             if task_result.success:
                                 self.authorizer.audit_execution_completed(
@@ -1340,6 +1366,12 @@ class TaskManager(Manager):
                                     executor_retryable=None if retryable else False)
         will_retry = (retryable and analysis.retryable and task.retryable
                       and task.retry_count < task.max_retries)
+        if will_retry and analysis.may_have_run and task.side_effects == "irreversible":
+            # The outcome is unknown (timeout, lost device) and the capability cannot be undone or repeated safely:
+            # sending it again could do it twice. A person decides; manual retry stays possible.
+            will_retry = False
+            analysis = dataclasses.replace(analysis, action=RecoveryAction.ASK_USER, retryable=False)
+            error = f"{error} (not retried automatically: it may already have happened)"
         async with tracer.span(
             "task.handle_failure",
             task_id=task.id,

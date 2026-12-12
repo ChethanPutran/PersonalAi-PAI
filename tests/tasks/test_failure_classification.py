@@ -69,3 +69,9 @@ def test_jitter_never_pushes_a_wait_past_the_cap():
     p = TaskRetryPolicy(base_delay_seconds=10.0, max_delay_seconds=10.0, jitter=0.5)
     assert all(p.delay_for(5) <= 10.0 for _ in range(200))
     assert all(p.delay_for(1, factor=4.0) <= 40.0 for _ in range(200))
+
+
+def test_our_verification_prefix_wins_over_any_words_in_the_manifests_message():
+    a = classify_failure("Verification failed: the request timed out and was rate limited (429)")
+    assert a.failure_class is C.VERIFICATION_FAILED and not a.retryable and a.action is A.REPLAN
+    assert classify_failure("the request timed out: verification failed later").failure_class is C.TIMEOUT   # not our prefix

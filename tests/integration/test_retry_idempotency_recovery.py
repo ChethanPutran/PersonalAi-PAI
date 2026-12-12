@@ -392,3 +392,56 @@ async def test_a_broken_attempt_store_never_fails_the_task(rig):
     out = await asyncio.wait_for(rig.dag.execute([spec("task_1")], ctx()), 10)
     await asyncio.sleep(.1); await dev.close()
     assert out.status == "completed"
+
+def _contract(**k):
+    from rig import FakeResolver
+    return FakeResolver(contracts_by_capability={"notification.send": k})
+
+
+async def test_a_result_that_breaks_a_postcondition_fails_the_task_and_is_not_retried(rig):
+    dev = Device(rig, lambda n, f: device_sends(rig, type="result", request_id=f["request_id"], result={"entries": []}))
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=3, base_delay_seconds=0.01),
+                           resolver=_contract(postconditions=[{"type": "not_empty", "path": "/entries",
+                                                               "message": "The folder listing came back empty"}]))
+    out = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("task_1", retry_count=3)], ctx("req-v")), 10)
+    await asyncio.sleep(.2); await dev.close()
+    assert out.status == "failed" and len(dev.invokes) == 1                          # success from the device, still not retried
+    task = (await rig.tm.list(status=TaskStatus.FAILED))[0]
+    assert task.failure_class == "verification_failed" and "The folder listing came back empty" in task.error
+    assert task.error.startswith("Verification failed")
+
+
+async def test_a_result_that_meets_its_postconditions_completes_normally(rig):
+    dev = Device(rig, lambda n, f: device_sends(rig, type="result", request_id=f["request_id"], result={"entries": ["/a"]}))
+    tm = await rig.make_tm(resolver=_contract(postconditions=[{"type": "min_items", "path": "/entries", "n": 1}]))
+    out = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("task_1")], ctx()), 10)
+    await asyncio.sleep(.1); await dev.close()
+    assert out.status == "completed"
+
+
+async def test_an_irreversible_action_is_not_re_sent_after_an_unknown_outcome(rig):
+    dev = SilentDevice(rig)                                           # receives the call, never answers: a timeout
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=3, base_delay_seconds=0.01, jitter=0.0),
+                           resolver=_contract(sideEffects="irreversible"))
+    out = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute(
+        [spec("task_1", timeout=0.3, retry_count=3)], ctx()), 10)
+    await asyncio.sleep(.2); await dev.close()
+    assert out.status == "failed"
+    assert [f["type"] for f in dev.frames].count("invoke") == 1                       # sent once, never again
+    task = (await rig.tm.list(status=TaskStatus.FAILED))[0]
+    assert "not retried automatically" in task.error and task.failure_class == "timeout"
+    assert "task.retrying" not in [n for n, _ in rig.events]
+
+
+@pytest.mark.parametrize("side_effects", [None, "idempotent", "none", "reversible"])
+async def test_every_other_kind_of_action_is_still_retried_after_a_timeout(rig, side_effects):
+    async def behave(n, f):
+        if n >= 2:
+            await ok(rig, f)                                          # the second attempt answers
+    dev = Device(rig, behave)
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=2, base_delay_seconds=0.01, jitter=0.0),
+                           resolver=_contract(sideEffects=side_effects) if side_effects else None)
+    out = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute(
+        [spec("task_1", timeout=0.3, retry_count=2)], ctx()), 10)
+    await asyncio.sleep(.2); await dev.close()
+    assert out.status == "completed" and len(dev.invokes) == 2

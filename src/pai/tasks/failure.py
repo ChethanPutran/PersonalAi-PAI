@@ -66,6 +66,9 @@ class FailureAnalysis:
 _P = re.compile
 # (pattern, class) pairs tried in order against the lower-cased message. Specific before general.
 _PATTERNS = (
+    # Our own prefix (tasks/manager.py) comes first and is anchored: a manifest's failure MESSAGE (it follows the
+    # prefix) can contain any words, e.g. "timed out", and must not change the class.
+    (_P(r"^verification failed"), FailureClass.VERIFICATION_FAILED),
     (_P(r"rate.?limit|too many requests|\b429\b|quota exceeded|throttl"), FailureClass.RATE_LIMIT),
     (_P(r"permission denied|not permitted|not allowed|forbidden|\b403\b|unauthori[sz]ed|\b401\b|access denied|authorization denied"),
      FailureClass.PERMISSION),

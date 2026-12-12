@@ -98,6 +98,19 @@
         "allowedPrefixesRef": { "type": "string" }
       }
     },
+    "postcondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type":    { "type": "string", "enum": ["not_empty", "has_field", "min_items", "one_of", "contains"] },
+        "path":    { "type": "string", "pattern": "^(/.*)?$" },
+        "n":       { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "values":  { "type": "array", "maxItems": 50 },
+        "text":    { "type": "string", "minLength": 1, "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 300 }
+      }
+    },
     "capability": {
       "type": "object",
       "additionalProperties": false,
@@ -110,6 +123,8 @@
         "retryable":           { "type": "boolean" },
         "sensitiveResult":     { "type": "boolean" },
         "outputSchema":        { "$ref": "#/$defs/parameter" },
+        "postconditions":      { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/postcondition" } },
+        "sideEffects":         { "type": "string", "enum": ["none", "idempotent", "reversible", "irreversible"] },
         "controls":            { "$ref": "#/$defs/controls" },
         "taskType":            { "type": "string", "enum": ["one_shot", "long_running", "stream"] },
         "timeoutSeconds":      { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 },

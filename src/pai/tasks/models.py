@@ -431,6 +431,11 @@ class Task(BaseModel):
     # Pause/cancel support, from the capability manifest (or the built-in's definition) — NEVER from
     # LLM/plan output. See pai/common/task_controls.py.
     controls: TaskControls = Field(default_factory=TaskControls)
+    # From the capability's manifest (never from the plan or the LLM): deterministic checks on the result, run after the
+    # executor reports success (pai.tasks.verification), and what running it again does (pai.tasks.failure uses it:
+    # an "irreversible" action whose outcome is unknown is not re-sent automatically).
+    postconditions: List[Dict[str, Any]] = Field(default_factory=list)
+    side_effects: Optional[str] = None
 
     # Set when the call is handed to the executor/device. Before it, pause/cancel are always real
     # (nothing ran yet); after it, they depend on `controls` and on the device acknowledging.

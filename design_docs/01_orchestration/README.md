@@ -42,6 +42,7 @@ Authorization lives in security; this module calls it.
 | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) | Plan, run, then plan the rest from the real results (`plan.continue`), tainted when untrusted | Approved | Implemented, off by default |
 | [execution_engine/failure_classification.md](execution_engine/failure_classification.md) | Failure class, recovery action and retry decision (`classify_failure`) | Approved | Implemented |
 | [execution_engine/plan_persistence.md](execution_engine/plan_persistence.md) | The `plans` table, interrupted-plan sweep and `GET /plans` | Approved | Implemented |
+| [execution_engine/task_verification.md](execution_engine/task_verification.md) | Manifest postconditions, `sideEffects`, result checks after success | Approved | Implemented |
 | [dag_planner/task_references_design.md](dag_planner/task_references_design.md) | Long-form design of references, taint, shapes, files, `foreach`, decision record (moved from `docs/`) | Approved (phases 0-3), `foreach` Proposed | Implemented (flag off) / `foreach` Not Started |
 | [dag_planner/typed_dataflow_proposal.md](dag_planner/typed_dataflow_proposal.md) | The typed-dataflow proposal compared in ADR-0002 (moved from `docs/`) | Partially accepted | Not Started (accepted parts only) |
 | [dag_planner/shell_script_planner_design.md](dag_planner/shell_script_planner_design.md) | Shell-style script planner (future work, moved from `docs/`) | Proposed | Not Started |

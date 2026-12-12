@@ -178,6 +178,33 @@ class ParametersSchema(BaseModel):
         return self
 
 
+PostconditionType = Literal["not_empty", "has_field", "min_items", "one_of", "contains"]
+SideEffects = Literal["none", "idempotent", "reversible", "irreversible"]
+
+
+class Postcondition(BaseModel):
+    """One deterministic check on a capability's RESULT, run by the backend after the device reports success
+    (``pai.tasks.verification``). A failed check makes the task fail as ``verification_failed``. No regular
+    expressions on purpose: a third-party manifest must not be able to cost the server time."""
+    model_config = _STRICT
+
+    type: PostconditionType
+    path: str = ""                                        # JSON pointer into the result; "" = the whole result
+    n: Optional[int] = Field(default=None, ge=0, le=100000)           # min_items
+    values: Optional[List[Any]] = Field(default=None, max_length=50)  # one_of
+    text: Optional[str] = Field(default=None, min_length=1, max_length=200)   # contains
+    message: Optional[str] = Field(default=None, max_length=300)      # shown to the user when the check fails
+
+    @model_validator(mode="after")
+    def _check_fields(self) -> "Postcondition":
+        if self.path and not self.path.startswith("/"):
+            raise ValueError("postcondition 'path' must be a JSON pointer starting with '/' (or empty)")
+        needs = {"min_items": ("n", self.n), "one_of": ("values", self.values), "contains": ("text", self.text)}
+        if self.type in needs and needs[self.type][1] is None:
+            raise ValueError(f"postcondition '{self.type}' needs '{needs[self.type][0]}'")
+        return self
+
+
 class CapabilitySpec(BaseModel):
     model_config = _STRICT
 
@@ -206,6 +233,11 @@ class CapabilitySpec(BaseModel):
     # The shape of the result, so the planner can pass a field of it to a later task (`$ref` path) and a wrong path is
     # rejected while planning. Same JSON-Schema subset as a parameter. None = not declared (the result is not checked).
     outputSchema: Optional[CapabilityParameter] = None
+    # What the backend checks in the result before it calls the task a success (see Postcondition).
+    postconditions: List[Postcondition] = Field(default_factory=list, max_length=20)
+    # What running it again does. `irreversible` (sends, deletes, buys...): when the outcome is UNKNOWN (a timeout, a
+    # lost connection) it is never re-sent automatically. None = not declared = today's behaviour.
+    sideEffects: Optional[SideEffects] = None
     parameters: ParametersSchema = Field(default_factory=ParametersSchema)
 
     @model_validator(mode="before")
