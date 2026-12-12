@@ -77,6 +77,7 @@ class TaskManager(Manager):
         self.device_selector = device_selector
         self.authorizer = security_manager
         self._running_tasks: Dict[str, asyncio.Task] = {}
+        self._creating: Dict[str, asyncio.Event] = {}      # idempotency keys whose runtime task is being created
         self._paused: set[str] = set()      # ids of tasks the user has paused (deadlines stop counting)
         self._pre_approved_ids: set[str] = set()   # tasks the SERVER pre-approved (flag is never persisted)
         # Built-in capabilities that must be approved by the user before they run: id -> why (shown in the dialog).
@@ -510,21 +511,51 @@ class TaskManager(Manager):
         wait: bool = True,
     ) -> TaskResult | None:
         task_id = task_spec.id
-        capability = task_spec.capability
         logger.info(
             "Running planned task {} (capability={})",
-            task_id, capability,
+            task_id, task_spec.capability,
         )
 
         # Idempotency: one (request, plan task) pair maps to exactly one runtime task.
         # A repeated run() (client retry, DAG re-drive, recovery) joins it instead of
         # creating — and executing — a duplicate.
         idempotency_key = context.task_key(task_id)
-        existing = await self.find_by_idempotency_key(
-            idempotency_key, user_id=context.user_id, session_id=context.session_id)
-        if existing is not None:
-            logger.info("Task {} already exists for key {} — joining", existing.id, idempotency_key)
-            return await self.join_existing(existing, wait)
+        # The check and the create are separated by awaits (capability resolution, authorization), so two
+        # concurrent run()s of one key both passed the check and both executed. Claim the key BEFORE checking
+        # (no await between seeing it free and taking it): the second caller waits for the first one's task to
+        # exist, then finds and joins it.
+        while (pending := self._creating.get(idempotency_key)) is not None:
+            await pending.wait()
+        claim = self._creating[idempotency_key] = asyncio.Event()
+
+        def release() -> None:
+            if self._creating.get(idempotency_key) is claim:
+                del self._creating[idempotency_key]
+            claim.set()
+
+        try:
+            existing = await self.find_by_idempotency_key(
+                idempotency_key, user_id=context.user_id, session_id=context.session_id)
+            if existing is not None:
+                logger.info("Task {} already exists for key {} — joining", existing.id, idempotency_key)
+                release()
+                return await self.join_existing(existing, wait)
+            return await self._run_planned(task_spec, context, wait, idempotency_key, release)
+        finally:
+            release()
+
+    async def _run_planned(
+        self,
+        task_spec: TaskSpec,
+        context: ExecutionContext,
+        wait: bool,
+        idempotency_key: str,
+        release: Callable[[], None],
+    ) -> TaskResult | None:
+        """The body of ``run`` once this caller owns the key. ``release`` is called as soon as the runtime task is
+        stored (waiting callers then find it); ``run`` calls it again on any exit, which is harmless."""
+        task_id = task_spec.id
+        capability = task_spec.capability
 
         tracer = get_tracer()
 
@@ -688,6 +719,7 @@ class TaskManager(Manager):
                             else TaskSource.USER),
                     metadata=dict(task_spec.metadata or {}),   # e.g. schedule_id, for history
                 )
+                release()                       # the task is stored: a concurrent run() of this key now joins it
                 create_span.set_attribute(
                     "runtime_task_id", runtime_task.id,
                 )
