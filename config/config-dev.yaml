@@ -1,0 +1,34 @@
+# DEVELOPMENT settings, kept in git. Merged OVER config/config.yaml when PAI_CONFIG_EXTRA=config/config-dev.yaml
+# (compose.dev.yaml sets it; production does not), and UNDER what the admin panel saves (overrides.yaml).
+# Same keys as config.yaml; only what differs for development goes here.
+llm_provider:
+  provider: local
+  base_url: http://llm-server:8000/v1
+  model_name: Qwen/Qwen3-32B-AWQ
+  thinking: false
+  max_tokens: 32000
+llm_routes:
+  planner: Qwen/Qwen3-32B-AWQ
+  chat: Qwen/Qwen3-32B-AWQ
+  agent: Qwen/Qwen3-32B-AWQ
+admin:
+  test_capabilities: true
+  dev_tools: true
+managed_servers:
+  enabled: true
+  provider: remote
+  provisioner_url: http://pai-provisioner:9000
+resource_monitor:
+  enabled: true
+orchestration:
+  task_reference_file_staging: true
+  task_references: true
+  capability_retrieval: true
+  capability_retrieval_mode: hybrid
+devices:
+  allow_remote_access: true
+tracing:
+  tool_results: full
+context:
+  summary:
+    enabled: true

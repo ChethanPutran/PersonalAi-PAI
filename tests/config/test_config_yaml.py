@@ -42,8 +42,8 @@ def test_the_settings_that_used_to_be_silently_ignored_now_take_effect():
 def test_no_other_yaml_files_are_left_that_the_loader_ignores():
     present = {p.name for p in (REPO / "config").glob("*.yaml")}
     assert {"config.yaml", "models.yaml"} <= present
-    assert present <= {"config.yaml", "models.yaml", "overrides.yaml"}, \
-        f"config/{sorted(present - {'config.yaml', 'models.yaml', 'overrides.yaml'})} is not loaded by pai.config.app"
+    loaded = {"config.yaml", "models.yaml", "overrides.yaml", "config-dev.yaml"}      # config-dev.yaml: PAI_CONFIG_EXTRA (compose.dev.yaml)
+    assert present <= loaded, f"config/{sorted(present - loaded)} is not loaded by pai.config.app"
 
 
 # ── detection ───────────────────────────────────────────────────────────────

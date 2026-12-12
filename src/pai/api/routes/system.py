@@ -185,7 +185,7 @@ _settings_lock = asyncio.Lock()
 def _settings_state(context: PAIAppContext) -> Dict[str, Any]:
     from pai.config import settings_admin as S
     from pai.config.app import Config
-    base = S.load_yaml_dict(context.settings_base_path)
+    base = S.load_base(context.settings_base_path)
     overrides = S.load_yaml_dict(context.settings_overrides_path)
     out = S.snapshot(Config, context.running_settings, base, overrides)
     out["overrides_file"] = context.settings_overrides_path
@@ -207,7 +207,7 @@ async def update_settings(body: SettingsChange, admin_id: str = Depends(get_curr
     from pai.config import settings_admin as S
     from pai.config.app import Config
     async with _settings_lock:
-        base = S.load_yaml_dict(context.settings_base_path)
+        base = S.load_base(context.settings_base_path)
         old = S.load_yaml_dict(context.settings_overrides_path)
         try:
             new = S.apply_changes(Config, Config.model_json_schema(), base, old, body.set, body.reset)

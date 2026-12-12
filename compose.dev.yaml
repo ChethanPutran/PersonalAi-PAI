@@ -69,6 +69,8 @@ services:
       # What the admin Settings page saves, and the built plugin packages (voice, config.yaml: plugins.plugin_local_artifact_path),
       # live in the data volume, which the backend owns: no root job has to open the bind-mounted folders any more.
       PAI_OVERRIDES_FILE: /app/data/overrides.yaml
+      # Development settings kept in git, merged over config.yaml and under the admin's saved overrides.
+      PAI_CONFIG_EXTRA: config/config-dev.yaml
     volumes:
       - ./src:/app/src
       - ./device/src:/app/device/src

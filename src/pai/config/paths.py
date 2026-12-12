@@ -13,8 +13,16 @@ import os
 import shutil
 from pathlib import Path
 
+BASE_FILE = "config/config.yaml"
 LEGACY_OVERRIDES_FILE = "config/overrides.yaml"
 OVERRIDES_FILE = (os.environ.get("PAI_OVERRIDES_FILE") or "").strip() or LEGACY_OVERRIDES_FILE
+
+#: Extra config layers between config.yaml and the overrides, from `PAI_CONFIG_EXTRA` (comma separated, later wins per key).
+#: compose.dev.yaml sets `config/config-dev.yaml`, the development settings kept in git; production sets nothing.
+EXTRA_CONFIG_FILES = tuple(p.strip() for p in (os.environ.get("PAI_CONFIG_EXTRA") or "").split(",") if p.strip())
+
+#: Every file the Config reads, in merge order (a missing file is skipped).
+CONFIG_FILES = (BASE_FILE, *EXTRA_CONFIG_FILES, OVERRIDES_FILE)
 
 
 def migrate_legacy_overrides(target: str = OVERRIDES_FILE, legacy: str = LEGACY_OVERRIDES_FILE) -> bool:

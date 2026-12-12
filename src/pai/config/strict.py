@@ -220,7 +220,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args in (["-h"], ["--help"]):
         print(main.__doc__)
         return 0
-    paths = [Path(a) for a in args] or [Path(S.BASE_FILE), Path(S.OVERRIDES_FILE)]
+    paths = [Path(a) for a in args]
+    if not paths:
+        from pai.config.paths import EXTRA_CONFIG_FILES
+        dev = Path("config/config-dev.yaml")                    # always checked, even where it is not loaded
+        extras = [Path(e) for e in EXTRA_CONFIG_FILES]
+        paths = [Path(S.BASE_FILE), *extras, *([dev] if dev.exists() and dev not in extras else []), Path(S.OVERRIDES_FILE)]
     models = None if args else Path("config/models.yaml")
     return validate_files(paths, models)
 
