@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import dataclasses
 import time
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional
 
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -519,7 +519,7 @@ class TaskManager(Manager):
         # Idempotency: one (request, plan task) pair maps to exactly one runtime task.
         # A repeated run() (client retry, DAG re-drive, recovery) joins it instead of
         # creating — and executing — a duplicate.
-        idempotency_key = f"{context.request_id}:{task_id}"
+        idempotency_key = context.task_key(task_id)
         existing = await self.find_by_idempotency_key(
             idempotency_key, user_id=context.user_id, session_id=context.session_id)
         if existing is not None:
@@ -1182,6 +1182,7 @@ class TaskManager(Manager):
                                 executor_id=task.executor_id,
                             ),
                             self._deadline(task),
+                            on_timeout=lambda: self._cancel_on_executor(task, None),
                         )
                         if task.plugin:
                             if task_result.success:
@@ -1263,11 +1264,14 @@ class TaskManager(Manager):
                 self._pause_events.pop(task_id, None)
                 self._pre_approved_ids.discard(task_id)
 
-    async def _run_pausable(self, task_id: str, coro: Any, deadline: Optional[float]) -> Any:
+    async def _run_pausable(self, task_id: str, coro: Any, deadline: Optional[float],
+                            on_timeout: Optional[Callable[[], Awaitable[Any]]] = None) -> Any:
         """Await ``coro`` with a deadline that does NOT run while the user has the task paused.
 
         (A paused one-shot task must not "time out" because the user took a coffee break.)
         Completion is returned immediately; the 0.25 s slices only meter the deadline.
+        ``on_timeout`` runs when the deadline passes, before the local wait is dropped: it is how the executor (the
+        device) is told to stop, because cancelling only our own coroutine leaves the action running over there.
         """
         run = asyncio.ensure_future(coro)
         remaining = deadline
@@ -1281,6 +1285,9 @@ class TaskManager(Manager):
                 if remaining is not None and task_id not in self._paused:
                     remaining -= now - last
                     if remaining <= 0:
+                        if on_timeout is not None:
+                            with contextlib.suppress(Exception):       # best effort: the timeout is reported either way
+                                await on_timeout()
                         raise asyncio.TimeoutError
                 last = now
         finally:

@@ -40,6 +40,10 @@ class ExecutionContext:
 
     goal: Optional[str] = None
 
+    # Staged planning (`plan.continue`): every stage of one request shares `request_id`, and the planner numbers
+    # its tasks task_1.. again in each plan. The stage keeps their runtime tasks apart (see `task_key`).
+    stage: int = 1
+
     conversation_history: List[Dict[str, Any]] = field(default_factory=list)
     user_preferences: Dict[str, Any] = field(default_factory=dict)
 
@@ -56,6 +60,16 @@ class ExecutionContext:
     priority: int = 0
     timeout: float = 30.0
     max_retries: int = 3
+
+    @property
+    def task_key_prefix(self) -> str:
+        """Prefix of the idempotency key of every runtime task of this request and stage. Stage 1 keeps the
+        original `<request_id>:` form, so tasks created before staging existed (and recovered ones) still match."""
+        return f"{self.request_id}:" if self.stage <= 1 else f"{self.request_id}:s{self.stage}:"
+
+    def task_key(self, spec_id: str) -> str:
+        """The idempotency key of one planned task: one (request, stage, plan task) maps to one runtime task."""
+        return f"{self.task_key_prefix}{spec_id}"
 
     def to_dict(self) -> Dict[str, Any]:
         return {

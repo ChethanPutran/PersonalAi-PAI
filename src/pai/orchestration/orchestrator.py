@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import asyncio
+import dataclasses
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -798,7 +799,8 @@ class TaskOrchestrator(Manager):
                 try:
                     dag_result = await self.dag_scheduler.execute(
                         tool_tasks,
-                        context=context,
+                        # a later stage shares the request id; its stage keeps its runtime tasks apart
+                        context=context if stage <= 1 else dataclasses.replace(context, stage=stage),
                     )
                 except Exception as exc:
                     logger.exception("DAG execution failed: {}", exc)

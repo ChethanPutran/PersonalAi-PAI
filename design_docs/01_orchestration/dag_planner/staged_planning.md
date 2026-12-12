@@ -50,12 +50,14 @@ Implemented, off by default. First written 2026-12-09 against prompt v1.2.7; por
 - Costs one more planner call, only for goals that use the marker.
 - Not run against a live model: whether the planner uses `plan.continue` sensibly is unmeasured (the live planner tests in `tests/planning/live/` have no staged case).
 - A stage-two plan sees only the digest, not full outputs; a very large listing is cut.
+- Stage-two runtime tasks have the idempotency key `<request_id>:s2:<task_id>` (ISS-0226): every stage shares the request id and numbers its tasks `task_1`.. again, so the plain key made stage two join stage one's finished task. A restarted stage-two run is still shown from the stage-one key prefix in the DAG snapshot view (cosmetic).
 
 ## 11. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-12 | Added; off by default |
+| 1.1 | 2026-12-12 | Fix: stage-two task keys carry the stage (`ExecutionContext.stage`, `task_key`), ISS-0226 |
 
 ## 12. References
 

@@ -1,5 +1,6 @@
 """Retry with backoff, idempotency, graceful shutdown + restart recovery."""
 import asyncio
+import dataclasses
 
 from pai.common.enums.permission import Origin
 from pai.orchestration.execution_context import ExecutionContext
@@ -158,3 +159,103 @@ async def test_crash_leaves_running_task_and_restart_requeues_it_but_never_rerun
     await dev.close()
     assert (await tm2.get(t.id)).status == TaskStatus.COMPLETED
     assert len(dev.invokes) == 2            # 'done' once (before), 'crashed' once (after) — 'done' not re-run
+
+
+async def test_second_stage_task_with_the_same_id_is_executed_not_joined_to_the_first(rig):
+    """Staged planning reuses the request id for stage 2, and the planner numbers tasks task_1.. in every
+    plan. A stage-2 `task_1` must run on the device, not 'join' the finished stage-1 `task_1`."""
+    dev = Device(rig, lambda n, f: ok(rig, f))
+    c = ctx("req-staged")
+    c2 = dataclasses.replace(c, stage=2)                     # what the orchestrator hands the second stage
+    s1 = await asyncio.wait_for(rig.dag.execute([spec("task_1")], c), 10)
+    s2 = await asyncio.wait_for(
+        DAGScheduler(event_bus=rig.bus, task_manager=rig.tm).execute([spec("task_1")], c2), 10)
+    await dev.close()
+    assert s1.status == s2.status == "completed"
+    assert len(dev.invokes) == 2, "stage 2 joined stage 1's task and never reached the device"
+
+class SilentDevice:
+    """A device that receives the invoke and never answers; records every frame it is sent."""
+    def __init__(self, rig):
+        self.rig, self.frames, self.stop = rig, [], asyncio.Event()
+        self.task = asyncio.create_task(fake_device(rig, self.handle, self.stop))
+    async def handle(self, frame):
+        f = frame_dict(frame)
+        self.frames.append(f)
+        if f["type"] == "control":
+            await device_sends(self.rig, type="control_ack", request_id=f["request_id"],
+                               operation=f["operation"], status="success")
+    async def close(self):
+        self.stop.set(); await self.task
+    def ops(self):
+        return [f["operation"] for f in self.frames if f["type"] == "control"]
+
+
+async def test_a_timed_out_device_task_is_cancelled_on_the_device(rig):
+    """The backend gives up after the timeout; the device must be told to stop, or a retry can repeat the action."""
+    dev = SilentDevice(rig)
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=0, base_delay_seconds=0.01))
+    out = await asyncio.wait_for(
+        DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("a", timeout=0.3)], ctx()), 10)
+    await asyncio.sleep(.2); await dev.close()
+    assert out.status == "failed"
+    assert [f["type"] for f in dev.frames].count("invoke") == 1
+    assert "cancel" in dev.ops(), f"device was never told to stop; frames: {[f['type'] for f in dev.frames]}"
+
+
+async def test_the_manager_deadline_runs_the_executor_cancel_before_giving_up(rig):
+    tm = await rig.make_tm()
+    told = []
+
+    async def on_timeout():
+        told.append(1)
+        raise RuntimeError("a failing cancel must not hide the timeout")
+
+    try:
+        await tm._run_pausable("t", asyncio.sleep(5), 0.1, on_timeout=on_timeout)
+        raise AssertionError("expected a timeout")
+    except asyncio.TimeoutError:
+        pass
+    assert told == [1]
+
+async def _until_invoked(dev, n=1):
+    for _ in range(100):
+        if len(dev.invokes) >= n:
+            return
+        await asyncio.sleep(.02)
+    raise AssertionError("the device never received the invoke")
+
+
+async def test_a_task_waiting_on_a_device_that_disconnects_fails_fast_not_at_its_timeout(rig):
+    async def never(n, f): await asyncio.sleep(30)
+    dev = Device(rig, never)
+    rig.dev_exec.disconnect_grace_seconds = 0.1
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=0, base_delay_seconds=0.01))
+    run = asyncio.create_task(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute(
+        [spec("a", timeout=60)], ctx()))
+    await _until_invoked(dev)
+    await rig.dm.detach_connection("dev-1")                       # the socket dropped, nobody reconnects
+    out = await asyncio.wait_for(run, 5)                          # not 60 s (and not forever for long-running)
+    await dev.close()
+    assert out.status == "failed"
+    task = (await rig.tm.list(status=TaskStatus.FAILED))[0]
+    assert "disconnected" in (task.error or "").lower()
+
+
+async def test_a_device_that_reconnects_within_the_grace_period_keeps_its_task(rig):
+    async def answer_late(n, f):
+        await asyncio.sleep(.3)
+        await ok(rig, f)
+    dev = Device(rig, answer_late)
+    rig.dev_exec.disconnect_grace_seconds = 2
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=0, base_delay_seconds=0.01))
+    run = asyncio.create_task(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute(
+        [spec("a", timeout=60)], ctx()))
+    await _until_invoked(dev)
+    old = rig.dm._connections["dev-1"]
+    await rig.dm.detach_connection("dev-1")
+    rig.dm._connections["dev-1"] = old                            # reconnected before the grace period ran out
+    out = await asyncio.wait_for(run, 5)
+    await dev.close()
+    await rig.dev_exec.shutdown()                                 # cancels the grace watcher still counting down
+    assert out.status == "completed"

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 import uuid
 from typing import Any, Dict, Optional
@@ -74,6 +75,10 @@ def device_result_retryable(result: dict) -> Optional[bool]:
     return False if result.get("error") in NON_RETRYABLE_DEVICE_ERRORS else None
 
 
+class DeviceDisconnectedError(Exception):
+    """The device's connection dropped while a task waited for its answer and it did not come back in time."""
+
+
 class DeviceExecutor(BaseExecutor):
     """
     Executes capabilities that live on a connected device.
@@ -107,10 +112,52 @@ class DeviceExecutor(BaseExecutor):
         self._pending_acks: Dict[tuple[str, str], asyncio.Future] = {}
         self.control_ack_timeout: float = 5.0
         self.cancel_ack_timeout: float = 3.0
+        # A dropped socket often comes back within seconds (and a long-running task has no deadline at all, so
+        # without this it would wait forever): tasks still waiting on a device that has not reconnected by then fail.
+        self.disconnect_grace_seconds: float = 30.0
+        self._grace_watchers: Dict[str, asyncio.Task] = {}
+        on_disconnect = getattr(device_manager, "on_disconnect", None)
+        if callable(on_disconnect):
+            on_disconnect(self._device_disconnected)
 
     def in_flight_count(self, device_id: str) -> int:
         """Tasks sent to ``device_id`` that have not come back yet (the load PAI itself put there)."""
         return sum(1 for _, dev in self._in_flight.values() if dev == device_id)
+
+    def _device_disconnected(self, device_id: str) -> None:
+        """Device manager hook: start the grace period for tasks waiting on this device."""
+        if not any(dev == device_id for _, dev in self._in_flight.values()):
+            return
+        old = self._grace_watchers.get(device_id)
+        if old is not None and not old.done():
+            return
+        try:
+            self._grace_watchers[device_id] = asyncio.get_running_loop().create_task(self._fail_after_grace(device_id))
+        except RuntimeError:            # no running loop (a synchronous caller): nothing to wait on
+            pass
+
+    async def _fail_after_grace(self, device_id: str) -> None:
+        try:
+            await asyncio.sleep(self.disconnect_grace_seconds)
+            is_connected = getattr(self.device_manager, "is_connected", None)
+            if callable(is_connected):
+                back = is_connected(device_id)
+                if inspect.isawaitable(back):
+                    back = await back
+                if back:
+                    return                      # it came back: its result can still arrive
+            failed = 0
+            for request_id, dev in list(self._in_flight.values()):
+                fut = self._pending.get(request_id)
+                if dev == device_id and fut is not None and not fut.done():
+                    fut.set_exception(DeviceDisconnectedError(
+                        f"Device {device_id} disconnected before it answered "
+                        f"(not back after {self.disconnect_grace_seconds:g}s); the action may or may not have run"))
+                    failed += 1
+            if failed:
+                logger.warning("DeviceExecutor: failed {} task(s) waiting on disconnected device {}", failed, device_id)
+        finally:
+            self._grace_watchers.pop(device_id, None)
 
     async def initialize(self) -> None:
         self._initialized = True
@@ -385,6 +432,11 @@ class DeviceExecutor(BaseExecutor):
                 span.set_attribute("device_response", {"error": f"no reply from device within {timeout}s"})
                 task_result.success = False
                 task_result.error = f"Device {device_id} did not respond in {timeout}s"
+                # Giving up here does not stop the device: tell it to, so a retry (same idempotency key) or the
+                # user's next attempt does not repeat an action that is still running over there.
+                acked = await self.cancel_task(task_id) if task_id else False
+                span.set_attribute("cancel_sent_on_timeout", True)
+                span.set_attribute("cancel_acked", acked)
 
             except Exception as exc:
                 span.set_error(f"{type(exc).__name__}: {exc}")
@@ -413,6 +465,11 @@ class DeviceExecutor(BaseExecutor):
 
     async def shutdown(self) -> None:
         self._running = False
+        watchers = list(self._grace_watchers.values())
+        self._grace_watchers.clear()
+        for watcher in watchers:                    # disconnect grace periods still counting down
+            watcher.cancel()
+        await asyncio.gather(*watchers, return_exceptions=True)
         # Fail any pending requests
         for fut in list(self._pending.values()):
             if not fut.done():
