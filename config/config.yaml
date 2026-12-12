@@ -208,6 +208,8 @@ llm_cost:
 # ============================================================
 
 executor:
+  # How many one-shot calls ONE device may hold at once; more wait their turn (0 = no limit). Streams and long-running
+  # tasks are not counted. `allow_parallel_execution: false` makes it 1.
   max_concurrent_tasks: 5
   working_directory: ./workspace
 

@@ -47,10 +47,21 @@ class ExecutorScheduler:
 
         if register_defaults:
             self._register_default_executors()
+            self._apply_executor_limits()
 
     # ------------------------------------------------------------------
     # Registration
     # ------------------------------------------------------------------
+
+    def _apply_executor_limits(self) -> None:
+        """``executor.max_concurrent_tasks`` is how many one-shot calls ONE device may hold at once;
+        ``executor.allow_parallel_execution: false`` makes it one."""
+        cfg = getattr(self.manager, "config", None)
+        device = self.manager.get("device_executor") if hasattr(self.manager, "get") else None
+        if cfg is None or device is None or not hasattr(device, "max_in_flight_per_device"):
+            return
+        cap = int(getattr(cfg, "max_concurrent_tasks", 0) or 0)
+        device.max_in_flight_per_device = 1 if getattr(cfg, "allow_parallel_execution", True) is False else max(cap, 0)
 
     def _register_default_executors(self) -> None:
         self._safe_register(ServerExecutor(self.device_manager,llm_service=self.llm_service))
