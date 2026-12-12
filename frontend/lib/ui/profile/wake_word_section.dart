@@ -56,33 +56,7 @@ class _WakeWordSectionState extends State<WakeWordSection> {
   }
 
   Future<void> _askForOwn() async {
-    final controller = TextEditingController();
-    final phrase = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Ask for your own wake word'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Type the phrase you want, e.g. "Hey Nova". An administrator trains it for you and adds it to '
-                'this list; the request shows here until it is ready.'),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('wake-phrase'),
-              controller: controller,
-              maxLength: 40,
-              decoration: const InputDecoration(labelText: 'Phrase'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text), child: const Text('Send request')),
-        ],
-      ),
-    );
-    controller.dispose();
+    final phrase = await showDialog<String>(context: context, builder: (_) => const _PhraseDialog());
     if (phrase == null || phrase.trim().isEmpty) return;
     try {
       await widget.service.request(phrase.trim());
@@ -164,6 +138,50 @@ class _WakeWordSectionState extends State<WakeWordSection> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Owns its text controller, so the controller is disposed only when the dialog is really gone (after its closing animation).
+class _PhraseDialog extends StatefulWidget {
+  const _PhraseDialog();
+
+  @override
+  State<_PhraseDialog> createState() => _PhraseDialogState();
+}
+
+class _PhraseDialogState extends State<_PhraseDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Ask for your own wake word'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Type the phrase you want, e.g. "Hey Nova". An administrator trains it for you and adds it to '
+              'this list; the request shows here until it is ready.'),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('wake-phrase'),
+            controller: _controller,
+            maxLength: 40,
+            decoration: const InputDecoration(labelText: 'Phrase'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, _controller.text), child: const Text('Send request')),
+      ],
     );
   }
 }
