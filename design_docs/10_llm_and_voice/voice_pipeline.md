@@ -56,7 +56,16 @@ leave voice "unavailable" with a reason. `reload()` swaps providers on a setting
 Local models download once into `voice.models_dir` (only from alphacephei.com and huggingface.co over HTTPS per the package README; the
 download code was not read line by line).
 
-### 3.3 Self-hosted Whisper and voice health (2026-12-12)
+### 3.4 Per-user microphone tuning (2026-12-12)
+
+- Two choices in the app's voice screen (tune button, bottom sheet; `frontend/lib/services/voice/voice_tuning.dart`, remembered per device in
+  SharedPreferences): **sensitivity** `low|normal|high` and **pause** `quick|normal|relaxed`. Sent as `vad_sensitivity` / `vad_pause` in `session.start`
+  (also kept for reconnects) and, when changed mid-call, in `session.update` (applied from the next audio frame).
+- `pai/voice/vad_presets.py::tuned_vad` SCALES the admin's `voice.vad` (sensitivity: `energy_threshold` x1.6/1/0.6 and `noise_margin` x1.4/1/0.75, floor 1.05;
+  pause: `end_silence_ms` x0.65/1/1.6, floor 200). The base is never replaced, so a user cannot disable detection; `normal` is the admin's value.
+  A wake word is NOT implemented (planned: on-device keyword detector that opens the session).
+- Tests: `tests/voice/test_vad_presets.py`; `frontend/test/voice/voice_tuning_test.dart` (written but NOT run: no Flutter SDK on this machine).
+### 3.5 Self-hosted Whisper and voice health (2026-12-12)
 
 - `voice.stt: whisper_server` (`voice.whisper.{api_base, model, api_key, timeout_seconds}`) is `OpenAIBatchSTT` pointed at the `pai-whisper`
   compose service (profile `whisper` in `compose.dev.yaml`: an OpenAI-compatible faster-whisper server, default image
@@ -103,6 +112,7 @@ did not change that: **no live provider session was run**.
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
 | 2026-12-12 | 1.1 | Added `whisper_server` STT, `pai-whisper` service, `GET /admin/voice`, local-engine defaults | Voice failed with no AIRouter key; better local STT on a free GPU |
+| 2026-12-12 | 1.2 | Per-user VAD sensitivity and pause (`vad_sensitivity`, `vad_pause`) | Users in noisy rooms or with slow speech need their own setting |
 
 ## 8. Deep audit 2026-12-11
 

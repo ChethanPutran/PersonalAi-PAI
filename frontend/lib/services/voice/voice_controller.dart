@@ -7,6 +7,7 @@ import '../../core/api/api_client.dart';
 import 'audio_io.dart';
 import 'voice_events.dart';
 import 'voice_socket.dart';
+import 'voice_tuning.dart';
 
 /// Drives a realtime voice conversation and exposes everything the UI needs.
 ///
@@ -42,6 +43,7 @@ class VoiceController extends ChangeNotifier {
     required String deviceId,
     String? language,
     String? voice,
+    VoiceTuning tuning = const VoiceTuning(),
   }) {
     final mic = MicCapture();
     return VoiceController(
@@ -53,6 +55,8 @@ class VoiceController extends ChangeNotifier {
           language: language,
           voice: voice,
           inputSampleRate: mic.sampleRate,
+          vadSensitivity: tuning.sensitivity.name,
+          vadPause: tuning.pause.name,
         ),
       ),
       mic: mic,
@@ -60,7 +64,7 @@ class VoiceController extends ChangeNotifier {
       // Voice turns are stored in the same chat session; adopt its id so the
       // text chat shows them and keeps going from there.
       onChatSession: (id) => chat.setSessionId(id),
-    );
+    )..tuning = tuning;
   }
 
   /// Called with the chat session id the server attached this voice session to.
@@ -251,6 +255,17 @@ class VoiceController extends ChangeNotifier {
   }
 
   Future<void> toggleMute() => setMuted(!muted);
+
+  /// The user's microphone sensitivity / pause length. Applied to the live call at once and kept for reconnects.
+  VoiceTuning tuning = const VoiceTuning();
+
+  void setTuning(VoiceTuning t) {
+    if (t == tuning) return;
+    tuning = t;
+    _socket.setTuning(sensitivity: t.sensitivity.name, pause: t.pause.name);
+    _socket.send(SessionUpdateMsg(vadSensitivity: t.sensitivity.name, vadPause: t.pause.name));
+    _notify();
+  }
 
   /// Stop the assistant talking right now (the orb / stop button).
   void interrupt() {

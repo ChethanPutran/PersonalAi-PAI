@@ -18,6 +18,8 @@ from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from pai.voice.vad_presets import VadPause, VadSensitivity
+
 
 class VoiceState(StrEnum):
     IDLE = "idle"              # connected, nobody talking
@@ -50,6 +52,8 @@ class SessionStart(_Msg):
     language: Optional[str] = None
     voice: Optional[str] = None
     input_sample_rate: Optional[int] = None
+    vad_sensitivity: Optional[VadSensitivity] = None   # low | normal | high (this user's choice for the session)
+    vad_pause: Optional[VadPause] = None               # quick | normal | relaxed
     client: ClientInfo = Field(default_factory=ClientInfo)
 
 
@@ -57,6 +61,8 @@ class SessionUpdate(_Msg):
     type: Literal["session.update"] = "session.update"
     language: Optional[str] = None
     voice: Optional[str] = None
+    vad_sensitivity: Optional[VadSensitivity] = None
+    vad_pause: Optional[VadPause] = None
 
 
 class InputText(_Msg):

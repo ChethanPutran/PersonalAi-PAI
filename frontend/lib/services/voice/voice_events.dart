@@ -252,6 +252,8 @@ class SessionStartMsg extends VoiceClientMessage {
   final String? language;
   final String? voice;
   final int? inputSampleRate;
+  final String? vadSensitivity; // low | normal | high
+  final String? vadPause; // quick | normal | relaxed
   final String clientName;
   final String clientVersion;
   const SessionStartMsg({
@@ -260,16 +262,20 @@ class SessionStartMsg extends VoiceClientMessage {
     this.language,
     this.voice,
     this.inputSampleRate,
+    this.vadSensitivity,
+    this.vadPause,
     this.clientName = 'pai_mobile',
     this.clientVersion = '1.0.0',
   });
 
-  SessionStartMsg copyWith({String? sessionId}) => SessionStartMsg(
+  SessionStartMsg copyWith({String? sessionId, String? vadSensitivity, String? vadPause}) => SessionStartMsg(
         sessionId: sessionId ?? this.sessionId,
         deviceId: deviceId,
         language: language,
         voice: voice,
         inputSampleRate: inputSampleRate,
+        vadSensitivity: vadSensitivity ?? this.vadSensitivity,
+        vadPause: vadPause ?? this.vadPause,
         clientName: clientName,
         clientVersion: clientVersion,
       );
@@ -282,6 +288,8 @@ class SessionStartMsg extends VoiceClientMessage {
         if (language != null) 'language': language,
         if (voice != null) 'voice': voice,
         if (inputSampleRate != null) 'input_sample_rate': inputSampleRate,
+        if (vadSensitivity != null) 'vad_sensitivity': vadSensitivity,
+        if (vadPause != null) 'vad_pause': vadPause,
         'client': {'name': clientName, 'version': clientVersion},
       };
 }
@@ -289,12 +297,16 @@ class SessionStartMsg extends VoiceClientMessage {
 class SessionUpdateMsg extends VoiceClientMessage {
   final String? language;
   final String? voice;
-  const SessionUpdateMsg({this.language, this.voice});
+  final String? vadSensitivity;
+  final String? vadPause;
+  const SessionUpdateMsg({this.language, this.voice, this.vadSensitivity, this.vadPause});
   @override
   Map<String, Object?> toJson() => {
         'type': 'session.update',
         if (language != null) 'language': language,
         if (voice != null) 'voice': voice,
+        if (vadSensitivity != null) 'vad_sensitivity': vadSensitivity,
+        if (vadPause != null) 'vad_pause': vadPause,
       };
 }
 
