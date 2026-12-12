@@ -1289,7 +1289,7 @@ class TaskManager(Manager):
                 # Authorization failures are decisions, not glitches: never retry them.
                 return await self._handle_failure(
                     task, str(exc) or f"{type(exc).__name__} (no details)",
-                    retryable=not isinstance(exc, PermissionError))
+                    retryable=not isinstance(exc, PermissionError) and getattr(exc, "retryable", True))
 
             finally:
                 self._running_tasks.pop(task_id, None)

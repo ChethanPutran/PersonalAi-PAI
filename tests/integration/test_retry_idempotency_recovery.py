@@ -277,3 +277,15 @@ async def test_two_concurrent_runs_of_the_same_key_create_and_execute_one_task(r
     assert len(await rig.tm.list()) == 1
     assert len(dev.invokes) == 1
     assert r1.success and r2.success
+
+
+async def test_a_task_routed_to_an_executor_that_does_not_exist_fails_at_once(rig):
+    """'Executor not found' is a wiring error: retrying the same executor id 3 times with backoff cannot fix it."""
+    from rig import FakeSelector
+    tm = await rig.make_tm(TaskRetryPolicy(default_max_retries=3, base_delay_seconds=0.01))
+    tm.device_selector = FakeSelector("ghost_executor")
+    out = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("a", retry_count=3)], ctx()), 10)
+    await asyncio.sleep(.2)                                   # the bus delivers events asynchronously
+    assert out.status == "failed"
+    names = [n for n, _ in rig.events]
+    assert "task.retrying" not in names and names.count("task.failed") == 1

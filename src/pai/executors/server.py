@@ -15,6 +15,15 @@ from pai.observability.views import error_view
 from pai.observability.sensitive import mask_parameters, mask_result
 
 
+class NonRetryableTaskError(Exception):
+    """A server task failed in a way no retry can fix (missing input, nothing wired to do it)."""
+
+
+# Errors that mean "this exact call can never work". Anything else (a provider timeout, a dropped connection) may
+# well succeed on the next try and keeps the default of retrying.
+NON_RETRYABLE_ERRORS = (NonRetryableTaskError, ValueError, TypeError, KeyError, PermissionError)
+
+
 class ServerExecutor(BaseExecutor):
     """
     Executor for server-side operations:
@@ -136,6 +145,7 @@ class ServerExecutor(BaseExecutor):
                     "status": "failed",
                     "executor": self.name,
                     "error": "Task type is required",
+                    "retryable": False,
                 }
 
             handlers = {
@@ -145,8 +155,7 @@ class ServerExecutor(BaseExecutor):
 
             handler = handlers.get(task_type)
             if handler is None:
-                # Generic tasks go through `_generic_task`, which returns a
-                # "task received but no handler" payload — not an error.
+                # Anything without a handler fails through `_generic_task` (no_handler_for_capability, not retryable).
                 return await self._generic_task(task_dict)
 
             params = task_dict.get("parameters") or task_dict
@@ -198,6 +207,8 @@ class ServerExecutor(BaseExecutor):
                     "executor": self.name,
                     "task_type": task_type,
                     "error": str(exc),
+                    # a call that can never work is not retried; a transient one (provider timeout...) still is
+                    "retryable": not isinstance(exc, NON_RETRYABLE_ERRORS),
                 }
 
     # ------------------------------------------------------------------
@@ -206,7 +217,7 @@ class ServerExecutor(BaseExecutor):
 
     async def _llm_reason(self, task: Dict[str, Any]) -> Dict[str, Any]:
         if self.llm_service is None:
-            raise RuntimeError("LLM service is not available")
+            raise NonRetryableTaskError("LLM service is not available")
 
         # Accept either `parameters.prompt` (from the DAG) or a top-level
         # `prompt`/`goal` (from ad-hoc invocation).
@@ -236,8 +247,11 @@ class ServerExecutor(BaseExecutor):
         if not query:
             raise ValueError("search requires 'query'")
 
-        # Integration point — hook to your search service / vector store.
-        return {"query": query, "results": []}
+        # No search backend is wired into this executor. It used to answer {"results": []} as a success, which
+        # the planner and the reply then treated as "searched, found nothing". Say what is true instead.
+        raise NonRetryableTaskError(
+            "search is not available on the server executor (no backend is wired); "
+            "the web_search plugin (web.search) does real searches")
 
     async def _generic_task(self, task: Dict[str, Any]) -> Dict[str, Any]:
         capability = task.get("capability") or task.get("type")

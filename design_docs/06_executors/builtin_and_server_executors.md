@@ -59,7 +59,7 @@ Routed to by `CapabilityRouter._executor_for` for plugins with `builtin=True` (`
 - `execute_task(task)` accepts a dict or a model, reads `task_type = task["type"]` and `capability = task["capability"] or task_type` (`server.py:109-112`).
 - Fails (never success) when not running, or when `type` is empty.
 - Dispatch table `{"llm_reason": _llm_reason, "search": _search}` keyed on **`task_type`** (`server.py:141-146`). Anything else goes to `_generic_task`, which returns `{"status":"failed","error":"no_handler_for_capability: the server cannot run '<capability>'","retryable":False}` and logs a warning (`server.py:242-251`). Tested by `tests/executors/test_server_executor.py` (unknown capability and a device plugin both fail, `retryable` is False).
-- `_llm_reason` calls `llm_service.complete(prompt, model, temperature, max_tokens)` (defaults 0.7 / 1000); `_search` validates `query` and returns `{"query", "results": []}` (a stub: "Integration point"). Neither raises for a missing service until called.
+- `_llm_reason` calls `llm_service.complete(prompt, model, temperature, max_tokens)` (defaults 0.7 / 1000); `_search` validates `query` and then FAILS with a non-retryable `NonRetryableTaskError` that points at the `web_search` plugin (it used to return `{"query", "results": []}` as a success, which read as "searched, found nothing"; ISS-0230). Neither raises for a missing service until called.
 
 **Finding (verified by running it, 2026-12-11).** `Task.type` is a `TaskType` (`one_shot`, `long_running`, `stream`; `tasks/models.py:379`, `common/enums/task.py`),
 declared by the capability, never `llm_reason`. The dispatch key is therefore never `llm_reason` or `search` for a task coming from `TaskManager`:
@@ -78,6 +78,9 @@ makes a mis-routed capability fail loudly. The model-backed server capabilities 
 | Built-in other exception | True | may be transient |
 | Built-in unknown capability | False | will still be missing |
 | ServerExecutor no handler | False | will still have no handler |
+| ServerExecutor handler raises `NonRetryableTaskError/ValueError/TypeError/KeyError/PermissionError` (missing prompt or query, no LLM service, no search backend) | False | the same call can never work (ISS-0230) |
+| ServerExecutor handler raises anything else (provider timeout, dropped connection) | True | may be transient |
+| `SchedulerError` for a missing executor id or an unknown executor | False | wiring error (ISS-0230); "Executor is not running" stays True, "Executor is busy" (a `RuntimeError`) stays True |
 | Dict failure with no `retryable` key | True (`scheduler.py:193`) | default |
 
 ## 5. Status with evidence
@@ -89,7 +92,7 @@ makes a mis-routed capability fail loudly. The model-backed server capabilities 
 
 ## 6. Known Limitations
 
-1. `llm_reason`/`search` handlers unreachable; `_search` is a stub returning no results; `ServerExecutor.invoke` sends a `"task"` frame type that does not exist in `DeviceMessageType` (dead).
+1. `llm_reason`/`search` handlers unreachable; `_search` reports that no backend is wired instead of faking an empty success (ISS-0230); `ServerExecutor.invoke` sends a `"task"` frame type that does not exist in `DeviceMessageType` (dead).
 2. `_as_task_result` gives built-in and server failures `retryable=True` unless the executor says otherwise, so a failing built-in that raises e.g. `RuntimeError` is retried with backoff up to the task retry budget; side-effecting built-ins (e.g. `artifact.create`, `transfer.send`) should be checked for idempotency by their owners (module 01 attempt/idempotency design, [PAI-ORCH-008](../01_orchestration/execution_engine/execution_records_and_provenance.md)).
 3. `BuiltinExecutor` logs `params` at INFO unmasked (`builtin.py` "BuiltinExecutor: {} task={} user={} params={}"): for capabilities that take sensitive parameters (document text, note bodies) this writes them to the application log. Needs verification of what the log sink retains.
 4. A built-in cannot be cancelled while blocked in synchronous code.
@@ -103,3 +106,4 @@ makes a mis-routed capability fail loudly. The model-backed server capabilities 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
+| 2026-12-12 | 1.1 | ServerExecutor failures carry `retryable` (deterministic = False); `_search` fails instead of faking success; `SchedulerError.retryable` | ISS-0230 |
