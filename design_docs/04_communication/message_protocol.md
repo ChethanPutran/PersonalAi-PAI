@@ -54,6 +54,7 @@ Envelope: JSON object with a string `type`. Correlation: `request_id` (invoke/re
 | `error` | B->D | auth failures | then close 4401/4003/4500 |
 | `invoke` | B->D | `DeviceExecutor` | `DeviceMessage` fields: `request_id`, `task_id`, `capability`, `parameters`, `idempotency_key`, `attempt`, `source_device_id` |
 | `result` | D->B | agent/app | `result`, `success`, `error`, optional `device_timing` |
+| `device.tasks` | D->B | agent `_report_tasks` -> `DeviceExecutor.reconcile_device` | after every `connected`: `running` and `unsent` request ids; the backend fails earlier-connection requests in neither list (ISS-0257) |
 | `control` / `control_ack` | B->D / D->B | `DeviceExecutor` | key `operation`, status in `status` ([06](../06_executors/device_executor_protocol.md)) |
 | `stream.start`, `stream.frame`, `stream.end` | D->B | `TaskManager.on_stream_frame` | `sequence`, `data` |
 | `plugin.install|uninstall|config`, `plugin.operation`, `plugin.progress` | mixed | plugin operations (module 02) | |
@@ -103,3 +104,4 @@ Suggested direction (not decided): extend the channels approach (Pydantic models
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
 | 2026-12-12 | 1.1 | `control_ack` fields aligned (`operation`, `status`); invoke frame carries `timeout_seconds` | ISS-0017, ISS-0108, ISS-0256 |
+| 2026-12-13 | 1.2 | `device.tasks` frame (device reports running / unsent request ids after reconnect) | ISS-0257 |
