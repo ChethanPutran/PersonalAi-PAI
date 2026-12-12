@@ -484,6 +484,9 @@ class TaskModel(Base):
     # --- full serialized Task — source of truth ---
     payload: Mapped[dict] = mapped_column(JSON)
 
+    # One (request, plan step) pair is one task: UNIQUE, NULL for tasks made without a key (several NULLs are allowed).
+    idempotency_key: Mapped[str | None] = mapped_column(String, unique=True, index=True, nullable=True)
+
     # --- housekeeping ---
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

@@ -7,6 +7,7 @@ every start, and a no-op on a fresh database.
 """
 from __future__ import annotations
 
+import json
 from typing import List, NamedTuple
 
 from loguru import logger
@@ -66,6 +67,8 @@ MIGRATIONS: List[AddColumn] = [
     AddColumn("managed_servers", "hours_limit", "REAL"),
     # the owner's choices for the device agent inside the container (log level, intervals)
     AddColumn("managed_servers", "agent_settings", "JSON"),
+    # one (request, plan step) pair is one task: the key is also a column so the database enforces it
+    AddColumn("tasks", "idempotency_key", "VARCHAR"),
 ]
 
 
@@ -97,7 +100,41 @@ async def upgrade_schema(conn: AsyncConnection) -> List[str]:
         added.append(f"{m.table}.{m.column}")
     if added:
         logger.info("Database upgraded: added columns {}", ", ".join(added))
+    await _ensure_task_idempotency_index(conn, tables)
     return added
+
+
+async def _ensure_task_idempotency_index(conn: AsyncConnection, tables: set) -> None:
+    """Fill ``tasks.idempotency_key`` from the stored payloads and make it UNIQUE (idempotent, safe on every start).
+
+    Old rows carry the key only inside ``payload``. Where two rows hold the same key (the race this index prevents),
+    the NEWEST keeps it and the older rows get NULL: nothing is deleted, the key stays readable in their payload.
+    """
+    if "tasks" not in tables:
+        return
+    rows = (await conn.execute(text(
+        "SELECT id, payload FROM tasks WHERE idempotency_key IS NULL ORDER BY created_at DESC"))).fetchall()
+    taken = {r[0] for r in (await conn.execute(text(
+        "SELECT idempotency_key FROM tasks WHERE idempotency_key IS NOT NULL"))).fetchall()}
+    filled = dropped = 0
+    for task_id, payload in rows:
+        if isinstance(payload, (str, bytes)):
+            try:
+                payload = json.loads(payload)
+            except ValueError:
+                continue
+        key = payload.get("idempotency_key") if isinstance(payload, dict) else None
+        if not key:
+            continue
+        if key in taken:
+            dropped += 1
+            continue
+        taken.add(key)
+        await conn.execute(text("UPDATE tasks SET idempotency_key = :k WHERE id = :i"), {"k": key, "i": task_id})
+        filled += 1
+    await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_tasks_idempotency_key ON tasks (idempotency_key)"))
+    if filled or dropped:
+        logger.info("tasks.idempotency_key backfilled for {} task(s); {} older duplicate(s) left NULL", filled, dropped)
 
 
 upgrade_sqlite_schema = upgrade_schema      # old name
