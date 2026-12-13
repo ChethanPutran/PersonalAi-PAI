@@ -22,6 +22,7 @@ _CHAT_PAGE = _PAGE.with_name("chat.html")
 _WEB_DEVICE_JS = _PAGE.with_name("web-device.js")
 _VOICE_PREFS_JS = _PAGE.with_name("voice-prefs.js")
 _APPROVAL_DIALOG_JS = _PAGE.with_name("approval-dialog.js")
+_PROMPT_TOOLS_JS = _PAGE.with_name("prompt-tools.js")
 
 
 @router.get("/chat", response_class=HTMLResponse, include_in_schema=False)
@@ -51,6 +52,18 @@ async def voice_prefs_script() -> Response:
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
     return Response(
         _VOICE_PREFS_JS.read_text(encoding="utf-8"),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.get("/prompt-tools.js", include_in_schema=False)
+async def prompt_tools_script() -> Response:
+    """Starter goals and fill-in blanks for the chat page. Static, public."""
+    if not _PROMPT_TOOLS_JS.is_file():
+        return Response("/* not installed */", media_type="application/javascript", status_code=500)
+    return Response(
+        _PROMPT_TOOLS_JS.read_text(encoding="utf-8"),
         media_type="application/javascript",
         headers={"Cache-Control": "no-cache"},
     )
