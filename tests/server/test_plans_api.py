@@ -175,3 +175,26 @@ async def test_cancel_a_plan_is_owner_only_and_only_while_it_runs(tmp_path_facto
         r = client.post(f"/api/v1/plans/{live.id}/cancel", headers=alice)                           # recorded, but no run here
         assert r.status_code == 404 and r.json()["detail"]["code"] == "no_live_run"
         assert client.post("/api/v1/tasks/dag/req-live/cancel", headers=alice).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_timeline_orders_stages_and_hides_parameters(tmp_path_factory):
+    app = create_application(isolated_config(tmp_path_factory.mktemp("plansline")))
+    with TestClient(app) as client:
+        alice, bob = signup(client, "alice-t@example.com"), signup(client, "bob-t@example.com")
+        repo = app.state.context.orchestrator.plan_repo
+        first, second = _plan(), _plan("open the biggest")
+        await repo.create(plan_row(first, goal_id="req-t", user_id=_uid(alice), session_id="s", stage=1))
+        await repo.create(plan_row(second, goal_id="req-t", user_id=_uid(alice), session_id="s", stage=2,
+                                   parent_plan_id=first.id, kind="stage"))
+        await repo.set_status(first.id, "completed", {"completed": ["task_1"], "failed": []})
+        await repo.set_status(second.id, "failed", {"completed": [], "failed": ["task_1"]})
+
+        t = client.get("/api/v1/plans/req-t/timeline", headers=alice).json()
+        assert [s["stage"] for s in t["stages"]] == [1, 2] and t["status"] == "failed"
+        assert t["stages"][1]["title"] == "Planned the next stage"
+        assert (t["steps_completed"], t["steps_failed"]) == (1, 1)
+        assert t["stages"][0]["steps"][0]["capability"] == "files.read"
+        assert "/data/pai/a.log" not in str(t)                                  # parameters stay out
+        assert client.get("/api/v1/plans/req-t/timeline", headers=bob).status_code == 404
+        assert client.get("/api/v1/plans/nope/timeline", headers=alice).status_code == 404
