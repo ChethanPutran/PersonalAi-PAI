@@ -164,6 +164,7 @@ class DeviceAgent:
         # Every invoke runs as its own asyncio task, keyed by the backend's request_id, so a ``control`` (cancel) frame
         # can be read and honoured while it runs (ISS-0017). ``MAX_CONCURRENT_INVOKES`` bounds how many run at once.
         self._invokes: Dict[str, asyncio.Task] = {}
+        self._invoke_sources: Dict[str, Optional[str]] = {}       # request_id -> the device that asked (None = not a device)
         self._control_tasks: set[asyncio.Task] = set()
         self._invoke_slots = asyncio.Semaphore(MAX_CONCURRENT_INVOKES)
         # The same idempotency key never runs twice (ISS-0018).
@@ -779,9 +780,20 @@ class DeviceAgent:
     def _apply_remote_access(self, raw: Optional[Dict[str, Any]]) -> None:
         if not isinstance(raw, dict):
             return
+        was_invoke = self.remote_access.get("invoke")
         self.remote_access = {"install": bool(raw.get("install")), "invoke": bool(raw.get("invoke"))}
         logger.info("Remote access on this device: install=%s invoke=%s",
                     self.remote_access["install"], self.remote_access["invoke"])
+        if was_invoke and not self.remote_access["invoke"]:
+            self._cancel_remote_invokes()
+
+    def _cancel_remote_invokes(self) -> None:
+        """The owner turned remote use off: stop what is running for someone else (ISS-0266). A task this device started
+        for itself keeps running. No result frame is sent for a cancelled invoke; the backend already failed the call."""
+        for request_id, task in list(self._invokes.items()):
+            if self._is_remote(self._invoke_sources.get(request_id)):
+                logger.warning("Remote use turned off: stopping running task %s", request_id)
+                task.cancel()
 
     async def _apply_device_switches(self, raw: Optional[Dict[str, Any]]) -> None:
         """The owner's per-device switches (today ``allow_log_streaming``). Turning streaming off stops every reader now."""
@@ -1080,7 +1092,8 @@ class DeviceAgent:
             return
         task = asyncio.create_task(self._run_invoke(message), name=f"invoke:{request_id}")
         self._invokes[request_id] = task
-        task.add_done_callback(lambda t, rid=request_id: self._invokes.pop(rid, None))
+        self._invoke_sources[request_id] = message.get("source_device_id")
+        task.add_done_callback(lambda t, rid=request_id: (self._invokes.pop(rid, None), self._invoke_sources.pop(rid, None)))
 
     async def _run_invoke(self, message: Dict[str, Any]) -> None:
         self._active_tasks += 1

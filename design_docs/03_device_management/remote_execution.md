@@ -91,6 +91,17 @@ Partially Implemented. Device-side gate: `device/tests/test_device_remote_access
 - **Heartbeat lease (ISS-0258).** Every WS heartbeat also carries `tasks {running, unsent}`. `reconcile_device(..., min_age=15 s)` fails a request that is older than that and in neither list: a connected device that went silent on a running task is found within one heartbeat (default 20 s), with no per-task timer, also for long-running tasks. Fencing was reviewed and not added: `request_id` + device id, `StaleTaskWrite` (ISS-0229) and the device-side key dedup already keep a stale device from committing.
 - **Not covered:** subprocesses a plugin started are not killed with it; Android was not audited (Dart handler fixed, ISS-0108); a socket drop does not cancel running work.
 
+### 5.2 Turning remote use off stops what is running (2026-12-13, ISS-0266, part of ISS-0015)
+
+`DeviceManager.set_remote_access(invoke=False)` calls the hooks registered with `on_remote_invoke_revoked`. `DeviceExecutor` registers one: every
+in-flight task on that device whose source device is not the device itself (web, schedule, agent or another device) has its waiting call failed
+with a plain, non-retryable reason ("Remote plugin use was turned off on this device while the task was running, so it was stopped.") and
+the device gets a `control` cancel frame (no ack awaited; the caller is already answered). The device agent does the same on its side when a
+`device.remote_access` frame turns `invoke` off (`_cancel_remote_invokes`: remote runs are cancelled, its own keep running, no result frame),
+so it holds even if the backend's frame is lost. Not covered: disabling a plugin or a user revoking one permission while a task runs, and
+turning the INSTALL switch off during an install (an install is a tracked operation with its own watchdog). Tests:
+`tests/executors/test_remote_use_revoked.py`, `device/tests/test_invoke_supervision.py`.
+
 ## Deep audit 2026-12-11
 
 Full evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) (PAI-DEV-010), section 4.1. Ran a fake backend frame stream against the real `DeviceAgent`:
@@ -110,3 +121,4 @@ Full evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) (PAI-D
 | 2026-12-13 | 1.2 | Synchronous plugin `invoke` runs in a worker thread | ISS-0256 |
 | 2026-12-13 | 1.3 | Reconnect report `device.tasks` and `reconcile_device` | ISS-0257 |
 | 2026-12-13 | 1.4 | Heartbeat lease (`tasks` in the heartbeat, `min_age` reconcile) | ISS-0258 |
+| 2026-12-13 | 1.5 | Turning remote use off cancels running remote tasks, backend and device (section 5.2) | ISS-0266 |

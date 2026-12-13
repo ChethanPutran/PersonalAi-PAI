@@ -77,6 +77,10 @@ def device_result_retryable(result: dict) -> Optional[bool]:
     return False if result.get("error") in NON_RETRYABLE_DEVICE_ERRORS else None
 
 
+class RemoteUseRevokedError(Exception):
+    """The owner turned "remote plugin use" off on the device while a task from elsewhere was running on it."""
+
+
 class DeviceDisconnectedError(Exception):
     """The device's connection dropped while a task waited for its answer and it did not come back in time."""
 
@@ -140,6 +144,38 @@ class DeviceExecutor(BaseExecutor):
         on_disconnect = getattr(device_manager, "on_disconnect", None)
         if callable(on_disconnect):
             on_disconnect(self._device_disconnected)
+        # task_id -> the device the request came from (None = web / schedule / agent): who may be cut off when the owner
+        # turns "remote plugin use" off while the task runs. Pruned against `_in_flight` on every insert.
+        self._sources: Dict[str, Optional[str]] = {}
+        self._revoke_tasks: set = set()
+        on_revoked = getattr(device_manager, "on_remote_invoke_revoked", None)
+        if callable(on_revoked):
+            on_revoked(self._remote_invoke_revoked)
+
+    async def _send_cancel_frame(self, device_id: str, request_id: str, task_id: str) -> None:
+        """Tell the device to stop one request without waiting for its ack (the caller was already failed)."""
+        try:
+            await self.device_manager.send(device_id, DeviceMessage(
+                type=DeviceMessageType.CONTROL, operation=DeviceControlOp.CANCEL,
+                request_id=request_id, task_id=task_id, status=DeviceOpStatus.RUNNING))
+        except Exception as exc:                                      # noqa: BLE001
+            logger.warning("DeviceExecutor: cancel frame for task={} failed: {}", task_id, exc)
+
+    def _remote_invoke_revoked(self, device_id: str) -> None:
+        """The owner turned remote use OFF on ``device_id``: stop every task running there that did not come from the
+        device itself (ISS-0266). Fire and forget; the device re-checks on its own side too."""
+        victims = [t for t, (_, dev) in list(self._in_flight.items())
+                   if dev == device_id and self._sources.get(t) != device_id]
+        for task_id in victims:
+            logger.warning("DeviceExecutor: remote use turned off on {}; cancelling running task {}", device_id, task_id)
+            fut = self._pending.get(self._in_flight[task_id][0])
+            if fut is not None and not fut.done():                   # the waiting call fails with a plain reason
+                fut.set_exception(RemoteUseRevokedError(
+                    "Remote plugin use was turned off on this device while the task was running, so it was stopped."))
+            t = asyncio.get_running_loop().create_task(                       # and the device is told to stop
+                self._send_cancel_frame(device_id, self._in_flight[task_id][0], task_id))
+            self._revoke_tasks.add(t)
+            t.add_done_callback(self._revoke_tasks.discard)
 
     def in_flight_count(self, device_id: str) -> int:
         """Tasks sent to ``device_id`` that have not come back yet (the load PAI itself put there)."""
@@ -497,6 +533,8 @@ class DeviceExecutor(BaseExecutor):
             self._pending[request_id] = fut
             if task_id:
                 self._in_flight[task_id] = (request_id, device_id)
+                self._sources = {k: v for k, v in self._sources.items() if k in self._in_flight}
+                self._sources[task_id] = self._source_device_of(task)
 
             timeout = get_task_timeout(task)
             if timeout is not None and timeout == float("inf"):
@@ -553,6 +591,11 @@ class DeviceExecutor(BaseExecutor):
                 span.set_attribute("cancel_sent_on_timeout", True)
                 span.set_attribute("cancel_acked", acked)
 
+            except RemoteUseRevokedError as exc:
+                span.set_error("remote_use_revoked")
+                task_result.success = False
+                task_result.error = str(exc)
+                task_result.retryable = False                       # a retry would be refused the same way
             except Exception as exc:
                 span.set_error(f"{type(exc).__name__}: {exc}")
                 span.set_attribute("error_detail", error_view(exc))
