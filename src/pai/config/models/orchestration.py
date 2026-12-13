@@ -63,6 +63,11 @@ class OrchestratorConfig(BaseModel):
     # is already capped at 4 steps, but several runs of one user could pile any number onto the devices and the model.
     # A step over the cap waits its turn. 0 = no limit (the old behaviour). Takes effect at startup.
     max_parallel_steps_per_user: int = Field(default=0, ge=0, le=64)
+    # Steps of one plan that touch the same file (a write and a read, two writes, a delete under a directory another step
+    # reads) run in the order the planner listed them instead of racing: an ordering edge is added from the earlier
+    # step to the later one (planning/resources.py, PAI-ORCH-026). Steps that only read, or touch different things,
+    # still run in parallel. Off by default.
+    resource_locks: bool = Field(default=False)
     # When steps of a plan failed because of their OWN call (wrong input, something missing, a result that broke the
     # capability's postconditions) and nothing else, ask the planner to replace the failed part, keeping what worked
     # (planning/recovery.py). Never for a permission denial, a timeout or a transient error. Off by default.

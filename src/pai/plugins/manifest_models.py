@@ -205,6 +205,23 @@ class Postcondition(BaseModel):
         return self
 
 
+class ResourceUse(BaseModel):
+    """What one parameter of a capability names and how the capability uses it (PAI-ORCH-026).
+
+    Lets the scheduler order two steps of one plan that would race on the same file. ``mode`` is `write` for anything
+    that creates, changes or removes the thing. ``recursive`` / ``recursiveParam`` say the value is a directory whose
+    whole subtree is used (always, or when the named boolean parameter of the call is true).
+    """
+
+    model_config = _STRICT
+
+    param: str = Field(min_length=1, max_length=64)
+    kind: Literal["path"] = "path"
+    mode: Literal["read", "write"]
+    recursive: bool = False
+    recursiveParam: Optional[str] = Field(default=None, min_length=1, max_length=64)
+
+
 class CapabilitySpec(BaseModel):
     model_config = _STRICT
 
@@ -248,7 +265,20 @@ class CapabilitySpec(BaseModel):
     # One plain sentence on how the user can undo what this capability did ("Delete the file it created."). Shown ONLY
     # when a later step of the same request failed, next to the step that already ran. Text for the user, never run.
     undoHint: Optional[str] = Field(default=None, min_length=1, max_length=300)
+    # The things this capability's parameters name and whether it reads or writes them. Where
+    # `orchestrator.resource_locks` is on, two steps of one plan that conflict on one resource run in plan order.
+    # Empty = unconstrained.
+    resources: List[ResourceUse] = Field(default_factory=list, max_length=8)
     parameters: ParametersSchema = Field(default_factory=ParametersSchema)
+
+    @model_validator(mode="after")
+    def _check_resources(self) -> "CapabilitySpec":
+        names = set(self.parameters.properties)
+        for r in self.resources:
+            bad = [n for n in (r.param, r.recursiveParam) if n is not None and n not in names]
+            if bad:
+                raise ValueError(f"capability {self.id}: resources names unknown parameter(s) {bad}")
+        return self
 
     @model_validator(mode="before")
     @classmethod

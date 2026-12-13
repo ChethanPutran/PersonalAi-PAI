@@ -27,6 +27,7 @@ from pai.planning.dag_models import (
 )
 from pai.planning.llm_tasks import is_llm_task
 from pai.planning.models import TaskSpec
+from pai.planning.resources import add_resource_edges
 from pai.planning.artifacts import (ALL_ENTRIES, FILE_LIST_REFS_KEY, FILE_REFS_KEY, PATH_LIKE_PARAMETERS, FileHandle,
                                     file_from_output, is_array_file_param, is_file_param, is_file_ref_target,
                                     listing_entry_handle, listing_entry_handles, LIST_PRODUCERS)
@@ -168,6 +169,8 @@ class DAGScheduler(Lifecycle):
         # fails with `references_disabled` instead of running with a literal {"$ref": ...} object.
         self.file_staging = False        # copy files between devices when needed (orchestrator.task_reference_file_staging)
         self.task_references = False
+        # Set by the orchestrator (orchestration.resource_locks): order steps of one plan that touch the same file.
+        self.resource_locks = False
         self.taint_tracking = True       # a value from untrusted content forces a fresh approval (orchestration.task_reference_taint)
         logger.debug(
             "DAGScheduler initialized max_concurrency={}", max_concurrency
@@ -215,6 +218,12 @@ class DAGScheduler(Lifecycle):
         ) as dag_span:
 
             tasks = [self._with_implied_dependencies(t) for t in tasks]
+            if self.resource_locks:
+                tasks, edges, skipped_edges = add_resource_edges(tasks)
+                if edges or skipped_edges:
+                    dag_span.set_attribute("resource_edges", edges)
+                    dag_span.set_attribute("resource_edges_skipped", skipped_edges)
+                    logger.info("DAG resource ordering: {} edge(s) added, {} skipped", len(edges), len(skipped_edges))
             total = len(tasks)
             logger.info(
                 "DAG execution starting: tasks={} max_concurrency={}",

@@ -241,6 +241,7 @@ class TaskOrchestrator(Manager):
             verifier.task_references = orchestrator_config.task_references
         if self.dag_scheduler is not None:
             self.dag_scheduler.task_references = orchestrator_config.task_references
+            self.dag_scheduler.resource_locks = orchestrator_config.resource_locks
             self.dag_scheduler.taint_tracking = orchestrator_config.task_reference_taint
         self.plan_lessons = orchestrator_config.plan_lessons
         self.staged_planning = orchestrator_config.staged_planning
