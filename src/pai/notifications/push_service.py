@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
+import time
 from typing import Optional
 
 from sqlalchemy import delete, select
@@ -14,6 +16,21 @@ from pai.notifications.push_models import PushTokenModel
 
 logger = logging.getLogger(__name__)
 
+# The same event (same subject, same status, same text) is pushed once per window; a retry, a
+# replay after reconnect or two code paths reporting one event must not buzz the phone twice.
+DEDUP_WINDOW_SECONDS = 60.0
+_SUBJECT_KEYS = ("task_id", "schedule_id", "watch_id", "plan_id", "request_id")
+
+
+def collapse_key(title: str, body: str, data: Optional[dict]) -> str:
+    """Identity of one notification: its type, the first subject id it names, its status and text.
+
+    It is also the FCM collapse key, so a device that was offline shows only the latest of a kind.
+    """
+    d = data or {}
+    subject = next((str(d[k]) for k in _SUBJECT_KEYS if d.get(k)), "")
+    return "|".join((str(d.get("type", "")), subject, str(d.get("status", "")), title, body))[:200]
+
 
 class PushService:
     """Wraps firebase-admin. No-ops if unconfigured so the app still boots."""
@@ -21,6 +38,8 @@ class PushService:
     def __init__(self) -> None:
         self._ready = False
         self._app = None
+        self._recent: dict[tuple, float] = {}
+        self.dedup_window = DEDUP_WINDOW_SECONDS
         creds_path = os.environ.get("FIREBASE_CREDENTIALS")
         if not creds_path or not os.path.exists(creds_path):
             logger.warning(
@@ -56,14 +75,30 @@ class PushService:
         *,
         high_priority: bool = True,
     ) -> int:
-        """Returns count of successfully delivered notifications."""
+        """Returns count of successfully delivered notifications.
+
+        An identical notification (see `collapse_key`) to the same tokens inside `dedup_window`
+        is not sent again; it answers the count already delivered, so callers do not fall back to
+        another channel and send it a second time.
+        """
         if not self._ready or not tokens:
             return 0
+
+        key = collapse_key(title, body, data)
+        cid = hashlib.sha1(key.encode()).hexdigest()[:40]      # FCM/APNs ids are short and ASCII
+        ident = (key, tuple(sorted(set(tokens))))
+        now = time.monotonic()
+        for k in [k for k, t in self._recent.items() if now - t > self.dedup_window]:
+            del self._recent[k]
+        if ident in self._recent:
+            logger.info("FCM: duplicate suppressed (title=%r)", title)
+            return len(set(tokens))
 
         from firebase_admin import messaging
 
         android_cfg = messaging.AndroidConfig(
             priority="high" if high_priority else "normal",
+            collapse_key=cid,
             notification=messaging.AndroidNotification(
                 channel_id="pai_reminders",
                 sound="default",
@@ -71,7 +106,8 @@ class PushService:
         ) if high_priority else None
 
         apns_cfg = messaging.APNSConfig(
-            headers={"apns-priority": "10" if high_priority else "5"},
+            headers={"apns-priority": "10" if high_priority else "5",
+                     **({"apns-collapse-id": cid})},
             payload=messaging.APNSPayload(
                 aps=messaging.Aps(sound="default", content_available=True),
             ),
@@ -94,6 +130,8 @@ class PushService:
                 "FCM: %d/%d delivered (title=%r)",
                 resp.success_count, len(tokens), title,
             )
+            if resp.success_count > 0:
+                self._recent[ident] = now
             return resp.success_count
         except Exception:
             logger.exception("FCM send failed")
