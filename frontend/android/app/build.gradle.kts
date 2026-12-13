@@ -7,9 +7,13 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and
     // Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
 
-    // Google services (Firebase). Requires android/app/google-services.json.
-    id("com.google.gms.google-services")
+// Google services (Firebase push). The plugin fails the whole build when android/app/google-services.json is missing,
+// and that file is gitignored, so it is applied only when the file is there (CI writes it from a secret when one is
+// set). Without it the app builds and runs with push notifications off: main.dart already catches the missing config.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 // Release signing: android/key.properties is written by CI (release-components.yml) from secrets and is gitignored.
