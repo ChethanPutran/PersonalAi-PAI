@@ -19,23 +19,32 @@ def _jsonable(value: Any) -> Any:
         return str(value)
 
 
-def _planned(task: Task) -> bool:
+def planned_key(key: str | None) -> bool:
     """Only tasks a plan created carry a ``<request_id>:[s<N>:]<spec id>`` key; a scheduled firing's key
     (``schedule:<id>:<time>``) means something else."""
-    key = task.idempotency_key or ""
+    key = key or ""
     return ":" in key and not key.startswith("schedule:")
 
 
-def _split(task: Task) -> tuple[str | None, int]:
-    """(planned step id, stage) from the idempotency key ``<request_id>:[s<N>:]<spec id>``."""
-    key = task.idempotency_key or ""
-    if not _planned(task):
+def split_key(key: str | None) -> tuple[str | None, int]:
+    """(planned step id, stage) from the idempotency key ``<request_id>:[s<N>:]<spec id>``; ``(None, 1)`` when the
+    key is not a planned one. Public so views can link a task to its step in the request's plan."""
+    key = key or ""
+    if not planned_key(key):
         return None, 1
     rest = key.split(":", 1)[1]
     head, _, tail = rest.partition(":")
     if tail and head.startswith("s") and head[1:].isdigit():
         return tail, int(head[1:])
     return rest, 1
+
+
+def _planned(task: Task) -> bool:
+    return planned_key(task.idempotency_key)
+
+
+def _split(task: Task) -> tuple[str | None, int]:
+    return split_key(task.idempotency_key)
 
 
 def request_id_of(task: Task) -> str | None:

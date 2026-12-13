@@ -104,6 +104,7 @@ The web chat and landing page get the same changes in T11 and T15.
 | 2026-12-13 | 0.3 | T5: Home sections; `PendingPrompt` renamed `ChatHandoff` (also opens a conversation) |
 | 2026-12-13 | 0.2 | T4: Home tab and the hand-off to the Assistant |
 | 2026-12-13 | 0.1 | Created with T1 to T3 |
+| 2026-12-13 | 0.4 | T6: Devices tab, `DeviceState`, `status` on `/account/devices` |
 
 ## 12. References
 

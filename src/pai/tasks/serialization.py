@@ -6,6 +6,7 @@ from typing import Any
 
 from pai.common.task_controls import TaskControls
 from pai.storage.repositories.task import upgrade_legacy_payload
+from pai.tasks.attempts import split_key
 from pai.tasks.models import Task, TaskControlView
 from pai.tasks.user_errors import error_fields
 
@@ -95,6 +96,7 @@ def serialize_task(task: Any) -> dict[str, Any]:
         else None
     )
 
+    step_id, stage = split_key(d.get("idempotency_key"))
     return {
         **_control_fields(task, d),
         "id": d.get("id") or d.get("task_id") or "",
@@ -130,6 +132,10 @@ def serialize_task(task: Any) -> dict[str, Any]:
         # While the task waits for the user: what they approve + the scopes the server allows.
         "confirmation": d.get("confirmation"),
         "trace_id": trace_id_of(d.get("idempotency_key")),  # the admin Traces page shows it under this id
+        # The step of the request's plan this task ran (null for a task no plan created); with `trace_id` (the request
+        # id) a client joins the task to `GET /plans/{request_id}/timeline`.
+        "step_id": step_id,
+        "stage": stage,
         "parent_task_id": d.get("parent_task_id"),
         "child_task_ids": d.get("child_task_ids"),
     }
