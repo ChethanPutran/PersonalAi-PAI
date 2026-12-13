@@ -62,6 +62,8 @@ status, network kind/metered/rates and the app's own CPU/memory. Machine-wide CP
 heartbeat while the switch is on; Profile has a "Share resource usage" switch.
 
 **Admin.** `GET /system/devices/{id}` adds the latest sample, the profile and the switch; `GET /system/devices/{id}/resources?range=
+
+**Owner.** `GET /devices/{id}/resources/latest` (`api/routes/devices.py`, `devices/resource_summary.py`, PAI-FE-008 T7) returns a short summary of one of YOUR devices for the app's Devices tab: `state` (`live` | `stale` | `unavailable` | `off`, a `StrEnum`), `cpu_percent`, `memory_used_pct`, `disk_used_pct`, `battery_percent`, `charging`, `network_kind`, `age_seconds`. Owner only (someone else's device is 404); the resource-reporting switch off gives `off` and no figures; no sample gives `unavailable`, an old one `stale`; unknown figures are `null`, never 0. Tests: `tests/devices/test_resource_summary.py`.
 1h|24h|7d|10d` returns the stored points. The device dialog shows the latest figures, the hardware line and line charts
 (CPU/memory/GPU, PAI's own CPU, battery, network), shrunk to at most 72 points in the browser.
 
@@ -91,6 +93,7 @@ the switch (including server-side enforcement and deletion), the admin endpoints
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-13 | 1.3 | Added the owner-readable `GET /devices/{id}/resources/latest` (summary, switch honoured, stale and unavailable states) |
 | 2026-12-11 | 1.0 | Created |
 | 2026-12-11 | 1.2 | Web Settings page (`api/user/settings.html`) got the "Share resource usage" switch (`PUT /devices/{id}/resource-reporting`, confirm before turning off). Checked by rendering the page in headless Chrome against a mocked API |
 | 2026-12-11 | 1.1 | Fix: `tests/devices/test_resources.py` shared its basename with `tests/leaks/test_resources.py`, so one pytest process over `tests` failed at collection (pytest has no `__init__.py` packages here). Renamed to `tests/devices/test_device_resources.py`. Rule: test file basenames must be unique across `tests/` and `device/tests/` |
