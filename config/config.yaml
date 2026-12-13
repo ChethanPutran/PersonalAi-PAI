@@ -39,6 +39,7 @@ server:
 # ============================================================
 
 orchestration:
+  max_parallel_steps_per_user: 8   # steps ONE user may have running at once across all their runs (each run is already capped at 4); 0 = no limit
   resource_routing: "on"          # the scorer replaces the router's pick only when it scores ACT_MARGIN better and both have fresh data (shadow = record only)
   goal_tokens_trace_size: 300
   memory_recall_limit: 10

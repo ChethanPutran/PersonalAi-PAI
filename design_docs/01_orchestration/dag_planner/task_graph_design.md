@@ -54,6 +54,10 @@ The planner model (local Qwen3-32B) ignored prompt rules that already existed (o
 - A static plan cannot express "for each result" ([foreach_fan_out.md](foreach_fan_out.md), Proposed).
 - Planner output quality depends on the model; there is no offline evaluation harness in `tests/` apart from `tests/planning/live` (deselected by default).
 
+### Concurrency caps (2026-12-13, ISS-0260)
+
+Three layers, outermost last: one run runs at most `DAGScheduler.max_concurrency` (4) steps at once; **one user** runs at most `orchestration.max_parallel_steps_per_user` (config.yaml: 8; 0 = no limit) steps at once across ALL their runs (chat, schedules, agents), shared through a per-user slot (`_UserSlot`, acquired after the run's own slot, forgotten when nobody holds or waits); one device holds at most `executor.max_concurrent_tasks` one-shot calls (`DeviceExecutor.max_in_flight_per_device`, ISS-0240). A step over a cap waits its turn, first come first served; a step that waits for a human approval holds its slot while it waits. There is still no cap shared by ALL users, and no priority between users or runs.
+
 ## Deep audit 2026-12-11
 
 Verified by the named tests (730 passed). Adversarial plans through `PlanVerifier` (fakes, `PlanVerifier(None)` so routing is skipped): duplicate ids, unknown deps, self deps, cycles, `$ref` without dependency, `$ref` with the flag off, `$ref` into `shell.exec`/`chat.reply`/`transfer.send`/`device_id` are all reported. Capability retrieval cannot smuggle a capability: `_normalize_tasks` validates against the full list and an unshown name only triggers a bounded re-plan (F30, refuted as a risk). Model-written `metadata` is dropped, only schema-derived `ref_param_types` is set.
@@ -75,3 +79,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-12 | 1.4 | Planner no longer holds `active_plans`; `replan`/`get_plan`/`cancel_plan` removed | ISS-0231 |
 | 2026-12-12 | 1.5 | `_validate_params` checks all six JSON types; `DAGScheduler.execute` refuses duplicate task ids | ISS-0232 |
 | 2026-12-12 | 1.6 | `DAGScheduler.execute(prior_outputs=)`: steps with a stored output are reused, not run (`DagResult.reused`), taint computed as for a step that ran | ISS-0238 |
+| 2026-12-13 | 1.7 | Per-user step cap (`orchestration.max_parallel_steps_per_user`, default 8 in config.yaml) | ISS-0260 |

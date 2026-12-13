@@ -59,6 +59,10 @@ class OrchestratorConfig(BaseModel):
     busy_session_policy: Literal["allow", "amend"] = Field(default="allow")
     busy_session_wait_seconds: float = Field(default=120.0, ge=1.0, le=1800.0)
     staged_planning_max_stages: int = Field(default=2, ge=2, le=4)
+    # How many plan steps ONE user may have running at once across all their runs (chat, schedules, agents). Each run
+    # is already capped at 4 steps, but several runs of one user could pile any number onto the devices and the model.
+    # A step over the cap waits its turn. 0 = no limit (the old behaviour). Takes effect at startup.
+    max_parallel_steps_per_user: int = Field(default=0, ge=0, le=64)
     # When steps of a plan failed because of their OWN call (wrong input, something missing, a result that broke the
     # capability's postconditions) and nothing else, ask the planner to replace the failed part, keeping what worked
     # (planning/recovery.py). Never for a permission denial, a timeout or a transient error. Off by default.
