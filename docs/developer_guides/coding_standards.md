@@ -28,9 +28,10 @@ findings each file has per rule today. A check fails only if a file has more fin
 that is not in the baseline must be clean, and fixing things never fails. After you fix legacy findings, run
 `scripts/lint_ratchet.py <ruff|mypy> --update` to lock the improvement in; the command refuses to record an increase.
 
-Why not simply turn the rules on? 939 of 1,003 Python files are not in `ruff format` style, mypy `--strict` reports 1,945
-errors in 287 files, and ruff's selected rules report 11,145 findings. A gate that fails on all of them would be
-switched off within a week; a ratchet cannot.
+Why not simply turn the rules on? When the standard was introduced 939 of 1,003 Python files were not in `ruff format`
+style, mypy `--strict` reported 1,945 errors in 287 files, and ruff's selected rules reported 11,145 findings. A gate that
+failed on all of them would have been switched off within a week; a ratchet cannot. The code under `src`, `device`,
+`scripts` and `tests` has since been cleaned package by package (2026-12-13), so the ratchet now guards a much smaller gap.
 
 ---
 
@@ -67,6 +68,11 @@ A name that needs a comment to explain it should be renamed instead.
   `object` (must be narrowed), a `TypeVar`, a `Protocol`, a `TypedDict` for a third-party dict shape, or a model.
 - `# type: ignore[code]` needs the specific code and a reason on the same line.
 - Use `typing.Self`, `Literal`, `Final`, `ClassVar` and `type X = ...` (3.12) where they make intent checkable.
+- **FastAPI routes: the return annotation is not free.** When the decorator has no `response_model`, FastAPI uses the
+  return annotation as one. So: `status_code=204` routes are `-> None` with `response_model=None` (a non-None annotation
+  makes the module fail to import: "Status code 204 must not have a response body"); a handler that returns a `Response`
+  or a plain dict sets `response_model=None`, otherwise the annotation starts validating and filtering the body. This
+  also applies to `router.add_api_route(...)` registrations. Compare the OpenAPI before and after when you annotate routes.
 
 ```python
 async def get_device(self, device_id: str, *, user_id: str) -> DeviceInfo | None:
@@ -382,23 +388,18 @@ python3 design_docs/validate.py                                    # design reco
 
 ## Known gaps in the existing code
 
-Measured when this standard was introduced (2026-12-13). None of this is fixed by the standard; the ratchet keeps it from
-growing and these are the places to start when someone has time.
+Measured on 2026-12-13, after the package-by-package cleanup of `src`, `device`, `scripts`, `tests` and the Flutter app
+(behaviour unchanged on purpose). The ratchet keeps these from growing; they are the places to start when someone has time.
 
 | Gap | Count | Notes |
 |---|---|---|
-| Legacy typing (`Optional`, `List`, `Dict`) | about 6,600 (`UP006`, `UP045`, `UP035`) | auto-fixable by `ruff --fix --select UP`; do it per package in a mechanical PR |
-| Files not in `ruff format` style | 939 of 1,003 | format per package in dedicated PRs, then enforce everywhere |
-| Unannotated parameters / returns | about 1,300 (`ANN001`, `ANN201`, `ANN202`, `ANN204`, `ANN003`) | 613 of 4,459 functions in `src` are not fully annotated |
-| mypy strict errors | 1,945 in 287 files | top codes: `no-untyped-def`, `type-arg`, `no-untyped-call`, `union-attr`, `arg-type` |
-| Broad `except Exception` | 473 in `src` (`BLE001` 431 incl. tests/scripts) | many are legitimate boundaries; review and log |
-| `print()` outside the allowed CLIs | 74 (`T201`) | top: `pai/plugins/versioning.py`, `pai/config/strict.py`, `pai_device/voicecli.py`: tools whose output is stdout; add them to the CLI ignore or move to the logger |
-| Modules without a docstring | 127 of 455 in `src` (`D100` 134 incl. device/scripts) | |
-| `raise` in `except` without `from` | 46 (`B904`) | |
-| `except: pass` / `continue` | 69 (`S110` 50, `S112` 19) | |
-| Magic numbers in comparisons | about 200 (`PLR2004`) | |
-| `dict[str, Any]` | 38 | candidates for models |
-| Two logging systems | 109 loguru, 38 stdlib | converge on loguru |
-| No central exception hierarchy | | 81 exception classes live in their modules (the empty `pai/utils/errors.py` was deleted, CLAUDE.md corrected) |
-| `pip install -e ".[dev]"` in `tests.yml` | | there is no `dev` extra (dev tools are a dependency group); pip ignores it with a warning |
+| ruff findings in the baseline | 14 (`UP045` 12, `BLE001` 2) | the two `BLE001` are `except Exception` blocks in `security/manager.py` that fail OPEN (`_device_path_policy`, `confirmation_info`): decide the safe behaviour, then fix |
+| mypy strict findings | 478 in 125 files (was 1,945 in 287) | top codes: `union-attr` 124, `arg-type` 80, `no-any-return` 51, `attr-defined` 44, `import-untyped` 32, `unreachable` 25; mostly an Optional used without a guard |
+| `ruff format` | `src`, `device`, `scripts`, `tests` are formatted; 50 files in `plugin_registry/` are not | the CI gate still checks only NEW files, so formatted files can drift back |
+| Plugin artifacts (`plugin_registry/plugins`) | not cleaned | a released version is immutable: any edit is a new plugin version |
+| Flutter analyzer | 127 infos, 125 are `deprecated_member_use` | the `package:flutter/material.dart` to `material_ui` migration changes dependencies |
+| `dict[str, Any]` across boundaries | about 38 | candidates for Pydantic models |
+| Two logging systems | 115 modules use loguru, 91 use stdlib `logging` | converge on loguru |
+| No central exception hierarchy | | exception classes live in their modules (the empty `pai/utils/errors.py` was deleted, CLAUDE.md corrected) |
+| `pip install -e ".[dev]"` in `tests.yml` | | there is no `dev` extra (dev tools are a dependency group); pip ignores it with a warning (ISS-0274) |
 | `[tool.black]` (100 cols) | removed | was configured, never run, and contradicted the code's width |
