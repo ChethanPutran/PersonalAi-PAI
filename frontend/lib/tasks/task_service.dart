@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/api/api_client.dart';
 import '../plugins/permissions/permission_models.dart';
+import 'request_timeline.dart';
 import 'task.dart';
 
 /// A pause / resume / cancel the server refused (HTTP 409):
@@ -85,6 +86,18 @@ class TaskService {
       throw StateError('None of the ${items.length} tasks returned by /tasks could be parsed');
     }
     return tasks;
+  }
+
+  /// The step-by-step history of one request, each step joined with its task (device, executor) when the user's task
+  /// list has it. A request with no recorded plan throws (404), which the caller shows as "no steps recorded".
+  Future<RequestTimeline> getRequestTimeline(String requestId) async {
+    final body = await api.get('/plans/$requestId/timeline');
+    final timeline = RequestTimeline.fromJson(requestId, body);
+    try {
+      return timeline.joinTasks(await getTasks());
+    } on Object {
+      return timeline; // steps without a device are still true; the join is a bonus
+    }
   }
 
   Future<Task> getTask(String id) async {

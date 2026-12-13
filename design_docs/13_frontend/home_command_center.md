@@ -8,7 +8,7 @@
 | Title | Home and Command Center |
 | Module | [13 Frontend](README.md) |
 | Status | Approved |
-| Implementation status | Partially Implemented (T1 to T6 done; see section 8) |
+| Implementation status | Partially Implemented (T1 to T8 done; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-13 / 2026-12-13 |
 | Version | 0.1 |
@@ -78,7 +78,10 @@ workflows; T15 web parity. One branch and PR per task.
 | T5 Home sections: running tasks (live), devices, recent conversations, upcoming schedules, from `HomeOverview`; a conversation opens through `ChatHandoff.openSession` | Done |
 | T6a `GET /account/devices` also returns `status` (the backend `DeviceStatus`), PR #331 | Done |
 | T6b Devices tab (`ui/devices/devices_screen.dart`): cards with real state, capability count, running tasks, last seen; detail page with capabilities and the device's tasks; `DeviceState` enum (`models/device_state.dart`) with tolerant `fromWire`; Home pills use it. Read-only: management stays in Settings ("Manage") | Done |
-| T7 onward | Not started |
+| T7 `GET /devices/{id}/resources/latest` (owner-readable summary, PR #333; the app does not draw it yet) | Done (backend) |
+| T8a task JSON carries `step_id` and `stage` next to `trace_id` (the request id), PR #334 | Done |
+| T8b request steps on the task page (`ui/tasks/request_timeline_view.dart`, `tasks/request_timeline.dart`): `GET /plans/{id}/timeline` joined with the user's tasks by `(stage, step id)` for the device; a step with no known task shows no device; load failure says so with Retry; `PlanStepState` (tolerant `fromWire`) | Done |
+| T9 onward | Not started |
 
 ## 9. Testing and Validation
 
@@ -96,10 +99,11 @@ The web chat and landing page get the same changes in T11 and T15.
 
 | Date | Version | Change |
 |---|---|---|
-| 2026-12-13 | 0.1 | Created with T1 to T3 |
-| 2026-12-13 | 0.2 | T4: Home tab and the hand-off to the Assistant |
-| 2026-12-13 | 0.3 | T5: Home sections; `PendingPrompt` renamed `ChatHandoff` (also opens a conversation) |
+| 2026-12-13 | 0.5 | T7, T8: resources summary route, `step_id`/`stage` on tasks, request steps on the task page |
 | 2026-12-13 | 0.4 | T6: Devices tab, `DeviceState`, `status` on `/account/devices` |
+| 2026-12-13 | 0.3 | T5: Home sections; `PendingPrompt` renamed `ChatHandoff` (also opens a conversation) |
+| 2026-12-13 | 0.2 | T4: Home tab and the hand-off to the Assistant |
+| 2026-12-13 | 0.1 | Created with T1 to T3 |
 
 ## 12. References
 

@@ -1496,7 +1496,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         uploads: HttpDocumentUploadsApi(api),
         handoff: _handoff,
       ),
-      PaiTab.tasks: TasksScreen(service: _taskService!, live: _taskEventStream),
+      PaiTab.tasks: TasksScreen(service: _taskService!, live: _taskEventStream, deviceName: homeOverview.deviceName),
       PaiTab.agents: AgentsScreen(
         service: AgentService(api: api),
         deviceId: deviceId,
