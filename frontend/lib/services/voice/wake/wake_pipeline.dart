@@ -28,6 +28,11 @@ class WakePipeline {
   static const embeddingFrames = 16;
   static const embeddingSize = 96;
 
+  /// Chunks before the score means anything: the mel buffer needs [melFrames] frames (about 8 per chunk) and only then
+  /// does each chunk add one real embedding to a buffer of [embeddingFrames] that starts as zeros. Until both are
+  /// full the model scores zero padding, which can read as a detection.
+  static const fillChunks = (melFrames + 7) ~/ 8 + embeddingFrames + 1;
+
   final WakeInference _inf;
   WakePipeline(this._inf);
 
@@ -99,13 +104,19 @@ class WakePipeline {
 }
 
 /// Turns the stream of scores into detections: needs [consecutive] chunks at or above [threshold], ignores the first
-/// [warmupChunks] (the buffers are still filling), and stays quiet for [cooldownChunks] after a detection.
+/// [warmupChunks] (default: until the pipeline's buffers hold real audio, [WakePipeline.fillChunks], about 2 s), and stays
+/// quiet for [cooldownChunks] after a detection.
 class WakeTrigger {
   final double threshold;
   final int consecutive;
   final int warmupChunks;
   final int cooldownChunks;
-  WakeTrigger({this.threshold = 0.5, this.consecutive = 2, this.warmupChunks = 5, this.cooldownChunks = 25});
+  WakeTrigger({
+    this.threshold = 0.5,
+    this.consecutive = 2,
+    this.warmupChunks = WakePipeline.fillChunks,
+    this.cooldownChunks = 25,
+  });
 
   int _seen = 0;
   int _run = 0;
