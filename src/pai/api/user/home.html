@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PAI — Your Personal AI</title>
-<meta name="description" content="PAI turns your goals into plans and runs them across your phone, desktop and server.">
+<title>PAI — All you need is one</title>
+<meta name="description" content="PAI is one assistant for all your devices: tell it what you want and it plans the steps and runs them on your phone, laptop, desktop or server.">
 <link rel="stylesheet" href="/theme/css/tokens.css">
 <link rel="stylesheet" href="/theme/css/fonts.css">
 <link rel="stylesheet" href="/site.css">
@@ -51,7 +51,9 @@
     <span class="logo">PAI</span>
     <div>
       <a href="/chat">Chat</a>
-      <a href="#features">Features</a>
+      <a href="#what">What it does</a>
+      <a href="#how">How it works</a>
+      <a href="#devices">Devices</a>
       <a href="/api/v1/account/help">Help</a>
       <a href="/docs">API</a>
       <a href="/api/v1/account/settings">Settings</a>
@@ -59,10 +61,10 @@
   </nav>
 
   <section class="hero">
-    <h1>Tell it what you want.<br>It gets it done.</h1>
-    <p>PAI is your personal AI. Give it a goal in plain language and it plans the steps and runs them on whichever of your devices is best suited.</p>
+    <h1>All you need is one.</h1>
+    <p><strong>Just ask. PAI makes it happen.</strong> One assistant for your phone, laptop, desktop and server: tell it what you want in plain language and it plans the steps and runs them on whichever of your devices is best suited.</p>
     <a class="btn primary" id="cta" href="#account">Sign in / Sign up</a>
-    <a class="btn" href="/api/v1/account/help">What can PAI do?</a>
+    <a class="btn" href="#what">What can PAI do?</a>
     <div><span class="status"><span class="dot" id="dot"></span><span id="st">Checking server…</span></span></div>
   </section>
 
@@ -86,15 +88,31 @@
     </form>
   </section>
 
-  <h2 id="features">Features</h2>
+  <h2 id="what">What PAI can do</h2>
   <section class="grid">
-    <div class="card"><h3>Goals, not commands</h3><p>Describe an outcome. PAI breaks it into a plan of tasks and carries them out.</p></div>
-    <div class="card"><h3>Works across devices</h3><p>Ask on your phone, run on your desktop. The best connected device does the work.</p></div>
-    <div class="card"><h3>You stay in control</h3><p>Risky actions ask for your approval, and remote access is off until you turn it on per device.</p></div>
-    <div class="card"><h3>Voice and chat</h3><p>Talk or type. Replies stream back as they are written.</p></div>
-    <div class="card"><h3>Plugins</h3><p>Add capabilities from the plugin registry and enable only what you need.</p></div>
-    <div class="card"><h3>Agents and schedules</h3><p>Start long-running agents or schedule tasks to run on their own.</p></div>
+    <div class="card"><h3>Know</h3><p>Search the web and maps, read your documents, check a device or a repository, and get the answer in one reply.</p></div>
+    <div class="card"><h3>Build</h3><p>Create and change files and notes, run commands and manage containers on your own devices.</p></div>
+    <div class="card"><h3>Control</h3><p>Take a photo, look at a screen, drive a browser or an app, with approval for anything that acts on a device.</p></div>
+    <div class="card"><h3>Automate</h3><p>Schedule work, watch a long job and tell you when it finishes, or start an agent that keeps going.</p></div>
   </section>
+
+  <h2 id="how">How it works</h2>
+  <section class="grid">
+    <div class="card"><h3>1. You ask</h3><p>Type or speak a goal. You do not pick tools or plugins.</p></div>
+    <div class="card"><h3>2. PAI plans</h3><p>It breaks the goal into steps and checks that each one can really run.</p></div>
+    <div class="card"><h3>3. Your devices act</h3><p>The best connected device does each step. Risky actions ask you first, and remote access is off until you turn it on per device.</p></div>
+  </section>
+
+  <h2 id="devices">Your devices, one assistant</h2>
+  <section class="grid">
+    <div class="card"><h3>Phone</h3><p>Camera, location, contacts, notifications and files.</p></div>
+    <div class="card"><h3>Laptop and desktop</h3><p>Files, shell, screen and desktop control.</p></div>
+    <div class="card"><h3>Server</h3><p>Shell, files, git, containers and system information.</p></div>
+    <div class="card"><h3>Cloud</h3><p>Optionally, a PAI-run server of your own when you do not have one.</p></div>
+  </section>
+
+  <h2 id="start">Get started</h2>
+  <p style="text-align:center;color:var(--mut);margin:0 0 56px">Create an account above, open PAI on a device and ask for something. <a href="/api/v1/account/help">Read the help</a> for what to try first.</p>
 
   <footer>PAI · Personal AI Runtime <span id="ver"></span></footer>
 </div>
