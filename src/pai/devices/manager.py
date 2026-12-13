@@ -67,6 +67,7 @@ class DeviceManager(Manager):
         self._activity_hooks: List[Callable[[str], None]] = []
         self._disconnect_hooks: List[Callable[[str], None]] = []
         self._invoke_revoked_hooks: List[Callable[[str], None]] = []
+        self._plugin_revoked_hooks: List[Callable[..., None]] = []
         self._connect_hooks: List[Callable[[str], None]] = []
         self._config = config
         self._prune_task: Optional[asyncio.Task] = None
@@ -87,6 +88,20 @@ class DeviceManager(Manager):
     def on_disconnect(self, hook: Callable[[str], None]) -> None:
         """Call ``hook(device_id)`` (synchronously, it must not block) when a device's connection is dropped."""
         self._disconnect_hooks.append(hook)
+
+    def on_plugin_access_revoked(self, hook: Callable[..., None]) -> None:
+        """Call ``hook(user_id=, plugin_id=, device_id=, capabilities=)`` (synchronously, it must not block) when a plugin
+        is disabled for a user, disabled on one device, or a permission it needs is no longer granted there. ``None`` for
+        user_id / device_id / capabilities means "any" (every user, every device, every capability of the plugin)."""
+        self._plugin_revoked_hooks.append(hook)
+
+    def plugin_access_revoked(self, *, plugin_id: str, user_id: Optional[str] = None, device_id: Optional[str] = None,
+                              capabilities: Optional[List[str]] = None) -> None:
+        for hook in list(self._plugin_revoked_hooks):
+            try:
+                hook(user_id=user_id, plugin_id=plugin_id, device_id=device_id, capabilities=capabilities)
+            except Exception as exc:                                  # noqa: BLE001
+                logger.warning("plugin-revoked hook failed: {}", exc)
 
     def on_remote_invoke_revoked(self, hook: Callable[[str], None]) -> None:
         """Call ``hook(device_id)`` (synchronously, it must not block) when the owner turns "remote plugin use" OFF on a device."""

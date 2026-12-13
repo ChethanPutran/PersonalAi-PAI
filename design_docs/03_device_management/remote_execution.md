@@ -98,9 +98,12 @@ in-flight task on that device whose source device is not the device itself (web,
 with a plain, non-retryable reason ("Remote plugin use was turned off on this device while the task was running, so it was stopped.") and
 the device gets a `control` cancel frame (no ack awaited; the caller is already answered). The device agent does the same on its side when a
 `device.remote_access` frame turns `invoke` off (`_cancel_remote_invokes`: remote runs are cancelled, its own keep running, no result frame),
-so it holds even if the backend's frame is lost. Not covered: disabling a plugin or a user revoking one permission while a task runs, and
-turning the INSTALL switch off during an install (an install is a tracked operation with its own watchdog). Tests:
+so it holds even if the backend's frame is lost. Disabling a plugin or revoking one permission is covered in 5.3. Not covered: turning the INSTALL switch off during an install (an install is a tracked operation with its own watchdog). Tests:
 `tests/executors/test_remote_use_revoked.py`, `device/tests/test_invoke_supervision.py`.
+
+### 5.3 Disabling a plugin or revoking a permission stops what is running (2026-12-13, ISS-0273, part of ISS-0015)
+
+`PluginManager` tells `DeviceManager.plugin_access_revoked(user_id, plugin_id, device_id, capabilities)` (`None` = any) when: a user disables a plugin (`disable`: that user's tasks of the plugin, on every device), a plugin is disabled on one device (`set_device_enabled(False)`: every user's tasks of it there), or a device reports a permission that was `granted` and no longer is (`report_device_permissions`: only the capabilities whose manifest `permissions` include it). `DeviceExecutor` records `(user, plugin, capability)` per in-flight task and stops the matching ones exactly as in 5.2 (waiting call failed with a plain non-retryable reason, `control` cancel frame to the device); tasks of other plugins, users or devices are untouched. Limits: the permission signal is the device's own report (the device re-checks before every invoke, so it also refuses new calls itself); a report is trusted only for a permission that was already `granted`; an enable or a grant stops nothing; a task not yet sent to a device is not affected (the normal gate refuses it when it runs). Tests: `tests/executors/test_plugin_revoked_during_run.py`.
 
 ## Deep audit 2026-12-11
 
@@ -122,3 +125,4 @@ Full evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) (PAI-D
 | 2026-12-13 | 1.3 | Reconnect report `device.tasks` and `reconcile_device` | ISS-0257 |
 | 2026-12-13 | 1.4 | Heartbeat lease (`tasks` in the heartbeat, `min_age` reconcile) | ISS-0258 |
 | 2026-12-13 | 1.5 | Turning remote use off cancels running remote tasks, backend and device (section 5.2) | ISS-0266 |
+| 2026-12-13 | 1.6 | Disabling a plugin or revoking a permission cancels the running tasks it covers (section 5.3) | ISS-0273 |

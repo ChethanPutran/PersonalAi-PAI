@@ -45,6 +45,7 @@ class PluginManager(Manager):
         self.operations: Optional[PluginOperations] = None
         # Provided by the backend itself (see pai.agent.plugin): catalog entries only, nothing to install.
         self._builtin_plugins: Dict[str, PluginInfo] = {}
+        self._device_manager: Any = None
 
         if isinstance(plugin_registry_dir, str):
             plugin_registry_dir = Path(plugin_registry_dir)
@@ -74,6 +75,7 @@ class PluginManager(Manager):
 
     def attach_operations(self, device_manager: Any) -> PluginOperations:
         """Create the operation tracker (needs the device manager to push updates)."""
+        self._device_manager = device_manager
         self.operations = PluginOperations(
             sessions=self._sessions, device_manager=device_manager, event_bus=self._event_bus)
         return self.operations
@@ -284,6 +286,15 @@ class PluginManager(Manager):
                 distributed=True,
             )
 
+    def _access_revoked(self, **kw: Any) -> None:
+        """Tell the device manager that running work of a plugin must stop (never raises)."""
+        notify = getattr(self._device_manager, "plugin_access_revoked", None)
+        if callable(notify):
+            try:
+                notify(**kw)
+            except Exception as exc:                                      # noqa: BLE001
+                logger.warning("plugin access revoked notification failed: {}", exc)
+
     async def disable(self, user_id: str, plugin_id: str) -> None:
         self.require_plugin(plugin_id)
 
@@ -298,6 +309,7 @@ class PluginManager(Manager):
 
             await self._with_session(_do)
             self._invalidate(user_id)
+            self._access_revoked(plugin_id=plugin_id, user_id=user_id)       # work already running stops (ISS-0273)
             logger.info("Plugin '{}' disabled for user '{}'", plugin_id, user_id)
 
             await self._publish(
@@ -364,6 +376,8 @@ class PluginManager(Manager):
 
             await self._with_session(_do)
             self._invalidate()
+            if not enabled:
+                self._access_revoked(plugin_id=plugin_id, device_id=device_id)
             logger.info(
                 "Set device enabled: device={} plugin={} enabled={}",
                 device_id, plugin_id, enabled,
@@ -503,6 +517,7 @@ class PluginManager(Manager):
         """
         updated: List[str] = []
         ignored: List[str] = []
+        revoked: List[tuple] = []
 
         async def _do(session: AsyncSession):
             repo = DevicePluginRepository(session)
@@ -518,10 +533,19 @@ class PluginManager(Manager):
                 if not clean:
                     ignored.append(plugin_id)
                     continue
+                before = dict(record.permissions or {})
                 await repo.set_permissions(device_id, plugin_id, clean)
                 updated.append(plugin_id)
+                lost = [k for k, v in clean.items() if before.get(k) == "granted" and v != "granted"]
+                if lost:
+                    caps = [c.id for c in (manifest.capabilities if manifest else [])
+                            if set(getattr(c, "permissions", None) or []) & set(lost)]
+                    revoked.append((plugin_id, caps))
 
         await self._with_session(_do)
+        for plugin_id, caps in revoked:                 # a permission the user had granted was taken back: stop what needs it
+            if caps:
+                self._access_revoked(plugin_id=plugin_id, device_id=device_id, capabilities=caps)
         if updated:
             self._invalidate()          # the router's capability index depends on this
             self._emit("plugin.permissions_reported", {"device_id": device_id, "plugins": updated},
