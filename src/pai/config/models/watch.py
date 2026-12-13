@@ -1,4 +1,5 @@
 """``watch:`` settings (pai.watch)."""
+
 from pydantic import BaseModel, Field
 
 

@@ -4,12 +4,11 @@ Names are checked against https://huggingface.co/rhasspy/piper-voices (the folde
 setting itself stays free text: any other name Piper publishes still works (the dropdown has a "Custom..." entry), and
 a voice that is not in this list is kept and shown as "(current)". Pure data: nothing here imports the voice runtime.
 """
+
 from __future__ import annotations
 
-from typing import Dict, List, Tuple
-
 # (speaker, accent, gender, [qualities that exist], note)
-_SPEAKERS: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = (
+_SPEAKERS: tuple[tuple[str, str, str, str, tuple[str, ...], str], ...] = (
     ("en_US", "ryan", "Ryan", "male", ("high", "medium"), "clear, natural"),
     ("en_US", "joe", "Joe", "male", ("medium",), ""),
     ("en_US", "john", "John", "male", ("medium",), ""),
@@ -36,16 +35,17 @@ _SPEAKERS: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = (
 
 # Community voices that are not in rhasspy/piper-voices: name -> (label, download URL with {ext}). Only these exact
 # names may be fetched from outside that repository, and only from a host the downloader allows.
-COMMUNITY_PIPER: Dict[str, Tuple[str, str]] = {
+COMMUNITY_PIPER: dict[str, tuple[str, str]] = {
     "en_GB-jarvis-medium": (
         "Jarvis, male, British English (medium quality, community voice by jgkawell)",
-        "https://huggingface.co/jgkawell/jarvis/resolve/main/en/en_GB/jarvis/medium/jarvis-medium{ext}"),
+        "https://huggingface.co/jgkawell/jarvis/resolve/main/en/en_GB/jarvis/medium/jarvis-medium{ext}",
+    ),
 }
 
 
-def piper_voice_choices() -> List[Dict[str, str]]:
+def piper_voice_choices() -> list[dict[str, str]]:
     """``[{"value": "en_US-ryan-high", "label": "Ryan, male, US English (high quality, clear, natural)"}, ...]``."""
-    out: List[Dict[str, str]] = []
+    out: list[dict[str, str]] = []
     for locale, speaker, name, gender, qualities, note in _SPEAKERS:
         accent = "US English" if locale == "en_US" else "British English"
         for q in qualities:
@@ -55,7 +55,7 @@ def piper_voice_choices() -> List[Dict[str, str]]:
     return out
 
 
-def espeak_voice_choices() -> List[Dict[str, str]]:
+def espeak_voice_choices() -> list[dict[str, str]]:
     return [
         {"value": "en", "label": "English (default)"},
         {"value": "en+m3", "label": "English, male"},
@@ -70,17 +70,22 @@ def espeak_voice_choices() -> List[Dict[str, str]]:
     ]
 
 
-def openai_voice_choices() -> List[Dict[str, str]]:
+def openai_voice_choices() -> list[dict[str, str]]:
     """The built-in OpenAI speech voices (the service also accepts newer ones: use "Custom name...")."""
-    return [{"value": v, "label": v.capitalize()} for v in
-            ("alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse")]
+    return [
+        {"value": v, "label": v.capitalize()}
+        for v in ("alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse")
+    ]
 
 
-def whisper_model_choices() -> List[Dict[str, str]]:
+def whisper_model_choices() -> list[dict[str, str]]:
     """Models the self-hosted Whisper server (Speaches) can load, as Hugging Face ids. Install one once (docs/voice.md)."""
     return [
         {"value": "Systran/faster-whisper-large-v3", "label": "Large v3 (best accuracy, ~3 GB, needs a GPU)"},
-        {"value": "deepdml/faster-whisper-large-v3-turbo-ct2", "label": "Large v3 Turbo (near large-v3 accuracy, much faster)"},
+        {
+            "value": "deepdml/faster-whisper-large-v3-turbo-ct2",
+            "label": "Large v3 Turbo (near large-v3 accuracy, much faster)",
+        },
         {"value": "Systran/faster-distil-whisper-large-v3", "label": "Distil Large v3 (English, fast)"},
         {"value": "Systran/faster-whisper-large-v2", "label": "Large v2"},
         {"value": "Systran/faster-whisper-medium", "label": "Medium (multilingual)"},
@@ -95,14 +100,38 @@ def whisper_model_choices() -> List[Dict[str, str]]:
 
 
 _LANGUAGES = (
-    ("en", "English"), ("hi", "Hindi"), ("kn", "Kannada"), ("ta", "Tamil"), ("te", "Telugu"), ("ml", "Malayalam"),
-    ("mr", "Marathi"), ("bn", "Bengali"), ("gu", "Gujarati"), ("pa", "Punjabi"), ("ur", "Urdu"),
-    ("es", "Spanish"), ("fr", "French"), ("de", "German"), ("it", "Italian"), ("pt", "Portuguese"), ("nl", "Dutch"),
-    ("ru", "Russian"), ("pl", "Polish"), ("tr", "Turkish"), ("ar", "Arabic"), ("zh", "Chinese"), ("ja", "Japanese"),
-    ("ko", "Korean"), ("id", "Indonesian"), ("vi", "Vietnamese"), ("th", "Thai"), ("uk", "Ukrainian"), ("sv", "Swedish"),
+    ("en", "English"),
+    ("hi", "Hindi"),
+    ("kn", "Kannada"),
+    ("ta", "Tamil"),
+    ("te", "Telugu"),
+    ("ml", "Malayalam"),
+    ("mr", "Marathi"),
+    ("bn", "Bengali"),
+    ("gu", "Gujarati"),
+    ("pa", "Punjabi"),
+    ("ur", "Urdu"),
+    ("es", "Spanish"),
+    ("fr", "French"),
+    ("de", "German"),
+    ("it", "Italian"),
+    ("pt", "Portuguese"),
+    ("nl", "Dutch"),
+    ("ru", "Russian"),
+    ("pl", "Polish"),
+    ("tr", "Turkish"),
+    ("ar", "Arabic"),
+    ("zh", "Chinese"),
+    ("ja", "Japanese"),
+    ("ko", "Korean"),
+    ("id", "Indonesian"),
+    ("vi", "Vietnamese"),
+    ("th", "Thai"),
+    ("uk", "Ukrainian"),
+    ("sv", "Swedish"),
 )
 
 
-def language_choices() -> List[Dict[str, str]]:
+def language_choices() -> list[dict[str, str]]:
     """Language codes (ISO 639-1) for speech recognition. Not set = detect the language (Whisper) / the model's own (Vosk)."""
     return [{"value": code, "label": f"{name} ({code})"} for code, name in _LANGUAGES]

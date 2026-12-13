@@ -26,17 +26,18 @@ Non-conforming (deliberately):
                                     "is started" state isn't queried
     Anything short-lived          — request-scoped objects (ExecutionContext)
 """
+
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, Optional, Protocol, runtime_checkable
+from abc import ABC, abstractmethod
+from typing import Any
 
 from loguru import logger
 
-from abc import ABC, abstractmethod
-
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
+
 
 class Lifecycle(ABC):
     """Components that participate in the application's startup/shutdown."""
@@ -45,7 +46,7 @@ class Lifecycle(ABC):
     _event_bus: EventBus
 
     @property
-    def _emit_tasks(self) -> "set[asyncio.Task]":
+    def _emit_tasks(self) -> set[asyncio.Task[Any]]:
         """In-flight fire-and-forget publishes of THIS component.
 
         (It used to be one class-level set shared by every component of every app instance:
@@ -64,7 +65,6 @@ class Lifecycle(ABC):
         if still:
             await asyncio.gather(*still, return_exceptions=True)
 
-    
     @abstractmethod
     async def initialize(self) -> None: ...
 
@@ -73,15 +73,15 @@ class Lifecycle(ABC):
 
     @abstractmethod
     def is_initialized(self) -> bool: ...
-    
+
     # ------------------------------------------------------------------
     # Public helpers
     # ------------------------------------------------------------------
-    
+
     async def _publish(
         self,
         event_type: str,
-        data: Optional[Dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
         *,
         distributed: bool = False,
     ) -> None:
@@ -95,16 +95,18 @@ class Lifecycle(ABC):
                 source=self.name,
                 distributed=distributed,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: reported, never raised raw
             logger.warning(
                 "{}: publish {} failed: {}",
-                self.name, event_type, exc,
+                self.name,
+                event_type,
+                exc,
             )
 
     def _emit(
         self,
         event_type: EventType,
-        data: Optional[Dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
         *,
         distributed: bool = False,
     ) -> None:
@@ -118,7 +120,8 @@ class Lifecycle(ABC):
         if self._event_bus is None:
             logger.warning(
                 "{}: emit {} dropped (no bus)",
-                self.name, event_type,
+                self.name,
+                event_type,
             )
             return
         try:
@@ -135,7 +138,7 @@ class Lifecycle(ABC):
     async def _do_emit(
         self,
         event_type: str | EventType,
-        data: Optional[Dict[str, Any]],
+        data: dict[str, Any] | None,
         *,
         distributed: bool,
     ) -> None:
@@ -150,22 +153,28 @@ class Lifecycle(ABC):
                 ),
                 timeout=0.1,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.debug(
                 "{}: emit {} timed out (queue full)",
-                self.name, event_type,
+                self.name,
+                event_type,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: reported, never raised raw
             logger.debug(
                 "{}: emit {} failed: {}",
-                self.name, event_type, exc,
+                self.name,
+                event_type,
+                exc,
             )
+
+
 # ---------------------------------------------------------------------------
 # Single-component assertions
 # ---------------------------------------------------------------------------
 
+
 def require_initialized(
-    **components: Optional[Lifecycle],
+    **components: Lifecycle | None,
 ) -> None:
     """
     Raise if any of `components` is present but not initialized.
@@ -191,7 +200,7 @@ def require_initialized(
             continue
         try:
             ready = component.is_initialized()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: reported, never raised raw
             bad.append(f"{label} (error: {type(exc).__name__}: {exc})")
             continue
         if not ready:
@@ -199,13 +208,11 @@ def require_initialized(
 
     if bad:
         raise RuntimeError(
-            "Components not initialized: "
-            + ", ".join(bad)
-            + ". Initialize them before using this service."
+            "Components not initialized: " + ", ".join(bad) + ". Initialize them before using this service."
         )
 
 
-def require_conforms(**components: Optional[Any]) -> None:
+def require_conforms(**components: Any | None) -> None:
     """
     Raise if any of `components` is present but doesn't implement
     the Lifecycle protocol at all (missing methods).
@@ -218,26 +225,20 @@ def require_conforms(**components: Optional[Any]) -> None:
         if component is None:
             continue
         if not isinstance(component, Lifecycle):
-            missing = [
-                m for m in ("initialize", "shutdown", "is_initialized")
-                if not hasattr(component, m)
-            ]
-            bad.append(
-                f"{label} ({type(component).__name__} missing {missing})"
-            )
+            missing = [m for m in ("initialize", "shutdown", "is_initialized") if not hasattr(component, m)]
+            bad.append(f"{label} ({type(component).__name__} missing {missing})")
     if bad:
-        raise RuntimeError(
-            "Components do not implement Lifecycle: " + ", ".join(bad)
-        )
+        raise RuntimeError("Components do not implement Lifecycle: " + ", ".join(bad))
 
 
 # ---------------------------------------------------------------------------
 # Batch operations
 # ---------------------------------------------------------------------------
 
+
 async def initialize_all(
     timeout: float = 10.0,
-    **components: Optional[Lifecycle],
+    **components: Lifecycle | None,
 ) -> None:
     """
     Initialize all non-None components in **declaration order**.
@@ -261,22 +262,16 @@ async def initialize_all(
         try:
             await asyncio.wait_for(component.initialize(), timeout=timeout)
             logger.debug("Initialized {}", label)
-        except asyncio.TimeoutError:
-            raise RuntimeError(
-                f"Component '{label}' initialization timed out "
-                f"after {timeout}s"
-            )
+        except TimeoutError:
+            raise RuntimeError(f"Component '{label}' initialization timed out after {timeout}s") from None
         except Exception as exc:
-            raise RuntimeError(
-                f"Component '{label}' initialization failed: "
-                f"{type(exc).__name__}: {exc}"
-            ) from exc
+            raise RuntimeError(f"Component '{label}' initialization failed: {type(exc).__name__}: {exc}") from exc
 
 
 async def shutdown_all(
     timeout: float = 5.0,
-    **components: Optional[Lifecycle],
-) -> Dict[str, str]:
+    **components: Lifecycle | None,
+) -> dict[str, str]:
     """
     Shut down all non-None components in **declaration order**.
 
@@ -286,17 +281,17 @@ async def shutdown_all(
     Never raises — failures are collected and returned so the caller can
     log them but continue teardown of the remaining components.
     """
-    failures: Dict[str, str] = {}
+    failures: dict[str, str] = {}
     for label, component in components.items():
         if component is None:
             continue
         try:
             await asyncio.wait_for(component.shutdown(), timeout=timeout)
             logger.debug("Shut down {}", label)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             failures[label] = f"timeout after {timeout}s"
             logger.warning("Shutdown of '{}' timed out", label)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: reported, never raised raw
             failures[label] = f"{type(exc).__name__}: {exc}"
             logger.exception("Shutdown of '{}' failed", label)
     return failures

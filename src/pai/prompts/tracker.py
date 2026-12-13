@@ -1,9 +1,12 @@
 """Prompt usage tracking — span attributes + optional DB persistence."""
+
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pai.prompts.registry import PromptTemplate
 
@@ -25,7 +28,7 @@ class PromptVersionTracker:
     def __init__(
         self,
         *,
-        session_factory=None,       # async_sessionmaker or None
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
         enabled: bool = True,
     ) -> None:
         self.session_factory = session_factory
@@ -36,10 +39,10 @@ class PromptVersionTracker:
         *,
         template: PromptTemplate,
         rendered_text: str,
-        user_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-        span=None,
-        extra: Optional[Dict[str, Any]] = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
+        span: Any = None,
+        extra: dict[str, Any] | None = None,
     ) -> None:
         # 1. Span attributes — always
         if span is not None:
@@ -48,7 +51,8 @@ class PromptVersionTracker:
                 span.set_attribute("prompt.version", template.version)
                 span.set_attribute("prompt.sha256", template.sha256)
                 span.set_attribute(
-                    "prompt.rendered_length", len(rendered_text),
+                    "prompt.rendered_length",
+                    len(rendered_text),
                 )
             except Exception:
                 logger.debug(
@@ -62,21 +66,25 @@ class PromptVersionTracker:
 
         try:
             from pai.storage.models import PromptRenderModel
+
             async with self.session_factory() as db:
-                db.add(PromptRenderModel(
-                    prompt_id=template.id,
-                    prompt_version=template.version,
-                    sha256=template.sha256,
-                    user_id=user_id,
-                    session_id=session_id,
-                    rendered_at=datetime.now(timezone.utc),
-                    rendered_length=len(rendered_text),
-                    extra=extra or {},
-                ))
+                db.add(
+                    PromptRenderModel(
+                        prompt_id=template.id,
+                        prompt_version=template.version,
+                        sha256=template.sha256,
+                        user_id=user_id,
+                        session_id=session_id,
+                        rendered_at=datetime.now(UTC),
+                        rendered_length=len(rendered_text),
+                        extra=extra or {},
+                    )
+                )
                 await db.commit()
         except Exception:
             logger.warning(
                 "PromptVersionTracker: DB record failed for %s@%s",
-                template.id, template.version,
+                template.id,
+                template.version,
                 exc_info=True,
             )

@@ -1,6 +1,7 @@
-from enum import Enum
+"""Settings for where the server keeps its data files (the ``storage:`` section): directories and the size cap."""
 
 from pydantic import BaseModel, Field
+
 
 class StorageConfig(BaseModel):
     data_directory: str = Field(default="./data")

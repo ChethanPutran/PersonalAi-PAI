@@ -5,12 +5,10 @@ from pai.version import RUNTIME_VERSION
 __version__ = RUNTIME_VERSION
 __author__ = "PAI Team"
 
-__all__ = [
-    "TaskOrchestrator"
-]
+__all__ = ["TaskOrchestrator"]
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> object:
     """`pai.TaskOrchestrator` is imported on first use, not when any `pai.*` module is imported.
 
     Importing the orchestrator pulls in the whole runtime (database, vector store, graph DB, ...), which the
@@ -19,5 +17,6 @@ def __getattr__(name: str):
     """
     if name == "TaskOrchestrator":
         from pai.orchestration.orchestrator import TaskOrchestrator
+
         return TaskOrchestrator
     raise AttributeError(f"module 'pai' has no attribute {name!r}")

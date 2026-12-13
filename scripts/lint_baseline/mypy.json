@@ -1,7 +1,4 @@
 {
- "src/pai/__init__.py": {
-  "no-untyped-def": 1
- },
  "src/pai/admin_ai/source.py": {
   "dict-item": 1,
   "no-untyped-def": 1,
@@ -37,8 +34,6 @@
  },
  "src/pai/agent_runtime.py": {
   "import-untyped": 2,
-  "no-untyped-def": 1,
-  "type-arg": 1,
   "unreachable": 2
  },
  "src/pai/agents/base.py": {
@@ -241,49 +236,16 @@
   "no-untyped-def": 1
  },
  "src/pai/app_context.py": {
-  "arg-type": 3,
+  "arg-type": 1,
   "assignment": 3,
   "attr-defined": 5,
-  "no-any-return": 1,
-  "no-untyped-call": 1,
-  "no-untyped-def": 1,
-  "type-arg": 2
- },
- "src/pai/causal/analyzer.py": {
-  "assignment": 1,
-  "no-any-return": 1,
-  "type-arg": 2,
-  "unreachable": 1
- },
- "src/pai/causal/builder.py": {
-  "assignment": 1,
-  "union-attr": 3
- },
- "src/pai/causal/compare.py": {
-  "arg-type": 1
- },
- "src/pai/causal/patterns.py": {
-  "arg-type": 2,
-  "no-untyped-def": 1
- },
- "src/pai/causal/proposals.py": {
-  "no-untyped-def": 1
- },
- "src/pai/causal/view.py": {
   "no-any-return": 1
  },
  "src/pai/channels/descriptor.py": {
   "import-untyped": 2
  },
  "src/pai/channels/service.py": {
-  "no-untyped-def": 1,
-  "type-arg": 1,
   "union-attr": 2
- },
- "src/pai/channels/transport.py": {
-  "assignment": 1,
-  "truthy-function": 1,
-  "unreachable": 1
  },
  "src/pai/code_review/checks.py": {
   "type-arg": 1
@@ -316,24 +278,12 @@
   "arg-type": 1,
   "assignment": 1
  },
- "src/pai/common/enums/device.py": {
-  "no-untyped-def": 2
- },
- "src/pai/common/enums/llm.py": {
-  "no-untyped-def": 3,
-  "type-arg": 1
- },
  "src/pai/common/manager.py": {
   "assignment": 1,
-  "no-untyped-def": 1,
   "unreachable": 1
  },
  "src/pai/config/model_registry.py": {
-  "arg-type": 1,
-  "assignment": 2,
-  "attr-defined": 1,
-  "import-untyped": 1,
-  "no-untyped-def": 1
+  "import-untyped": 1
  },
  "src/pai/config/models/update.py": {
   "import-untyped": 1,
@@ -342,19 +292,12 @@
  "src/pai/config/models/voice.py": {
   "dict-item": 14
  },
- "src/pai/config/reload.py": {
-  "no-any-return": 3
- },
  "src/pai/config/settings_admin.py": {
   "import-untyped": 1
- },
- "src/pai/config/strict.py": {
-  "attr-defined": 4
  },
  "src/pai/core/lifecycle.py": {
   "arg-type": 2,
   "no-any-return": 1,
-  "type-arg": 1,
   "unreachable": 2
  },
  "src/pai/devices/__init__.py": {
@@ -446,16 +389,7 @@
   "no-untyped-def": 2
  },
  "src/pai/event_bus/bus.py": {
-  "assignment": 1,
-  "no-untyped-def": 1,
-  "type-arg": 1,
   "unreachable": 1
- },
- "src/pai/event_bus/events.py": {
-  "type-arg": 1
- },
- "src/pai/event_bus/task_log.py": {
-  "no-any-return": 1
  },
  "src/pai/executors/builtin.py": {
   "arg-type": 2,
@@ -620,7 +554,6 @@
  },
  "src/pai/models/user.py": {
   "misc": 1,
-  "name-defined": 1,
   "valid-type": 1
  },
  "src/pai/notes/plugin.py": {
@@ -634,15 +567,8 @@
   "no-any-return": 2,
   "no-untyped-def": 11
  },
- "src/pai/notifications/push_models.py": {
-  "attr-defined": 1
- },
  "src/pai/notifications/push_service.py": {
-  "attr-defined": 1,
-  "import-untyped": 1,
-  "no-any-return": 2,
-  "no-untyped-def": 1,
-  "type-arg": 3
+  "import-untyped": 1
  },
  "src/pai/observability/component_health.py": {
   "misc": 1,
@@ -860,11 +786,7 @@
   "type-var": 1
  },
  "src/pai/prompts/registry.py": {
-  "import-untyped": 1,
-  "no-any-return": 3
- },
- "src/pai/prompts/tracker.py": {
-  "no-untyped-def": 2
+  "import-untyped": 1
  },
  "src/pai/scheduler/consent.py": {
   "no-untyped-call": 1
@@ -1043,9 +965,6 @@
  "src/pai/server/shutdown.py": {
   "type-arg": 1
  },
- "src/pai/session/manager.py": {
-  "override": 2
- },
  "src/pai/storage/database.py": {
   "attr-defined": 3,
   "no-untyped-def": 1,
@@ -1128,10 +1047,6 @@
   "arg-type": 1,
   "type-arg": 1
  },
- "src/pai/text/builtins.py": {
-  "arg-type": 1,
-  "no-untyped-def": 2
- },
  "src/pai/transfer/artifacts.py": {
   "assignment": 1,
   "type-arg": 3
@@ -1169,9 +1084,6 @@
  "src/pai/version.py": {
   "operator": 1,
   "type-arg": 1
- },
- "src/pai/vision/builtins.py": {
-  "no-untyped-def": 2
  },
  "src/pai/voice/audio.py": {
   "type-arg": 2

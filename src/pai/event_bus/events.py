@@ -1,9 +1,11 @@
+"""Event types and the :class:`Event` / :class:`EventResponse` dataclasses carried by the event bus."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from enum import Enum, StrEnum
-from typing import Any, Dict, Optional
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any
 from uuid import uuid4
 
 
@@ -19,7 +21,7 @@ class EventType(StrEnum):
     TASK_FAILED = "task.failed"
     TASK_CANCELLED = "task.cancelled"
     TASK_CONFIRMATION_REQUESTED = "task.confirmation_requested"
-    TASK_CONFIRMATION_RESOLVED = "task.confirmation_resolved"      # answered (approved / denied) on ANY device
+    TASK_CONFIRMATION_RESOLVED = "task.confirmation_resolved"  # answered (approved / denied) on ANY device
     TASK_STREAM = "task.stream"
     TASK_CONTROL_ACK = "task.control_ack"
     TASK_RETRYING = "task.retrying"
@@ -31,7 +33,6 @@ class EventType(StrEnum):
     MEMORY_STORED = "memory.stored"
     MEMORY_CONSOLIDATED = "memory.consolidated"
     MEMORY_MANAGER_INITIALIZED = "memory.memory_manager_initialized"
-
 
     # Plugins
     PLUGIN_LOADED = "plugin.loaded"
@@ -124,19 +125,17 @@ class Event:
     """
 
     event_type: str
-    data: Dict[str, Any] = field(default_factory=dict)
+    data: dict[str, Any] = field(default_factory=dict)
 
-    source: Optional[str] = None
-    correlation_id: Optional[str] = None
+    source: str | None = None
+    correlation_id: str | None = None
     event_id: str = field(default_factory=lambda: str(uuid4()))
-    timestamp: datetime = field(
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
+    timestamp: datetime = field(default_factory=lambda: datetime.now(UTC))
     # (trace id, span id) of the code that published it, so a slow or failing handler can be traced under that request.
     # Local only: never serialized.
-    trace: Optional[tuple] = field(default=None, compare=False, repr=False)
+    trace: tuple[str, str] | None = field(default=None, compare=False, repr=False)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Serialize the event into a JSON-compatible dictionary."""
         return {
             "event_id": self.event_id,
@@ -148,7 +147,7 @@ class Event:
         }
 
     @classmethod
-    def from_dict(cls, payload: Dict[str, Any]) -> "Event":
+    def from_dict(cls, payload: dict[str, Any]) -> Event:
         """Create an Event from a serialized dictionary."""
 
         timestamp = payload.get("timestamp")
@@ -157,21 +156,18 @@ class Event:
             timestamp = datetime.fromisoformat(timestamp)
 
         if timestamp is None:
-            timestamp = datetime.now(timezone.utc)
+            timestamp = datetime.now(UTC)
 
         return cls(
             event_id=payload.get("event_id", str(uuid4())),
-            event_type=str(
-                payload.get("event_type")
-                or payload.get("type")
-            ),
+            event_type=str(payload.get("event_type") or payload.get("type")),
             data=dict(payload.get("data") or {}),
             source=payload.get("source"),
             correlation_id=payload.get("correlation_id"),
             timestamp=timestamp,
         )
 
-    def to_json_dict(self) -> Dict[str, Any]:
+    def to_json_dict(self) -> dict[str, Any]:
         """
         Alias intended for transport serialization.
 
@@ -188,12 +184,12 @@ class EventResponse:
     """
 
     correlation_id: str
-    data: Dict[str, Any] = field(default_factory=dict)
-    source: Optional[str] = None
+    data: dict[str, Any] = field(default_factory=dict)
+    source: str | None = None
     success: bool = True
-    error: Optional[str] = None
+    error: str | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "correlation_id": self.correlation_id,
             "data": self.data,

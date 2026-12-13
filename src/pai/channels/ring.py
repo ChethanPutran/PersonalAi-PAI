@@ -17,12 +17,14 @@ Rules (all tested):
 Not thread safe on purpose: the service serialises access to a channel (one lock per channel, one event loop). The
 stored items are the dicts that were appended; callers must not mutate them.
 """
+
 from __future__ import annotations
 
 import json
 from collections import deque
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Deque, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any
 
 from .models import MAX_ITEMS_PER_FRAME, DataOut, Gap
 
@@ -47,23 +49,23 @@ def item_size(item: Mapping[str, Any]) -> int:
 @dataclass(frozen=True)
 class Entry:
     seq: int
-    item: Dict[str, Any]
+    item: dict[str, Any]
     size: int
-    dropped: int = 0          # items the device discarded just before this one
+    dropped: int = 0  # items the device discarded just before this one
 
 
 @dataclass(frozen=True)
 class Appended:
-    first_seq: Optional[int]  # None when nothing was appended (an empty batch)
-    last_seq: Optional[int]
-    evicted: int              # entries pushed out to stay within the bounds
+    first_seq: int | None  # None when nothing was appended (an empty batch)
+    last_seq: int | None
+    evicted: int  # entries pushed out to stay within the bounds
 
 
 @dataclass(frozen=True)
 class ReadResult:
-    gap: Optional[Tuple[int, int]]   # inclusive (from_seq, to_seq) the reader missed, or None
-    entries: List[Entry]
-    oldest_seq: int                  # 0 while nothing has ever been appended
+    gap: tuple[int, int] | None  # inclusive (from_seq, to_seq) the reader missed, or None
+    entries: list[Entry]
+    oldest_seq: int  # 0 while nothing has ever been appended
     latest_seq: int
 
 
@@ -73,7 +75,7 @@ class RingBuffer:
             raise ValueError("a ring buffer needs room for at least one item and one byte")
         self.max_items = max_items
         self.max_bytes = max_bytes
-        self._entries: Deque[Entry] = deque()
+        self._entries: deque[Entry] = deque()
         self._bytes = 0
         self._next_seq = 1
         self._pending_dropped = 0
@@ -109,7 +111,7 @@ class RingBuffer:
             return Appended(None, None, 0)
         first = self._next_seq
         evicted = 0
-        for item, size in zip(items, sizes):
+        for item, size in zip(items, sizes, strict=False):
             self._entries.append(Entry(self._next_seq, dict(item), size, self._pending_dropped))
             self._pending_dropped = 0
             self._next_seq += 1
@@ -121,7 +123,7 @@ class RingBuffer:
         return Appended(first, self._next_seq - 1, evicted)
 
     # ------------------------------------------------------------------ reading
-    def read_from(self, from_seq: int, backlog: Optional[int] = None) -> ReadResult:
+    def read_from(self, from_seq: int, backlog: int | None = None) -> ReadResult:
         if from_seq < 0:
             raise ValueError("from_seq cannot be negative")
         oldest, latest = self.oldest_seq, self.latest_seq
@@ -130,7 +132,7 @@ class RingBuffer:
             if backlog is not None:
                 if backlog < 0:
                     raise ValueError("backlog cannot be negative")
-                held = held[len(held) - min(backlog, len(held)):]
+                held = held[len(held) - min(backlog, len(held)) :]
             return ReadResult(None, held, oldest, latest)
         if from_seq > latest + 1:
             raise FutureSequence(f"from_seq {from_seq} is beyond the latest sequence {latest}")
@@ -138,7 +140,7 @@ class RingBuffer:
             # Nothing is held. Either nothing was ever appended (from_seq == 1 == latest + 1: live), or everything was
             # evicted, which cannot happen: eviction always keeps the newest entry.
             return ReadResult(None, [], oldest, latest)
-        gap: Optional[Tuple[int, int]] = None
+        gap: tuple[int, int] | None = None
         start = from_seq
         if from_seq < oldest:
             gap = (from_seq, oldest - 1)
@@ -149,8 +151,9 @@ class RingBuffer:
 
 
 # ---------------------------------------------------------------------- replay as frames
-def replay_frames(result: ReadResult, *, max_items: int = MAX_ITEMS_PER_FRAME,
-                  max_bytes: int = DEFAULT_FRAME_BYTES) -> List[Union[Gap, DataOut]]:
+def replay_frames(
+    result: ReadResult, *, max_items: int = MAX_ITEMS_PER_FRAME, max_bytes: int = DEFAULT_FRAME_BYTES
+) -> list[Gap | DataOut]:
     """A replay as wire frames: an optional ``gap`` first, then ``data`` frames cut by item count and by bytes.
 
     Item *i* of a frame has sequence ``first_seq + i`` (the entries are contiguous, so this always holds). An item
@@ -158,17 +161,18 @@ def replay_frames(result: ReadResult, *, max_items: int = MAX_ITEMS_PER_FRAME,
     """
     if max_items < 1 or max_bytes < 1:
         raise ValueError("frame limits must be positive")
-    frames: List[Union[Gap, DataOut]] = []
+    frames: list[Gap | DataOut] = []
     if result.gap is not None:
         frames.append(Gap(from_seq=result.gap[0], to_seq=result.gap[1]))
-    chunk: List[Entry] = []
+    chunk: list[Entry] = []
     chunk_bytes = 0
 
     def flush() -> None:
         nonlocal chunk, chunk_bytes
         if chunk:
-            frames.append(DataOut(first_seq=chunk[0].seq, items=[e.item for e in chunk],
-                                  dropped=sum(e.dropped for e in chunk)))
+            frames.append(
+                DataOut(first_seq=chunk[0].seq, items=[e.item for e in chunk], dropped=sum(e.dropped for e in chunk))
+            )
         chunk, chunk_bytes = [], 0
 
     for e in result.entries:

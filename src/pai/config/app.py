@@ -1,7 +1,10 @@
-from pathlib import Path
-from typing import Any, Dict
+"""Root settings model: config.yaml, the admin's overrides.yaml and environment variables merged into one validated
+:class:`Config`. Secrets (API keys, passwords, JWT secret) live in :class:`SecretSettings` and come from ``.env`` only.
+"""
 
-from pydantic import model_validator, Field
+from typing import Any
+
+from pydantic import Field, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -9,38 +12,39 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
-from pai.config.paths import CONFIG_FILES
-from pai.config.models.app import AppConfig, APIConfig, SeverConfig
+from pai.config.models.admin import AdminConfig
+from pai.config.models.app import APIConfig, AppConfig, SeverConfig
+from pai.config.models.channels import ChannelsConfig
 from pai.config.models.context import ContextConfig
 from pai.config.models.database import DatabaseConfig
+from pai.config.models.devices import DeviceConfig
+from pai.config.models.event_bus import EventBusConfig
+from pai.config.models.executor import ExecutorConfig
 from pai.config.models.features import FeatureFlagsConfig
+from pai.config.models.generation import GenerationConfig
+from pai.config.models.llm import LLMContextConfig, LLMCostConfig, LLMProviderConfig, ModelPrice
+from pai.config.models.logging import LoggingConfig
+from pai.config.models.managed_servers import ManagedServersConfig
+from pai.config.models.maps import MapsConfig
+from pai.config.models.memory import MemoryConfig
+from pai.config.models.ocr import OcrConfig
+from pai.config.models.orchestration import OrchestratorConfig
+from pai.config.models.plugin import PluginConfig
 from pai.config.models.prompts import PromptsConfig
 from pai.config.models.redis import RedisConfig
-from pai.config.models.channels import ChannelsConfig
-from pai.config.models.watch import WatchConfig
-from pai.config.models.generation import GenerationConfig
-from pai.config.models.maps import MapsConfig
-from pai.config.models.ocr import OcrConfig
-from pai.config.models.web_search import NotesConfig, WebSearchConfig
-from pai.config.models.llm import LLMContextConfig, LLMCostConfig, LLMProviderConfig, ModelPrice
-from pai.config.models.memory import MemoryConfig
-from pai.config.models.plugin import PluginConfig
-from pai.config.models.executor import ExecutorConfig
-from pai.config.models.event_bus import EventBusConfig
-from pai.config.models.orchestration import OrchestratorConfig
-from pai.config.models.logging import LoggingConfig
-from pai.config.models.devices import DeviceConfig
+from pai.config.models.resources import ResourceMonitorConfig
 from pai.config.models.scheduler import SchedulerConfig
 from pai.config.models.security import SecurityConfig
 from pai.config.models.storage import StorageConfig
-from pai.config.models.tasks import TaskConfig
-from pai.config.models.update import UpdateConfig
-from pai.config.models.managed_servers import ManagedServersConfig
 from pai.config.models.task_events import TaskEventsConfig
+from pai.config.models.tasks import TaskConfig
 from pai.config.models.tracing import TracingConfig
+from pai.config.models.update import UpdateConfig
 from pai.config.models.voice import VoiceConfig
-from pai.config.models.resources import ResourceMonitorConfig
-from pai.config.models.admin import AdminConfig
+from pai.config.models.watch import WatchConfig
+from pai.config.models.web_search import NotesConfig, WebSearchConfig
+from pai.config.paths import CONFIG_FILES
+
 
 class SecretSettings(BaseSettings):
     """Sensitive application credentials loaded only from .env."""
@@ -117,14 +121,24 @@ class SecretSettings(BaseSettings):
     )
 
     web_search_brave_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__BRAVE_API_KEY", repr=False)
-    web_search_tavily_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__TAVILY_API_KEY", repr=False)
-    web_search_serper_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__SERPER_API_KEY", repr=False)
-    web_search_serpapi_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__SERPAPI_API_KEY", repr=False)
+    web_search_tavily_api_key: str | None = Field(
+        default=None, validation_alias="WEB_SEARCH__TAVILY_API_KEY", repr=False
+    )
+    web_search_serper_api_key: str | None = Field(
+        default=None, validation_alias="WEB_SEARCH__SERPER_API_KEY", repr=False
+    )
+    web_search_serpapi_api_key: str | None = Field(
+        default=None, validation_alias="WEB_SEARCH__SERPAPI_API_KEY", repr=False
+    )
 
-    generation_gemini_api_key: str | None = Field(default=None, validation_alias="GENERATION__GEMINI_API_KEY", repr=False)
+    generation_gemini_api_key: str | None = Field(
+        default=None, validation_alias="GENERATION__GEMINI_API_KEY", repr=False
+    )
     generation_api_key: str | None = Field(default=None, validation_alias="GENERATION__API_KEY", repr=False)
     maps_google_api_key: str | None = Field(default=None, validation_alias="MAPS__GOOGLE_API_KEY", repr=False)
-    web_search_semanticscholar_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__SEMANTICSCHOLAR_API_KEY", repr=False)
+    web_search_semanticscholar_api_key: str | None = Field(
+        default=None, validation_alias="WEB_SEARCH__SEMANTICSCHOLAR_API_KEY", repr=False
+    )
 
     # Shared secret with the pai-provisioner sidecar (managed cloud servers). Only needed when managed_servers is enabled
     # with provider "remote". `openssl rand -hex 32`.
@@ -144,6 +158,7 @@ class SecretSettings(BaseSettings):
         repr=False,
     )
 
+
 class Config(BaseSettings):
     """Non-sensitive PAI configuration loaded only from YAML."""
 
@@ -162,9 +177,7 @@ class Config(BaseSettings):
     server: SeverConfig = Field(default_factory=SeverConfig)
 
     # Core components
-    orchestration: OrchestratorConfig = Field(
-        default_factory=OrchestratorConfig
-    )
+    orchestration: OrchestratorConfig = Field(default_factory=OrchestratorConfig)
     database: DatabaseConfig
     redis: RedisConfig
     event_bus: EventBusConfig
@@ -173,23 +186,27 @@ class Config(BaseSettings):
     llm_provider: LLMProviderConfig
     # Per-role model overrides on the same provider, e.g. {planner: <model>, chat: <model>, agent: <model>}.
     # A role left out uses llm_provider.model.
-    llm_routes: Dict[str, str] = Field(default_factory=dict)
+    llm_routes: dict[str, str] = Field(default_factory=dict)
     # Per-role reasoning effort sent as `reasoning_effort`, e.g. {planner: none, chat: none}. A role left out keeps the
     # model's own default. "none" turns hidden reasoning off (verified on AIRouter); only sent to the airouter provider.
-    llm_reasoning: Dict[str, str] = Field(default_factory=dict)
+    llm_reasoning: dict[str, str] = Field(default_factory=dict)
     # USD per million tokens, per model id: {<model>: {input_per_million: .., output_per_million: ..}}.
-    llm_pricing: Dict[str, ModelPrice] = Field(default_factory=dict)      # overrides of the prices in models_file
+    llm_pricing: dict[str, ModelPrice] = Field(default_factory=dict)  # overrides of the prices in models_file
     # The model registry: which models exist, their capabilities and prices (config/models.yaml).
     models_file: str = "config/models.yaml"
     llm_cost: LLMCostConfig = Field(default_factory=LLMCostConfig)
-    llm_context: LLMContextConfig = Field(default_factory=LLMContextConfig)   # token budget per call (pai.llm.context_window)
-    generation: GenerationConfig = Field(default_factory=GenerationConfig)  # image/audio/video generation (pai.generation)
-    ocr: OcrConfig = Field(default_factory=OcrConfig)                       # document.ocr (pai.documents.ocr)
-    maps: MapsConfig = Field(default_factory=MapsConfig)                    # maps built-in plugin (pai.maps)
-    web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)   # web.search built-in plugin (pai.websearch)
-    notes: NotesConfig = Field(default_factory=NotesConfig)                 # notes.* built-in plugin (pai.notes)
-    watch: WatchConfig = Field(default_factory=WatchConfig)     # watches on long-running jobs (pai.watch)
-    channels: ChannelsConfig = Field(default_factory=ChannelsConfig)     # live log channels (pai.channels)
+    llm_context: LLMContextConfig = Field(
+        default_factory=LLMContextConfig
+    )  # token budget per call (pai.llm.context_window)
+    generation: GenerationConfig = Field(
+        default_factory=GenerationConfig
+    )  # image/audio/video generation (pai.generation)
+    ocr: OcrConfig = Field(default_factory=OcrConfig)  # document.ocr (pai.documents.ocr)
+    maps: MapsConfig = Field(default_factory=MapsConfig)  # maps built-in plugin (pai.maps)
+    web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)  # web.search built-in plugin (pai.websearch)
+    notes: NotesConfig = Field(default_factory=NotesConfig)  # notes.* built-in plugin (pai.notes)
+    watch: WatchConfig = Field(default_factory=WatchConfig)  # watches on long-running jobs (pai.watch)
+    channels: ChannelsConfig = Field(default_factory=ChannelsConfig)  # live log channels (pai.channels)
     executor: ExecutorConfig
     plugins: PluginConfig
     devices: DeviceConfig = Field(default_factory=DeviceConfig)
@@ -221,6 +238,7 @@ class Config(BaseSettings):
         """A key no model has (typo, renamed or removed setting) is an error, not a silent no-op."""
         if isinstance(data, dict):
             from pai.config.strict import format_unknown, unknown_keys
+
             bad = unknown_keys(data, cls)
             if bad:
                 raise ValueError(f"unknown setting(s) in the configuration: {format_unknown(bad)}")
@@ -250,10 +268,11 @@ class Config(BaseSettings):
         self.memory.knowledge_graph.uri = self.secrets.neo4j_url
         self.memory.knowledge_graph.username = self.secrets.neo4j_username
         self.memory.knowledge_graph.password = self.secrets.neo4j_password
-        
+
         # The database password lives in .env only: add it to a server database URL that has none.
         if self.secrets.database_password and not self.database.url.startswith("sqlite"):
             from sqlalchemy.engine import make_url
+
             u = make_url(self.database.url)
             if u.password is None:
                 self.database.url = u.set(password=self.secrets.database_password).render_as_string(hide_password=False)

@@ -1,8 +1,13 @@
+"""Settings for connected devices (the ``devices:`` section): which kinds of access are allowed and how long resource
+and presence samples are kept.
+"""
+
 from pydantic import BaseModel, Field
-from typing import Optional
+
 
 class DeviceConfig(BaseModel):
     """Configuration for devices."""
+
     enabled: bool = Field(default=True)
     allow_remote_access: bool = Field(default=False)
     allow_local_access: bool = Field(default=True)

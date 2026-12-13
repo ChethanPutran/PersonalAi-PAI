@@ -1,12 +1,13 @@
+"""Session manager: hands out database sessions from the application's session factory."""
+
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, Callable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.core.lifecycle import Lifecycle
-
 
 
 class SessionManager(Lifecycle):
@@ -24,17 +25,17 @@ class SessionManager(Lifecycle):
       factory: Callable[[], AsyncSession] = session_manager.factory
     """
 
-    def __init__(self, session_factory: Callable[[], AsyncSession]):
+    def __init__(self, session_factory: Callable[[], AsyncSession]) -> None:
         self._session_factory = session_factory
 
     def is_initialized(self) -> bool:
         return True
 
-    def initialize(self) -> None:
+    async def initialize(self) -> None:
         """No-op. SessionManager is always ready."""
         pass
 
-    def shutdown(self) -> None:
+    async def shutdown(self) -> None:
         """No-op. SessionManager is always ready."""
         pass
 

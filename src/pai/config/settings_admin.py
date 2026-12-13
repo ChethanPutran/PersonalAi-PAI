@@ -7,6 +7,7 @@
 * Secrets (API keys, passwords, the JWT secret ...) are never shown or written here: they live in `.env`.
 * Changes apply on the next start. `pending()` lists the saved values that differ from what is running now.
 """
+
 from __future__ import annotations
 
 import copy
@@ -14,14 +15,19 @@ import os
 import re
 import shutil
 import tempfile
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any
 
 import yaml
 from pydantic import ValidationError
 
 #: Where admin edits are saved (relative to the working directory, like config.yaml). Merged over config.yaml.
-from pai.config.paths import BASE_FILE, EXTRA_CONFIG_FILES, OVERRIDES_FILE   # PAI_OVERRIDES_FILE moves it out of the bind-mounted config folder
+from pai.config.paths import (  # PAI_OVERRIDES_FILE moves it out of the bind-mounted config folder
+    BASE_FILE,
+    EXTRA_CONFIG_FILES,
+    OVERRIDES_FILE,
+)
 
 _SECRET_NAME = re.compile(r"(?:^|_)(?:password|secret|token|api_key|private_key)$|_key$", re.I)
 #: whole subtrees that are never editable here
@@ -31,13 +37,14 @@ _HIDDEN_ROOTS = ("secrets",)
 class SettingsError(ValueError):
     """A change was refused. `errors` is a list of {path, message}."""
 
-    def __init__(self, message: str, errors: Optional[List[Dict[str, str]]] = None, status: int = 422) -> None:
+    def __init__(self, message: str, errors: list[dict[str, str]] | None = None, status: int = 422) -> None:
         super().__init__(message)
         self.errors = errors or [{"path": "", "message": message}]
         self.status = status
 
 
 # ───────────────────────────────────────────────────────────── paths and dicts
+
 
 def get_path(data: Mapping[str, Any], path: str, default: Any = None) -> Any:
     node: Any = data
@@ -48,7 +55,7 @@ def get_path(data: Mapping[str, Any], path: str, default: Any = None) -> Any:
     return node
 
 
-def set_path(data: Dict[str, Any], path: str, value: Any) -> None:
+def set_path(data: dict[str, Any], path: str, value: Any) -> None:
     parts = path.split(".")
     node = data
     for part in parts[:-1]:
@@ -59,10 +66,10 @@ def set_path(data: Dict[str, Any], path: str, value: Any) -> None:
     node[parts[-1]] = value
 
 
-def del_path(data: Dict[str, Any], path: str) -> bool:
+def del_path(data: dict[str, Any], path: str) -> bool:
     """Remove a key and prune the empty parents it leaves behind. Returns whether something was removed."""
     parts = path.split(".")
-    chain: List[Tuple[Dict[str, Any], str]] = []
+    chain: list[tuple[dict[str, Any], str]] = []
     node: Any = data
     for part in parts[:-1]:
         if not isinstance(node, dict) or part not in node:
@@ -80,7 +87,7 @@ def del_path(data: Dict[str, Any], path: str) -> bool:
     return True
 
 
-def deep_merge(base: Mapping[str, Any], over: Mapping[str, Any]) -> Dict[str, Any]:
+def deep_merge(base: Mapping[str, Any], over: Mapping[str, Any]) -> dict[str, Any]:
     """`over` wins; dicts merge recursively, everything else (lists included) is replaced."""
     out = copy.deepcopy(dict(base))
     for k, v in over.items():
@@ -91,9 +98,9 @@ def deep_merge(base: Mapping[str, Any], over: Mapping[str, Any]) -> Dict[str, An
     return out
 
 
-def flatten(data: Mapping[str, Any], prefix: str = "") -> Dict[str, Any]:
+def flatten(data: Mapping[str, Any], prefix: str = "") -> dict[str, Any]:
     """{"a": {"b": 1}, "c": [1]} -> {"a.b": 1, "c": [1]} (lists and empty dicts are leaves)."""
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     for k, v in data.items():
         p = f"{prefix}.{k}" if prefix else str(k)
         if isinstance(v, Mapping) and v:
@@ -105,6 +112,7 @@ def flatten(data: Mapping[str, Any], prefix: str = "") -> Dict[str, Any]:
 
 # ───────────────────────────────────────────────────────────── secrets
 
+
 def is_secret_path(path: str) -> bool:
     """True for anything that must stay in .env: the `secrets` subtree and string settings named like a credential."""
     parts = path.split(".")
@@ -113,23 +121,25 @@ def is_secret_path(path: str) -> bool:
     return any(_SECRET_NAME.search(p) for p in parts)
 
 
-def strip_secrets(data: Mapping[str, Any]) -> Dict[str, Any]:
+def strip_secrets(data: Mapping[str, Any]) -> dict[str, Any]:
     """A copy without secret values (a secret that is set shows up only in `secret_paths`)."""
-    def walk(node: Mapping[str, Any], prefix: str) -> Dict[str, Any]:
-        out: Dict[str, Any] = {}
+
+    def walk(node: Mapping[str, Any], prefix: str) -> dict[str, Any]:
+        out: dict[str, Any] = {}
         for k, v in node.items():
             p = f"{prefix}.{k}" if prefix else str(k)
             if is_secret_path(p):
                 continue
             out[k] = walk(v, p) if isinstance(v, Mapping) else v
         return out
+
     return walk(data, "")
 
 
-def secret_paths(schema: Mapping[str, Any]) -> List[str]:
+def secret_paths(schema: Mapping[str, Any]) -> list[str]:
     """Every secret setting the schema knows about (so the UI can show them locked)."""
     defs = schema.get("$defs", {})
-    found: List[str] = []
+    found: list[str] = []
 
     def resolve(node: Mapping[str, Any]) -> Mapping[str, Any]:
         while "$ref" in node:
@@ -155,7 +165,8 @@ def secret_paths(schema: Mapping[str, Any]) -> List[str]:
 
 # ───────────────────────────────────────────────────────────── files
 
-def load_yaml_dict(path: str | Path) -> Dict[str, Any]:
+
+def load_yaml_dict(path: str | Path) -> dict[str, Any]:
     p = Path(path)
     if not p.is_file():
         return {}
@@ -168,11 +179,13 @@ def load_yaml_dict(path: str | Path) -> Dict[str, Any]:
     return data
 
 
-HEADER = ("# Settings saved from the admin panel. Merged OVER config/config.yaml at startup (restart to apply).\n"
-          "# Edit in the admin panel (Settings), or delete a key here to fall back to config.yaml.\n")
+HEADER = (
+    "# Settings saved from the admin panel. Merged OVER config/config.yaml at startup (restart to apply).\n"
+    "# Edit in the admin panel (Settings), or delete a key here to fall back to config.yaml.\n"
+)
 
 
-def load_base(path: str | Path = BASE_FILE, extras: Sequence[str] = EXTRA_CONFIG_FILES) -> Dict[str, Any]:
+def load_base(path: str | Path = BASE_FILE, extras: Sequence[str] = EXTRA_CONFIG_FILES) -> dict[str, Any]:
     """What the settings page treats as "the defaults": config.yaml with the PAI_CONFIG_EXTRA files merged over it. The admin's
     own saves go to the overrides file on top of this, so a value a dev file sets is shown as the default, not as an edit."""
     out = load_yaml_dict(path)
@@ -207,12 +220,14 @@ def write_overrides(path: str | Path, data: Mapping[str, Any]) -> None:
 
 # ───────────────────────────────────────────────────────────── validation
 
-def _canonical(config_cls: Any, data: Mapping[str, Any]) -> Dict[str, Any]:
+
+def _canonical(config_cls: Any, data: Mapping[str, Any]) -> dict[str, Any]:
     from pai.config.strict import canonicalize
+
     return canonicalize(data, config_cls)
 
 
-def validate_settings(config_cls: Any, base: Mapping[str, Any], overrides: Mapping[str, Any]) -> List[Dict[str, str]]:
+def validate_settings(config_cls: Any, base: Mapping[str, Any], overrides: Mapping[str, Any]) -> list[dict[str, str]]:
     """Validate base+overrides with the real Config model. Returns [{path, message}] (empty = valid)."""
     try:
         config_cls.model_validate(deep_merge(_canonical(config_cls, base), _canonical(config_cls, overrides)))
@@ -221,12 +236,18 @@ def validate_settings(config_cls: Any, base: Mapping[str, Any], overrides: Mappi
     return []
 
 
-def apply_changes(config_cls: Any, schema: Mapping[str, Any], base: Mapping[str, Any], overrides: Mapping[str, Any],
-                  set_values: Mapping[str, Any], reset: Iterable[str] = ()) -> Dict[str, Any]:
+def apply_changes(
+    config_cls: Any,
+    schema: Mapping[str, Any],
+    base: Mapping[str, Any],
+    overrides: Mapping[str, Any],
+    set_values: Mapping[str, Any],
+    reset: Iterable[str] = (),
+) -> dict[str, Any]:
     """The new overrides after `set_values` and `reset`, or SettingsError (nothing is written here)."""
     known = known_paths(schema)
     freeform = freeform_paths(schema)
-    errors: List[Dict[str, str]] = []
+    errors: list[dict[str, str]] = []
     new = copy.deepcopy(dict(overrides))
     for path in reset:
         if path.split(".")[0] in _HIDDEN_ROOTS or is_secret_path(path):
@@ -239,9 +260,13 @@ def apply_changes(config_cls: Any, schema: Mapping[str, Any], base: Mapping[str,
         elif path not in known:
             errors.append({"path": path, "message": "unknown setting"})
         elif _unknown_inside(value, path, known, freeform):
-            errors.extend({"path": p, "message": "unknown setting"} for p in _unknown_inside(value, path, known, freeform))
+            errors.extend(
+                {"path": p, "message": "unknown setting"} for p in _unknown_inside(value, path, known, freeform)
+            )
         elif isinstance(value, Mapping) and any(is_secret_path(p) for p in flatten(value, path)):
-            errors.append({"path": path, "message": "contains a secret setting: secrets live in .env and cannot be changed here"})
+            errors.append(
+                {"path": path, "message": "contains a secret setting: secrets live in .env and cannot be changed here"}
+            )
         else:
             set_path(new, path, value)
     if errors:
@@ -280,11 +305,11 @@ def freeform_paths(schema: Mapping[str, Any]) -> set[str]:
     return out
 
 
-def _unknown_inside(value: Any, path: str, known: set[str], freeform: set[str]) -> List[str]:
+def _unknown_inside(value: Any, path: str, known: set[str], freeform: set[str]) -> list[str]:
     """Paths inside a dict value that the schema does not know (and that are not under a free-form map)."""
     if not isinstance(value, Mapping):
         return []
-    bad: List[str] = []
+    bad: list[str] = []
     for sub_path in flatten(value, path):
         parts = sub_path.split(".")
         under_freeform = any(".".join(parts[:i]) in freeform for i in range(1, len(parts) + 1))
@@ -314,14 +339,14 @@ def known_paths(schema: Mapping[str, Any]) -> set[str]:
             return
         for name, child in props.items():
             p = f"{prefix}.{name}" if prefix else name
-            out.add(p)                      # a whole nested object may be replaced too (its fields are validated)
+            out.add(p)  # a whole nested object may be replaced too (its fields are validated)
             walk(child, p)
 
     walk(schema, "")
     return {p for p in out if p.split(".")[0] not in _HIDDEN_ROOTS}
 
 
-def pending(overrides: Mapping[str, Any], running: Mapping[str, Any]) -> List[Dict[str, Any]]:
+def pending(overrides: Mapping[str, Any], running: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Saved override values that differ from what the server is running with (they apply on restart)."""
     out = []
     for path, saved in flatten(overrides).items():
@@ -331,15 +356,17 @@ def pending(overrides: Mapping[str, Any], running: Mapping[str, Any]) -> List[Di
     return out
 
 
-def snapshot(config_cls: Any, running: Mapping[str, Any], base: Mapping[str, Any], overrides: Mapping[str, Any]) -> Dict[str, Any]:
+def snapshot(
+    config_cls: Any, running: Mapping[str, Any], base: Mapping[str, Any], overrides: Mapping[str, Any]
+) -> dict[str, Any]:
     """Everything the Settings page needs. Secret values are never included."""
     schema = config_cls.model_json_schema()
     schema = {**schema, "properties": {k: v for k, v in schema.get("properties", {}).items() if k not in _HIDDEN_ROOTS}}
     return {
         "schema": schema,
-        "values": strip_secrets(running),                  # what the server is running with now
-        "base": strip_secrets(_canonical(config_cls, base)),             # what config/config.yaml says (field names, not aliases)
-        "overrides": strip_secrets(_canonical(config_cls, overrides)),   # what the admin panel saved on top
+        "values": strip_secrets(running),  # what the server is running with now
+        "base": strip_secrets(_canonical(config_cls, base)),  # what config/config.yaml says (field names, not aliases)
+        "overrides": strip_secrets(_canonical(config_cls, overrides)),  # what the admin panel saved on top
         "secret_paths": secret_paths(schema),
         "pending": [p for p in pending(strip_secrets(overrides), strip_secrets(running))],
         "overrides_file": OVERRIDES_FILE,

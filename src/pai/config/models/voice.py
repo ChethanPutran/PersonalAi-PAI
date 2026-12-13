@@ -1,28 +1,37 @@
-from enum import Enum, StrEnum
-from typing import Any, Dict, List, Optional
+"""Settings for realtime voice (the ``voice:`` section): speech-to-text and text-to-speech providers, voice activity
+detection and limits.
+"""
+
+from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-from pai.config.models.voice_catalog import (espeak_voice_choices, language_choices, openai_voice_choices, piper_voice_choices,
-                                                  whisper_model_choices)
+from pai.config.models.voice_catalog import (
+    espeak_voice_choices,
+    language_choices,
+    openai_voice_choices,
+    piper_voice_choices,
+    whisper_model_choices,
+)
 
 
 class STTProviderName(StrEnum):
-    AUTO = "auto"                         # OpenAI if an API key is available, else Vosk (free, local)
-    OPENAI_REALTIME = "openai_realtime"   # streaming transcription over WebSocket (partials)
-    OPENAI_BATCH = "openai_batch"         # one request per utterance (no partials)
-    AIROUTER = "airouter"                 # AIRouter /audio/transcriptions, one request per utterance (no partials)
-    VOSK = "vosk"                         # FREE, offline, streaming with partials (CPU)
-    WHISPER_SERVER = "whisper_server"     # self-hosted Whisper (pai-whisper container, GPU), one request per utterance
-    FAKE = "fake"                         # tests / demos
+    AUTO = "auto"  # OpenAI if an API key is available, else Vosk (free, local)
+    OPENAI_REALTIME = "openai_realtime"  # streaming transcription over WebSocket (partials)
+    OPENAI_BATCH = "openai_batch"  # one request per utterance (no partials)
+    AIROUTER = "airouter"  # AIRouter /audio/transcriptions, one request per utterance (no partials)
+    VOSK = "vosk"  # FREE, offline, streaming with partials (CPU)
+    WHISPER_SERVER = "whisper_server"  # self-hosted Whisper (pai-whisper container, GPU), one request per utterance
+    FAKE = "fake"  # tests / demos
 
 
 class TTSProviderName(StrEnum):
-    AUTO = "auto"                         # OpenAI if a key is available, else Piper, else espeak
-    OPENAI = "openai"                     # streaming PCM over HTTP
-    AIROUTER = "airouter"                 # AIRouter /audio/speech (whole clip per sentence, WAV)
-    PIPER = "piper"                       # FREE, offline, natural neural voice (CPU)
-    ESPEAK = "espeak"                     # FREE, offline, robotic but tiny (espeak binary)
+    AUTO = "auto"  # OpenAI if a key is available, else Piper, else espeak
+    OPENAI = "openai"  # streaming PCM over HTTP
+    AIROUTER = "airouter"  # AIRouter /audio/speech (whole clip per sentence, WAV)
+    PIPER = "piper"  # FREE, offline, natural neural voice (CPU)
+    ESPEAK = "espeak"  # FREE, offline, robotic but tiny (espeak binary)
     FAKE = "fake"
 
 
@@ -32,9 +41,9 @@ class VADConfig(BaseModel):
     min_speech_ms: int = Field(default=120, ge=20)
     # ...and ends after this much trailing silence (the turn is then sent to the assistant).
     end_silence_ms: int = Field(default=700, ge=200)
-    pre_roll_ms: int = Field(default=300, ge=0)          # audio kept from just before speech start
+    pre_roll_ms: int = Field(default=300, ge=0)  # audio kept from just before speech start
     energy_threshold: float = Field(default=0.025, gt=0)  # RMS (0..1) floor; adapts upward to noise
-    noise_margin: float = Field(default=4.0, gt=1.0)      # speech must be this many × the noise floor
+    noise_margin: float = Field(default=4.0, gt=1.0)  # speech must be this many × the noise floor
     # A loud frame only counts as voice when this share of its energy is in the speech band (about
     # 200-3400 Hz): rejects low hum, fans, desk thumps and hiss. 0 turns the check off.
     speech_band_ratio: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -43,14 +52,14 @@ class VADConfig(BaseModel):
 
 
 class VoiceLimits(BaseModel):
-    max_utterance_seconds: float = Field(default=30.0, gt=0.5)   # force end-of-speech
-    idle_timeout_seconds: float = Field(default=120.0, gt=0.1)    # no audio at all
+    max_utterance_seconds: float = Field(default=30.0, gt=0.5)  # force end-of-speech
+    idle_timeout_seconds: float = Field(default=120.0, gt=0.1)  # no audio at all
     max_session_seconds: float = Field(default=3600.0, gt=10)
     max_sessions_per_user: int = Field(default=2, ge=1)
     max_frame_bytes: int = Field(default=65536, ge=1024)
 
 
-def _when(path: str, *providers: str) -> List[Dict[str, Any]]:
+def _when(path: str, *providers: str) -> list[dict[str, Any]]:
     """Settings editor hint (`x-visible-when`): show this section only while `path` holds one of `providers`."""
     return [{"path": path, "in": list(providers)}]
 
@@ -61,21 +70,26 @@ _TTS_PROVIDER = "voice.text_to_speech.provider"
 
 # ----------------------------------------------------------------------------- speech-to-text engines
 
+
 class OpenAISTTConfig(BaseModel):
     """OpenAI transcription (`openai_realtime` streams with live captions, `openai_batch` is one request per utterance)."""
+
     api_base: str = "https://api.openai.com/v1"
-    api_key: Optional[str] = Field(default=None, repr=False)    # else the OPENAI_API_KEY environment variable
+    api_key: str | None = Field(default=None, repr=False)  # else the OPENAI_API_KEY environment variable
     model: str = "gpt-4o-transcribe"
 
 
 class AIRouterSTTConfig(BaseModel):
     """AIRouter transcription (https://www.airouter.in): one request per utterance, so no live captions. List the model
     ids with GET {api_base}/models?type=transcription."""
+
     api_base: str = "https://api.airouter.in/v1"
-    api_key: Optional[str] = Field(default=None, repr=False)    # else AIROUTER_API_KEY, else the LLM key when the LLM provider is airouter
-    model: Optional[str] = None                                 # required when this provider is chosen
+    api_key: str | None = Field(
+        default=None, repr=False
+    )  # else AIROUTER_API_KEY, else the LLM key when the LLM provider is airouter
+    model: str | None = None  # required when this provider is chosen
     # USD per minute of audio, recorded in the usage tracker; null = taken from models.yaml (speech.stt per_minute_cost)
-    cost_per_minute_usd: Optional[float] = Field(default=None, ge=0)
+    cost_per_minute_usd: float | None = Field(default=None, ge=0)
     timeout_seconds: float = Field(default=30.0, gt=1)
 
 
@@ -83,40 +97,62 @@ class WhisperServerConfig(BaseModel):
     """A self-hosted, OpenAI-compatible Whisper server (the `pai-whisper` compose service). The final text is one request
     per utterance; live captions come from re-transcribing the audio so far every `partial_interval_seconds`. Free: no
     per-minute cost is recorded. The server does NOT download its model by itself: install it once (docs/voice.md)."""
+
     api_base: str = "http://pai-whisper:8000/v1"
-    model: str = Field(default="Systran/faster-whisper-large-v3", json_schema_extra={"x-choices": whisper_model_choices()})
-    api_key: Optional[str] = Field(default=None, repr=False)    # only if the server was started with one
+    model: str = Field(
+        default="Systran/faster-whisper-large-v3", json_schema_extra={"x-choices": whisper_model_choices()}
+    )
+    api_key: str | None = Field(default=None, repr=False)  # only if the server was started with one
     timeout_seconds: float = Field(default=30.0, gt=1)
-    partial_interval_seconds: float = Field(default=1.5, ge=0)   # live caption cadence while the user talks; 0 = off
+    partial_interval_seconds: float = Field(default=1.5, ge=0)  # live caption cadence while the user talks; 0 = off
 
 
 class VoskConfig(BaseModel):
     """Vosk: free, offline, streaming speech-to-text with live captions (CPU). Models download on first use."""
-    model: str = "vosk-model-small-en-us-0.15"   # large: vosk-model-en-us-0.22 (1.8 GB); other languages: https://alphacephei.com/vosk/models
+
+    model: str = "vosk-model-small-en-us-0.15"  # large: vosk-model-en-us-0.22 (1.8 GB); other languages: https://alphacephei.com/vosk/models
 
 
 class SpeechToTextConfig(BaseModel):
     """What turns the user's speech into text. Choose the engine, then fill in ONLY its section (the others are ignored)."""
+
     provider: STTProviderName = Field(
         default=STTProviderName.AUTO,
         description="auto = OpenAI when a key is available, otherwise Vosk. vosk and whisper_server are free; "
-                    "openai_* and airouter are paid services.")
-    openai: OpenAISTTConfig = Field(default_factory=OpenAISTTConfig, json_schema_extra={
-        "x-label": "OpenAI", "x-visible-when": _when(_STT_PROVIDER, "openai_realtime", "openai_batch")})
-    airouter: AIRouterSTTConfig = Field(default_factory=AIRouterSTTConfig, json_schema_extra={
-        "x-label": "AIRouter", "x-visible-when": _when(_STT_PROVIDER, "airouter")})
-    whisper: WhisperServerConfig = Field(default_factory=WhisperServerConfig, json_schema_extra={
-        "x-label": "Whisper server (your GPU)", "x-visible-when": _when(_STT_PROVIDER, "whisper_server")})
-    vosk: VoskConfig = Field(default_factory=VoskConfig, json_schema_extra={
-        "x-label": "Vosk (free, offline)", "x-visible-when": _when(_STT_PROVIDER, "vosk")})
+        "openai_* and airouter are paid services.",
+    )
+    openai: OpenAISTTConfig = Field(
+        default_factory=OpenAISTTConfig,
+        json_schema_extra={
+            "x-label": "OpenAI",
+            "x-visible-when": _when(_STT_PROVIDER, "openai_realtime", "openai_batch"),
+        },
+    )
+    airouter: AIRouterSTTConfig = Field(
+        default_factory=AIRouterSTTConfig,
+        json_schema_extra={"x-label": "AIRouter", "x-visible-when": _when(_STT_PROVIDER, "airouter")},
+    )
+    whisper: WhisperServerConfig = Field(
+        default_factory=WhisperServerConfig,
+        json_schema_extra={
+            "x-label": "Whisper server (your GPU)",
+            "x-visible-when": _when(_STT_PROVIDER, "whisper_server"),
+        },
+    )
+    vosk: VoskConfig = Field(
+        default_factory=VoskConfig,
+        json_schema_extra={"x-label": "Vosk (free, offline)", "x-visible-when": _when(_STT_PROVIDER, "vosk")},
+    )
 
 
 # ----------------------------------------------------------------------------- text-to-speech engines
 
+
 class OpenAITTSConfig(BaseModel):
     """OpenAI speech: streams audio while the reply is still being written."""
+
     api_base: str = "https://api.openai.com/v1"
-    api_key: Optional[str] = Field(default=None, repr=False)    # else the OPENAI_API_KEY environment variable
+    api_key: str | None = Field(default=None, repr=False)  # else the OPENAI_API_KEY environment variable
     model: str = "gpt-4o-mini-tts"
     voice: str = Field(default="alloy", json_schema_extra={"x-choices": openai_voice_choices()})
 
@@ -124,74 +160,116 @@ class OpenAITTSConfig(BaseModel):
 class AIRouterTTSConfig(BaseModel):
     """AIRouter speech (https://www.airouter.in): a whole clip per sentence. List the model ids with
     GET {api_base}/models?type=speech."""
+
     api_base: str = "https://api.airouter.in/v1"
-    api_key: Optional[str] = Field(default=None, repr=False)    # else AIROUTER_API_KEY, else the LLM key when the LLM provider is airouter
-    model: Optional[str] = None                                 # required when this provider is chosen
-    voice: Optional[str] = None                                 # provider-specific voice name; null = the model's default
-    speed: Optional[float] = Field(default=None, gt=0)          # null = the model's default
+    api_key: str | None = Field(
+        default=None, repr=False
+    )  # else AIROUTER_API_KEY, else the LLM key when the LLM provider is airouter
+    model: str | None = None  # required when this provider is chosen
+    voice: str | None = None  # provider-specific voice name; null = the model's default
+    speed: float | None = Field(default=None, gt=0)  # null = the model's default
     # USD per 1000 characters, recorded in the usage tracker; null = taken from models.yaml (speech.tts per_1k_chars_cost)
-    cost_per_1k_chars_usd: Optional[float] = Field(default=None, ge=0)
+    cost_per_1k_chars_usd: float | None = Field(default=None, ge=0)
     timeout_seconds: float = Field(default=30.0, gt=1)
 
 
 class PiperConfig(BaseModel):
     """Piper: free, offline, natural neural voice (CPU). The voice downloads on first use."""
-    voice: str = Field(default="en_US-lessac-medium", json_schema_extra={"x-choices": piper_voice_choices(), "x-preview": "tts"})   # any name from huggingface.co/rhasspy/piper-voices
-    max_loaded_voices: int = Field(default=3, ge=0, le=8, description="Other voices kept loaded at once for users who chose their own (about 100 MB of memory each); the least recently used is unloaded.")
+
+    voice: str = Field(
+        default="en_US-lessac-medium", json_schema_extra={"x-choices": piper_voice_choices(), "x-preview": "tts"}
+    )  # any name from huggingface.co/rhasspy/piper-voices
+    max_loaded_voices: int = Field(
+        default=3,
+        ge=0,
+        le=8,
+        description="Other voices kept loaded at once for users who chose their own (about 100 MB of memory each); the least recently used is unloaded.",
+    )
 
 
 class EspeakConfig(BaseModel):
     """eSpeak: free, offline, tiny and robotic (needs the espeak program, installed in the backend image)."""
-    voice: str = Field(default="en", json_schema_extra={"x-choices": espeak_voice_choices()})    # an espeak voice, e.g. en+m3 (male) or en+f3 (female)
+
+    voice: str = Field(
+        default="en", json_schema_extra={"x-choices": espeak_voice_choices()}
+    )  # an espeak voice, e.g. en+m3 (male) or en+f3 (female)
 
 
 class TextToSpeechConfig(BaseModel):
     """What speaks the assistant's reply. Choose the engine, then fill in ONLY its section (the others are ignored)."""
+
     provider: TTSProviderName = Field(
         default=TTSProviderName.AUTO,
         description="auto = OpenAI when a key is available, otherwise Piper, otherwise eSpeak. piper and espeak are free; "
-                    "openai and airouter are paid services.")
-    openai: OpenAITTSConfig = Field(default_factory=OpenAITTSConfig, json_schema_extra={
-        "x-label": "OpenAI", "x-visible-when": _when(_TTS_PROVIDER, "openai")})
-    airouter: AIRouterTTSConfig = Field(default_factory=AIRouterTTSConfig, json_schema_extra={
-        "x-label": "AIRouter", "x-visible-when": _when(_TTS_PROVIDER, "airouter")})
-    piper: PiperConfig = Field(default_factory=PiperConfig, json_schema_extra={
-        "x-label": "Piper (free, offline)", "x-visible-when": _when(_TTS_PROVIDER, "piper")})
-    espeak: EspeakConfig = Field(default_factory=EspeakConfig, json_schema_extra={
-        "x-label": "eSpeak (free, robotic)", "x-visible-when": _when(_TTS_PROVIDER, "espeak")})
+        "openai and airouter are paid services.",
+    )
+    openai: OpenAITTSConfig = Field(
+        default_factory=OpenAITTSConfig,
+        json_schema_extra={"x-label": "OpenAI", "x-visible-when": _when(_TTS_PROVIDER, "openai")},
+    )
+    airouter: AIRouterTTSConfig = Field(
+        default_factory=AIRouterTTSConfig,
+        json_schema_extra={"x-label": "AIRouter", "x-visible-when": _when(_TTS_PROVIDER, "airouter")},
+    )
+    piper: PiperConfig = Field(
+        default_factory=PiperConfig,
+        json_schema_extra={"x-label": "Piper (free, offline)", "x-visible-when": _when(_TTS_PROVIDER, "piper")},
+    )
+    espeak: EspeakConfig = Field(
+        default_factory=EspeakConfig,
+        json_schema_extra={"x-label": "eSpeak (free, robotic)", "x-visible-when": _when(_TTS_PROVIDER, "espeak")},
+    )
     user_can_choose_voice: bool = Field(
         default=True,
         description="Let each user pick their own voice from the list (user Settings page). Off = everyone hears the voice set below.",
-        json_schema_extra={"x-visible-when": _when(_TTS_PROVIDER, "piper", "espeak", "openai")})
+        json_schema_extra={"x-visible-when": _when(_TTS_PROVIDER, "piper", "espeak", "openai")},
+    )
 
 
 class LocalModelsConfig(BaseModel):
     """Where the free offline engines (Vosk, Piper) keep their downloaded models."""
+
     directory: str = "./data/voice_models"
-    auto_download: bool = True                     # fetch a missing model on first use (false = never download)
+    auto_download: bool = True  # fetch a missing model on first use (false = never download)
 
 
 class WakeWordConfig(BaseModel):
     """Wake words (on-device detection with openWakeWord; see pai/voice/wake_words.py)."""
-    enabled: bool = True                           # offer wake words in the apps
-    custom_dir: str = "./data/wake_words"          # trained custom models: <id>.onnx / <id>.tflite (put there by an admin)
+
+    enabled: bool = True  # offer wake words in the apps
+    custom_dir: str = "./data/wake_words"  # trained custom models: <id>.onnx / <id>.tflite (put there by an admin)
     requests_file: str = "./data/wake_word_requests.json"
     max_open_requests_per_user: int = Field(default=3, ge=1, le=20)
 
 
 class VoiceConfig(BaseModel):
     """Realtime voice interaction (see pai/voice)."""
-    enabled: bool = True
-    language: Optional[str] = Field(default=None, description="Language you speak. Not set = detect it.",
-                                    json_schema_extra={"x-choices": language_choices()})
-    speech_to_text: SpeechToTextConfig = Field(default_factory=SpeechToTextConfig, json_schema_extra={"x-label": "Speech-to-text (listening)"})
-    text_to_speech: TextToSpeechConfig = Field(default_factory=TextToSpeechConfig, json_schema_extra={"x-label": "Text-to-speech (the assistant's voice)"})
-    local_models: LocalModelsConfig = Field(default_factory=LocalModelsConfig, json_schema_extra={
-        "x-label": "Offline models (Vosk, Piper)",
-        "x-visible-when": [{"path": _STT_PROVIDER, "in": ["vosk", "auto"]}, {"path": _TTS_PROVIDER, "in": ["piper", "auto"]}]})
 
-    input_sample_rate: int = 16000                 # what clients send (PCM16 mono)
-    output_sample_rate: int = 24000                # what the server sends back (PCM16 mono)
+    enabled: bool = True
+    language: str | None = Field(
+        default=None,
+        description="Language you speak. Not set = detect it.",
+        json_schema_extra={"x-choices": language_choices()},
+    )
+    speech_to_text: SpeechToTextConfig = Field(
+        default_factory=SpeechToTextConfig, json_schema_extra={"x-label": "Speech-to-text (listening)"}
+    )
+    text_to_speech: TextToSpeechConfig = Field(
+        default_factory=TextToSpeechConfig, json_schema_extra={"x-label": "Text-to-speech (the assistant's voice)"}
+    )
+    local_models: LocalModelsConfig = Field(
+        default_factory=LocalModelsConfig,
+        json_schema_extra={
+            "x-label": "Offline models (Vosk, Piper)",
+            "x-visible-when": [
+                {"path": _STT_PROVIDER, "in": ["vosk", "auto"]},
+                {"path": _TTS_PROVIDER, "in": ["piper", "auto"]},
+            ],
+        },
+    )
+
+    input_sample_rate: int = 16000  # what clients send (PCM16 mono)
+    output_sample_rate: int = 24000  # what the server sends back (PCM16 mono)
 
     vad: VADConfig = Field(default_factory=VADConfig)
     limits: VoiceLimits = Field(default_factory=VoiceLimits)

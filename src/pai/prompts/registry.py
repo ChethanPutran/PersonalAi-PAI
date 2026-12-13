@@ -1,16 +1,19 @@
 """File-based prompt template registry with versioning."""
+
 from __future__ import annotations
 
 import hashlib
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from jinja2.exceptions import UndefinedError
+
 from pai.config.models.prompts import PromptRegistryConfig
+
 logger = logging.getLogger(__name__)
 
 
@@ -20,12 +23,13 @@ class PromptTemplate:
     version: str
     source: str
     sha256: str
-    meta: Dict[str, Any]
+    meta: dict[str, Any]
     jinja_template: Any = field(repr=False)
 
     def render(self, **variables: Any) -> str:
         try:
-            return self.jinja_template.render(**variables)
+            rendered: str = self.jinja_template.render(**variables)
+            return rendered
         except UndefinedError as exc:
             raise ValueError(
                 f"Prompt {self.id}@{self.version}: missing variable — {exc}. "
@@ -64,11 +68,13 @@ class PromptRegistry:
             lstrip_blocks=True,
             keep_trailing_newline=True,
         )
-        self._cache: Dict[str, PromptTemplate] = {}
+        self._cache: dict[str, PromptTemplate] = {}
 
         logger.info(
             "PromptRegistry initialized root=%s frozen=%s overrides=%s",
-            self.root, self.frozen, self.override_versions or {},
+            self.root,
+            self.frozen,
+            self.override_versions or {},
         )
 
     # ------------------------------------------------------------------
@@ -78,14 +84,10 @@ class PromptRegistry:
     def get(
         self,
         prompt_id: str,
-        version: Optional[str] = None,
+        version: str | None = None,
     ) -> PromptTemplate:
         # CLI/env override beats everything — useful for A/B testing
-        effective_version = (
-            version
-            or self.override_versions.get(prompt_id)
-            or None
-        )
+        effective_version = version or self.override_versions.get(prompt_id) or None
         cache_key = f"{prompt_id}@{effective_version or 'auto'}"
 
         if self.frozen and cache_key in self._cache:
@@ -100,13 +102,9 @@ class PromptRegistry:
                 f"_meta.yaml. Available: {sorted(meta.get('versions', {}))}"
             )
 
-        template_path = (
-            self.root / prompt_id.replace(".", "/") / f"{resolved}.j2"
-        )
+        template_path = self.root / prompt_id.replace(".", "/") / f"{resolved}.j2"
         if not template_path.is_file():
-            raise FileNotFoundError(
-                f"{prompt_id}: template file missing at {template_path}"
-            )
+            raise FileNotFoundError(f"{prompt_id}: template file missing at {template_path}")
 
         source = template_path.read_text(encoding="utf-8")
         sha = hashlib.sha256(source.encode("utf-8")).hexdigest()[:12]
@@ -127,27 +125,30 @@ class PromptRegistry:
             logger.warning(
                 "Prompt %s@%s changed on disk (sha %s → %s) without a "
                 "version bump. Bump _meta.yaml for reproducibility.",
-                prompt_id, resolved, prior.sha256, sha,
+                prompt_id,
+                resolved,
+                prior.sha256,
+                sha,
             )
 
         self._cache[cache_key] = template
         return template
 
-    def list_versions(self, prompt_id: str) -> Dict[str, Dict[str, Any]]:
+    def list_versions(self, prompt_id: str) -> dict[str, dict[str, Any]]:
         meta = self._load_meta(prompt_id)
-        return meta.get("versions", {})
+        versions: dict[str, dict[str, Any]] = meta.get("versions", {})
+        return versions
 
     def current_version(self, prompt_id: str) -> str:
-        return self._load_meta(prompt_id)["current"]
+        current: str = self._load_meta(prompt_id)["current"]
+        return current
 
     # ------------------------------------------------------------------
 
-    def _load_meta(self, prompt_id: str) -> Dict[str, Any]:
+    def _load_meta(self, prompt_id: str) -> dict[str, Any]:
         meta_path = self.root / prompt_id.replace(".", "/") / "_meta.yaml"
         if not meta_path.is_file():
-            raise FileNotFoundError(
-                f"No _meta.yaml for prompt {prompt_id!r} at {meta_path}"
-            )
+            raise FileNotFoundError(f"No _meta.yaml for prompt {prompt_id!r} at {meta_path}")
         data = yaml.safe_load(meta_path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or "current" not in data:
             raise ValueError(f"{meta_path}: missing 'current' field")

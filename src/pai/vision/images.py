@@ -1,10 +1,9 @@
 """Which kind of image a byte string really is. The file name and the staged media type are not trusted."""
+
 from __future__ import annotations
 
-from typing import Optional
 
-
-def sniff_image_type(data: bytes) -> Optional[str]:
+def sniff_image_type(data: bytes) -> str | None:
     """`image/png|jpeg|webp|gif` from the first bytes, or None when it is anything else."""
     head = bytes(data[:12])
     if head.startswith(b"\x89PNG\r\n\x1a\n"):

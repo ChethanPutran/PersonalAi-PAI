@@ -1,3 +1,5 @@
+"""Cached entry point for reading the validated configuration (:func:`load_config`)."""
+
 from functools import lru_cache
 
 from loguru import logger

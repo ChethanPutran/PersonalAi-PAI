@@ -5,31 +5,41 @@ blocks and never grows past ``capacity``: when full, the OLDEST data is replaced
 which sequences were skipped (drop-oldest). State, event and closed frames are never dropped. A subscriber that
 overflows ``overflow_limit`` times within ``window_s`` is closed with ``too_slow``.
 """
+
 from __future__ import annotations
 
 import asyncio
 from collections import deque
-from typing import Any, Callable, Deque, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
 from .models import Closed, CloseReason, DataOut, Gap
 
-SubscriberFrameModel = Any          # one of the models in ``SubscriberFrame``
+SubscriberFrameModel = Any  # one of the models in ``SubscriberFrame``
 
 
 class Subscriber:
-    def __init__(self, user_id: str, *, capacity: int = 256, overflow_limit: int = 5, window_s: float = 30.0,
-                 clock: Callable[[], float] = None) -> None:
+    def __init__(
+        self,
+        user_id: str,
+        *,
+        capacity: int = 256,
+        overflow_limit: int = 5,
+        window_s: float = 30.0,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
         import time
+
         self.user_id = user_id
         self.capacity = max(8, capacity)
         self.overflow_limit = overflow_limit
         self.window_s = window_s
         self._clock = clock or time.monotonic
-        self._q: Deque[SubscriberFrameModel] = deque()
+        self._q: deque[SubscriberFrameModel] = deque()
         self._wake = asyncio.Event()
-        self._overflows: Deque[float] = deque()
+        self._overflows: deque[float] = deque()
         self.dropped_frames = 0
-        self.closed = False             # a ``closed`` frame was queued: nothing more is accepted
+        self.closed = False  # a ``closed`` frame was queued: nothing more is accepted
         self.too_slow = False
 
     # ------------------------------------------------------------ producing (never blocks)
@@ -43,7 +53,10 @@ class Subscriber:
             return
         if len(self._q) >= self.capacity:
             if self._note_overflow():
-                self.close(CloseReason.TOO_SLOW, "you could not keep up with this log, so the connection was closed; open it again to continue")
+                self.close(
+                    CloseReason.TOO_SLOW,
+                    "you could not keep up with this log, so the connection was closed; open it again to continue",
+                )
                 self.too_slow = True
                 return
             self._make_room()
@@ -64,11 +77,11 @@ class Subscriber:
 
     def _make_room(self) -> None:
         """Replace the oldest data frames by ONE gap covering them (merged with a gap already waiting)."""
-        lo: Optional[int] = None
+        lo: int | None = None
         hi = 0
-        first_index: Optional[int] = None
-        keep: List[SubscriberFrameModel] = []
-        target = self.capacity // 2             # free half the queue at once so a burst does not trigger this every push
+        first_index: int | None = None
+        keep: list[SubscriberFrameModel] = []
+        target = self.capacity // 2  # free half the queue at once so a burst does not trigger this every push
         removed = 0
         for frame in self._q:
             if removed < target and isinstance(frame, (DataOut, Gap)):
@@ -97,7 +110,7 @@ class Subscriber:
             await self._wake.wait()
         return self._q.popleft()
 
-    def drain(self) -> List[SubscriberFrameModel]:
+    def drain(self) -> list[SubscriberFrameModel]:
         out = list(self._q)
         self._q.clear()
         return out

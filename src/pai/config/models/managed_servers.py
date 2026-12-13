@@ -1,5 +1,6 @@
 """``managed_servers:`` settings (pai.managed_servers): the cloud server PAI runs for a user in a Docker container."""
-from typing import Dict, Literal, Optional
+
+from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -11,7 +12,7 @@ class SizePreset(BaseModel):
     pids: int = Field(default=512, ge=32, le=65536)
 
 
-def _default_presets() -> Dict[str, SizePreset]:
+def _default_presets() -> dict[str, SizePreset]:
     return {
         "small": SizePreset(cpus=1, memory_mb=2048, disk_gb=10),
         "medium": SizePreset(cpus=2, memory_mb=4096, disk_gb=20),
@@ -32,22 +33,22 @@ class ManagedServersConfig(BaseModel):
     #: the backend's address AS THE CONTAINER SEES IT (host.docker.internal is mapped to the Docker host)
     backend_url: str = "http://host.docker.internal:8000"
     #: ``DOCKER_HOST`` for the provisioner (a restricted socket proxy in production); None = the local default
-    docker_host: Optional[str] = None
+    docker_host: str | None = None
     #: an existing Docker network for the containers; None = Docker's default bridge
-    network: Optional[str] = None
+    network: str | None = None
     #: a sandbox runtime such as ``runsc`` (gVisor); None = Docker's default runtime. Plain Docker is not a
     #: sufficient boundary for hostile multi-tenant code: set this in production.
-    runtime: Optional[str] = None
+    runtime: str | None = None
     #: refuse to start any server unless a sandbox runtime (``runtime``, e.g. gVisor ``runsc``) is installed AND in use.
     #: Plain Docker shares the host kernel: turn this on before letting strangers run code.
     require_sandbox_runtime: bool = False
     #: compute quota: hours a user's server may RUN per calendar month (UTC); None = unlimited. An admin can set another
     #: value for one account. A running server is stopped when it reaches the limit and cannot be started again until
     #: the next month or a higher limit.
-    default_monthly_hours_limit: Optional[float] = Field(default=None, gt=0, le=744)
+    default_monthly_hours_limit: float | None = Field(default=None, gt=0, le=744)
     #: pass ``--storage-opt size=`` (needs overlay2 on xfs with pquota; Docker refuses it elsewhere)
     enforce_disk_quota: bool = False
-    presets: Dict[str, SizePreset] = Field(default_factory=_default_presets)
+    presets: dict[str, SizePreset] = Field(default_factory=_default_presets)
     default_preset: str = "medium"
     #: stop a server after this long without work (its volume is kept); a user may pick another value in range
     default_idle_timeout_minutes: int = Field(default=30, ge=5, le=1440)

@@ -5,9 +5,10 @@ Offline and read-only: nothing here runs on the request path, and it imports onl
 
 ```python
 from pai.causal import build_graph_from_file, EdgeType
+
 g = build_graph_from_file("data/traces/2026-12-08/<request_id>.jsonl")
 for failure in g.failures():
-    print(failure.id, failure.error, [n.id for n in g.ancestors(failure.id)])   # possible causes, nearest first
+    print(failure.id, failure.error, [n.id for n in g.ancestors(failure.id)])  # possible causes, nearest first
 ```
 
 - **Edges point cause -> effect**, so the ancestors of a failure are its candidate causes.
@@ -26,7 +27,8 @@ Tests: `.venv/bin/python -m pytest tests/causal -q`.
 
 ```python
 from pai.causal import diagnose
-d = diagnose(g)                    # the failure nearest the root; diagnose(g, "task:t3") for a specific one (or a skipped one)
+
+d = diagnose(g)  # the failure nearest the root; diagnose(g, "task:t3") for a specific one (or a skipped one)
 d.root_cause.code, d.confidence, d.summary, d.evidence, d.alternatives
 ```
 

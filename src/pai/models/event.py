@@ -1,8 +1,14 @@
-from sqlalchemy import Column, Integer, String, DateTime
-from sqlalchemy.ext.declarative import declarative_base
+"""Legacy standalone SQLAlchemy stub for events. NOT the application's schema (that is pai/storage/models.py); only
+scripts/setup_db.py refers to it.
+"""
+
 from datetime import datetime
 
+from sqlalchemy import Column, DateTime, Integer, String
+from sqlalchemy.ext.declarative import declarative_base
+
 Base = declarative_base()
+
 
 class Event(Base):
     __tablename__ = "events"

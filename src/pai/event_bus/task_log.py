@@ -16,46 +16,52 @@ Two backends behind one interface:
 Everything is bounded: events per user, users tracked, subscriber queues. A slow consumer is
 never allowed to grow memory; it is flagged for ``resync`` instead.
 """
+
 from __future__ import annotations
 
 import abc
 import asyncio
+import contextlib
 import json
 import time
 from collections import OrderedDict, deque
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any
 
 from loguru import logger
 from pydantic import BaseModel, Field
 
 from pai.config.models.task_events import JetStreamLogConfig, TaskEventsConfig
 
+_MAX_TRACKED_USERS = 10_000  # bound on per-user lock / last-seq maps
 
 # ----------------------------------------------------------------------------- models
 
+
 class UserTaskEvent(BaseModel):
     """One entry of a user's task event log."""
-    seq: int                                   # per-user, strictly increasing
+
+    seq: int  # per-user, strictly increasing
     user_id: str
-    event: str                                 # e.g. "task.started", "dag.completed"
-    data: Dict[str, Any] = Field(default_factory=dict)   # the event payload (JSON object by nature)
+    event: str  # e.g. "task.started", "dag.completed"
+    data: dict[str, Any] = Field(default_factory=dict)  # the event payload (JSON object by nature)
     ts: float = Field(default_factory=time.time)
 
 
 class ReplayResult(BaseModel):
     """What a reconnecting client is owed."""
-    events: List[UserTaskEvent] = Field(default_factory=list)
-    gap: bool = False          # True: ``after`` is unknown/too old — events were lost, client must reload
+
+    events: list[UserTaskEvent] = Field(default_factory=list)
+    gap: bool = False  # True: ``after`` is unknown/too old — events were lost, client must reload
     latest_seq: int = 0
 
 
 class LogSubscription(abc.ABC):
     """A live feed of ONE user's events. Always ``close()`` it."""
 
-    needs_resync: bool = False     # True after the consumer fell behind: events were dropped
+    needs_resync: bool = False  # True after the consumer fell behind: events were dropped
 
     @abc.abstractmethod
-    async def get(self, timeout: float) -> Optional[UserTaskEvent]:
+    async def get(self, timeout: float) -> UserTaskEvent | None:
         """Next event, or None after ``timeout`` seconds (or when closed)."""
 
     @abc.abstractmethod
@@ -68,11 +74,11 @@ class LogSubscription(abc.ABC):
 class TaskEventLog(abc.ABC):
     """Append / replay / subscribe, scoped per user."""
 
-    async def start(self) -> None:           # connect (JetStream); no-op for memory
+    async def start(self) -> None:  # connect (JetStream); no-op for memory
         return None
 
     @abc.abstractmethod
-    async def append(self, user_id: str, event: str, data: Dict[str, Any]) -> int:
+    async def append(self, user_id: str, event: str, data: dict[str, Any]) -> int:
         """Record an event for ``user_id``; returns its seq."""
 
     @abc.abstractmethod
@@ -95,10 +101,11 @@ class TaskEventLog(abc.ABC):
 
 # --------------------------------------------------------------------------- in-memory
 
+
 class _MemorySubscription(LogSubscription):
-    def __init__(self, owner: "InMemoryTaskEventLog", user_id: str, maxsize: int) -> None:
+    def __init__(self, owner: InMemoryTaskEventLog, user_id: str, maxsize: int) -> None:
         self._owner, self._user_id = owner, user_id
-        self._queue: "asyncio.Queue[Optional[UserTaskEvent]]" = asyncio.Queue(maxsize=maxsize)
+        self._queue: asyncio.Queue[UserTaskEvent | None] = asyncio.Queue(maxsize=maxsize)
         self._closed = False
 
     def offer(self, event: UserTaskEvent) -> None:
@@ -116,12 +123,12 @@ class _MemorySubscription(LogSubscription):
                 except asyncio.QueueEmpty:
                     break
 
-    async def get(self, timeout: float) -> Optional[UserTaskEvent]:
+    async def get(self, timeout: float) -> UserTaskEvent | None:
         if self._closed and self._queue.empty():
             return None
         try:
             return await asyncio.wait_for(self._queue.get(), timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return None
 
     async def close(self) -> None:
@@ -130,7 +137,7 @@ class _MemorySubscription(LogSubscription):
         self._closed = True
         self._owner._drop_subscription(self._user_id, self)
         with_wakeup = self._queue.empty()
-        if with_wakeup:                      # wake a consumer blocked in get()
+        if with_wakeup:  # wake a consumer blocked in get()
             try:
                 self._queue.put_nowait(None)
             except asyncio.QueueFull:
@@ -138,11 +145,11 @@ class _MemorySubscription(LogSubscription):
 
 
 class _UserBuffer:
-    __slots__ = ("seq", "events", "subs")
+    __slots__ = ("events", "seq", "subs")
 
     def __init__(self, size: int) -> None:
         self.seq = 0
-        self.events: Deque[UserTaskEvent] = deque(maxlen=size)
+        self.events: deque[UserTaskEvent] = deque(maxlen=size)
         self.subs: set[_MemorySubscription] = set()
 
 
@@ -154,14 +161,14 @@ class InMemoryTaskEventLog(TaskEventLog):
         *,
         buffer_size: int = 1000,
         max_users: int = 10_000,
-        ttl_seconds: Optional[float] = None,
+        ttl_seconds: float | None = None,
         subscriber_queue: int = 256,
     ) -> None:
         self._size = buffer_size
         self._max_users = max_users
         self._ttl = ttl_seconds
         self._queue_size = subscriber_queue
-        self._users: "OrderedDict[str, _UserBuffer]" = OrderedDict()     # LRU: oldest first
+        self._users: OrderedDict[str, _UserBuffer] = OrderedDict()  # LRU: oldest first
         self._lock = asyncio.Lock()
         self._closed = False
 
@@ -183,21 +190,21 @@ class InMemoryTaskEventLog(TaskEventLog):
             if len(self._users) <= self._max_users:
                 break
             if not self._users[uid].subs:
-                del self._users[uid]          # its seq space resets: a returning client gets `resync`
+                del self._users[uid]  # its seq space resets: a returning client gets `resync`
 
     def _drop_subscription(self, user_id: str, sub: _MemorySubscription) -> None:
         buf = self._users.get(user_id)
         if buf is not None:
             buf.subs.discard(sub)
 
-    def _live(self, buf: _UserBuffer) -> List[UserTaskEvent]:
+    def _live(self, buf: _UserBuffer) -> list[UserTaskEvent]:
         if self._ttl is None:
             return list(buf.events)
         cutoff = time.time() - self._ttl
         return [e for e in buf.events if e.ts >= cutoff]
 
     # ------------------------------------------------------------------------ interface
-    async def append(self, user_id: str, event: str, data: Dict[str, Any]) -> int:
+    async def append(self, user_id: str, event: str, data: dict[str, Any]) -> int:
         async with self._lock:
             if self._closed:
                 return 0
@@ -217,13 +224,13 @@ class InMemoryTaskEventLog(TaskEventLog):
                 # Unknown user: nothing buffered. A client that remembers a seq lost it (restart).
                 return ReplayResult(gap=after_seq > 0, latest_seq=0)
             if after_seq > buf.seq:
-                return ReplayResult(gap=True, latest_seq=latest)        # seq space was reset
+                return ReplayResult(gap=True, latest_seq=latest)  # seq space was reset
             live = self._live(buf)
             if after_seq == buf.seq:
-                return ReplayResult(latest_seq=latest)                  # fully caught up
+                return ReplayResult(latest_seq=latest)  # fully caught up
             oldest = live[0].seq if live else buf.seq + 1
             if after_seq < oldest - 1:
-                return ReplayResult(gap=True, latest_seq=latest)        # rolled off the ring / expired
+                return ReplayResult(gap=True, latest_seq=latest)  # rolled off the ring / expired
             return ReplayResult(events=[e for e in live if e.seq > after_seq], latest_seq=latest)
 
     async def subscribe(self, user_id: str) -> LogSubscription:
@@ -245,7 +252,7 @@ class InMemoryTaskEventLog(TaskEventLog):
         self._users.clear()
 
     # introspection for the resource monitor / tests
-    def stats(self) -> Dict[str, int]:
+    def stats(self) -> dict[str, int]:
         return {
             "users": len(self._users),
             "events": sum(len(b.events) for b in self._users.values()),
@@ -255,16 +262,17 @@ class InMemoryTaskEventLog(TaskEventLog):
 
 # --------------------------------------------------------------------------- JetStream
 
+
 class _JsSubscription(LogSubscription):
     def __init__(self, sub: Any) -> None:
         self._sub, self._closed = sub, False
 
-    async def get(self, timeout: float) -> Optional[UserTaskEvent]:
+    async def get(self, timeout: float) -> UserTaskEvent | None:
         if self._closed:
             return None
         try:
             msg = await self._sub.next_msg(timeout=timeout)
-        except Exception:                         # timeout / closed
+        except Exception:  # noqa: BLE001 - next_msg raises a library timeout/closed error: no message
             return None
         return JetStreamTaskEventLog.decode(msg)
 
@@ -272,10 +280,8 @@ class _JsSubscription(LogSubscription):
         if self._closed:
             return
         self._closed = True
-        try:
+        with contextlib.suppress(Exception):
             await self._sub.unsubscribe()
-        except Exception:
-            pass
 
 
 class JetStreamTaskEventLog(TaskEventLog):
@@ -294,23 +300,27 @@ class JetStreamTaskEventLog(TaskEventLog):
     Appends for one user are serialized in-process so ``prev`` is exact for a single instance.
     """
 
-    def __init__(self, config: JetStreamLogConfig, servers: List[str]) -> None:
+    def __init__(self, config: JetStreamLogConfig, servers: list[str]) -> None:
         self._cfg = config
         self._servers = servers
         self._nc: Any = None
         self._js: Any = None
-        self._last: "OrderedDict[str, int]" = OrderedDict()      # user -> last seq we published
-        self._locks: "OrderedDict[str, asyncio.Lock]" = OrderedDict()
+        self._last: OrderedDict[str, int] = OrderedDict()  # user -> last seq we published
+        self._locks: OrderedDict[str, asyncio.Lock] = OrderedDict()
         self._subs: set[_JsSubscription] = set()
 
     # ---------------------------------------------------------------------- lifecycle
     async def start(self) -> None:
-        import nats                                     # optional dependency path
+        import nats  # optional dependency path
         from nats.js.api import RetentionPolicy, StorageType, StreamConfig
 
         self._nc = await asyncio.wait_for(
-            nats.connect(self._servers, connect_timeout=self._cfg.connect_timeout_seconds,
-                         max_reconnect_attempts=3, name="pai-task-events"),
+            nats.connect(
+                self._servers,
+                connect_timeout=self._cfg.connect_timeout_seconds,
+                max_reconnect_attempts=3,
+                name="pai-task-events",
+            ),
             timeout=self._cfg.connect_timeout_seconds + 1.0,
         )
         self._js = self._nc.jetstream()
@@ -324,10 +334,9 @@ class JetStreamTaskEventLog(TaskEventLog):
         )
         try:
             await self._js.add_stream(wanted)
-        except Exception:
-            await self._js.update_stream(wanted)       # exists with other limits: align them
-        logger.info("Task event log: JetStream stream '{}' ready ({})",
-                    self._cfg.stream, ", ".join(self._servers))
+        except Exception:  # noqa: BLE001 - stream exists with other limits: align them
+            await self._js.update_stream(wanted)  # exists with other limits: align them
+        logger.info("Task event log: JetStream stream '{}' ready ({})", self._cfg.stream, ", ".join(self._servers))
 
     async def close(self) -> None:
         for s in list(self._subs):
@@ -335,41 +344,44 @@ class JetStreamTaskEventLog(TaskEventLog):
         if self._nc is not None:
             try:
                 await asyncio.wait_for(self._nc.drain(), timeout=3.0)
-            except Exception:
-                try:
+            except Exception:  # noqa: BLE001 - drain failed or timed out: fall back to a plain close
+                with contextlib.suppress(Exception):
                     await self._nc.close()
-                except Exception:
-                    pass
             self._nc = self._js = None
 
     # ------------------------------------------------------------------------ helpers
     def _subject(self, user_id: str) -> str:
-        safe = "".join(c if (c.isalnum() or c in "-_") else "_" for c in user_id)   # no '.', '*', '>' in a token
+        safe = "".join(c if (c.isalnum() or c in "-_") else "_" for c in user_id)  # no '.', '*', '>' in a token
         return f"{self._cfg.subject_prefix}.{safe}"
 
     @staticmethod
-    def decode(msg: Any) -> Optional[UserTaskEvent]:
+    def decode(msg: Any) -> UserTaskEvent | None:
         try:
             body = json.loads(msg.data.decode("utf-8"))
-            return UserTaskEvent(seq=msg.metadata.sequence.stream, user_id=body["user_id"],
-                                 event=body["event"], data=body.get("data") or {},
-                                 ts=body.get("ts") or time.time())
-        except Exception as exc:
+            return UserTaskEvent(
+                seq=msg.metadata.sequence.stream,
+                user_id=body["user_id"],
+                event=body["event"],
+                data=body.get("data") or {},
+                ts=body.get("ts") or time.time(),
+            )
+        except Exception as exc:  # noqa: BLE001 - a bad message is skipped and logged
             logger.warning("task event log: undecodable message skipped: {}", exc)
             return None
 
     @staticmethod
-    def _prev_of(msg: Any) -> Optional[int]:
+    def _prev_of(msg: Any) -> int | None:
         try:
-            return json.loads(msg.data.decode("utf-8")).get("prev")
-        except Exception:
+            prev: int | None = json.loads(msg.data.decode("utf-8")).get("prev")
+            return prev
+        except Exception:  # noqa: BLE001 - undecodable message has no previous sequence
             return None
 
     def _lock(self, user_id: str) -> asyncio.Lock:
         lock = self._locks.get(user_id)
         if lock is None:
             lock = self._locks[user_id] = asyncio.Lock()
-            while len(self._locks) > 10_000:
+            while len(self._locks) > _MAX_TRACKED_USERS:
                 self._locks.popitem(last=False)
         else:
             self._locks.move_to_end(user_id)
@@ -380,20 +392,21 @@ class JetStreamTaskEventLog(TaskEventLog):
         try:
             msg = await self._js.get_last_msg(self._cfg.stream, self._subject(user_id))
             return int(msg.seq)
-        except Exception:                                  # NotFound: no events yet
+        except Exception:  # noqa: BLE001 - NotFound (no events yet) and any lookup error mean 0
             return 0
 
-    async def append(self, user_id: str, event: str, data: Dict[str, Any]) -> int:
+    async def append(self, user_id: str, event: str, data: dict[str, Any]) -> int:
         async with self._lock(user_id):
             prev = self._last.get(user_id)
             if prev is None:
                 prev = await self.latest_seq(user_id) or None
-            payload = json.dumps({"user_id": user_id, "event": event, "data": data,
-                                  "ts": time.time(), "prev": prev}, default=str).encode("utf-8")
+            payload = json.dumps(
+                {"user_id": user_id, "event": event, "data": data, "ts": time.time(), "prev": prev}, default=str
+            ).encode("utf-8")
             ack = await self._js.publish(self._subject(user_id), payload)
             self._last[user_id] = ack.seq
             self._last.move_to_end(user_id)
-            while len(self._last) > 10_000:
+            while len(self._last) > _MAX_TRACKED_USERS:
                 self._last.popitem(last=False)
             return int(ack.seq)
 
@@ -402,22 +415,21 @@ class JetStreamTaskEventLog(TaskEventLog):
 
         latest = await self.latest_seq(user_id)
         if after_seq > latest:
-            return ReplayResult(gap=True, latest_seq=latest)        # stream was recreated / wrong id
+            return ReplayResult(gap=True, latest_seq=latest)  # stream was recreated / wrong id
         if after_seq == latest:
             return ReplayResult(latest_seq=latest)
         sub = await self._js.subscribe(
             self._subject(user_id),
-            config=ConsumerConfig(deliver_policy=DeliverPolicy.BY_START_SEQUENCE,
-                                  opt_start_seq=after_seq + 1),
+            config=ConsumerConfig(deliver_policy=DeliverPolicy.BY_START_SEQUENCE, opt_start_seq=after_seq + 1),
             ordered_consumer=True,
         )
-        events: List[UserTaskEvent] = []
-        first_prev_ok: Optional[bool] = None
+        events: list[UserTaskEvent] = []
+        first_prev_ok: bool | None = None
         try:
             while True:
                 try:
                     msg = await sub.next_msg(timeout=2.0)
-                except Exception:
+                except Exception:  # noqa: BLE001 - timeout or closed subscription ends the replay
                     break
                 seq = msg.metadata.sequence.stream
                 if first_prev_ok is None:
@@ -432,10 +444,8 @@ class JetStreamTaskEventLog(TaskEventLog):
                 if seq >= latest:
                     break
         finally:
-            try:
+            with contextlib.suppress(Exception):
                 await sub.unsubscribe()
-            except Exception:
-                pass
         return ReplayResult(events=events, latest_seq=latest)
 
     async def subscribe(self, user_id: str) -> LogSubscription:
@@ -452,11 +462,14 @@ class JetStreamTaskEventLog(TaskEventLog):
 
 # ----------------------------------------------------------------------------- factory
 
-async def build_task_event_log(config: TaskEventsConfig, nats_servers: List[str]) -> TaskEventLog:
+
+async def build_task_event_log(config: TaskEventsConfig, nats_servers: list[str]) -> TaskEventLog:
     """The configured log; falls back to memory (with a warning) if JetStream is unreachable."""
     memory = InMemoryTaskEventLog(
-        buffer_size=config.buffer_size, max_users=config.max_users,
-        ttl_seconds=config.ttl_seconds, subscriber_queue=config.subscriber_queue,
+        buffer_size=config.buffer_size,
+        max_users=config.max_users,
+        ttl_seconds=config.ttl_seconds,
+        subscriber_queue=config.subscriber_queue,
     )
     if config.backend.value != "jetstream":
         return memory
@@ -464,11 +477,13 @@ async def build_task_event_log(config: TaskEventsConfig, nats_servers: List[str]
     try:
         await js.start()
         return js
-    except Exception as exc:
-        logger.warning("Task event log: JetStream unavailable ({}: {}) — using the in-memory log "
-                       "(events will not survive a restart)", type(exc).__name__, exc)
-        try:
+    except Exception as exc:  # noqa: BLE001 - any connect failure falls back to memory, logged
+        logger.warning(
+            "Task event log: JetStream unavailable ({}: {}) — using the in-memory log "
+            "(events will not survive a restart)",
+            type(exc).__name__,
+            exc,
+        )
+        with contextlib.suppress(Exception):
             await js.close()
-        except Exception:
-            pass
         return memory

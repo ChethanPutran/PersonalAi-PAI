@@ -1,9 +1,13 @@
+"""Enums naming the supported LLM providers and models."""
 
-from enum import Enum, StrEnum
+from __future__ import annotations
+
+from enum import StrEnum
 
 
 class LLMProviderName(StrEnum):
     """Enumeration of supported LLM providers."""
+
     OPENAI = "openai"
     GEMINI = "gemini"
     OPENROUTER = "openrouter"
@@ -11,8 +15,10 @@ class LLMProviderName(StrEnum):
     KIMI = "kimi"
     LOCAL = "local"
 
+
 class LLMModel(StrEnum):
     """Enumeration of supported LLM models."""
+
     GEMINI_3_5_FLASH = "gemini-3.5-flash"
     GEMINI_4_0 = "gemini-4.0"
     GPT_3_5_TURBO = "gpt-3.5-turbo"
@@ -22,7 +28,7 @@ class LLMModel(StrEnum):
     OPENROUTER_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 
     @classmethod
-    def _missing_(cls, value):
+    def _missing_(cls, value: object) -> LLMModel | None:
         """Gateways (OpenRouter, AIRouter) serve hundreds of models that change weekly, so any non-empty
         model id is accepted and behaves like a member: a real str whose `.value`/`.name`/str()/f-string/JSON
         form is the id itself (equal to, and hashing like, the plain string)."""
@@ -31,10 +37,10 @@ class LLMModel(StrEnum):
         return None
 
 
-_DYNAMIC: dict = {}
+_DYNAMIC: dict[str, LLMModel] = {}
 
 
-def _dynamic_model(cls, value: str):
+def _dynamic_model(cls: type[LLMModel], value: str) -> LLMModel:
     member = _DYNAMIC.get(value)
     if member is None:
         member = str.__new__(cls, value)

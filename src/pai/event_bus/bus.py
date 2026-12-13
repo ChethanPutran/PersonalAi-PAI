@@ -1,3 +1,5 @@
+"""In-process async pub/sub event bus with an optional NATS transport for cross-process delivery."""
+
 from __future__ import annotations
 
 import asyncio
@@ -6,15 +8,10 @@ import json
 import logging
 import time
 from collections import defaultdict
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import (
     Any,
-    Awaitable,
-    Callable,
-    Dict,
-    List,
-    Optional,
-    Union,
 )
 from uuid import uuid4
 
@@ -23,16 +20,15 @@ from nats.aio.client import Client as NATSClient
 from nats.errors import Error as NATSError
 
 from pai.config.models.event_bus import EventBusConfig
-from pai.event_bus.events import Event, EventResponse, EventType
+from pai.event_bus.events import Event, EventType
 from pai.observability.tracer import current_span_id, current_trace_id, get_tracer
-
 
 logger = logging.getLogger(__name__)
 
 
 EventHandler = Callable[
     [Event],
-    Union[Awaitable[None], None],
+    Awaitable[None] | None,
 ]
 
 
@@ -74,31 +70,30 @@ class EventBus:
     """
 
     def __init__(
-        self,config: EventBusConfig,
-    ):
+        self,
+        config: EventBusConfig,
+    ) -> None:
         self.config = config
-        self.nc: Optional[NATSClient] = None
+        self.nc: NATSClient | None = None
 
-        self._event_queue: asyncio.Queue[Event] = asyncio.Queue(
-            maxsize=config.max_queue_size
-        )
+        self._event_queue: asyncio.Queue[Event] = asyncio.Queue(maxsize=config.max_queue_size)
 
-        self._subscriptions: Dict[
+        self._subscriptions: dict[
             str,
-            Dict[str, Subscription],
+            dict[str, Subscription],
         ] = defaultdict(dict)
 
-        self._worker_task: Optional[asyncio.Task] = None
+        self._worker_task: asyncio.Task[None] | None = None
 
         self._running = False
         self._initialized = False
 
-        self._response_queues: Dict[
+        self._response_queues: dict[
             str,
             asyncio.Queue[Event],
         ] = {}
 
-        self._nats_subscription = None
+        self._nats_subscription: Any = None
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -140,11 +135,7 @@ class EventBus:
                 self.config.nats.url,
             )
 
-        except (
-            NATSError,
-            OSError,
-            asyncio.TimeoutError,
-        ) as exc:
+        except (TimeoutError, NATSError, OSError) as exc:
             self.nc = None
 
             logger.warning(
@@ -211,10 +202,10 @@ class EventBus:
     async def publish(
         self,
         event_type: EventType,
-        data: Optional[Dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
         *,
-        source: Optional[str] = None,
-        correlation_id: Optional[str] = None,
+        source: str | None = None,
+        correlation_id: str | None = None,
         distributed: bool = True,
     ) -> str:
         """
@@ -239,7 +230,7 @@ class EventBus:
         event = Event(
             event_type=event_type,
             data=data or {},
-            source=source ,
+            source=source,
             correlation_id=correlation_id,
         )
         trace_id = current_trace_id()
@@ -248,10 +239,7 @@ class EventBus:
 
         await self._enqueue_local(event)
 
-        if (
-            distributed
-            and self.nc is not None
-        ):
+        if distributed and self.nc is not None:
             await self._publish_nats(event)
 
         logger.debug(
@@ -308,11 +296,7 @@ class EventBus:
             *             -> all events
         """
 
-        pattern = (
-            event_type.value
-            if isinstance(event_type, EventType)
-            else event_type
-        )
+        pattern = event_type.value if isinstance(event_type, EventType) else event_type
 
         if not isinstance(pattern, str) or not pattern:
             raise ValueError("event_type must be a non-empty string")
@@ -341,7 +325,6 @@ class EventBus:
         """Remove a subscription by ID."""
 
         for event_type, subscriptions in self._subscriptions.items():
-
             if subscription_id in subscriptions:
                 del subscriptions[subscription_id]
 
@@ -368,7 +351,6 @@ class EventBus:
         """Background local event dispatcher."""
 
         while self._running:
-
             try:
                 event = await self._event_queue.get()
 
@@ -381,9 +363,7 @@ class EventBus:
                 break
 
             except Exception:
-                logger.exception(
-                    "Unexpected EventBus processing error"
-                )
+                logger.exception("Unexpected EventBus processing error")
 
     async def _dispatch(self, event: Event) -> None:
         """Dispatch one event to matching subscribers."""
@@ -409,7 +389,6 @@ class EventBus:
         )
 
         for result in results:
-
             if isinstance(result, Exception):
                 logger.error(
                     "Event handler failed: %s",
@@ -418,9 +397,7 @@ class EventBus:
 
         # Request/response support.
         if event.correlation_id:
-            response_queue = self._response_queues.get(
-                event.correlation_id
-            )
+            response_queue = self._response_queues.get(event.correlation_id)
 
             if response_queue:
                 await response_queue.put(event)
@@ -428,10 +405,10 @@ class EventBus:
     def _get_handlers(
         self,
         event_type: str,
-    ) -> List[Subscription]:
+    ) -> list[Subscription]:
         """Return exact and wildcard matching handlers."""
 
-        handlers: Dict[str, Subscription] = {}
+        handlers: dict[str, Subscription] = {}
 
         # Exact match.
         handlers.update(self._subscriptions.get(event_type, {}))
@@ -448,12 +425,9 @@ class EventBus:
         for i in range(1, len(parts)):
             wildcard = ".".join(parts[:i]) + ".*"
 
-            handlers.update(
-                self._subscriptions.get(wildcard, {})
-            )
+            handlers.update(self._subscriptions.get(wildcard, {}))
 
         return list(handlers.values())
-
 
     async def _safe_call_handler(
         self,
@@ -463,9 +437,8 @@ class EventBus:
         """Execute a handler without allowing failures to kill dispatch."""
 
         started = time.time()
-        error: Optional[str] = None
+        error: str | None = None
         try:
-
             result = subscription.handler(event)
 
             if inspect.isawaitable(result):
@@ -484,7 +457,7 @@ class EventBus:
     SLOW_HANDLER_MS = 250.0
     SLOW_QUEUE_MS = 1000.0
 
-    def _trace_handler(self, subscription: Subscription, event: Event, started: float, error: Optional[str]) -> None:
+    def _trace_handler(self, subscription: Subscription, event: Event, started: float, error: str | None) -> None:
         """Record a handler that failed, ran slowly, or whose event sat in the queue, under the span that published it."""
         if event.trace is None:
             return
@@ -496,10 +469,20 @@ class EventBus:
         handler = subscription.handler
         trace_id, parent_id = event.trace
         get_tracer().record_span(
-            trace_id, "event_bus.handler", start=started, end=end, parent_span_id=parent_id, error=error,
-            attributes={"event_type": str(event.event_type), "handler": getattr(handler, "__qualname__", type(handler).__name__),
-                        "subscription_id": subscription.subscription_id, "queue_wait_ms": round(waited_ms, 1),
-                        "reason": "failed" if error else "slow" if duration_ms >= self.SLOW_HANDLER_MS else "queued"})
+            trace_id,
+            "event_bus.handler",
+            start=started,
+            end=end,
+            parent_span_id=parent_id,
+            error=error,
+            attributes={
+                "event_type": str(event.event_type),
+                "handler": getattr(handler, "__qualname__", type(handler).__name__),
+                "subscription_id": subscription.subscription_id,
+                "queue_wait_ms": round(waited_ms, 1),
+                "reason": "failed" if error else "slow" if duration_ms >= self.SLOW_HANDLER_MS else "queued",
+            },
+        )
 
     # ------------------------------------------------------------------
     # NATS
@@ -511,11 +494,9 @@ class EventBus:
         if self.nc is None:
             return
 
-        async def message_handler(msg) -> None:
+        async def message_handler(msg: Any) -> None:
             try:
-                payload = json.loads(
-                    msg.data.decode("utf-8")
-                )
+                payload = json.loads(msg.data.decode("utf-8"))
 
                 event = Event.from_dict(payload)
 
@@ -526,9 +507,7 @@ class EventBus:
                 await self._enqueue_local(event)
 
             except Exception:
-                logger.exception(
-                    "Failed to process NATS event"
-                )
+                logger.exception("Failed to process NATS event")
 
         self._nats_subscription = await self.nc.subscribe(
             ">",
@@ -544,12 +523,12 @@ class EventBus:
     async def emit_and_wait(
         self,
         event_type: EventType,
-        data: Optional[Dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
         *,
-        source: Optional[str] = None,
+        source: str | None = None,
         timeout: float = 5.0,
         distributed: bool = True,
-    ) -> List[Event]:
+    ) -> list[Event]:
         """
         Publish an event and collect responses sharing its correlation ID.
 
@@ -570,7 +549,6 @@ class EventBus:
         self._response_queues[correlation_id] = response_queue
 
         try:
-
             await self.publish(
                 event_type,
                 data,
@@ -579,17 +557,16 @@ class EventBus:
                 distributed=distributed,
             )
 
-            responses: List[Event] = []
+            responses: list[Event] = []
 
             while True:
-
                 try:
                     response = await asyncio.wait_for(
                         response_queue.get(),
                         timeout=timeout,
                     )
 
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     break
 
                 responses.append(response)
