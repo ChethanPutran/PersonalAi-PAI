@@ -53,6 +53,16 @@ def decode_device_token(token: Optional[str]) -> Optional[Tuple[str, str]]:
     return (user_id, device_id) if user_id and device_id else None
 
 
+def device_token_issued_at(token: Optional[str]) -> int:
+    """The ``iat`` (epoch seconds) of a device token that :func:`decode_device_token` accepted, else 0 (so it counts
+    as issued before any revocation). Never raises."""
+    try:
+        claims = jwt.decode(token or "", _auth._signing_secret(), algorithms=[_auth.JWT_ALGORITHM])
+        return int(claims.get("iat") or 0)
+    except (jwt.InvalidTokenError, TypeError, ValueError):
+        return 0
+
+
 # ---- enrollment secrets ---------------------------------------------------------------------------------
 
 def new_enrollment_secret() -> str:

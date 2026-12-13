@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from loguru import logger
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import uuid4
 
@@ -24,11 +25,13 @@ from pai.devices.models import (
     DeviceType,
 )
 from pai.devices.registry import DeviceRegistry
+from pai.security.tokens.device_revocation import DeviceTokenGuard
 from pai.devices.utils import _normalize_status, _device_summary
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.observability import frames as frame_trace
 from pai.observability.tracer import get_tracer, set_attribute_once
+from pai.storage.models import DeviceRevocationModel
 from pai.storage.repositories.device import DeviceRepository
 from pai.common.manager import Manager
 
@@ -67,6 +70,9 @@ class DeviceManager(Manager):
         self._config = config
         self._prune_task: Optional[asyncio.Task] = None
         self.resource_service: Any = None        # DeviceResourceService (set by app_context): told when a device is deleted
+        # A device credential is valid only while its device exists and is its user's, and was issued after the
+        # device's last deletion (ISS-0015).
+        self.token_guard = DeviceTokenGuard(self._token_state)
 
     def on_activity(self, hook: Callable[[str], None]) -> None:
         """Call ``hook(device_id)`` whenever work is sent to a device (the managed-server idle timer listens)."""
@@ -622,7 +628,23 @@ class DeviceManager(Manager):
             })
             span.set_attribute("removed", removed)
             self._invalidate_router(user_id)
+            await self._revoke_tokens(device_id)         # tokens issued up to now stop working, also on a re-registration
             return removed
+
+    async def _revoke_tokens(self, device_id: str) -> None:
+        """Record the deletion time of ``device_id`` (every device token issued before it is dead) and drop what the
+        guard remembers. Rows older than the longest token lifetime are pruned here too."""
+        if self._session_factory is not None:
+            try:
+                async def _do(session: AsyncSession):
+                    now = datetime.now(timezone.utc)
+                    await session.merge(DeviceRevocationModel(device_id=device_id, revoked_at=now))
+                    await session.execute(delete(DeviceRevocationModel).where(
+                        DeviceRevocationModel.revoked_at < now - timedelta(days=8)))
+                await self._with_session(_do)
+            except Exception as exc:                     # the device is gone either way; say so loudly
+                logger.error("Could not record the revocation of device {}: {}", device_id, exc)
+        self.token_guard.forget(device_id)
 
     # ------------------------------------------------------------------
     # Lookup
@@ -630,6 +652,30 @@ class DeviceManager(Manager):
 
     async def get(self, device_id: str) -> Optional[DeviceInfo]:
         return await self.registry.get(device_id)
+
+    async def _token_state(self, device_id: str) -> tuple[Optional[str], int]:
+        """``(owner or None, revoked-at epoch seconds or 0)`` for the token guard. The registry first for the owner,
+        then the database (the registry is filled lazily after a restart). Raises when the database cannot be asked."""
+        info = await self.registry.get(device_id)
+        owner = (getattr(info, "user_id", None) or None) if info is not None else None
+        if self._session_factory is None:
+            return owner, 0
+
+        async def _do(session: AsyncSession):
+            row = None if owner is not None else await DeviceRepository(session).get(device_id)
+            revoked = await session.get(DeviceRevocationModel, device_id)
+            return row, revoked
+
+        row, revoked = await self._with_session(_do)
+        if owner is None and row is not None:
+            owner = getattr(row, "user_id", None) or None
+        at = revoked.revoked_at if revoked is not None else None
+        if at is not None and at.tzinfo is None:                 # SQLite returns naive datetimes: they are UTC
+            at = at.replace(tzinfo=timezone.utc)
+        return owner, int(at.timestamp()) if at is not None else 0
+
+    async def token_is_current(self, user_id: str, device_id: str, issued_at: int, *, allow_unregistered: bool = False) -> bool:
+        return await self.token_guard.is_current(user_id, device_id, issued_at, allow_unregistered=allow_unregistered)
 
     async def require(self, device_id: str) -> DeviceInfo:
         return await self.registry.require(device_id)

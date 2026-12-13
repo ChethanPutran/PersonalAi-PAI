@@ -137,3 +137,47 @@ def test_refresh_refused_for_a_device_that_never_existed(world):
     _, client, uid, _, _, _ = world
     tok = create_device_token(uid, "never-registered")
     assert client.post(f"{API}/devices/token/refresh", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+
+
+def _register(client, headers, device_id):
+    return client.post(f"{API}/devices/register", json={"device": DEVICE, "device_id": device_id}, headers=headers)
+
+
+def test_a_deleted_devices_token_stops_working_at_once_and_stays_dead(world):
+    import time
+    app, client, uid, alice, _, _ = world
+    assert _register(client, alice, "dev-revoked").status_code == 200
+    tok = enroll(client, mint(app, client, uid, "dev-revoked")).json()["access_token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    assert client.get(f"{API}/devices/dev-revoked/remote-access", headers=h).status_code == 200
+    assert client.delete(f"{API}/devices/dev-revoked", headers=alice).status_code == 204
+
+    r = client.get(f"{API}/devices/dev-revoked/remote-access", headers=h)
+    assert r.status_code == 401 and r.json()["code"] == "device_revoked"
+    assert _register(client, h, "dev-revoked").status_code == 401           # it cannot bring itself back
+    assert _register(client, alice, "dev-revoked").status_code == 200       # the owner re-registers the device ...
+    assert client.get(f"{API}/devices/dev-revoked/remote-access", headers=h).status_code == 401   # ... the old token stays dead
+    with client.websocket_connect(f"{API}/devices/dev-revoked/ws?token={tok}") as ws:
+        assert ws.receive_json()["code"] == "invalid_token"
+
+    time.sleep(1.1)                                                         # a new enrollment issues a later token
+    new = enroll(client, mint(app, client, uid, "dev-revoked")).json()["access_token"]
+    assert client.get(f"{API}/devices/dev-revoked/remote-access", headers={"Authorization": f"Bearer {new}"}).status_code == 200
+
+
+def test_a_device_token_for_a_device_that_does_not_exist_yet_may_only_register(world):
+    app, client, uid, _, _, _ = world
+    tok = enroll(client, mint(app, client, uid, "dev-new")).json()["access_token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    r = client.get(f"{API}/devices/dev-new/remote-access", headers=h)
+    assert r.status_code == 401 and r.json()["code"] == "device_revoked"
+    assert _register(client, h, "dev-new").status_code == 200
+    assert client.get(f"{API}/devices/dev-new/remote-access", headers=h).status_code == 200
+
+
+def test_a_device_token_of_another_users_device_is_refused(world):
+    app, client, uid, alice, mallory_id, mallory = world
+    assert _register(client, mallory, "dev-mallory").status_code == 200
+    tok = create_device_token(uid, "dev-mallory")                           # signed for alice, device is mallory's
+    r = client.get(f"{API}/devices/dev-mallory/remote-access", headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 401 and r.json()["code"] == "device_revoked"
