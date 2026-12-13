@@ -79,6 +79,10 @@ async def test_real_app_shutdown_leaves_nothing_behind_and_inflight_tasks_stay_r
             parameters={"type": "object", "properties": {"seconds": {"type": "number"}}}))
         orch.capability_router.invalidate()
 
+        from pai.storage.models import UserModel         # a login token needs its account (F-SEC-A7)
+        async with app.state.context.database.session() as _db:
+            _db.add(UserModel(id="leak-user", email="leak@example.com", hashed_password="x"))
+            await _db.commit()
         token = create_access_token("leak-user")
         auth = {"Authorization": f"Bearer {token}"}
 
