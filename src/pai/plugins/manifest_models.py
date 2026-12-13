@@ -241,6 +241,10 @@ class CapabilitySpec(BaseModel):
     # The capability needs a GPU: where `orchestration.resource_routing` is `on`, devices that report a free GPU are
     # preferred and devices that report none are penalized (never excluded). False = not declared.
     needsGpu: bool = False
+    # Free memory (MiB) the capability needs to run well: where `orchestration.resource_routing` is `on`, a device whose
+    # latest report shows less available memory is penalized (never excluded); a device that reported nothing is unknown,
+    # not worse. None = not declared.
+    minMemoryMb: Optional[int] = Field(default=None, ge=1, le=1048576)
     parameters: ParametersSchema = Field(default_factory=ParametersSchema)
 
     @model_validator(mode="before")

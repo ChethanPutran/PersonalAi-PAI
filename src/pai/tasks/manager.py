@@ -239,10 +239,17 @@ class TaskManager(Manager):
 
     @staticmethod
     def _gpu_hint(capability: Optional[str], manifest: Any) -> Dict[str, Any]:
-        """``{"needs_gpu": True}`` for a capability whose manifest declares ``needsGpu``, else nothing (so a selector that
-        does not know the argument is never handed it)."""
+        """The resource hints a capability's manifest declares, as selector arguments: ``needs_gpu`` for ``needsGpu`` and
+        ``min_memory_mb`` for ``minMemoryMb``. Only what is declared is returned, so a selector that does not know an
+        argument is never handed it."""
         spec = manifest.get_capability(capability) if manifest is not None and capability else None
-        return {"needs_gpu": True} if spec is not None and getattr(spec, "needsGpu", False) is True else {}
+        hints: Dict[str, Any] = {}
+        if spec is not None and getattr(spec, "needsGpu", False) is True:
+            hints["needs_gpu"] = True
+        mem = getattr(spec, "minMemoryMb", None) if spec is not None else None
+        if isinstance(mem, int) and not isinstance(mem, bool) and mem > 0:
+            hints["min_memory_mb"] = mem
+        return hints
 
     @staticmethod
     def contract_for(capability: Optional[str], manifest: Any = None) -> Dict[str, Any]:

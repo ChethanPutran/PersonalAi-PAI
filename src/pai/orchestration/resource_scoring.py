@@ -26,6 +26,8 @@ WEIGHTS: Dict[str, float] = {
     "gpu_present": 20.0,  # a GPU is reported
     "gpu": 25.0,          # headroom around 50% busy on the least busy GPU
     "no_gpu": 60.0,       # data says the device has no GPU at all
+    # Only for a capability that declares minMemoryMb:
+    "memory_short": 50.0,  # the device reports less available memory than the capability needs
 }
 BATTERY_LOW_PCT = 20.0
 #: A pick this many points better than the router's pick, while the router's pick carries a penalty, is a "stressed choice".
@@ -48,7 +50,8 @@ class Scored:
 
 
 def score_device(device_id: str, sample: Optional[Dict[str, Any]], in_flight: int = 0, is_requester: bool = False,
-                 weights: Optional[Dict[str, float]] = None, needs_gpu: bool = False) -> Scored:
+                 weights: Optional[Dict[str, float]] = None, needs_gpu: bool = False,
+                 min_memory_mb: Optional[int] = None) -> Scored:
     """Score one device. ``sample`` is the service's ``latest()`` (sanitized, with ``stale``) or None."""
     w = {**WEIGHTS, **(weights or {})}
     reasons: List[Tuple[str, float]] = []
@@ -77,6 +80,8 @@ def score_device(device_id: str, sample: Optional[Dict[str, Any]], in_flight: in
             reasons.append(("metered", -w["metered"]))
         if n.get("rtt_ms") is not None:
             reasons.append(("rtt_high", -w["rtt"] * min(n["rtt_ms"] / 2000.0, 1.0)))
+        if min_memory_mb and m.get("available") is not None and m["available"] < min_memory_mb * 1024 * 1024:
+            reasons.append(("memory_short", -w["memory_short"]))   # reports less free memory than the capability needs
         if needs_gpu:
             gpus = sample.get("gpus") or []
             if gpus:
@@ -96,13 +101,15 @@ def score_device(device_id: str, sample: Optional[Dict[str, Any]], in_flight: in
 
 def score_candidates(device_ids: Sequence[str], samples: Dict[str, Optional[Dict[str, Any]]],
                      in_flight: Dict[str, int], requester: Optional[str] = None,
-                     weights: Optional[Dict[str, float]] = None, needs_gpu: bool = False) -> List[Scored]:
+                     weights: Optional[Dict[str, float]] = None, needs_gpu: bool = False,
+                     min_memory_mb: Optional[int] = None) -> List[Scored]:
     """Scores for each distinct device, best first (ties keep the router's order: ``sorted`` is stable)."""
     seen: List[str] = []
     for d in device_ids:
         if d not in seen:
             seen.append(d)
-    scored = [score_device(d, samples.get(d), in_flight.get(d, 0), d == requester, weights, needs_gpu) for d in seen]
+    scored = [score_device(d, samples.get(d), in_flight.get(d, 0), d == requester, weights, needs_gpu, min_memory_mb)
+              for d in seen]
     return sorted(scored, key=lambda s: -s.score)
 
 

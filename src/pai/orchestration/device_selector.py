@@ -57,6 +57,7 @@ class DeviceSelector(Lifecycle):
         targets: List[CapabilityTarget] = [],
         requester_device: Optional[str] = None,
         needs_gpu: bool = False,
+        min_memory_mb: Optional[int] = None,
     ) -> CapabilityTarget:
         """Choose a target for capability.
 
@@ -104,7 +105,7 @@ class DeviceSelector(Lifecycle):
             )
             span.set_attribute("candidate_count", len(targets))
             better = self._shadow(span, task_spec, capability, targets, chosen, preferred_device, requester_device,
-                                  needs_gpu)
+                                  needs_gpu, min_memory_mb)
             if better is not None:                 # resource_routing: on, and the figures clearly favour another target
                 chosen = better
 
@@ -134,7 +135,7 @@ class DeviceSelector(Lifecycle):
 
     def _shadow(self, span: Any, task_spec: Any, capability: str, targets: List[CapabilityTarget],
                 chosen: CapabilityTarget, preferred_device: Optional[str], requester_device: Optional[str],
-                needs_gpu: bool = False) -> Optional[CapabilityTarget]:
+                needs_gpu: bool = False, min_memory_mb: Optional[int] = None) -> Optional[CapabilityTarget]:
         """Score the candidates and record the scorer's pick beside the router's. Pure bookkeeping in ``shadow`` mode:
         any failure is swallowed and the caller's choice is never touched.
 
@@ -157,7 +158,7 @@ class DeviceSelector(Lifecycle):
             svc = self.resources
             samples = {d: (svc.latest(d) if svc is not None else None) for d in set(device_ids)}
             scored = score_candidates(device_ids, samples, {d: self._in_flight(d) for d in set(device_ids)},
-                                      requester_device, needs_gpu=needs_gpu)
+                                      requester_device, needs_gpu=needs_gpu, min_memory_mb=min_memory_mb)
             rec = self.shadow.record(str(getattr(task_spec, "id", "") or id(task_spec)), capability, scored,
                                      chosen.device_id)
             replacement = None
