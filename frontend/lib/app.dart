@@ -57,7 +57,8 @@ import 'device/device_registration.dart';
 import 'device/device_connection_service.dart';
 
 import 'chat/chat_service.dart';
-import 'chat/pending_prompt.dart';
+import 'chat/chat_handoff.dart';
+import 'home/home_overview.dart';
 
 import 'plugins/permission_reporter.dart';
 import 'plugins/plugin_manager.dart';
@@ -172,7 +173,10 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   String? _initError;
 
   /// Requests typed on Home, waiting for the Assistant screen to send them.
-  final PendingPrompt _pendingPrompt = PendingPrompt();
+  final ChatHandoff _handoff = ChatHandoff();
+
+  /// What Home lists besides its input; built once the services exist and dropped on sign-out.
+  HomeOverview? _homeOverview;
 
   int page = 0;
 
@@ -1249,6 +1253,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     _terminalApi = null;
     api.deviceId = null;
     _testTaskRunner = null;
+    _homeOverview?.dispose();
+    _homeOverview = null;
     _pluginManager = null;
     _dispatcher = null;
     _chatService = null;
@@ -1338,7 +1344,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _settingsService.removeListener(_onSettingsChanged);
-    _pendingPrompt.dispose();
+    _handoff.dispose();
+    _homeOverview?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _overlay?.stop();
     _stopDocumentIndexing();
@@ -1460,18 +1467,34 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     }
 
     // 5. Full app.
+    final homeOverview = _homeOverview ??= HomeOverview(
+      loadTasks: _taskService!.getTasks,
+      loadSessions: _chatService!.listSessions,
+      loadSchedules: _scheduleService!.list,
+      live: _taskEventStream,
+      deviceRepository: _deviceRepository,
+    )..start();
     final screens = <PaiTab, Widget>{
       PaiTab.home: HomeScreen(
+        overview: homeOverview,
         onSubmit: (text) {
-          _pendingPrompt.submit(text);
+          _handoff.submit(text);
           setState(() => page = PaiTab.chat.index);
         },
+        onOpenSession: (id) {
+          _handoff.openSession(id);
+          setState(() => page = PaiTab.chat.index);
+        },
+        onOpenTasks: () => setState(() => page = PaiTab.tasks.index),
+        onOpenDevices: () =>
+            setState(() => page = PaiTab.profile.index), // devices live in Settings until their own tab
+        onOpenSchedules: () => setState(() => page = PaiTab.reminders.index),
       ),
       PaiTab.chat: ChatScreen(
         service: _chatService!,
         deviceId: deviceId!,
         uploads: HttpDocumentUploadsApi(api),
-        pendingPrompt: _pendingPrompt,
+        handoff: _handoff,
       ),
       PaiTab.tasks: TasksScreen(service: _taskService!, live: _taskEventStream),
       PaiTab.agents: AgentsScreen(

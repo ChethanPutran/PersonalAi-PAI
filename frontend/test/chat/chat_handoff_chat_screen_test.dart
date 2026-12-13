@@ -1,10 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pai_mobile/chat/pending_prompt.dart';
+import 'package:pai_mobile/chat/chat_handoff.dart';
+import 'package:pai_mobile/models/chat.dart';
 import 'package:pai_mobile/ui/chat/chat_screen.dart';
 
 import '../ui/fakes.dart';
 import '../ui/golden_harness.dart';
+
+/// A chat service that can open one stored conversation.
+class _StoredChats extends FakeChatService {
+  final opened = <String>[];
+
+  @override
+  Future<void> setSessionId(String? id) async {}
+
+  @override
+  Future<ChatSessionDetail> loadSession(String id) async {
+    opened.add(id);
+    return ChatSessionDetail(
+      session: ChatSessionSummary(id: id, title: 'Trip plan', messageCount: 1),
+      messages: [
+        ChatMessage(id: 'm1', role: 'user', content: 'Where should we stay in Lisbon?', createdAt: DateTime(2030)),
+      ],
+    );
+  }
+}
 
 String _composer(WidgetTester t) => t.widget<TextField>(find.byType(TextField)).controller!.text;
 
@@ -14,9 +34,9 @@ Future<void> _letSendSettle(WidgetTester t) => t.pump(const Duration(seconds: 3)
 void main() {
   setUpAll(loadPaiFonts);
 
-  Future<PendingPrompt> open(WidgetTester t) async {
-    final prompt = PendingPrompt();
-    await pumpHud(t, ChatScreen(service: FakeChatService(), deviceId: 'dev', pendingPrompt: prompt));
+  Future<ChatHandoff> open(WidgetTester t) async {
+    final prompt = ChatHandoff();
+    await pumpHud(t, ChatScreen(service: FakeChatService(), deviceId: 'dev', handoff: prompt));
     await t.pump(const Duration(milliseconds: 100));
     return prompt;
   }
@@ -50,5 +70,18 @@ void main() {
     expect(prompt.hasPrompt, isTrue);
     expect(find.textContaining('second'), findsNothing);
     await _letSendSettle(t);
+  });
+
+  testWidgets('a conversation chosen on Home is opened, with its messages, without sending anything', (t) async {
+    final handoff = ChatHandoff();
+    final service = _StoredChats();
+    await pumpHud(t, ChatScreen(service: service, deviceId: 'dev', handoff: handoff));
+    await t.pump(const Duration(milliseconds: 100));
+    handoff.openSession('s9');
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    expect(service.opened, contains('s9'));
+    expect(find.textContaining('Where should we stay in Lisbon?'), findsOneWidget);
+    expect(handoff.hasSession, isFalse);
   });
 }
