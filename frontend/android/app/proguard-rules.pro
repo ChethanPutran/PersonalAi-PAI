@@ -15,3 +15,8 @@
 -keep class kotlinx.coroutines.** { *; }
 -dontwarn kotlin.**
 -dontwarn kotlinx.coroutines.**
+
+# Wake word and voice: the ONNX runtime's native library finds its Java classes by their real names through JNI, and
+# R8 renamed them in the first release APK (no ai.onnxruntime.* class survived under its own name). Keep them.
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
