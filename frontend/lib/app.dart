@@ -59,6 +59,7 @@ import 'device/device_connection_service.dart';
 import 'chat/chat_service.dart';
 import 'chat/chat_handoff.dart';
 import 'home/home_overview.dart';
+import 'home/plugin_availability.dart';
 
 import 'plugins/permission_reporter.dart';
 import 'plugins/plugin_manager.dart';
@@ -1489,6 +1490,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         onOpenTasks: () => setState(() => page = PaiTab.tasks.index),
         onOpenDevices: () => setState(() => page = PaiTab.devices.index),
         onOpenSchedules: () => setState(() => page = PaiTab.reminders.index),
+        availability: PluginAvailability(builtin: _builtinPlugins, manager: _pluginManager),
+        onOpenCapabilities: () => setState(() => page = PaiTab.plugins.index),
       ),
       PaiTab.chat: ChatScreen(
         service: _chatService!,
