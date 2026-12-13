@@ -54,6 +54,13 @@ Implemented by reading. No unit test covers `PushService`, `PushTokenRepository`
 7. `firebase-admin` credentials come only from the environment, outside the config schema (so not shown in the admin Settings editor; consistent with "secrets stay in `.env`").
 8. **Fixed (ISS-0222): push stayed disabled in Docker.** `FIREBASE_CREDENTIALS` in `.env` is a HOST path, but the backend runs in a container that did not mount the file, so `PushService` logged "FCM disabled" on every start. Both compose files now bind-mount `${FIREBASE_CREDENTIALS:-/dev/null}` read-only at `/run/secrets/pai_sak.json` (`create_host_path: false`, so a wrong path fails at `up`) and give the container `FIREBASE_CREDENTIALS=/run/secrets/pai_sak.json` (empty when unset = push disabled). The user only sets the host path in `.env`. Proof: after recreating `pai-backend` the log shows `FCM initialized from /run/secrets/pai_sak.json`; no automated test (compose wiring).
 
+**Duplicate suppression (ISS-0263).** `pai.notifications.push_service.collapse_key` names an event by its `type`, first subject id
+(`task_id`, `schedule_id`, `watch_id`, `plan_id`, `request_id`), `status`, title and body. `send` does not push the same key to the same
+tokens again within `dedup_window` (60 s); it answers the count already delivered so a caller does not fall back to another channel and
+send it twice. A failed send is not remembered. The key (hashed) is also the Android `collapse_key` and APNs `apns-collapse-id`, so a
+phone that was offline shows only the latest of a kind. In-memory per process (a restart forgets it). Tests:
+`tests/notifications/test_push_dedup.py`.
+
 ## 7. Tests
 
 None dedicated. Related: `tests/server/test_account_and_remote_access_api.py` (touches device deletion and tokens), `tests/transfer/test_transfer_service.py` (uses a fake notifier).
@@ -64,3 +71,5 @@ None dedicated. Related: `tests/server/test_account_and_remote_access_api.py` (t
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
 | 2026-12-12 | 1.1 | Compose mounts the Firebase credentials file into the backend container | ISS-0222: push disabled in Docker |
+| 2026-12-13 | 1.2 | `PushService.send` de-duplicates and sets a collapse key | ISS-0263 |
+
