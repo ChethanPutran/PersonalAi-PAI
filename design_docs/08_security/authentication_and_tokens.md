@@ -108,8 +108,7 @@ See section 4. Also: **device tokens are now revoked on device deletion (ISS-026
 (`security/tokens/device_revocation.py`) refuses a device token whose `iat` is at or before it, or whose device row is gone or belongs to another
 user. `AuthMiddleware` and the device WebSocket both ask it (revoked = 401 `device_revoked`; lookup failure = 503, fail closed), including
 `/devices/token/refresh`. `POST /devices/register` alone tolerates a not-yet-registered device (the enrollment bootstrap). A positive answer is
-cached 30 s; deletion forgets it at once. Still open: login tokens after account deletion or password change (F-SEC-A7), a separate signing key
-for device tokens, and re-checking a permission during a long run (ISS-0015 remainder).
+cached 30 s; deletion forgets it at once. **Login tokens now die with the account's credentials (F-SEC-A7, ISS-0272, 2026-12-13).** `users.tokens_valid_after` (epoch seconds) is set by a password change (`POST /account/password`) and an admin reset (`PATCH /system/users/{id}` with a password); `LoginTokenGuard` (`security/tokens/login_revocation.py`) refuses a login token whose `iat` is before it, or whose user row no longer exists (admin delete). `AuthMiddleware` (401 `login_revoked`) and the chat, agent and device WebSockets ask it; a lookup failure fails closed (middleware 401, WebSocket closed). A positive answer is cached 30 s; a change or deletion forgets it at once on this process. `decode_access_token` now also requires an `exp` claim. The password change hands back a fresh `access_token` so the caller keeps its own session (the web Settings page stores it); every other session must sign in again. Limits: an old token minted in the very second of the change survives (whole-second `iat`); with several server processes another process may honour the old token for up to 30 s (the cache); login cookies are not cleared. Still open: a separate signing key for device tokens, and re-checking a permission during a long run (ISS-0015 remainder).
 
 ## 11. Change History
 
@@ -117,6 +116,7 @@ for device tokens, and re-checking a permission during a long run (ISS-0015 rema
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-13 | 1.1 | Device-token revocation on device deletion | ISS-0262 |
+| 2026-12-13 | 1.2 | Login tokens revoked by password change and account deletion; `exp` required (F-SEC-A7) | ISS-0272 |
 
 ## 12. References
 

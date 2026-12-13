@@ -20,7 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pai.api.dependencies import get_current_user, get_db
 from pai.app_context import PAIAppContext, get_app_context
 from pai.devices.models import DeviceStatus
-from pai.security.tokens.auth import ahash_password, averify_password
+from pai.security.tokens.auth import ahash_password, averify_password, create_access_token
+from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now
 from pai.storage.models import UserModel
 from pai.storage.repositories.plugin import UserPluginRepository
 from pai.users.profile import Personalization, load_personalization
@@ -181,12 +182,15 @@ async def change_password(payload: PasswordChange, user_id: str = Depends(get_cu
     if payload.new_password == payload.current_password:
         raise HTTPException(422, "Choose a password different from the current one")
     user.hashed_password = await ahash_password(payload.new_password)
-    await session.flush()
+    revoke_before_now(user)                  # every login token issued before now dies (F-SEC-A7)
+    await session.commit()                   # committed BEFORE the cache is dropped, or a lookup in between re-caches the old value
+    login_guard_for(context).forget(user_id)
     try:                                                   # for the admin Events tab; never fails the change
         await context.orchestrator.event_bus.publish("user.password_changed", {"user_id": user_id}, distributed=False)
     except Exception:
         pass
-    return {"ok": True}
+    # The caller keeps its session with this fresh token; every other session has to sign in again.
+    return {"ok": True, "access_token": create_access_token(user_id)}
 
 
 # ============================================================

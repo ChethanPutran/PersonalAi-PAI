@@ -37,6 +37,10 @@ class _ClientSocket:
 @pytest.mark.parametrize("module", [task_routes, chat_routes], ids=["tasks_ws", "chat_ws"])
 async def test_status_websocket_ends_when_server_shuts_down(module, monkeypatch):
     monkeypatch.setattr(module, "decode_access_token", lambda t: "u")
+
+    async def _current(context, user_id, token):                  # no users table behind this stub context
+        return True
+    monkeypatch.setattr(module, "login_token_is_current", _current, raising=False)
     bus = EventBus(config=EventBusConfig())
     await bus.initialize(); await bus.start()
     ctx = SimpleNamespace(database=_DB(), orchestrator=SimpleNamespace(event_bus=bus),

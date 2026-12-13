@@ -260,6 +260,7 @@ def decode_access_token(token: str) -> Optional[str]:
         try:
             payload = jwt.decode(
                 token, _signing_secret(), algorithms=[JWT_ALGORITHM],
+                options={"require": ["exp"]},        # a token that never expires is refused (F-SEC-A7)
             )
         except jwt.ExpiredSignatureError:
             span.set_attribute("valid", False)
@@ -285,3 +286,13 @@ def decode_access_token(token: str) -> Optional[str]:
         span.set_attribute("valid", True)
         span.set_attribute("user_id", user_id)
         return user_id
+
+
+def login_token_issued_at(token: Optional[str]) -> int:
+    """The ``iat`` (epoch seconds) of a login token that :func:`decode_access_token` accepted, else 0 (so it counts as
+    issued before any revocation). Never raises."""
+    try:
+        claims = jwt.decode(token or "", _signing_secret(), algorithms=[JWT_ALGORITHM], options={"require": ["exp"]})
+        return int(claims.get("iat") or 0)
+    except (jwt.InvalidTokenError, TypeError, ValueError):
+        return 0
