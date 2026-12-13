@@ -148,6 +148,11 @@ class DeviceExecutor(BaseExecutor):
         # turns "remote plugin use" off while the task runs. Pruned against `_in_flight` on every insert.
         self._sources: Dict[str, Optional[str]] = {}
         self._revoke_tasks: set = set()
+        # task_id -> (user, plugin, capability) of what is running: who a plugin switch-off or a revoked permission hits
+        self._running_what: Dict[str, tuple] = {}
+        on_plugin_revoked = getattr(device_manager, "on_plugin_access_revoked", None)
+        if callable(on_plugin_revoked):
+            on_plugin_revoked(self._plugin_access_revoked)
         on_revoked = getattr(device_manager, "on_remote_invoke_revoked", None)
         if callable(on_revoked):
             on_revoked(self._remote_invoke_revoked)
@@ -166,14 +171,34 @@ class DeviceExecutor(BaseExecutor):
         device itself (ISS-0266). Fire and forget; the device re-checks on its own side too."""
         victims = [t for t, (_, dev) in list(self._in_flight.items())
                    if dev == device_id and self._sources.get(t) != device_id]
+        self._stop_running(victims, "Remote plugin use was turned off on this device while the task was running, so it was stopped.")
+
+    def _plugin_access_revoked(self, *, user_id: Optional[str] = None, plugin_id: str, device_id: Optional[str] = None,
+                               capabilities: Optional[list] = None) -> None:
+        """A plugin was disabled (for a user, or on one device) or a permission it needs was taken back: stop the tasks
+        of that plugin already running (ISS-0273). ``None`` = any user / device / capability. Tasks of other plugins,
+        other users and other devices are untouched."""
+        wanted = set(capabilities) if capabilities else None
+        victims = []
+        for task_id, (_, dev) in list(self._in_flight.items()):
+            who, plugin, capability = self._running_what.get(task_id, (None, None, None))
+            if plugin != plugin_id or (device_id and dev != device_id) or (user_id and who != user_id):
+                continue
+            if wanted is not None and capability not in wanted:
+                continue
+            victims.append(task_id)
+        self._stop_running(victims, "The plugin was turned off, or a permission it needs was taken back, while the task was running, so it was stopped.")
+
+    def _stop_running(self, victims: list, message: str) -> None:
+        """Fail the waiting call with ``message`` and tell the device to stop each task (fire and forget)."""
         for task_id in victims:
-            logger.warning("DeviceExecutor: remote use turned off on {}; cancelling running task {}", device_id, task_id)
-            fut = self._pending.get(self._in_flight[task_id][0])
+            request_id, device_id = self._in_flight[task_id]
+            logger.warning("DeviceExecutor: stopping running task {} on {}: {}", task_id, device_id, message)
+            fut = self._pending.get(request_id)
             if fut is not None and not fut.done():                   # the waiting call fails with a plain reason
-                fut.set_exception(RemoteUseRevokedError(
-                    "Remote plugin use was turned off on this device while the task was running, so it was stopped."))
+                fut.set_exception(RemoteUseRevokedError(message))
             t = asyncio.get_running_loop().create_task(                       # and the device is told to stop
-                self._send_cancel_frame(device_id, self._in_flight[task_id][0], task_id))
+                self._send_cancel_frame(device_id, request_id, task_id))
             self._revoke_tasks.add(t)
             t.add_done_callback(self._revoke_tasks.discard)
 
@@ -535,6 +560,9 @@ class DeviceExecutor(BaseExecutor):
                 self._in_flight[task_id] = (request_id, device_id)
                 self._sources = {k: v for k, v in self._sources.items() if k in self._in_flight}
                 self._sources[task_id] = self._source_device_of(task)
+                self._running_what = {k: v for k, v in self._running_what.items() if k in self._in_flight}
+                self._running_what[task_id] = (getattr(task, "user_id", None), getattr(task, "plugin", None),
+                                               getattr(task, "capability", None))
 
             timeout = get_task_timeout(task)
             if timeout is not None and timeout == float("inf"):
