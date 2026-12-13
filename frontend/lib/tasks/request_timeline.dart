@@ -156,3 +156,52 @@ class RequestTimeline {
     );
   }
 }
+
+/// One user request in the Activity list: what was asked and how far it got.
+class RequestSummary {
+  /// Creates a summary.
+  const RequestSummary({required this.requestId, required this.goal, required this.status, this.createdAt});
+
+  /// The request id (the plan's `goal_id`).
+  final String requestId;
+
+  /// The user's words, as the planner recorded them.
+  final String goal;
+
+  /// The newest plan's status (created, executing, completed, failed, ...), shown as the server states it.
+  final String status;
+
+  /// When the request's first plan was made.
+  final DateTime? createdAt;
+
+  /// Groups `GET /plans` rows (newest first) into one summary per request: the request's status is its newest plan's
+  /// and its time is its oldest plan's. Rows without a request id are skipped.
+  static List<RequestSummary> fromPlans(Object? body) {
+    final rows = body is Map && body['plans'] is List ? body['plans'] as List : const [];
+    final order = <String>[];
+    final newest = <String, Map>{};
+    final oldestAt = <String, DateTime?>{};
+    final goals = <String, String>{};
+    for (final raw in rows) {
+      if (raw is! Map) continue;
+      final id = raw['goal_id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      if (!newest.containsKey(id)) {
+        order.add(id);
+        newest[id] = raw;
+      }
+      oldestAt[id] = DateTime.tryParse(raw['created_at']?.toString() ?? '') ?? oldestAt[id];
+      final goal = raw['goal']?.toString() ?? '';
+      if (goal.isNotEmpty && (raw['kind'] == 'initial' || !goals.containsKey(id))) goals[id] = goal;
+    }
+    return [
+      for (final id in order)
+        RequestSummary(
+          requestId: id,
+          goal: goals[id] ?? '',
+          status: newest[id]!['status']?.toString() ?? '',
+          createdAt: oldestAt[id],
+        ),
+    ];
+  }
+}

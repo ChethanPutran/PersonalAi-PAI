@@ -88,6 +88,10 @@ class TaskService {
     return tasks;
   }
 
+  /// The user's recent requests (one per request id), newest first.
+  Future<List<RequestSummary>> getRecentRequests() async =>
+      RequestSummary.fromPlans(await api.get('/plans', query: {'limit': '50'}));
+
   /// The step-by-step history of one request, each step joined with its task (device, executor) when the user's task
   /// list has it. A request with no recorded plan throws (404), which the caller shows as "no steps recorded".
   Future<RequestTimeline> getRequestTimeline(String requestId) async {

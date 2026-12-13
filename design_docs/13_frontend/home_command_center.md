@@ -8,7 +8,7 @@
 | Title | Home and Command Center |
 | Module | [13 Frontend](README.md) |
 | Status | Approved |
-| Implementation status | Partially Implemented (T1 to T8 done; see section 8) |
+| Implementation status | Partially Implemented (T1 to T9 done; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-13 / 2026-12-13 |
 | Version | 0.1 |
@@ -81,7 +81,8 @@ workflows; T15 web parity. One branch and PR per task.
 | T7 `GET /devices/{id}/resources/latest` (owner-readable summary, PR #333; the app does not draw it yet) | Done (backend) |
 | T8a task JSON carries `step_id` and `stage` next to `trace_id` (the request id), PR #334 | Done |
 | T8b request steps on the task page (`ui/tasks/request_timeline_view.dart`, `tasks/request_timeline.dart`): `GET /plans/{id}/timeline` joined with the user's tasks by `(stage, step id)` for the device; a step with no known task shows no device; load failure says so with Retry; `PlanStepState` (tolerant `fromWire`) | Done |
-| T9 onward | Not started |
+| T9 Activity: the Tasks tab is now **Activity** (label and title); its app bar opens **Requests** (`ui/tasks/requests_screen.dart`): `GET /plans` grouped into one row per request (`RequestSummary.fromPlans`: newest plan's status, initial plan's goal), each opening its steps (T8 view). Plugin install/uninstall operations stay on the Plugins screen where the live `plugin.operation` push already shows them (not duplicated) | Done |
+| T10 onward | Not started |
 
 ## 9. Testing and Validation
 
@@ -99,6 +100,7 @@ The web chat and landing page get the same changes in T11 and T15.
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-13 | 0.6 | T9: Activity (Tasks renamed) with a Requests list |
 | 2026-12-13 | 0.5 | T7, T8: resources summary route, `step_id`/`stage` on tasks, request steps on the task page |
 | 2026-12-13 | 0.4 | T6: Devices tab, `DeviceState`, `status` on `/account/devices` |
 | 2026-12-13 | 0.3 | T5: Home sections; `PendingPrompt` renamed `ChatHandoff` (also opens a conversation) |
