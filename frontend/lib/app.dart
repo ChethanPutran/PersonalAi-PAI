@@ -57,6 +57,7 @@ import 'device/device_registration.dart';
 import 'device/device_connection_service.dart';
 
 import 'chat/chat_service.dart';
+import 'chat/pending_prompt.dart';
 
 import 'plugins/permission_reporter.dart';
 import 'plugins/plugin_manager.dart';
@@ -88,6 +89,7 @@ import 'ui/profile/profile_screen.dart';
 import 'documents/document_api.dart';
 import 'documents/document_indexer.dart';
 import 'documents/document_index_service.dart';
+import 'ui/home/home_screen.dart';
 import 'ui/shell/pai_shell.dart';
 import 'ui/shell/pai_tab.dart';
 import 'ui/shell/tab_switcher.dart';
@@ -168,6 +170,9 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   bool _booting = true;
   bool _initializing = false;
   String? _initError;
+
+  /// Requests typed on Home, waiting for the Assistant screen to send them.
+  final PendingPrompt _pendingPrompt = PendingPrompt();
 
   int page = 0;
 
@@ -1333,6 +1338,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _settingsService.removeListener(_onSettingsChanged);
+    _pendingPrompt.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _overlay?.stop();
     _stopDocumentIndexing();
@@ -1455,7 +1461,18 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
 
     // 5. Full app.
     final screens = <PaiTab, Widget>{
-      PaiTab.chat: ChatScreen(service: _chatService!, deviceId: deviceId!, uploads: HttpDocumentUploadsApi(api)),
+      PaiTab.home: HomeScreen(
+        onSubmit: (text) {
+          _pendingPrompt.submit(text);
+          setState(() => page = PaiTab.chat.index);
+        },
+      ),
+      PaiTab.chat: ChatScreen(
+        service: _chatService!,
+        deviceId: deviceId!,
+        uploads: HttpDocumentUploadsApi(api),
+        pendingPrompt: _pendingPrompt,
+      ),
       PaiTab.tasks: TasksScreen(service: _taskService!, live: _taskEventStream),
       PaiTab.agents: AgentsScreen(
         service: AgentService(api: api),

@@ -9,6 +9,7 @@ import 'pai_shell.dart';
 /// type), so a tab is added, moved or renamed here and nowhere else. [test] stays last: it only exists in debug
 /// builds, so every other tab keeps the same index in release and debug.
 enum PaiTab {
+  home('Home', Icons.home_outlined, Icons.home),
   chat('Assistant', Icons.forum_outlined, Icons.forum),
   tasks('Tasks', Icons.checklist_rtl_outlined, Icons.checklist_rtl),
   agents('Agents', Icons.smart_toy_outlined, Icons.smart_toy),
