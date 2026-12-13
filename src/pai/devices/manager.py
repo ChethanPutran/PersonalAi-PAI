@@ -66,6 +66,7 @@ class DeviceManager(Manager):
         self._capability_router: Any = None
         self._activity_hooks: List[Callable[[str], None]] = []
         self._disconnect_hooks: List[Callable[[str], None]] = []
+        self._invoke_revoked_hooks: List[Callable[[str], None]] = []
         self._connect_hooks: List[Callable[[str], None]] = []
         self._config = config
         self._prune_task: Optional[asyncio.Task] = None
@@ -86,6 +87,10 @@ class DeviceManager(Manager):
     def on_disconnect(self, hook: Callable[[str], None]) -> None:
         """Call ``hook(device_id)`` (synchronously, it must not block) when a device's connection is dropped."""
         self._disconnect_hooks.append(hook)
+
+    def on_remote_invoke_revoked(self, hook: Callable[[str], None]) -> None:
+        """Call ``hook(device_id)`` (synchronously, it must not block) when the owner turns "remote plugin use" OFF on a device."""
+        self._invoke_revoked_hooks.append(hook)
 
     def note_activity(self, device_id: str) -> None:
         for hook in self._activity_hooks:
@@ -517,6 +522,12 @@ class DeviceManager(Manager):
             "allow_remote_invoke": bool(record.allow_remote_invoke),
         })
         self._invalidate_router(record.user_id)
+        if invoke is False:
+            for hook in self._invoke_revoked_hooks:
+                try:
+                    hook(device_id)
+                except Exception as exc:                      # a listener must never undo the owner's switch
+                    logger.warning("remote-invoke revoked hook failed: {}", exc)
         # Tell the device itself right away, so its own enforcement never lags behind the owner.
         try:
             if await self.is_connected(device_id):

@@ -270,3 +270,19 @@ async def test_every_heartbeat_carries_the_lease(agent, monkeypatch):
     assert agent._task_report() == {"running": ["run1"], "unsent": ["done1"]}
     agent.plugins.gate.set()
     await agent._drain_invokes()
+
+
+@pytest.mark.asyncio
+async def test_turning_remote_use_off_stops_a_remote_run_but_not_the_devices_own(agent):
+    agent.plugins = Plugins()
+    agent.plugins.mode = "hold"
+    await agent._handle_ws_message(invoke("remote", "k1", source_device_id="A"))
+    await agent._handle_ws_message(invoke("local", "k2", source_device_id="B"))
+    await asyncio.sleep(0.05)
+    agent._apply_remote_access({"install": False, "invoke": False})
+    await asyncio.sleep(0.05)
+    assert "remote" not in agent._invokes and "local" in agent._invokes
+    assert "remote" not in results(agent) and not agent._invoke_sources.get("remote")
+    agent.plugins.gate.set()
+    await agent._drain_invokes()
+    assert results(agent)["local"]["result"]["ok"] is True
