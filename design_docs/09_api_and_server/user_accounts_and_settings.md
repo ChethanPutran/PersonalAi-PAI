@@ -66,3 +66,4 @@ Token not checked against the DB (deleted or demoted-to-nothing users keep a val
 - **ISS-0101 CONFIRMED:** an admin can demote themselves (`PATCH /system/users/{self}`, 200), leaving no admin.
 - **ISS-0102 CONFIRMED** by reading `routes/auth.py:183,197`.
 - Password change does not revoke tokens (run); admin deletion of a user leaves their token usable on most list routes (run).
+| 2026-12-13 | 1.2 | The public landing page (`home.html`) now leads with "All you need is one" and has What PAI can do (Know / Build / Control / Automate), How it works, Devices and Get started sections; sign-in and sign-up are unchanged. Copy only (PAI-FE-008 T11). Tests: `tests/server/test_landing_page.py` | Home / command-center work |
