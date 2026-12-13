@@ -35,6 +35,7 @@ SSE and WebSocket API. It does not decide routing or authorization (modules 01 a
 | [client_security_review.md](client_security_review.md) | PAI-FE-007 | Token storage, WS tokens, approvals, path_jail, update crypto | Approved (as built) | Partially Implemented (path_jail and suite run) |
 | [home_command_center.md](home_command_center.md) | PAI-FE-008 | Home, Devices, live request view, capability groups, workflows | Approved | Partially Implemented (T1 to T5) |
 | [parameterised_prompts.md](parameterised_prompts.md) | PAI-FE-009 | Saved prompts with fill-in blanks | Approved | Implemented |
+| [first_run_server_setup.md](first_run_server_setup.md) | PAI-FE-010 | Ask for the server on first run, say when it is unreachable | Proposed | Not started |
 
 None is marked Verified: the full Dart suite was run (1108 passed, 28 golden failures) and `path_jail` was exercised, but nothing ran on a device.
 
@@ -70,3 +71,4 @@ Nothing was built or run on a device or emulator (Kotlin, JNI, accessibility, ov
 | 2026-12-11 | 1.0 | Architecture-level audit; five documents |
 | 2026-12-11 | 1.1 | Deep audit; PAI-FE-006 and PAI-FE-007 added |
 | 2026-12-13 | 1.2 | PAI-FE-008 (Home and command center) added |
+| 2026-12-13 | 1.3 | PAI-FE-010 (first-run server setup, proposed) added |

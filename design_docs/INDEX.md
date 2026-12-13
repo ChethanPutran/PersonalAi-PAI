@@ -229,6 +229,7 @@
 | PAI-FE-007 | [Client Security Review](13_frontend/client_security_review.md) | Approved | Partially Implemented |
 | PAI-FE-008 | [Home and Command Center](13_frontend/home_command_center.md) | Approved | Partially Implemented |
 | PAI-FE-009 | [Parameterised Prompts](13_frontend/parameterised_prompts.md) | Approved | Implemented |
+| PAI-FE-010 | [First-Run Server Setup](13_frontend/first_run_server_setup.md) | Proposed | Not started |
 
 ## Architecture Decision Records
 | ADR | Title | Status |
