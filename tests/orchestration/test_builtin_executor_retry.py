@@ -1,4 +1,5 @@
 """A built-in that fails for a reason that will not change must say so, so the task manager does not retry it."""
+
 from types import SimpleNamespace as NS
 
 import pytest
@@ -17,12 +18,15 @@ def _executor(exc: Exception) -> BuiltinExecutor:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("exc,retryable", [
-    (PermissionError("denied"), False),      # a denial is final: retrying only makes the user wait out the backoff
-    (ValueError("bad input"), False),
-    (KeyError("missing"), False),
-    (RuntimeError("flaky"), True),           # anything else may be transient
-])
+@pytest.mark.parametrize(
+    "exc,retryable",
+    [
+        (PermissionError("denied"), False),  # a denial is final: retrying only makes the user wait out the backoff
+        (ValueError("bad input"), False),
+        (KeyError("missing"), False),
+        (RuntimeError("flaky"), True),  # anything else may be transient
+    ],
+)
 async def test_retryable_flag(exc, retryable):
     out = await _executor(exc).execute_task(NS(capability="x.fail", parameters={}, user_id="u", id="t1"))
     assert out["status"] == "failed" and out["retryable"] is retryable

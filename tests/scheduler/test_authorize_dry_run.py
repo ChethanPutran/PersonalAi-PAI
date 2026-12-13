@@ -1,13 +1,23 @@
 """dry_run asks "what would happen?" without side effects; a real run is audited and tokenised."""
+
+from support import DEV, MANIFEST, USER
+
 from pai.common.enums.permission import Origin
 from pai.security.authorization.context import ScopeContext
-from support import DEV, MANIFEST, USER
 
 
 def ask(security, capability, **kw):
     return security.authorize(
-        user_id=USER, plugin_id="p1", capability=capability, device_id=DEV, plugin_manifest=MANIFEST,
-        parameters={}, scope=ScopeContext(allowed_devices=[DEV]), origin=Origin.SCHEDULED, **kw)
+        user_id=USER,
+        plugin_id="p1",
+        capability=capability,
+        device_id=DEV,
+        plugin_manifest=MANIFEST,
+        parameters={},
+        scope=ScopeContext(allowed_devices=[DEV]),
+        origin=Origin.SCHEDULED,
+        **kw,
+    )
 
 
 def events(security):
@@ -33,7 +43,7 @@ async def test_a_real_run_is_audited_and_allowed_ones_get_a_token(security):
     approved = await ask(security, "camera.snap", approved=True)
     assert approved.effect.value == "allow" and approved.tokens
     audited = {(e.capability, e.effect) for e in events(security)}
-    assert ("lights.on", True) in audited and ("danger.exec", "deny") in audited or len(events(security)) >= 3
+    assert (("lights.on", True) in audited and ("danger.exec", "deny") in audited) or len(events(security)) >= 3
 
 
 async def test_origin_scheduled_makes_sensitive_actions_wait_for_approval(security):

@@ -1,9 +1,10 @@
 """A terminal session is one trace of sizes and counts. What is typed and printed is never in it."""
+
 import pytest
 
 from pai.observability.store import TraceStore
 from pai.observability.tracer import Tracer, get_tracer, set_tracer
-from pai.terminal.service import TerminalService
+from pai.terminal.service import TerminalError, TerminalService
 
 
 @pytest.fixture
@@ -32,7 +33,9 @@ async def test_a_session_trace_has_counts_and_no_content(store):
     await svc.on_device_frame("dev1", {"type": "terminal.ready", "session_id": sid})
     await svc.viewer_frame(sid, {"type": "input", "data": "echo SECRET-PASSWORD\n"})
     await svc.on_device_frame("dev1", {"type": "terminal.output", "session_id": sid, "data": "SECRET-PASSWORD\r\n"})
-    await svc.on_device_frame("dev1", {"type": "terminal.exit", "session_id": sid, "code": 0, "reason": "the shell ended"})
+    await svc.on_device_frame(
+        "dev1", {"type": "terminal.exit", "session_id": sid, "code": 0, "reason": "the shell ended"}
+    )
     tid = f"terminal_{sid}"
     ev = store.get_trace(tid)
     assert "SECRET-PASSWORD" not in repr([(e.name, e.attributes) for e in ev])
@@ -47,7 +50,7 @@ async def test_a_session_trace_has_counts_and_no_content(store):
 async def test_an_unreachable_device_fails_the_attach_and_the_trace(store):
     svc, _ = _service(fail_send=True)
     sid = svc.create("u1", "dev1")["session_id"]
-    with pytest.raises(Exception):
+    with pytest.raises(TerminalError):
         await svc.attach("u1", sid, 80, 24)
     ev = store.get_trace(f"terminal_{sid}")
     assert any(e.kind == "span.end" and e.name == "terminal.attach" and e.error for e in ev)

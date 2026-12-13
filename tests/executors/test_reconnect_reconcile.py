@@ -1,4 +1,5 @@
 """A device that reconnects says what it still has; the backend stops waiting for what it lost (module 03/06)."""
+
 import asyncio
 
 import pytest
@@ -8,9 +9,14 @@ from pai.tasks.models import Task, TaskType
 
 
 class _DM:
-    def __init__(self): self.sent = []
-    def note_activity(self, *_a): pass
-    async def send(self, device_id, payload, **_k): self.sent.append(payload)
+    def __init__(self):
+        self.sent = []
+
+    def note_activity(self, *_a):
+        pass
+
+    async def send(self, device_id, payload, **_k):
+        self.sent.append(payload)
 
 
 def _task(device="d1", **kw):
@@ -36,7 +42,7 @@ async def test_a_request_the_device_no_longer_has_fails_at_once_not_at_its_timeo
     ex = DeviceExecutor(device_manager=_DM())
     await ex.start()
     run = await _start(ex, _task())
-    ex.note_connected("d1")                       # the device reconnected after the invoke went out
+    ex.note_connected("d1")  # the device reconnected after the invoke went out
     assert ex.reconcile_device("d1", running=[], unsent=[]) == 1
     res = await asyncio.wait_for(run, 1)
     assert res.success is False and "does not know this request" in res.error
@@ -76,13 +82,14 @@ async def test_other_devices_and_unknown_connections_are_left_alone():
     await ex.start()
     run = await _start(ex, _task("d2"))
     ex.note_connected("d1")
-    assert ex.reconcile_device("d1", [], []) == 0           # the request is on d2
-    assert ex.reconcile_device("d3", [], []) == 0           # a device whose connection we never noted
+    assert ex.reconcile_device("d1", [], []) == 0  # the request is on d2
+    assert ex.reconcile_device("d3", [], []) == 0  # a device whose connection we never noted
     assert not run.done()
     run.cancel()
 
 
 # ---- the heartbeat lease: a connected device that went silent on a running task (ISS-0242) ------------------------
+
 
 @pytest.mark.asyncio
 async def test_a_heartbeat_that_omits_an_old_request_fails_it_but_never_a_young_one():

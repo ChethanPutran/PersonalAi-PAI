@@ -1,11 +1,12 @@
 """A voice conversation SHOWS approval prompts; it never accepts a spoken 'yes' (Origin.VOICE)."""
+
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from test_session import Harness
 
 from pai.voice.models import ApprovalRequested, ApprovalResolved, InputText
-from test_session import Harness  # noqa: E402  (tests/voice is on sys.path: same folder)
 
 
 class FakeBus:
@@ -27,9 +28,20 @@ class FakeBus:
 
 
 def req(**kw):
-    base = {"task_id": "t1", "user_id": "u1", "session_id": "chat1", "capability": "shell.exec", "reason": "runs a command",
-            "requested_by_device": "dev1", "confirmation": {"capability": "shell.exec", "risk": "high",
-                                                             "allowed_scopes": ["once"], "parameters_summary": []}}
+    base = {
+        "task_id": "t1",
+        "user_id": "u1",
+        "session_id": "chat1",
+        "capability": "shell.exec",
+        "reason": "runs a command",
+        "requested_by_device": "dev1",
+        "confirmation": {
+            "capability": "shell.exec",
+            "risk": "high",
+            "allowed_scopes": ["once"],
+            "parameters_summary": [],
+        },
+    }
     base.update(kw)
     return base
 
@@ -48,10 +60,12 @@ async def test_prompt_for_this_conversation_reaches_the_client_with_only_the_mas
     await h.bus.deliver("task.confirmation_requested", {**req(), "parameters": {"command": "rm -rf /secret"}})
     (e,) = h.of(ApprovalRequested)
     assert e.task_id == "t1" and e.capability == "shell.exec" and e.confirmation["risk"] == "high"
-    assert "rm -rf" not in e.model_dump_json()                       # raw parameters are never sent
+    assert "rm -rf" not in e.model_dump_json()  # raw parameters are never sent
 
 
-@pytest.mark.parametrize("change", [{"user_id": "other"}, {"session_id": "other-chat"}, {"requested_by_device": "dev2"}])
+@pytest.mark.parametrize(
+    "change", [{"user_id": "other"}, {"session_id": "other-chat"}, {"requested_by_device": "dev2"}]
+)
 async def test_other_users_conversations_and_devices_get_nothing(h, change):
     await h.bus.deliver("task.confirmation_requested", req(**change))
     await h.bus.deliver("task.confirmation_resolved", {**req(**change), "outcome": "approved"})
@@ -70,8 +84,8 @@ async def test_a_spoken_yes_is_only_a_message_never_an_approval(h):
     await h.bus.deliver("task.confirmation_requested", req())
     await h.session.on_message(InputText(text="yes, approve it"))
     await h.settle()
-    assert h.runner.calls == ["yes, approve it"]                      # went to the assistant as ordinary text
-    assert not h.of(ApprovalResolved)                                 # nothing was resolved by saying it
+    assert h.runner.calls == ["yes, approve it"]  # went to the assistant as ordinary text
+    assert not h.of(ApprovalResolved)  # nothing was resolved by saying it
 
 
 def test_the_voice_package_has_no_way_to_approve():

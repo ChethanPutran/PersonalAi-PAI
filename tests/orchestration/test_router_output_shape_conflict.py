@@ -1,4 +1,5 @@
 """When plugins that offer one capability declare different result shapes, the planner is shown none."""
+
 import asyncio
 from types import SimpleNamespace
 
@@ -14,17 +15,27 @@ def manifest(output):
 
 
 def describe(outputs):
-    targets = [{"plugin_id": pid, "device_id": f"dev-{pid}", "executor_id": "device_executor",
-                "device_type": "x", "plugin_version": "1.0.0"} for pid in outputs]
+    targets = [
+        {
+            "plugin_id": pid,
+            "device_id": f"dev-{pid}",
+            "executor_id": "device_executor",
+            "device_type": "x",
+            "plugin_version": "1.0.0",
+        }
+        for pid in outputs
+    ]
     manifests = {pid: manifest(out) for pid, out in outputs.items()}
     router = CapabilityRouter.__new__(CapabilityRouter)
     router.builtin_registry = None
     router.plugin_manager = SimpleNamespace(
         get_catalog=lambda: [SimpleNamespace(id=pid, metadata={}) for pid in outputs],
-        get_manifest=lambda pid, version=None: manifests.get(pid))
+        get_manifest=lambda pid, version=None: manifests.get(pid),
+    )
 
     async def fake_targets(user_id):
         return {"files.list": targets}
+
     router.describe_capabilities = fake_targets
     return asyncio.run(router.describe_capabilities_with_schema("u"))["files.list"]
 

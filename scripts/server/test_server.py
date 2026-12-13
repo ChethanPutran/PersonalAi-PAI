@@ -12,13 +12,13 @@ Serves known-good pages designed to exercise each capability:
 Run standalone:
     python scripts/test_server.py --port 5555
 """
+
 from __future__ import annotations
 
 import argparse
 import html
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
-
 
 TEST_FORM = """<!doctype html>
 <html><head><title>Test Form</title></head>
@@ -97,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(encoded)
 
-    def log_message(self, *args) -> None:   # silence per-request noise
+    def log_message(self, *args: object) -> None:  # silence per-request noise
         pass
 
 

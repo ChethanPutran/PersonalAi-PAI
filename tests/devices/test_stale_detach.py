@@ -1,4 +1,5 @@
 """A reconnect must not be undone by the old socket's cleanup (device showed offline while connected)."""
+
 import pytest
 
 from pai.config.models.event_bus import EventBusConfig
@@ -29,8 +30,8 @@ async def test_stale_detach_keeps_new_connection(dm):
     dev = await dm.register(_reg(), "u1")
     old, new = FakeConn(), FakeConn()
     await dm.attach_connection(dev.id, old)
-    await dm.attach_connection(dev.id, new)          # reconnect replaces the old socket
-    await dm.detach_connection(dev.id, old)          # old handler's finally runs late
+    await dm.attach_connection(dev.id, new)  # reconnect replaces the old socket
+    await dm.detach_connection(dev.id, old)  # old handler's finally runs late
     assert await dm.is_connected(dev.id)
     assert (await dm.get(dev.id)).status == DeviceStatus.ONLINE
 

@@ -4,8 +4,17 @@ from pai.causal import EdgeType, Evidence, NodeKind, NodeStatus, build_graph, bu
 
 
 def ev(kind, span, name, ts, parent=None, attrs=None, error=None, dur=None):
-    return {"trace_id": "tr1", "span_id": span, "parent_span_id": parent, "kind": kind, "name": name,
-            "timestamp": ts, "duration_ms": dur, "attributes": attrs or {}, "error": error}
+    return {
+        "trace_id": "tr1",
+        "span_id": span,
+        "parent_span_id": parent,
+        "kind": kind,
+        "name": name,
+        "timestamp": ts,
+        "duration_ms": dur,
+        "attributes": attrs or {},
+        "error": error,
+    }
 
 
 def failing_trace():
@@ -17,8 +26,10 @@ def failing_trace():
         {"id": "t4", "capability": "chat.reply", "depends_on": ["t3"]},
     ]
     e = [ev("trace.start", "root", "chat", 0, attrs={"goal": "save a summary"})]
-    e += [ev("span.start", "dag", "dag.execute", 1, "root", {"tasks": specs}),
-          ev("span.end", "dag", "dag.execute", 9, "root", {"tasks": specs}, dur=8000)]
+    e += [
+        ev("span.start", "dag", "dag.execute", 1, "root", {"tasks": specs}),
+        ev("span.end", "dag", "dag.execute", 9, "root", {"tasks": specs}, dur=8000),
+    ]
     for i, (sid, cap) in enumerate([("s1", "web.search"), ("s2", "llm_reason"), ("s3", "files.write")], start=1):
         failed = sid == "s3"
         attrs = {"task_id": f"t{i}", "capability": cap}
@@ -76,11 +87,20 @@ def test_edges_carry_evidence_level():
 
 
 def test_unfinished_span_and_unknown_dependency_and_retry():
-    e = [ev("trace.start", "root", "chat", 0),
-         ev("span.start", "dag", "dag.execute", 1, "root", {"tasks": [{"id": "a", "capability": "x", "depends_on": ["ghost"]}]}),
-         ev("span.start", "p1", "dag.task:x", 2, "dag", {"task_id": "a"}),
-         ev("span.end", "p1", "dag.task:x", 3, "dag", {"task_id": "a"}, error="Timeout", dur=1),
-         ev("span.start", "p2", "dag.task:x", 4, "dag", {"task_id": "a"})]
+    e = [
+        ev("trace.start", "root", "chat", 0),
+        ev(
+            "span.start",
+            "dag",
+            "dag.execute",
+            1,
+            "root",
+            {"tasks": [{"id": "a", "capability": "x", "depends_on": ["ghost"]}]},
+        ),
+        ev("span.start", "p1", "dag.task:x", 2, "dag", {"task_id": "a"}),
+        ev("span.end", "p1", "dag.task:x", 3, "dag", {"task_id": "a"}, error="Timeout", dur=1),
+        ev("span.start", "p2", "dag.task:x", 4, "dag", {"task_id": "a"}),
+    ]
     g = build_graph(e)
     assert g.node("root").status == NodeStatus.UNFINISHED
     assert g.node("task:a").status == NodeStatus.FAILED and g.node("task:a").attributes["unknown_deps"] == ["ghost"]
@@ -90,8 +110,12 @@ def test_unfinished_span_and_unknown_dependency_and_retry():
 
 def test_orphan_parent_attaches_to_root_and_garbage_is_survivable(tmp_path):
     p = tmp_path / "t.jsonl"
-    lines = [json.dumps(ev("trace.start", "root", "chat", 0)),
-             json.dumps(ev("span.start", "x", "memory.recall", 1, "missing-parent")), "{not json", ""]
+    lines = [
+        json.dumps(ev("trace.start", "root", "chat", 0)),
+        json.dumps(ev("span.start", "x", "memory.recall", 1, "missing-parent")),
+        "{not json",
+        "",
+    ]
     p.write_text("\n".join(lines))
     assert len(load_events(p)) == 2
     g = build_graph_from_file(p)
@@ -108,27 +132,44 @@ def test_cycle_safe_and_to_dict_roundtrips():
 
 def test_task_creation_is_linked_to_the_task_that_runs_it():
     """create_task and submit_task are siblings in the call tree; the runtime task id is what ties them together."""
-    e = [ev("trace.start", "root", "orchestrator.run", 0),
-         ev("span.start", "run", "task_runner.run:x", 1, "root"),
-         ev("span.start", "ct", "task_runner.create_task", 2, "run"), ev("span.start", "c", "task.create", 2.1, "ct", {"runtime_task_id": "R1", "task_id": "R1"}),
-         ev("span.end", "c", "task.create", 2.2, "ct", {"runtime_task_id": "R1"}, dur=100), ev("span.end", "ct", "task_runner.create_task", 2.3, "run", dur=300),
-         ev("span.start", "st", "task_runner.submit_task", 3, "run"), ev("span.start", "s", "task.submit", 3.1, "st", {"runtime_task_id": "R1"}),
-         ev("span.start", "x", "task.execute", 3.2, "s", {"runtime_task_id": "R1"}), ev("span.end", "x", "task.execute", 3.5, "s", dur=300),
-         ev("span.end", "s", "task.submit", 3.6, "st", dur=500), ev("span.end", "st", "task_runner.submit_task", 3.7, "run", dur=700),
-         ev("span.end", "run", "task_runner.run:x", 4, "root", dur=3000), ev("trace.end", "root", "orchestrator.run", 5)]
-    from pai.causal import build_graph, EdgeType
+    e = [
+        ev("trace.start", "root", "orchestrator.run", 0),
+        ev("span.start", "run", "task_runner.run:x", 1, "root"),
+        ev("span.start", "ct", "task_runner.create_task", 2, "run"),
+        ev("span.start", "c", "task.create", 2.1, "ct", {"runtime_task_id": "R1", "task_id": "R1"}),
+        ev("span.end", "c", "task.create", 2.2, "ct", {"runtime_task_id": "R1"}, dur=100),
+        ev("span.end", "ct", "task_runner.create_task", 2.3, "run", dur=300),
+        ev("span.start", "st", "task_runner.submit_task", 3, "run"),
+        ev("span.start", "s", "task.submit", 3.1, "st", {"runtime_task_id": "R1"}),
+        ev("span.start", "x", "task.execute", 3.2, "s", {"runtime_task_id": "R1"}),
+        ev("span.end", "x", "task.execute", 3.5, "s", dur=300),
+        ev("span.end", "s", "task.submit", 3.6, "st", dur=500),
+        ev("span.end", "st", "task_runner.submit_task", 3.7, "run", dur=700),
+        ev("span.end", "run", "task_runner.run:x", 4, "root", dur=3000),
+        ev("trace.end", "root", "orchestrator.run", 5),
+    ]
+    from pai.causal import EdgeType, build_graph
+
     g = build_graph(e)
     assert [(a.id, b.id) for a in g.nodes for b in g.children(a.id, [EdgeType.LIFECYCLE])] == [("c", "s")]
     # an older trace without runtime_task_id: task.* spans carry the runtime id as task_id
-    old = [dict(x, attributes={"task_id": "R2"} if x["name"] in ("task.create", "task.submit") else x["attributes"]) for x in e]
+    old = [
+        dict(x, attributes={"task_id": "R2"} if x["name"] in ("task.create", "task.submit") else x["attributes"])
+        for x in e
+    ]
     g2 = build_graph(old)
     assert [(a.id, b.id) for a in g2.nodes for b in g2.children(a.id, [EdgeType.LIFECYCLE])] == [("c", "s")]
 
 
 def test_a_task_that_is_created_but_never_run_has_no_lifecycle_edge():
-    from pai.causal import build_graph, EdgeType
-    e = [ev("trace.start", "root", "run", 0), ev("span.start", "c", "task.create", 1, "root", {"runtime_task_id": "R1"}),
-         ev("span.end", "c", "task.create", 1.1, "root", dur=100), ev("trace.end", "root", "run", 2)]
+    from pai.causal import EdgeType, build_graph
+
+    e = [
+        ev("trace.start", "root", "run", 0),
+        ev("span.start", "c", "task.create", 1, "root", {"runtime_task_id": "R1"}),
+        ev("span.end", "c", "task.create", 1.1, "root", dur=100),
+        ev("trace.end", "root", "run", 2),
+    ]
     assert not [x for x in build_graph(e).edges if x.type == EdgeType.LIFECYCLE]
 
 
@@ -160,12 +201,36 @@ def replan_trace(replacement=("r1_task_1",), failed=("t3",)):
     """The failing trace plus an `orchestrator.replan` span: t3 failed, r1_task_1 replaced it and worked."""
     e = failing_trace()
     e.append(ev("span.start", "rp", "orchestrator.replan", 4.8, "root", {"attempt": 1, "failed_steps": list(failed)}))
-    e.append(ev("span.end", "rp", "orchestrator.replan", 6.0, "root",
-                {"attempt": 1, "failed_steps": list(failed), "replacement_steps": list(replacement), "outcome": "completed"}, dur=1200))
+    e.append(
+        ev(
+            "span.end",
+            "rp",
+            "orchestrator.replan",
+            6.0,
+            "root",
+            {
+                "attempt": 1,
+                "failed_steps": list(failed),
+                "replacement_steps": list(replacement),
+                "outcome": "completed",
+            },
+            dur=1200,
+        )
+    )
     for sid, tid, ts in (("rs1", "r1_task_1", 5.0),):
         attrs = {"task_id": tid, "capability": "files.write"}
         e.append(ev("span.start", sid, "dag.task:files.write", ts, "rp", attrs))
-        e.append(ev("span.end", sid, "dag.task:files.write", ts + 1, "rp", dict(attrs, result={"success": True, "error": None}), dur=1000))
+        e.append(
+            ev(
+                "span.end",
+                sid,
+                "dag.task:files.write",
+                ts + 1,
+                "rp",
+                dict(attrs, result={"success": True, "error": None}),
+                dur=1000,
+            )
+        )
     return e
 
 

@@ -1,4 +1,5 @@
 """The agent runtime inside the REAL app: wiring, planner visibility, and real orchestrator calls."""
+
 import sys
 import time
 from pathlib import Path
@@ -8,13 +9,13 @@ from agent_fakes import ScriptedLLM, act, fin
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
-from helpers import isolated_config  # noqa: E402
+from helpers import isolated_config
 
-from pai.agent.errors import AgentSpawnError  # noqa: E402
-from pai.agent.models import AgentEventKind, AgentSpec, AgentState  # noqa: E402
-from pai.agent.sources import OrchestratorCapabilitySource  # noqa: E402
-from pai.agent.tools import resolve_tool_patterns  # noqa: E402
-from pai.server.factory import create_application  # noqa: E402
+from pai.agent.errors import AgentSpawnError
+from pai.agent.models import AgentEventKind, AgentSpec, AgentState
+from pai.agent.sources import OrchestratorCapabilitySource
+from pai.agent.tools import resolve_tool_patterns
+from pai.server.factory import create_application
 
 USER = "agent-it-user"
 
@@ -22,7 +23,7 @@ USER = "agent-it-user"
 @pytest.fixture(scope="module")
 def booted(tmp_path_factory):
     app = create_application(isolated_config(tmp_path_factory.mktemp("agent_app")))
-    with TestClient(app) as client:                      # lifespan: real managers, DB, executors
+    with TestClient(app) as client:  # lifespan: real managers, DB, executors
         yield client, app.state.context
     assert not app.state.context.agents.is_initialized()  # shutdown stopped the runtime
 
@@ -60,8 +61,9 @@ def test_planner_sees_agent_capabilities_but_agents_cannot_get_them(booted):
 
 def test_agent_actions_run_through_the_real_orchestrator(booted):
     client, ctx = booted
-    ctx.agents._loop._llm = ScriptedLLM(act("task.list", "first look"), act("task.list", "look again"),
-                                         fin("checked twice"))
+    ctx.agents._loop._llm = ScriptedLLM(
+        act("task.list", "first look"), act("task.list", "look again"), fin("checked twice")
+    )
     info = client.portal.call(lambda: ctx.agents.spawn(USER, AgentSpec(goal="list my tasks", tools=["task.*"])))
     run = wait_state(ctx, info.id, {AgentState.COMPLETED, AgentState.FAILED})
     assert run.state is AgentState.COMPLETED, run.error and run.error
@@ -69,7 +71,7 @@ def test_agent_actions_run_through_the_real_orchestrator(booted):
     obs = [e for e in run.log.snapshot() if e.kind is AgentEventKind.OBSERVATION]
     assert len(obs) == 2 and all(o.data["ok"] for o in obs), [o.data for o in obs]
     assert '"tasks"' in obs[0].data["preview"] and "TaskResult" not in obs[0].data["preview"]
-    assert "executor_id" not in obs[0].data["preview"]          # the data, not a repr of the whole result object
+    assert "executor_id" not in obs[0].data["preview"]  # the data, not a repr of the whole result object
 
     # Two IDENTICAL actions became two separate real tasks. Had the call ids repeated, the
     # orchestrator's idempotency would have replayed the first result instead of acting again.

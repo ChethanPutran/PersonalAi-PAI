@@ -1,10 +1,9 @@
 """Capability retrieval: the planner is shown the capabilities that fit the request, or everything."""
+
 import json
-import pai.orchestration.builtin_plugin_list  # noqa: F401  (built-in families declare their taint/keyword metadata)
 from types import SimpleNamespace
 
-import pytest
-
+import pai.orchestration.builtin_plugin_list  # noqa: F401
 import pai.planning.goal_decomposer as gd
 from pai.config.models.prompts import PromptRegistryConfig
 from pai.planning.capability_select import missing_from, restrict, select_capabilities
@@ -41,7 +40,7 @@ CAPS = {
 def test_picks_the_matching_family_and_keeps_siblings_together():
     s = select_capabilities("take my photo", CAPS, min_total=5)
     assert s.confident
-    assert {"camera.capture", "camera.record"} <= set(s.ids)       # siblings travel together
+    assert {"camera.capture", "camera.record"} <= set(s.ids)  # siblings travel together
     assert "flashlight.set" not in s.ids and "location.get" not in s.ids
     # always offered
     assert {"chat.reply", "schedule.create", "schedule.list", "task.list", "shell.exec"} <= set(s.ids)
@@ -53,7 +52,7 @@ def test_synonyms_reach_capabilities_whose_text_lacks_the_word():
 
 
 def test_doubt_means_everything():
-    assert not select_capabilities("hmm", CAPS, min_total=5).confident                       # too short
+    assert not select_capabilities("hmm", CAPS, min_total=5).confident  # too short
     assert not select_capabilities("quantum chromodynamics explained", CAPS, min_total=5).confident  # no match
     s = select_capabilities("take my photo", {k: v for k, v in list(CAPS.items())[:5]}, min_total=12)
     assert not s.confident and s.reason == "few_capabilities"
@@ -75,6 +74,7 @@ def test_restrict_and_missing():
 
 # ── decomposer wiring ──────────────────────────────────────────────────────
 
+
 class _Span:
     def set_attribute(self, *a): ...
     def set_error(self, *a): ...
@@ -83,8 +83,12 @@ class _Span:
 class _Tracer:
     def span(self, *a, **k):
         class C:
-            async def __aenter__(s): return _Span()
-            async def __aexit__(s, *e): return False
+            async def __aenter__(s):
+                return _Span()
+
+            async def __aexit__(s, *e):
+                return False
+
         return C()
 
 
@@ -109,8 +113,15 @@ def _decomposer(monkeypatch, replies, prompts):
         async def record(self, **kw): ...
 
     monkeypatch.setattr(gd, "get_tracer", lambda: _Tracer())
-    d = GoalDecomposer(LLM(), Router(), None, None,
-                       PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)), Tracker(), Guard())
+    d = GoalDecomposer(
+        LLM(),
+        Router(),
+        None,
+        None,
+        PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)),
+        Tracker(),
+        Guard(),
+    )
     d.capability_retrieval = True
     return d
 
@@ -149,12 +160,12 @@ async def test_followup_keeps_the_capabilities_the_last_plan_used(monkeypatch):
     prompts: list = []
     d = _decomposer(monkeypatch, [_plan("flashlight.set")] * 3, prompts)
     ctx = {"user_id": "u", "session_id": "s1"}
-    await d.decompose("take my photo", ctx)               # the planner reached for something unshown: re-plan, remembered
+    await d.decompose("take my photo", ctx)  # the planner reached for something unshown: re-plan, remembered
     assert d._last_capabilities["s1"] == ["flashlight.set"]
     prompts.clear()
     await d.decompose("take my photo now", ctx)
     assert "flashlight.set" in prompts[0] and "location.get" not in prompts[0]
-    assert "s2" not in d._last_capabilities               # other sessions are unaffected
+    assert "s2" not in d._last_capabilities  # other sessions are unaffected
 
 
 async def test_remembered_capabilities_are_bounded(monkeypatch):
@@ -162,42 +173,49 @@ async def test_remembered_capabilities_are_bounded(monkeypatch):
     t = [SimpleNamespace(capability="camera.capture")]
     for i in range(600):
         d._remember_capabilities(f"s{i}", t)
-    d._remember_capabilities("x", [SimpleNamespace(capability="chat.reply")])   # chat only: nothing to remember
+    d._remember_capabilities("x", [SimpleNamespace(capability="chat.reply")])  # chat only: nothing to remember
     assert len(d._last_capabilities) == 500 and "x" not in d._last_capabilities
 
 
 def test_watching_a_job_reaches_the_watch_capabilities():
-    caps = {**CAPS,
-            "watch.create": cap("Watch a long-running job on one of the user's devices and notify the user"),
-            "watch.status": cap("How a watched job is going right now"),
-            "watch.stop": cap("Stop watching a job")}
-    for goal in ("tell me when my LLM training finishes or crashes", "how is my training going",
-                 "keep an eye on the build and let me know if it fails"):
+    caps = {
+        **CAPS,
+        "watch.create": cap("Watch a long-running job on one of the user's devices and notify the user"),
+        "watch.status": cap("How a watched job is going right now"),
+        "watch.stop": cap("Stop watching a job"),
+    }
+    for goal in (
+        "tell me when my LLM training finishes or crashes",
+        "how is my training going",
+        "keep an eye on the build and let me know if it fails",
+    ):
         s = select_capabilities(goal, caps, min_total=5)
         assert s.confident and {"watch.create", "watch.status", "watch.stop"} <= set(s.ids), goal
 
 
 async def test_llm_selector_mode_narrows_the_planner_prompt_and_replans_on_a_miss(monkeypatch):
     from pai.planning.llm_capability_select import LLMCapabilitySelector
+
     prompts: list = []
     # replies are consumed in order: selector (families), planner, [planner again after a miss]
     d = _decomposer(monkeypatch, ['["camera"]', _plan("camera.capture")], prompts)
     d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
     tasks = await d.decompose("snap something for me please", {"user_id": "u"})
     assert [t.capability for t in tasks] == ["camera.capture"]
-    assert len(prompts) == 2 and "flashlight.set" not in prompts[1]      # prompts[0] was the selector's
+    assert len(prompts) == 2 and "flashlight.set" not in prompts[1]  # prompts[0] was the selector's
 
     prompts.clear()
     d = _decomposer(monkeypatch, ['["camera"]', _plan("flashlight.set"), _plan("flashlight.set")], prompts)
     d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
     await d.decompose("snap something for me please", {"user_id": "u"})
-    assert "flashlight.set" in prompts[-1]                               # re-planned with the missed family added (not the full list)
+    assert "flashlight.set" in prompts[-1]  # re-planned with the missed family added (not the full list)
 
 
 async def test_hybrid_uses_keywords_when_confident_and_the_model_when_not(monkeypatch):
     from pai.planning.llm_capability_select import LLMCapabilitySelector
+
     prompts: list = []
-    d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)          # no selector reply queued: it must not be called
+    d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)  # no selector reply queued: it must not be called
     d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
     d.capability_selector_hybrid = True
     await d.decompose("take my photo", {"user_id": "u"})
@@ -207,7 +225,7 @@ async def test_hybrid_uses_keywords_when_confident_and_the_model_when_not(monkey
     d = _decomposer(monkeypatch, ['["contacts"]', _plan("contacts.search")], prompts)
     d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
     d.capability_selector_hybrid = True
-    await d.decompose("zzz qqq www", {"user_id": "u"})                          # keywords match nothing -> model
+    await d.decompose("zzz qqq www", {"user_id": "u"})  # keywords match nothing -> model
     assert len(prompts) == 2 and "Families" in prompts[0] and "flashlight.set" not in prompts[1]
 
 
@@ -228,14 +246,20 @@ def _spans(monkeypatch):
             sp.attrs.update(kw)
             spans.append((name, sp))
             return _Ctx(sp)
+
     monkeypatch.setattr(gd, "get_tracer", lambda: T())
     return spans
 
 
 class _Ctx:
-    def __init__(self, sp): self.sp = sp
-    async def __aenter__(self): return self.sp
-    async def __aexit__(self, *a): return False
+    def __init__(self, sp):
+        self.sp = sp
+
+    async def __aenter__(self):
+        return self.sp
+
+    async def __aexit__(self, *a):
+        return False
 
 
 async def test_trace_records_how_many_tokens_retrieval_saved(monkeypatch):
@@ -262,6 +286,7 @@ async def test_trace_shows_the_widened_replan_keeps_most_of_the_saving(monkeypat
 
 async def test_trace_lists_the_shown_capabilities_and_the_selector_spans(monkeypatch):
     from pai.planning.llm_capability_select import LLMCapabilitySelector
+
     prompts: list = []
     d = _decomposer(monkeypatch, ['["camera"]', _plan("camera.capture")], prompts)
     d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
@@ -285,19 +310,36 @@ async def test_keyword_mode_also_has_a_selector_span(monkeypatch):
 
 def test_widen_adds_only_the_family_named_by_a_miss():
     from pai.planning.capability_select import named_in, widen
+
     caps = {c: {} for c in ("files.read", "artifact.create", "transfer.send", "web.search", "maps.geocode")}
     shown = {"files.read": {}, "transfer.send": {}}
     wide = widen(shown, caps, ["artifact.create"])
-    assert set(wide) == {"files.read", "artifact.create", "transfer.send"}      # no web, no maps
+    assert set(wide) == {"files.read", "artifact.create", "transfer.send"}  # no web, no maps
     assert named_in(["task_2: takes a file from artifact.create or nothing.known"], caps) == ["artifact.create"]
 
 
 def test_notify_always_brings_the_notifications_family_in():
     from pai.planning.capability_select import select_capabilities
-    caps = {c: {"description": "x"} for c in (
-        [f"files.op{i}" for i in range(6)] + [f"transfer.op{i}" for i in range(4)] + [f"watch.op{i}" for i in range(4)]
-        + [f"text.op{i}" for i in range(3)] + ["notifications.send", "notifications.read", "maps.geocode", "web.search",
-                                               "calc.eval", "time.now", "chat.reply", "schedule.create"])}
+
+    caps = {
+        c: {"description": "x"}
+        for c in (
+            [f"files.op{i}" for i in range(6)]
+            + [f"transfer.op{i}" for i in range(4)]
+            + [f"watch.op{i}" for i in range(4)]
+            + [f"text.op{i}" for i in range(3)]
+            + [
+                "notifications.send",
+                "notifications.read",
+                "maps.geocode",
+                "web.search",
+                "calc.eval",
+                "time.now",
+                "chat.reply",
+                "schedule.create",
+            ]
+        )
+    }
     sel = select_capabilities("send the file to my phone and notify me when it arrives", caps, top_families=2)
     assert "notifications.send" in sel.ids
 
@@ -306,6 +348,7 @@ async def test_a_replan_does_not_write_the_capability_list_twice(monkeypatch):
     """Trace 6faad075: decomposer.decompose.capabilities (1832 bytes) was written by the first call and again by its replan."""
     from pai.observability.store import TraceStore
     from pai.observability.tracer import Tracer, get_tracer, set_tracer
+
     prompts: list = []
     d = _decomposer(monkeypatch, [_plan("flashlight.set"), _plan("flashlight.set")], prompts)
     before = get_tracer()
@@ -319,7 +362,7 @@ async def test_a_replan_does_not_write_the_capability_list_twice(monkeypatch):
     finally:
         set_tracer(before)
     ends = [e for e in store.get_trace("t-once") if e.name == "decomposer.decompose" and e.kind == "span.end"]
-    assert len(ends) == 2                                    # the replan is a nested call: the inner span ends first
+    assert len(ends) == 2  # the replan is a nested call: the inner span ends first
     written = [e for e in ends if "capabilities" in e.attributes]
     pointing = [e for e in ends if "capabilities_same_as_span" in e.attributes]
     assert len(written) == 1 and len(pointing) == 1

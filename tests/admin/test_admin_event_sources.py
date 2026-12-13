@@ -1,4 +1,5 @@
 """The admin Events tab shows device, plugin, user and audit events, not only task and DAG ones."""
+
 import asyncio
 
 import pytest
@@ -26,10 +27,19 @@ def test_every_family_is_streamed_and_recorded():
 async def test_audit_events_reach_the_bus_without_the_per_task_noise():
     bus, audit = FakeBus(), AuditLogger(None)
     attach_audit_bridge(audit, bus)
-    audit.record(AuditEventType.PLUGIN_ENABLED, user_id="u1", plugin_id="files", device_id="d1", allowed=True,
-                 reason="enabled", metadata={"nested": {"x": 1}, "scope": "device"})
+    audit.record(
+        AuditEventType.PLUGIN_ENABLED,
+        user_id="u1",
+        plugin_id="files",
+        device_id="d1",
+        allowed=True,
+        reason="enabled",
+        metadata={"nested": {"x": 1}, "scope": "device"},
+    )
     audit.record(AuditEventType.EXECUTION_STARTED, user_id="u1", plugin_id="files", capability="files.read")
-    audit.record(AuditEventType.AUTHORIZATION_DENIED, user_id="u1", capability="shell.exec", allowed=False, reason="blocked")
+    audit.record(
+        AuditEventType.AUTHORIZATION_DENIED, user_id="u1", capability="shell.exec", allowed=False, reason="blocked"
+    )
     await asyncio.sleep(0.05)
     names = [n for n, _ in bus.published]
     assert names == ["audit.plugin_enabled", "audit.authorization_denied"]
@@ -46,5 +56,5 @@ def test_a_broken_listener_never_breaks_auditing():
 def test_recording_outside_the_event_loop_is_a_no_op():
     bus, audit = FakeBus(), AuditLogger(None)
     attach_audit_bridge(audit, bus)
-    audit.record(AuditEventType.PLUGIN_ENABLED, user_id="u")          # no running loop: nothing to publish to
+    audit.record(AuditEventType.PLUGIN_ENABLED, user_id="u")  # no running loop: nothing to publish to
     assert bus.published == []

@@ -1,4 +1,5 @@
 """permissions.json is per plugin: one plugin's grant never covers another's (and legacy shared entries grant nothing)."""
+
 import json
 
 from pai.common.enums.permission import PermissionResource
@@ -15,7 +16,7 @@ def _load(tmp_path, data, plugin):
 def test_a_grant_belongs_to_the_plugin_it_was_given_to(tmp_path):
     data = {"pai.camera/camera": "allow", "pai.camera/filesystem": "allow", "pai.files/filesystem": "deny"}
     assert PermissionResource.FILESYSTEM in _load(tmp_path, data, "pai.camera")
-    assert PermissionResource.FILESYSTEM not in _load(tmp_path, data, "pai.files")      # camera's grant is not files'
+    assert PermissionResource.FILESYSTEM not in _load(tmp_path, data, "pai.files")  # camera's grant is not files'
     assert _load(tmp_path, data, "pai.unknown") == frozenset()
 
 

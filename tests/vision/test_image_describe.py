@@ -1,11 +1,12 @@
 """Image input: ImagePart, provider message shapes, the `image.describe` builtin (pai.vision)."""
+
 import asyncio
 import hashlib
-import pai.orchestration.builtin_plugin_list  # noqa: F401  (built-in families declare their taint/keyword metadata)
 from types import SimpleNamespace
 
 import pytest
 
+import pai.orchestration.builtin_plugin_list  # noqa: F401
 from pai.config.model_registry import check_configured, parse_registry
 from pai.llm.models import MAX_IMAGE_BYTES, ImagePart, LLMMessage, LLMRequest, LLMResponse
 from pai.llm.provider import AIRouterProvider, GeminiProvider, _oa_message
@@ -22,20 +23,29 @@ JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 
 # ---------------------------------------------------------------- the file type is read from the bytes
 
+
 def test_the_image_type_comes_from_the_bytes_not_the_name():
     assert sniff_image_type(PNG) == "image/png" and sniff_image_type(JPEG) == "image/jpeg"
     assert sniff_image_type(b"GIF89a" + b"\x00" * 8) == "image/gif"
     assert sniff_image_type(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == "image/webp"
-    assert sniff_image_type(b"%PDF-1.7") is None and sniff_image_type(b"<svg></svg>") is None and sniff_image_type(b"") is None
+    assert (
+        sniff_image_type(b"%PDF-1.7") is None
+        and sniff_image_type(b"<svg></svg>") is None
+        and sniff_image_type(b"") is None
+    )
 
 
 # ---------------------------------------------------------------- messages and providers
 
+
 def test_an_image_part_is_checked_and_never_printed():
     part = ImagePart("image/png", PNG)
     assert part.data_url().startswith("data:image/png;base64,") and "PNG" not in repr(part)
-    for bad in (lambda: ImagePart("image/svg+xml", b"x"), lambda: ImagePart("image/png", b""),
-                lambda: ImagePart("image/png", b"x" * (MAX_IMAGE_BYTES + 1))):
+    for bad in (
+        lambda: ImagePart("image/svg+xml", b"x"),
+        lambda: ImagePart("image/png", b""),
+        lambda: ImagePart("image/png", b"x" * (MAX_IMAGE_BYTES + 1)),
+    ):
         with pytest.raises(ValueError):
             bad()
 
@@ -53,7 +63,9 @@ def test_a_text_message_is_unchanged_and_an_image_message_uses_content_parts():
     assert _oa_message(LLMMessage(role="user", content="hi")) == {"role": "user", "content": "hi"}
     m = _oa_message(LLMMessage(role="user", content="what?", images=[ImagePart("image/png", PNG)]))
     assert m["content"][0] == {"type": "text", "text": "what?"}
-    assert m["content"][1]["type"] == "image_url" and m["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+    assert m["content"][1]["type"] == "image_url" and m["content"][1]["image_url"]["url"].startswith(
+        "data:image/png;base64,"
+    )
 
 
 def test_traces_show_a_label_not_the_picture():
@@ -65,7 +77,10 @@ def test_traces_show_a_label_not_the_picture():
 
 def test_gemini_gets_a_part_per_image_and_a_plain_string_without():
     pytest.importorskip("google.genai")
-    msgs = [LLMMessage(role="system", content="s"), LLMMessage(role="user", content="q", images=[ImagePart("image/png", PNG)])]
+    msgs = [
+        LLMMessage(role="system", content="s"),
+        LLMMessage(role="user", content="q", images=[ImagePart("image/png", PNG)]),
+    ]
     contents = GeminiProvider._contents("USER: q", msgs)
     assert contents[0] == "USER: q" and len(contents) == 2
     assert GeminiProvider._contents("USER: q", [LLMMessage(role="user", content="q")]) == "USER: q"
@@ -73,11 +88,14 @@ def test_gemini_gets_a_part_per_image_and_a_plain_string_without():
 
 # ---------------------------------------------------------------- the builtin
 
+
 class FakeLLM:
     def __init__(self, model="vision-model", answer="A red car."):
         self.model, self.answer, self.requests = model, answer, []
+
     def resolve_route(self, route=None):
         return SimpleNamespace(provider="p", model=self.model)
+
     async def generate_request(self, request, *, route=None):
         self.requests.append((request, route))
         return LLMResponse(content=self.answer, provider="p", model=self.model)
@@ -170,6 +188,7 @@ def test_it_asks_first_and_declares_its_result():
 
 # ---------------------------------------------------------------- planning, taint, config
 
+
 def test_a_photo_can_be_passed_to_image_describe_but_text_cannot():
     assert is_file_param("image.describe", "image")
     assert file_reference_problem("camera.capture", "image.describe", "image", "") is None
@@ -185,7 +204,18 @@ def test_the_vision_route_is_known_and_checked_against_the_registry():
     router = LLMRouter.__new__(LLMRouter)
     router._routes, router.default_route = {}, "default"
     assert router.resolve_route("vision") == "default"
-    reg = parse_registry({"llm": [{"name": "text-model", "provider": "p", "vision": "disabled",
-                                   "input_per_million": 1, "output_per_million": 1}]})
+    reg = parse_registry(
+        {
+            "llm": [
+                {
+                    "name": "text-model",
+                    "provider": "p",
+                    "vision": "disabled",
+                    "input_per_million": 1,
+                    "output_per_million": 1,
+                }
+            ]
+        }
+    )
     notes = check_configured(reg, {"default": "text-model", "vision": "text-model"})
     assert any(n.startswith("vision:") and "vision disabled" in n for n in notes)

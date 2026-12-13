@@ -1,4 +1,5 @@
 """Device enrollment + device-scoped tokens, on the real app."""
+
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -7,15 +8,23 @@ import pytest
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
-from helpers import isolated_config  # noqa: E402
+from helpers import isolated_config
 
-from pai.devices.enrollment import mint_enrollment  # noqa: E402
-from pai.security.tokens.auth import decode_access_token  # noqa: E402
-from pai.security.tokens.device_scope import create_device_token, decode_device_token  # noqa: E402
-from pai.server.factory import create_application  # noqa: E402
+from pai.devices.enrollment import mint_enrollment
+from pai.security.tokens.auth import decode_access_token
+from pai.security.tokens.device_scope import create_device_token, decode_device_token
+from pai.server.factory import create_application
 
-DEVICE = {"name": "cloud", "device_type": "server", "app_version": "1.0.0", "runtime_version": "1.0.0",
-          "platform": "linux", "platform_version": "6", "os_version": "6.1", "architecture": "x86_64"}
+DEVICE = {
+    "name": "cloud",
+    "device_type": "server",
+    "app_version": "1.0.0",
+    "runtime_version": "1.0.0",
+    "platform": "linux",
+    "platform_version": "6",
+    "os_version": "6.1",
+    "architecture": "x86_64",
+}
 API = "/api/v1"
 
 
@@ -35,11 +44,11 @@ def world(tmp_path_factory):
 
 
 def mint(app, client, user_id, device_id):
-    import asyncio
 
     async def go():
         async with app.state.context.database.session() as s:
             return await mint_enrollment(s, user_id, device_id)
+
     return client.portal.call(go)
 
 
@@ -81,10 +90,18 @@ def test_device_token_works_on_its_device_routes_only(world):
     assert reg.json()["device_id"] == "dev-scope"
     assert client.get(f"{API}/devices/dev-scope/remote-access", headers=h).status_code == 200
     # login-only surface: refused by the middleware
-    for method, path in (("GET", "/auth/me"), ("GET", "/tasks"), ("POST", "/chat"), ("GET", "/account/profile"),
-                         ("GET", "/devices/other-device/remote-access"), ("POST", "/devices/other/heartbeat"),
-                         ("PUT", "/devices/dev-scope/remote-access"), ("POST", "/tasks/t1/confirm"),
-                         ("POST", "/devices/dev-scope/invoke"), ("GET", "/system/users/usage")):
+    for method, path in (
+        ("GET", "/auth/me"),
+        ("GET", "/tasks"),
+        ("POST", "/chat"),
+        ("GET", "/account/profile"),
+        ("GET", "/devices/other-device/remote-access"),
+        ("POST", "/devices/other/heartbeat"),
+        ("PUT", "/devices/dev-scope/remote-access"),
+        ("POST", "/tasks/t1/confirm"),
+        ("POST", "/devices/dev-scope/invoke"),
+        ("GET", "/system/users/usage"),
+    ):
         r = client.request(method, API + path, headers=h)
         assert r.status_code == 403 and r.json().get("code") == "device_scope", (method, path, r.status_code)
 
@@ -92,13 +109,21 @@ def test_device_token_works_on_its_device_routes_only(world):
 def test_device_token_cannot_register_another_device(world):
     app, client, uid, _, _, _ = world
     h = {"Authorization": "Bearer " + enroll(client, mint(app, client, uid, "dev-a")).json()["access_token"]}
-    assert client.post(f"{API}/devices/register", json={"device": DEVICE, "device_id": "dev-b"}, headers=h).status_code == 403
+    assert (
+        client.post(f"{API}/devices/register", json={"device": DEVICE, "device_id": "dev-b"}, headers=h).status_code
+        == 403
+    )
     assert client.post(f"{API}/devices/register", json={"device": DEVICE}, headers=h).status_code == 403
 
 
 def test_refresh_rotates_and_login_token_cannot_use_it(world):
     app, client, uid, alice, _, _ = world
-    assert client.post(f"{API}/devices/register", json={"device": DEVICE, "device_id": "dev-ref"}, headers=alice).status_code == 200
+    assert (
+        client.post(
+            f"{API}/devices/register", json={"device": DEVICE, "device_id": "dev-ref"}, headers=alice
+        ).status_code
+        == 200
+    )
     tok = enroll(client, mint(app, client, uid, "dev-ref")).json()["access_token"]
     r = client.post(f"{API}/devices/token/refresh", headers={"Authorization": f"Bearer {tok}"})
     assert r.status_code == 200 and decode_device_token(r.json()["access_token"]) == (uid, "dev-ref")
@@ -115,17 +140,27 @@ def test_device_websocket_accepts_only_its_own_device(world):
 def test_a_device_token_may_read_one_catalog_entry_to_install_but_nothing_else_under_plugins():
     """An install starts with GET /plugins/{id}: refusing it made every install on a cloud server fail with a 403."""
     from pai.security.tokens.device_scope import device_path_allowed as ok
+
     assert ok("GET", f"{API}/plugins/files_server", "d1")
     assert ok("GET", f"{API}/plugins/files_server/manifest.json", "d1")
-    for method, path in (("POST", "/plugins/files_server/install"), ("DELETE", "/plugins/files_server"),
-                         ("POST", "/plugins/files_server/enable"), ("GET", "/plugins/files_server/config"),
-                         ("GET", "/plugins/system/status")):
+    for method, path in (
+        ("POST", "/plugins/files_server/install"),
+        ("DELETE", "/plugins/files_server"),
+        ("POST", "/plugins/files_server/enable"),
+        ("GET", "/plugins/files_server/config"),
+        ("GET", "/plugins/system/status"),
+    ):
         assert not ok(method, API + path, "d1"), (method, path)
 
 
 def test_refresh_refused_after_the_device_is_deleted(world):
     app, client, uid, alice, _, _ = world
-    assert client.post(f"{API}/devices/register", json={"device": DEVICE, "device_id": "dev-gone"}, headers=alice).status_code == 200
+    assert (
+        client.post(
+            f"{API}/devices/register", json={"device": DEVICE, "device_id": "dev-gone"}, headers=alice
+        ).status_code
+        == 200
+    )
     tok = enroll(client, mint(app, client, uid, "dev-gone")).json()["access_token"]
     h = {"Authorization": f"Bearer {tok}"}
     assert client.post(f"{API}/devices/token/refresh", headers=h).status_code == 200
@@ -145,6 +180,7 @@ def _register(client, headers, device_id):
 
 def test_a_deleted_devices_token_stops_working_at_once_and_stays_dead(world):
     import time
+
     app, client, uid, alice, _, _ = world
     assert _register(client, alice, "dev-revoked").status_code == 200
     tok = enroll(client, mint(app, client, uid, "dev-revoked")).json()["access_token"]
@@ -154,15 +190,20 @@ def test_a_deleted_devices_token_stops_working_at_once_and_stays_dead(world):
 
     r = client.get(f"{API}/devices/dev-revoked/remote-access", headers=h)
     assert r.status_code == 401 and r.json()["code"] == "device_revoked"
-    assert _register(client, h, "dev-revoked").status_code == 401           # it cannot bring itself back
-    assert _register(client, alice, "dev-revoked").status_code == 200       # the owner re-registers the device ...
-    assert client.get(f"{API}/devices/dev-revoked/remote-access", headers=h).status_code == 401   # ... the old token stays dead
+    assert _register(client, h, "dev-revoked").status_code == 401  # it cannot bring itself back
+    assert _register(client, alice, "dev-revoked").status_code == 200  # the owner re-registers the device ...
+    assert (
+        client.get(f"{API}/devices/dev-revoked/remote-access", headers=h).status_code == 401
+    )  # ... the old token stays dead
     with client.websocket_connect(f"{API}/devices/dev-revoked/ws?token={tok}") as ws:
         assert ws.receive_json()["code"] == "invalid_token"
 
-    time.sleep(1.1)                                                         # a new enrollment issues a later token
+    time.sleep(1.1)  # a new enrollment issues a later token
     new = enroll(client, mint(app, client, uid, "dev-revoked")).json()["access_token"]
-    assert client.get(f"{API}/devices/dev-revoked/remote-access", headers={"Authorization": f"Bearer {new}"}).status_code == 200
+    assert (
+        client.get(f"{API}/devices/dev-revoked/remote-access", headers={"Authorization": f"Bearer {new}"}).status_code
+        == 200
+    )
 
 
 def test_a_device_token_for_a_device_that_does_not_exist_yet_may_only_register(world):
@@ -176,8 +217,8 @@ def test_a_device_token_for_a_device_that_does_not_exist_yet_may_only_register(w
 
 
 def test_a_device_token_of_another_users_device_is_refused(world):
-    app, client, uid, alice, mallory_id, mallory = world
+    _app, client, uid, _alice, _mallory_id, mallory = world
     assert _register(client, mallory, "dev-mallory").status_code == 200
-    tok = create_device_token(uid, "dev-mallory")                           # signed for alice, device is mallory's
+    tok = create_device_token(uid, "dev-mallory")  # signed for alice, device is mallory's
     r = client.get(f"{API}/devices/dev-mallory/remote-access", headers={"Authorization": f"Bearer {tok}"})
     assert r.status_code == 401 and r.json()["code"] == "device_revoked"

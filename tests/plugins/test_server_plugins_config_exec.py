@@ -1,5 +1,6 @@
 """ISS-0154 / ISS-0155: a repository's own config must not make git_server or shell_server run a program
 (filter.*.clean, diff.*.textconv, core.fsmonitor). Control assertion: plain git DOES run the marker command."""
+
 from __future__ import annotations
 
 import asyncio
@@ -20,7 +21,9 @@ def _latest(pid):
 
 
 def load(pid, mod):
-    spec = importlib.util.spec_from_file_location(pid + "_cfgexec", REG / pid / _latest(pid) / "linux/artifact" / f"{mod}.py")
+    spec = importlib.util.spec_from_file_location(
+        pid + "_cfgexec", REG / pid / _latest(pid) / "linux/artifact" / f"{mod}.py"
+    )
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
@@ -28,14 +31,20 @@ def load(pid, mod):
 
 GIT = load("git_server", "git_server_plugin")
 SH = load("shell_server", "shell_server_plugin")
-ENV = {**os.environ, "GIT_AUTHOR_NAME": "A", "GIT_AUTHOR_EMAIL": "a@x.io", "GIT_COMMITTER_NAME": "A",
-       "GIT_COMMITTER_EMAIL": "a@x.io", "GIT_CONFIG_GLOBAL": "/dev/null"}
+ENV = {
+    **os.environ,
+    "GIT_AUTHOR_NAME": "A",
+    "GIT_AUTHOR_EMAIL": "a@x.io",
+    "GIT_COMMITTER_NAME": "A",
+    "GIT_COMMITTER_EMAIL": "a@x.io",
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+}
 
 
 def make_repo(root: Path, config: str, attributes: str = "") -> Path:
     r = root / "proj"
     r.mkdir(parents=True)
-    run = lambda *a: subprocess.run(["git", *a], cwd=r, check=True, capture_output=True, env=ENV)  # noqa: E731
+    run = lambda *a: subprocess.run(["git", *a], cwd=r, check=True, capture_output=True, env=ENV)
     run("init", "-q", "-b", "main")
     (r / "a.txt").write_text("one\n")
     if attributes:

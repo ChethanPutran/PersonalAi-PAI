@@ -1,4 +1,5 @@
 """A reinstalled app (no stored device id) must not leave a duplicate device behind."""
+
 import pytest
 
 from pai.common.enums.device import DeviceArchitecture, DevicePlatform, DeviceType
@@ -12,9 +13,17 @@ def _reg(device_id=None, host="localhost"):
     return DeviceRegistration(
         device_id=device_id,
         device=DeviceRegistrationInfo(
-            name=f"PAI {host}", device_type=list(DeviceType)[0], app_version="1", runtime_version="1",
-            platform=list(DevicePlatform)[0], platform_version="1", os_version="1",
-            architecture=list(DeviceArchitecture)[0], hostname=host))
+            name=f"PAI {host}",
+            device_type=next(iter(DeviceType)),
+            app_version="1",
+            runtime_version="1",
+            platform=next(iter(DevicePlatform)),
+            platform_version="1",
+            os_version="1",
+            architecture=next(iter(DeviceArchitecture)),
+            hostname=host,
+        ),
+    )
 
 
 @pytest.fixture

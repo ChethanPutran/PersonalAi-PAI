@@ -1,18 +1,37 @@
 """Every built-in capability meets one standard (description, schema, output shape, confirmation, family switch)."""
+
 from unittest.mock import MagicMock
 
 import pytest
 
-from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.orchestration.builtin_plugin_list import ALL_BUILTIN_PLUGINS
 from pai.orchestration.builtin_plugins import BuiltinPluginSet
 
 
 def _all():
-    deps = {k: MagicMock() for k in (
-        "session_factory", "scheduler_service", "task_manager", "device_manager", "llm", "agent_runtime", "watch_service",
-        "artifact_store", "document_service", "web_search", "maps", "note_store", "plugin_manager", "capability_router",
-        "memory_manager", "admin_test_task_manager", "generation", "transfer_service")}
+    deps = {
+        k: MagicMock()
+        for k in (
+            "session_factory",
+            "scheduler_service",
+            "task_manager",
+            "device_manager",
+            "llm",
+            "agent_runtime",
+            "watch_service",
+            "artifact_store",
+            "document_service",
+            "web_search",
+            "maps",
+            "note_store",
+            "plugin_manager",
+            "capability_router",
+            "memory_manager",
+            "admin_test_task_manager",
+            "generation",
+            "transfer_service",
+        )
+    }
     deps["ocr"] = None
     caps = BuiltinPluginSet(ALL_BUILTIN_PLUGINS).build(deps)
     return [(pid, c) for pid, cs in caps.items() for c in cs]
@@ -21,15 +40,20 @@ def _all():
 CAPS = _all()
 IDS = [c.id for _, c in CAPS]
 
+
 @pytest.mark.parametrize("pid,cap", CAPS, ids=IDS)
 def test_a_builtin_capability_meets_the_standard(pid, cap):
     assert len(cap.description.strip()) >= 20, "describe what it does (the planner reads this)"
     params = cap.parameters
     assert isinstance(params, dict) and params.get("type") == "object", "parameters is a JSON-Schema object"
     props = params.get("properties", {})
-    assert isinstance(props, dict) and set(params.get("required", [])) <= set(props), "required names must be declared properties"
+    assert isinstance(props, dict) and set(params.get("required", [])) <= set(props), (
+        "required names must be declared properties"
+    )
     assert all(isinstance(v, dict) for v in props.values())
-    assert cap.output is not None, "declare `output=` (later tasks may reference its fields) and run the handler in a test that validates it"
+    assert cap.output is not None, (
+        "declare `output=` (later tasks may reference its fields) and run the handler in a test that validates it"
+    )
     if cap.requires_confirmation:
         assert cap.confirmation_reason.strip(), "say why the user is asked"
     if cap.timeout_seconds is not None:

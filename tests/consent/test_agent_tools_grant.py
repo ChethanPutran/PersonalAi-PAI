@@ -1,4 +1,5 @@
 """One approval can cover the acting agent's other tools, for this session only."""
+
 from types import SimpleNamespace
 
 import pytest
@@ -40,8 +41,15 @@ async def test_grant_agent_tools_skips_what_cannot_be_granted(monkeypatch):
         return ("p", None)
 
     task = SimpleNamespace(
-        capability="computer.click", device_id="d", session_id="s", id="t",
-        metadata={"agent_id": "a", "agent_tools": ["computer.click", "computer.observe", "camera.capture", "shell.exec"]})
+        capability="computer.click",
+        device_id="d",
+        session_id="s",
+        id="t",
+        metadata={
+            "agent_id": "a",
+            "agent_tools": ["computer.click", "computer.observe", "camera.capture", "shell.exec"],
+        },
+    )
     out = await sm.grant_agent_tools(task, user_id="u", resolve=resolve)
-    assert out == ["computer.observe"]          # not itself, not once-only camera, not shell (must pin command)
+    assert out == ["computer.observe"]  # not itself, not once-only camera, not shell (must pin command)
     assert made == ["computer.observe"]

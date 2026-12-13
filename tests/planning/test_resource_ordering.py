@@ -1,4 +1,5 @@
 """PAI-ORCH-026: steps of one plan that touch the same file run in plan order; everything else stays parallel."""
+
 import asyncio
 from types import SimpleNamespace
 
@@ -15,8 +16,16 @@ from pai.tasks.models import TaskResult
 
 
 def step(i, cap, device=None, deps=(), **params):
-    return TaskSpec(id=i, name=i, input=i, type="one_shot", capability=cap, parameters=params,
-                    preferred_device=device, depends_on=list(deps))
+    return TaskSpec(
+        id=i,
+        name=i,
+        input=i,
+        type="one_shot",
+        capability=cap,
+        parameters=params,
+        preferred_device=device,
+        depends_on=list(deps),
+    )
 
 
 def edges(specs):
@@ -32,8 +41,10 @@ def _clean():
 
 # ---- the conflict table ----------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("a,b,expect", [
-    ("read", "read", False), ("read", "write", True), ("write", "read", True), ("write", "write", True)])
+
+@pytest.mark.parametrize(
+    "a,b,expect", [("read", "read", False), ("read", "write", True), ("write", "read", True), ("write", "write", True)]
+)
 def test_only_two_reads_do_not_conflict(a, b, expect):
     assert conflicts(Key("d", "/x/a", a, False), Key("d", "/x/a", b, False)) is expect
 
@@ -41,13 +52,13 @@ def test_only_two_reads_do_not_conflict(a, b, expect):
 def test_different_paths_and_different_known_devices_do_not_conflict():
     assert not conflicts(Key("d", "/x/a", "write", False), Key("d", "/x/b", "write", False))
     assert not conflicts(Key("d1", "/x/a", "write", False), Key("d2", "/x/a", "write", False))
-    assert conflicts(Key("*", "/x/a", "write", False), Key("d2", "/x/a", "read", False))      # unknown device: safe side
+    assert conflicts(Key("*", "/x/a", "write", False), Key("d2", "/x/a", "read", False))  # unknown device: safe side
 
 
 def test_a_subtree_covers_what_is_under_it_but_a_plain_path_does_not():
     tree = Key("d", "/x", "write", True)
     assert conflicts(tree, Key("d", "/x/a/b.txt", "read", False))
-    assert not conflicts(tree, Key("d", "/xy/b.txt", "read", False))                           # not a prefix of a name
+    assert not conflicts(tree, Key("d", "/xy/b.txt", "read", False))  # not a prefix of a name
     assert not conflicts(Key("d", "/x", "write", False), Key("d", "/x/a", "read", False))
 
 
@@ -67,55 +78,75 @@ def test_list_parameters_and_recursive_flag():
 
 # ---- the edges --------------------------------------------------------------------------------------------------
 
+
 def test_a_write_then_a_read_of_one_file_get_an_edge_in_plan_order():
-    out, added, skipped = add_resource_edges([
-        step("w", "files.write", path="/data/pai/r.txt", content="x"), step("r", "files.read", path="/data/pai/r.txt")])
+    out, added, skipped = add_resource_edges(
+        [step("w", "files.write", path="/data/pai/r.txt", content="x"), step("r", "files.read", path="/data/pai/r.txt")]
+    )
     assert edges(out) == {"w": [], "r": ["w"]} and not skipped
     assert out[1].metadata["resource_edges"] == [{"after": "w", "path": "/data/pai/r.txt", "mode": "write"}]
     assert added == [{"step": "r", "after": "w", "path": "/data/pai/r.txt", "mode": "write"}]
 
 
 def test_two_reads_and_unrelated_paths_are_left_alone_and_the_input_is_not_changed():
-    plan = [step("a", "files.read", path="/x"), step("b", "files.read", path="/x"),
-            step("c", "files.write", path="/y", content=""), step("d", "files.write", path="/z", content="")]
+    plan = [
+        step("a", "files.read", path="/x"),
+        step("b", "files.read", path="/x"),
+        step("c", "files.write", path="/y", content=""),
+        step("d", "files.write", path="/z", content=""),
+    ]
     out, added, _ = add_resource_edges(plan)
     assert added == [] and edges(out) == {"a": [], "b": [], "c": [], "d": []} and all(s.metadata == {} for s in plan)
 
 
 def test_a_move_destination_and_a_copy_source_conflict_and_a_delete_covers_its_directory():
-    out, _, _ = add_resource_edges([step("m", "files.move", source="/a/x", destination="/b/x"),
-                                    step("c", "files.copy", source="/b/x", destination="/c/x")])
+    out, _, _ = add_resource_edges(
+        [
+            step("m", "files.move", source="/a/x", destination="/b/x"),
+            step("c", "files.copy", source="/b/x", destination="/c/x"),
+        ]
+    )
     assert edges(out)["c"] == ["m"]
-    out, _, _ = add_resource_edges([step("g", "files.grep", path="/logs", pattern="e"),
-                                    step("d", "files.delete", path="/logs/old.log")])
-    assert edges(out)["d"] == ["g"]                      # a grep reads the whole subtree
+    out, _, _ = add_resource_edges(
+        [step("g", "files.grep", path="/logs", pattern="e"), step("d", "files.delete", path="/logs/old.log")]
+    )
+    assert edges(out)["d"] == ["g"]  # a grep reads the whole subtree
 
 
 def test_an_existing_path_is_not_duplicated_and_the_plans_reverse_order_wins():
-    out, added, _ = add_resource_edges([step("a", "files.write", path="/f", content=""),
-                                        step("b", "files.read", path="/f", deps=["c"]),
-                                        step("c", "files.stat", path="/other", deps=["a"])])
-    assert added == [] and edges(out)["b"] == ["c"]                                             # b -> c -> a already
-    out, added, skipped = add_resource_edges([step("a", "files.write", path="/f", content="", deps=["b"]),
-                                              step("b", "files.read", path="/f")])
+    out, added, _ = add_resource_edges(
+        [
+            step("a", "files.write", path="/f", content=""),
+            step("b", "files.read", path="/f", deps=["c"]),
+            step("c", "files.stat", path="/other", deps=["a"]),
+        ]
+    )
+    assert added == [] and edges(out)["b"] == ["c"]  # b -> c -> a already
+    out, added, skipped = add_resource_edges(
+        [step("a", "files.write", path="/f", content="", deps=["b"]), step("b", "files.read", path="/f")]
+    )
     assert added == [] and edges(out) == {"a": ["b"], "b": []}
     assert skipped == [{"after": "a", "step": "b", "path": "/f", "why": "plan orders them the other way"}]
 
 
 def test_edges_are_deterministic_and_never_make_a_cycle():
-    plan = [step("a", "files.write", path="/f", content=""), step("b", "files.write", path="/f", content=""),
-            step("c", "files.read", path="/f")]
+    plan = [
+        step("a", "files.write", path="/f", content=""),
+        step("b", "files.write", path="/f", content=""),
+        step("c", "files.read", path="/f"),
+    ]
     first, second = add_resource_edges(plan)[0], add_resource_edges(plan)[0]
     assert edges(first) == edges(second) == {"a": [], "b": ["a"], "c": ["a", "b"]}
 
 
 def test_a_manifest_declaration_wins_over_the_fallback_table():
-    resources._declared["files.read"] = (resources.Use("path", "write"),)      # as if a manifest said so
+    resources._declared["files.read"] = (resources.Use("path", "write"),)  # as if a manifest said so
     out, _, _ = add_resource_edges([step("a", "files.read", path="/f"), step("b", "files.read", path="/f")])
     assert edges(out)["b"] == ["a"]
 
 
 # ---- the scheduler ----------------------------------------------------------------------------------------------
+
 
 class Bus:
     async def publish(self, *a, **k): ...
@@ -128,14 +159,18 @@ class TM:
         self.log, self.gate = [], asyncio.Event()
         self.store = SimpleNamespace(list=self._list)
 
-    def is_initialized(self): return True
-    async def _list(self, **_k): return []
+    def is_initialized(self):
+        return True
+
+    async def _list(self, **_k):
+        return []
+
     async def cancel(self, *_a, **_k): ...
 
     async def run(self, spec, context, wait=True):
         self.log.append(("start", spec.id))
         if spec.id == "w":
-            await self.gate.wait()                                  # the write is slow; a racing read would overtake it
+            await self.gate.wait()  # the write is slow; a racing read would overtake it
         self.log.append(("end", spec.id))
         return TaskResult(task_id=f"rt-{spec.id}", success=True)
 
@@ -171,24 +206,35 @@ async def test_with_the_flag_off_nothing_changes_and_the_read_overtakes():
 
 @pytest.mark.asyncio
 async def test_two_reads_of_one_file_still_overlap_with_the_flag_on():
-    plan = [step("w", "files.write", path="/other", content="x"), step("a", "files.read", path="/f"),
-            step("b", "files.read", path="/f")]
+    plan = [
+        step("w", "files.write", path="/other", content="x"),
+        step("a", "files.read", path="/f"),
+        step("b", "files.read", path="/f"),
+    ]
     log = await _run(plan, True)
     assert log.index(("start", "a")) < log.index(("end", "w")) and log.index(("start", "b")) < log.index(("end", "w"))
 
 
 # ---- the manifest ------------------------------------------------------------------------------------------------
 
+
 def cap(**kw):
-    return CapabilitySpec(id="x.y", description="d", parameters={"type": "object", "properties": {
-        "src": {"type": "string"}, "dst": {"type": "string"}, "deep": {"type": "boolean"}}}, **kw)
+    return CapabilitySpec(
+        id="x.y",
+        description="d",
+        parameters={
+            "type": "object",
+            "properties": {"src": {"type": "string"}, "dst": {"type": "string"}, "deep": {"type": "boolean"}},
+        },
+        **kw,
+    )
 
 
 def test_manifest_resources_are_validated():
     c = cap(resources=[{"param": "src", "mode": "read"}, {"param": "dst", "mode": "write", "recursiveParam": "deep"}])
     assert [r.mode for r in c.resources] == ["read", "write"]
     with pytest.raises(ValidationError):
-        cap(resources=[{"param": "nope", "mode": "read"}])               # not a parameter of the capability
+        cap(resources=[{"param": "nope", "mode": "read"}])  # not a parameter of the capability
     with pytest.raises(ValidationError):
         cap(resources=[{"param": "src", "mode": "write", "recursiveParam": "nope"}])
     with pytest.raises(ValidationError):
@@ -216,6 +262,7 @@ _REGISTRY = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins"
 def _newest(plugin):
     def ver(p):
         return tuple(int(x) for x in p.name.split("."))
+
     return max((p for p in (_REGISTRY / plugin).iterdir() if p.is_dir()), key=ver) / "linux" / "manifest.json"
 
 

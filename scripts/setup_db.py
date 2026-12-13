@@ -4,14 +4,14 @@ Database setup script for the Personal AI System.
 Initializes SQLite databases for long-term memory, episodic memory, and relational data.
 """
 
-from pai.models.task import Base as TaskBase
-from pai.models.user import Base
-from pai.config import config
-import sys
 import asyncio
+import sys
 from pathlib import Path
+
 import aiosqlite
 from loguru import logger
+
+from pai.config import config
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -25,7 +25,7 @@ EPISODIC_DB = DATA_DIR / "episodic.db"
 RELATIONAL_DB = DATA_DIR / "pai.db"  # SQLite fallback for SQLAlchemy
 
 
-async def init_long_term_memory():
+async def init_long_term_memory() -> None:
     """Initialize long_term.db with memories table."""
     async with aiosqlite.connect(LONG_TERM_DB) as db:
         await db.execute("""
@@ -42,7 +42,7 @@ async def init_long_term_memory():
     logger.info(f"Long-term memory database initialized at {LONG_TERM_DB}")
 
 
-async def init_episodic_memory():
+async def init_episodic_memory() -> None:
     """Initialize episodic.db with episodes table."""
     async with aiosqlite.connect(EPISODIC_DB) as db:
         await db.execute("""
@@ -63,13 +63,13 @@ CREATE INDEX idx_episodes_embedding ON episodes(embedding);  -- not standard, bu
     logger.info(f"Episodic memory database initialized at {EPISODIC_DB}")
 
 
-async def init_relational_db():
+async def init_relational_db() -> None:
     """Initialize relational database for users, tasks, etc."""
     from sqlalchemy import create_engine
-    from sqlalchemy.orm import sessionmaker
-    from src.pai.models.user import Base as UserBase
-    from src.pai.models.task import Base as TaskBase
+
     from src.pai.config import config
+    from src.pai.models.task import Base as TaskBase
+    from src.pai.models.user import Base as UserBase
 
     # Use SQLite by default, but can be overridden by config
     db_url = config.database.url
@@ -84,14 +84,14 @@ async def init_relational_db():
     logger.info(f"Relational database initialized at {db_url}")
 
 
-async def init_vector_store():
+async def init_vector_store() -> None:
     """Initialize ChromaDB vector store directory."""
     chroma_dir = Path(config.memory.vector_db_path)
     chroma_dir.mkdir(parents=True, exist_ok=True)
     logger.info(f"Vector store directory created at {chroma_dir}")
 
 
-async def main():
+async def main() -> None:
     """Run all database initializations."""
     logger.info("Setting up databases for Personal AI System...")
     await init_long_term_memory()

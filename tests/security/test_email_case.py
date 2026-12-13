@@ -1,4 +1,5 @@
 """E-mail addresses are one account whatever their case (ISS-0188 / ISS-0098)."""
+
 import sys
 from pathlib import Path
 
@@ -6,9 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
-from helpers import isolated_config  # noqa: E402
+from helpers import isolated_config
 
-from pai.server.factory import create_application  # noqa: E402
+from pai.server.factory import create_application
 
 API = "/api/v1"
 

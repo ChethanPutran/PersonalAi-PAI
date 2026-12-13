@@ -1,4 +1,5 @@
 """The /agents HTTP + SSE + WebSocket surface (real FastAPI app, scripted LLM)."""
+
 import asyncio
 import json
 import time
@@ -19,12 +20,12 @@ def build(llm, source=None, limits=None):
     app = FastAPI()
 
     @app.middleware("http")
-    async def fake_auth(request: Request, call_next):          # stands in for AuthMiddleware
+    async def fake_auth(request: Request, call_next):  # stands in for AuthMiddleware
         request.state.user_id = request.headers.get("X-User")
         return await call_next(request)
 
     app.include_router(agents_routes.router, prefix="/api/v1")
-    enabled = {"agent": True}                          # the built-in agent plugin; tests flip it per case
+    enabled = {"agent": True}  # the built-in agent plugin; tests flip it per case
 
     async def is_enabled_for_user(user_id, plugin_id):
         return enabled.get(plugin_id, False)
@@ -37,9 +38,13 @@ def build(llm, source=None, limits=None):
 
 @pytest.fixture(autouse=True)
 def ws_token_is_the_user(monkeypatch):
-    monkeypatch.setattr(agents_routes, "decode_access_token", lambda t: t if t != "bad" else (_ for _ in ()).throw(ValueError("bad")))
-    async def _current(context, user_id, token):                 # the stub app has no users table (F-SEC-A7 is tested elsewhere)
+    monkeypatch.setattr(
+        agents_routes, "decode_access_token", lambda t: t if t != "bad" else (_ for _ in ()).throw(ValueError("bad"))
+    )
+
+    async def _current(context, user_id, token):  # the stub app has no users table (F-SEC-A7 is tested elsewhere)
         return True
+
     monkeypatch.setattr(agents_routes, "login_token_is_current", _current)
 
 
@@ -73,14 +78,17 @@ def test_start_runs_to_completion_and_reports_the_result():
         assert c.get("/api/v1/agents", headers=H("bob")).json() == []
 
 
-@pytest.mark.parametrize("body,code", [
-    ({"goal": "x", "tools": ["camera.capture"]}, 422),
-    ({"goal": "x", "tools": ["agent.start"]}, 422),
-    ({"goal": "", "tools": ["browser.*"]}, 422),
-    ({"goal": "x", "tools": []}, 201),                           # empty = let the server choose
-    ({"goal": "x", "tools": ["browser.*"], "max_steps": 1000}, 422),
-    ({"goal": "x", "tools": ["browser.*"], "bogus": 1}, 201),   # unknown fields are ignored
-])
+@pytest.mark.parametrize(
+    "body,code",
+    [
+        ({"goal": "x", "tools": ["camera.capture"]}, 422),
+        ({"goal": "x", "tools": ["agent.start"]}, 422),
+        ({"goal": "", "tools": ["browser.*"]}, 422),
+        ({"goal": "x", "tools": []}, 201),  # empty = let the server choose
+        ({"goal": "x", "tools": ["browser.*"], "max_steps": 1000}, 422),
+        ({"goal": "x", "tools": ["browser.*"], "bogus": 1}, 201),  # unknown fields are ignored
+    ],
+)
 def test_start_validation(body, code):
     app, _ = build(ScriptedLLM(fin()))
     with TestClient(app) as c:
@@ -92,8 +100,13 @@ def test_authentication_and_ownership():
     with TestClient(app) as c:
         assert c.post("/api/v1/agents", json=START).status_code == 401
         aid = c.post("/api/v1/agents", json=START, headers=H()).json()["id"]
-        for method, path, kw in (("get", "", {}), ("post", "/messages", {"json": {"text": "hi"}}),
-                                 ("post", "/cancel", {}), ("post", "/pause", {}), ("get", "/events", {})):
+        for method, path, kw in (
+            ("get", "", {}),
+            ("post", "/messages", {"json": {"text": "hi"}}),
+            ("post", "/cancel", {}),
+            ("post", "/pause", {}),
+            ("get", "/events", {}),
+        ):
             r = getattr(c, method)(f"/api/v1/agents/{aid}{path}", headers=H("mallory"), **kw)
             assert r.status_code == 404, (method, path)
         assert c.get(f"/api/v1/agents/{aid}", headers=H()).json()["state"] in ("running", "waiting_user", "pending")
@@ -105,6 +118,7 @@ def test_limit_returns_429():
 
     async def blocked(cap, params):
         await gate.wait()
+
     app, _ = build(ScriptedLLM(*[act("browser.read")] * 5), FakeSource(blocked), RuntimeLimits(max_per_user=1))
     with TestClient(app) as c:
         assert c.post("/api/v1/agents", json=START, headers=H()).status_code == 201
@@ -114,7 +128,7 @@ def test_limit_returns_429():
 
 
 def test_talk_to_the_agent_while_it_works():
-    app, runtime = build(ScriptedLLM(act("ask_user", question="Which playlist?"), fin("playing Jazz")))
+    app, _runtime = build(ScriptedLLM(act("ask_user", question="Which playlist?"), fin("playing Jazz")))
     with TestClient(app) as c:
         aid = c.post("/api/v1/agents", json=START, headers=H()).json()["id"]
         waiting = wait_for(c, aid, {"waiting_user"})
@@ -131,6 +145,7 @@ def test_cancel_pause_resume_endpoints():
 
     async def blocked(cap, params):
         await gate.wait()
+
     app, _ = build(ScriptedLLM(act("browser.read"), fin()), FakeSource(blocked))
     with TestClient(app) as c:
         aid = c.post("/api/v1/agents", json=START, headers=H()).json()["id"]
@@ -159,7 +174,9 @@ def test_sse_replays_everything_and_resumes_after_a_seq():
         assert r.headers["content-type"].startswith("text/event-stream")
         frames = sse_frames(r.text)
         ids = [int(f["id"]) for f in frames]
-        assert ids == sorted(ids) and {"state", "thought", "action", "observation", "final"} <= {f["event"] for f in frames}
+        assert ids == sorted(ids) and {"state", "thought", "action", "observation", "final"} <= {
+            f["event"] for f in frames
+        }
         assert json.loads(frames[0]["data"])["seq"] == ids[0]
         after = c.get(f"/api/v1/agents/{aid}/events?after={ids[3]}", headers=H())
         assert [int(f["id"]) for f in sse_frames(after.text)] == ids[4:]
@@ -203,8 +220,12 @@ def test_websocket_errors_do_not_kill_the_connection_and_auth_is_enforced():
             ws.send_json({"type": "cancel"})
             while ws.receive_json()["kind"] != "closed":
                 pass
-        for url, code in ((f"/api/v1/agents/{aid}/ws", 4401), (f"/api/v1/agents/{aid}/ws?token=bad", 4401),
-                          (f"/api/v1/agents/{aid}/ws?token=mallory", 4404), ("/api/v1/agents/agt_nope/ws?token=alice", 4404)):
+        for url, code in (
+            (f"/api/v1/agents/{aid}/ws", 4401),
+            (f"/api/v1/agents/{aid}/ws?token=bad", 4401),
+            (f"/api/v1/agents/{aid}/ws?token=mallory", 4404),
+            ("/api/v1/agents/agt_nope/ws?token=alice", 4404),
+        ):
             with pytest.raises(WebSocketDisconnect) as exc:
                 with c.websocket_connect(url):
                     pass

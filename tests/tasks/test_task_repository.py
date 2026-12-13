@@ -38,13 +38,20 @@ async def test_list_filters(session_factory):
 async def test_new_fields_roundtrip_and_tokens_are_never_persisted(session_factory):
     repo = TaskRepository(session_factory)
     t = make(
-        "auth", user_id="u1", session_id="s1", spec_id="spec-7",
+        "auth",
+        user_id="u1",
+        session_id="s1",
+        spec_id="spec-7",
         idempotency_key="req-1:spec-7",
     )
     t.recovery_count = 2
     t.authorization = TaskAuthorization(
-        required=True, pending=True, tokens=["SECRET.TOKEN"],
-        agent_id="agent-1", origin=Origin.USER_DIRECT, source_device_id="phone",
+        required=True,
+        pending=True,
+        tokens=["SECRET.TOKEN"],
+        agent_id="agent-1",
+        origin=Origin.USER_DIRECT,
+        source_device_id="phone",
     )
     await repo.create(t)
 
@@ -52,12 +59,19 @@ async def test_new_fields_roundtrip_and_tokens_are_never_persisted(session_facto
     assert (loaded.spec_id, loaded.idempotency_key, loaded.recovery_count) == ("spec-7", "req-1:spec-7", 2)
     a = loaded.authorization
     assert (a.required, a.pending, a.agent_id, a.origin, a.source_device_id) == (
-        True, True, "agent-1", Origin.USER_DIRECT, "phone")
-    assert a.tokens == []                               # runtime-only: lost on purpose
+        True,
+        True,
+        "agent-1",
+        Origin.USER_DIRECT,
+        "phone",
+    )
+    assert a.tokens == []  # runtime-only: lost on purpose
 
     # and not in the stored JSON either
     from sqlalchemy import select
+
     from pai.storage.models import TaskModel
+
     async with session_factory() as s:
         row = (await s.execute(select(TaskModel).where(TaskModel.id == t.id))).scalar_one()
     assert "SECRET.TOKEN" not in str(row.payload)
@@ -68,6 +82,7 @@ async def test_a_stale_copy_cannot_overwrite_a_cancelled_or_completed_task(sessi
     """cancel() saves CANCELLED while _execute still holds a RUNNING copy; its later save must not undo the cancel."""
     from pai.tasks.lifecycle import TaskLifecycle
     from pai.tasks.store import StaleTaskWrite
+
     repo = TaskRepository(session_factory)
     t = make("x")
     await repo.create(t)
@@ -76,12 +91,13 @@ async def test_a_stale_copy_cannot_overwrite_a_cancelled_or_completed_task(sessi
     t.mark_running()
     await repo.save(t)
 
-    stale = await repo.require(t.id)                      # what _execute holds
-    cancelled = await repo.require(t.id)                  # what cancel() holds
+    stale = await repo.require(t.id)  # what _execute holds
+    cancelled = await repo.require(t.id)  # what cancel() holds
     TaskLifecycle.cancel(cancelled, "user")
     await repo.save(cancelled)
 
     from pai.tasks.models import TaskResult
+
     TaskLifecycle.complete(stale, TaskResult(task_id=t.id, success=True))
     with pytest.raises(StaleTaskWrite):
         await repo.save(stale)

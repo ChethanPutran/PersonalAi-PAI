@@ -7,6 +7,7 @@ Usage:
     # or with overrides:
     NEO4J_PASSWORD=mypass python scripts/check_neo4j.py
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -15,7 +16,6 @@ import sys
 
 from neo4j import AsyncGraphDatabase
 from neo4j.exceptions import AuthError, Neo4jError, ServiceUnavailable
-
 
 URI = os.getenv("NEO4J_URL", "bolt://localhost:7687")
 USER = os.getenv("NEO4J_USER", "neo4j")
@@ -45,7 +45,7 @@ async def main() -> int:
             print("     Is Neo4j running?  docker ps | grep neo4j")
             print("     Is it on the expected port?  7687 is Bolt.")
             return 1
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary of a diagnostic: report any failure and exit 1
             print(f"  ❌ {type(exc).__name__}: {exc}")
             return 1
 
@@ -54,10 +54,10 @@ async def main() -> int:
         try:
             async with driver.session() as session:
                 result = await session.run(
-                    "RETURN 1 AS ok, "
-                    "       apoc.version() AS apoc "   # harmless if APOC missing
-                    if False else                       # skip APOC — not required
-                    "RETURN 1 AS ok"
+                    "RETURN 1 AS ok,        apoc.version() AS apoc "  # harmless if APOC missing
+                    if False
+                    # skip APOC — not required
+                    else "RETURN 1 AS ok"
                 )
                 record = await result.single()
             print(f"  ✅ authenticated — query returned {record['ok']}")
@@ -80,12 +80,9 @@ async def main() -> int:
         try:
             async with driver.session() as session:
                 for stmt in (
-                    "CREATE CONSTRAINT user_id_unique IF NOT EXISTS "
-                    "FOR (u:User) REQUIRE u.id IS UNIQUE",
-                    "CREATE CONSTRAINT device_id_unique IF NOT EXISTS "
-                    "FOR (d:Device) REQUIRE d.id IS UNIQUE",
-                    "CREATE CONSTRAINT plugin_id_unique IF NOT EXISTS "
-                    "FOR (p:Plugin) REQUIRE p.id IS UNIQUE",
+                    "CREATE CONSTRAINT user_id_unique IF NOT EXISTS FOR (u:User) REQUIRE u.id IS UNIQUE",
+                    "CREATE CONSTRAINT device_id_unique IF NOT EXISTS FOR (d:Device) REQUIRE d.id IS UNIQUE",
+                    "CREATE CONSTRAINT plugin_id_unique IF NOT EXISTS FOR (p:Plugin) REQUIRE p.id IS UNIQUE",
                 ):
                     await session.run(stmt)
             print("  ✅ constraints created (or already present)")
@@ -101,17 +98,10 @@ async def main() -> int:
         print("→ verifying data round-trip ...")
         try:
             async with driver.session() as session:
-                await session.run(
-                    "MERGE (t:__Check {id: 'smoke'}) "
-                    "SET t.ts = timestamp()"
-                )
-                result = await session.run(
-                    "MATCH (t:__Check {id: 'smoke'}) RETURN t.ts AS ts"
-                )
+                await session.run("MERGE (t:__Check {id: 'smoke'}) SET t.ts = timestamp()")
+                result = await session.run("MATCH (t:__Check {id: 'smoke'}) RETURN t.ts AS ts")
                 rec = await result.single()
-                await session.run(
-                    "MATCH (t:__Check {id: 'smoke'}) DELETE t"
-                )
+                await session.run("MATCH (t:__Check {id: 'smoke'}) DELETE t")
             print(f"  ✅ wrote + read + deleted (ts={rec['ts']})")
         except Neo4jError as exc:
             print(f"  ❌ round-trip failed: {exc}")

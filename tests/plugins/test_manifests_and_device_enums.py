@@ -1,4 +1,5 @@
 """Every shipped plugin manifest is valid, and legacy device names keep loading."""
+
 import json
 from pathlib import Path
 
@@ -18,7 +19,7 @@ def test_manifests_were_found():
 @pytest.mark.parametrize("path", MANIFESTS, ids=lambda p: "/".join(p.parts[-4:-1]))
 def test_manifest_validates_and_its_artifact_exists(path):
     manifest = PluginManifest.from_dict(json.loads(path.read_text()))
-    version_dir = path.parent.parent                       # <plugin>/<version>/
+    version_dir = path.parent.parent  # <plugin>/<version>/
     for platform, spec in manifest.platforms.items():
         # Only <platform>/artifact/ is packaged, and its files land at <platform>/<file> in the
         # archive, so the manifest path "linux/libx.so" is the file linux/artifact/libx.so.
@@ -28,18 +29,29 @@ def test_manifest_validates_and_its_artifact_exists(path):
         assert source.is_file(), f"{path}: missing build output {source.relative_to(version_dir)}"
 
 
-@pytest.mark.parametrize("raw,expected", [
-    ("mobile", DeviceType.PHONE), ("MOBILE", DeviceType.PHONE), ("server", DeviceType.SERVER),
-    ("phone", DeviceType.PHONE), ("notebook", DeviceType.LAPTOP),
-])
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("mobile", DeviceType.PHONE),
+        ("MOBILE", DeviceType.PHONE),
+        ("server", DeviceType.SERVER),
+        ("phone", DeviceType.PHONE),
+        ("notebook", DeviceType.LAPTOP),
+    ],
+)
 def test_device_type_accepts_legacy_names(raw, expected):
     assert DeviceType(raw) is expected
 
 
-@pytest.mark.parametrize("raw,expected", [
-    ("arm64-v8a", DeviceArchitecture.ARM64), ("aarch64", DeviceArchitecture.ARM64),
-    ("amd64", DeviceArchitecture.X86_64), ("x86_64", DeviceArchitecture.X86_64),
-])
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("arm64-v8a", DeviceArchitecture.ARM64),
+        ("aarch64", DeviceArchitecture.ARM64),
+        ("amd64", DeviceArchitecture.X86_64),
+        ("x86_64", DeviceArchitecture.X86_64),
+    ],
+)
 def test_architecture_accepts_toolchain_names(raw, expected):
     assert DeviceArchitecture(raw) is expected
 

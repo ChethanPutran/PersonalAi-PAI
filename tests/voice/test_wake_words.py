@@ -20,7 +20,7 @@ def test_catalog_lists_builtin_and_custom_models_but_not_junk(tmp_path):
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / "hey_nova.onnx").write_bytes(b"x")
     (tmp_path / "models" / "hey_nova.tflite").write_bytes(b"y")
-    (tmp_path / "models" / "alexa.onnx").write_bytes(b"x")              # a builtin id is never shadowed
+    (tmp_path / "models" / "alexa.onnx").write_bytes(b"x")  # a builtin id is never shadowed
     (tmp_path / "models" / "Bad Name.onnx").write_bytes(b"x")
     (tmp_path / "models" / "notes.txt").write_text("x")
     words = {w.id: w for w in ww.all_words(c)}
@@ -45,17 +45,17 @@ async def test_requests_are_validated_limited_and_resolved(tmp_path):
     r = await s.submit("u1", "  Hey   Nova ")
     assert r.phrase == "Hey Nova" and r.status == "open"
     with pytest.raises(ww.WakeRequestError):
-        await s.submit("u1", "hey nova")                                   # same phrase
+        await s.submit("u1", "hey nova")  # same phrase
     for bad in ("", "ab", "x" * 41, "rm -rf /;", "<script>"):
         with pytest.raises(ww.WakeRequestError):
             await s.submit("u1", bad)
     await s.submit("u1", "Computer please")
     with pytest.raises(ww.WakeRequestError):
-        await s.submit("u1", "third one")                                  # limit of 2 open
+        await s.submit("u1", "third one")  # limit of 2 open
     assert len(await s.for_user("u1")) == 2 and await s.for_user("u2") == []
     done = await s.resolve(r.id, "done", "added", "hey_nova")
     assert done.status == "done" and done.word_id == "hey_nova"
-    await s.submit("u1", "third one")                                      # a handled request frees a slot
+    await s.submit("u1", "third one")  # a handled request frees a slot
     with pytest.raises(ww.WakeRequestError):
         await s.resolve("missing", "done")
 
@@ -77,7 +77,7 @@ def test_routes_list_request_and_serve_models(tmp_path):
     body = c.get("/voice/wake-words").json()
     assert body["engine"] == "openwakeword" and "hey_nova" in [w["id"] for w in body["words"]]
     assert c.get("/voice/wake-words/hey_nova/model?format=onnx").content == b"MODEL"
-    assert c.get("/voice/wake-words/alexa/model").status_code == 404          # builtin: from the library, not us
+    assert c.get("/voice/wake-words/alexa/model").status_code == 404  # builtin: from the library, not us
     assert c.get("/voice/wake-words/..%2Fsecret/model").status_code == 404
     r = c.post("/voice/wake-words/requests", json={"phrase": "Hey Atlas"})
     assert r.status_code == 201 and "user_id" not in r.json()
@@ -103,8 +103,13 @@ def test_admin_lists_and_resolves_requests_and_the_user_sees_the_outcome(tmp_pat
     listed = c.get("/admin/voice/wake-requests").json()["requests"]
     assert [r["phrase"] for r in listed] == ["Hey Atlas"] and listed[0]["status"] == "open"
     rid = listed[0]["id"]
-    assert c.post(f"/admin/voice/wake-requests/{rid}/resolve",
-                  json={"status": "done", "note": "ready", "word_id": "hey_atlas"}).json()["status"] == "done"
+    assert (
+        c.post(
+            f"/admin/voice/wake-requests/{rid}/resolve",
+            json={"status": "done", "note": "ready", "word_id": "hey_atlas"},
+        ).json()["status"]
+        == "done"
+    )
     mine = c.get("/voice/wake-words").json()["requests"]
     assert mine[0]["status"] == "done" and mine[0]["note"] == "ready" and mine[0]["word_id"] == "hey_atlas"
     assert c.post("/admin/voice/wake-requests/nope/resolve", json={"status": "rejected"}).status_code == 404

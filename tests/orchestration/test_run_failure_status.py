@@ -1,4 +1,5 @@
 """A request that raises still ends its chat.status stream with `failed` (clients wait for an end)."""
+
 import pytest
 
 from pai.event_bus.events import EventType
@@ -14,5 +15,6 @@ async def test_a_raising_request_publishes_failed_and_still_raises():
     with pytest.raises(ValueError):
         await orch.run(user_id="u", goal="   ", session_id="s1", request_id="r1")
 
-    assert seen == [(EventType.CHAT_STATUS,
-                     {"session_id": "s1", "request_id": "r1", "stage": "failed", "message": "Failed"})]
+    assert seen == [
+        (EventType.CHAT_STATUS, {"session_id": "s1", "request_id": "r1", "stage": "failed", "message": "Failed"})
+    ]

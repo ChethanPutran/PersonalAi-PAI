@@ -1,4 +1,5 @@
 """GoalDecomposer._validate_params: the schema types it checks, and the ones it used to wave through."""
+
 import pytest
 
 from pai.planning.goal_decomposer import GoalDecomposer
@@ -10,28 +11,37 @@ def schema(**props):
     return {"properties": {k: {"type": t} for k, t in props.items()}}
 
 
-@pytest.mark.parametrize("t,bad", [
-    ("number", "high"),
-    ("number", True),               # a bool is not a number
-    ("integer", True),              # nor an integer, though isinstance(True, int)
-    ("array", "a,b"),
-    ("array", {"a": 1}),
-    ("object", ["a"]),
-    ("object", "x"),
-])
+@pytest.mark.parametrize(
+    "t,bad",
+    [
+        ("number", "high"),
+        ("number", True),  # a bool is not a number
+        ("integer", True),  # nor an integer, though isinstance(True, int)
+        ("array", "a,b"),
+        ("array", {"a": 1}),
+        ("object", ["a"]),
+        ("object", "x"),
+    ],
+)
 def test_a_value_of_the_wrong_type_is_refused(t, bad):
     with pytest.raises(ValueError, match="must be"):
         check("cap.x", {"p": bad}, schema(p=t))
 
 
-@pytest.mark.parametrize("t,good", [
-    ("number", 3), ("number", 2.5),
-    ("integer", 3),
-    ("array", ["a"]), ("array", []),
-    ("object", {"a": 1}), ("object", {}),
-    ("boolean", False),
-    ("string", "x"),
-])
+@pytest.mark.parametrize(
+    "t,good",
+    [
+        ("number", 3),
+        ("number", 2.5),
+        ("integer", 3),
+        ("array", ["a"]),
+        ("array", []),
+        ("object", {"a": 1}),
+        ("object", {}),
+        ("boolean", False),
+        ("string", "x"),
+    ],
+)
 def test_a_value_of_the_right_type_passes(t, good):
     check("cap.x", {"p": good}, schema(p=t))
 

@@ -1,4 +1,5 @@
 """An agent run is traced: one trace per run, a span per model call and per tool call (with the id of the action's own trace)."""
+
 import pytest
 from agent_fakes import FakeSource, ScriptedLLM, act, fin, finished, make_runtime
 
@@ -27,9 +28,11 @@ async def test_a_run_has_its_own_trace_with_model_and_tool_call_spans(store):
     ev = _events(store, tid)
     assert ev, "no trace was written for the agent run"
     start = next(e for e in ev if e.kind == "trace.start")
-    assert start.name == "agent.run" and start.attributes["agent_id"] == info.id and start.attributes["user_id"] == "alice"
+    assert (
+        start.name == "agent.run" and start.attributes["agent_id"] == info.id and start.attributes["user_id"] == "alice"
+    )
     ends = [e for e in ev if e.kind == "span.end"]
-    assert sorted(e.name for e in ends).count("agent.model_call") == 2          # the action, then the finish
+    assert sorted(e.name for e in ends).count("agent.model_call") == 2  # the action, then the finish
     (tool,) = [e for e in ends if e.name == "agent.tool_call"]
     assert tool.attributes["tool"] == "browser.read" and tool.attributes["call_id"].startswith(f"{info.id}:1:")
     assert store.get_summary(tid).status == "completed" and run.state.value == "completed"

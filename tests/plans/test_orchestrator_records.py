@@ -1,4 +1,5 @@
 """The orchestrator keeps a record of every plan it runs (start, end, parent stage) and never fails a request over it."""
+
 import asyncio
 from types import SimpleNamespace
 
@@ -41,8 +42,11 @@ def make(repo, body):
 
 
 def plan(**meta):
-    return Plan(goal="g", tasks=[TaskSpec(id="t1", name="t1", input="", type="one_shot", capability="files.read")],
-                metadata=meta)
+    return Plan(
+        goal="g",
+        tasks=[TaskSpec(id="t1", name="t1", input="", type="one_shot", capability="files.read")],
+        metadata=meta,
+    )
 
 
 def run(o, p, stage=1):
@@ -52,24 +56,35 @@ def run(o, p, stage=1):
 def test_a_plan_is_recorded_when_it_starts_and_closed_with_its_outcome():
     async def body(**kw):
         return {"status": "completed", "completed": ["t1"], "failed": []}
+
     repo, p = Repo(), plan()
     assert run(make(repo, body), p)["status"] == "completed"
-    assert repo.created[0]["id"] == p.id and repo.created[0]["goal_id"] == "req-1" and repo.created[0]["status"] == "executing"
+    assert (
+        repo.created[0]["id"] == p.id
+        and repo.created[0]["goal_id"] == "req-1"
+        and repo.created[0]["status"] == "executing"
+    )
     assert repo.ended == [(p.id, "completed", {"completed": ["t1"], "failed": []})]
 
 
 def test_a_failed_result_closes_the_plan_as_failed_and_a_later_stage_keeps_its_parent():
     async def body(**kw):
         return {"status": "failed", "completed": [], "failed": ["t1"]}
+
     repo, p = Repo(), plan(parent_plan_id="plan_first")
     run(make(repo, body), p, stage=2)
     assert repo.ended[0][1] == "failed"
-    assert repo.created[0]["stage"] == 2 and repo.created[0]["kind"] == "stage" and repo.created[0]["parent_plan_id"] == "plan_first"
+    assert (
+        repo.created[0]["stage"] == 2
+        and repo.created[0]["kind"] == "stage"
+        and repo.created[0]["parent_plan_id"] == "plan_first"
+    )
 
 
 def test_an_exception_closes_the_plan_as_failed_and_is_re_raised():
     async def body(**kw):
         raise ValueError("boom")
+
     repo, p = Repo(), plan()
     with pytest.raises(ValueError):
         run(make(repo, body), p)
@@ -79,6 +94,7 @@ def test_an_exception_closes_the_plan_as_failed_and_is_re_raised():
 def test_a_cancelled_run_closes_the_plan_as_interrupted_and_stays_cancelled():
     async def body(**kw):
         raise asyncio.CancelledError()
+
     repo, p = Repo(), plan()
     with pytest.raises(asyncio.CancelledError):
         run(make(repo, body), p)
@@ -88,12 +104,14 @@ def test_a_cancelled_run_closes_the_plan_as_interrupted_and_stays_cancelled():
 def test_a_broken_database_never_fails_the_request():
     async def body(**kw):
         return {"status": "completed", "completed": ["t1"], "failed": []}
+
     assert run(make(Repo(fail=True), body), plan())["status"] == "completed"
 
 
 def test_without_a_repository_nothing_is_recorded_and_nothing_breaks():
     async def body(**kw):
         return {"status": "completed", "completed": [], "failed": []}
+
     assert run(make(None, body), plan())["status"] == "completed"
 
 
@@ -101,5 +119,5 @@ def test_startup_marks_plans_that_were_running_as_interrupted_and_survives_a_bro
     repo = Repo()
     asyncio.run(make(repo, None)._sweep_interrupted_plans())
     assert repo.swept == 1
-    asyncio.run(make(Repo(fail=True), None)._sweep_interrupted_plans())        # must not raise
+    asyncio.run(make(Repo(fail=True), None)._sweep_interrupted_plans())  # must not raise
     asyncio.run(make(None, None)._sweep_interrupted_plans())

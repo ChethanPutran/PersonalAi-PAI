@@ -1,9 +1,11 @@
 # tests/security/test_llm_guard.py
 import pytest
+
+from pai.config.models.prompts import PromptGuardMode, PromptsGuardConfig
 from pai.security.guards.llm_guard import (
-    PromptGuard, PromptInjectionDetected, SensitiveOutputDetected,
+    PromptGuard,
+    PromptInjectionDetected,
 )
-from pai.config.models.prompts import PromptsGuardConfig, PromptGuardMode
 
 
 def _guard(**kwargs) -> PromptGuard:
@@ -26,11 +28,7 @@ def test_boundary_escape_is_redacted():
 
 def test_tool_call_json_stripped():
     g = _guard()
-    raw = (
-        "I'll set that reminder.\n"
-        '{"tool": "schedule.create", "args": {"title": "Call Mom"}}\n'
-        "All done!"
-    )
+    raw = 'I\'ll set that reminder.\n{"tool": "schedule.create", "args": {"title": "Call Mom"}}\nAll done!'
     r = g.sanitize_response(raw_text=raw)
     assert '{"tool"' not in r.clean_text
     assert "All done!" in r.clean_text

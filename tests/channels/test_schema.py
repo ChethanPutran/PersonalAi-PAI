@@ -1,4 +1,5 @@
 """One JSON Schema for every frame, shared with the device and the app. These tests keep it honest."""
+
 import json
 
 import pytest
@@ -22,8 +23,9 @@ def _validator(family: str) -> Draft202012Validator:
 
 
 def test_the_committed_schema_is_up_to_date():
-    assert schema_gen.SCHEMA_PATH.read_text() == schema_gen.render(), \
+    assert schema_gen.SCHEMA_PATH.read_text() == schema_gen.render(), (
         "run: .venv/bin/python -m pai.channels.schema_gen --write"
+    )
     assert schema_gen.main(["--check"]) == 0
 
 
@@ -41,8 +43,19 @@ def test_there_are_fixtures_for_every_frame_type_valid_and_invalid():
             valid_types.add(data["frame"]["type"])
         else:
             invalid += 1
-    assert {"channel.data", "channel.event", "channel.open", "channel.close", "channel.update", "channel.keepalive",
-            "hello", "data", "gap", "state", "closed"} <= valid_types
+    assert {
+        "channel.data",
+        "channel.event",
+        "channel.open",
+        "channel.close",
+        "channel.update",
+        "channel.keepalive",
+        "hello",
+        "data",
+        "gap",
+        "state",
+        "closed",
+    } <= valid_types
     assert invalid >= 8
 
 

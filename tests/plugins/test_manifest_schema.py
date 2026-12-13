@@ -4,6 +4,7 @@ Two validation layers exist (`pai.plugins.manifest_install`): the JSON Schema an
 are what actually load plugins, so the schema must mirror them: same fields, same required set, same enums, same
 strictness. This test fails when someone changes a model (a new field, a new enum value, a new required key) without
 updating the schema, and checks that every real manifest passes both layers."""
+
 from __future__ import annotations
 
 import copy
@@ -27,6 +28,7 @@ MANIFESTS = sorted((REPO / "plugin_registry/plugins").glob("*/*/*/manifest.json"
 
 # ── every real manifest passes both layers ──────────────────────────────────
 
+
 def test_manifests_were_found():
     assert len(MANIFESTS) >= 10
 
@@ -34,16 +36,18 @@ def test_manifests_were_found():
 @pytest.mark.parametrize("path", MANIFESTS, ids=lambda p: p.relative_to(REPO / "plugin_registry/plugins").as_posix())
 def test_every_manifest_passes_json_schema_and_the_models(path):
     raw = json.loads(path.read_text())
-    MI.validate_dict(raw)                       # layer 1: JSON Schema
-    assert MI.load_manifest_file(path).id       # layer 1 + 2 together
+    MI.validate_dict(raw)  # layer 1: JSON Schema
+    assert MI.load_manifest_file(path).id  # layer 1 + 2 together
 
 
 def test_the_schema_is_itself_valid_draft_2020_12():
     from jsonschema import Draft202012Validator
+
     Draft202012Validator.check_schema(SCHEMA)
 
 
 # ── the schema mirrors the models ───────────────────────────────────────────
+
 
 def defs(name):
     return SCHEMA["$defs"][name]
@@ -52,13 +56,13 @@ def defs(name):
 # schema location -> (pydantic model name in $defs of the model schema, or None for the root, extra requirements the
 # schema adds on top of the model's required fields: the model enforces those in a validator instead)
 LEVELS = {
-    "root": (None, {"capabilities"}),                      # model: "at least one capability" validator
+    "root": (None, {"capabilities"}),  # model: "at least one capability" validator
     "runtime": ("PluginRuntime", set()),
     "platformSpec": ("PlatformSpec", set()),
     "capability": ("CapabilitySpec", set()),
     "precondition": ("Precondition", set()),
     "controls": ("TaskControls", set()),
-    "parametersSchema": ("ParametersSchema", {"type"}),    # model defaults type to "object"
+    "parametersSchema": ("ParametersSchema", {"type"}),  # model defaults type to "object"
     "parameter": ("CapabilityParameter", set()),
     "changelog": ("Changelog", set()),
 }
@@ -87,19 +91,32 @@ def test_schema_and_model_have_the_same_fields(level):
 def test_schema_requires_what_the_model_requires(level):
     model_required = set(model_node(level).get("required", []))
     schema_required = set(schema_node(level).get("required", []))
-    assert model_required <= schema_required, f"{level}: the schema does not require {sorted(model_required - schema_required)}"
-    assert schema_required - model_required <= LEVELS[level][1], \
+    assert model_required <= schema_required, (
+        f"{level}: the schema does not require {sorted(model_required - schema_required)}"
+    )
+    assert schema_required - model_required <= LEVELS[level][1], (
         f"{level}: the schema requires {sorted(schema_required - model_required - LEVELS[level][1])}, which the model does not"
+    )
 
 
-@pytest.mark.parametrize("level,strict", [
-    ("root", True), ("runtime", True), ("platformSpec", True), ("capability", True), ("precondition", True),
-    ("changelog", True), ("controls", True), ("parametersSchema", False), ("parameter", False),
-])
+@pytest.mark.parametrize(
+    "level,strict",
+    [
+        ("root", True),
+        ("runtime", True),
+        ("platformSpec", True),
+        ("capability", True),
+        ("precondition", True),
+        ("changelog", True),
+        ("controls", True),
+        ("parametersSchema", False),
+        ("parameter", False),
+    ],
+)
 def test_schema_is_as_strict_as_the_model_about_unknown_keys(level, strict):
     allows = schema_node(level).get("additionalProperties", True) is not False
     assert allows is (not strict), f"{level}: unknown keys {'allowed' if allows else 'rejected'} by the schema"
-    if level != "controls":                       # TaskControls ignores unknown keys; the schema rejecting typos is intentional
+    if level != "controls":  # TaskControls ignores unknown keys; the schema rejecting typos is intentional
         m = model_node(level).get("additionalProperties", True)
         assert (m is not False) is (not strict), f"{level}: model strictness changed"
 
@@ -130,11 +147,16 @@ def test_permissions_enum_is_shared_by_the_top_level_list():
 
 def test_the_parameter_type_enum_matches_the_model():
     from typing import get_args
+
     from pai.plugins.manifest_models import CapabilityParameter
-    assert sorted(defs("parameter")["properties"]["type"]["enum"]) == sorted(get_args(CapabilityParameter.model_fields["type"].annotation))
+
+    assert sorted(defs("parameter")["properties"]["type"]["enum"]) == sorted(
+        get_args(CapabilityParameter.model_fields["type"].annotation)
+    )
 
 
 # ── the schema rejects what the models reject (and accepts what they accept) ─
+
 
 def good() -> dict:
     return copy.deepcopy(json.loads(next(p for p in MANIFESTS if "desktop/1.2.0" in p.as_posix()).read_text()))
@@ -160,8 +182,12 @@ REJECTED = {
     "empty nativeModule": lambda m: m["runtime"].update(nativeModule=""),
     "unknown top-level key": lambda m: m.update(colour="red"),
     "unknown capability key": lambda m: m["capabilities"][0].update(colour="red"),
-    "array parameter without items": lambda m: m["capabilities"][0]["parameters"]["properties"].update({"xs": {"type": "array"}}),
-    "required on a non-object parameter": lambda m: m["capabilities"][0]["parameters"]["properties"].update({"s": {"type": "string", "required": ["a"]}}),
+    "array parameter without items": lambda m: m["capabilities"][0]["parameters"]["properties"].update(
+        {"xs": {"type": "array"}}
+    ),
+    "required on a non-object parameter": lambda m: m["capabilities"][0]["parameters"]["properties"].update(
+        {"s": {"type": "string", "required": ["a"]}}
+    ),
     "schemaVersion beyond the supported range": lambda m: m.update(schemaVersion=99),
 }
 
@@ -183,7 +209,10 @@ def test_extra_json_schema_keywords_in_parameters_are_accepted_like_the_model_do
     def add(m):
         m["capabilities"][0]["parameters"]["additionalProperties"] = False
         m["capabilities"][0]["parameters"]["title"] = "extra"
-        m["capabilities"][0]["parameters"]["properties"].update({"when": {"type": "string", "format": "date-time", "examples": ["x"]}})
+        m["capabilities"][0]["parameters"]["properties"].update(
+            {"when": {"type": "string", "format": "date-time", "examples": ["x"]}}
+        )
+
     MI.validate_manifest(mutate(add))
 
 
@@ -193,4 +222,5 @@ def test_platform_qualified_ids_and_all_enum_values_are_accepted():
         m["deviceTypes"] = [d.value for d in DeviceType if d.value != "server"]
         m["permissions"] = [p.value for p in PermissionResource]
         m["platforms"] = {p.value: {"artifact": f"{p.value}/x", "entrypoint": "create"} for p in DevicePlatform}
+
     MI.validate_dict(mutate(fill))

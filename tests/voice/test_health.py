@@ -19,7 +19,7 @@ async def test_whisper_probe_reports_up_and_down():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(ok)) as c:
         up = await probe_whisper(cfg, c)
-    assert seen["url"] == "http://pai-whisper:8000/health"          # /v1 stripped
+    assert seen["url"] == "http://pai-whisper:8000/health"  # /v1 stripped
     assert up["reachable"] is True and up["latency_ms"] is not None
 
     def boom(request):
@@ -39,8 +39,11 @@ async def test_voice_health_combines_service_and_whisper_state():
 
 
 def test_local_models_report_missing_and_present_files(tmp_path):
-    cfg = VoiceConfig(speech_to_text={"provider": "vosk", "vosk": {"model": "vosk-model-x"}},
-                      text_to_speech={"provider": "piper", "piper": {"voice": "v1"}}, local_models={"directory": str(tmp_path)})
+    cfg = VoiceConfig(
+        speech_to_text={"provider": "vosk", "vosk": {"model": "vosk-model-x"}},
+        text_to_speech={"provider": "piper", "piper": {"voice": "v1"}},
+        local_models={"directory": str(tmp_path)},
+    )
     assert [m["downloaded"] for m in local_models(cfg)] == [False, False]
     (tmp_path / "vosk-model-x" / "am").mkdir(parents=True)
     (tmp_path / "vosk-model-x" / "am" / "final.mdl").write_bytes(b"x" * 10)

@@ -1,9 +1,10 @@
 """config/models.yaml wired into the app: prices, startup checks, and the admin endpoint."""
+
 import textwrap
 
 from admin_helpers import isolated_config
+
 from pai.app_context import create_app_context
-from pai.common.enums.llm import LLMModel
 
 
 def write_models(tmp_path, body: str):
@@ -13,7 +14,9 @@ def write_models(tmp_path, body: str):
 
 
 def test_prices_come_from_the_registry_and_config_overrides_win(tmp_path):
-    p = write_models(tmp_path, """
+    p = write_models(
+        tmp_path,
+        """
         llm:
           chat:
             - {name: a/cheap, tool_use: enabled, input_per_million: 1, output_per_million: 2}
@@ -21,14 +24,16 @@ def test_prices_come_from_the_registry_and_config_overrides_win(tmp_path):
         speech:
           stt: [{name: s/model, per_minute_cost: 0.002}]
           tts: [{name: t/model, per_1k_chars_cost: 0.03}]
-    """)
+    """,
+    )
     cfg = isolated_config(tmp_path)
     cfg.models_file = str(p)
     stt, tts = cfg.voice.speech_to_text.airouter, cfg.voice.text_to_speech.airouter
     stt.model, tts.model = "s/model", "t/model"
     stt.cost_per_minute_usd = None
-    tts.cost_per_1k_chars_usd = 0.5                        # an explicit config value wins over the registry
+    tts.cost_per_1k_chars_usd = 0.5  # an explicit config value wins over the registry
     from pai.config.models.llm import ModelPrice
+
     cfg.llm_pricing = {"a/other": ModelPrice(input_per_million=9, output_per_million=9)}
     ctx = create_app_context(cfg)
     pricing = ctx.orchestrator.planner.llm.pricing

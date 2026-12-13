@@ -1,10 +1,11 @@
 """PAI-LLM-009: a 'length' stop caused by a full context window is not retried with a bigger max_tokens
 (trace 5804adb9: 16,299 prompt tokens on a 16,384 window was reported as a max_tokens truncation)."""
-import pai.orchestration.builtin_plugin_list  # noqa: F401
+
 from types import SimpleNamespace
 
 import pytest
 
+import pai.orchestration.builtin_plugin_list  # noqa: F401
 import pai.planning.goal_decomposer as gd
 from pai.config.models.prompts import PromptRegistryConfig
 from pai.llm.context_window import CONTEXT_FULL, OUTPUT_CAP, ContextFull
@@ -23,8 +24,12 @@ class _Span:
 class _Tracer:
     def span(self, *a, **k):
         class C:
-            async def __aenter__(s): return _Span()
-            async def __aexit__(s, *e): return False
+            async def __aenter__(s):
+                return _Span()
+
+            async def __aexit__(s, *e):
+                return False
+
         return C()
 
 
@@ -34,8 +39,9 @@ def _decomposer(monkeypatch, truncation):
     class LLM:
         async def generate_request(self, req, route=None):
             calls.append(req.max_tokens)
-            return SimpleNamespace(content='[\n  {"id": "task_1"', finish_reason="length",
-                                   metadata={"truncation": truncation})
+            return SimpleNamespace(
+                content='[\n  {"id": "task_1"', finish_reason="length", metadata={"truncation": truncation}
+            )
 
     class Router:
         async def describe_capabilities_with_schema(self, user_id):
@@ -52,8 +58,15 @@ def _decomposer(monkeypatch, truncation):
         async def record(self, **kw): ...
 
     monkeypatch.setattr(gd, "get_tracer", lambda: _Tracer())
-    d = GoalDecomposer(LLM(), Router(), None, None,
-                       PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)), Tracker(), Guard())
+    d = GoalDecomposer(
+        LLM(),
+        Router(),
+        None,
+        None,
+        PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)),
+        Tracker(),
+        Guard(),
+    )
     return d, calls
 
 
@@ -61,7 +74,7 @@ async def test_context_full_is_reported_as_such_and_not_retried(monkeypatch):
     d, calls = _decomposer(monkeypatch, CONTEXT_FULL)
     with pytest.raises(ContextFull) as e:
         await d.decompose("list my files", {"user_id": "u"})
-    assert len(calls) == 1                                   # no doubled-max_tokens retry
+    assert len(calls) == 1  # no doubled-max_tokens retry
     assert "context window" in str(e.value) and "raise max_tokens" not in str(e.value)
 
 
@@ -88,8 +101,11 @@ def _shrinking_decomposer(monkeypatch, history_lines=12, always_too_big=False):
             prompts.append(text)
             if len(seen) == 1 or always_too_big:
                 raise PromptTooLarge("planner", "m", 16384, 16299, 700)
-            return SimpleNamespace(content='[{"id":"task_1","name":"x","capability":"files.list","type":"one_shot","parameters":{}}]',
-                                   finish_reason="stop", metadata={})
+            return SimpleNamespace(
+                content='[{"id":"task_1","name":"x","capability":"files.list","type":"one_shot","parameters":{}}]',
+                finish_reason="stop",
+                metadata={},
+            )
 
     class Router:
         async def describe_capabilities_with_schema(self, user_id):
@@ -97,9 +113,12 @@ def _shrinking_decomposer(monkeypatch, history_lines=12, always_too_big=False):
 
     class Guard:
         def inspect_request(self, **kw):
-            return SimpleNamespace(user_text=kw.get("user_text", ""), memory_block=kw.get("memory_block", ""),
-                                   history_block=kw.get("history_block", ""),
-                                   tool_results_block=kw.get("tool_results_block", ""))
+            return SimpleNamespace(
+                user_text=kw.get("user_text", ""),
+                memory_block=kw.get("memory_block", ""),
+                history_block=kw.get("history_block", ""),
+                tool_results_block=kw.get("tool_results_block", ""),
+            )
 
         def sanitize_response(self, raw_text, **kw):
             return SimpleNamespace(clean_text=raw_text)
@@ -112,8 +131,15 @@ def _shrinking_decomposer(monkeypatch, history_lines=12, always_too_big=False):
             return [SimpleNamespace(role="user", content="word " * 80) for _ in range(history_lines)]
 
     monkeypatch.setattr(gd, "get_tracer", lambda: _Tracer())
-    d = GoalDecomposer(LLM(), Router(), None, Repo(),
-                       PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)), Tracker(), Guard())
+    d = GoalDecomposer(
+        LLM(),
+        Router(),
+        None,
+        Repo(),
+        PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)),
+        Tracker(),
+        Guard(),
+    )
     d.captured = prompts
     return d, seen
 
@@ -122,23 +148,31 @@ async def test_a_too_large_prompt_is_shrunk_once_and_the_plan_succeeds(monkeypat
     d, seen = _shrinking_decomposer(monkeypatch)
     tasks = await d.decompose("list my files", {"user_id": "u", "session_id": "s"})
     assert [t.capability for t in tasks] == ["files.list"]
-    assert len(seen) == 2 and seen[1] < seen[0]                      # asked again with a shorter prompt
+    assert len(seen) == 2 and seen[1] < seen[0]  # asked again with a shorter prompt
 
 
 async def test_still_too_large_after_one_shrink_keeps_the_clear_error(monkeypatch):
     d, seen = _shrinking_decomposer(monkeypatch, always_too_big=True)
     with pytest.raises(PromptTooLarge):
         await d.decompose("list my files", {"user_id": "u", "session_id": "s"})
-    assert len(seen) == 2                                            # one shrink, one retry, then the clear error
+    assert len(seen) == 2  # one shrink, one retry, then the clear error
 
 
 async def test_the_first_stage_results_survive_the_shrink_and_ask_again(monkeypatch):
     """Staged planning: the second stage's planner prompt keeps its RESULTS block and plan.continue offer when the
     prompt had to be shrunk and rendered again."""
-    d, seen = _shrinking_decomposer(monkeypatch)
+    d, _seen = _shrinking_decomposer(monkeypatch)
     d.staged_planning = True
-    await d.decompose("open the biggest log", {"user_id": "u", "session_id": "s", "stage": 1, "max_stages": 3,
-                                              "stage_results": "- task_1 (files.list) returned: big.log"})
+    await d.decompose(
+        "open the biggest log",
+        {
+            "user_id": "u",
+            "session_id": "s",
+            "stage": 1,
+            "max_stages": 3,
+            "stage_results": "- task_1 (files.list) returned: big.log",
+        },
+    )
     assert len(d.captured) == 2
-    for text in d.captured:                                           # the first render and the shrunk one
+    for text in d.captured:  # the first render and the shrunk one
         assert "RESULTS OF THE FIRST STAGE" in text and "big.log" in text and "PLANNING IN STAGES" in text

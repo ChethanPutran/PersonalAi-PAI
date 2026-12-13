@@ -1,4 +1,5 @@
 """system_server, git_server and docker_server: the Python plugins that tell a server's story and act on it with guards."""
+
 from __future__ import annotations
 
 import asyncio
@@ -43,28 +44,48 @@ def call(mod, cap, **params):
 @pytest.mark.parametrize("pid,mod", [("system_server", SYS), ("git_server", GIT), ("docker_server", DOCKER)])
 def test_manifest_and_code_offer_the_same_capabilities_on_server_devices_only(pid, mod):
     m = manifest(pid)
-    assert m["id"] == pid and m["type"] == "python" and m["deviceTypes"] == ["server"] and m["runtime"]["kind"] == "server"
+    assert (
+        m["id"] == pid and m["type"] == "python" and m["deviceTypes"] == ["server"] and m["runtime"]["kind"] == "server"
+    )
     assert [c["id"] for c in m["capabilities"]] == list(mod.CAPABILITIES)
-    assert (REGISTRY / pid / _latest(pid) / "linux" / "artifact" / m["platforms"]["linux"]["artifact"].split("/")[-1]).is_file()
+    assert (
+        REGISTRY / pid / _latest(pid) / "linux" / "artifact" / m["platforms"]["linux"]["artifact"].split("/")[-1]
+    ).is_file()
     assert call(mod, "nope.nope")["error"] == "unknown_capability"
 
 
 def test_every_capability_that_acts_or_exposes_private_text_asks_first():
-    asks = {c["id"]: c["requireConfirmation"] for pid in ("system_server", "git_server", "docker_server")
-            for c in manifest(pid)["capabilities"]}
-    for cid in ("process.kill", "process.list", "network.check", "docker.start", "docker.stop", "docker.restart",
-                "docker.logs", "docker.inspect", "git.log", "git.diff", "git.show"):
+    asks = {
+        c["id"]: c["requireConfirmation"]
+        for pid in ("system_server", "git_server", "docker_server")
+        for c in manifest(pid)["capabilities"]
+    }
+    for cid in (
+        "process.kill",
+        "process.list",
+        "network.check",
+        "docker.start",
+        "docker.stop",
+        "docker.restart",
+        "docker.logs",
+        "docker.inspect",
+        "git.log",
+        "git.diff",
+        "git.show",
+    ):
         assert asks[cid] is True, cid
+    from pai.common.enums.permission import RiskLevel
     from pai.security.consent.binding import BOUND_PARAMETERS
     from pai.security.risk.registry import CAPABILITY_RISK_REGISTRY
-    from pai.common.enums.permission import RiskLevel
+
     for cid in asks:
-        assert cid in CAPABILITY_RISK_REGISTRY, cid                      # none falls back to the default risk
+        assert cid in CAPABILITY_RISK_REGISTRY, cid  # none falls back to the default risk
     assert BOUND_PARAMETERS["process.kill"] == ("pid",) and BOUND_PARAMETERS["docker.restart"] == ("container",)
     assert CAPABILITY_RISK_REGISTRY["process.kill"] == RiskLevel.HIGH == CAPABILITY_RISK_REGISTRY["docker.stop"]
 
 
 # ------------------------------------------------------------------------------------------------------------- system
+
 
 @pytest.mark.skipif(not os.path.exists("/proc/meminfo"), reason="needs /proc")
 def test_system_numbers_are_sane():
@@ -82,11 +103,13 @@ def test_system_numbers_are_sane():
 
 @pytest.mark.skipif(not os.path.exists("/proc/self/stat"), reason="needs /proc")
 def test_process_list_finds_this_process_and_blanks_secrets(tmp_path):
-    secret = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "--password", "hunter2", "token=abc123def"])
+    secret = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)", "--password", "hunter2", "token=abc123def"]
+    )
     try:
         out = call(SYS, "process.list", name="time.sleep", limit=50)
         assert out["ok"] and out["count"] >= 1
-        line = next(l for l in out["entries"].splitlines() if l.startswith(f"{secret.pid}\t"))
+        line = next(ln for ln in out["entries"].splitlines() if ln.startswith(f"{secret.pid}\t"))
         assert "hunter2" not in line and "abc123def" not in line and "***" in line
         assert call(SYS, "process.list", sort="colour")["error"] == "bad_parameter"
         assert call(SYS, "process.list", sort="pid", limit=1)["count"] == 1
@@ -117,6 +140,7 @@ def test_network_check_validates_and_reports(monkeypatch):
     assert call(SYS, "network.check", host="bad host!")["error"] == "bad_parameter"
     assert call(SYS, "network.check")["error"] == "bad_parameter"
     import socket
+
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
     srv.listen(1)
@@ -139,7 +163,10 @@ def test_service_status_validates_the_unit_name_and_copes_without_systemd(monkey
 
 def test_redact_blanks_secret_looking_values():
     assert SYS.redact("run --api-key sk-123 --user bob token=abc") == "run --api-key *** --user bob token=***"
-    assert DOCKER.redact("Authorization: Bearer abcdefghijklmnop12 password=hunter2") == "Authorization: Bearer *** password=***"
+    assert (
+        DOCKER.redact("Authorization: Bearer abcdefghijklmnop12 password=hunter2")
+        == "Authorization: Bearer *** password=***"
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------------- git
@@ -154,11 +181,18 @@ def repo(tmp_path, monkeypatch):
     monkeypatch.setenv(GIT.ROOTS_ENV, str(root))
     r = root / "proj"
     r.mkdir()
-    env = {**os.environ, "GIT_AUTHOR_NAME": "Ann", "GIT_AUTHOR_EMAIL": "a@x.io", "GIT_COMMITTER_NAME": "Ann",
-           "GIT_COMMITTER_EMAIL": "a@x.io", "GIT_CONFIG_GLOBAL": "/dev/null"}
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Ann",
+        "GIT_AUTHOR_EMAIL": "a@x.io",
+        "GIT_COMMITTER_NAME": "Ann",
+        "GIT_COMMITTER_EMAIL": "a@x.io",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+    }
 
     def run(*args):
         subprocess.run(["git", *args], cwd=r, check=True, capture_output=True, env=env)
+
     run("init", "-q", "-b", "main")
     (r / "a.txt").write_text("one\n")
     run("add", "a.txt")
@@ -209,8 +243,10 @@ def test_git_refuses_unsafe_input_and_places(repo, tmp_path):
 def test_a_repository_cannot_make_git_run_its_own_programs(repo, tmp_path):
     marker = tmp_path / "pwned"
     cfg = repo / ".git" / "config"
-    cfg.write_text(cfg.read_text() + f"\n[core]\n\tfsmonitor = touch {marker}\n\thooksPath = {repo}\n"
-                   f"[diff]\n\texternal = touch {marker}\n")
+    cfg.write_text(
+        cfg.read_text() + f"\n[core]\n\tfsmonitor = touch {marker}\n\thooksPath = {repo}\n"
+        f"[diff]\n\texternal = touch {marker}\n"
+    )
     for cap in ("git.status", "git.diff", "git.log", "git.show"):
         call(GIT, cap, path=str(repo))
     assert not marker.exists()
@@ -225,6 +261,7 @@ def test_git_output_is_capped(repo, monkeypatch):
 
 # -------------------------------------------------------------------------------------------------------------- docker
 
+
 class _Docker:
     """Stands in for the docker command: records the argument list and answers from a table."""
 
@@ -234,7 +271,7 @@ class _Docker:
         monkeypatch.setattr(DOCKER.subprocess, "run", self.run)
 
     def run(self, argv, **kw):
-        assert isinstance(argv, list) and kw.get("env") is not None                  # never a shell string
+        assert isinstance(argv, list) and kw.get("env") is not None  # never a shell string
         self.calls.append(argv[1:])
         out, code, err = self.answers(argv[1:])
         return subprocess.CompletedProcess(argv, code, out.encode(), err.encode())
@@ -242,23 +279,49 @@ class _Docker:
 
 def test_docker_reads_and_changes_one_container_at_a_time(monkeypatch):
     ps = json.dumps({"Names": "web", "Image": "nginx", "State": "running", "Status": "Up 2h", "Ports": "80/tcp"})
-    inspect = json.dumps([{"Config": {"Image": "nginx", "Env": ["DB_PASSWORD=hunter2", "MODE=prod"]},
-                           "State": {"Status": "running", "Running": True, "StartedAt": "t", "ExitCode": 0,
-                                     "Health": {"Status": "healthy"}},
-                           "HostConfig": {"RestartPolicy": {"Name": "always"}}, "RestartCount": 2,
-                           "NetworkSettings": {"Ports": {"80/tcp": None}},
-                           "Mounts": [{"Source": "/srv", "Destination": "/data", "RW": False}]}])
+    inspect = json.dumps(
+        [
+            {
+                "Config": {"Image": "nginx", "Env": ["DB_PASSWORD=hunter2", "MODE=prod"]},
+                "State": {
+                    "Status": "running",
+                    "Running": True,
+                    "StartedAt": "t",
+                    "ExitCode": 0,
+                    "Health": {"Status": "healthy"},
+                },
+                "HostConfig": {"RestartPolicy": {"Name": "always"}},
+                "RestartCount": 2,
+                "NetworkSettings": {"Ports": {"80/tcp": None}},
+                "Mounts": [{"Source": "/srv", "Destination": "/data", "RW": False}],
+            }
+        ]
+    )
 
     def answers(argv):
         verb = argv[0]
-        return {"ps": (ps + "\n", 0, ""), "inspect": (inspect, 0, ""),
-                "logs": ("2026 password=hunter2 started\nok\n", 0, ""), "restart": ("web\n", 0, ""),
-                "stats": (json.dumps({"Name": "web", "CPUPerc": "1%", "MemUsage": "10MiB", "MemPerc": "1%", "NetIO": "1kB"}) + "\n", 0, "")}[verb]
+        return {
+            "ps": (ps + "\n", 0, ""),
+            "inspect": (inspect, 0, ""),
+            "logs": ("2026 password=hunter2 started\nok\n", 0, ""),
+            "restart": ("web\n", 0, ""),
+            "stats": (
+                json.dumps({"Name": "web", "CPUPerc": "1%", "MemUsage": "10MiB", "MemPerc": "1%", "NetIO": "1kB"})
+                + "\n",
+                0,
+                "",
+            ),
+        }[verb]
+
     d = _Docker(monkeypatch, answers)
     assert call(DOCKER, "docker.ps", all=True)["entries"] == "web\tnginx\trunning\tUp 2h\t80/tcp\n"
     assert "--all" in d.calls[0]
     info = call(DOCKER, "docker.inspect", container="web")
-    assert info["env_names"] == ["DB_PASSWORD", "MODE"] and "hunter2" not in json.dumps(info) and info["mounts"] == ["/srv -> /data (ro)"]
+    assert (
+        info["env_names"] == ["DB_PASSWORD", "MODE"]
+        and "hunter2" not in json.dumps(info)
+        and info["mounts"] == ["/srv -> /data (ro)"]
+    )
     logs = call(DOCKER, "docker.logs", container="web", tail=5, since="30m")
     assert "hunter2" not in logs["text"] and "password=***" in logs["text"] and ["--since", "30m"] == d.calls[-1][-3:-1]
     assert call(DOCKER, "docker.restart", container="web") == {"ok": True, "container": "web", "action": "restart"}
@@ -272,7 +335,7 @@ def test_docker_refuses_bad_names_and_reports_why_it_failed(monkeypatch):
         assert call(DOCKER, "docker.stop", container=bad)["error"] == "bad_parameter"
     assert call(DOCKER, "docker.logs", container="web", since="forever")["error"] == "bad_parameter"
     assert call(DOCKER, "docker.ps", name="x;y")["error"] == "bad_parameter"
-    assert d.calls == []                                                             # nothing reached docker
+    assert d.calls == []  # nothing reached docker
     assert call(DOCKER, "docker.stop", container="nope")["error"] == "container_not_found"
     _Docker(monkeypatch, lambda argv: ("", 1, "permission denied while trying to connect to the Docker daemon socket"))
     assert call(DOCKER, "docker.ps")["error"] == "permission_denied"

@@ -1,5 +1,4 @@
 import io
-import json
 import wave
 
 import httpx
@@ -28,7 +27,7 @@ async def test_posts_wav_multipart_and_returns_text():
     stream = await stt.open(sample_rate=16000, language="en")
     await stream.push(sine(300, 100, 16000))
     await stream.push(sine(300, 100, 16000))
-    assert [e async for e in stream.partials()] == []          # no partials in batch mode
+    assert [e async for e in stream.partials()] == []  # no partials in batch mode
     assert await stream.finish() == "turn on the light"
 
     assert captured["url"] == "https://api.test/v1/audio/transcriptions"
@@ -36,7 +35,7 @@ async def test_posts_wav_multipart_and_returns_text():
     body = captured["body"]
     assert b'name="model"' in body and b"gpt-4o-transcribe" in body
     assert b'name="language"' in body and b'name="response_format"' in body
-    riff = body[body.index(b"RIFF"):]
+    riff = body[body.index(b"RIFF") :]
     with wave.open(io.BytesIO(riff[: 44 + 6400]), "rb") as w:
         assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 16000)
 
@@ -72,10 +71,9 @@ async def test_network_failure_raises():
 
 
 async def test_buffer_is_capped():
-    stream = await make(lambda r: httpx.Response(200, json={"text": "ok"})).open(
-        sample_rate=16000, language=None)
+    stream = await make(lambda r: httpx.Response(200, json={"text": "ok"})).open(sample_rate=16000, language=None)
     for _ in range(400):
-        await stream.push(b"\x00\x00" * 16000)                 # 400 s of audio offered
+        await stream.push(b"\x00\x00" * 16000)  # 400 s of audio offered
     assert len(stream._buf) <= 16000 * 2 * 120
 
 
@@ -93,6 +91,7 @@ async def test_whisper_server_provider_uses_its_own_endpoint_and_needs_no_key():
 
 async def test_live_captions_re_transcribe_the_audio_so_far_and_final_is_still_one_full_pass():
     import asyncio
+
     sizes = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -109,18 +108,19 @@ async def test_live_captions_re_transcribe_the_audio_so_far_and_final_is_still_o
             got.append(ev)
 
     task = asyncio.create_task(collect())
-    for _ in range(4):                                         # 4 x 0.5 s of speech, with a caption between each
+    for _ in range(4):  # 4 x 0.5 s of speech, with a caption between each
         await stream.push(sine(300, 500, 16000))
         await asyncio.sleep(0.15)
     final = await stream.finish()
-    await asyncio.wait_for(task, 1)                            # finishing ends the caption loop
+    await asyncio.wait_for(task, 1)  # finishing ends the caption loop
     assert got and all(not e.final for e in got)
-    assert sizes[:len(got)] == sorted(sizes[:len(got)]) and sizes[1] > sizes[0]   # each caption covers more audio
-    assert final == f"words{len(sizes)}"                       # the last request is the full-utterance final
+    assert sizes[: len(got)] == sorted(sizes[: len(got)]) and sizes[1] > sizes[0]  # each caption covers more audio
+    assert final == f"words{len(sizes)}"  # the last request is the full-utterance final
 
 
 async def test_live_captions_are_off_by_default_and_a_failing_caption_request_is_not_fatal():
     import asyncio
+
     assert make(lambda r: httpx.Response(200, json={"text": "x"})).supports_partials is False
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -135,9 +135,9 @@ async def test_live_captions_are_off_by_default_and_a_failing_caption_request_is
             got.append(ev)
 
     task = asyncio.create_task(collect())
-    for _ in range(4):                                          # new audio each time, so each tick asks again and fails
+    for _ in range(4):  # new audio each time, so each tick asks again and fails
         await stream.push(sine(300, 500, 16000))
         await asyncio.sleep(0.08)
-    await asyncio.wait_for(task, 1)                             # gave up after the failures, without raising
+    await asyncio.wait_for(task, 1)  # gave up after the failures, without raising
     assert got == []
     await stream.aclose()

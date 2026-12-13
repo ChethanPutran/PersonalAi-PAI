@@ -1,7 +1,8 @@
 """Transfers: the broker's rules (who may do what, checksums, resume, cleanup) and its HTTP surface."""
+
 import asyncio
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -13,8 +14,8 @@ from pai.security.consent.binding import BindingMode, ParamBinding, binding_allo
 from pai.transfer.builtins import build_transfer_capabilities
 from pai.transfer.service import TransferError, TransferService
 
-T0 = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
-DATA = bytes(range(256)) * 40            # 10 KiB
+T0 = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+DATA = bytes(range(256)) * 40  # 10 KiB
 SHA = hashlib.sha256(DATA).hexdigest()
 
 
@@ -30,15 +31,28 @@ class Devices:
         self.sent = []
         self.online = {"srv": True, "phone": True, "locked": True}
         self.table = {
-            "srv": SimpleNamespace(id="srv", name="GPU server", device_type="server", user_id="u1", allow_remote_invoke=True),
-            "phone": SimpleNamespace(id="phone", name="Phone", device_type="phone", user_id="u1", allow_remote_invoke=True),
-            "locked": SimpleNamespace(id="locked", name="Locked", device_type="server", user_id="u1", allow_remote_invoke=False),
-            "theirs": SimpleNamespace(id="theirs", name="Theirs", device_type="server", user_id="u2", allow_remote_invoke=True),
+            "srv": SimpleNamespace(
+                id="srv", name="GPU server", device_type="server", user_id="u1", allow_remote_invoke=True
+            ),
+            "phone": SimpleNamespace(
+                id="phone", name="Phone", device_type="phone", user_id="u1", allow_remote_invoke=True
+            ),
+            "locked": SimpleNamespace(
+                id="locked", name="Locked", device_type="server", user_id="u1", allow_remote_invoke=False
+            ),
+            "theirs": SimpleNamespace(
+                id="theirs", name="Theirs", device_type="server", user_id="u2", allow_remote_invoke=True
+            ),
         }
 
-    async def get(self, i): return self.table.get(i)
-    async def is_connected(self, i): return self.online.get(i, False)
-    async def list_devices(self, u): return [d for d in self.table.values() if d.user_id == u]
+    async def get(self, i):
+        return self.table.get(i)
+
+    async def is_connected(self, i):
+        return self.online.get(i, False)
+
+    async def list_devices(self, u):
+        return [d for d in self.table.values() if d.user_id == u]
 
     async def send(self, did, frame):
         if not self.online.get(did):
@@ -47,8 +61,11 @@ class Devices:
 
 
 class Notifier:
-    def __init__(self): self.sent = []
-    async def notify(self, user_id, title, body, data): self.sent.append((user_id, title, body, data))
+    def __init__(self):
+        self.sent = []
+
+    async def notify(self, user_id, title, body, data):
+        self.sent.append((user_id, title, body, data))
 
 
 @pytest.fixture
@@ -74,19 +91,29 @@ async def upload(svc, tid, data=DATA, sha=SHA, device="srv"):
 
 # ------------------------------------------------------------------ the happy path
 
+
 @pytest.mark.asyncio
 async def test_full_transfer_source_uploads_destination_downloads_and_the_relay_copy_is_deleted(env):
     svc, devs, note, _, d = env
     v = await start(svc)
-    assert devs.sent[0][0] == "srv" and devs.sent[0][1]["type"] == "transfer.upload" and devs.sent[0][1]["path"] == "/home/me/model.bin"
+    assert (
+        devs.sent[0][0] == "srv"
+        and devs.sent[0][1]["type"] == "transfer.upload"
+        and devs.sent[0][1]["path"] == "/home/me/model.bin"
+    )
     await svc.begin("u1", "srv", v["id"], size=len(DATA), sha256=SHA, filename="../../etc/passwd")
-    assert svc.get("u1", v["id"])["filename"] == "passwd"                       # only a plain name survives
+    assert svc.get("u1", v["id"])["filename"] == "passwd"  # only a plain name survives
     await svc.put_chunk("u1", "srv", v["id"], 0, DATA[:4000])
     await svc.put_chunk("u1", "srv", v["id"], 4000, DATA[4000:])
     ready = await svc.finish_upload("u1", "srv", v["id"])
     assert ready["status"] == "ready" and (d / f"{v['id']}.part").exists()
     did, frame = devs.sent[-1]
-    assert did == "phone" and frame["type"] == "transfer.download" and frame["sha256"] == SHA and frame["size"] == len(DATA)
+    assert (
+        did == "phone"
+        and frame["type"] == "transfer.download"
+        and frame["sha256"] == SHA
+        and frame["size"] == len(DATA)
+    )
     path, size = svc.open_download("u1", "phone", v["id"])
     assert path.read_bytes() == DATA and size == len(DATA)
     done = await svc.complete("u1", "phone", v["id"], "/home/me/PAI Transfers/model.bin")
@@ -95,6 +122,7 @@ async def test_full_transfer_source_uploads_destination_downloads_and_the_relay_
 
 
 # ------------------------------------------------------------------ who may start one
+
 
 @pytest.mark.asyncio
 async def test_both_devices_must_be_the_users_online_and_different(env):
@@ -112,7 +140,7 @@ async def test_both_devices_must_be_the_users_online_and_different(env):
 async def test_remote_use_must_be_allowed_on_both_ends_unless_the_request_comes_from_one(env):
     svc, _, _, _, _ = env
     with pytest.raises(TransferError, match="turned off"):
-        await start(svc, to_device="locked")                                    # asked from the phone
+        await start(svc, to_device="locked")  # asked from the phone
     assert (await start(svc, to_device="locked", source_device_id="locked"))["status"] == "requested"
 
 
@@ -135,6 +163,7 @@ async def test_a_user_has_a_limited_number_of_transfers_in_flight(env):
 
 # ------------------------------------------------------------------ integrity and abuse
 
+
 @pytest.mark.asyncio
 async def test_only_the_right_device_can_upload_or_download(env):
     svc, *_ = env
@@ -144,10 +173,10 @@ async def test_only_the_right_device_can_upload_or_download(env):
     assert e.value.status == 403
     await upload(svc, v["id"])
     with pytest.raises(TransferError) as e:
-        svc.open_download("u1", "srv", v["id"])                                 # the source cannot download its own relay
+        svc.open_download("u1", "srv", v["id"])  # the source cannot download its own relay
     assert e.value.status == 403
     with pytest.raises(TransferError) as e:
-        svc.open_download("u2", "phone", v["id"])                               # another user: plain not found
+        svc.open_download("u2", "phone", v["id"])  # another user: plain not found
     assert e.value.status == 404
 
 
@@ -155,7 +184,9 @@ async def test_only_the_right_device_can_upload_or_download(env):
 async def test_another_user_cannot_see_cancel_or_list_my_transfer(env):
     """The app's history and the "Get a file" flow rely on this: a transfer is only ever visible to its owner."""
     svc, *_ = env
-    v = await start(svc, from_device="srv", to_device="phone", source_device_id="phone")   # a "get" asked by the destination
+    v = await start(
+        svc, from_device="srv", to_device="phone", source_device_id="phone"
+    )  # a "get" asked by the destination
     assert [t["id"] for t in svc.list("u1")] == [v["id"]]
     assert svc.list("u2") == []
     with pytest.raises(TransferError) as e:
@@ -164,7 +195,7 @@ async def test_another_user_cannot_see_cancel_or_list_my_transfer(env):
     with pytest.raises(TransferError) as e:
         await svc.cancel("u2", v["id"])
     assert e.value.status == 404
-    assert svc.get("u1", v["id"])["status"] == "requested"                              # untouched
+    assert svc.get("u1", v["id"])["status"] == "requested"  # untouched
 
 
 @pytest.mark.asyncio
@@ -174,7 +205,7 @@ async def test_a_wrong_checksum_fails_the_transfer_and_deletes_the_data(env):
     with pytest.raises(TransferError, match="checksum"):
         await upload(svc, v["id"], sha="0" * 64)
     assert svc.get("u1", v["id"])["status"] == "failed" and not list(d.glob("*.part"))
-    assert all(f[1]["type"] != "transfer.download" for f in devs.sent)           # the destination was never told
+    assert all(f[1]["type"] != "transfer.download" for f in devs.sent)  # the destination was never told
 
 
 @pytest.mark.asyncio
@@ -198,7 +229,7 @@ async def test_a_resumed_upload_must_continue_at_the_received_offset(env):
     await svc.put_chunk("u1", "srv", v["id"], 0, DATA[:3000])
     with pytest.raises(TransferError, match="expected offset 3000"):
         await svc.put_chunk("u1", "srv", v["id"], 5000, DATA[5000:6000])
-    again = await svc.begin("u1", "srv", v["id"], size=len(DATA), sha256=SHA, filename="m")   # the device reconnects
+    again = await svc.begin("u1", "srv", v["id"], size=len(DATA), sha256=SHA, filename="m")  # the device reconnects
     assert again["received"] == 3000
     await svc.put_chunk("u1", "srv", v["id"], 3000, DATA[3000:])
     assert (await svc.finish_upload("u1", "srv", v["id"]))["status"] == "ready"
@@ -222,6 +253,7 @@ def test_a_transfer_id_can_never_be_a_path(env, tid):
 
 
 # ------------------------------------------------------------------ cleanup
+
 
 @pytest.mark.asyncio
 async def test_failure_cancel_and_expiry_all_delete_the_relay_copy_and_tell_the_user_where_it_matters(env):
@@ -257,13 +289,17 @@ async def test_leftover_blobs_from_before_a_restart_are_removed_at_start(env):
 
 # ------------------------------------------------------------------ planner capabilities and approval
 
+
 @pytest.mark.asyncio
 async def test_transfer_send_by_names_and_status_in_words(env):
     svc, *_ = env
     caps = {c.id: c for c in build_transfer_capabilities(svc)}
     assert caps["transfer.send"].requires_confirmation and not caps["transfer.status"].requires_confirmation
-    out = await caps["transfer.send"].handler({"path": "/home/me/model.bin", "from_device": "gpu server", "to_device": "phone"},
-                                              user_id="u1", task=SimpleNamespace(metadata={"source_device_id": "phone"}))
+    out = await caps["transfer.send"].handler(
+        {"path": "/home/me/model.bin", "from_device": "gpu server", "to_device": "phone"},
+        user_id="u1",
+        task=SimpleNamespace(metadata={"source_device_id": "phone"}),
+    )
     assert out["from_device"] == "srv" and out["to_device"] == "phone" and out["status"] == "requested"
     st = await caps["transfer.status"].handler({}, user_id="u1")
     assert "model.bin" in st["summary"] and "GPU server → Phone" in st["summary"]
@@ -280,10 +316,12 @@ def test_a_remembered_approval_must_pin_the_file_and_the_destination():
 
 def test_agents_never_get_transfer_tools():
     from pai.agent.tools import resolve_tool_patterns
+
     assert resolve_tool_patterns(["*"], ["transfer.send", "browser.open"]) == ["browser.open"]
 
 
 # ------------------------------------------------------------------ the HTTP surface
+
 
 def make_app(svc):
     app = FastAPI()
@@ -294,7 +332,8 @@ def make_app(svc):
         return await call_next(request)
 
     app.include_router(routes.router, prefix="/api/v1")
-    class _Devices:                      # every device named in these tests belongs to user u1
+
+    class _Devices:  # every device named in these tests belongs to user u1
         async def get(self, device_id):
             return SimpleNamespace(id=device_id, user_id="u1")
 
@@ -312,19 +351,38 @@ def test_http_upload_then_ranged_download(env):
     v = loop.run_until_complete(start(svc))
     with TestClient(make_app(svc)) as c:
         base = f"/api/v1/transfers/{v['id']}"
-        assert c.post(f"{base}/begin", json={"size": len(DATA), "sha256": SHA, "filename": "m.bin"}, headers=H(device="phone")).status_code == 403
-        assert c.post(f"{base}/begin", json={"size": len(DATA), "sha256": SHA, "filename": "m.bin"}, headers=H(device="srv")).status_code == 200
-        assert c.put(f"{base}/chunk?offset=0", content=DATA[:5000], headers=H(device="srv")).json() == {"received": 5000}
+        assert (
+            c.post(
+                f"{base}/begin", json={"size": len(DATA), "sha256": SHA, "filename": "m.bin"}, headers=H(device="phone")
+            ).status_code
+            == 403
+        )
+        assert (
+            c.post(
+                f"{base}/begin", json={"size": len(DATA), "sha256": SHA, "filename": "m.bin"}, headers=H(device="srv")
+            ).status_code
+            == 200
+        )
+        assert c.put(f"{base}/chunk?offset=0", content=DATA[:5000], headers=H(device="srv")).json() == {
+            "received": 5000
+        }
         assert c.put(f"{base}/chunk?offset=0", content=DATA[:5000], headers=H(device="srv")).status_code == 409
-        assert c.get(base, headers=H()).json()["received"] == 5000                 # where the device resumes
+        assert c.get(base, headers=H()).json()["received"] == 5000  # where the device resumes
         assert c.put(f"{base}/chunk?offset=5000", content=DATA[5000:], headers=H(device="srv")).status_code == 200
         assert c.post(f"{base}/finish", headers=H(device="srv")).json()["status"] == "ready"
         assert c.get(f"{base}/download", headers=H(device="srv")).status_code == 403
         full = c.get(f"{base}/download", headers=H(device="phone"))
         assert full.status_code == 200 and full.content == DATA
         part = c.get(f"{base}/download", headers={**H(device="phone"), "Range": "bytes=10000-"})
-        assert part.status_code == 206 and part.content == DATA[10000:] and part.headers["content-range"] == f"bytes 10000-{len(DATA)-1}/{len(DATA)}"
-        assert c.post(f"{base}/complete", json={"saved_as": "/x/m.bin"}, headers=H(device="phone")).json()["status"] == "done"
+        assert (
+            part.status_code == 206
+            and part.content == DATA[10000:]
+            and part.headers["content-range"] == f"bytes 10000-{len(DATA) - 1}/{len(DATA)}"
+        )
+        assert (
+            c.post(f"{base}/complete", json={"saved_as": "/x/m.bin"}, headers=H(device="phone")).json()["status"]
+            == "done"
+        )
         assert c.get(base, headers=H("u2")).status_code == 404
         assert c.get("/api/v1/transfers/..%2f..%2fetc", headers=H()).status_code in (404, 422)
     loop.close()
@@ -332,19 +390,20 @@ def test_http_upload_then_ranged_download(env):
 
 # ------------------------------------------------------------------ time, speed and live status
 
+
 @pytest.mark.asyncio
 async def test_speed_eta_and_elapsed_follow_the_clock(env):
     svc, _, _, clock, _ = env
     v = await start(svc)
     await svc.begin("u1", "srv", v["id"], size=len(DATA), sha256=SHA, filename="m.bin")
     clock.now = T0 + timedelta(seconds=1)
-    await svc.put_chunk("u1", "srv", v["id"], 0, DATA[:2048])          # 2 KiB in the first second
+    await svc.put_chunk("u1", "srv", v["id"], 0, DATA[:2048])  # 2 KiB in the first second
     clock.now = T0 + timedelta(seconds=2)
     await svc.put_chunk("u1", "srv", v["id"], 2048, DATA[2048:4096])
     got = svc.get("u1", v["id"])
     assert got["elapsed_seconds"] == 2.0 and got["uploaded"] == 4096 and got["downloaded"] == 0
-    assert got["speed_bps"] == 2048                                     # 4 KiB over the last 2 s window
-    assert got["percent"] == round(4096 * 100 / (2 * len(DATA)), 1)     # each leg is half the work
+    assert got["speed_bps"] == 2048  # 4 KiB over the last 2 s window
+    assert got["percent"] == round(4096 * 100 / (2 * len(DATA)), 1)  # each leg is half the work
     assert got["eta_seconds"] == round(((len(DATA) - 4096) + len(DATA)) / 2048)
     assert "uploading from GPU server" in got["summary"] and "left" in got["summary"] and "2 s so far" in got["summary"]
 
@@ -364,7 +423,12 @@ async def test_the_download_leg_reports_its_own_progress_and_the_finished_summar
     assert "Phone is downloading it" in mid["summary"]
     clock.now = T0 + timedelta(seconds=10)
     done = await svc.complete("u1", "phone", v["id"], "/home/me/PAI Transfers/model.bin")
-    assert done["percent"] == 100.0 and done["elapsed_seconds"] == 10.0 and done["eta_seconds"] is None and done["speed_bps"] is None
+    assert (
+        done["percent"] == 100.0
+        and done["elapsed_seconds"] == 10.0
+        and done["eta_seconds"] is None
+        and done["speed_bps"] is None
+    )
     assert "in 10 s" in done["summary"] and "on average" in done["summary"]
 
 
@@ -374,23 +438,23 @@ async def test_live_progress_frames_reach_the_users_connected_devices_but_not_mo
     v = await start(svc)
     devs.sent.clear()
     await svc.begin("u1", "srv", v["id"], size=len(DATA), sha256=SHA, filename="m.bin")
-    progress = lambda: [f for _, f in devs.sent if f["type"] == "transfer.progress"]            # noqa: E731
+    progress = lambda: [f for _, f in devs.sent if f["type"] == "transfer.progress"]
     first = len(progress())
     assert first >= 1 and progress()[-1]["transfer"]["id"] == v["id"]
-    for i in range(3):                                                  # three chunks in the same second: one frame at most
-        await svc.put_chunk("u1", "srv", v["id"], i * 100, DATA[i * 100:(i + 1) * 100])
+    for i in range(3):  # three chunks in the same second: one frame at most
+        await svc.put_chunk("u1", "srv", v["id"], i * 100, DATA[i * 100 : (i + 1) * 100])
     assert len(progress()) <= first + 1
     clock.now = T0 + timedelta(seconds=1.5)
     await svc.put_chunk("u1", "srv", v["id"], 300, DATA[300:400])
     n = len(progress())
     assert progress()[-1]["transfer"]["uploaded"] == 400
     await svc.put_chunk("u1", "srv", v["id"], 400, DATA[400:500])
-    assert len(progress()) == n                                         # throttled again
-    await svc.fail("u1", "srv", v["id"], "disk error")                  # a status change is never throttled
+    assert len(progress()) == n  # throttled again
+    await svc.fail("u1", "srv", v["id"], "disk error")  # a status change is never throttled
     assert progress()[-1]["transfer"]["status"] == "failed"
     reached = {d for d, f in devs.sent if f["type"] == "transfer.progress"}
-    assert reached == {"srv", "phone", "locked"}                        # all of the user's connected devices
-    assert "theirs" not in reached                                      # never another user's
+    assert reached == {"srv", "phone", "locked"}  # all of the user's connected devices
+    assert "theirs" not in reached  # never another user's
 
 
 def test_http_download_reports_progress_to_the_service(env):
@@ -409,7 +473,9 @@ def test_http_manual_send_from_this_device(env):
     """The app's "Send a file": POST /transfers from the sending device, no approval step."""
     svc, devs, *_ = env
     with TestClient(make_app(svc)) as c:
-        r = c.post("/api/v1/transfers", json={"to_device": "phone", "path": "/home/me/model.bin"}, headers=H(device="srv"))
+        r = c.post(
+            "/api/v1/transfers", json={"to_device": "phone", "path": "/home/me/model.bin"}, headers=H(device="srv")
+        )
         assert r.status_code == 200, r.text
         v = r.json()
         assert (v["from_device"], v["to_device"], v["status"]) == ("srv", "phone", "requested")
@@ -417,11 +483,24 @@ def test_http_manual_send_from_this_device(env):
         # no sending device known
         assert c.post("/api/v1/transfers", json={"to_device": "phone", "path": "/x"}, headers=H()).status_code == 400
         # same device, someone else's device, offline destination, bad path
-        assert c.post("/api/v1/transfers", json={"to_device": "srv", "path": "/x"}, headers=H(device="srv")).status_code == 400
-        assert c.post("/api/v1/transfers", json={"to_device": "theirs", "path": "/x"}, headers=H(device="srv")).status_code in (403, 404)
+        assert (
+            c.post("/api/v1/transfers", json={"to_device": "srv", "path": "/x"}, headers=H(device="srv")).status_code
+            == 400
+        )
+        assert c.post(
+            "/api/v1/transfers", json={"to_device": "theirs", "path": "/x"}, headers=H(device="srv")
+        ).status_code in (403, 404)
         devs.online["phone"] = False
-        assert c.post("/api/v1/transfers", json={"to_device": "phone", "path": "/y"}, headers=H(device="srv")).status_code == 409
-        assert c.post("/api/v1/transfers", json={"to_device": "phone", "path": "../etc"}, headers=H(device="srv")).status_code == 400
+        assert (
+            c.post("/api/v1/transfers", json={"to_device": "phone", "path": "/y"}, headers=H(device="srv")).status_code
+            == 409
+        )
+        assert (
+            c.post(
+                "/api/v1/transfers", json={"to_device": "phone", "path": "../etc"}, headers=H(device="srv")
+            ).status_code
+            == 400
+        )
 
 
 # ------------------------------------------------------------------ the Files plugin is needed on both devices
@@ -430,9 +509,12 @@ async def test_both_devices_need_the_files_plugin_before_a_transfer_starts(env, 
     _, devs, note, clock, _ = env
     have = {"srv": False, "phone": True}
 
-    async def has(device_id): return have[device_id]
-    svc = TransferService(directory=tmp_path / "xfer", devices=devs, notifier=note, clock=clock, max_bytes=50_000,
-                          has_files_plugin=has)
+    async def has(device_id):
+        return have[device_id]
+
+    svc = TransferService(
+        directory=tmp_path / "xfer", devices=devs, notifier=note, clock=clock, max_bytes=50_000, has_files_plugin=has
+    )
     with pytest.raises(TransferError) as e:
         await start(svc)
     assert "Files plugin" in str(e.value) and e.value.status == 409 and not devs.sent
@@ -446,10 +528,12 @@ async def test_both_devices_need_the_files_plugin_before_a_transfer_starts(env, 
 
 # ------------------------------------------------------------------ one trace per transfer
 
+
 @pytest.fixture
 def traces():
     from pai.observability.store import TraceStore
     from pai.observability.tracer import Tracer, get_tracer, set_tracer
+
     before, store = get_tracer(), TraceStore(persist_dir=None)
     set_tracer(Tracer(store))
     yield store
@@ -458,7 +542,7 @@ def traces():
 
 @pytest.mark.asyncio
 async def test_a_transfer_is_one_trace_across_all_its_requests(env, traces):
-    svc, devs, note, _, d = env
+    svc, _devs, _note, _, _d = env
     v = await start(svc)
     await upload(svc, v["id"])
     await svc.complete("u1", "phone", v["id"], "/home/me/x")
@@ -466,11 +550,15 @@ async def test_a_transfer_is_one_trace_across_all_its_requests(env, traces):
     assert (ev[0].kind, ev[0].name) == ("trace.start", "transfer.run")
     assert ev[0].attributes["from_device_id"] == "srv" and ev[0].attributes["route"] == "device_to_device"
     spans = [e.name for e in ev if e.kind == "span.end"]
-    assert spans == ["transfer.begin", "transfer.finish_upload", "transfer.complete"]          # chunks are counted, not spans
+    assert spans == ["transfer.begin", "transfer.finish_upload", "transfer.complete"]  # chunks are counted, not spans
     end = ev[-1]
-    assert end.kind == "trace.end" and end.attributes["status"] == "completed" and end.attributes["transfer_status"] == "done"
+    assert (
+        end.kind == "trace.end"
+        and end.attributes["status"] == "completed"
+        and end.attributes["transfer_status"] == "done"
+    )
     assert end.attributes["chunk_count"] == 1 and end.attributes["received_bytes"] == len(DATA)
-    assert "/home/me" not in repr([e.attributes for e in ev])                                  # no paths in the trace
+    assert "/home/me" not in repr([e.attributes for e in ev])  # no paths in the trace
 
 
 @pytest.mark.asyncio

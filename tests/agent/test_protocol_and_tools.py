@@ -4,8 +4,8 @@ from pai.agent.errors import AgentSpawnError
 from pai.agent.protocol import ProtocolError, escape_boundaries, parse_reply, wrap_observation
 from pai.agent.tools import render_params, resolve_tool_patterns, validate_args
 
-
 # ── protocol ────────────────────────────────────────────────────────────────
+
 
 def test_parses_plain_json_action():
     c = parse_reply('{"thought": "look", "action": {"tool": "browser.open", "args": {"url": "x"}}}')
@@ -27,11 +27,19 @@ def test_tolerates_missing_action_wrapper_and_null_args():
     assert parse_reply('{"tool": "browser.read"}').tool == "browser.read"
 
 
-@pytest.mark.parametrize("bad", [
-    "no json here", '{"action": {"tool": "x"', "[1, 2]", '{"thought": "only"}',
-    '{"action": {"tool": ""}}', '{"action": {"tool": 5}}', '{"action": {"tool": "x", "args": "str"}}',
-    '{"action": "finish"}',
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "no json here",
+        '{"action": {"tool": "x"',
+        "[1, 2]",
+        '{"thought": "only"}',
+        '{"action": {"tool": ""}}',
+        '{"action": {"tool": 5}}',
+        '{"action": {"tool": "x", "args": "str"}}',
+        '{"action": "finish"}',
+    ],
+)
 def test_rejects_unusable_replies(bad):
     with pytest.raises(ProtocolError):
         parse_reply(bad)
@@ -50,7 +58,11 @@ AVAILABLE = ["browser.open", "browser.read", "files.read", "agent.start", "agent
 
 
 def test_exact_and_glob_resolution():
-    assert resolve_tool_patterns(["browser.*", "files.read"], AVAILABLE) == ["browser.open", "browser.read", "files.read"]
+    assert resolve_tool_patterns(["browser.*", "files.read"], AVAILABLE) == [
+        "browser.open",
+        "browser.read",
+        "files.read",
+    ]
 
 
 def test_agent_and_chat_capabilities_are_never_granted():
@@ -61,7 +73,9 @@ def test_agent_and_chat_capabilities_are_never_granted():
 
 
 def test_unknown_names_and_empty_globs_explain_themselves():
-    with pytest.raises(AgentSpawnError, match=r"'camera.capture' is not an available capability.*Available: browser\.open"):
+    with pytest.raises(
+        AgentSpawnError, match=r"'camera.capture' is not an available capability.*Available: browser\.open"
+    ):
         resolve_tool_patterns(["camera.capture"], AVAILABLE)
     with pytest.raises(AgentSpawnError, match="matches no capability"):
         resolve_tool_patterns(["camera.*"], AVAILABLE)
@@ -84,13 +98,20 @@ def test_validate_args():
     assert "url" in validate_args(SCHEMA, {})
     assert "n" in validate_args(SCHEMA, {"url": "x", "n": "five"})
     assert validate_args(SCHEMA, "x") == "args must be a JSON object"
-    assert validate_args({"type": "not-a-type"}, {}) is None          # a broken tool schema never blocks
+    assert validate_args({"type": "not-a-type"}, {}) is None  # a broken tool schema never blocks
 
 
 def test_render_params_is_compact_and_informative():
-    out = render_params({"type": "object", "required": ["url"], "properties": {
-        "url": {"type": "string", "description": "Where to go"},
-        "lens": {"type": "string", "enum": ["front", "back"], "default": "back"}}})
+    out = render_params(
+        {
+            "type": "object",
+            "required": ["url"],
+            "properties": {
+                "url": {"type": "string", "description": "Where to go"},
+                "lens": {"type": "string", "enum": ["front", "back"], "default": "back"},
+            },
+        }
+    )
     assert '"url": string (required; Where to go)' in out
     assert '"lens": "front"|"back" (default "back")' in out
     assert render_params({}) == "{}"
@@ -98,13 +119,17 @@ def test_render_params_is_compact_and_informative():
 
 # ── orchestrator result unwrapping ──────────────────────────────────────────
 
+
 def test_unwrap_action_result():
     from pai.agent.sources import ToolFailed, unwrap_action_result
     from pai.tasks.models import TaskResult
 
     ok = TaskResult(task_id="t", success=True, output={"tasks": [1]}, executor_id="builtin_executor", device_id="self")
     assert unwrap_action_result({"status": "completed", "result": ok, "device_id": "d"}) == {
-        "status": "completed", "result": {"tasks": [1]}, "device_id": "d"}
+        "status": "completed",
+        "result": {"tasks": [1]},
+        "device_id": "d",
+    }
     bad = TaskResult(task_id="t", success=False, error="camera is busy")
     with pytest.raises(ToolFailed, match="camera is busy"):
         unwrap_action_result({"status": "completed", "result": bad})

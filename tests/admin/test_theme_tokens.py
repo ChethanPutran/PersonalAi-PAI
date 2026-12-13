@@ -1,5 +1,6 @@
 """The admin console's CSS tokens must equal the Flutter app's theme tokens (they are copies), and the
 text/background pairs the UI relies on must meet WCAG AA. Parses the real Dart + CSS files."""
+
 import re
 from pathlib import Path
 
@@ -32,7 +33,23 @@ def css_vars() -> dict[str, str]:
 
 def test_palette_matches_flutter_pai_colors():
     dart, css = dart_colors(DART_TOKENS.read_text()), css_vars()
-    expected = {"bg0", "bg1", "bg2", "bg3", "cyan", "cyanDim", "azure", "teal", "amber", "red", "green", "textHigh", "textMid", "textLow", "line"}
+    expected = {
+        "bg0",
+        "bg1",
+        "bg2",
+        "bg3",
+        "cyan",
+        "cyanDim",
+        "azure",
+        "teal",
+        "amber",
+        "red",
+        "green",
+        "textHigh",
+        "textMid",
+        "textLow",
+        "line",
+    }
     assert expected <= set(dart), f"Dart tokens changed shape: {expected - set(dart)}"
     for name in expected:
         assert css[f"--pai-{kebab(name)}"].upper() == dart[name], f"--pai-{kebab(name)} drifted from PaiColors.{name}"
@@ -40,9 +57,15 @@ def test_palette_matches_flutter_pai_colors():
 
 def test_colour_scheme_extras_match_flutter_dark_scheme():
     theme = DART_THEME.read_text()
-    dark = theme[theme.index("static ThemeData dark()"): theme.index("static ThemeData light()")]
-    pairs = {"onPrimary": "--pai-on-primary", "primaryContainer": "--pai-primary-container", "secondaryContainer": "--pai-secondary-container",
-             "errorContainer": "--pai-error-container", "surfaceContainerHighest": "--pai-surface-highest", "outline": "--pai-outline"}
+    dark = theme[theme.index("static ThemeData dark()") : theme.index("static ThemeData light()")]
+    pairs = {
+        "onPrimary": "--pai-on-primary",
+        "primaryContainer": "--pai-primary-container",
+        "secondaryContainer": "--pai-secondary-container",
+        "errorContainer": "--pai-error-container",
+        "surfaceContainerHighest": "--pai-surface-highest",
+        "outline": "--pai-outline",
+    }
     css = css_vars()
     for key, var in pairs.items():
         m = re.search(rf"{key}:\s*(?:const\s+)?Color\(0xFF([0-9A-Fa-f]{{6}})\)", dark)
@@ -66,7 +89,7 @@ def test_font_families_match_flutter_and_files_are_bundled_with_licences():
     assert fam == {"display": "Orbitron", "hud": "Rajdhani", "body": "Inter", "mono": "JetBrainsMono"}
     assert css["--font-display"].startswith('"Orbitron"') and css["--font-hud"].startswith('"Rajdhani"')
     assert css["--font-ui"].startswith('"Inter"') and css["--font-mono"].startswith('"JetBrainsMono"')
-    for f in FLUTTER_FONTS.iterdir():                                    # every bundled font + licence is copied verbatim
+    for f in FLUTTER_FONTS.iterdir():  # every bundled font + licence is copied verbatim
         copy = FONTS / f.name
         assert copy.exists() and copy.read_bytes() == f.read_bytes(), f.name
     font_css = (CSS.parent / "fonts.css").read_text()
@@ -76,7 +99,7 @@ def test_font_families_match_flutter_and_files_are_bundled_with_licences():
 
 
 def _lum(hexc: str) -> float:
-    c = [int(hexc[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [int(hexc[i : i + 2], 16) / 255 for i in (1, 3, 5)]
     c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 

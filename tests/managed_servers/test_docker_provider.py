@@ -1,4 +1,5 @@
 """DockerProvider builds a locked-down command and keeps secrets out of argv."""
+
 import asyncio
 
 import pytest
@@ -8,9 +9,17 @@ from pai.managed_servers.docker_provider import DockerProvider
 
 
 def spec(**kw):
-    base = dict(name="pai-srv-abc", volume="pai-srv-abc-data", image="pai-device:latest",
-                env={"PAI_ENROLL_TOKEN": "pai_enr_SECRET", "PAI_BACKEND_URL": "http://b"},
-                cpus=2, memory_mb=4096, disk_gb=20, pids=512, labels={"pai.managed": "true"})
+    base = dict(
+        name="pai-srv-abc",
+        volume="pai-srv-abc-data",
+        image="pai-device:latest",
+        env={"PAI_ENROLL_TOKEN": "pai_enr_SECRET", "PAI_BACKEND_URL": "http://b"},
+        cpus=2,
+        memory_mb=4096,
+        disk_gb=20,
+        pids=512,
+        labels={"pai.managed": "true"},
+    )
     base.update(kw)
     return ContainerSpec(**base)
 
@@ -38,16 +47,25 @@ def test_run_command_is_locked_down_and_never_mounts_the_docker_socket():
     run(DockerProvider(runner=rec, runtime="runsc", network="pai_managed").start(spec()))
     cmd = next(c for c in rec.calls if c[1] == "run")
     joined = " ".join(cmd)
-    for needed in ("--cap-drop ALL", "no-new-privileges", "--cpus 2", "--memory 4096m", "--pids-limit 512",
-                   "--runtime runsc", "--network pai_managed", "--label pai.managed=true"):
+    for needed in (
+        "--cap-drop ALL",
+        "no-new-privileges",
+        "--cpus 2",
+        "--memory 4096m",
+        "--pids-limit 512",
+        "--runtime runsc",
+        "--network pai_managed",
+        "--label pai.managed=true",
+    ):
         assert needed in joined, needed
     assert "docker.sock" not in joined and "--privileged" not in joined and "-p " not in joined
-    assert "--storage-opt" not in joined                         # opt-in only
+    assert "--storage-opt" not in joined  # opt-in only
     assert cmd[-1] == "pai-device:latest"
 
 
 def test_secrets_go_through_a_temporary_env_file_not_argv_and_the_file_is_removed():
     import os
+
     rec = Recorder()
     run(DockerProvider(runner=rec).start(spec()))
     assert "pai_enr_SECRET" not in " ".join(" ".join(c) for c in rec.calls)
@@ -82,7 +100,7 @@ def test_state_and_idempotent_stop_and_destroy():
     assert run(DockerProvider(runner=Recorder({"inspect": (0, "false\n")})).state("c")) == ContainerState.STOPPED
     assert run(DockerProvider(runner=Recorder({"inspect": (1, "No such object")})).state("c")) == ContainerState.MISSING
     rec = Recorder({"volume": (1, "Error: No such volume: v")})
-    run(DockerProvider(runner=rec).destroy("c", "v"))             # a missing volume is fine
+    run(DockerProvider(runner=rec).destroy("c", "v"))  # a missing volume is fine
     assert any(c[1] == "rm" for c in rec.calls)
     with pytest.raises(ProviderError):
         run(DockerProvider(runner=Recorder({"volume": (1, "volume is in use")})).destroy("c", "v"))
@@ -93,6 +111,7 @@ def test_an_unwritable_temp_dir_is_a_clear_provider_error(monkeypatch):
 
     def boom(*a, **k):
         raise FileNotFoundError(2, "No usable temporary directory")
+
     monkeypatch.setattr(tempfile, "mkstemp", boom)
     with pytest.raises(ProviderError, match="temporary environment file"):
         run(DockerProvider(runner=Recorder()).start(spec()))
@@ -101,7 +120,7 @@ def test_an_unwritable_temp_dir_is_a_clear_provider_error(monkeypatch):
 def test_sandbox_is_the_configured_runtime_only_when_the_daemon_has_it():
     has = {"info": (0, '{"runc":{"path":"runc"},"runsc":{"path":"/usr/bin/runsc"}}\n')}
     assert run(DockerProvider(runner=Recorder(has), runtime="runsc").sandbox()) == "runsc"
-    assert run(DockerProvider(runner=Recorder(has), runtime="kata").sandbox()) is None          # configured but not installed
-    assert run(DockerProvider(runner=Recorder(has)).sandbox()) is None                           # none configured
+    assert run(DockerProvider(runner=Recorder(has), runtime="kata").sandbox()) is None  # configured but not installed
+    assert run(DockerProvider(runner=Recorder(has)).sandbox()) is None  # none configured
     assert run(DockerProvider(runner=Recorder({"info": (1, "daemon down")}), runtime="runsc").sandbox()) is None
     assert run(DockerProvider(runner=Recorder({"info": (0, "not json")}), runtime="runsc").sandbox()) is None

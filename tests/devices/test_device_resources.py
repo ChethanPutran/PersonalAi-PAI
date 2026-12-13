@@ -1,6 +1,7 @@
 """Device resource reporting: validation, bucket averaging, retention, the owner switch and the admin endpoints."""
+
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -11,16 +12,24 @@ from pai.storage.models import UserModel
 from pai.storage.repositories.device import DeviceRepository
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
-from helpers import isolated_config  # noqa: E402
-from pai.server.factory import create_application  # noqa: E402
+from helpers import isolated_config
 
-GOOD = {"v": 1, "cpu": {"percent": 40, "cores": 8}, "memory": {"total": 1000, "available": 250},
-        "disk": {"total": 100, "free": 40}, "gpus": [{"name": "A", "util": 50, "mem_total": 100, "mem_used": 25}],
-        "network": {"kind": "wifi", "rx_bps": 10, "tx_bps": 5}, "battery": {"percent": 80, "charging": False},
-        "pai": {"cpu_percent": 2, "rss": 5, "tasks_running": 1}}
+from pai.server.factory import create_application
+
+GOOD = {
+    "v": 1,
+    "cpu": {"percent": 40, "cores": 8},
+    "memory": {"total": 1000, "available": 250},
+    "disk": {"total": 100, "free": 40},
+    "gpus": [{"name": "A", "util": 50, "mem_total": 100, "mem_used": 25}],
+    "network": {"kind": "wifi", "rx_bps": 10, "tx_bps": 5},
+    "battery": {"percent": 80, "charging": False},
+    "pai": {"cpu_percent": 2, "rss": 5, "tasks_running": 1},
+}
 
 
 # ---------------- validation ----------------
+
 
 def test_sanitize_derives_and_clamps():
     s = sanitize_sample(GOOD)
@@ -29,9 +38,16 @@ def test_sanitize_derives_and_clamps():
 
 
 def test_sanitize_never_invents_or_trusts():
-    bad = sanitize_sample({"cpu": {"percent": 900}, "memory": {"total": "x", "available": float("nan")},
-                           "battery": {"percent": 140}, "network": {"kind": "satellite", "rx_bps": -5},
-                           "thermal": "lava", "gpus": "no"})
+    bad = sanitize_sample(
+        {
+            "cpu": {"percent": 900},
+            "memory": {"total": "x", "available": float("nan")},
+            "battery": {"percent": 140},
+            "network": {"kind": "satellite", "rx_bps": -5},
+            "thermal": "lava",
+            "gpus": "no",
+        }
+    )
     assert bad["cpu"]["percent"] is None and bad["memory"]["used_pct"] is None
     assert bad["battery"] is None and bad["network"]["kind"] == "unknown" and bad["network"]["rx_bps"] is None
     assert bad["thermal"] is None and bad["gpus"] == []
@@ -53,9 +69,10 @@ def test_merge_rows_is_sample_weighted():
 
 # ---------------- service ----------------
 
+
 class Clock:
     def __init__(self):
-        self.t = datetime(2026, 1, 1, 12, 0, 1, tzinfo=timezone.utc).timestamp()
+        self.t = datetime(2026, 1, 1, 12, 0, 1, tzinfo=UTC).timestamp()
 
     def __call__(self):
         return self.t
@@ -79,16 +96,18 @@ async def test_buckets_average_flush_and_prune(session_factory):
         await svc.ingest("d1", {**GOOD, "cpu": {"percent": cpu}})
         clock.t += 20
     assert svc.latest("d1")["cpu"]["percent"] == 30 and svc.latest("d1")["stale"] is False
-    start = datetime.fromtimestamp(clock.t - 40 - 1, tz=timezone.utc)
+    start = datetime.fromtimestamp(clock.t - 40 - 1, tz=UTC)
     live = await svc.history("d1", start - timedelta(hours=1), start + timedelta(hours=1))
-    assert live[0]["cpu_avg"] == 20 and live[0]["cpu_max"] == 30 and live[0]["samples"] == 2   # the open bucket is visible
-    clock.t += 600                                              # next bucket
+    assert (
+        live[0]["cpu_avg"] == 20 and live[0]["cpu_max"] == 30 and live[0]["samples"] == 2
+    )  # the open bucket is visible
+    clock.t += 600  # next bucket
     assert svc.latest("d1")["stale"] is True
     await svc.flush_due()
     rows = await svc.history("d1", start - timedelta(hours=1), start + timedelta(hours=1))
     assert len(rows) == 1 and rows[0]["cpu_avg"] == 20
 
-    clock.t += 11 * 86400                                        # older than the retention
+    clock.t += 11 * 86400  # older than the retention
     assert await svc.prune() == 1
     assert await svc.history("d1", start - timedelta(days=30), start + timedelta(days=30)) == []
 
@@ -99,13 +118,14 @@ async def test_restart_mid_bucket_merges_instead_of_failing(session_factory):
     clock = Clock()
     a = DeviceResourceService(session_factory, clock=clock)
     await a.ingest("d1", GOOD)
-    await a.shutdown()                                           # flushes the partial bucket
+    await a.shutdown()  # flushes the partial bucket
     clock.t += 20
     b = DeviceResourceService(session_factory, clock=clock)
     await b.ingest("d1", {**GOOD, "cpu": {"percent": 80}})
     await b.shutdown()
     rows = await DeviceResourceService(session_factory, clock=clock).history(
-        "d1", datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 1, 2, tzinfo=timezone.utc))
+        "d1", datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC)
+    )
     assert len(rows) == 1 and rows[0]["samples"] == 2 and rows[0]["cpu_max"] == 80
 
 
@@ -120,7 +140,7 @@ async def test_forget_deletes_stored_and_unusable_sample_is_ignored(session_fact
     assert svc.latest("d1") is None
     async with session_factory() as s:
         assert (await DeviceRepository(s).get("d1")).resource_profile is None
-    assert await svc.history("d1", datetime(2020, 1, 1, tzinfo=timezone.utc), datetime(2030, 1, 1, tzinfo=timezone.utc)) == []
+    assert await svc.history("d1", datetime(2020, 1, 1, tzinfo=UTC), datetime(2030, 1, 1, tzinfo=UTC)) == []
 
 
 # ---------------- HTTP ----------------
@@ -137,11 +157,26 @@ def test_heartbeat_switch_and_admin_endpoints(tmp_path):
     app = create_application(isolated_config(tmp_path))
     with TestClient(app) as client:
         admin, bob = _reg(client, "admin@example.com"), _reg(client, "bob@example.com")
-        dev = client.post(f"{API}/devices/register", headers=admin, json={"device": {
-            "name": "Box", "device_type": "desktop", "app_version": "1", "runtime_version": "1", "platform": "linux",
-            "platform_version": "6", "os_version": "6", "architecture": "x86_64"}}).json()["device_id"]
+        dev = client.post(
+            f"{API}/devices/register",
+            headers=admin,
+            json={
+                "device": {
+                    "name": "Box",
+                    "device_type": "desktop",
+                    "app_version": "1",
+                    "runtime_version": "1",
+                    "platform": "linux",
+                    "platform_version": "6",
+                    "os_version": "6",
+                    "architecture": "x86_64",
+                }
+            },
+        ).json()["device_id"]
 
-        hb = lambda body: client.post(f"{API}/devices/{dev}/heartbeat", json=body, headers=admin)
+        def hb(body):
+            return client.post(f"{API}/devices/{dev}/heartbeat", json=body, headers=admin)
+
         assert hb({"resources": GOOD, "profile": {"cores": 8, "cpu_model": "X"}}).status_code == 200
         d = client.get(f"{API}/system/devices/{dev}", headers=admin).json()
         assert d["resources"]["cpu"]["percent"] == 40 and d["switches"]["resource_reporting"] is True
@@ -156,8 +191,14 @@ def test_heartbeat_switch_and_admin_endpoints(tmp_path):
         assert client.get(sw, headers=admin).json()["allow_resource_reporting"] is True
         assert client.put(sw, json={"allow_resource_reporting": False}, headers=bob).status_code == 404
         assert client.put(sw, json={"allow_resource_reporting": "maybe"}, headers=admin).status_code == 422
-        assert client.put(sw, json={"allow_resource_reporting": False}, headers=admin).json()["allow_resource_reporting"] is False
+        assert (
+            client.put(sw, json={"allow_resource_reporting": False}, headers=admin).json()["allow_resource_reporting"]
+            is False
+        )
         assert hb({"resources": GOOD}).status_code == 200
         d = client.get(f"{API}/system/devices/{dev}", headers=admin).json()
         assert d["resources"] is None and d["resource_profile"] is None
-        assert client.get(f"{API}/account/devices", headers=admin).json()["devices"][0]["allow_resource_reporting"] is False
+        assert (
+            client.get(f"{API}/account/devices", headers=admin).json()["devices"][0]["allow_resource_reporting"]
+            is False
+        )

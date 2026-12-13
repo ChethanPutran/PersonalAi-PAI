@@ -1,5 +1,5 @@
 """Cancelling a whole request: the orchestrator marks it, kills the run, and the plan ends as ``cancelled``."""
-import asyncio
+
 import collections
 from types import SimpleNamespace
 
@@ -63,9 +63,15 @@ async def test_the_plan_record_ends_as_cancelled_only_when_the_user_cancelled(ca
     o = _orch(_Dag())
     ended = []
 
-    async def started(*a, **k): return None
-    async def body(**k): return {"status": "failed", "results": [], "completed": [], "failed": ["a"]}
-    async def ended_(plan, status, result): ended.append((status, result))
+    async def started(*a, **k):
+        return None
+
+    async def body(**k):
+        return {"status": "failed", "results": [], "completed": [], "failed": ["a"]}
+
+    async def ended_(plan, status, result):
+        ended.append((status, result))
+
     o._record_plan_started, o._execute_plan_body, o._record_plan_ended = started, body, ended_
     if cancelled:
         o._cancel_requested["r1"] = None

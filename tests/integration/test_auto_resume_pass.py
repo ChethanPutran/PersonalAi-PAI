@@ -1,39 +1,46 @@
 """The startup pass that resumes interrupted plans by itself (`TaskOrchestrator._auto_resume_pass`, PAI-ORCH-025 5.3).
 
 Real plan repository, real recovery and resume preparation; the background run itself is captured (`spawn_resume`)."""
-import asyncio
+
+from datetime import UTC
 from types import SimpleNamespace
 
 import pytest
+from rig import rig, spec  # noqa: F401
+from test_resume_vs_recovery import session_factory  # noqa: F401
 
 from pai.planning.models import Plan
 from pai.plans.record import plan_row
 from pai.storage.repositories.plan import PlanRepository
 from pai.storage.repositories.task import TaskRepository
 from pai.storage.repositories.task_attempt import TaskAttemptRepository
-from rig import rig, spec  # noqa: F401
-from test_resume_vs_recovery import session_factory  # noqa: F401
 
 
 def make_orchestrator(plans, tm, *, irreversible=(), usage_guard=None, max_per_start=5, builtins=None, enabled=()):
     from pai.orchestration.orchestrator import TaskOrchestrator
+
     o = TaskOrchestrator.__new__(TaskOrchestrator)
     o.plan_repo, o.task_manager, o.usage_guard, o.push_service = plans, tm, usage_guard, None
     o.auto_resume_interrupted, o.auto_resume_max_age_minutes, o.auto_resume_max_per_start = True, 30, max_per_start
     caps = [SimpleNamespace(id=c, sideEffects="irreversible") for c in irreversible]
     caps += [SimpleNamespace(id=c, sideEffects="none") for c in ("files.read", "files.write") if c not in irreversible]
-    reg = SimpleNamespace(list_all=lambda: [c for c in (builtins or [])],
-                          describe_with_schema=lambda: {c.id: {"requires_user_enable": c.requires_user_enable,
-                                                               "targets": [{"plugin_id": c.plugin_id}]}
-                                                        for c in (builtins or [])})
+    reg = SimpleNamespace(
+        list_all=lambda: [c for c in (builtins or [])],
+        describe_with_schema=lambda: {
+            c.id: {"requires_user_enable": c.requires_user_enable, "targets": [{"plugin_id": c.plugin_id}]}
+            for c in (builtins or [])
+        },
+    )
 
     async def user_enabled(uid):
         return set(enabled)
+
     o.capability_router = SimpleNamespace(builtin_registry=reg, _user_enabled_plugin_ids=user_enabled)
     o.audited = []
     o.security_manager = SimpleNamespace(audit_logger=SimpleNamespace(record=lambda *a, **k: o.audited.append((a, k))))
-    o.plugin_manager = SimpleNamespace(get_catalog=lambda: [SimpleNamespace(id="p")],
-                                       get_manifest=lambda pid: SimpleNamespace(capabilities=caps))
+    o.plugin_manager = SimpleNamespace(
+        get_catalog=lambda: [SimpleNamespace(id="p")], get_manifest=lambda pid: SimpleNamespace(capabilities=caps)
+    )
     o.started = []
     o.spawn_resume = lambda job, on_done: o.started.append(job)
     return o
@@ -61,10 +68,10 @@ async def test_an_eligible_plan_is_resumed_once_and_claimed(rig, session_factory
     o = make_orchestrator(plans, tm)
     assert await o._auto_resume_pass([plan.id]) == 1
     assert len(o.started) == 1 and o.started[0].row["id"] == plan.id
-    assert o.audited[0][1]["metadata"]["origin"] == "auto_resume"          # audited with its origin
+    assert o.audited[0][1]["metadata"]["origin"] == "auto_resume"  # audited with its origin
     assert o.started[0].plan.metadata["auto_resume"] is True and o.started[0].plan.metadata["kind"] == "resume"
-    assert (await plans.get(plan.id))["status"] == "superseded"          # claimed: a manual resume now gets 409
-    assert await o._auto_resume_pass([plan.id]) == 0                     # and a second pass does not run it again
+    assert (await plans.get(plan.id))["status"] == "superseded"  # claimed: a manual resume now gets 409
+    assert await o._auto_resume_pass([plan.id]) == 0  # and a second pass does not run it again
 
 
 @pytest.mark.asyncio
@@ -93,6 +100,7 @@ async def test_a_user_over_their_usage_limit_is_not_resumed(rig, session_factory
     class Over:
         async def check(self, user_id):
             raise RuntimeError("limit")
+
     plans, tm = await setup(rig, session_factory)
     plan = await make_plan(plans, "r1")
     o = make_orchestrator(plans, tm, usage_guard=Over())
@@ -142,23 +150,29 @@ async def test_a_switched_off_builtin_plugin_or_a_removed_capability_keeps_the_p
     on = await make_plan(plans, "r3", caps=("notes.create",))
     o = make_orchestrator(plans, tm, builtins=[builtin("notes.create", plugin="notes", user_switch=True)])
     assert await o._auto_resume_pass([off.id, removed.id]) == 0
-    o = make_orchestrator(plans, tm, builtins=[builtin("notes.create", plugin="notes", user_switch=True)], enabled=["notes"])
+    o = make_orchestrator(
+        plans, tm, builtins=[builtin("notes.create", plugin="notes", user_switch=True)], enabled=["notes"]
+    )
     assert await o._auto_resume_pass([on.id]) == 1
 
 
 @pytest.mark.asyncio
 async def test_a_plan_with_recent_step_activity_is_not_too_old(rig, session_factory):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
+
     from sqlalchemy import update
+
     from pai.storage.models import PlanModel
+
     plans, tm = await setup(rig, session_factory)
     plan = await make_plan(plans, "r1")
     async with session_factory() as db:
-        await db.execute(update(PlanModel).where(PlanModel.id == plan.id)
-                         .values(created_at=datetime.now(timezone.utc) - timedelta(hours=3)))
+        await db.execute(
+            update(PlanModel).where(PlanModel.id == plan.id).values(created_at=datetime.now(UTC) - timedelta(hours=3))
+        )
         await db.commit()
     o = make_orchestrator(plans, tm)
-    assert await o._auto_resume_pass([plan.id]) == 0                     # started 3 h ago, nothing since
+    assert await o._auto_resume_pass([plan.id]) == 0  # started 3 h ago, nothing since
     assert (await plans.get(plan.id))["status"] == "interrupted"
 
 
@@ -167,13 +181,21 @@ async def test_initialize_runs_the_pass_only_when_the_flag_is_on(rig, session_fa
     """The startup path: initialize() sweeps the running plan to interrupted and, flag on, resumes it."""
     plans, tm = await setup(rig, session_factory)
     for flag, expected in ((False, 0), (True, 1)):
-        running = await make_plan(plans, f"r-{flag}", status="executing")      # a new "crash" each time
+        running = await make_plan(plans, f"r-{flag}", status="executing")  # a new "crash" each time
         o = make_orchestrator(plans, tm)
         o.auto_resume_interrupted = flag
-        for name in ("device_manager", "plugin_manager_", "security_manager_", "executor_manager", "agent_manager",
-                     "memory_manager", "capability_resolver", "dag_scheduler"):
+        for name in (
+            "device_manager",
+            "plugin_manager_",
+            "security_manager_",
+            "executor_manager",
+            "agent_manager",
+            "memory_manager",
+            "capability_resolver",
+            "dag_scheduler",
+        ):
             setattr(o, name, None)
-        o.task_manager = None                                             # recovery itself is covered elsewhere
+        o.task_manager = None  # recovery itself is covered elsewhere
         o.capability_router = SimpleNamespace(builtin_registry=None, _user_enabled_plugin_ids=lambda u: _empty())
         o.plugin_manager = None
         o.security_manager = None

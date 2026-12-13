@@ -18,9 +18,10 @@ def test_unclosed_tag_is_stripped_to_end():
 
 
 def test_streaming_never_releases_tag_call():
+    from pai.config.models.prompts import PromptsGuardConfig
     from pai.security.guards.llm_guard import PromptGuard
     from pai.security.guards.stream_guard import StreamingSanitizer
-    from pai.config.models.prompts import PromptsGuardConfig
+
     s = StreamingSanitizer(PromptGuard(PromptsGuardConfig()))
     out = ""
     for chunk in ["Sure.\n<tool_", "call>location.get\n", "\n</tool_call>", " Done."]:

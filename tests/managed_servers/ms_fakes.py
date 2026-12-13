@@ -1,5 +1,6 @@
 """Test doubles shared by the managed-server tests: the real DeviceManager except that "connected" (a live WebSocket)
 is whatever the fake container says, and a provider that pretends to run containers."""
+
 from pai.devices.models import DeviceStatus
 from pai.managed_servers import ContainerState, ProviderError
 
@@ -22,7 +23,7 @@ class FakeProvider:
 
     def __init__(self, svc_ref):
         self.svc = svc_ref
-        self.mode = "connect"                    # connect | never | exit | fail
+        self.mode = "connect"  # connect | never | exit | fail
         self.specs, self.containers, self.volumes, self.destroyed, self.stopped = [], set(), set(), [], []
         self.sandbox_name = None
 

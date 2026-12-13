@@ -4,6 +4,7 @@ The console was rebuilt in the HUD design as native ES modules. Every tab of the
 must still exist, each backed by the same endpoints, and the original page stays reachable at /admin/legacy.
 Runs against a REAL uvicorn process (isolated temp DB). JS execution is covered by browser/screenshots.mjs.
 """
+
 import re
 import threading
 import time
@@ -11,7 +12,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-
 from admin_helpers import start_isolated_server, stop_server
 
 ADMIN = Path(__file__).parent.parent.parent / "src" / "pai" / "api" / "admin"
@@ -33,11 +33,37 @@ ORIGINAL_TABS = {
 }
 NEW_TABS = ["dags", "active", "playground", "events", "resources"]
 # Element ids of the original page that other tooling/muscle memory relies on and that the new UI keeps.
-KEPT_IDS = ["login-email", "login-password", "login-btn", "login-error", "logout-btn", "refresh-interval", "btn-refresh-now", "admin-email",
-            "tasks-content", "task-filter-status", "task-filter-user", "btn-refresh-tasks", "btn-create-user",
-            "trace-list", "trace-header", "trace-stats", "tree-container", "trace-detail-pane", "tree-search", "btn-expand-all",
-            "btn-collapse-all", "btn-refresh-traces", "filter-user", "filter-status", "filter-errors", "filter-live",
-            "splitter-aside", "splitter-detail", "raw-pre"]
+KEPT_IDS = [
+    "login-email",
+    "login-password",
+    "login-btn",
+    "login-error",
+    "logout-btn",
+    "refresh-interval",
+    "btn-refresh-now",
+    "admin-email",
+    "tasks-content",
+    "task-filter-status",
+    "task-filter-user",
+    "btn-refresh-tasks",
+    "btn-create-user",
+    "trace-list",
+    "trace-header",
+    "trace-stats",
+    "tree-container",
+    "trace-detail-pane",
+    "tree-search",
+    "btn-expand-all",
+    "btn-collapse-all",
+    "btn-refresh-traces",
+    "filter-user",
+    "filter-status",
+    "filter-errors",
+    "filter-live",
+    "splitter-aside",
+    "splitter-detail",
+    "raw-pre",
+]
 ORIGINAL_LEGACY_IDS = """admin-email app btn-collapse-all btn-create-user btn-expand-all btn-refresh-now btn-refresh-tasks
 btn-refresh-traces cards count-devices count-plugins count-tasks count-traces count-users devices-content filter-errors
 filter-live filter-status filter-user live-dot live-text login-btn login-email login-error login-overlay login-password
@@ -68,10 +94,15 @@ def test_console_is_served_at_the_original_url_with_a_strict_csp_and_no_token(se
     assert r.status_code == 200 and "text/html" in r.headers["content-type"]
     assert r.text == (STATIC / "index.html").read_text(encoding="utf-8")
     csp = r.headers["content-security-policy"]
-    assert "script-src 'self'" in csp and "style-src 'self'" in csp and "font-src 'self'" in csp and "default-src 'none'" in csp
+    assert (
+        "script-src 'self'" in csp
+        and "style-src 'self'" in csp
+        and "font-src 'self'" in csp
+        and "default-src 'none'" in csp
+    )
     assert r.headers["x-frame-options"] == "DENY" and r.headers["x-content-type-options"] == "nosniff"
     assert not re.search(r"<script(?![^>]*\bsrc=)", r.text) and "<style" not in r.text and ' style="' not in r.text
-    assert not re.search(r"(src|href)=\"https?://", r.text)                       # no CDN
+    assert not re.search(r"(src|href)=\"https?://", r.text)  # no CDN
     assert '<script type="module" src="/admin/static/js/main.js"></script>' in r.text
 
 
@@ -88,7 +119,9 @@ def test_every_original_tab_exists_in_the_new_console_and_loads_its_module(serve
     main = (STATIC / "js" / "main.js").read_text()
     routes = re.findall(r"\{ id: '(\w+)', label: '([^']+)'.*?mod: '(\w+)'", main)
     ids = {r[0] for r in routes}
-    assert set(ORIGINAL_TABS) | set(NEW_TABS) <= ids, f"missing nav entries: {(set(ORIGINAL_TABS) | set(NEW_TABS)) - ids}"
+    assert set(ORIGINAL_TABS) | set(NEW_TABS) <= ids, (
+        f"missing nav entries: {(set(ORIGINAL_TABS) | set(NEW_TABS)) - ids}"
+    )
     mods = {r[0]: r[2] for r in routes}
     with httpx.Client(base_url=server["url"]) as anon:
         for tab, (module, needles) in ORIGINAL_TABS.items():
@@ -103,7 +136,12 @@ def test_every_original_tab_exists_in_the_new_console_and_loads_its_module(serve
     assert "/system/admin/data" in (STATIC / "js" / "admindata.js").read_text()
     assert "pai_admin_refresh_ms" in (STATIC / "js" / "admindata.js").read_text()
     api_js = (STATIC / "js" / "api.js").read_text()
-    assert "pai_admin_token" in api_js and "/auth/login" in api_js and "/auth/me" in api_js and "/system/traces/stream" in api_js
+    assert (
+        "pai_admin_token" in api_js
+        and "/auth/login" in api_js
+        and "/auth/me" in api_js
+        and "/system/traces/stream" in api_js
+    )
 
 
 def test_kept_element_ids_are_present_in_the_modules():
@@ -115,10 +153,31 @@ def test_kept_element_ids_are_present_in_the_modules():
 def test_traces_view_keeps_its_features():
     src = (STATIC / "js" / "views" / "traces.js").read_text()
     tree = (STATIC / "js" / "trace_tree.js").read_text()
-    for feature in ["pai_admin_traces_aside_w", "pai_admin_traces_detail_w", "Token usage", "Parameters (input)", "Result (output)", "incomplete",
-                    "has_error", "user_id", "Expand all", "Collapse all", "scheduleTraceRefresh", "role: 'separator'"]:
+    for feature in [
+        "pai_admin_traces_aside_w",
+        "pai_admin_traces_detail_w",
+        "Token usage",
+        "Parameters (input)",
+        "Result (output)",
+        "incomplete",
+        "has_error",
+        "user_id",
+        "Expand all",
+        "Collapse all",
+        "scheduleTraceRefresh",
+        "role: 'separator'",
+    ]:
         assert feature in src, feature
-    for kind in ["llm.request", "llm.response", "tool.call", "tool.result", "span.start", "trace.start", "error", "log"]:
+    for kind in [
+        "llm.request",
+        "llm.response",
+        "tool.call",
+        "tool.result",
+        "span.start",
+        "trace.start",
+        "error",
+        "log",
+    ]:
         assert kind in tree, kind
 
 
@@ -178,7 +237,7 @@ def test_traces_view_list_detail_and_live_stream(server, http):
     body = r.json()
     assert isinstance(body, (list, dict))
     traces = body if isinstance(body, list) else next((v for v in body.values() if isinstance(v, list)), [])
-    if traces:                                                                   # detail fetch, as the list click does
+    if traces:  # detail fetch, as the list click does
         tid = traces[0].get("trace_id") or traces[0].get("id")
         d = http.get(f"{P}/traces/{tid}")
         assert d.status_code == 200, d.text
@@ -188,9 +247,15 @@ def test_traces_view_list_detail_and_live_stream(server, http):
     info = {}
 
     def listen():
-        with httpx.stream("GET", server["url"] + f"{P}/traces/stream", headers={"Authorization": http.headers["Authorization"]}, timeout=None) as s:
+        with httpx.stream(
+            "GET",
+            server["url"] + f"{P}/traces/stream",
+            headers={"Authorization": http.headers["Authorization"]},
+            timeout=None,
+        ) as s:
             info["status"], info["ctype"] = s.status_code, s.headers.get("content-type", "")
             seen.set()
+
     threading.Thread(target=listen, daemon=True).start()
     assert seen.wait(10)
     assert info["status"] == 200 and info["ctype"].startswith("text/event-stream")
@@ -199,7 +264,9 @@ def test_traces_view_list_detail_and_live_stream(server, http):
 def test_login_and_me_endpoints_used_by_the_page(http):
     me = http.get("/api/v1/auth/me")
     assert me.status_code == 200 and me.json()["is_admin"] is True
-    assert httpx.post(str(http.base_url) + "/api/v1/auth/login", json={"email": EMAIL, "password": "wrong-password"}).status_code in (400, 401)
+    assert httpx.post(
+        str(http.base_url) + "/api/v1/auth/login", json={"email": EMAIL, "password": "wrong-password"}
+    ).status_code in (400, 401)
 
 
 def test_every_original_endpoint_still_requires_an_admin_token(server):

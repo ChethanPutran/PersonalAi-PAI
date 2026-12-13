@@ -1,8 +1,10 @@
 """Notes, document reading and OCR are traced by sizes and counts, never by what is in them."""
+
 import pytest
 
 from pai.documents import formats as F
-from pai.documents.ocr import PageInput, run as ocr_run
+from pai.documents.ocr import PageInput
+from pai.documents.ocr import run as ocr_run
 from pai.notes.store import FileNoteStore, NoteError
 from pai.observability.decorators import traced
 from pai.observability.store import TraceStore
@@ -39,7 +41,8 @@ async def test_note_operations_are_spans_without_title_or_body(store, tmp_path):
 
 
 def test_reading_a_document_is_a_span_with_format_and_size_not_text(store, tmp_path):
-    p = tmp_path / "a.txt"; p.write_text("SECRET-CONTENT " * 50)
+    p = tmp_path / "a.txt"
+    p.write_text("SECRET-CONTENT " * 50)
     with get_tracer().start_trace("run", trace_id="tr"):
         out = F.format_for("txt").read(p, "txt")
     assert "SECRET-CONTENT" in repr(out)
@@ -62,7 +65,11 @@ async def test_ocr_records_pages_by_source_and_characters_only(store):
     assert len(res["pages"]) == 3
     ev = _ends(store)
     (top,) = [e for e in ev if e.name == "document.ocr"]
-    assert top.attributes["page_count"] == 3 and top.attributes["ocr_page_count"] == 2 and top.attributes["text_layer_page_count"] == 1
+    assert (
+        top.attributes["page_count"] == 3
+        and top.attributes["ocr_page_count"] == 2
+        and top.attributes["text_layer_page_count"] == 1
+    )
     assert [e.attributes["page"] for e in ev if e.name == "document.ocr_page"] == [2, 3]
     assert "SECRET-OCR-TEXT" not in repr([x.attributes for x in store.get_trace("tr")])
 
@@ -71,6 +78,7 @@ def test_traced_never_lets_a_broken_attribute_function_break_the_call(store):
     @traced("demo.op", attrs=lambda: 1 / 0, result=lambda out: {"n": out["missing"]})
     def op():
         return {"ok": 1}
+
     with get_tracer().start_trace("run", trace_id="tr"):
         assert op() == {"ok": 1}
     assert [e.name for e in _ends(store)] == ["demo.op"]

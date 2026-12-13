@@ -1,10 +1,14 @@
 """Remote plugin install / use is owner-controlled, per device, and fail-closed."""
+
 from types import SimpleNamespace
 
 import pytest
 
 from pai.security.remote_access import (
-    DEVICE_NOT_FOUND, REMOTE_INSTALL_DISABLED, REMOTE_INVOKE_DISABLED, remote_access_denial,
+    DEVICE_NOT_FOUND,
+    REMOTE_INSTALL_DISABLED,
+    REMOTE_INVOKE_DISABLED,
+    remote_access_denial,
 )
 
 
@@ -17,13 +21,13 @@ class Devices:
 
 
 def dev(id, user="u1", install=False, invoke=False, name="Laptop"):
-    return SimpleNamespace(id=id, user_id=user, name=name,
-                           allow_remote_install=install, allow_remote_invoke=invoke)
+    return SimpleNamespace(id=id, user_id=user, name=name, allow_remote_install=install, allow_remote_invoke=invoke)
 
 
 async def check(devices, *, target="B", source="A", kind="install", user="u1"):
     return await remote_access_denial(
-        devices, user_id=user, target_device_id=target, source_device_id=source, kind=kind)
+        devices, user_id=user, target_device_id=target, source_device_id=source, kind=kind
+    )
 
 
 @pytest.mark.asyncio
@@ -62,7 +66,7 @@ async def test_someone_elses_or_unknown_device_is_not_found_even_if_opted_in_and
     devices = Devices(dev("B", user="victim", install=True, invoke=True))
     for kind in ("install", "invoke"):
         denial = await check(devices, target="B", source="B", kind=kind, user="attacker")
-        assert denial.code == DEVICE_NOT_FOUND                  # claiming to be B does not help
+        assert denial.code == DEVICE_NOT_FOUND  # claiming to be B does not help
     assert (await check(devices, target="nope")).code == DEVICE_NOT_FOUND
     assert (await check(devices, target=None)).code == DEVICE_NOT_FOUND
 

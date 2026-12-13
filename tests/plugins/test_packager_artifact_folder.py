@@ -1,5 +1,6 @@
 """The packager ships ONLY <version>/<platform>/artifact/, with files landing at
 <platform>/<file> in the archive (so manifest `artifact` paths and released checksums hold)."""
+
 from __future__ import annotations
 
 import io
@@ -16,14 +17,22 @@ LINUX = DevicePlatform.LINUX
 
 
 def _manifest(artifact: str = "linux/libx.so") -> PluginManifest:
-    return PluginManifest.model_validate({
-        "schemaVersion": 1, "id": "demo", "name": "Demo", "type": "native", "version": "1.0.0",
-        "author": "PAI", "license": "MIT",
-        "runtime": {"kind": "device", "nativeModule": "pai.demo"},
-        "platforms": {"linux": {"artifact": artifact, "entrypoint": "create"}},
-        "architectures": ["x86_64"], "deviceTypes": ["desktop"],
-        "capabilities": [{"id": "demo.run", "description": "x"}],
-    })
+    return PluginManifest.model_validate(
+        {
+            "schemaVersion": 1,
+            "id": "demo",
+            "name": "Demo",
+            "type": "native",
+            "version": "1.0.0",
+            "author": "PAI",
+            "license": "MIT",
+            "runtime": {"kind": "device", "nativeModule": "pai.demo"},
+            "platforms": {"linux": {"artifact": artifact, "entrypoint": "create"}},
+            "architectures": ["x86_64"],
+            "deviceTypes": ["desktop"],
+            "capabilities": [{"id": "demo.run", "description": "x"}],
+        }
+    )
 
 
 @pytest.fixture
@@ -53,8 +62,7 @@ def test_ships_every_file_in_artifact_folder(tmp_path, vdir):
     _put(vdir, "libx.so")
     _put(vdir, "libhelper.so")
     _put(vdir, "assets/model.bin")
-    assert _names(_pack(tmp_path, vdir)) == [
-        "linux/assets/model.bin", "linux/libhelper.so", "linux/libx.so"]
+    assert _names(_pack(tmp_path, vdir)) == ["linux/assets/model.bin", "linux/libhelper.so", "linux/libx.so"]
 
 
 def test_nothing_outside_artifact_folder_is_packaged(tmp_path, vdir):
@@ -80,21 +88,21 @@ def test_checksum_is_deterministic_and_tracks_every_file(tmp_path, vdir):
     extra = _put(vdir, "extra.bin", b"v1")
     first = _pack(tmp_path, vdir)
     assert PluginPackager(tmp_path / "other").package(_manifest(), vdir, LINUX).checksum == first.checksum
-    extra.write_bytes(b"v2")                                   # change a NON-main file
-    assert _pack(tmp_path, vdir).checksum != first.checksum    # ...the package must change
+    extra.write_bytes(b"v2")  # change a NON-main file
+    assert _pack(tmp_path, vdir).checksum != first.checksum  # ...the package must change
 
 
 def test_missing_artifact_folder_is_an_error_with_guidance(tmp_path):
     d = tmp_path / "demo" / "1.0.0"
     (d / "linux").mkdir(parents=True)
-    (d / "linux" / "libx.so").write_bytes(b"x")                # old layout: NOT packaged
+    (d / "linux" / "libx.so").write_bytes(b"x")  # old layout: NOT packaged
     with pytest.raises(FileNotFoundError, match="Artifact folder not found"):
         _pack(tmp_path, d)
 
 
 def test_declared_artifact_must_be_in_the_folder(tmp_path, vdir):
     _put(vdir, "libother.so")
-    with pytest.raises(FileNotFoundError, match="linux/artifact/libx.so"):
+    with pytest.raises(FileNotFoundError, match=r"linux/artifact/libx\.so"):
         _pack(tmp_path, vdir)
 
 
@@ -126,10 +134,11 @@ def test_symlinked_artifact_folder_is_rejected(tmp_path):
 
 
 def test_registry_skips_version_without_artifact_folder_but_keeps_others(tmp_path):
+    import asyncio
     import json
+
     from pai.plugins.registry import PluginRegistry
     from pai.plugins.store import LocalArtifactStore
-    import asyncio
 
     def write(version, with_artifact):
         m = _manifest().model_dump(mode="json", exclude_none=True)
@@ -142,7 +151,7 @@ def test_registry_skips_version_without_artifact_folder_but_keeps_others(tmp_pat
             (d / "artifact" / "libx.so").write_bytes(b"x" + version.encode())
 
     write("1.0.0", True)
-    write("1.1.0", False)                                      # forgot to build
+    write("1.1.0", False)  # forgot to build
     pk = tmp_path / "pk"
     pk.mkdir()
 

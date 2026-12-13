@@ -1,12 +1,11 @@
 import pytest
 import pytest_asyncio
+from support import FakeDevices, FakeRouter, FakeTaskManager, make_security
 
 from pai.config.models.database import DatabaseConfig
-from pai.storage.database import Database
-
 from pai.scheduler.scheduler_service import SchedulerService
 from pai.scheduler.validation import ScheduleValidator
-from support import FakeDevices, FakeRouter, FakeTaskManager, make_security
+from pai.storage.database import Database
 
 
 @pytest.fixture
@@ -37,8 +36,14 @@ def tm():
 @pytest.fixture
 def scheduler(session_factory, tm, devices, validator, security):
     return SchedulerService(
-        session_factory=session_factory, task_manager=tm, executor=None, device_manager=devices,
-        validator=validator, audit_logger=security.audit_logger, device_executor_name="device_executor")
+        session_factory=session_factory,
+        task_manager=tm,
+        executor=None,
+        device_manager=devices,
+        validator=validator,
+        audit_logger=security.audit_logger,
+        device_executor_name="device_executor",
+    )
 
 
 @pytest_asyncio.fixture

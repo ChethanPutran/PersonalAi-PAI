@@ -1,10 +1,11 @@
 """Streaming providers — no network: fake SDK clients and httpx.MockTransport."""
+
 from __future__ import annotations
 
 import asyncio
 import json
 import random
-from typing import Any, AsyncIterator, List, Optional
+from typing import Any
 
 import httpx
 import pytest
@@ -14,14 +15,18 @@ from pai.common.enums.llm import LLMModel, LLMProviderName
 from pai.config.models.llm import LLMProviderConfig
 from pai.llm.models import LLMMessage, LLMRequest, LLMStreamChunk
 from pai.llm.provider import (
-    GeminiProvider, KimiProvider, LLMProvider, LLMProviderError, OpenAIProvider,
+    GeminiProvider,
+    KimiProvider,
+    LLMProvider,
+    LLMProviderError,
+    OpenAIProvider,
     OpenRouterProvider,
 )
 
 
 @pytest.fixture(autouse=True)
 def _fast_retries(monkeypatch):
-    monkeypatch.setattr(random, "random", lambda: 0.0)       # backoff delay x0.5
+    monkeypatch.setattr(random, "random", lambda: 0.0)  # backoff delay x0.5
 
 
 def req() -> LLMRequest:
@@ -29,27 +34,27 @@ def req() -> LLMRequest:
 
 
 def cfg(name: LLMProviderName, attempts: int = 3) -> LLMProviderConfig:
-    return LLMProviderConfig(provider=name, api_key="k", max_retries=attempts,
-                             model_name=LLMModel.GPT_4)
+    return LLMProviderConfig(provider=name, api_key="k", max_retries=attempts, model_name=LLMModel.GPT_4)
 
 
-async def collect(provider: LLMProvider) -> List[LLMStreamChunk]:
+async def collect(provider: LLMProvider) -> list[LLMStreamChunk]:
     return [c async for c in provider.stream(req())]
 
 
-def text_of(chunks: List[LLMStreamChunk]) -> str:
+def text_of(chunks: list[LLMStreamChunk]) -> str:
     return "".join(c.delta for c in chunks)
 
 
 # ============================== OpenAI SDK ==================================
 
+
 class _Delta(BaseModel):
-    content: Optional[str] = None
+    content: str | None = None
 
 
 class _Choice(BaseModel):
     delta: _Delta = _Delta()
-    finish_reason: Optional[str] = None
+    finish_reason: str | None = None
 
 
 class _Usage(BaseModel):
@@ -59,8 +64,8 @@ class _Usage(BaseModel):
 
 
 class _Event(BaseModel):
-    choices: List[_Choice] = []
-    usage: Optional[_Usage] = None
+    choices: list[_Choice] = []
+    usage: _Usage | None = None
 
 
 def ev(text=None, finish=None, usage=None) -> _Event:
@@ -68,23 +73,30 @@ def ev(text=None, finish=None, usage=None) -> _Event:
 
 
 class FakeSDKStream:
-    def __init__(self, events: List[Any], fail_after: Optional[int] = None, gate: asyncio.Event | None = None):
+    def __init__(self, events: list[Any], fail_after: int | None = None, gate: asyncio.Event | None = None):
         self.events, self.fail_after, self.gate, self.closed = events, fail_after, gate, False
-    def __aiter__(self): return self._gen()
+
+    def __aiter__(self):
+        return self._gen()
+
     async def _gen(self):
         for i, e in enumerate(self.events):
             if self.fail_after is not None and i == self.fail_after:
                 raise RuntimeError("socket reset mid-stream")
             if self.gate is not None and i >= 1:
-                await self.gate.wait()                       # park until cancelled
+                await self.gate.wait()  # park until cancelled
             yield e
-    async def close(self): self.closed = True
+
+    async def close(self):
+        self.closed = True
 
 
 class FakeOpenAI:
-    def __init__(self, behaviors: List[Any]):
+    def __init__(self, behaviors: list[Any]):
         self.behaviors, self.calls, self.last_kwargs = list(behaviors), 0, {}
-        self.chat = self; self.completions = self
+        self.chat = self
+        self.completions = self
+
     async def create(self, **kwargs):
         self.calls += 1
         self.last_kwargs = kwargs
@@ -102,13 +114,20 @@ def openai_provider(*behaviors, attempts=3) -> tuple[OpenAIProvider, FakeOpenAI]
 
 
 async def test_openai_streams_ordered_deltas_finish_and_usage():
-    stream = FakeSDKStream([
-        ev(None), ev("Hel"), ev("lo "), ev(None), ev("world"), ev(None, finish="stop"),
-        _Event(choices=[], usage=_Usage(prompt_tokens=5, completion_tokens=3, total_tokens=8)),
-    ])
+    stream = FakeSDKStream(
+        [
+            ev(None),
+            ev("Hel"),
+            ev("lo "),
+            ev(None),
+            ev("world"),
+            ev(None, finish="stop"),
+            _Event(choices=[], usage=_Usage(prompt_tokens=5, completion_tokens=3, total_tokens=8)),
+        ]
+    )
     p, fake = openai_provider(stream)
     chunks = await collect(p)
-    assert [c.delta for c in chunks[:-1]] == ["Hel", "lo ", "world"]     # null/empty skipped
+    assert [c.delta for c in chunks[:-1]] == ["Hel", "lo ", "world"]  # null/empty skipped
     assert text_of(chunks) == "Hello world"
     last = chunks[-1]
     assert last.delta == "" and last.finish_reason == "stop"
@@ -125,6 +144,7 @@ async def test_openai_falls_back_when_stream_options_unsupported():
             if "stream_options" in kwargs:
                 raise TypeError("unexpected keyword argument 'stream_options'")
             return await super().create(**kwargs)
+
     p = OpenAIProvider(cfg(LLMProviderName.OPENAI))
     p._client = Strict([FakeSDKStream([ev("ok"), ev(None, finish="stop")])])
     assert text_of(await collect(p)) == "ok"
@@ -134,7 +154,7 @@ async def test_openai_cancel_closes_upstream_stream():
     gate = asyncio.Event()
     stream = FakeSDKStream([ev("a"), ev("b"), ev("c")], gate=gate)
     p, _ = openai_provider(stream)
-    got: List[str] = []
+    got: list[str] = []
 
     async def consume():
         async for c in p.stream(req()):
@@ -154,10 +174,11 @@ async def test_openai_cancel_closes_upstream_stream():
 
 async def test_openai_error_before_first_chunk_is_retried():
     good = FakeSDKStream([ev("fine"), ev(None, finish="stop")])
-    p, fake = openai_provider(RuntimeError("503 service unavailable"),
-                              FakeSDKStream([RuntimeError("never read")], fail_after=0), good)
+    p, fake = openai_provider(
+        RuntimeError("503 service unavailable"), FakeSDKStream([RuntimeError("never read")], fail_after=0), good
+    )
     chunks = await collect(p)
-    assert text_of(chunks) == "fine" and fake.calls == 3        # open-failure, first-event failure, success
+    assert text_of(chunks) == "fine" and fake.calls == 3  # open-failure, first-event failure, success
 
 
 async def test_openai_permanent_error_not_retried_and_mapped():
@@ -170,15 +191,16 @@ async def test_openai_permanent_error_not_retried_and_mapped():
 async def test_openai_error_mid_stream_surfaces_without_replay():
     stream = FakeSDKStream([ev("par"), ev("tial"), ev("never")], fail_after=2)
     p, fake = openai_provider(stream, FakeSDKStream([ev("REPLAYED")]))
-    seen: List[str] = []
+    seen: list[str] = []
     with pytest.raises(LLMProviderError, match="stream failed"):
         async for c in p.stream(req()):
             seen.append(c.delta)
-    assert seen == ["par", "tial"] and fake.calls == 1            # no replay
+    assert seen == ["par", "tial"] and fake.calls == 1  # no replay
     assert stream.closed
 
 
 # ====================== OpenRouter / Kimi (httpx SSE) =======================
+
 
 def sse(*lines: str) -> bytes:
     return ("\n".join(lines) + "\n").encode()
@@ -190,8 +212,10 @@ def data(**obj) -> str:
 
 class Handler:
     """httpx.MockTransport handler serving scripted responses; records requests."""
+
     def __init__(self, *responses):
         self.responses, self.requests = list(responses), []
+
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(json.loads(request.content))
         r = self.responses.pop(0)
@@ -219,8 +243,9 @@ GOOD_SSE = sse(
 )
 
 
-@pytest.mark.parametrize("cls,name", [(OpenRouterProvider, LLMProviderName.OPENROUTER),
-                                      (KimiProvider, LLMProviderName.KIMI)])
+@pytest.mark.parametrize(
+    "cls,name", [(OpenRouterProvider, LLMProviderName.OPENROUTER), (KimiProvider, LLMProviderName.KIMI)]
+)
 async def test_sse_streams_deltas_finish_usage_and_request_shape(cls, name):
     p = cls(cfg(name))
     h = Handler(sse_response(GOOD_SSE))
@@ -229,7 +254,7 @@ async def test_sse_streams_deltas_finish_usage_and_request_shape(cls, name):
     assert [c.delta for c in chunks[:-1]] == ["Good ", "morning"]
     assert chunks[-1].finish_reason == "stop" and chunks[-1].usage.total_tokens == 6
     body = h.requests[0]
-    assert body["stream"] is True and isinstance(body["model"], str)     # serializable model id
+    assert body["stream"] is True and isinstance(body["model"], str)  # serializable model id
 
 
 async def test_sse_http_5xx_before_first_chunk_is_retried_4xx_is_not():
@@ -255,7 +280,7 @@ async def test_sse_error_mid_stream_surfaces_without_replay():
     p = OpenRouterProvider(cfg(LLMProviderName.OPENROUTER))
     h = Handler(sse_response(body), sse_response(GOOD_SSE))
     attach(p, h)
-    seen: List[str] = []
+    seen: list[str] = []
     with pytest.raises(LLMProviderError, match="stream failed"):
         async for c in p.stream(req()):
             seen.append(c.delta)
@@ -268,14 +293,15 @@ async def test_sse_cancel_closes_the_http_response():
     class Body(httpx.AsyncByteStream):
         async def __aiter__(self):
             yield sse(data(choices=[{"delta": {"content": "first"}}]))
-            await asyncio.sleep(30)                       # server stalls
+            await asyncio.sleep(30)  # server stalls
             yield b""
+
         async def aclose(self):
             closed.set()
 
     p = KimiProvider(cfg(LLMProviderName.KIMI))
     attach(p, Handler(httpx.Response(200, stream=Body(), headers={"content-type": "text/event-stream"})))
-    got: List[str] = []
+    got: list[str] = []
 
     async def consume():
         async for c in p.stream(req()):
@@ -302,16 +328,20 @@ async def test_sse_empty_stream_still_ends_with_a_final_chunk():
 
 # ================================ Gemini ====================================
 
+
 class _GFinish:
-    def __init__(self, name): self.name = name
+    def __init__(self, name):
+        self.name = name
 
 
 class _GCand:
-    def __init__(self, finish=None): self.finish_reason = finish
+    def __init__(self, finish=None):
+        self.finish_reason = finish
 
 
 class _GUsage:
-    def __init__(self, p, c, t): self.prompt_token_count, self.candidates_token_count, self.total_token_count = p, c, t
+    def __init__(self, p, c, t):
+        self.prompt_token_count, self.candidates_token_count, self.total_token_count = p, c, t
 
 
 class _GChunk:
@@ -322,19 +352,26 @@ class _GChunk:
 class FakeGeminiStream:
     def __init__(self, chunks, fail_after=None):
         self.chunks, self.fail_after, self.closed = chunks, fail_after, False
-    def __aiter__(self): return self._gen()
+
+    def __aiter__(self):
+        return self._gen()
+
     async def _gen(self):
         for i, c in enumerate(self.chunks):
             if self.fail_after == i:
                 raise RuntimeError("stream broke")
             yield c
-    async def aclose(self): self.closed = True
+
+    async def aclose(self):
+        self.closed = True
 
 
 class FakeGemini:
     def __init__(self, *behaviors):
         self.behaviors, self.calls = list(behaviors), 0
-        self.aio = self; self.models = self
+        self.aio = self
+        self.models = self
+
     async def generate_content_stream(self, **kwargs):
         self.calls += 1
         b = self.behaviors.pop(0)
@@ -344,15 +381,18 @@ class FakeGemini:
 
 
 async def test_gemini_streams_text_finish_reason_and_usage():
-    s = FakeGeminiStream([
-        _GChunk("Bon"), _GChunk("jour", usage=_GUsage(3, 2, 5)),
-        _GChunk("", finish=_GFinish("STOP"), usage=_GUsage(3, 4, 7)),
-    ])
+    s = FakeGeminiStream(
+        [
+            _GChunk("Bon"),
+            _GChunk("jour", usage=_GUsage(3, 2, 5)),
+            _GChunk("", finish=_GFinish("STOP"), usage=_GUsage(3, 4, 7)),
+        ]
+    )
     p = GeminiProvider(cfg(LLMProviderName.GEMINI))
     p._client = FakeGemini(s)
     chunks = await collect(p)
     assert text_of(chunks) == "Bonjour"
-    assert chunks[-1].finish_reason == "stop" and chunks[-1].usage.total_tokens == 7   # latest usage wins
+    assert chunks[-1].finish_reason == "stop" and chunks[-1].usage.total_tokens == 7  # latest usage wins
     assert s.closed
 
 
@@ -366,7 +406,7 @@ async def test_gemini_retry_before_first_chunk_and_no_replay_after():
     p2 = GeminiProvider(cfg(LLMProviderName.GEMINI))
     fake2 = FakeGemini(broken, FakeGeminiStream([_GChunk("REPLAY")]))
     p2._client = fake2
-    seen: List[str] = []
+    seen: list[str] = []
     with pytest.raises(LLMProviderError, match="stream failed"):
         async for c in p2.stream(req()):
             seen.append(c.delta)
@@ -381,16 +421,25 @@ async def test_gemini_max_tokens_maps_to_length():
 
 # ============================ base-class fallback ===========================
 
+
 async def test_base_class_fallback_yields_one_chunk():
     from pai.llm.models import LLMResponse, LLMUsage
 
     class Plain(LLMProvider):
         name = LLMProviderName.LOCAL
+
         @property
-        def default_model(self): return "x"
+        def default_model(self):
+            return "x"
+
         async def generate(self, request):
-            return LLMResponse(content="whole reply", provider=self.name, model=LLMModel.LOCAL_MODEL,
-                               usage=LLMUsage(prompt_tokens=1, completion_tokens=2), finish_reason="length")
+            return LLMResponse(
+                content="whole reply",
+                provider=self.name,
+                model=LLMModel.LOCAL_MODEL,
+                usage=LLMUsage(prompt_tokens=1, completion_tokens=2),
+                finish_reason="length",
+            )
 
     chunks = await collect(Plain(cfg(LLMProviderName.LOCAL)))
     assert len(chunks) == 1

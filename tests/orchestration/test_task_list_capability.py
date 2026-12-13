@@ -1,6 +1,7 @@
 """task.list: a model that writes status "all" must get every task, not a crash (trace 7231c6a7)."""
+
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -10,11 +11,20 @@ from pai.tasks.models import TaskStatus
 
 
 class _Manager:
-    def __init__(self): self.seen = None
+    def __init__(self):
+        self.seen = None
+
     async def list(self, *, user_id, status, limit):
         self.seen = status
-        return [SimpleNamespace(id="t1", name="n", status=TaskStatus.COMPLETED, capability="x",
-                                created_at=datetime(2026, 1, 1, tzinfo=timezone.utc))]
+        return [
+            SimpleNamespace(
+                id="t1",
+                name="n",
+                status=TaskStatus.COMPLETED,
+                capability="x",
+                created_at=datetime(2026, 1, 1, tzinfo=UTC),
+            )
+        ]
 
 
 def _list(manager):
@@ -32,7 +42,7 @@ def test_a_real_status_filters_and_an_unknown_one_names_the_valid_ones():
     m = _Manager()
     asyncio.run(_list(m).handler({"status": "completed"}, user_id="u"))
     assert m.seen == TaskStatus.COMPLETED
-    with pytest.raises(ValueError, match="unknown task status 'bogus'.*completed"):
+    with pytest.raises(ValueError, match=r"unknown task status 'bogus'.*completed"):
         asyncio.run(_list(m).handler({"status": "bogus"}, user_id="u"))
 
 

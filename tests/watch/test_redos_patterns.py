@@ -1,4 +1,5 @@
 """ISS-0077: alternation under a repeat ((a|aa)+$ ...) used to pass the nested-quantifier check and froze the agent."""
+
 import re
 import time
 
@@ -8,8 +9,15 @@ from pai.watch.models import check_pattern, regex_danger
 from pai_device.watch import checks as device_checks
 
 BAD = [r"(a|aa)+$", r"(a|a)*b", r"(a|a?)+$", r"(a+)+$", r"(.*)*x", r"([a-z]+)*", r"(?:a|aa)+c", r"(a|aa){1,50}$"]
-GOOD = [r"Traceback \(most recent call last\)", r"(?P<step>\d+)/(?P<total>\d+).*loss[= ](?P<loss>[\d.]+)",
-        r"epoch (\d+) (done|finished)", r"(\d{1,3}\.){3}\d+", r"(?:ab)+c", r"(a|b){2}", r"error|failed"]
+GOOD = [
+    r"Traceback \(most recent call last\)",
+    r"(?P<step>\d+)/(?P<total>\d+).*loss[= ](?P<loss>[\d.]+)",
+    r"epoch (\d+) (done|finished)",
+    r"(\d{1,3}\.){3}\d+",
+    r"(?:ab)+c",
+    r"(a|b){2}",
+    r"error|failed",
+]
 
 
 @pytest.mark.parametrize("p", BAD)

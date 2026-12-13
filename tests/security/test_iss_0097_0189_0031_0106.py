@@ -1,21 +1,31 @@
 """Regression tests: access-log token redaction (ISS-0097), reconcile ownership (ISS-0031),
 anonymous websockets removed (ISS-0106), source-device claim must be owned (ISS-0189)."""
+
 import logging
 import sys
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
-from helpers import isolated_config  # noqa: E402
+from helpers import isolated_config
 
-from pai.observability.access_redact import install_access_log_redaction  # noqa: E402
-from pai.server.factory import create_application  # noqa: E402
+from pai.observability.access_redact import install_access_log_redaction
+from pai.server.factory import create_application
 
 API = "/api/v1"
-DEVICE = {"name": "Laptop", "device_type": "desktop", "app_version": "1.0.0", "runtime_version": "1.0.0",
-          "platform": "linux", "platform_version": "6", "os_version": "6.1", "architecture": "x86_64"}
+DEVICE = {
+    "name": "Laptop",
+    "device_type": "desktop",
+    "app_version": "1.0.0",
+    "runtime_version": "1.0.0",
+    "platform": "linux",
+    "platform_version": "6",
+    "os_version": "6.1",
+    "architecture": "x86_64",
+}
 
 
 def test_access_log_redacts_token_and_ticket():
@@ -45,10 +55,12 @@ def test_access_log_redacts_token_and_ticket():
 def world(tmp_path_factory):
     app = create_application(isolated_config(tmp_path_factory.mktemp("iss")))
     with TestClient(app) as client:
+
         def signup(email):
             r = client.post(f"{API}/auth/register", json={"email": email, "password": "correct-horse-1"})
             assert r.status_code in (200, 201), r.text
             return {"Authorization": "Bearer " + r.json()["access_token"]}
+
         alice, mallory = signup("a@example.com"), signup("m@example.com")
         r = client.post(f"{API}/devices/register", json={"device": DEVICE}, headers=alice)
         assert r.status_code == 200, r.text
@@ -66,7 +78,7 @@ def test_reconcile_requires_ownership(world):
 def test_anonymous_translate_and_permission_websockets_are_gone(world):
     client, *_ = world
     for path in ("/ws/translate", "/ws/permissions"):
-        with pytest.raises(Exception):
+        with pytest.raises(WebSocketDisconnect):
             with client.websocket_connect(f"{API}/devices{path}"):
                 pass
 
@@ -82,6 +94,6 @@ def test_foreign_or_unknown_source_device_does_not_bypass_remote_switch(world):
 
 
 def test_chat_rejects_foreign_device_id(world):
-    client, alice, mallory, dev = world
+    client, _alice, mallory, dev = world
     r = client.post(f"{API}/chat", json={"device_id": dev, "message": "hi"}, headers=mallory)
     assert r.status_code == 404

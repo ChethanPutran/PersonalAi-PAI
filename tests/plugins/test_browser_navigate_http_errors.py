@@ -1,5 +1,6 @@
 """browser.navigate 1.0.6: a page the site refused is a failure, not content to summarize (trace b7727e5c: Google's
 HTTP 429 'unusual traffic' page was returned as ok:true and then summarized)."""
+
 import asyncio
 import importlib.util
 import json
@@ -24,43 +25,72 @@ def test_a_page_that_loaded_is_not_a_failure(status):
     assert load().http_failure(status, "https://x.y", "t") is None
 
 
-@pytest.mark.parametrize("status,code,retryable", [(429, "rate_limited", False), (403, "access_denied", False), (401, "access_denied", False),
-                                                    (404, "page_not_found", False), (410, "page_not_found", False), (500, "site_error", True),
-                                                    (503, "site_error", True), (418, "http_error", False)])
+@pytest.mark.parametrize(
+    "status,code,retryable",
+    [
+        (429, "rate_limited", False),
+        (403, "access_denied", False),
+        (401, "access_denied", False),
+        (404, "page_not_found", False),
+        (410, "page_not_found", False),
+        (500, "site_error", True),
+        (503, "site_error", True),
+        (418, "http_error", False),
+    ],
+)
 def test_a_refused_page_fails_with_a_code_a_message_and_whether_to_retry(status, code, retryable):
     out = load().http_failure(status, "https://www.google.com/sorry/index", "blocked")
     assert out["ok"] is False and out["error"] == code and out["status"] == status and out["retryable"] is retryable
-    assert "text" not in out                                    # the block page is not handed on as content
+    assert "text" not in out  # the block page is not handed on as content
 
 
 def test_the_device_contract_keeps_the_failure_and_the_backend_reads_it_as_one():
-    from pai_device.plugins import contract_result              # the adapter every Python plugin goes through
+    from pai_device.plugins import contract_result  # the adapter every Python plugin goes through
+
     out = contract_result(load().http_failure(429, "https://g.co/sorry", "t"))
     assert out["ok"] is False and out["error"] == "rate_limited" and out["retryable"] is False
 
 
 class _Page:
-    def __init__(self, status): self.url, self._status = "https://news.example/x", status
-    async def goto(self, *a, **k): return SimpleNamespace(status=self._status)
-    async def title(self): return "title"
-    async def inner_text(self, sel): return "Our systems have detected unusual traffic"
+    def __init__(self, status):
+        self.url, self._status = "https://news.example/x", status
+
+    async def goto(self, *a, **k):
+        return SimpleNamespace(status=self._status)
+
+    async def title(self):
+        return "title"
+
+    async def inner_text(self, sel):
+        return "Our systems have detected unusual traffic"
 
 
 class _Ctx:
-    def __init__(self, status): self._status = status
-    async def new_page(self): return _Page(self._status)
-    async def close(self): pass
+    def __init__(self, status):
+        self._status = status
+
+    async def new_page(self):
+        return _Page(self._status)
+
+    async def close(self):
+        pass
 
 
 def _plugin(mod, status):
     p = mod.BrowserPlugin({"output_dir": "/tmp/pai-browser-test"})
-    async def ensure(): p._browser = SimpleNamespace(new_context=lambda **k: _async(_Ctx(status)))
-    async def save(ctx, user): pass
+
+    async def ensure():
+        p._browser = SimpleNamespace(new_context=lambda **k: _async(_Ctx(status)))
+
+    async def save(ctx, user):
+        pass
+
     p._ensure_browser, p._save_state = ensure, save
     return p
 
 
-async def _async(x): return x
+async def _async(x):
+    return x
 
 
 def test_navigate_returns_the_failure_for_429_and_the_page_for_200():

@@ -1,4 +1,5 @@
 """An unknown or missing device name must give the user the list of their devices, not an AttributeError."""
+
 from types import SimpleNamespace
 
 import pytest
@@ -10,10 +11,11 @@ from pai.watch.builtins import _resolve_device
 def _service(*devices):
     async def list_devices(user_id):
         return list(devices)
+
     return SimpleNamespace(_devices=SimpleNamespace(list_devices=list_devices))
 
 
-def _dev(i, name, kind=DeviceType.LINUX if hasattr(DeviceType, "LINUX") else list(DeviceType)[0]):
+def _dev(i, name, kind=DeviceType.LINUX if hasattr(DeviceType, "LINUX") else next(iter(DeviceType))):
     return SimpleNamespace(id=i, name=name, device_type=kind)
 
 

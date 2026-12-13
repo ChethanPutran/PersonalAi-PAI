@@ -1,4 +1,5 @@
 """Calls to outside services (web search, maps, page fetch) are traced by host, never by full URL (it carries the query and keys)."""
+
 import httpx
 import pytest
 
@@ -53,7 +54,11 @@ async def test_a_search_records_provider_result_count_and_request_status_without
     assert len(out) == 2
     (s,), (r,) = _ends(store, "web_search.search"), _ends(store, "web_search.request")
     assert s.attributes["result_count"] == 2 and s.attributes["provider"] == "demo" and s.error is None
-    assert r.attributes["host"] == "api.example.com" and r.attributes["status_code"] == 200 and r.parent_span_id == s.span_id
+    assert (
+        r.attributes["host"] == "api.example.com"
+        and r.attributes["status_code"] == 200
+        and r.parent_span_id == s.span_id
+    )
     assert "SECRET" not in repr([e.attributes for e in store.get_trace("tr")])
 
 
@@ -69,7 +74,11 @@ async def test_a_maps_call_records_the_operation_and_its_request(store):
     with get_tracer().start_trace("run", trace_id="tr"):
         await _Maps(client=_client()).call("geocode", "paris")
     (c,), (r,) = _ends(store, "maps.call"), _ends(store, "maps.request")
-    assert c.attributes["operation"] == "geocode" and r.attributes["host"] == "nominatim.example.org" and r.parent_span_id == c.span_id
+    assert (
+        c.attributes["operation"] == "geocode"
+        and r.attributes["host"] == "nominatim.example.org"
+        and r.parent_span_id == c.span_id
+    )
 
 
 async def test_a_failing_maps_request_is_an_error_span(store):

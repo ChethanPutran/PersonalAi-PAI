@@ -1,12 +1,13 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
+
 from croniter import croniter
 
 tz = ZoneInfo("Asia/Kolkata")
-now = datetime.now(timezone.utc)
+now = datetime.now(UTC)
 local = now.astimezone(tz)
 nxt_local = croniter("19 13 * * *", local).get_next(datetime)
-nxt_utc = nxt_local.astimezone(timezone.utc)
+nxt_utc = nxt_local.astimezone(UTC)
 
 print("now utc       ", now.isoformat())
 print("now local     ", local.isoformat())

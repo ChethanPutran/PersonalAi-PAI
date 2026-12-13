@@ -1,5 +1,6 @@
 """Safety facts about built-ins stay in the security package (risk registry, bound parameters); these tests keep them
 consistent with the built-ins themselves, so a new capability cannot quietly default its way past a decision."""
+
 from unittest.mock import MagicMock
 
 from pai.orchestration.builtin_plugin_list import ALL_BUILTIN_PLUGINS
@@ -9,10 +10,29 @@ from pai.security.risk.registry import CAPABILITY_RISK_REGISTRY
 
 
 def _caps():
-    deps = {k: MagicMock() for k in (
-        "session_factory", "scheduler_service", "task_manager", "device_manager", "llm", "agent_runtime", "watch_service",
-        "artifact_store", "document_service", "web_search", "maps", "note_store", "plugin_manager", "capability_router",
-        "memory_manager", "admin_test_task_manager", "generation", "transfer_service")}
+    deps = {
+        k: MagicMock()
+        for k in (
+            "session_factory",
+            "scheduler_service",
+            "task_manager",
+            "device_manager",
+            "llm",
+            "agent_runtime",
+            "watch_service",
+            "artifact_store",
+            "document_service",
+            "web_search",
+            "maps",
+            "note_store",
+            "plugin_manager",
+            "capability_router",
+            "memory_manager",
+            "admin_test_task_manager",
+            "generation",
+            "transfer_service",
+        )
+    }
     deps["ocr"] = None
     return {c.id: c for cs in BuiltinPluginSet(ALL_BUILTIN_PLUGINS).build(deps).values() for c in cs}
 
@@ -39,5 +59,6 @@ def test_a_built_in_with_bound_parameters_asks_first():
 
 def test_the_generation_capabilities_spend_money_so_they_are_high_risk():
     from pai.common.enums.permission import RiskLevel
+
     for cap_id in ("document.generate_image", "document.generate_audio", "document.generate_video"):
         assert CAPABILITY_RISK_REGISTRY[cap_id] == RiskLevel.HIGH

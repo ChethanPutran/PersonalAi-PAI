@@ -1,5 +1,6 @@
 """AIRouter (https://www.airouter.in) is OpenAI-compatible: it reuses the OpenRouter HTTP/SSE provider with
 its own endpoint, and accepts the gateway's `<provider>/<model>` slugs. Hermetic (httpx MockTransport)."""
+
 from __future__ import annotations
 
 import json
@@ -7,12 +8,18 @@ import random
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from pai.common.enums.llm import LLMModel, LLMProviderName
 from pai.config.models.llm import LLMProviderConfig
 from pai.llm.models import LLMMessage, LLMRequest
-from pai.llm.provider import (LLM_PROVIDER_CLASSES, AIRouterProvider, LLMProviderError, OpenRouterProvider,
-                              create_provider)
+from pai.llm.provider import (
+    LLM_PROVIDER_CLASSES,
+    AIRouterProvider,
+    LLMProviderError,
+    OpenRouterProvider,
+    create_provider,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -41,9 +48,14 @@ def req(**kw) -> LLMRequest:
     return LLMRequest(messages=[LLMMessage(role="user", content="hi")], **kw)
 
 
-OK = httpx.Response(200, json={
-    "id": "gen-1", "choices": [{"message": {"content": "hello"}, "finish_reason": "stop"}],
-    "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4, "total_cost": 0.001}})
+OK = httpx.Response(
+    200,
+    json={
+        "id": "gen-1",
+        "choices": [{"message": {"content": "hello"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4, "total_cost": 0.001},
+    },
+)
 
 
 def test_factory_builds_the_provider_with_the_documented_endpoint():
@@ -55,15 +67,17 @@ def test_factory_builds_the_provider_with_the_documented_endpoint():
 
 def test_base_url_override_is_used_and_trailing_slash_tolerated():
     assert make(base_url="http://localhost:9000/v1/")._endpoint == "http://localhost:9000/v1/chat/completions"
-    assert OpenRouterProvider(LLMProviderConfig(provider="openrouter", api_key="k"))._endpoint \
-        == "https://openrouter.ai/api/v1/chat/completions"             # OpenRouter itself is unchanged
+    assert (
+        OpenRouterProvider(LLMProviderConfig(provider="openrouter", api_key="k"))._endpoint
+        == "https://openrouter.ai/api/v1/chat/completions"
+    )  # OpenRouter itself is unchanged
 
 
 def test_gateway_model_slugs_are_accepted_and_compare_by_value():
     m = make().model
     assert m.value == "openai/gpt-5.2" and m == LLMModel("openai/gpt-5.2")
-    assert LLMModel("gpt-4") is LLMModel.GPT_4                          # known members still resolve normally
-    with pytest.raises(Exception):
+    assert LLMModel("gpt-4") is LLMModel.GPT_4  # known members still resolve normally
+    with pytest.raises(ValidationError):
         LLMProviderConfig(model="   ")
 
 
@@ -101,13 +115,18 @@ async def test_5xx_is_retried():
 
 
 async def test_stream_skips_keepalives_and_reads_deltas_and_usage():
-    body = "\n".join([
-        ": keepalive",
-        'data: ' + json.dumps({"choices": [{"delta": {"content": "One "}}]}),
-        'data: ' + json.dumps({"choices": [{"delta": {"content": "two"}, "finish_reason": None}]}),
-        'data: ' + json.dumps({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
-        'data: ' + json.dumps({"choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3}}),
-        "data: [DONE]", ""]).encode()
+    body = "\n".join(
+        [
+            ": keepalive",
+            "data: " + json.dumps({"choices": [{"delta": {"content": "One "}}]}),
+            "data: " + json.dumps({"choices": [{"delta": {"content": "two"}, "finish_reason": None}]}),
+            "data: " + json.dumps({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+            "data: "
+            + json.dumps({"choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3}}),
+            "data: [DONE]",
+            "",
+        ]
+    ).encode()
     p = make()
     seen = attach(p, httpx.Response(200, content=body, headers={"content-type": "text/event-stream"}))
     chunks = [c async for c in p.stream(req())]
@@ -117,9 +136,15 @@ async def test_stream_skips_keepalives_and_reads_deltas_and_usage():
 
 
 async def test_error_frame_inside_a_200_stream_surfaces():
-    body = ("\n".join([
-        'data: ' + json.dumps({"choices": [{"delta": {"content": "partial"}}]}),
-        'data: ' + json.dumps({"error": {"message": "Stream interrupted", "type": "server_error"}}), ""])).encode()
+    body = (
+        "\n".join(
+            [
+                "data: " + json.dumps({"choices": [{"delta": {"content": "partial"}}]}),
+                "data: " + json.dumps({"error": {"message": "Stream interrupted", "type": "server_error"}}),
+                "",
+            ]
+        )
+    ).encode()
     p = make()
     attach(p, httpx.Response(200, content=body, headers={"content-type": "text/event-stream"}))
     with pytest.raises(LLMProviderError):
@@ -133,37 +158,52 @@ def test_a_missing_key_is_a_clear_configuration_error():
 
 # ── role routes (planner / chat / agent) ────────────────────────────────────
 
+
 def test_roles_route_to_their_own_model_and_unconfigured_roles_use_the_default():
     from pai.llm.router import LLMRouter
+
     r = LLMRouter(LLMProviderConfig(provider="airouter", api_key="k", model="anthropic/claude-haiku-5.5"))
     r.register_route("planner", r.default_route.provider, "anthropic/claude-sonnet-5.5")
     assert r.resolve_route("planner").model.value == "anthropic/claude-sonnet-5.5"
-    assert isinstance(r.resolve_route("planner").model, LLMModel)            # providers need the enum, not a str
-    assert r.resolve_route("chat") is r.default_route                       # well-known but unconfigured
+    assert isinstance(r.resolve_route("planner").model, LLMModel)  # providers need the enum, not a str
+    assert r.resolve_route("chat") is r.default_route  # well-known but unconfigured
     with pytest.raises(ValueError):
-        r.resolve_route("typo-route")                                       # a misspelt custom route still fails loudly
+        r.resolve_route("typo-route")  # a misspelt custom route still fails loudly
 
 
 async def test_the_route_model_reaches_the_wire_for_generate_and_stream():
     from pai.llm.router import LLMRouter
+
     r = LLMRouter(LLMProviderConfig(provider="airouter", api_key="k", model="anthropic/claude-haiku-5.5"))
     r.register_route("planner", r.default_route.provider, "anthropic/claude-sonnet-5.5")
     prov = r.get_provider(r.default_route.provider)
-    sse = ("data: " + json.dumps({"choices": [{"delta": {"content": "x"}, "finish_reason": "stop"}]}) + "\ndata: [DONE]\n").encode()
-    seen = attach(prov, OK, httpx.Response(200, content=sse, headers={"content-type": "text/event-stream"}),
-                  OK, httpx.Response(200, content=sse, headers={"content-type": "text/event-stream"}))
+    sse = (
+        "data: " + json.dumps({"choices": [{"delta": {"content": "x"}, "finish_reason": "stop"}]}) + "\ndata: [DONE]\n"
+    ).encode()
+    seen = attach(
+        prov,
+        OK,
+        httpx.Response(200, content=sse, headers={"content-type": "text/event-stream"}),
+        OK,
+        httpx.Response(200, content=sse, headers={"content-type": "text/event-stream"}),
+    )
     await r.generate_request(req(), route="planner")
     [c async for c in r.stream_request(req(), route="planner")]
     await r.generate_request(req(), route="chat")
     [c async for c in r.stream_request(req(), route="chat")]
     assert [json.loads(x.content)["model"] for x in seen] == [
-        "anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5.5",
-        "anthropic/claude-haiku-5.5", "anthropic/claude-haiku-5.5"]
+        "anthropic/claude-sonnet-5.5",
+        "anthropic/claude-sonnet-5.5",
+        "anthropic/claude-haiku-5.5",
+        "anthropic/claude-haiku-5.5",
+    ]
 
 
 def test_shipped_config_uses_airouter_and_every_role_has_a_route():
-    import yaml
     from pathlib import Path
+
+    import yaml
+
     cfg = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "config.yaml").read_text())
     assert cfg["llm_provider"]["provider"] == "airouter"
     # Which model each role uses is a deployment choice (it changes), so only the shape is pinned:
@@ -172,4 +212,4 @@ def test_shipped_config_uses_airouter_and_every_role_has_a_route():
         model = cfg["llm_routes"].get(role)
         assert isinstance(model, str) and "/" in model, (role, model)
     assert "/" in cfg["llm_provider"]["model"]
-    LLMProviderConfig(**{**cfg["llm_provider"], "api_key": "k"})            # the section validates
+    LLMProviderConfig(**{**cfg["llm_provider"], "api_key": "k"})  # the section validates

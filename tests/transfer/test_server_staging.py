@@ -1,4 +1,5 @@
 """A file can end on the SERVER (ArtifactStore) for a server-side task: relay leg only, no destination device."""
+
 import asyncio
 import hashlib
 from types import SimpleNamespace
@@ -16,16 +17,27 @@ SHA = hashlib.sha256(DATA).hexdigest()
 class Fleet:
     def __init__(self):
         self.sent = []
-        self.table = {"phone": SimpleNamespace(id="phone", name="Phone", type="mobile", user_id=USER, allow_remote_invoke=True)}
-    async def get(self, i): return self.table.get(i)
-    async def is_connected(self, i): return i in self.table
-    async def list_devices(self, u): return list(self.table.values())
-    async def send(self, did, frame): self.sent.append((did, frame["type"]))
+        self.table = {
+            "phone": SimpleNamespace(id="phone", name="Phone", type="mobile", user_id=USER, allow_remote_invoke=True)
+        }
+
+    async def get(self, i):
+        return self.table.get(i)
+
+    async def is_connected(self, i):
+        return i in self.table
+
+    async def list_devices(self, u):
+        return list(self.table.values())
+
+    async def send(self, did, frame):
+        self.sent.append((did, frame["type"]))
 
 
 def make(tmp_path, with_store=True):
     store = ArtifactStore(tmp_path / "art") if with_store else None
-    if store: store.start()
+    if store:
+        store.start()
     svc = TransferService(directory=tmp_path / "x", devices=Fleet(), artifacts=store)
     (tmp_path / "x").mkdir()
     return svc, store
@@ -36,6 +48,7 @@ def upload(svc, tid, device="phone", user=USER):
         await svc.begin(user, device, tid, size=len(DATA), sha256=SHA, filename="IMG_1.jpg")
         await svc.put_chunk(user, device, tid, 0, DATA)
         return await svc.finish_upload(user, device, tid)
+
     return asyncio.run(go())
 
 
@@ -60,8 +73,10 @@ def test_a_server_without_a_store_refuses(tmp_path):
 
 def test_artifacts_belong_to_their_owner_and_expire(tmp_path):
     now = [1000.0]
-    store = ArtifactStore(tmp_path / "a", ttl_seconds=60, clock=lambda: now[0]); store.start()
-    blob = tmp_path / "b"; blob.write_bytes(b"x")
+    store = ArtifactStore(tmp_path / "a", ttl_seconds=60, clock=lambda: now[0])
+    store.start()
+    blob = tmp_path / "b"
+    blob.write_bytes(b"x")
     art = store.add(USER, blob, name="n.txt", sha256="0" * 64, size=1)
     assert store.get(USER, art.id).path.exists()
     with pytest.raises(ArtifactError):
@@ -79,11 +94,14 @@ def test_file_inspect_reads_only_the_callers_artifacts(tmp_path):
     caps = {c.id: c for c in build_transfer_capabilities(svc, store)}
     assert {"transfer.stage", "artifact.inspect"} <= set(caps) and caps["transfer.stage"].requires_confirmation
     assert "artifact.inspect" not in {c.id for c in build_transfer_capabilities(svc)}
-    view = asyncio.run(caps["transfer.stage"].handler({"path": "/data/IMG_1.jpg", "from_device": "phone"}, user_id=USER))
+    view = asyncio.run(
+        caps["transfer.stage"].handler({"path": "/data/IMG_1.jpg", "from_device": "phone"}, user_id=USER)
+    )
     art_id = upload(svc, view["id"])["saved_as"]
     out = asyncio.run(caps["artifact.inspect"].handler({"file": art_id}, user_id=USER))
     assert out == {"name": "IMG_1.jpg", "size_bytes": len(DATA), "media_type": "image/jpeg", "sha256": SHA}
     import jsonschema
+
     jsonschema.validate(out, caps["artifact.inspect"].output)
     with pytest.raises(ValueError):
         asyncio.run(caps["artifact.inspect"].handler({"file": art_id}, user_id="other"))

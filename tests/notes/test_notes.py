@@ -2,15 +2,14 @@ import pytest
 
 from pai.config.models.web_search import NotesConfig
 from pai.notes.plugin import NOTES_CAPABILITIES, notes_plugin_info
+from pai.notes.plugin import PLUGIN as _P_notes
+from pai.notes.plugin import build_notes_capabilities as _raw_build_notes_capabilities
 from pai.notes.store import DatabaseNoteStore, FileNoteStore, NoteError, build_note_store
-
-from pai.notes.plugin import PLUGIN as _P_notes, build_notes_capabilities as _raw_build_notes_capabilities
 
 
 def build_notes_capabilities(*a, **k):
     """The family's capabilities as the app registers them (user-switched families are stamped on install)."""
     return _P_notes.stamped(_raw_build_notes_capabilities(*a, **k))
-
 
 
 @pytest.fixture(params=["database", "files"])
@@ -29,7 +28,7 @@ async def test_crud_search_and_isolation(store):
     assert await store.list("u1", tag="work") == []
     up = await store.update("u1", n["id"], {"body": "bread"})
     assert up["body"] == "bread" and up["title"] == "Groceries"
-    with pytest.raises(NoteError):                       # another user's note reads as not found
+    with pytest.raises(NoteError):  # another user's note reads as not found
         await store.get("u2", n["id"])
     with pytest.raises(NoteError):
         await store.delete("u2", n["id"])
@@ -44,7 +43,7 @@ async def test_quota(store):
         await store.create("u1", f"n{i}", "", [])
     with pytest.raises(NoteError, match="limit"):
         await store.create("u1", "extra", "", [])
-    await store.create("u2", "mine", "", [])             # the quota is per user
+    await store.create("u2", "mine", "", [])  # the quota is per user
 
 
 @pytest.mark.asyncio
@@ -59,13 +58,20 @@ async def test_file_store_rejects_path_tricks(tmp_path):
 
 def test_storage_is_chosen_by_config(session_factory, tmp_path):
     assert isinstance(build_note_store(NotesConfig(), session_factory), DatabaseNoteStore)
-    assert isinstance(build_note_store(NotesConfig(storage="files", files_dir=str(tmp_path)), session_factory), FileNoteStore)
+    assert isinstance(
+        build_note_store(NotesConfig(storage="files", files_dir=str(tmp_path)), session_factory), FileNoteStore
+    )
 
 
 @pytest.mark.asyncio
 async def test_capabilities_are_gated_and_validated(session_factory):
-    caps = {c.id: c for c in build_notes_capabilities(DatabaseNoteStore(session_factory, max_notes=5, max_chars=50), max_chars=50)}
-    assert tuple(caps) == NOTES_CAPABILITIES and all(c.requires_user_enable and c.plugin_id == "notes" for c in caps.values())
+    caps = {
+        c.id: c
+        for c in build_notes_capabilities(DatabaseNoteStore(session_factory, max_notes=5, max_chars=50), max_chars=50)
+    }
+    assert tuple(caps) == NOTES_CAPABILITIES and all(
+        c.requires_user_enable and c.plugin_id == "notes" for c in caps.values()
+    )
     info = notes_plugin_info()
     assert info.builtin and tuple(info.capabilities) == NOTES_CAPABILITIES
     assert caps["notes.delete"].requires_confirmation and not caps["notes.create"].requires_confirmation
@@ -80,6 +86,7 @@ async def test_capabilities_are_gated_and_validated(session_factory):
 
 async def _caps(store):
     from pai.notes.plugin import build_notes_capabilities
+
     return {c.id: c.handler for c in build_notes_capabilities(store, max_chars=1000)}
 
 
@@ -102,10 +109,12 @@ async def test_tag_link_and_unlink_are_two_way_and_clean_up_on_delete(store):
     assert (await h["notes.tag"]({"id": a["id"], "add": ["Work", "x"]}, user_id="u1"))["tags"] == ["work", "x"]
     assert (await h["notes.tag"]({"id": a["id"], "remove": ["x"]}, user_id="u1"))["tags"] == ["work"]
     await h["notes.link"]({"id": a["id"], "to": b["id"]}, user_id="u1")
-    assert (await store.get("u1", b["id"]))["links"] == [a["id"]] and (await store.get("u1", a["id"]))["links"] == [b["id"]]
+    assert (await store.get("u1", b["id"]))["links"] == [a["id"]] and (await store.get("u1", a["id"]))["links"] == [
+        b["id"]
+    ]
     with pytest.raises(NoteError):
         await h["notes.link"]({"id": a["id"], "to": a["id"]}, user_id="u1")
-    with pytest.raises(NoteError):                      # another user's note reads as not found
+    with pytest.raises(NoteError):  # another user's note reads as not found
         await h["notes.link"]({"id": a["id"], "to": b["id"]}, user_id="u2")
     await h["notes.link"]({"id": a["id"], "to": b["id"], "action": "unlink"}, user_id="u1")
     assert (await store.get("u1", b["id"]))["links"] == []
@@ -119,8 +128,14 @@ async def test_organize_tags(store):
     h = await _caps(store)
     for t in (["a"], ["a", "b"], ["c"]):
         await h["notes.create"]({"title": "n", "tags": t}, user_id="u1")
-    assert {x["tag"]: x["notes"] for x in (await h["notes.organize"]({}, user_id="u1"))["tags"]} == {"a": 2, "b": 1, "c": 1}
-    assert (await h["notes.organize"]({"action": "merge_tags", "tags": ["a", "b"], "to": "ab"}, user_id="u1"))["notes_changed"] == 2
+    assert {x["tag"]: x["notes"] for x in (await h["notes.organize"]({}, user_id="u1"))["tags"]} == {
+        "a": 2,
+        "b": 1,
+        "c": 1,
+    }
+    assert (await h["notes.organize"]({"action": "merge_tags", "tags": ["a", "b"], "to": "ab"}, user_id="u1"))[
+        "notes_changed"
+    ] == 2
     tags = {x["tag"]: x["notes"] for x in (await h["notes.organize"]({}, user_id="u1"))["tags"]}
     assert tags == {"ab": 2, "c": 1}
     await h["notes.organize"]({"action": "delete_tag", "tag": "c"}, user_id="u1")
@@ -131,12 +146,18 @@ async def test_organize_tags(store):
 @pytest.mark.asyncio
 async def test_export_formats_and_scope(store):
     import json
+
     h = await _caps(store)
     a = await h["notes.create"]({"title": "One", "body": "first", "tags": ["x"]}, user_id="u1")
     await h["notes.create"]({"title": "Two", "body": "second"}, user_id="u1")
     await h["notes.create"]({"title": "Other", "body": "private"}, user_id="u2")
     md = await h["notes.export"]({}, user_id="u1")
-    assert md["count"] == 2 and "# One" in md["content"] and "private" not in md["content"] and md["filename"] == "notes.md"
+    assert (
+        md["count"] == 2
+        and "# One" in md["content"]
+        and "private" not in md["content"]
+        and md["filename"] == "notes.md"
+    )
     only = await h["notes.export"]({"tag": "x", "format": "json"}, user_id="u1")
     assert [n["id"] for n in json.loads(only["content"])] == [a["id"]]
     with pytest.raises(NoteError):
@@ -147,6 +168,7 @@ async def test_export_formats_and_scope(store):
 
 def test_new_capabilities_that_change_many_notes_ask_first():
     from pai.notes.plugin import build_notes_capabilities
+
     caps = {c.id: c for c in build_notes_capabilities(object())}
     assert caps["notes.organize"].requires_confirmation and caps["notes.delete"].requires_confirmation
     assert not caps["notes.search"].requires_confirmation and not caps["notes.export"].requires_confirmation
@@ -156,6 +178,7 @@ def test_new_capabilities_that_change_many_notes_ask_first():
 async def test_every_notes_capability_returns_what_its_declared_output_says(store):
     """Output shapes are promises the planner relies on: run each handler for real and validate its result."""
     import jsonschema
+
     caps = {c.id: c for c in build_notes_capabilities(store, max_chars=1000)}
 
     async def run(cap_id, params):

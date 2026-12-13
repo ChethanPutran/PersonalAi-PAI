@@ -29,8 +29,12 @@ def test_built_in_rules_hide_typed_text_and_file_content_but_not_other_parameter
 
 
 def test_views_and_result_entries_apply_the_rules():
-    assert task_spec_view(TaskSpec(id="t", capability="keyboard.type", parameters={"text": "hi"}))["parameters"] == {"text": MASK}
-    assert task_result_view(TaskResult(task_id="t", success=True, output={"content": "c"}), "files.read")["output"] == MASK
+    assert task_spec_view(TaskSpec(id="t", capability="keyboard.type", parameters={"text": "hi"}))["parameters"] == {
+        "text": MASK
+    }
+    assert (
+        task_result_view(TaskResult(task_id="t", success=True, output={"content": "c"}), "files.read")["output"] == MASK
+    )
     out = result_entries_view([{"task_id": "t1", "output": {"x": 1}}], {"t1": "files.read"})
     assert out[0]["output"] == MASK
 
@@ -38,11 +42,15 @@ def test_views_and_result_entries_apply_the_rules():
 def test_manifest_declared_rules_are_loaded():
     import json
     from pathlib import Path
+
     raw = json.loads(Path("plugin_registry/plugins/contacts").glob("*/*/manifest.json").__next__().read_text())
     cap = raw["capabilities"][0]
     cap["id"] = "demo.secret"
     cap["sensitiveResult"] = True
-    cap.setdefault("parameters", {"type": "object", "properties": {}})["properties"]["pin"] = {"type": "string", "sensitive": True}
+    cap.setdefault("parameters", {"type": "object", "properties": {}})["properties"]["pin"] = {
+        "type": "string",
+        "sensitive": True,
+    }
     cap["parameters"]["properties"]["n"] = {"type": "integer"}
     manifest = PluginManifest.model_validate(raw)
     sensitive.reset()
@@ -53,7 +61,8 @@ def test_manifest_declared_rules_are_loaded():
 
 async def test_tool_call_events_hide_sensitive_values():
     store = TraceStore(persist_dir=None)
-    tracer = Tracer(store); set_tracer(tracer)
+    tracer = Tracer(store)
+    set_tracer(tracer)
     with tracer.start_trace("run", trace_id="tr"):
         tracer.log_tool_call(capability="keyboard.type", plugin="input", device_id="d", parameters={"text": "hunter2"})
         tracer.log_tool_call(capability="files.read", plugin="files", device_id="d", result={"content": "private"})

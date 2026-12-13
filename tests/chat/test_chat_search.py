@@ -1,4 +1,5 @@
 """Chat search: titles and message text, case-insensitive, only the caller's own conversations."""
+
 import pytest
 
 from pai.storage.models import UserModel
@@ -33,11 +34,15 @@ async def test_finds_by_title_and_by_message_text_case_insensitively(session_fac
     assert [h["session"].id for h in hits] == ["a1"]
     h = hits[0]
     assert h["title_match"] and h["matches"] == 2
-    assert "Goa" in h["snippet"] and h["role"] == "assistant"        # the newest matching message
+    assert "Goa" in h["snippet"] and h["role"] == "assistant"  # the newest matching message
     only_text = await repo.search("alice", "beach hotel")
-    assert [x["session"].id for x in only_text] == ["a1"] and not only_text[0]["title_match"] and only_text[0]["matches"] == 1
+    assert (
+        [x["session"].id for x in only_text] == ["a1"]
+        and not only_text[0]["title_match"]
+        and only_text[0]["matches"] == 1
+    )
     only_title = await repo.search("alice", "budget")
-    assert only_title[0]["title_match"] and only_title[0]["matches"] == 1       # in the title and in a message
+    assert only_title[0]["title_match"] and only_title[0]["matches"] == 1  # in the title and in a message
 
 
 @pytest.mark.asyncio
@@ -54,7 +59,7 @@ async def test_wildcards_are_plain_text_and_blank_finds_nothing(session_factory)
     repo = await seed(session_factory)
     assert [h["session"].id for h in await repo.search("alice", "100%")] == ["a2"]
     assert [h["session"].id for h in await repo.search("alice", "100_0")] == ["a2"]
-    assert {h["session"].id for h in await repo.search("alice", "%")} == {"a2"}      # a literal percent, not "match all"
+    assert {h["session"].id for h in await repo.search("alice", "%")} == {"a2"}  # a literal percent, not "match all"
     assert await repo.search("alice", "   ") == []
     assert await repo.search("alice", "zzzz-not-there") == []
 
