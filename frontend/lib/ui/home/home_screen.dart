@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../../home/home_overview.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../../home/plugin_availability.dart';
 import 'home_sections.dart';
+import 'starter_gallery.dart';
 
 /// Example requests shown under the input; tapping one fills the input, it is never sent by itself.
 const List<String> kHomeExamples = [
@@ -30,6 +32,8 @@ class HomeScreen extends StatefulWidget {
     this.onOpenDevices,
     this.onOpenSchedules,
     this.onOpenSession,
+    this.availability,
+    this.onOpenCapabilities,
   });
 
   /// Called with the trimmed request when the user sends it.
@@ -52,6 +56,12 @@ class HomeScreen extends StatefulWidget {
 
   /// Opens the conversation with this id.
   final ValueChanged<String>? onOpenSession;
+
+  /// What plugins the user has; without it there is no starter gallery.
+  final PluginAvailability? availability;
+
+  /// Opens the Capabilities tab.
+  final VoidCallback? onOpenCapabilities;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -146,6 +156,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                   ],
                 ),
+                if (widget.availability != null) ...[
+                  const SizedBox(height: PaiSpacing.lg),
+                  StarterGallery(
+                    availability: widget.availability!,
+                    onUse: _useExample,
+                    onOpenCapabilities: widget.onOpenCapabilities ?? () {},
+                  ),
+                ],
                 if (widget.overview != null) ...[
                   const SizedBox(height: PaiSpacing.xl),
                   HomeSections(
