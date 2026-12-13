@@ -12,6 +12,7 @@ import '../../../tasks/task_service.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import 'live_feed_notice.dart';
+import 'requests_screen.dart';
 import 'retry_countdown.dart';
 
 /// The user's tasks, kept current by a server push — there is NO polling.
@@ -216,9 +217,19 @@ class _TasksScreenState extends State<TasksScreen> {
     // row with the refresh control so it also works standalone (tests, deep links).
     return HudScaffold(
       appBar: HudAppBar(
-        title: 'Tasks',
+        title: 'Activity',
         automaticallyImplyLeading: false,
         actions: [
+          HudIconButton(
+            key: const Key('open-requests'),
+            tooltip: 'Requests',
+            icon: Icons.history,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => RequestsScreen(service: widget.service, deviceName: widget.deviceName),
+              ),
+            ),
+          ),
           if (_loading)
             const Padding(
               padding: EdgeInsets.only(right: 8),

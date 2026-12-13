@@ -11,7 +11,7 @@ import 'pai_shell.dart';
 enum PaiTab {
   home('Home', Icons.home_outlined, Icons.home),
   chat('Assistant', Icons.forum_outlined, Icons.forum),
-  tasks('Tasks', Icons.checklist_rtl_outlined, Icons.checklist_rtl),
+  tasks('Activity', Icons.checklist_rtl_outlined, Icons.checklist_rtl),
   agents('Agents', Icons.smart_toy_outlined, Icons.smart_toy),
   notes('Notes', Icons.sticky_note_2_outlined, Icons.sticky_note_2),
   devices('Devices', Icons.devices_other_outlined, Icons.devices_other),

@@ -30,6 +30,7 @@ void main() {
   test('labels follow the product names where the screen already matches, and are unique', () {
     expect(PaiTab.home.label, 'Home');
     expect(PaiTab.chat.label, 'Assistant');
+    expect(PaiTab.tasks.label, 'Activity');
     expect(PaiTab.reminders.label, 'Automations');
     expect(PaiTab.profile.label, 'Settings');
     final labels = PaiTab.values.map((t) => t.label).toList();
