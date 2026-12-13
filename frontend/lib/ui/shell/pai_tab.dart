@@ -15,7 +15,7 @@ enum PaiTab {
   agents('Agents', Icons.smart_toy_outlined, Icons.smart_toy),
   notes('Notes', Icons.sticky_note_2_outlined, Icons.sticky_note_2),
   devices('Devices', Icons.devices_other_outlined, Icons.devices_other),
-  plugins('Plugins', Icons.extension_outlined, Icons.extension),
+  plugins('Capabilities', Icons.extension_outlined, Icons.extension),
   reminders('Automations', Icons.alarm_outlined, Icons.alarm),
   profile('Settings', Icons.person_outline, Icons.person),
   test('Test', Icons.bug_report_outlined, Icons.bug_report);

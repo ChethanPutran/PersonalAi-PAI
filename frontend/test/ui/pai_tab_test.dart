@@ -31,6 +31,7 @@ void main() {
     expect(PaiTab.home.label, 'Home');
     expect(PaiTab.chat.label, 'Assistant');
     expect(PaiTab.tasks.label, 'Activity');
+    expect(PaiTab.plugins.label, 'Capabilities');
     expect(PaiTab.reminders.label, 'Automations');
     expect(PaiTab.profile.label, 'Settings');
     final labels = PaiTab.values.map((t) => t.label).toList();
