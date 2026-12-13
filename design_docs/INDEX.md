@@ -226,6 +226,7 @@
 | PAI-FE-005 | [Frontend Testing and Goldens](13_frontend/testing_and_goldens.md) | Approved | Partially Implemented |
 | PAI-FE-006 | [Android Native and Linux Runner Audit](13_frontend/android_native_audit.md) | Approved | Partially Implemented |
 | PAI-FE-007 | [Client Security Review](13_frontend/client_security_review.md) | Approved | Partially Implemented |
+| PAI-FE-008 | [Home and Command Center](13_frontend/home_command_center.md) | Approved | Partially Implemented |
 
 ## Architecture Decision Records
 | ADR | Title | Status |

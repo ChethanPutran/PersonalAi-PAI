@@ -75,7 +75,7 @@ class PaiShell extends StatelessWidget {
     final extended = PaiBreakpoints.isDesktop(context);
     // ONE backdrop for all tabs; the screens keep their own title bars (each tab has its own
     // actions), so the shell adds only navigation. Sign-out lives in the rail on wide screens
-    // and on the Profile tab on phones.
+    // and on the Settings tab on phones.
     if (!wide) {
       return HudBackground(
         animate: animateBackground,

@@ -205,7 +205,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   Widget build(BuildContext context) {
     return HudScaffold(
       appBar: HudAppBar(
-        title: 'Reminders',
+        title: 'Automations',
         automaticallyImplyLeading: false,
         actions: [
           HudIconButton(icon: Icons.refresh, tooltip: 'Refresh', onPressed: _loading ? null : _load),

@@ -89,6 +89,7 @@ import 'documents/document_api.dart';
 import 'documents/document_indexer.dart';
 import 'documents/document_index_service.dart';
 import 'ui/shell/pai_shell.dart';
+import 'ui/shell/pai_tab.dart';
 import 'ui/shell/tab_switcher.dart';
 import 'ui/theme/theme.dart';
 import 'ui/widgets/hud/hud.dart';
@@ -167,7 +168,6 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   bool _booting = true;
   bool _initializing = false;
   String? _initError;
-  static const int _remindersTabIndex = 5; // Chat, Tasks, Agents, Notes, Plugins, Reminders, Profile
 
   int page = 0;
 
@@ -183,9 +183,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     _accountService = AccountService(api: api);
 
     PushService.onNotificationTap = (data) {
-      // Reminders tab is index 4 (Chat=0, Tasks=1, Plugins=2, Test=3, Profile=4, Reminders=5)
-      // ← adjust if your order differs.
-      if (mounted) setState(() => page = _remindersTabIndex);
+      if (mounted) setState(() => page = PaiTab.reminders.index);
     };
 
     // A schedule fired while the app is open: have the task list reload once. The server finishes
@@ -1456,10 +1454,10 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     }
 
     // 5. Full app.
-    final screens = <Widget>[
-      ChatScreen(service: _chatService!, deviceId: deviceId!, uploads: HttpDocumentUploadsApi(api)),
-      TasksScreen(service: _taskService!, live: _taskEventStream),
-      AgentsScreen(
+    final screens = <PaiTab, Widget>{
+      PaiTab.chat: ChatScreen(service: _chatService!, deviceId: deviceId!, uploads: HttpDocumentUploadsApi(api)),
+      PaiTab.tasks: TasksScreen(service: _taskService!, live: _taskEventStream),
+      PaiTab.agents: AgentsScreen(
         service: AgentService(api: api),
         deviceId: deviceId,
         onOpenTransfers: _openTransfers,
@@ -1469,22 +1467,22 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         onOpenTerminal: _openTerminal,
         onOpenWatches: _openWatches,
       ),
-      NotesTab(api: HttpNotesApi(api), plugins: _builtinPlugins),
-      PluginsScreen(
+      PaiTab.notes: NotesTab(api: HttpNotesApi(api), plugins: _builtinPlugins),
+      PaiTab.plugins: PluginsScreen(
         manager: _pluginManager!,
         deviceRepository: _deviceRepository!,
         thisDevice: _device,
         builtinPlugins: _builtinPlugins,
         onRefreshDevices: _refreshDevicesAfterConnect,
       ),
-      SchedulesScreen(
+      PaiTab.reminders: SchedulesScreen(
         service: _scheduleService!,
         taskService: _taskService!,
         events: _taskEventsController.stream,
         profileService: _profileService,
         currentDeviceId: deviceId,
       ),
-      ProfileScreen(
+      PaiTab.profile: ProfileScreen(
         service: _profileService!,
         settings: _settingsService,
         currentDeviceId: deviceId,
@@ -1497,8 +1495,9 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         deviceRepository: _deviceRepository,
         cloudServer: _cloudServer,
       ),
-      if (kDebugMode) TestTaskScreen(pluginManager: _pluginManager!, runner: _testTaskRunner!),
-    ];
+      if (kDebugMode) PaiTab.test: TestTaskScreen(pluginManager: _pluginManager!, runner: _testTaskRunner!),
+    };
+    assert(listEquals(screens.keys.toList(), PaiTab.visible), 'every visible tab needs a screen, in tab order');
     // Capture once; keep stable across frames.
     final appKey = _initialUserId ??= auth.userId;
     return MaterialApp(
@@ -1517,18 +1516,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         index: page,
         onSelect: (i) => setState(() => page = i),
         onSignOut: _logout,
-        body: PaiTabSwitcher(index: page, children: screens),
-        destinations: [
-          const PaiDestination(icon: Icons.forum_outlined, selectedIcon: Icons.forum, label: 'Chat'),
-          const PaiDestination(icon: Icons.checklist_rtl_outlined, selectedIcon: Icons.checklist_rtl, label: 'Tasks'),
-          const PaiDestination(icon: Icons.smart_toy_outlined, selectedIcon: Icons.smart_toy, label: 'Agents'),
-          const PaiDestination(icon: Icons.sticky_note_2_outlined, selectedIcon: Icons.sticky_note_2, label: 'Notes'),
-          const PaiDestination(icon: Icons.extension_outlined, selectedIcon: Icons.extension, label: 'Plugins'),
-          const PaiDestination(icon: Icons.alarm_outlined, selectedIcon: Icons.alarm, label: 'Reminders'),
-          const PaiDestination(icon: Icons.person_outline, selectedIcon: Icons.person, label: 'Profile'),
-          if (kDebugMode)
-            const PaiDestination(icon: Icons.bug_report_outlined, selectedIcon: Icons.bug_report, label: 'Test'),
-        ],
+        body: PaiTabSwitcher(index: page, children: screens.values.toList()),
+        destinations: [for (final tab in screens.keys) tab.destination],
       ),
     );
   }
