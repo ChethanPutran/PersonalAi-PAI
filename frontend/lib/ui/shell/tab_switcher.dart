@@ -19,8 +19,7 @@ class PaiTabSwitcher extends StatefulWidget {
 }
 
 class _PaiTabSwitcherState extends State<PaiTabSwitcher> with SingleTickerProviderStateMixin {
-  late final AnimationController _fade =
-      AnimationController(vsync: this, duration: widget.duration, value: 1);
+  late final AnimationController _fade = AnimationController(vsync: this, duration: widget.duration, value: 1);
   late final Animation<double> _curve = CurvedAnimation(parent: _fade, curve: Curves.easeOut);
   int? _previous;
 

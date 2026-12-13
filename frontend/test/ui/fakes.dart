@@ -49,31 +49,54 @@ final DateTime pinnedNow = DateTime(2026, 11, 23, 12, 0, 0);
 DateTime ago(Duration d) => pinnedNow.subtract(d);
 
 List<Task> sampleTasks() => [
-      Task(
-        id: 't1', title: 'Capture photo', status: TaskStatus.running,
-        capability: 'camera.capture', deviceId: 'pixel-8', createdAt: ago(const Duration(seconds: 20)),
-        startedAt: ago(const Duration(seconds: 12)),
-      ),
-      Task(
-        id: 't2', title: 'Remind me to call Mom', status: TaskStatus.completed,
-        capability: 'schedule.create', deviceId: 'self', createdAt: ago(const Duration(minutes: 5)),
-        startedAt: ago(const Duration(minutes: 5)), completedAt: ago(const Duration(minutes: 5)),
-      ),
-      Task(
-        id: 't3', title: 'Open image viewer', status: TaskStatus.failed,
-        capability: 'image.open', deviceId: 'desk-linux', createdAt: ago(const Duration(minutes: 42)),
-        error: 'Device desk-linux did not respond in 30.0s', retryCount: 2, maxRetries: 3,
-      ),
-      Task(
-        id: 't4', title: 'Record voice memo', status: TaskStatus.paused,
-        capability: 'audio.record', deviceId: 'pixel-8', createdAt: ago(const Duration(hours: 2)),
-        startedAt: ago(const Duration(hours: 2)),
-      ),
-      Task(
-        id: 't5', title: 'Sync files to laptop', status: TaskStatus.queued,
-        capability: 'files.copy', deviceId: 'desk-linux', createdAt: ago(const Duration(hours: 5)),
-      ),
-    ];
+  Task(
+    id: 't1',
+    title: 'Capture photo',
+    status: TaskStatus.running,
+    capability: 'camera.capture',
+    deviceId: 'pixel-8',
+    createdAt: ago(const Duration(seconds: 20)),
+    startedAt: ago(const Duration(seconds: 12)),
+  ),
+  Task(
+    id: 't2',
+    title: 'Remind me to call Mom',
+    status: TaskStatus.completed,
+    capability: 'schedule.create',
+    deviceId: 'self',
+    createdAt: ago(const Duration(minutes: 5)),
+    startedAt: ago(const Duration(minutes: 5)),
+    completedAt: ago(const Duration(minutes: 5)),
+  ),
+  Task(
+    id: 't3',
+    title: 'Open image viewer',
+    status: TaskStatus.failed,
+    capability: 'image.open',
+    deviceId: 'desk-linux',
+    createdAt: ago(const Duration(minutes: 42)),
+    error: 'Device desk-linux did not respond in 30.0s',
+    retryCount: 2,
+    maxRetries: 3,
+  ),
+  Task(
+    id: 't4',
+    title: 'Record voice memo',
+    status: TaskStatus.paused,
+    capability: 'audio.record',
+    deviceId: 'pixel-8',
+    createdAt: ago(const Duration(hours: 2)),
+    startedAt: ago(const Duration(hours: 2)),
+  ),
+  Task(
+    id: 't5',
+    title: 'Sync files to laptop',
+    status: TaskStatus.queued,
+    capability: 'files.copy',
+    deviceId: 'desk-linux',
+    createdAt: ago(const Duration(hours: 5)),
+  ),
+];
 
 // ------------------------------------------------------------------- chat
 
@@ -85,9 +108,9 @@ class FakeChatService extends ChatService {
   String? get sessionId => null;
   @override
   Future<List<ChatSessionSummary>> listSessions() async => [
-        ChatSessionSummary(id: 's1', title: 'Photo from desktop', messageCount: 6),
-        ChatSessionSummary(id: 's2', title: 'Morning reminders', messageCount: 3),
-      ];
+    ChatSessionSummary(id: 's1', title: 'Photo from desktop', messageCount: 6),
+    ChatSessionSummary(id: 's2', title: 'Morning reminders', messageCount: 3),
+  ];
   @override
   Stream<ChatStreamEvent> sendMessageStream({
     required String deviceId,
@@ -96,8 +119,7 @@ class FakeChatService extends ChatService {
     String? idempotencyKey,
     List<String> attachments = const [],
     dynamic client,
-  }) =>
-      stream.stream;
+  }) => stream.stream;
 }
 
 // -------------------------------------------------------------- schedules
@@ -114,10 +136,21 @@ List<Schedule> sampleSchedules() {
   final now = DateTime(2030, 1, 1, 9, 0);
   Schedule s(String id, String title, String kind, {bool enabled = true, DateTime? next, String? cron, int? every}) =>
       Schedule(
-        id: id, userId: 'u', title: title, kind: kind, timezone: 'UTC',
-        capability: 'system.notifications.show', parameters: const {}, catchUp: 'once',
-        enabled: enabled, nextFireAt: next, cron: cron, intervalSeconds: every,
-        fireAt: kind == 'one_shot' ? next : null, createdAt: now, updatedAt: now,
+        id: id,
+        userId: 'u',
+        title: title,
+        kind: kind,
+        timezone: 'UTC',
+        capability: 'system.notifications.show',
+        parameters: const {},
+        catchUp: 'once',
+        enabled: enabled,
+        nextFireAt: next,
+        cron: cron,
+        intervalSeconds: every,
+        fireAt: kind == 'one_shot' ? next : null,
+        createdAt: now,
+        updatedAt: now,
       );
   return [
     s('a', 'Call Mom', 'one_shot', next: DateTime(2030, 1, 5, 18, 30)),
@@ -130,11 +163,19 @@ List<Schedule> sampleSchedules() {
 // ---------------------------------------------------------------- profile
 
 DeviceInfo device(String id, String name, String platform, {bool connected = true, bool current = false}) => DeviceInfo(
-      id: id, name: name, appVersion: '1.0.0', runtimeVersion: '3.11', platform: platform,
-      osVersion: platform == 'android' ? '15' : '6.8', architecture: platform == 'android' ? 'arm64' : 'x86_64',
-      deviceType: platform == 'android' ? 'phone' : 'desktop', status: connected ? 'online' : 'offline',
-      connected: connected, isCurrent: current, lastSeen: DateTime.now().subtract(Duration(minutes: connected ? 0 : 150)),
-    );
+  id: id,
+  name: name,
+  appVersion: '1.0.0',
+  runtimeVersion: '3.11',
+  platform: platform,
+  osVersion: platform == 'android' ? '15' : '6.8',
+  architecture: platform == 'android' ? 'arm64' : 'x86_64',
+  deviceType: platform == 'android' ? 'phone' : 'desktop',
+  status: connected ? 'online' : 'offline',
+  connected: connected,
+  isCurrent: current,
+  lastSeen: DateTime.now().subtract(Duration(minutes: connected ? 0 : 150)),
+);
 
 class FakeProfileService extends ProfileService {
   FakeProfileService() : super(api: fakeApi());
@@ -143,10 +184,10 @@ class FakeProfileService extends ProfileService {
       UserProfile(id: 'u1', email: 'chethan@example.com', isAdmin: true, createdAt: DateTime(2026, 3, 4));
   @override
   Future<List<DeviceInfo>> getDevices({required String userId, String? currentDeviceId}) async => [
-        device('pixel-8', 'Pixel 8', 'android', current: true),
-        device('desk-linux', 'Desk Linux', 'linux'),
-        device('old-tablet', 'Old Tablet', 'android', connected: false),
-      ];
+    device('pixel-8', 'Pixel 8', 'android', current: true),
+    device('desk-linux', 'Desk Linux', 'linux'),
+    device('old-tablet', 'Old Tablet', 'android', connected: false),
+  ];
 }
 
 class FakeDeviceRepository extends DeviceRepository {
@@ -159,10 +200,18 @@ class FakeDeviceRepository extends DeviceRepository {
 // ---------------------------------------------------------------- plugins
 
 PluginInfo plugin(String id, String name, List<String> caps) => PluginInfo(
-      id: id, name: name, version: '1.0.0', type: PluginLanguage.native, runtimeKind: RuntimeKind.device,
-      runtimeSpec: const PluginRuntimeSpec(kind: RuntimeKind.device, language: PluginLanguage.native, nativeModule: 'pai.x'),
-      capabilities: caps,
-    );
+  id: id,
+  name: name,
+  version: '1.0.0',
+  type: PluginLanguage.native,
+  runtimeKind: RuntimeKind.device,
+  runtimeSpec: const PluginRuntimeSpec(
+    kind: RuntimeKind.device,
+    language: PluginLanguage.native,
+    nativeModule: 'pai.x',
+  ),
+  capabilities: caps,
+);
 
 class FakePluginManager extends ChangeNotifier implements PluginManager {
   final installed = {'camera'};
@@ -172,16 +221,21 @@ class FakePluginManager extends ChangeNotifier implements PluginManager {
     plugin('notifications', 'Notifications', ['notification.send', 'notification.read']),
     plugin('location', 'Location', ['location.get']),
   ];
-  final there = [OtherDeviceGroup(deviceId: 'desk-linux', plugins: [
-    plugin('files', 'Files', ['files.list', 'files.read', 'files.write']),
-    plugin('screen', 'Screen', ['screen.capture']),
-  ])];
+  final there = [
+    OtherDeviceGroup(
+      deviceId: 'desk-linux',
+      plugins: [
+        plugin('files', 'Files', ['files.list', 'files.read', 'files.write']),
+        plugin('screen', 'Screen', ['screen.capture']),
+      ],
+    ),
+  ];
 
   // The Plugins screen reads these to offer per-plugin settings for this device.
   @override
   String get deviceId => 'this-device';
   @override
-  bool? hasSettingsKnown(String targetDeviceId, String pluginId) => false;     // no per-plugin settings in these tests
+  bool? hasSettingsKnown(String targetDeviceId, String pluginId) => false; // no per-plugin settings in these tests
   @override
   List<PluginInfo> get thisDevicePlugins => here;
   @override
@@ -193,7 +247,9 @@ class FakePluginManager extends ChangeNotifier implements PluginManager {
       installedVersion: '1.0.0',
       latestVersion: '1.1.0',
       updateAvailable: true,
-      changelog: [ChangelogEntry(version: '1.1.0', summary: 'Streaming', features: ['Live preview'])],
+      changelog: [
+        ChangelogEntry(version: '1.1.0', summary: 'Streaming', features: ['Live preview']),
+      ],
       addedCapabilities: ['camera.stream'],
     ),
   };
@@ -201,7 +257,8 @@ class FakePluginManager extends ChangeNotifier implements PluginManager {
   @override
   PluginUpdate? updateFor(String pluginId, {String? deviceId}) => deviceId == null ? updates[pluginId] : null;
   @override
-  bool hasUpdate(String pluginId, {String? deviceId}) => updateFor(pluginId, deviceId: deviceId)?.updateAvailable ?? false;
+  bool hasUpdate(String pluginId, {String? deviceId}) =>
+      updateFor(pluginId, deviceId: deviceId)?.updateAvailable ?? false;
   @override
   String? installedVersion(String pluginId) => installed.contains(pluginId) ? '1.0.0' : null;
   @override

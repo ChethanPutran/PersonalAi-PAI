@@ -13,11 +13,13 @@ class IndexFilePayload {
   const IndexFilePayload(this.path, this.mtime, this.size, this.chunks);
 
   Map<String, dynamic> toJson() => {
-        'path': path,
-        'mtime': mtime,
-        'size': size,
-        'chunks': [for (final c in chunks) {'text': c}],
-      };
+    'path': path,
+    'mtime': mtime,
+    'size': size,
+    'chunks': [
+      for (final c in chunks) {'text': c},
+    ],
+  };
 }
 
 /// What the backend says it holds for this device.
@@ -73,7 +75,9 @@ class HttpDocumentIndexApi implements DocumentIndexApi {
       if (e.statusCode == 409 && code == 'indexing_off') {
         throw msg == null ? const IndexingOffException() : IndexingOffException(msg);
       }
-      if (e.statusCode == 413) throw IndexLimitException(msg ?? 'The document index is full or the request was too big.');
+      if (e.statusCode == 413) {
+        throw IndexLimitException(msg ?? 'The document index is full or the request was too big.');
+      }
       if (e.statusCode == 429 || e.statusCode >= 500) {
         throw IndexTransientException(msg ?? 'The server is busy (${e.statusCode}).');
       }
@@ -105,7 +109,10 @@ class HttpDocumentIndexApi implements DocumentIndexApi {
   @override
   Future<void> index(String deviceId, List<IndexFilePayload> files) async {
     try {
-      await api.post('/documents/index', {'device_id': deviceId, 'files': [for (final f in files) f.toJson()]});
+      await api.post('/documents/index', {
+        'device_id': deviceId,
+        'files': [for (final f in files) f.toJson()],
+      });
     } catch (e) {
       _map(e);
     }

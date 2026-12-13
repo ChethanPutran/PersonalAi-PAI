@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -23,8 +22,8 @@ class OpenWakeWordDetector implements WakeWordDetector {
     AudioInput Function()? mic,
     Future<WakeInference> Function(WakeModelPaths)? loadInference,
     this.threshold = 0.5,
-  })  : _newMic = mic ?? (() => MicCapture()),
-        _loadInference = loadInference ?? OnnxWakeInference.load;
+  }) : _newMic = mic ?? (() => MicCapture()),
+       _loadInference = loadInference ?? OnnxWakeInference.load;
 
   /// ONNX Runtime ships for these; the web has no microphone stream we can score.
   static bool get platformSupported =>

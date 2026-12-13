@@ -17,10 +17,17 @@ class _Api extends ApiClient {
 
   @override
   Future<dynamic> get(String path, {Map<String, String>? query}) async => {
-        'plugins': [
-          {'id': 'agent', 'name': 'Agent', 'description': 'backend text', 'version': '1.0.0', 'builtin': true, 'enabled': enabled},
-        ],
-      };
+    'plugins': [
+      {
+        'id': 'agent',
+        'name': 'Agent',
+        'description': 'backend text',
+        'version': '1.0.0',
+        'builtin': true,
+        'enabled': enabled,
+      },
+    ],
+  };
 
   @override
   Future<dynamic> post(String path, Map<String, dynamic> body, {Map<String, String>? headers}) async {

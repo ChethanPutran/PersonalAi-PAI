@@ -63,10 +63,7 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
   Widget build(BuildContext context) {
     return HudScaffold(
       appBar: HudAppBar(titleWidget: Text('History · ${widget.schedule.title}')),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: _buildBody(),
-      ),
+      body: RefreshIndicator(onRefresh: _load, child: _buildBody()),
     );
   }
 
@@ -79,18 +76,27 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
     return HudPanel(
       brackets: false,
       padding: const EdgeInsets.all(PaiSpacing.md),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Wrap(spacing: PaiSpacing.sm, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          Icon(sch.isReminder ? Icons.alarm : Icons.bolt, size: 18, color: p.cyan),
-          Text(sch.isReminder ? 'Reminder' : sch.capability,
-              style: sch.isReminder ? text.titleSmall : PaiText.mono(size: 13, color: p.strong)),
-          if (!sch.isReminder) RiskChip(sch.risk),
-          if (consent != ConsentStatus.notRequired)
-            ConsentChip(status: consent, expiresAt: sch.consent.expiresAt),
-        ]),
-        const SizedBox(height: 4),
-        Text(sch.repeatLabel, style: text.bodySmall?.copyWith(color: p.muted)),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: PaiSpacing.sm,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(sch.isReminder ? Icons.alarm : Icons.bolt, size: 18, color: p.cyan),
+              Text(
+                sch.isReminder ? 'Reminder' : sch.capability,
+                style: sch.isReminder ? text.titleSmall : PaiText.mono(size: 13, color: p.strong),
+              ),
+              if (!sch.isReminder) RiskChip(sch.risk),
+              if (consent != ConsentStatus.notRequired) ConsentChip(status: consent, expiresAt: sch.consent.expiresAt),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(sch.repeatLabel, style: text.bodySmall?.copyWith(color: p.muted)),
+        ],
+      ),
     );
   }
 
@@ -98,12 +104,14 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
     if (_loading) return const HudSkeletonList(count: 4);
     if (_error != null) {
       return LayoutBuilder(
-        builder: (context, box) => ListView(children: [
-          SizedBox(
-            height: box.maxHeight,
-            child: HudErrorState(title: 'Failed to load history', details: _error, onRetry: _load),
-          ),
-        ]),
+        builder: (context, box) => ListView(
+          children: [
+            SizedBox(
+              height: box.maxHeight,
+              child: HudErrorState(title: 'Failed to load history', details: _error, onRetry: _load),
+            ),
+          ],
+        ),
       );
     }
     if (_tasks.isEmpty) {
@@ -135,15 +143,21 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
           brackets: false,
           padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.md, vertical: PaiSpacing.sm),
           semanticLabel: 'Run ${_fmt(t.createdAt)}, ${t.status.name}',
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => TaskDetailScreen(initialTask: t, service: widget.taskService),
-          )),
-          child: Row(children: [
-            Expanded(child: Text(_fmt(t.createdAt), style: PaiText.mono(size: 13, color: context.pai.strong))),
-            StatusChip(status: HudStatusX.fromTaskStatus(t.status.name), compact: true),
-            const SizedBox(width: PaiSpacing.sm),
-            Icon(Icons.chevron_right, color: context.pai.muted),
-          ]),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => TaskDetailScreen(initialTask: t, service: widget.taskService),
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(_fmt(t.createdAt), style: PaiText.mono(size: 13, color: context.pai.strong)),
+              ),
+              StatusChip(status: HudStatusX.fromTaskStatus(t.status.name), compact: true),
+              const SizedBox(width: PaiSpacing.sm),
+              Icon(Icons.chevron_right, color: context.pai.muted),
+            ],
+          ),
         );
       },
     );

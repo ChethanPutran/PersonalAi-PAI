@@ -50,10 +50,12 @@ class AppConfig {
       } else {
         await prefs.setString(_serverKey, _override!);
       }
-    } catch (_) {/* kept for this run; the next start falls back to the default */}
+    } catch (_) {
+      /* kept for this run; the next start falls back to the default */
+    }
   }
 
-   /// Plugin registry lives under the versioned API. Must end with `/`.
+  /// Plugin registry lives under the versioned API. Must end with `/`.
   static Uri get pluginRegistryUrl {
     return Uri.parse('$baseUrl$apiPrefix/plugins/');
   }

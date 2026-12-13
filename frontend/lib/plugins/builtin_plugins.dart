@@ -29,22 +29,22 @@ class BuiltinPlugin {
   });
 
   factory BuiltinPlugin.fromJson(Map<String, dynamic> j) => BuiltinPlugin(
-        id: j['id']?.toString() ?? '',
-        name: j['name']?.toString() ?? j['id']?.toString() ?? '',
-        description: j['description']?.toString() ?? '',
-        version: j['version']?.toString() ?? '',
-        enabled: j['enabled'] == true,
-        requiresConfirmation: j['requires_confirmation'] == true,
-      );
+    id: j['id']?.toString() ?? '',
+    name: j['name']?.toString() ?? j['id']?.toString() ?? '',
+    description: j['description']?.toString() ?? '',
+    version: j['version']?.toString() ?? '',
+    enabled: j['enabled'] == true,
+    requiresConfirmation: j['requires_confirmation'] == true,
+  );
 
   BuiltinPlugin copyWith({bool? enabled}) => BuiltinPlugin(
-        id: id,
-        name: name,
-        description: description,
-        version: version,
-        enabled: enabled ?? this.enabled,
-        requiresConfirmation: requiresConfirmation,
-      );
+    id: id,
+    name: name,
+    description: description,
+    version: version,
+    enabled: enabled ?? this.enabled,
+    requiresConfirmation: requiresConfirmation,
+  );
 }
 
 /// Loads the built-in plugins and flips them. The switch moves at once and goes back, with a plain

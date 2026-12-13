@@ -47,10 +47,14 @@ class FakeRepository implements PluginRepository {
 }
 
 PluginInfo _info(String id, String module) => PluginInfo(
-      id: id, name: id, version: '1.0.0', type: PluginLanguage.native, runtimeKind: RuntimeKind.device,
-      runtimeSpec: PluginRuntimeSpec(kind: RuntimeKind.device, language: PluginLanguage.native, nativeModule: module),
-      capabilities: const [],
-    );
+  id: id,
+  name: id,
+  version: '1.0.0',
+  type: PluginLanguage.native,
+  runtimeKind: RuntimeKind.device,
+  runtimeSpec: PluginRuntimeSpec(kind: RuntimeKind.device, language: PluginLanguage.native, nativeModule: module),
+  capabilities: const [],
+);
 
 void main() {
   late FakeRuntime runtime;
@@ -71,7 +75,7 @@ void main() {
     await service.uninstall('camera_linux');
     expect(runtime.calls, ['unload:pai.camera', 'forget:pai.camera', 'remove:camera_linux']);
     expect(registry.byId('camera_linux'), isNull);
-    expect(registry.byId('files'), isNotNull);                  // the other plugin keeps what the user allowed it
+    expect(registry.byId('files'), isNotNull); // the other plugin keeps what the user allowed it
     expect(runtime.calls.where((c) => c.contains('pai.files')), isEmpty);
   });
 
@@ -86,17 +90,18 @@ void main() {
       if (mode == 'missing') throw MissingPluginException();
       return {'ok': 'true'};
     });
-    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null));
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null),
+    );
 
     final real = PluginRuntime();
     await real.forgetPermissions('pai.files');
     expect(seen.single.method, 'forgetPermissions');
     expect(seen.single.arguments, {'nativeModule': 'pai.files'});
     mode = 'platform';
-    await real.forgetPermissions('pai.files');       // does not throw
+    await real.forgetPermissions('pai.files'); // does not throw
     mode = 'missing';
-    await real.forgetPermissions('pai.files');       // a platform with no native store: nothing to forget
+    await real.forgetPermissions('pai.files'); // a platform with no native store: nothing to forget
   });
 
   test('permission status is asked per plugin', () async {
@@ -107,9 +112,13 @@ void main() {
       seen.add(call.arguments);
       return {'filesystem': 'pending'};
     });
-    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null));
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null),
+    );
     expect(await PluginRuntime().permissionStatus('pai.files', ['filesystem']), {'filesystem': 'pending'});
-    expect(seen.single, {'nativeModule': 'pai.files', 'permissions': ['filesystem']});
+    expect(seen.single, {
+      'nativeModule': 'pai.files',
+      'permissions': ['filesystem'],
+    });
   });
 }

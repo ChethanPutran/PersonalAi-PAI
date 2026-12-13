@@ -55,7 +55,12 @@ void main() {
       t,
       Scaffold(
         body: ChatMessageBubble(
-          message: ChatMessage(id: 'a', role: 'assistant', content: '**Readable** `code`', createdAt: DateTime(2026, 11, 23, 12)),
+          message: ChatMessage(
+            id: 'a',
+            role: 'assistant',
+            content: '**Readable** `code`',
+            createdAt: DateTime(2026, 11, 23, 12),
+          ),
           streaming: false,
         ),
       ),

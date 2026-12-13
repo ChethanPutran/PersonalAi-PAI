@@ -17,8 +17,10 @@ void main() {
     final start = jsonDecode(const SessionStartMsg(vadSensitivity: 'high', vadPause: 'relaxed').encode());
     expect(start['vad_sensitivity'], 'high');
     expect(start['vad_pause'], 'relaxed');
-    expect(jsonDecode(const SessionUpdateMsg(vadPause: 'quick').encode()),
-        {'type': 'session.update', 'vad_pause': 'quick'});
+    expect(jsonDecode(const SessionUpdateMsg(vadPause: 'quick').encode()), {
+      'type': 'session.update',
+      'vad_pause': 'quick',
+    });
     // a reconnect keeps the session id AND the choices
     final c = const SessionStartMsg(vadPause: 'quick').copyWith(sessionId: 's1');
     expect(c.vadPause, 'quick');
@@ -42,7 +44,11 @@ void main() {
       player: FakePlayer(),
       pingEvery: const Duration(hours: 1),
     );
-    await tester.pumpWidget(MaterialApp(home: VoiceScreen(controller: c, deviceId: 'dev')));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VoiceScreen(controller: c, deviceId: 'dev'),
+      ),
+    );
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
 

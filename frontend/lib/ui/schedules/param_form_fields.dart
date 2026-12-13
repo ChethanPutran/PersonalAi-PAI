@@ -56,9 +56,9 @@ class ParamFormController extends ChangeNotifier {
   }
 
   Map<String, String> raw() => {
-        for (final f in spec.fields)
-          f.name: (f is EnumParam || f is BoolParam) ? selectedFor(f.name) : (_text[f.name]?.text ?? ''),
-      };
+    for (final f in spec.fields)
+      f.name: (f is EnumParam || f is BoolParam) ? selectedFor(f.name) : (_text[f.name]?.text ?? ''),
+  };
 
   /// Validates every field locally, showing the errors; returns the result.
   ParamCollectResult validate() {
@@ -103,17 +103,16 @@ class ParamForm extends StatelessWidget {
         if (spec.isEmpty) {
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: PaiSpacing.sm),
-            child: Text('This action takes no parameters.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.muted)),
+            child: Text(
+              'This action takes no parameters.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.muted),
+            ),
           );
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final f in spec.fields) ...[
-              _field(context, f),
-              const SizedBox(height: PaiSpacing.md),
-            ],
+            for (final f in spec.fields) ...[_field(context, f), const SizedBox(height: PaiSpacing.md)],
           ],
         );
       },
@@ -136,10 +135,10 @@ class ParamForm extends StatelessWidget {
         value: controller.selectedFor(f.name) == 'true',
         onChanged: (v) => controller.select(f.name, v.toString()),
       );
-      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        input,
-        if (err != null) _error(context, err),
-      ]);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [input, if (err != null) _error(context, err)],
+      );
     }
     if (f is EnumParam) {
       final current = controller.selectedFor(f.name);
@@ -164,20 +163,24 @@ class ParamForm extends StatelessWidget {
         keyboardType: numeric
             ? TextInputType.numberWithOptions(decimal: !(f).integer, signed: true)
             : (isJson ? TextInputType.multiline : TextInputType.text),
-        inputFormatters: numeric
-            ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.\-eE+]'))]
-            : null,
+        inputFormatters: numeric ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.\-eE+]'))] : null,
       );
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      input,
-      if (helper.isNotEmpty && err == null)
-        Padding(padding: const EdgeInsets.only(top: 4, left: 4), child: Text(helper, style: muted)),
-    ]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        input,
+        if (helper.isNotEmpty && err == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(helper, style: muted),
+          ),
+      ],
+    );
   }
 
   Widget _error(BuildContext context, String message) => Padding(
-        padding: const EdgeInsets.only(top: 2, left: 4),
-        child: Text(message, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
-      );
+    padding: const EdgeInsets.only(top: 2, left: 4),
+    child: Text(message, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
+  );
 }

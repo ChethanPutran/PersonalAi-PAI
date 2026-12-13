@@ -38,9 +38,11 @@ Future<PickedFile?> showAccessibleFilePicker(
   required TransferPolicy policy,
   DirLister lister = listDirectory,
 }) {
-  return Navigator.of(context).push<PickedFile>(MaterialPageRoute(
-    builder: (_) => AccessibleFilePicker(policy: policy, lister: lister),
-  ));
+  return Navigator.of(context).push<PickedFile>(
+    MaterialPageRoute(
+      builder: (_) => AccessibleFilePicker(policy: policy, lister: lister),
+    ),
+  );
 }
 
 /// A file browser that only lets the user open what the Files plugin allows on this device. Everything it refuses
@@ -92,7 +94,7 @@ class _AccessibleFilePickerState extends State<AccessibleFilePicker> {
     final seen = <String>{};
     return [
       for (final p in out)
-        if (p.startsWith('/') && seen.add(p)) p
+        if (p.startsWith('/') && seen.add(p)) p,
     ];
   }
 
@@ -157,34 +159,38 @@ class _AccessibleFilePickerState extends State<AccessibleFilePicker> {
       appBar: HudAppBar(
         title: _dir == null ? 'Choose a file' : (_dir!.split('/').where((e) => e.isNotEmpty).lastOrNull ?? '/'),
         actions: [
-          if (_dir != null) HudIconButton(key: const Key('picker-up'), tooltip: 'Up', icon: Icons.arrow_upward, onPressed: _up),
+          if (_dir != null)
+            HudIconButton(key: const Key('picker-up'), tooltip: 'Up', icon: Icons.arrow_upward, onPressed: _up),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(child: Text(_error!, style: muted))
-              : ListView(
-                  children: [
-                    if (_dir == null && !_access.filesInstalled)
-                      ListTile(
-                        key: const Key('picker-no-plugin'),
-                        leading: const Icon(Icons.lock_outline),
-                        title: const Text('Install and enable the Files plugin'),
-                        subtitle: Text(TransferPolicy.filesPluginMissing, style: muted),
-                      )
-                    else if (_dir == null && _access.allowed.isEmpty)
-                      ListTile(
-                        key: const Key('picker-no-folders'),
-                        leading: const Icon(Icons.lock_outline),
-                        title: const Text('No folder is allowed yet'),
-                        subtitle: Text(TransferPolicy.noFoldersAllowed, style: muted),
-                      ),
-                    if (_rows.isEmpty && _dir != null)
-                      Padding(padding: const EdgeInsets.all(PaiSpacing.lg), child: Text('This folder is empty.', style: muted)),
-                    for (final r in _rows) _tile(r, muted),
-                  ],
-                ),
+          ? Center(child: Text(_error!, style: muted))
+          : ListView(
+              children: [
+                if (_dir == null && !_access.filesInstalled)
+                  ListTile(
+                    key: const Key('picker-no-plugin'),
+                    leading: const Icon(Icons.lock_outline),
+                    title: const Text('Install and enable the Files plugin'),
+                    subtitle: Text(TransferPolicy.filesPluginMissing, style: muted),
+                  )
+                else if (_dir == null && _access.allowed.isEmpty)
+                  ListTile(
+                    key: const Key('picker-no-folders'),
+                    leading: const Icon(Icons.lock_outline),
+                    title: const Text('No folder is allowed yet'),
+                    subtitle: Text(TransferPolicy.noFoldersAllowed, style: muted),
+                  ),
+                if (_rows.isEmpty && _dir != null)
+                  Padding(
+                    padding: const EdgeInsets.all(PaiSpacing.lg),
+                    child: Text('This folder is empty.', style: muted),
+                  ),
+                for (final r in _rows) _tile(r, muted),
+              ],
+            ),
     );
   }
 
@@ -196,7 +202,12 @@ class _AccessibleFilePickerState extends State<AccessibleFilePicker> {
       enabled: !locked,
       leading: Icon(locked ? Icons.lock_outline : (e.isDir ? Icons.folder_outlined : Icons.insert_drive_file_outlined)),
       title: Text(e.name),
-      subtitle: Text(locked ? r.refusal! : (e.isDir ? e.path : formatSize(e.size)), style: muted, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        locked ? r.refusal! : (e.isDir ? e.path : formatSize(e.size)),
+        style: muted,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
       trailing: e.isDir && !locked ? const Icon(Icons.chevron_right) : null,
       onTap: locked ? null : () => e.isDir ? _open(e.path) : _pick(e),
     );

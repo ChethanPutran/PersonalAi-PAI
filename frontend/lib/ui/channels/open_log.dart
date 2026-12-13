@@ -5,8 +5,12 @@ import '../../channels/channel_session.dart';
 import 'log_tail_screen.dart';
 
 /// Creates a channel and a session for it. Throws [ChannelRefusal] (plain words) when the server says no.
-Future<ChannelSession> createLogSession(ChannelApi api, String deviceId, Map<String, dynamic> params,
-    {ChannelSocketFactory connect = connectWebSocket}) async {
+Future<ChannelSession> createLogSession(
+  ChannelApi api,
+  String deviceId,
+  Map<String, dynamic> params, {
+  ChannelSocketFactory connect = connectWebSocket,
+}) async {
   final ch = await api.create(deviceId: deviceId, params: params);
   return ChannelSession(api: api, channelId: ch['id'].toString(), connect: connect);
 }
@@ -26,7 +30,15 @@ Future<void> openLogViewer(
     session.dispose();
     return;
   }
-  await Navigator.of(context).push(MaterialPageRoute<void>(
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
       builder: (_) => LogTailScreen(
-          api: api, session: session, title: title, restart: () => createLogSession(api, deviceId, params, connect: connect), connect: connect)));
+        api: api,
+        session: session,
+        title: title,
+        restart: () => createLogSession(api, deviceId, params, connect: connect),
+        connect: connect,
+      ),
+    ),
+  );
 }

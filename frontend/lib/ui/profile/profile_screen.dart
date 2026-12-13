@@ -67,7 +67,9 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  late _ProfileTab _tab = widget.account != null ? _ProfileTab.personal : _ProfileTab.preferences;
+  late _ProfileTab _tab = widget.account != null
+      ? _ProfileTab.personal
+      : _ProfileTab.preferences;
   UserProfile? _profile;
   List<DeviceInfo> _devices = const [];
   bool _loading = true;
@@ -250,7 +252,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: RefreshIndicator(onRefresh: _load, notificationPredicate: (_) => true, child: _buildBody()),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        notificationPredicate: (_) => true,
+        child: _buildBody(),
+      ),
     );
   }
 
@@ -345,10 +351,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         return [
           _CollapsibleSection(
             title: 'Wake word',
-            children: [WakeWordSection(
-              service: WakeWordService(widget.service.api),
-              listeningSupported: OpenWakeWordDetector.platformSupported,
-            )],
+            children: [
+              WakeWordSection(
+                service: WakeWordService(widget.service.api),
+                listeningSupported: OpenWakeWordDetector.platformSupported,
+              ),
+            ],
           ),
           _CollapsibleSection(
             title: 'Settings',
@@ -458,7 +466,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           )
                         : null,
                     isCloudServer: d.id == widget.cloudServer?.server?.deviceId,
-                    onRemove: (!d.isCurrent && d.id != widget.cloudServer?.server?.deviceId)
+                    onRemove:
+                        (!d.isCurrent &&
+                            d.id != widget.cloudServer?.server?.deviceId)
                         ? () => _confirm(
                             title: 'Remove device?',
                             message:
@@ -773,7 +783,11 @@ class _RemoteAccessSwitches extends StatelessWidget {
   final RemoteAccessController controller;
   final LogStreamingController? logStreaming;
   final ResourceSharingController? resourceSharing;
-  const _RemoteAccessSwitches({required this.controller, this.logStreaming, this.resourceSharing});
+  const _RemoteAccessSwitches({
+    required this.controller,
+    this.logStreaming,
+    this.resourceSharing,
+  });
 
   @override
   Widget build(BuildContext context) {

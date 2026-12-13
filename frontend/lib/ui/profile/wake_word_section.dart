@@ -7,6 +7,7 @@ import '../../services/voice/wake_word.dart';
 /// phrase of your own. An admin trains custom words; the request list shows where each one stands.
 class WakeWordSection extends StatefulWidget {
   final WakeWordService service;
+
   /// Whether this device can listen for the word (the detector's `supported`).
   final bool listeningSupported;
   const WakeWordSection({super.key, required this.service, this.listeningSupported = false});
@@ -99,9 +100,11 @@ class _WakeWordSectionState extends State<WakeWordSection> {
             key: const Key('wake-enabled'),
             contentPadding: EdgeInsets.zero,
             title: const Text('Listen for a wake word'),
-            subtitle: Text(widget.listeningSupported
-                ? 'Heard on this device only while the app is open; the audio is scored here and never sent or stored.'
-                : 'This device cannot listen for a wake word. Your choice is saved for devices that can.'),
+            subtitle: Text(
+              widget.listeningSupported
+                  ? 'Heard on this device only while the app is open; the audio is scored here and never sent or stored.'
+                  : 'This device cannot listen for a wake word. Your choice is saved for devices that can.',
+            ),
             value: _choice.enabled,
             onChanged: (v) => _set(_choice.copyWith(enabled: v)),
           ),
@@ -167,8 +170,10 @@ class _PhraseDialogState extends State<_PhraseDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Type the phrase you want, e.g. "Hey Nova". An administrator trains it for you and adds it to '
-              'this list; the request shows here until it is ready.'),
+          const Text(
+            'Type the phrase you want, e.g. "Hey Nova". An administrator trains it for you and adds it to '
+            'this list; the request shows here until it is ready.',
+          ),
           const SizedBox(height: 12),
           TextField(
             key: const Key('wake-phrase'),

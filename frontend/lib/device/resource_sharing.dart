@@ -11,11 +11,10 @@ class ResourceSharingApi {
   ResourceSharingApi(this.api);
   final ApiClient api;
 
-  Future<bool> get(String deviceId) async =>
-      _flag(await api.get('/devices/$deviceId/resource-reporting'));
+  Future<bool> get(String deviceId) async => _flag(await api.get('/devices/$deviceId/resource-reporting'));
 
-  Future<bool> set(String deviceId, bool allow) async => _flag(
-      await api.put('/devices/$deviceId/resource-reporting', {'allow_resource_reporting': allow}));
+  Future<bool> set(String deviceId, bool allow) async =>
+      _flag(await api.put('/devices/$deviceId/resource-reporting', {'allow_resource_reporting': allow}));
 
   static bool _flag(dynamic body) => body is Map && body['allow_resource_reporting'] == true;
 }

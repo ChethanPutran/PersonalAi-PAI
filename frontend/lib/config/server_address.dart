@@ -24,7 +24,7 @@ class ServerAddress {
 
   /// `http://host:port`; a port that is the scheme's own default (80 / 443) is left out.
   String get url {
-    final h = host.contains(':') ? '[$host]' : host;     // IPv6 literal
+    final h = host.contains(':') ? '[$host]' : host; // IPv6 literal
     final own = (scheme == 'http' && port == 80) || (scheme == 'https' && port == 443);
     return own ? '$scheme://$h' : '$scheme://$h:$port';
   }
@@ -35,7 +35,9 @@ class ServerAddress {
   /// Parses [input]. On failure the result has [ServerAddressResult.error] set (plain words, no jargon).
   static ServerAddressResult parse(String? input) {
     var s = (input ?? '').trim();
-    if (s.isEmpty) return const ServerAddressResult.error('Enter the server address, for example 192.168.1.20 or pai.example.com.');
+    if (s.isEmpty) {
+      return const ServerAddressResult.error('Enter the server address, for example 192.168.1.20 or pai.example.com.');
+    }
     if (RegExp(r'\s').hasMatch(s)) return const ServerAddressResult.error('The address cannot contain spaces.');
 
     var scheme = 'http';
@@ -55,13 +57,18 @@ class ServerAddress {
       s = s.substring(0, s.length - 1);
     }
     if (s.contains('/') || s.contains('?') || s.contains('#') || s.contains('@')) {
-      return const ServerAddressResult.error('Enter only the address (and port), without a path. The app adds /api/v1 itself.');
+      return const ServerAddressResult.error(
+        'Enter only the address (and port), without a path. The app adds /api/v1 itself.',
+      );
     }
-    if (s.isEmpty) return const ServerAddressResult.error('Enter the server address, for example 192.168.1.20 or pai.example.com.');
+    if (s.isEmpty) {
+      return const ServerAddressResult.error('Enter the server address, for example 192.168.1.20 or pai.example.com.');
+    }
 
     String host;
     String? portText;
-    if (s.startsWith('[')) {                                     // [::1]:8000
+    if (s.startsWith('[')) {
+      // [::1]:8000
       final end = s.indexOf(']');
       if (end < 0) return const ServerAddressResult.error('That address is not valid.');
       host = s.substring(1, end);
@@ -76,28 +83,39 @@ class ServerAddress {
     } else {
       final colon = s.indexOf(':');
       if (colon >= 0) {
-        if (s.indexOf(':', colon + 1) >= 0) return const ServerAddressResult.error('Put an IPv6 address in square brackets, like [::1]:8000.');
+        if (s.indexOf(':', colon + 1) >= 0) {
+          return const ServerAddressResult.error('Put an IPv6 address in square brackets, like [::1]:8000.');
+        }
         host = s.substring(0, colon);
         portText = s.substring(colon + 1);
       } else {
         host = s;
       }
       host = host.toLowerCase();
-      if (!_validHost(host)) return const ServerAddressResult.error('That address is not valid. Use a name like pai.example.com or an IP like 192.168.1.20.');
+      if (!_validHost(host)) {
+        return const ServerAddressResult.error(
+          'That address is not valid. Use a name like pai.example.com or an IP like 192.168.1.20.',
+        );
+      }
     }
 
     int? port;
     if (portText != null) {
-      if (!RegExp(r'^[0-9]{1,5}$').hasMatch(portText)) return const ServerAddressResult.error('The port must be a number between 1 and 65535.');
+      if (!RegExp(r'^[0-9]{1,5}$').hasMatch(portText)) {
+        return const ServerAddressResult.error('The port must be a number between 1 and 65535.');
+      }
       port = int.parse(portText);
-      if (port < 1 || port > 65535) return const ServerAddressResult.error('The port must be a number between 1 and 65535.');
+      if (port < 1 || port > 65535) {
+        return const ServerAddressResult.error('The port must be a number between 1 and 65535.');
+      }
     }
     // A bare https host means 443; otherwise the PAI default.
     final usePort = port ?? (scheme == 'https' && schemeGiven ? 443 : defaultPort);
 
     String? warning;
     if (scheme == 'http' && !isPrivateHost(host)) {
-      warning = 'This is plain http to a server outside your home network: anything you send, including your password, '
+      warning =
+          'This is plain http to a server outside your home network: anything you send, including your password, '
           'can be read on the way. Use https if you can.';
     }
     return ServerAddressResult.ok(ServerAddress._(scheme, host, usePort, port != null, warning));
@@ -105,7 +123,7 @@ class ServerAddress {
 
   static bool _validHost(String h) {
     if (h.isEmpty || h.length > 253) return false;
-    if (RegExp(r'^[0-9.]+$').hasMatch(h)) return _ipv4(h) != null;            // looks like an IP: must be one
+    if (RegExp(r'^[0-9.]+$').hasMatch(h)) return _ipv4(h) != null; // looks like an IP: must be one
     return RegExp(r'^[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?)*$').hasMatch(h);
   }
 
@@ -127,7 +145,13 @@ class ServerAddress {
   /// names and single-label names (a hostname with no dot is a LAN name).
   static bool isPrivateHost(String host) {
     final h = host.toLowerCase();
-    if (h == 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.lan') || h.endsWith('.home.arpa')) return true;
+    if (h == 'localhost' ||
+        h.endsWith('.localhost') ||
+        h.endsWith('.local') ||
+        h.endsWith('.lan') ||
+        h.endsWith('.home.arpa')) {
+      return true;
+    }
     if (h.contains(':')) return h == '::1' || h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd');
     final ip = _ipv4(h);
     if (ip != null) {
@@ -135,7 +159,7 @@ class ServerAddress {
       if (ip[0] == 192 && ip[1] == 168) return true;
       if (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) return true;
       if (ip[0] == 169 && ip[1] == 254) return true;
-      if (ip[0] == 100 && ip[1] >= 64 && ip[1] <= 127) return true;       // CGNAT / Tailscale
+      if (ip[0] == 100 && ip[1] >= 64 && ip[1] <= 127) return true; // CGNAT / Tailscale
       return false;
     }
     return !h.contains('.') && !h.contains(':');
@@ -169,12 +193,20 @@ Future<ConnectionTest> testServerConnection(
     if (res.statusCode == 200 && res.body.contains('"status"') && res.body.toLowerCase().contains('healthy')) {
       return const ConnectionTest(true, 'Connected: a PAI server answered.');
     }
-    if (res.statusCode == 200) return const ConnectionTest(false, 'Something answered, but it does not look like a PAI server.');
+    if (res.statusCode == 200) {
+      return const ConnectionTest(false, 'Something answered, but it does not look like a PAI server.');
+    }
     return ConnectionTest(false, 'The server answered with an error (${res.statusCode}). Is this the PAI address?');
   } on TimeoutException {
-    return const ConnectionTest(false, 'No answer within a few seconds. Check the address, the port and that the server is running and reachable from this phone.');
+    return const ConnectionTest(
+      false,
+      'No answer within a few seconds. Check the address, the port and that the server is running and reachable from this phone.',
+    );
   } catch (_) {
-    return const ConnectionTest(false, "Couldn't connect. Check the address and port, that the server is running, and that this phone can reach it (same Wi-Fi?).");
+    return const ConnectionTest(
+      false,
+      "Couldn't connect. Check the address and port, that the server is running, and that this phone can reach it (same Wi-Fi?).",
+    );
   } finally {
     if (client == null) c.close();
   }

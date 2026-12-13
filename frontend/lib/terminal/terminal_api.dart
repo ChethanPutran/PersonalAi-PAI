@@ -59,19 +59,19 @@ class HttpTerminalApi implements TerminalApi {
 
   @override
   Future<TerminalOpened> open(String deviceId, String password) => _guard(() async {
-        final m = _map(await api.post('/terminal/sessions', {'device_id': deviceId, 'password': password}));
-        final id = m['session_id'];
-        final ticket = m['ticket'];
-        if (id is! String || ticket is! String || id.isEmpty || ticket.isEmpty) {
-          throw ChannelRefusal('The server did not open a terminal.');
-        }
-        return TerminalOpened(sessionId: id, ticket: ticket);
-      });
+    final m = _map(await api.post('/terminal/sessions', {'device_id': deviceId, 'password': password}));
+    final id = m['session_id'];
+    final ticket = m['ticket'];
+    if (id is! String || ticket is! String || id.isEmpty || ticket.isEmpty) {
+      throw ChannelRefusal('The server did not open a terminal.');
+    }
+    return TerminalOpened(sessionId: id, ticket: ticket);
+  });
 
   @override
   Future<void> close(String sessionId) => _guard(() async {
-        await api.delete('/terminal/sessions/$sessionId');
-      });
+    await api.delete('/terminal/sessions/$sessionId');
+  });
 
   @override
   Uri streamUri(String sessionId, String ticket, int cols, int rows) {
@@ -80,7 +80,9 @@ class HttpTerminalApi implements TerminalApi {
     final prefix = api.apiPrefix.startsWith('/') ? api.apiPrefix : '/${api.apiPrefix}';
     final root = base.path.endsWith('/') ? base.path.substring(0, base.path.length - 1) : base.path;
     return base.replace(
-        path: '$root$prefix/terminal/$sessionId/stream', queryParameters: {'ticket': ticket, 'cols': '$cols', 'rows': '$rows'});
+      path: '$root$prefix/terminal/$sessionId/stream',
+      queryParameters: {'ticket': ticket, 'cols': '$cols', 'rows': '$rows'},
+    );
   }
 
   @override
@@ -88,6 +90,8 @@ class HttpTerminalApi implements TerminalApi {
       _guard(() async => _map(await api.get('/devices/$deviceId/terminal-access'))['allow_terminal'] == true);
 
   @override
-  Future<bool> setAccess(String deviceId, bool allow) =>
-      _guard(() async => _map(await api.put('/devices/$deviceId/terminal-access', {'allow_terminal': allow}))['allow_terminal'] == true);
+  Future<bool> setAccess(String deviceId, bool allow) => _guard(
+    () async =>
+        _map(await api.put('/devices/$deviceId/terminal-access', {'allow_terminal': allow}))['allow_terminal'] == true,
+  );
 }

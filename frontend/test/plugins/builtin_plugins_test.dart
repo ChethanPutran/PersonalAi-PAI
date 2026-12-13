@@ -16,7 +16,14 @@ class _Api extends ApiClient {
     if (failGet != null) throw failGet!;
     return {
       'plugins': [
-        {'id': 'camera_android', 'name': 'Camera', 'description': 'photos', 'version': '1.0.0', 'builtin': false, 'enabled': true},
+        {
+          'id': 'camera_android',
+          'name': 'Camera',
+          'description': 'photos',
+          'version': '1.0.0',
+          'builtin': false,
+          'enabled': true,
+        },
         {
           'id': 'agent',
           'name': 'Agent',

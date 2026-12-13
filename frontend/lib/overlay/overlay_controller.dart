@@ -26,12 +26,7 @@ import '../tasks/task_service.dart';
 /// What the panel shows. Equatable by value so an unchanged poll sends nothing.
 @immutable
 class OverlaySummary {
-  const OverlaySummary({
-    required this.status,
-    this.agentId,
-    this.agentActive = false,
-    this.approval,
-  });
+  const OverlaySummary({required this.status, this.agentId, this.agentActive = false, this.approval});
 
   final String status;
   final String? agentId;
@@ -39,11 +34,11 @@ class OverlaySummary {
   final Map<String, String>? approval; // taskId, title, detail, risk
 
   Map<String, Object?> toMap() => {
-        'status': status,
-        'agentId': agentId,
-        'agentActive': agentActive,
-        'approval': approval,
-      };
+    'status': status,
+    'agentId': agentId,
+    'agentActive': agentActive,
+    'approval': approval,
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -54,19 +49,24 @@ class OverlaySummary {
       mapEquals(other.approval, approval);
 
   @override
-  int get hashCode => Object.hash(status, agentId, agentActive, approval?.entries.map((e) => '${e.key}${e.value}').join());
+  int get hashCode =>
+      Object.hash(status, agentId, agentActive, approval?.entries.map((e) => '${e.key}${e.value}').join());
 }
 
 /// Pure: what to show for these agents and waiting tasks.
-OverlaySummary summarize(List<AgentRunInfo> agents, List<Task> waiting,
-    {String? thisDeviceId, bool appInForeground = false}) {
+OverlaySummary summarize(
+  List<AgentRunInfo> agents,
+  List<Task> waiting, {
+  String? thisDeviceId,
+  bool appInForeground = false,
+}) {
   // The agent that matters most: waiting for the user, then running, then paused.
   int rank(AgentRunInfo a) => switch (a.state) {
-        AgentRunState.waitingUser => 0,
-        AgentRunState.running || AgentRunState.pending => 1,
-        AgentRunState.paused => 2,
-        _ => 9,
-      };
+    AgentRunState.waitingUser => 0,
+    AgentRunState.running || AgentRunState.pending => 1,
+    AgentRunState.paused => 2,
+    _ => 9,
+  };
   final active = agents.where((a) => a.state.isActive).toList()..sort((a, b) => rank(a).compareTo(rank(b)));
   final agent = active.isEmpty ? null : active.first;
 
@@ -198,7 +198,10 @@ class OverlayController {
           if (!stillWaiting) break;
           if (action == 'approve') {
             final task = waiting.firstWhere((t) => t.id == id);
-            await tasks.confirm(id, decisionFor(task.confirmation!, args['scope']?.toString(), args['agentTools'] == true));
+            await tasks.confirm(
+              id,
+              decisionFor(task.confirmation!, args['scope']?.toString(), args['agentTools'] == true),
+            );
           } else {
             await tasks.deny(id);
           }
@@ -234,8 +237,12 @@ class OverlayController {
     var next = idleEvery;
     try {
       final results = await Future.wait([agents.list(), tasks.getTasks(status: 'paused')]);
-      final s = summarize(results[0] as List<AgentRunInfo>, results[1] as List<Task>,
-          thisDeviceId: thisDeviceId?.call(), appInForeground: appInForeground());
+      final s = summarize(
+        results[0] as List<AgentRunInfo>,
+        results[1] as List<Task>,
+        thisDeviceId: thisDeviceId?.call(),
+        appInForeground: appInForeground(),
+      );
       if (s != _last) {
         _last = s;
         await _channel.invokeMethod<void>('setState', s.toMap());

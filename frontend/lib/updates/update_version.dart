@@ -97,8 +97,7 @@ class PepVersion implements Comparable<PepVersion> {
   }
 
   /// Same epoch and release segments (ignoring trailing zeros)? Used by `<`, `>` specifier rules.
-  bool sameBase(PepVersion other) =>
-      epoch == other.epoch && _cmpInts(_trimmedRelease, other._trimmedRelease) == 0;
+  bool sameBase(PepVersion other) => epoch == other.epoch && _cmpInts(_trimmedRelease, other._trimmedRelease) == 0;
 
   @override
   int compareTo(PepVersion other) {
@@ -130,9 +129,13 @@ class PepVersion implements Comparable<PepVersion> {
   bool operator ==(Object other) => other is PepVersion && compareTo(other) == 0;
 
   @override
-  int get hashCode =>
-      Object.hash(epoch, Object.hashAll(_trimmedRelease), Object.hashAll(_preKey()), Object.hashAll(_postKey()),
-          Object.hashAll(_devKey()));
+  int get hashCode => Object.hash(
+    epoch,
+    Object.hashAll(_trimmedRelease),
+    Object.hashAll(_preKey()),
+    Object.hashAll(_postKey()),
+    Object.hashAll(_devKey()),
+  );
 
   bool operator >(PepVersion other) => compareTo(other) > 0;
   bool operator <(PepVersion other) => compareTo(other) < 0;
@@ -232,9 +235,7 @@ PepVersion? parseVersion(String? value) {
   List<Object>? local;
   final localText = m.group(13);
   if (localText != null) {
-    local = [
-      for (final seg in localText.toLowerCase().split(RegExp(r'[-_.]'))) int.tryParse(seg) ?? seg,
-    ];
+    local = [for (final seg in localText.toLowerCase().split(RegExp(r'[-_.]'))) int.tryParse(seg) ?? seg];
   }
 
   return PepVersion._(

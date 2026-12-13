@@ -31,10 +31,10 @@ class VoiceController extends ChangeNotifier {
     required AudioOutput player,
     Duration pingEvery = const Duration(seconds: 20),
     this.onChatSession,
-  })  : _socket = socket,
-        _mic = mic,
-        _player = player,
-        _pingEvery = pingEvery;
+  }) : _socket = socket,
+       _mic = mic,
+       _player = player,
+       _pingEvery = pingEvery;
 
   /// Production wiring from the app's [ApiClient] / [ChatService].
   factory VoiceController.create({
@@ -119,11 +119,13 @@ class VoiceController extends ChangeNotifier {
     _subs
       ..add(_socket.events.listen(handleEvent))
       ..add(_socket.audio.listen(handleAudio))
-      ..add(_socket.connection.listen((c) {
-        connection = c;
-        if (c != VoiceConnection.connected) ready = false;
-        _notify();
-      }));
+      ..add(
+        _socket.connection.listen((c) {
+          connection = c;
+          if (c != VoiceConnection.connected) ready = false;
+          _notify();
+        }),
+      );
 
     try {
       await _socket.connect();
@@ -311,10 +313,12 @@ class VoiceController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    unawaited(stop().then((_) async {
-      await _mic.dispose();
-      await _player.dispose();
-    }));
+    unawaited(
+      stop().then((_) async {
+        await _mic.dispose();
+        await _player.dispose();
+      }),
+    );
     super.dispose();
   }
 }

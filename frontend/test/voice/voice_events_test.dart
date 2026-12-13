@@ -20,8 +20,10 @@ void main() {
     });
 
     test('state, speech and transcripts', () {
-      expect((parse({'type': 'state', 'state': 'speaking', 'turn_id': 't1'}) as StateChanged).state,
-          VoiceState.speaking);
+      expect(
+        (parse({'type': 'state', 'state': 'speaking', 'turn_id': 't1'}) as StateChanged).state,
+        VoiceState.speaking,
+      );
       expect((parse({'type': 'state', 'state': 'bogus'}) as StateChanged).state, VoiceState.idle);
       expect((parse({'type': 'speech.started', 'turn_id': 't1'}) as SpeechStarted).turnId, 't1');
       final p = parse({'type': 'transcript.partial', 'turn_id': 't1', 'text': 'hel'}) as TranscriptPartial;
@@ -31,18 +33,16 @@ void main() {
     });
 
     test('assistant text, audio and interruption', () {
-      final d = parse({'type': 'assistant.text.delta', 'turn_id': 't', 'response_id': 'r', 'delta': 'Hi'})
-          as AssistantTextDelta;
+      final d =
+          parse({'type': 'assistant.text.delta', 'turn_id': 't', 'response_id': 'r', 'delta': 'Hi'})
+              as AssistantTextDelta;
       expect(d.delta, 'Hi');
-      final a = parse({'type': 'assistant.audio.start', 'response_id': 'r', 'sample_rate': 24000})
-          as AssistantAudioStart;
+      final a =
+          parse({'type': 'assistant.audio.start', 'response_id': 'r', 'sample_rate': 24000}) as AssistantAudioStart;
       expect(a.sampleRate, 24000);
-      final i = parse({
-        'type': 'assistant.interrupted',
-        'response_id': 'r',
-        'reason': 'barge_in',
-        'spoken_text': 'Hi th',
-      }) as AssistantInterrupted;
+      final i =
+          parse({'type': 'assistant.interrupted', 'response_id': 'r', 'reason': 'barge_in', 'spoken_text': 'Hi th'})
+              as AssistantInterrupted;
       expect(i.reason, InterruptReason.bargeIn);
       expect(i.spokenText, 'Hi th');
       expect(

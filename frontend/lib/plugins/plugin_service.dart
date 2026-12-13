@@ -1,4 +1,3 @@
-
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -20,11 +19,7 @@ class PluginPermissionDeniedException implements Exception {
   final List<String> denied;
   final List<String> permissions;
 
-  PluginPermissionDeniedException({
-    required this.id,
-    required this.denied,
-    required this.permissions,
-  });
+  PluginPermissionDeniedException({required this.id, required this.denied, required this.permissions});
 
   @override
   String toString() =>
@@ -50,8 +45,7 @@ class PluginPermissionPendingException implements Exception {
   });
 
   @override
-  String toString() =>
-      'Plugin $id: awaiting consent for ${pending.join(", ")}';
+  String toString() => 'Plugin $id: awaiting consent for ${pending.join(", ")}';
 }
 
 /// Coordinates plugin installation, native runtime loading, permissions,
@@ -86,7 +80,9 @@ class PluginService {
     await configStore.save(id, config);
     try {
       onConfigApplied?.call(id, config);
-    } catch (_) {/* a listener must never break applying settings */}
+    } catch (_) {
+      /* a listener must never break applying settings */
+    }
     final nativeModule = registry.byId(id)?.info.runtimeSpec.nativeModule;
     if (nativeModule == null || nativeModule.isEmpty) return false;
     return runtime.configurePlugin(nativeModule, config);
@@ -122,11 +118,7 @@ class PluginService {
     final previousPlugin = registry.byId(id);
 
     // Download, verify, extract, and persist the package.
-    final pluginInfo = await installer.install(
-      id,
-      version,
-      abi: abi,
-    );
+    final pluginInfo = await installer.install(id, version, abi: abi);
 
     final nativeModule = pluginInfo.runtimeSpec.nativeModule;
 
@@ -147,9 +139,7 @@ class PluginService {
       final spec = _resolvePlatformSpec(pluginInfo, platform);
 
       if (spec == null) {
-        throw PluginRepositoryException(
-          'Plugin $id@$version does not support platform $platform',
-        );
+        throw PluginRepositoryException('Plugin $id@$version does not support platform $platform');
       }
 
       // Resolve the artifact path from the installed package.
@@ -162,9 +152,7 @@ class PluginService {
       );
 
       if (!await artifactFile.exists()) {
-        throw PluginRepositoryException(
-          'Plugin artifact does not exist: ${artifactFile.path}',
-        );
+        throw PluginRepositoryException('Plugin artifact does not exist: ${artifactFile.path}');
       }
 
       // Remove an older native registration before loading this version.
@@ -188,95 +176,64 @@ class PluginService {
       if (result['ok'] != true) {
         final denied = _asStringList(result['denied']);
 
-        final permissions = _asStringList(result['permissions'])
-            .whenEmpty(pluginInfo.permissions);
+        final permissions = _asStringList(result['permissions']).whenEmpty(pluginInfo.permissions);
 
         await _unloadSafely(nativeModule);
 
         if (denied.isNotEmpty) {
-          throw PluginPermissionDeniedException(
-            id: id,
-            denied: denied,
-            permissions: permissions,
-          );
+          throw PluginPermissionDeniedException(id: id, denied: denied, permissions: permissions);
         }
 
-        throw PluginRepositoryException(
-          'loadNativeModule failed: ${result['error']}',
-        );
+        throw PluginRepositoryException('loadNativeModule failed: ${result['error']}');
       }
 
       // Persist the enabled state before publishing it in the registry.
       await installer.setEnabled(id, true);
 
-      registry.add(
-        DevicePlugin(
-          info: pluginInfo,
-          capabilities: capabilities,
-          state: PluginState.enabled,
-        ),
-      );
+      registry.add(DevicePlugin(info: pluginInfo, capabilities: capabilities, state: PluginState.enabled));
 
       debugPrint('[PluginService] installed and enabled $id@$version');
 
       return pluginInfo;
     } on PluginPermissionPendingException {
-  // Package is valid and installed. Activation is only *pending*.
-  await _unloadSafely(nativeModule);
-  await installer.setEnabled(id, false);
+      // Package is valid and installed. Activation is only *pending*.
+      await _unloadSafely(nativeModule);
+      await installer.setEnabled(id, false);
 
-  final manifest = await installer.readManifest(id, version);
-  registry.add(
-    DevicePlugin(
-      info: manifest.info,
-      capabilities: manifest.capabilityDefinitions,
-      state: PluginState.disabled,
-    ),
-  );
+      final manifest = await installer.readManifest(id, version);
+      registry.add(
+        DevicePlugin(info: manifest.info, capabilities: manifest.capabilityDefinitions, state: PluginState.disabled),
+      );
 
-  rethrow;
-} on PluginPermissionDeniedException {
-  // NEW: package is valid; the user just said "no" to activation.
-  // Keep it on disk but disabled so a later Enable (which re-prompts,
-  // because we deliberately do NOT persist the deny) can succeed
-  // without re-downloading.
-  await _unloadSafely(nativeModule);
-  await installer.setEnabled(id, false);
+      rethrow;
+    } on PluginPermissionDeniedException {
+      // NEW: package is valid; the user just said "no" to activation.
+      // Keep it on disk but disabled so a later Enable (which re-prompts,
+      // because we deliberately do NOT persist the deny) can succeed
+      // without re-downloading.
+      await _unloadSafely(nativeModule);
+      await installer.setEnabled(id, false);
 
-  try {
-    final manifest = await installer.readManifest(id, version);
-    registry.add(
-      DevicePlugin(
-        info: manifest.info,
-        capabilities: manifest.capabilityDefinitions,
-        state: PluginState.disabled,
-      ),
-    );
-  } catch (_) {
-    // If the manifest can't be read back, the package is unusable —
-    // fall through to the rollback path below.
-    await _rollbackInstall(
-      id,
-      version,
-      previousEntry,
-      previousPlugin: previousPlugin,
-    );
-  }
+      try {
+        final manifest = await installer.readManifest(id, version);
+        registry.add(
+          DevicePlugin(info: manifest.info, capabilities: manifest.capabilityDefinitions, state: PluginState.disabled),
+        );
+      } catch (_) {
+        // If the manifest can't be read back, the package is unusable —
+        // fall through to the rollback path below.
+        await _rollbackInstall(id, version, previousEntry, previousPlugin: previousPlugin);
+      }
 
-  rethrow;
-} catch (e) {
-  // Real failure (checksum, load, network, etc.) — roll back.
-  await _unloadSafely(nativeModule);
+      rethrow;
+    } catch (e) {
+      // Real failure (checksum, load, network, etc.) — roll back.
+      await _unloadSafely(nativeModule);
 
-  await _rollbackInstall(
-    id,
-    version,
-    previousEntry,
-    previousPlugin: previousPlugin,
-  );
+      await _rollbackInstall(id, version, previousEntry, previousPlugin: previousPlugin);
 
-  rethrow;
-}
+      rethrow;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -297,19 +254,14 @@ class PluginService {
   /// }
   ///
   /// Authorization and policy enforcement must happen before execution.
-  Future<Map<String, dynamic>> invoke(
-    String capability,
-    Map<String, dynamic> params,
-  ) async {
+  Future<Map<String, dynamic>> invoke(String capability, Map<String, dynamic> params) async {
     debugPrint('[PluginService] invoke($capability)');
 
     // Resolve the capability to its owning plugin and definition.
     final resolved = registry.resolveCapability(capability);
 
     if (resolved == null) {
-      debugPrint(
-        '[PluginService] Capability not found or plugin disabled: $capability',
-      );
+      debugPrint('[PluginService] Capability not found or plugin disabled: $capability');
 
       return {
         'ok': false,
@@ -352,22 +304,12 @@ class PluginService {
       final rawOk = runtimeResult['ok'];
       final success = rawOk == true || rawOk?.toString() == 'true';
 
-      return {
-        ...runtimeResult,
-        'ok': success,
-        'capability': capability,
-        'plugin_id': plugin.id,
-      };
+      return {...runtimeResult, 'ok': success, 'capability': capability, 'plugin_id': plugin.id};
     } catch (e, stackTrace) {
       debugPrint('[PluginService] invoke($capability) failed: $e');
       debugPrintStack(stackTrace: stackTrace);
 
-      return {
-        'ok': false,
-        'capability': capability,
-        'plugin_id': plugin.id,
-        'error': e.toString(),
-      };
+      return {'ok': false, 'capability': capability, 'plugin_id': plugin.id, 'error': e.toString()};
     }
   }
   // ---------------------------------------------------------------------------
@@ -379,10 +321,7 @@ class PluginService {
   /// If the plugin is not in memory, its manifest is recovered from disk.
   /// The optional consent callback is used when the runtime reports pending
   /// permissions.
-  Future<bool> enable(
-    String pluginId, {
-    PermissionConsentHandler? onPermissionConsent,
-  }) async {
+  Future<bool> enable(String pluginId, {PermissionConsentHandler? onPermissionConsent}) async {
     // Confirm which version is currently installed.
     final installed = await installer.readInstalled();
     final entry = installed[pluginId];
@@ -398,16 +337,13 @@ class PluginService {
     // and contains the complete capability definitions.
     var plugin = registry.byId(pluginId);
 
-    if (plugin == null ||
-        plugin.info.version != installedVersion ||
-        plugin.capabilities.isEmpty) {
+    if (plugin == null || plugin.info.version != installedVersion || plugin.capabilities.isEmpty) {
       final manifests = await installer.discover();
 
       PluginManifest? manifest;
 
       for (final candidate in manifests) {
-        if (candidate.id == pluginId &&
-            candidate.version == installedVersion) {
+        if (candidate.id == pluginId && candidate.version == installedVersion) {
           manifest = candidate;
           break;
         }
@@ -482,14 +418,11 @@ class PluginService {
           throw PluginPermissionDeniedException(
             id: pluginId,
             denied: denied,
-            permissions: _asStringList(result['permissions'])
-                .whenEmpty(info.permissions),
+            permissions: _asStringList(result['permissions']).whenEmpty(info.permissions),
           );
         }
 
-        debugPrint(
-          '[PluginService] enable($pluginId) failed: $result',
-        );
+        debugPrint('[PluginService] enable($pluginId) failed: $result');
 
         return false;
       }
@@ -543,8 +476,7 @@ class PluginService {
 
   /// Unloads and removes a plugin from disk and the in-memory registry.
   Future<void> uninstall(String id) async {
-    String? nativeModule =
-        registry.byId(id)?.info.runtimeSpec.nativeModule;
+    String? nativeModule = registry.byId(id)?.info.runtimeSpec.nativeModule;
 
     // The plugin may not be present in the in-memory registry after restart.
     if (nativeModule == null) {
@@ -556,9 +488,7 @@ class PluginService {
           }
         }
       } catch (e) {
-        debugPrint(
-          '[PluginService] Could not resolve native module: $e',
-        );
+        debugPrint('[PluginService] Could not resolve native module: $e');
       }
     }
 
@@ -602,11 +532,7 @@ class PluginService {
         continue;
       }
 
-      result.add({
-        'id': info.id,
-        'version': info.version,
-        'enabled': entry['enabled'] == true,
-      });
+      result.add({'id': info.id, 'version': info.version, 'enabled': entry['enabled'] == true});
     }
 
     return result;
@@ -675,9 +601,7 @@ class PluginService {
         plugin.enabled = false;
         await installer.setEnabled(info.id, false);
 
-        debugPrint(
-          '[PluginService] Failed to restore ${info.id}: $e',
-        );
+        debugPrint('[PluginService] Failed to restore ${info.id}: $e');
       }
     }
   }
@@ -686,7 +610,7 @@ class PluginService {
   // Native loading and permission consent
   // ---------------------------------------------------------------------------
 
-   /// Loads a native module and handles permission consent and OS requests.
+  /// Loads a native module and handles permission consent and OS requests.
   ///
   /// Flow:
   /// 1. Attempt to load the native module.
@@ -717,8 +641,7 @@ class PluginService {
     );
 
     final rawInitialOk = result['ok'];
-    final initialOk = rawInitialOk == true ||
-        rawInitialOk?.toString().toLowerCase() == 'true';
+    final initialOk = rawInitialOk == true || rawInitialOk?.toString().toLowerCase() == 'true';
 
     if (initialOk) {
       return result;
@@ -731,9 +654,7 @@ class PluginService {
       return result;
     }
 
-    debugPrint(
-      '[PluginService] Permissions pending for $pluginName: $pending',
-    );
+    debugPrint('[PluginService] Permissions pending for $pluginName: $pending');
 
     // Step 2: Without a Flutter consent callback, keep it pending.
     if (onPermissionConsent == null) {
@@ -741,8 +662,7 @@ class PluginService {
         id: id,
         nativeModule: nativeModule,
         pending: pending,
-        permissions: _asStringList(result['permissions'])
-            .whenEmpty(permissions),
+        permissions: _asStringList(result['permissions']).whenEmpty(permissions),
       );
     }
 
@@ -753,12 +673,11 @@ class PluginService {
       permissions: pending,
     );
 
-        if (!accepted) {
+    if (!accepted) {
       throw PluginPermissionDeniedException(
         id: id,
         denied: pending,
-        permissions: _asStringList(result['permissions'])
-            .whenEmpty(permissions),
+        permissions: _asStringList(result['permissions']).whenEmpty(permissions),
       );
     }
 
@@ -775,16 +694,11 @@ class PluginService {
     );
 
     try {
-      await runtime.grantPermissions(
-        nativeModule: nativeModule,
-        permissions: pending,
-      );
+      await runtime.grantPermissions(nativeModule: nativeModule, permissions: pending);
     } catch (e) {
       // Non-fatal: on platforms without a grantPermissions handler
       // requestPermissions below will still be attempted.
-      debugPrint(
-        '[PluginService] grantPermissions failed (non-fatal): $e',
-      );
+      debugPrint('[PluginService] grantPermissions failed (non-fatal): $e');
     }
 
     // Step 4b: Ask the platform to confirm / raise OS prompts.
@@ -793,14 +707,10 @@ class PluginService {
     // above it returns `ok: true, granted: [...]`.
     // On Android this is what actually triggers the OS permission
     // dialogs, so we still want it.
-    final permissionResult = await runtime.requestPermissions(
-      nativeModule: nativeModule,
-      permissions: pending,
-    );
+    final permissionResult = await runtime.requestPermissions(nativeModule: nativeModule, permissions: pending);
 
     final rawPermissionOk = permissionResult['ok'];
-    final permissionOk = rawPermissionOk == true ||
-        rawPermissionOk?.toString().toLowerCase() == 'true';
+    final permissionOk = rawPermissionOk == true || rawPermissionOk?.toString().toLowerCase() == 'true';
 
     if (!permissionOk) {
       final denied = _asStringList(permissionResult['denied']);
@@ -811,18 +721,13 @@ class PluginService {
       );
 
       if (denied.isNotEmpty) {
-        throw PluginPermissionDeniedException(
-          id: id,
-          denied: denied,
-          permissions: permissions,
-        );
+        throw PluginPermissionDeniedException(id: id, denied: denied, permissions: permissions);
       }
 
       // Do not attempt loading if OS permission request failed.
       return {
         'ok': false,
-        "error": permissionResult['error'] ??
-            'os_permission_request_failed',
+        "error": permissionResult['error'] ?? 'os_permission_request_failed',
         "pending": pending,
         "permissions": permissions,
       };
@@ -845,13 +750,10 @@ class PluginService {
     );
 
     final rawRetryOk = result['ok'];
-    final retryOk = rawRetryOk == true ||
-        rawRetryOk?.toString().toLowerCase() == 'true';
+    final retryOk = rawRetryOk == true || rawRetryOk?.toString().toLowerCase() == 'true';
 
     if (retryOk) {
-      debugPrint(
-        '[PluginService] Successfully loaded $nativeModule after permission grant.',
-      );
+      debugPrint('[PluginService] Successfully loaded $nativeModule after permission grant.');
       return result;
     }
 
@@ -863,14 +765,11 @@ class PluginService {
         id: id,
         nativeModule: nativeModule,
         pending: stillPending,
-        permissions: _asStringList(result['permissions'])
-            .whenEmpty(permissions),
+        permissions: _asStringList(result['permissions']).whenEmpty(permissions),
       );
     }
 
-    debugPrint(
-      '[PluginService] Module load failed after permission request: $result',
-    );
+    debugPrint('[PluginService] Module load failed after permission request: $result');
 
     return result;
   }
@@ -891,12 +790,7 @@ class PluginService {
   }) async {
     await installer.removeVersion(id, version);
 
-    await installer.restoreInstalledEntry(
-      id,
-      previousEntry is Map
-          ? Map<String, dynamic>.from(previousEntry)
-          : null,
-    );
+    await installer.restoreInstalledEntry(id, previousEntry is Map ? Map<String, dynamic>.from(previousEntry) : null);
 
     // Restore the previous in-memory plugin if one existed.
     if (previousPlugin != null) {
@@ -994,10 +888,7 @@ class PluginService {
   // ---------------------------------------------------------------------------
 
   /// Resolves the platform-specific artifact declaration.
-  PlatformSpec? _resolvePlatformSpec(
-    PluginInfo info,
-    String platform,
-  ) {
+  PlatformSpec? _resolvePlatformSpec(PluginInfo info, String platform) {
     for (final spec in info.platformSpecs) {
       if (spec.platform.toLowerCase() == platform.toLowerCase()) {
         return spec;
@@ -1023,9 +914,7 @@ class PluginService {
     try {
       await runtime.unloadNativeModule(nativeModule);
     } catch (e) {
-      debugPrint(
-        '[PluginService] unload $nativeModule ignored: $e',
-      );
+      debugPrint('[PluginService] unload $nativeModule ignored: $e');
     }
   }
 
@@ -1040,11 +929,7 @@ class PluginService {
     if (value is String) {
       if (value.isEmpty) return const [];
 
-      return value
-          .split(',')
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toList();
+      return value.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
     }
 
     return const [];

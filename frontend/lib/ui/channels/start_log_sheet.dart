@@ -21,7 +21,13 @@ Future<void> openLiveLog(
   return showDialog<void>(
     context: context,
     builder: (_) => StartLogDialog(
-        api: api, devices: devices, thisDeviceId: thisDeviceId, connect: connect, initialDeviceId: initialDeviceId, initialPath: initialPath),
+      api: api,
+      devices: devices,
+      thisDeviceId: thisDeviceId,
+      connect: connect,
+      initialDeviceId: initialDeviceId,
+      initialPath: initialPath,
+    ),
   );
 }
 
@@ -64,7 +70,9 @@ class _StartLogDialogState extends State<StartLogDialog> {
   void initState() {
     super.initState();
     final ds = widget.devices();
-    _deviceId = widget.initialDeviceId ?? (ds.any((d) => d.id == widget.thisDeviceId) ? widget.thisDeviceId : (ds.isEmpty ? null : ds.first.id));
+    _deviceId =
+        widget.initialDeviceId ??
+        (ds.any((d) => d.id == widget.thisDeviceId) ? widget.thisDeviceId : (ds.isEmpty ? null : ds.first.id));
   }
 
   @override
@@ -120,9 +128,17 @@ class _StartLogDialogState extends State<StartLogDialog> {
       final navigator = Navigator.of(context);
       final name = (params['path'] as String).split('/').last;
       navigator.pop();
-      await navigator.push(MaterialPageRoute<void>(
+      await navigator.push(
+        MaterialPageRoute<void>(
           builder: (_) => LogTailScreen(
-              api: widget.api, session: session, title: name.isEmpty ? 'Log' : name, restart: () => createLogSession(widget.api, id, params, connect: widget.connect), connect: widget.connect)));
+            api: widget.api,
+            session: session,
+            title: name.isEmpty ? 'Log' : name,
+            restart: () => createLogSession(widget.api, id, params, connect: widget.connect),
+            connect: widget.connect,
+          ),
+        ),
+      );
     } catch (e) {
       final r = refusalFrom(e);
       if (mounted) {
@@ -154,67 +170,88 @@ class _StartLogDialogState extends State<StartLogDialog> {
     return AlertDialog(
       title: const Text('Live log'),
       content: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          DropdownButtonFormField<String>(
-            key: const Key('log-device'),
-            initialValue: devices.any((d) => d.id == _deviceId) ? _deviceId : null,
-            decoration: const InputDecoration(labelText: 'Device'),
-            items: [for (final d in devices) DropdownMenuItem(value: d.id, child: Text(d.name))],
-            onChanged: (v) => setState(() => _deviceId = v),
-          ),
-          const SizedBox(height: PaiSpacing.sm),
-          TextField(
-            key: const Key('log-path'),
-            controller: _path,
-            decoration: const InputDecoration(labelText: 'File', hintText: '/home/you/train.log'),
-          ),
-          const SizedBox(height: PaiSpacing.sm),
-          SegmentedButton<bool>(
-            key: const Key('log-mode'),
-            segments: const [
-              ButtonSegment(value: true, label: Text('Follow'), icon: Icon(Icons.stream)),
-              ButtonSegment(value: false, label: Text('Last lines'), icon: Icon(Icons.history)),
-            ],
-            selected: {_follow},
-            onSelectionChanged: (s) => setState(() => _follow = s.first),
-          ),
-          const SizedBox(height: PaiSpacing.sm),
-          TextField(
-            key: const Key('log-lines'),
-            controller: _lines,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(labelText: _follow ? 'Lines to show first' : 'How many lines (the end of the file)'),
-          ),
-          const SizedBox(height: PaiSpacing.sm),
-          TextField(
-            key: const Key('log-extra'),
-            controller: _extra,
-            minLines: 1,
-            maxLines: 3,
-            decoration: const InputDecoration(
-                labelText: 'Also hide (optional)', hintText: 'one pattern per line, e.g. customer=\\w+', helperText: 'Added to the masking the device already does.'),
-          ),
-          const SizedBox(height: PaiSpacing.sm),
-          Text(
-            'Only files in a folder you allowed in the Files plugin on that device can be read. Common secrets '
-            '(tokens, passwords, keys) are masked before lines leave the device. Masking reduces accidents; it is not a guarantee.',
-            style: TextStyle(fontSize: 12, color: context.pai.muted),
-          ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: PaiSpacing.sm),
-              child: Text(_error!, key: const Key('log-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DropdownButtonFormField<String>(
+              key: const Key('log-device'),
+              initialValue: devices.any((d) => d.id == _deviceId) ? _deviceId : null,
+              decoration: const InputDecoration(labelText: 'Device'),
+              items: [for (final d in devices) DropdownMenuItem(value: d.id, child: Text(d.name))],
+              onChanged: (v) => setState(() => _deviceId = v),
             ),
-          if (_offerSwitch)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(key: const Key('log-turn-on'), onPressed: _turnOn, child: const Text('Turn on log streaming for this device')),
+            const SizedBox(height: PaiSpacing.sm),
+            TextField(
+              key: const Key('log-path'),
+              controller: _path,
+              decoration: const InputDecoration(labelText: 'File', hintText: '/home/you/train.log'),
             ),
-        ]),
+            const SizedBox(height: PaiSpacing.sm),
+            SegmentedButton<bool>(
+              key: const Key('log-mode'),
+              segments: const [
+                ButtonSegment(value: true, label: Text('Follow'), icon: Icon(Icons.stream)),
+                ButtonSegment(value: false, label: Text('Last lines'), icon: Icon(Icons.history)),
+              ],
+              selected: {_follow},
+              onSelectionChanged: (s) => setState(() => _follow = s.first),
+            ),
+            const SizedBox(height: PaiSpacing.sm),
+            TextField(
+              key: const Key('log-lines'),
+              controller: _lines,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: _follow ? 'Lines to show first' : 'How many lines (the end of the file)',
+              ),
+            ),
+            const SizedBox(height: PaiSpacing.sm),
+            TextField(
+              key: const Key('log-extra'),
+              controller: _extra,
+              minLines: 1,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Also hide (optional)',
+                hintText: 'one pattern per line, e.g. customer=\\w+',
+                helperText: 'Added to the masking the device already does.',
+              ),
+            ),
+            const SizedBox(height: PaiSpacing.sm),
+            Text(
+              'Only files in a folder you allowed in the Files plugin on that device can be read. Common secrets '
+              '(tokens, passwords, keys) are masked before lines leave the device. Masking reduces accidents; it is not a guarantee.',
+              style: TextStyle(fontSize: 12, color: context.pai.muted),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: PaiSpacing.sm),
+                child: Text(
+                  _error!,
+                  key: const Key('log-error'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (_offerSwitch)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: const Key('log-turn-on'),
+                  onPressed: _turnOn,
+                  child: const Text('Turn on log streaming for this device'),
+                ),
+              ),
+          ],
+        ),
       ),
       actions: [
         TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(key: const Key('log-start'), onPressed: _busy ? null : _start, child: Text(_busy ? 'Starting…' : 'Start')),
+        FilledButton(
+          key: const Key('log-start'),
+          onPressed: _busy ? null : _start,
+          child: Text(_busy ? 'Starting…' : 'Start'),
+        ),
       ],
     );
   }

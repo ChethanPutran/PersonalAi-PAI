@@ -26,14 +26,14 @@ class WatchView {
   final String id;
   final String name;
   final String deviceId;
-  final String status;       // active | finished | error | stopped | expired
-  final String condition;    // ok | stalled | finished | error | not_found | device_offline
-  final String summary;      // one plain sentence from the server
-  final String? logPath;     // the watched log file, when the watch has one
+  final String status; // active | finished | error | stopped | expired
+  final String condition; // ok | stalled | finished | error | not_found | device_offline
+  final String summary; // one plain sentence from the server
+  final String? logPath; // the watched log file, when the watch has one
   final DateTime? createdAt;
-  final bool contextEnabled;  // keep the last lines of the log if the job fails (the owner's choice, off by default)
-  final bool contextSaved;    // lines were saved when it failed
-  final bool contextNoted;    // the device could not save them and said why
+  final bool contextEnabled; // keep the last lines of the log if the job fails (the owner's choice, off by default)
+  final bool contextSaved; // lines were saved when it failed
+  final bool contextNoted; // the device could not save them and said why
   final int contextLines;
 
   bool get hasSavedContext => contextSaved || contextNoted;
@@ -75,7 +75,7 @@ class WatchView {
 class FailureContext {
   const FailureContext({required this.lines, this.note, this.capturedAt, this.expiresAt});
   final List<String> lines;
-  final String? note;          // why nothing was saved, in the device's words
+  final String? note; // why nothing was saved, in the device's words
   final DateTime? capturedAt;
   final DateTime? expiresAt;
 
@@ -83,7 +83,12 @@ class FailureContext {
     if (raw is! Map) return const FailureContext(lines: []);
     DateTime? at(String k) => raw[k] is String ? DateTime.tryParse(raw[k] as String) : null;
     return FailureContext(
-      lines: raw['lines'] is List ? [for (final l in raw['lines'] as List) if (l is String) l] : const [],
+      lines: raw['lines'] is List
+          ? [
+              for (final l in raw['lines'] as List)
+                if (l is String) l,
+            ]
+          : const [],
       note: raw['note'] is String && (raw['note'] as String).isNotEmpty ? raw['note'] as String : null,
       capturedAt: at('captured_at'),
       expiresAt: at('expires_at'),
@@ -129,7 +134,8 @@ class HttpWatchApi implements WatchApi {
   }
 
   @override
-  Future<FailureContext> failureContext(String id) async => FailureContext.parse(await api.get('/watches/$id/failure-context'));
+  Future<FailureContext> failureContext(String id) async =>
+      FailureContext.parse(await api.get('/watches/$id/failure-context'));
 }
 
 /// What "Show log" asks for: a live channel while the job runs, a snapshot of the end of the file once it is over.

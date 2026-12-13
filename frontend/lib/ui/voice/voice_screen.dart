@@ -29,14 +29,9 @@ class VoiceScreen extends StatefulWidget {
     this.chat,
     required this.deviceId,
     this.initialTuning = const VoiceTuning(),
-  }) : assert(controller != null || chat != null,
-            'pass a controller, or a ChatService to build one');
+  }) : assert(controller != null || chat != null, 'pass a controller, or a ChatService to build one');
 
-  static Future<void> open(
-    BuildContext context, {
-    required ChatService chat,
-    required String deviceId,
-  }) async {
+  static Future<void> open(BuildContext context, {required ChatService chat, required String deviceId}) async {
     final tuning = await VoiceTuningStore.load(); // the user's saved choices go out in session.start
     if (!context.mounted) return;
     return Navigator.of(context).push<void>(
@@ -59,7 +54,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
   @override
   void initState() {
     super.initState();
-    _c = widget.controller ??
+    _c =
+        widget.controller ??
         VoiceController.create(
           api: widget.chat!.api,
           chat: widget.chat!,
@@ -108,8 +104,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     return switch (_c.state) {
       VoiceState.idle => 'Listening',
       VoiceState.listening => 'Listening…',
-      VoiceState.thinking =>
-        _c.statusMessage.isNotEmpty ? _c.statusMessage : 'Thinking…',
+      VoiceState.thinking => _c.statusMessage.isNotEmpty ? _c.statusMessage : 'Thinking…',
       VoiceState.speaking => 'Speaking',
     };
   }
@@ -137,8 +132,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
         final labelColor = _c.error != null && !_c.active
             ? scheme.error
             : _c.muted
-                ? PaiColors.amber
-                : orb.color;
+            ? PaiColors.amber
+            : orb.color;
         return HudScaffold(
           body: SafeArea(
             child: Center(
@@ -150,26 +145,19 @@ class _VoiceScreenState extends State<VoiceScreen> {
                       padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
                       child: Row(
                         children: [
-                          HudIconButton(
-                            tooltip: 'Close',
-                            icon: Icons.keyboard_arrow_down,
-                            onPressed: _end,
+                          HudIconButton(tooltip: 'Close', icon: Icons.keyboard_arrow_down, onPressed: _end),
+                          const Spacer(),
+                          Text(
+                            'VOICE LINK',
+                            style: Theme.of(
+                              context,
+                            ).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 4),
                           ),
                           const Spacer(),
-                          Text('VOICE LINK',
-                              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  color: scheme.onSurfaceVariant, letterSpacing: 4)),
-                          const Spacer(),
-                          HudIconButton(
-                            tooltip: 'Microphone settings',
-                            icon: Icons.tune,
-                            onPressed: _openTuning,
-                          ),
+                          HudIconButton(tooltip: 'Microphone settings', icon: Icons.tune, onPressed: _openTuning),
                           HudIconButton(
                             tooltip: 'Type instead',
-                            icon: _showKeyboard
-                                ? Icons.keyboard_hide_outlined
-                                : Icons.keyboard_outlined,
+                            icon: _showKeyboard ? Icons.keyboard_hide_outlined : Icons.keyboard_outlined,
                             active: _showKeyboard,
                             onPressed: () => setState(() => _showKeyboard = !_showKeyboard),
                           ),
@@ -182,23 +170,21 @@ class _VoiceScreenState extends State<VoiceScreen> {
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: speaking ? _c.interrupt : null,
-                          child: ArcReactorOrb(
-                            state: orb,
-                            level: _c.muted || !_c.active ? 0 : _c.level,
-                            size: orbSize,
-                          ),
+                          child: ArcReactorOrb(state: orb, level: _c.muted || !_c.active ? 0 : _c.level, size: orbSize),
                         ),
                       ),
                     ),
-                    Text(_label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontFamily: PaiFonts.display,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 4,
-                          color: labelColor,
-                        )),
+                    Text(
+                      _label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: PaiFonts.display,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 4,
+                        color: labelColor,
+                      ),
+                    ),
                     const SizedBox(height: 14),
                     Expanded(
                       flex: 3,
@@ -232,16 +218,9 @@ class _VoiceScreenState extends State<VoiceScreen> {
                           _RoundButton(
                             icon: Icons.stop_rounded,
                             label: 'Stop',
-                            onPressed: speaking || _c.state == VoiceState.thinking
-                                ? _c.interrupt
-                                : null,
+                            onPressed: speaking || _c.state == VoiceState.thinking ? _c.interrupt : null,
                           ),
-                          _RoundButton(
-                            icon: Icons.call_end,
-                            label: 'End',
-                            danger: true,
-                            onPressed: _end,
-                          ),
+                          _RoundButton(icon: Icons.call_end, label: 'End', danger: true, onPressed: _end),
                         ],
                       ),
                     ),
@@ -275,9 +254,11 @@ class _ErrorNote extends StatelessWidget {
           Icon(Icons.error_outline, size: 18, color: scheme.error),
           const SizedBox(width: 8),
           Flexible(
-            child: Text(e,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.error)),
+            child: Text(
+              e,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.error),
+            ),
           ),
         ],
       ),
@@ -305,8 +286,8 @@ class _RoundButton extends StatelessWidget {
     final color = danger
         ? scheme.error
         : selected
-            ? PaiColors.amber
-            : scheme.primary;
+        ? PaiColors.amber
+        : scheme.primary;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -320,10 +301,13 @@ class _RoundButton extends StatelessWidget {
           size: 64,
         ),
         const SizedBox(height: 6),
-        Text(label.toUpperCase(),
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: onPressed == null ? scheme.onSurfaceVariant.withValues(alpha: 0.5) : scheme.onSurfaceVariant,
-                letterSpacing: 2)),
+        Text(
+          label.toUpperCase(),
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: onPressed == null ? scheme.onSurfaceVariant.withValues(alpha: 0.5) : scheme.onSurfaceVariant,
+            letterSpacing: 2,
+          ),
+        ),
       ],
     );
   }

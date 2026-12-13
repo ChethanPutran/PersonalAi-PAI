@@ -105,13 +105,11 @@ class UpdateHttp {
     this.attempts = 4,
     Future<void> Function(Duration)? sleep,
     this.userAgent = 'pai-updater/1',
-  })  : _dio = dio ??
-            Dio(BaseOptions(
-              connectTimeout: const Duration(seconds: 30),
-              receiveTimeout: const Duration(seconds: 60),
-            )),
-        allowedHosts = List<String>.unmodifiable(allowedHosts),
-        _sleep = sleep ?? Future<void>.delayed;
+  }) : _dio =
+           dio ??
+           Dio(BaseOptions(connectTimeout: const Duration(seconds: 30), receiveTimeout: const Duration(seconds: 60))),
+       allowedHosts = List<String>.unmodifiable(allowedHosts),
+       _sleep = sleep ?? Future<void>.delayed;
 
   final Dio _dio;
   final List<String> allowedHosts;
@@ -150,7 +148,9 @@ class UpdateHttp {
   Future<void> _drain(Response<ResponseBody> resp) async {
     try {
       await resp.data?.stream.drain<void>();
-    } catch (_) {/* a redirect body we do not need */}
+    } catch (_) {
+      /* a redirect body we do not need */
+    }
   }
 
   static double? _retryAfter(Response<ResponseBody> resp) {
@@ -176,7 +176,10 @@ class UpdateHttp {
         if (inner is UpdateException) throw inner;
         final fatal = e.type == DioExceptionType.badCertificate || inner is HandshakeException || inner is TlsException;
         if (fatal) {
-          throw UpdateException(UpdateException.downloadFailed, 'secure connection failed: ${e.message ?? e.type.name}');
+          throw UpdateException(
+            UpdateException.downloadFailed,
+            'secure connection failed: ${e.message ?? e.type.name}',
+          );
         }
         last = e;
         if (i + 1 < attempts) await _backoff(i, null);

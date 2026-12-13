@@ -15,11 +15,75 @@ import '../ui/golden_harness.dart';
 
 /// 1x1 transparent PNG, so a "loaded" remote image decodes without any network.
 final Uint8List _png = Uint8List.fromList(const [
-  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
-  0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xFF, 0xFF, 0x3F,
-  0x00, 0x05, 0xFE, 0x02, 0xFE, 0xDC, 0xCC, 0x59, 0xE7, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
-  0x44, 0xAE, 0x42, 0x60, 0x82,
+  0x89,
+  0x50,
+  0x4E,
+  0x47,
+  0x0D,
+  0x0A,
+  0x1A,
+  0x0A,
+  0x00,
+  0x00,
+  0x00,
+  0x0D,
+  0x49,
+  0x48,
+  0x44,
+  0x52,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x08,
+  0x06,
+  0x00,
+  0x00,
+  0x00,
+  0x1F,
+  0x15,
+  0xC4,
+  0x89,
+  0x00,
+  0x00,
+  0x00,
+  0x0D,
+  0x49,
+  0x44,
+  0x41,
+  0x54,
+  0x78,
+  0x9C,
+  0x63,
+  0xF8,
+  0xFF,
+  0xFF,
+  0x3F,
+  0x00,
+  0x05,
+  0xFE,
+  0x02,
+  0xFE,
+  0xDC,
+  0xCC,
+  0x59,
+  0xE7,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x49,
+  0x45,
+  0x4E,
+  0x44,
+  0xAE,
+  0x42,
+  0x60,
+  0x82,
 ]);
 
 class Harness {
@@ -54,8 +118,12 @@ class Harness {
         return null;
       },
     );
-    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, null));
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
     final home = Scaffold(
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(12),
@@ -75,12 +143,13 @@ class Harness {
       t.view.physicalSize = size;
       t.view.devicePixelRatio = 1.0;
       addTearDown(t.view.reset);
-      await t.pumpWidget(MaterialApp(
-        theme: PaiTheme.dark(),
-        builder: (c, child) => MediaQuery(
-            data: MediaQuery.of(c).copyWith(disableAnimations: true), child: child!),
-        home: home,
-      ));
+      await t.pumpWidget(
+        MaterialApp(
+          theme: PaiTheme.dark(),
+          builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(disableAnimations: true), child: child!),
+          home: home,
+        ),
+      );
     }
   }
 
@@ -117,8 +186,7 @@ void main() {
 
   group('elements', () {
     testWidgets('headings, bold, italic, strike, inline code', (t) async {
-      await Harness().pump(
-          t, '# Big title\n\n## Sub title\n\nSome **bold**, *italic*, ~~gone~~ and `code` here.');
+      await Harness().pump(t, '# Big title\n\n## Sub title\n\nSome **bold**, *italic*, ~~gone~~ and `code` here.');
       expect(allText(t), contains('Big title'));
       expect(allText(t), isNot(contains('#')));
       expect(allText(t), isNot(contains('**')));
@@ -175,17 +243,23 @@ void main() {
 
     testWidgets('table renders header + cells and scrolls horizontally when wide', (t) async {
       final h = Harness();
-      final wide = '| ${List.generate(12, (i) => 'Column$i').join(' | ')} |\n'
+      final wide =
+          '| ${List.generate(12, (i) => 'Column$i').join(' | ')} |\n'
           '|${List.filled(12, '---').join('|')}|\n'
           '| ${List.generate(12, (i) => 'value number $i is long').join(' | ')} |';
       await h.pump(t, wide);
       expect(find.byType(Table), findsOneWidget);
       expect(allText(t), contains('Column0'));
       final scroller = find.descendant(of: find.byType(MarkdownMessage), matching: find.byType(SingleChildScrollView));
-      final horizontal = scroller.evaluate().map((e) => e.widget as SingleChildScrollView).where((s) => s.scrollDirection == Axis.horizontal);
+      final horizontal = scroller
+          .evaluate()
+          .map((e) => e.widget as SingleChildScrollView)
+          .where((s) => s.scrollDirection == Axis.horizontal);
       expect(horizontal, isNotEmpty);
       // Scrolling right reveals the last column.
-      final tableScroll = find.byWidgetPredicate((w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal).first;
+      final tableScroll = find
+          .byWidgetPredicate((w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal)
+          .first;
       await t.drag(tableScroll, const Offset(-3000, 0));
       await t.pump();
       expect(allText(t), contains('Column11'));
@@ -206,11 +280,17 @@ void main() {
 
   group('code blocks', () {
     testWidgets('language label, monospace content, horizontal scroll', (t) async {
-      await Harness().pump(t, '```dart\nvoid main() { print("a very very long line that overflows the bubble width easily"); }\n```');
+      await Harness().pump(
+        t,
+        '```dart\nvoid main() { print("a very very long line that overflows the bubble width easily"); }\n```',
+      );
       expect(find.byType(CodeBlock), findsOneWidget);
       expect(find.text('DART'), findsOneWidget);
       expect(allText(t), contains('void main()'));
-      final style = styleOf(t, 'void main() { print("a very very long line that overflows the bubble width easily"); }');
+      final style = styleOf(
+        t,
+        'void main() { print("a very very long line that overflows the bubble width easily"); }',
+      );
       expect(style?.fontFamily, contains('JetBrainsMono'));
     });
 
@@ -338,7 +418,10 @@ void main() {
   group('raw HTML is never interpreted', () {
     testWidgets('script/img/a tags are shown as literal text; nothing is created or fetched', (t) async {
       final h = Harness();
-      await h.pump(t, '<script>alert(1)</script>\n\n<img src="https://evil.example/x.png" onerror="alert(1)">\n\n<a href="javascript:alert(1)">click</a>');
+      await h.pump(
+        t,
+        '<script>alert(1)</script>\n\n<img src="https://evil.example/x.png" onerror="alert(1)">\n\n<a href="javascript:alert(1)">click</a>',
+      );
       // visible as text (not silently dropped) ...
       expect(allText(t), contains('<script>alert(1)</script>'));
       expect(allText(t), contains('<img src="https://evil.example/x.png" onerror="alert(1)">'));
@@ -347,16 +430,14 @@ void main() {
       expect(find.byType(Image), findsNothing);
       expect(find.byType(RemoteImagePlaceholder), findsNothing);
       expect(h.imageRequests, isEmpty);
-      final tappable = t
-          .widgetList<RichText>(find.byType(RichText))
-          .expand((rt) {
-            final spans = <TextSpan>[];
-            rt.text.visitChildren((s) {
-              if (s is TextSpan && s.recognizer != null) spans.add(s);
-              return true;
-            });
-            return spans;
-          });
+      final tappable = t.widgetList<RichText>(find.byType(RichText)).expand((rt) {
+        final spans = <TextSpan>[];
+        rt.text.visitChildren((s) {
+          if (s is TextSpan && s.recognizer != null) spans.add(s);
+          return true;
+        });
+        return spans;
+      });
       expect(tappable, isEmpty);
     });
   });
@@ -460,7 +541,8 @@ void main() {
     });
 
     testWidgets('every prefix of a rich message renders without errors', (t) async {
-      const msg = '# T\n\n**b** `c` [l](https://e.com)\n\n- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\n```js\nlet a = 1;\n```\n\n> q';
+      const msg =
+          '# T\n\n**b** `c` [l](https://e.com)\n\n- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\n```js\nlet a = 1;\n```\n\n> q';
       final h = Harness();
       for (var i = 0; i <= msg.length; i += 3) {
         await h.pump(t, msg.substring(0, i), streaming: true);
@@ -495,7 +577,8 @@ void main() {
 
   group('performance and pathological input', () {
     String mixed20k() {
-      final block = '## Heading\n\nSome **bold** text with `code` and a [link](https://example.com).\n\n'
+      final block =
+          '## Heading\n\nSome **bold** text with `code` and a [link](https://example.com).\n\n'
           '- one\n- two\n  - three\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```dart\nvoid f() {}\n```\n\n';
       return (block * 140).substring(0, 19900);
     }
@@ -547,7 +630,8 @@ void main() {
 
   group('accessibility', () {
     testWidgets('1.3x text scale on a narrow screen: no overflow anywhere', (t) async {
-      const rich = '# A fairly long heading that must wrap nicely\n\n'
+      const rich =
+          '# A fairly long heading that must wrap nicely\n\n'
           'Paragraph with **bold**, a [link with long text](https://example.com/some/long/path), `inline code that is long`.\n\n'
           '- item with quite a lot of text to wrap around\n  - nested item with more text\n\n'
           '- [x] task done and described at length\n\n'
@@ -570,10 +654,12 @@ void main() {
       await pumpHud(
         t,
         Scaffold(
-          body: Column(children: [
-            ChatMessageBubble(message: msg('user', 'I typed **not bold** and `raw`'), streaming: false),
-            ChatMessageBubble(message: msg('assistant', 'You wrote **bold** and `code`'), streaming: false),
-          ]),
+          body: Column(
+            children: [
+              ChatMessageBubble(message: msg('user', 'I typed **not bold** and `raw`'), streaming: false),
+              ChatMessageBubble(message: msg('assistant', 'You wrote **bold** and `code`'), streaming: false),
+            ],
+          ),
         ),
       );
       expect(find.text('I typed **not bold** and `raw`'), findsOneWidget); // literal

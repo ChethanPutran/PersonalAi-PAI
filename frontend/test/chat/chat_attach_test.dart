@@ -51,7 +51,9 @@ class _Chat extends FakeChatService {
   }) {
     sentAttachments = attachments;
     sentMessage = message;
-    return Stream.value(ChatStreamDone(ChatResponse(message: 'It says hi.', status: 'completed', sessionId: 's1', tasks: const [])));
+    return Stream.value(
+      ChatStreamDone(ChatResponse(message: 'It says hi.', status: 'completed', sessionId: 's1', tasks: const [])),
+    );
   }
 }
 
@@ -97,8 +99,8 @@ void main() {
       expect(c.readyToSend, isFalse);
       expect(c.items.single.error, "'.exe' files are not supported.");
       await c.remove(c.items.single);
-      expect(c.readyToSend, isTrue);          // nothing attached is fine
-      expect(up.deleted, isEmpty);              // nothing was uploaded, nothing to delete
+      expect(c.readyToSend, isTrue); // nothing attached is fine
+      expect(up.deleted, isEmpty); // nothing was uploaded, nothing to delete
     });
 
     test('at most five files, and a file removed while uploading is not left behind', () async {
@@ -131,14 +133,30 @@ void main() {
 
   test('a stored message carries only the attachment names', () {
     final m = ChatMessage.fromJson({
-      'id': 'm', 'role': 'user', 'content': 'read it', 'created_at': '2026-12-08T10:00:00Z',
-      'attachments': [{'id': 'doc_1', 'name': 'plan.txt', 'truncated': false}, 'junk'],
+      'id': 'm',
+      'role': 'user',
+      'content': 'read it',
+      'created_at': '2026-12-08T10:00:00Z',
+      'attachments': [
+        {'id': 'doc_1', 'name': 'plan.txt', 'truncated': false},
+        'junk',
+      ],
     });
     expect(m.attachments, ['plan.txt']);
-    expect(ChatMessage.fromJson({'id': 'm', 'role': 'user', 'content': 'x', 'created_at': '2026-12-08T10:00:00Z'}).attachments, isEmpty);
+    expect(
+      ChatMessage.fromJson({
+        'id': 'm',
+        'role': 'user',
+        'content': 'x',
+        'created_at': '2026-12-08T10:00:00Z',
+      }).attachments,
+      isEmpty,
+    );
   });
 
-  testWidgets('attach, then send: the ids go with the message, the chip is shown on it, and the upload is deleted', (t) async {
+  testWidgets('attach, then send: the ids go with the message, the chip is shown on it, and the upload is deleted', (
+    t,
+  ) async {
     final up = _Uploads();
     final chat = _Chat();
     await pumpHud(
@@ -177,7 +195,13 @@ void main() {
     final chat = _Chat();
     await pumpHud(
       t,
-      ChatScreen(service: chat, deviceId: 'dev', statusServiceFactory: _status, uploads: up, pickAttachment: () async => PickedUpload('big.txt', [1])),
+      ChatScreen(
+        service: chat,
+        deviceId: 'dev',
+        statusServiceFactory: _status,
+        uploads: up,
+        pickAttachment: () async => PickedUpload('big.txt', [1]),
+      ),
     );
     await settle(t);
     await t.tap(find.byKey(const Key('attach-file')));
@@ -185,7 +209,7 @@ void main() {
     await t.enterText(find.byType(TextField), 'read it');
     await t.tap(find.byIcon(Icons.arrow_upward_rounded));
     await settle(t);
-    expect(chat.sentMessage, isNull);               // nothing went out yet
+    expect(chat.sentMessage, isNull); // nothing went out yet
     up.hold!.complete();
     await settle(t);
     await t.tap(find.byIcon(Icons.arrow_upward_rounded));

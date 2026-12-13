@@ -4,7 +4,7 @@ import 'models/plugin_capability.dart';
 class PluginRegistry {
   final Map<String, DevicePlugin> _plugins = {};
 
-  void add(DevicePlugin plugin) {                               
+  void add(DevicePlugin plugin) {
     _plugins[plugin.id] = plugin;
   }
 
@@ -20,15 +20,11 @@ class PluginRegistry {
     return _plugins.values.where((p) => p.enabled).toList();
   }
 
-  ({DevicePlugin plugin, PluginCapability capability})?
-      resolveCapability(String capabilityId) {
+  ({DevicePlugin plugin, PluginCapability capability})? resolveCapability(String capabilityId) {
     for (final plugin in enabled()) {
       for (final capability in plugin.capabilities) {
         if (capability.id == capabilityId) {
-          return (
-            plugin: plugin,
-            capability: capability,
-          );
+          return (plugin: plugin, capability: capability);
         }
       }
     }

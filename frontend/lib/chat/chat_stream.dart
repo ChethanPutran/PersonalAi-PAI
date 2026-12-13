@@ -20,10 +20,7 @@ sealed class ChatStreamEvent {
     if (json is! Map<String, dynamic>) return null;
     switch (e.event) {
       case 'status':
-        return ChatStreamStatus(
-          stage: json['stage']?.toString() ?? '',
-          message: json['message']?.toString() ?? '',
-        );
+        return ChatStreamStatus(stage: json['stage']?.toString() ?? '', message: json['message']?.toString() ?? '');
       case 'step':
         return ChatStreamStep(
           taskId: json['task_id']?.toString() ?? '',

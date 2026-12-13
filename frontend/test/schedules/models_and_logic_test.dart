@@ -14,12 +14,21 @@ import 'package:pai_mobile/schedules/schedule_timing.dart';
 import 'fakes.dart';
 
 Map<String, dynamic> scheduleJson([Map<String, dynamic> extra = const {}]) => {
-      'id': 's1', 'user_id': 'u1', 'title': 'Morning photo', 'kind': 'cron', 'cron': '0 9 * * *',
-      'timezone': 'UTC', 'capability': 'camera.capture', 'parameters': {'name': 'sunrise'},
-      'catch_up': 'once', 'enabled': true, 'target_device_id': 'pixel-8',
-      'created_at': '2026-11-20T10:00:00Z', 'updated_at': '2026-11-20T10:00:00Z',
-      ...extra,
-    };
+  'id': 's1',
+  'user_id': 'u1',
+  'title': 'Morning photo',
+  'kind': 'cron',
+  'cron': '0 9 * * *',
+  'timezone': 'UTC',
+  'capability': 'camera.capture',
+  'parameters': {'name': 'sunrise'},
+  'catch_up': 'once',
+  'enabled': true,
+  'target_device_id': 'pixel-8',
+  'created_at': '2026-11-20T10:00:00Z',
+  'updated_at': '2026-11-20T10:00:00Z',
+  ...extra,
+};
 
 Future<List<String>> captureLogs(Future<void> Function() body) async {
   final logs = <String>[];
@@ -38,15 +47,17 @@ Future<List<String>> captureLogs(Future<void> Function() body) async {
 void main() {
   group('Schedule model (new fields)', () {
     test('parses consent, last run, risk and executor', () {
-      final s = Schedule.fromJson(scheduleJson({
-        'requires_consent': true,
-        'consent': {'active': true, 'granted_at': '2026-11-20T10:00:00Z', 'expires_at': '2026-12-20T10:00:00Z'},
-        'last_run_at': '2026-11-23T09:00:00Z',
-        'last_run_status': 'skipped_no_consent',
-        'last_run_error': 'no standing approval',
-        'risk': 'high',
-        'executor': 'device_executor',
-      }));
+      final s = Schedule.fromJson(
+        scheduleJson({
+          'requires_consent': true,
+          'consent': {'active': true, 'granted_at': '2026-11-20T10:00:00Z', 'expires_at': '2026-12-20T10:00:00Z'},
+          'last_run_at': '2026-11-23T09:00:00Z',
+          'last_run_status': 'skipped_no_consent',
+          'last_run_error': 'no standing approval',
+          'risk': 'high',
+          'executor': 'device_executor',
+        }),
+      );
       expect(s.requiresConsent, isTrue);
       expect(s.consent.active, isTrue);
       expect(s.consent.expiresAt!.toUtc(), DateTime.utc(2026, 12, 20, 10));
@@ -69,13 +80,15 @@ void main() {
     });
 
     test('unknown / malformed values fall back instead of throwing', () {
-      final s = Schedule.fromJson(scheduleJson({
-        'requires_consent': 'yes-please', // not a bool -> false
-        'consent': 'garbage', // not a map -> none
-        'last_run_status': 'exploded', // unknown -> unknown
-        'risk': 'apocalyptic', // unknown -> high (cautious)
-        'last_run_at': 'not-a-date',
-      }));
+      final s = Schedule.fromJson(
+        scheduleJson({
+          'requires_consent': 'yes-please', // not a bool -> false
+          'consent': 'garbage', // not a map -> none
+          'last_run_status': 'exploded', // unknown -> unknown
+          'risk': 'apocalyptic', // unknown -> high (cautious)
+          'last_run_at': 'not-a-date',
+        }),
+      );
       expect(s.requiresConsent, isFalse);
       expect(s.consent.active, isFalse);
       expect(s.lastRunStatus, LastRunStatus.unknown);
@@ -91,16 +104,23 @@ void main() {
 
       test('needs approval / approved / expiring soon / expired', () {
         expect(withConsent(ScheduleConsent.none).consentStatus(kNow), ConsentStatus.needsApproval);
-        expect(withConsent(approvedUntil(kNow.add(const Duration(days: 30)))).consentStatus(kNow),
-            ConsentStatus.approved);
-        expect(withConsent(approvedUntil(kNow.add(const Duration(days: 2)))).consentStatus(kNow),
-            ConsentStatus.expiringSoon);
-        expect(withConsent(approvedUntil(kNow.add(const Duration(days: 3, minutes: 1)))).consentStatus(kNow),
-            ConsentStatus.approved);
-        expect(withConsent(approvedUntil(kNow.subtract(const Duration(hours: 1)))).consentStatus(kNow),
-            ConsentStatus.expired);
-        expect(withConsent(ScheduleConsent.none, requires: false).consentStatus(kNow),
-            ConsentStatus.notRequired);
+        expect(
+          withConsent(approvedUntil(kNow.add(const Duration(days: 30)))).consentStatus(kNow),
+          ConsentStatus.approved,
+        );
+        expect(
+          withConsent(approvedUntil(kNow.add(const Duration(days: 2)))).consentStatus(kNow),
+          ConsentStatus.expiringSoon,
+        );
+        expect(
+          withConsent(approvedUntil(kNow.add(const Duration(days: 3, minutes: 1)))).consentStatus(kNow),
+          ConsentStatus.approved,
+        );
+        expect(
+          withConsent(approvedUntil(kNow.subtract(const Duration(hours: 1)))).consentStatus(kNow),
+          ConsentStatus.expired,
+        );
+        expect(withConsent(ScheduleConsent.none, requires: false).consentStatus(kNow), ConsentStatus.notRequired);
       });
 
       test('an expiry in the past is expired even if the server still says active', () {
@@ -116,9 +136,15 @@ void main() {
   group('SchedulableCapability parsing', () {
     test('parses the contract shape', () {
       final c = SchedulableCapability.fromJson({
-        'id': 'camera.capture', 'description': 'Take a photo', 'plugin_id': 'camera',
-        'device_ids': ['pixel-8'], 'parameters_schema': {'type': 'object'},
-        'requires_consent': true, 'risk': 'medium', 'schedulable': true, 'blocked_reason': null,
+        'id': 'camera.capture',
+        'description': 'Take a photo',
+        'plugin_id': 'camera',
+        'device_ids': ['pixel-8'],
+        'parameters_schema': {'type': 'object'},
+        'requires_consent': true,
+        'risk': 'medium',
+        'schedulable': true,
+        'blocked_reason': null,
       });
       expect(c.id, 'camera.capture');
       expect(c.deviceIds, ['pixel-8']);
@@ -130,17 +156,14 @@ void main() {
 
     test('tolerates missing fields and skips malformed entries (reporting them)', () {
       final skipped = <Object?>[];
-      final list = SchedulableCapability.listFromJson(
-        {
-          'capabilities': [
-            {'id': 'a.b'}, // minimal
-            'not-a-map',
-            {'description': 'no id'}, // id missing -> 'null' string? must not crash
-            {'id': 'blocked.one', 'schedulable': false, 'blocked_reason': 'nope', 'risk': 'weird'},
-          ]
-        },
-        onSkip: (item, e) => skipped.add(item),
-      );
+      final list = SchedulableCapability.listFromJson({
+        'capabilities': [
+          {'id': 'a.b'}, // minimal
+          'not-a-map',
+          {'description': 'no id'}, // id missing -> 'null' string? must not crash
+          {'id': 'blocked.one', 'schedulable': false, 'blocked_reason': 'nope', 'risk': 'weird'},
+        ],
+      }, onSkip: (item, e) => skipped.add(item));
       expect(list.map((c) => c.id), ['a.b', 'blocked.one']); // the id-less entry is skipped too
       expect(skipped.length, 2);
       expect(skipped, contains('not-a-map'));
@@ -163,13 +186,26 @@ void main() {
         ParamFormSpec.fromSchema({'type': 'object', 'properties': props, 'required': required});
 
     test('maps each primitive type with its constraints', () {
-      final s = spec({
-        'name': {'type': 'string', 'description': 'File name', 'minLength': 2, 'maxLength': 8, 'pattern': r'^[a-z]+$'},
-        'count': {'type': 'integer', 'minimum': 1, 'maximum': 5, 'default': 3},
-        'ratio': {'type': 'number', 'minimum': 0},
-        'flash': {'type': 'boolean', 'default': true},
-        'mode': {'type': 'string', 'enum': ['chime', 'alarm'], 'default': 'chime'},
-      }, required: ['name']);
+      final s = spec(
+        {
+          'name': {
+            'type': 'string',
+            'description': 'File name',
+            'minLength': 2,
+            'maxLength': 8,
+            'pattern': r'^[a-z]+$',
+          },
+          'count': {'type': 'integer', 'minimum': 1, 'maximum': 5, 'default': 3},
+          'ratio': {'type': 'number', 'minimum': 0},
+          'flash': {'type': 'boolean', 'default': true},
+          'mode': {
+            'type': 'string',
+            'enum': ['chime', 'alarm'],
+            'default': 'chime',
+          },
+        },
+        required: ['name'],
+      );
       final byName = {for (final f in s.fields) f.name: f};
       expect(byName['name'], isA<TextParam>());
       expect(byName['name']!.required, isTrue);
@@ -185,12 +221,18 @@ void main() {
     });
 
     test('validation: required, length, pattern, whole numbers, ranges, enum', () {
-      final s = spec({
-        'name': {'type': 'string', 'minLength': 2, 'maxLength': 8, 'pattern': r'^[a-z]+$'},
-        'count': {'type': 'integer', 'minimum': 1, 'maximum': 5},
-        'ratio': {'type': 'number', 'minimum': 0},
-        'mode': {'type': 'string', 'enum': ['chime', 'alarm']},
-      }, required: ['name', 'count']);
+      final s = spec(
+        {
+          'name': {'type': 'string', 'minLength': 2, 'maxLength': 8, 'pattern': r'^[a-z]+$'},
+          'count': {'type': 'integer', 'minimum': 1, 'maximum': 5},
+          'ratio': {'type': 'number', 'minimum': 0},
+          'mode': {
+            'type': 'string',
+            'enum': ['chime', 'alarm'],
+          },
+        },
+        required: ['name', 'count'],
+      );
 
       var r = s.collect({'name': '', 'count': '', 'ratio': '', 'mode': ''});
       expect(r.errors, {'name': 'Required', 'count': 'Required'});
@@ -221,17 +263,32 @@ void main() {
     });
 
     test('booleans always carry a value', () {
-      final s = spec({'flash': {'type': 'boolean'}});
+      final s = spec({
+        'flash': {'type': 'boolean'},
+      });
       expect(s.collect({'flash': 'true'}).values, {'flash': true});
       expect(s.collect({'flash': 'false'}).values, {'flash': false});
     });
 
     test('unsupported property shapes fall back to a validated JSON field', () {
       final s = spec({
-        'tags': {'type': 'array', 'items': {'type': 'string'}},
+        'tags': {
+          'type': 'array',
+          'items': {'type': 'string'},
+        },
         'opts': {'type': 'object'},
-        'either': {'oneOf': [{'type': 'string'}, {'type': 'integer'}]},
-        'weird': {'enum': [{'a': 1}, [1]]},
+        'either': {
+          'oneOf': [
+            {'type': 'string'},
+            {'type': 'integer'},
+          ],
+        },
+        'weird': {
+          'enum': [
+            {'a': 1},
+            [1],
+          ],
+        },
       });
       for (final f in s.fields) {
         expect(f, isA<JsonParam>(), reason: f.name);
@@ -247,7 +304,12 @@ void main() {
     });
 
     test('a schema the form cannot map at all becomes one raw-JSON parameters field', () {
-      final s = ParamFormSpec.fromSchema({'anyOf': [{'type': 'object'}, {'type': 'string'}]});
+      final s = ParamFormSpec.fromSchema({
+        'anyOf': [
+          {'type': 'object'},
+          {'type': 'string'},
+        ],
+      });
       expect(s.wholeObjectFallback, isTrue);
       expect(s.fields.single.name, ParamFormSpec.wholeObjectKey);
       expect(s.collect({ParamFormSpec.wholeObjectKey: '{"k": "v"}'}).values, {'k': 'v'});
@@ -272,14 +334,19 @@ void main() {
         'count': {'type': 'integer', 'default': 3},
         'tags': {'type': 'array'},
       });
-      final raw = s.initialRaw({'name': 'mine', 'tags': ['x']});
+      final raw = s.initialRaw({
+        'name': 'mine',
+        'tags': ['x'],
+      });
       expect(raw['name'], 'mine');
       expect(raw['count'], '3'); // absent -> default
       expect(raw['tags'], '["x"]');
     });
 
     test('a pattern Dart cannot compile is left to the server, not a crash', () {
-      final s = spec({'x': {'type': 'string', 'pattern': r'(?<n>[a-z'}});
+      final s = spec({
+        'x': {'type': 'string', 'pattern': r'(?<n>[a-z'},
+      });
       expect(s.collect({'x': 'abc'}).isValid, isTrue);
     });
   });
@@ -295,8 +362,8 @@ void main() {
             {'field': 'capability', 'message': 'Not schedulable'},
             {'field': 'something_new', 'message': 'Unexpected thing'},
             {'field': '', 'message': 'General problem'},
-          ]
-        }
+          ],
+        },
       });
       expect(e.forField('cron'), ['Invalid cron expression']);
       expect(e.parameterErrors, {'name': 'name is too short', 'count': 'count must be <= 5'});
@@ -307,9 +374,16 @@ void main() {
     test('also understands FastAPI\'s stock shape and a plain string', () {
       final stock = ScheduleValidationException.fromBody({
         'detail': [
-          {'loc': ['body', 'interval_seconds'], 'msg': 'must be >= 10', 'type': 'greater_than_equal'},
-          {'loc': ['body', 'parameters', 'path'], 'msg': 'required'},
-        ]
+          {
+            'loc': ['body', 'interval_seconds'],
+            'msg': 'must be >= 10',
+            'type': 'greater_than_equal',
+          },
+          {
+            'loc': ['body', 'parameters', 'path'],
+            'msg': 'required',
+          },
+        ],
       });
       expect(stock.forField('interval_seconds'), ['must be >= 10']);
       expect(stock.parameterErrors, {'path': 'required'});
@@ -343,15 +417,24 @@ void main() {
         expect(encodeTiming(t).cron, cron, reason: cron);
         expect(t.repeat, isNot(RepeatChoice.customCron), reason: cron);
       }
-      expect(decodeTiming(makeSchedule(kind: 'cron', cron: '*/5 * * * *'), now: base).repeat,
-          RepeatChoice.customCron);
-      expect(decodeTiming(makeSchedule(kind: 'interval', cron: null, interval: 3600), now: base).repeat,
-          RepeatChoice.hourly);
+      expect(
+        decodeTiming(
+          makeSchedule(kind: 'cron', cron: '*/5 * * * *'),
+          now: base,
+        ).repeat,
+        RepeatChoice.customCron,
+      );
+      expect(
+        decodeTiming(makeSchedule(kind: 'interval', cron: null, interval: 3600), now: base).repeat,
+        RepeatChoice.hourly,
+      );
       final odd = decodeTiming(makeSchedule(kind: 'interval', cron: null, interval: 7200), now: base);
       expect(odd.repeat, RepeatChoice.keepInterval);
       expect(encodeTiming(odd).intervalSeconds, 7200); // preserved, not silently changed
       final once = decodeTiming(
-          makeSchedule(kind: 'one_shot', cron: null, fireAt: DateTime(2026, 12, 1, 8, 15)), now: base);
+        makeSchedule(kind: 'one_shot', cron: null, fireAt: DateTime(2026, 12, 1, 8, 15)),
+        now: base,
+      );
       expect(once.repeat, RepeatChoice.once);
       expect(once.fireAt, DateTime(2026, 12, 1, 8, 15));
     });
@@ -372,16 +455,24 @@ void main() {
   });
 
   group('ScheduleService', () {
-    ScheduleService svc() => ScheduleService(api: ApiClient(baseUrl: 'http://backend.test', apiPrefix: '/api/v1'));
+    ScheduleService svc() => ScheduleService(
+      api: ApiClient(baseUrl: 'http://backend.test', apiPrefix: '/api/v1'),
+    );
 
-    Future<T> withClient<T>(MockClient c, Future<T> Function() body) =>
-        http.runWithClient(body, () => c);
+    Future<T> withClient<T>(MockClient c, Future<T> Function() body) => http.runWithClient(body, () => c);
 
     test('getSchedulableCapabilities parses and skips malformed entries, logging them', () async {
       final mock = MockClient((req) async {
         expect(req.url.path, '/api/v1/schedules/capabilities');
         return http.Response(
-            jsonEncode({'capabilities': [{'id': 'a.b'}, 'junk']}), 200);
+          jsonEncode({
+            'capabilities': [
+              {'id': 'a.b'},
+              'junk',
+            ],
+          }),
+          200,
+        );
       });
       late List<SchedulableCapability> caps;
       final logs = await captureLogs(() async {
@@ -410,7 +501,7 @@ void main() {
       expect(bodies[0]['misfire_grace_seconds'], 600);
       expect(bodies[1]['misfire_grace_seconds'], 300);
       expect(bodies[2].containsKey('misfire_grace_seconds') && bodies[2]['misfire_grace_seconds'] == null, isTrue);
-      expect(bodies[3].containsKey('misfire_grace_seconds'), isFalse);     // untouched stays untouched
+      expect(bodies[3].containsKey('misfire_grace_seconds'), isFalse); // untouched stays untouched
     });
 
     test('approve posts the days; revoke deletes; both return the schedule', () async {
@@ -433,21 +524,28 @@ void main() {
       final mock = MockClient((req) async {
         sent = jsonDecode(req.body) as Map<String, dynamic>;
         return http.Response(
-            jsonEncode({
-              'detail': {
-                'errors': [{'field': 'parameters.name', 'message': 'too short'}]
-              }
-            }),
-            422,
-            headers: {'content-type': 'application/json'});
+          jsonEncode({
+            'detail': {
+              'errors': [
+                {'field': 'parameters.name', 'message': 'too short'},
+              ],
+            },
+          }),
+          422,
+          headers: {'content-type': 'application/json'},
+        );
       });
       Object? thrown;
       final logs = await captureLogs(() async {
         await withClient(mock, () async {
           try {
             await svc().create(
-              title: 'Photo', kind: 'cron', cron: '0 9 * * *', capability: 'camera.capture',
-              targetDeviceId: 'pixel-8', parameters: {'name': 'x'},
+              title: 'Photo',
+              kind: 'cron',
+              cron: '0 9 * * *',
+              capability: 'camera.capture',
+              targetDeviceId: 'pixel-8',
+              parameters: {'name': 'x'},
             );
           } catch (e) {
             thrown = e;
@@ -470,7 +568,10 @@ void main() {
         sent = jsonDecode(req.body) as Map<String, dynamic>;
         return http.Response(jsonEncode(scheduleJson({'capability': 'system.notifications.show'})), 201);
       });
-      await withClient(mock, () => svc().create(title: 'Water plants', body: 'now', kind: 'interval', intervalSeconds: 3600));
+      await withClient(
+        mock,
+        () => svc().create(title: 'Water plants', body: 'now', kind: 'interval', intervalSeconds: 3600),
+      );
       expect(sent!['capability'], 'system.notifications.show');
       expect(sent!['parameters'], {'title': 'Water plants', 'body': 'now'});
     });

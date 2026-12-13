@@ -31,7 +31,7 @@ void main() {
     final j = PathJail(allowed: [sd], denied: [dir('sd/private')]);
     expect(j.allows('$sd/ok.txt'), isTrue);
     expect(j.allows('$sd/private/k.txt'), isFalse);
-    expect(j.allows('$sd/x/../private/k.txt'), isFalse);       // dot-dot cannot sneak in
+    expect(j.allows('$sd/x/../private/k.txt'), isFalse); // dot-dot cannot sneak in
   });
 
   test('a symlink into a denied folder, or out of the boundary, is refused', () {
@@ -65,7 +65,7 @@ void main() {
     final inner = dir('sd/Android/data/app/files/keep');
     j = PathJail(allowed: [mine], denied: [data, inner]);
     expect(j.allows('$inner/z.txt'), isFalse);
-    expect(PathJail(allowed: [mine], denied: [mine]).allows('$mine/m.txt'), isFalse);   // denied AND allowed: denied
+    expect(PathJail(allowed: [mine], denied: [mine]).allows('$mine/m.txt'), isFalse); // denied AND allowed: denied
   });
 
   test('no allowed folder refuses everything; relative and NUL paths are refused', () {

@@ -9,18 +9,26 @@ import 'package:pai_mobile/watch/watch_api.dart';
 
 import '../channels/fakes.dart';
 
-Map<String, dynamic> raw(String id, String status,
-        {String condition = 'ok', String? log = '/home/me/runs/train.log', String device = 'srv', String summary = ''}) =>
-    {
-      'id': id,
-      'name': 'Training $id',
-      'device_id': device,
-      'status': status,
-      'condition': condition,
-      'summary': summary,
-      'spec': {if (log != null) 'log': {'path': log}, 'process': {'name': 'python3'}},
-      'created_at': '2026-12-01T10:00:00+00:00',
-    };
+Map<String, dynamic> raw(
+  String id,
+  String status, {
+  String condition = 'ok',
+  String? log = '/home/me/runs/train.log',
+  String device = 'srv',
+  String summary = '',
+}) => {
+  'id': id,
+  'name': 'Training $id',
+  'device_id': device,
+  'status': status,
+  'condition': condition,
+  'summary': summary,
+  'spec': {
+    if (log != null) 'log': {'path': log},
+    'process': {'name': 'python3'},
+  },
+  'created_at': '2026-12-01T10:00:00+00:00',
+};
 
 class FakeWatchApi implements WatchApi {
   FakeWatchApi(this.rows);
@@ -65,8 +73,18 @@ class FakeWatchApi implements WatchApi {
 }
 
 DeviceInfo dev(String id, String name) => DeviceInfo(
-    id: id, name: name, appVersion: '1', runtimeVersion: '1', platform: 'linux', osVersion: '1', architecture: 'x86_64',
-    deviceType: 'server', status: 'online', capabilities: const [], metadata: const {});
+  id: id,
+  name: name,
+  appVersion: '1',
+  runtimeVersion: '1',
+  platform: 'linux',
+  osVersion: '1',
+  architecture: 'x86_64',
+  deviceType: 'server',
+  status: 'online',
+  capabilities: const [],
+  metadata: const {},
+);
 
 class Env {
   Env(List<Map<String, dynamic>> rows) : watches = FakeWatchApi(rows);
@@ -87,14 +105,18 @@ Future<void> settle(WidgetTester t) async {
 }
 
 Future<void> open(WidgetTester t, Env env) async {
-  await t.pumpWidget(MaterialApp(
+  await t.pumpWidget(
+    MaterialApp(
       theme: ThemeData.dark(),
       home: WatchesScreen(
-          api: env.watches,
-          channels: env.channels,
-          devices: () => [dev('srv', 'GPU server')],
-          connect: env.connect,
-          fallbackPoll: const Duration(hours: 1))));
+        api: env.watches,
+        channels: env.channels,
+        devices: () => [dev('srv', 'GPU server')],
+        connect: env.connect,
+        fallbackPoll: const Duration(hours: 1),
+      ),
+    ),
+  );
   await settle(t);
 }
 
@@ -105,7 +127,15 @@ void main() {
     expect(w.isRunning, isTrue);
     expect(w.hasLog, isTrue);
     expect(WatchView.tryParse(raw('wch_2', 'finished', log: null))!.hasLog, isFalse);
-    for (final bad in [null, 'x', <String, dynamic>{}, {'id': 'a'}, {'device_id': 'd'}, {'id': '', 'device_id': 'd'}, {'id': 5, 'device_id': 'd'}]) {
+    for (final bad in [
+      null,
+      'x',
+      <String, dynamic>{},
+      {'id': 'a'},
+      {'device_id': 'd'},
+      {'id': '', 'device_id': 'd'},
+      {'id': 5, 'device_id': 'd'},
+    ]) {
       expect(WatchView.tryParse(bad), isNull);
     }
     final odd = WatchView.tryParse({'id': 'w', 'device_id': 'd', 'spec': 'nope', 'status': 5, 'name': ''})!;
@@ -140,7 +170,10 @@ void main() {
     expect(find.text('Stalled'), findsOneWidget);
     expect(find.textContaining('step 4200'), findsOneWidget);
     expect(find.textContaining('CUDA out of memory'), findsOneWidget);
-    expect(find.byKey(const Key('watches-not-covered'), skipOffstage: false), findsOneWidget);   // may be scrolled out of view
+    expect(
+      find.byKey(const Key('watches-not-covered'), skipOffstage: false),
+      findsOneWidget,
+    ); // may be scrolled out of view
   });
 
   testWidgets('an empty list tells you how to start a watch', (tester) async {
@@ -164,7 +197,11 @@ void main() {
     await tester.tap(find.byKey(const Key('show-log-wch_1')));
     await settle(tester);
     expect(env.channels.created.single.deviceId, 'srv');
-    expect(env.channels.created.single.params, {'path': '/home/me/runs/train.log', 'follow': true, 'backlog_lines': 200});
+    expect(env.channels.created.single.params, {
+      'path': '/home/me/runs/train.log',
+      'follow': true,
+      'backlog_lines': 200,
+    });
     expect(find.byType(LogTailScreen), findsOneWidget);
     expect(find.text('TRAIN.LOG'), findsOneWidget);
     env.sockets.last.send(hello());
@@ -198,7 +235,9 @@ void main() {
 
   testWidgets('a refusal is explained in plain words and no viewer opens', (tester) async {
     final env = Env([raw('wch_1', 'active')]);
-    env.channels.createError = ApiException(409, {'detail': 'GPU server is offline: a live log needs the device to be online'});
+    env.channels.createError = ApiException(409, {
+      'detail': 'GPU server is offline: a live log needs the device to be online',
+    });
     await open(tester, env);
     await tester.tap(find.byKey(const Key('show-log-wch_1')));
     await settle(tester);
@@ -210,7 +249,9 @@ void main() {
 
   testWidgets('"log streaming is turned off" offers to turn it on and then opens the log', (tester) async {
     final env = Env([raw('wch_1', 'active')]);
-    env.channels.createError = ApiException(409, {'detail': "log streaming is turned off on GPU server; turn it on in that device's settings"});
+    env.channels.createError = ApiException(409, {
+      'detail': "log streaming is turned off on GPU server; turn it on in that device's settings",
+    });
     await open(tester, env);
     await tester.tap(find.byKey(const Key('show-log-wch_1')));
     await settle(tester);
@@ -221,7 +262,9 @@ void main() {
     expect(find.byType(LogTailScreen), findsOneWidget);
   });
 
-  testWidgets('Stop watching and Remove call the backend; only the right buttons appear for each state', (tester) async {
+  testWidgets('Stop watching and Remove call the backend; only the right buttons appear for each state', (
+    tester,
+  ) async {
     final env = Env([raw('wch_1', 'active'), raw('wch_2', 'finished')]);
     await open(tester, env);
     expect(find.byKey(const Key('stop-wch_1')), findsOneWidget);
@@ -231,7 +274,7 @@ void main() {
     await tester.tap(find.byKey(const Key('stop-wch_1')));
     await settle(tester);
     expect(env.watches.stopped, ['wch_1']);
-    expect(find.byKey(const Key('remove-wch_1')), findsOneWidget);              // now it is over, so it can be removed
+    expect(find.byKey(const Key('remove-wch_1')), findsOneWidget); // now it is over, so it can be removed
     await tester.tap(find.byKey(const Key('remove-wch_2')));
     await settle(tester);
     expect(env.watches.removed, isEmpty); // asked first
@@ -251,13 +294,22 @@ void main() {
     expect([none.contextEnabled, none.contextSaved, none.contextNoted, none.contextLines], [false, false, false, 20]);
     final on = WatchView.tryParse({
       ...raw('b', 'error'),
-      'spec': {'log': {'path': '/x.log'}, 'context_on_failure': true, 'context_lines': 7},
+      'spec': {
+        'log': {'path': '/x.log'},
+        'context_on_failure': true,
+        'context_lines': 7,
+      },
       'failure_context': {'enabled': true, 'saved': true, 'noted': false},
     })!;
     expect([on.contextEnabled, on.contextSaved, on.contextLines, on.hasSavedContext], [true, true, 7, true]);
     final junk = WatchView.tryParse({...raw('c', 'error'), 'failure_context': 'nope'})!;
     expect(junk.contextEnabled || junk.contextSaved || junk.hasSavedContext, isFalse);
-    final ctx = FailureContext.parse({'lines': ['a', 5, 'b'], 'note': '', 'captured_at': 'x', 'expires_at': '2026-12-09T10:00:00+00:00'});
+    final ctx = FailureContext.parse({
+      'lines': ['a', 5, 'b'],
+      'note': '',
+      'captured_at': 'x',
+      'expires_at': '2026-12-09T10:00:00+00:00',
+    });
     expect(ctx.lines, ['a', 'b']);
     expect(ctx.note, isNull);
     expect(ctx.capturedAt, isNull);
@@ -271,8 +323,8 @@ void main() {
     expect(sw.value, isFalse);
     expect(find.textContaining('last 20 lines of its log are copied to the server'), findsOneWidget);
     expect(find.textContaining('secrets hidden first'), findsOneWidget);
-    expect(find.byKey(const Key('context-switch-wch_2')), findsNothing);   // no log file: nothing to keep
-    expect(find.byKey(const Key('context-switch-wch_3')), findsNothing);   // over: cannot be changed
+    expect(find.byKey(const Key('context-switch-wch_2')), findsNothing); // no log file: nothing to keep
+    expect(find.byKey(const Key('context-switch-wch_3')), findsNothing); // over: cannot be changed
   });
 
   testWidgets('turning the switch on and off calls the backend and shows the new state', (tester) async {
@@ -298,13 +350,18 @@ void main() {
 
   testWidgets('a failed watch with saved lines opens them, with when they are deleted', (tester) async {
     final env = Env([
-      {...raw('wch_2', 'error'), 'failure_context': {'enabled': true, 'saved': true, 'noted': false}},
+      {
+        ...raw('wch_2', 'error'),
+        'failure_context': {'enabled': true, 'saved': true, 'noted': false},
+      },
       raw('wch_3', 'error'),
     ]);
     env.watches.saved = FailureContext(
-        lines: const ['step 9', 'RuntimeError: CUDA out of memory'], expiresAt: DateTime.utc(2026, 12, 9, 10, 0));
+      lines: const ['step 9', 'RuntimeError: CUDA out of memory'],
+      expiresAt: DateTime.utc(2026, 12, 9, 10, 0),
+    );
     await open(tester, env);
-    expect(find.byKey(const Key('saved-lines-wch_3')), findsNothing);       // nothing was saved there
+    expect(find.byKey(const Key('saved-lines-wch_3')), findsNothing); // nothing was saved there
     await tester.tap(find.byKey(const Key('saved-lines-wch_2')));
     await settle(tester);
     expect(find.textContaining('CUDA out of memory'), findsOneWidget);
@@ -313,7 +370,12 @@ void main() {
   });
 
   testWidgets('when the device could not save the lines, the reason is shown, not silence', (tester) async {
-    final env = Env([{...raw('wch_2', 'error'), 'failure_context': {'enabled': true, 'saved': false, 'noted': true}}]);
+    final env = Env([
+      {
+        ...raw('wch_2', 'error'),
+        'failure_context': {'enabled': true, 'saved': false, 'noted': true},
+      },
+    ]);
     env.watches.saved = const FailureContext(lines: [], note: 'not saved: no folder is allowed in the Files plugin');
     await open(tester, env);
     await tester.tap(find.byKey(const Key('saved-lines-wch_2')));
@@ -324,8 +386,13 @@ void main() {
   });
 
   testWidgets('lines that were already deleted say so', (tester) async {
-    final env = Env([{...raw('wch_2', 'error'), 'failure_context': {'enabled': true, 'saved': true, 'noted': false}}]);
-    await open(tester, env);                                                // the fake now returns nothing
+    final env = Env([
+      {
+        ...raw('wch_2', 'error'),
+        'failure_context': {'enabled': true, 'saved': true, 'noted': false},
+      },
+    ]);
+    await open(tester, env); // the fake now returns nothing
     await tester.tap(find.byKey(const Key('saved-lines-wch_2')));
     await settle(tester);
     expect(find.byKey(const Key('saved-empty')), findsOneWidget);

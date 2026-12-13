@@ -36,14 +36,11 @@ class ProfileService {
     throw ApiException(500, 'Unexpected profile response: $data');
   }
 
-  Future<List<DeviceInfo>> getDevices({
-    required String userId,
-    String? currentDeviceId,
-  }) async {
+  Future<List<DeviceInfo>> getDevices({required String userId, String? currentDeviceId}) async {
     final data = await api.get('$_devicesPath/$userId');
-    return _extractDeviceList(data)
-        .map((j) => DeviceInfo.fromJson(j, currentDeviceId: currentDeviceId))
-        .toList(growable: false);
+    return _extractDeviceList(
+      data,
+    ).map((j) => DeviceInfo.fromJson(j, currentDeviceId: currentDeviceId)).toList(growable: false);
   }
 
   /// POST /api/v1/devices/{id}/disconnect
@@ -63,7 +60,6 @@ class ProfileService {
     await api.delete('$_devicesPath/$deviceId');
   }
 
-
   /// Admin-only.
   Future<void> adminDisconnectDevice(String deviceId) async {
     await api.post('$_adminDevicesPath/$deviceId/disconnect', const {});
@@ -76,10 +72,7 @@ class ProfileService {
 
   List<Map<String, dynamic>> _extractDeviceList(dynamic data) {
     if (data is List) {
-      return data
-          .whereType<Map>()
-          .map((m) => m.cast<String, dynamic>())
-          .toList();
+      return data.whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
     }
     throw ApiException(500, 'Unexpected device list response: $data');
   }

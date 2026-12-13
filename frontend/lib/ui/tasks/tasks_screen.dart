@@ -1,4 +1,3 @@
-
 import '../widgets/back_to_top.dart';
 import 'dart:async';
 
@@ -28,11 +27,7 @@ class TasksScreen extends StatefulWidget {
   /// pull-to-refresh and refreshes itself after the actions it performs).
   final TaskLiveFeed? live;
 
-  const TasksScreen({
-    super.key,
-    required this.service,
-    this.live,
-  });
+  const TasksScreen({super.key, required this.service, this.live});
 
   @override
   State<TasksScreen> createState() => _TasksScreenState();
@@ -62,9 +57,12 @@ class _TasksScreenState extends State<TasksScreen> {
     final live = widget.live;
     if (live != null) {
       _conn = live.state;
-      _eventSub = live.events.listen(_onLiveEvent, onError: (Object e) {
-        debugPrint('[TasksScreen] live feed error: $e');
-      });
+      _eventSub = live.events.listen(
+        _onLiveEvent,
+        onError: (Object e) {
+          debugPrint('[TasksScreen] live feed error: $e');
+        },
+      );
       _connSub = live.connection.listen((c) {
         if (mounted && c != _conn) setState(() => _conn = c);
       });
@@ -97,8 +95,7 @@ class _TasksScreenState extends State<TasksScreen> {
 
   /// True when nothing will tell us about the result of an action (no feed, or it is down), so
   /// the screen refreshes itself once instead of leaving stale state.
-  bool get _needsManualRefresh =>
-      widget.live == null || widget.live!.state != TaskStreamConnection.connected;
+  bool get _needsManualRefresh => widget.live == null || widget.live!.state != TaskStreamConnection.connected;
 
   /// Fetches the full list. Concurrent calls coalesce into one extra refresh.
   Future<void> load() async {
@@ -174,10 +171,12 @@ class _TasksScreenState extends State<TasksScreen> {
   Future<void> _resumeTask(Task task) async {
     final request = task.confirmation;
     if (task.awaitingConfirmation && request != null) {
-      await showConfirmationDialog(context,
-          request: request,
-          onConfirm: (d) => widget.service.confirm(task.id, d),
-          onDeny: () => widget.service.deny(task.id));
+      await showConfirmationDialog(
+        context,
+        request: request,
+        onConfirm: (d) => widget.service.confirm(task.id, d),
+        onDeny: () => widget.service.deny(task.id),
+      );
       if (_needsManualRefresh && mounted) await load();
       return;
     }
@@ -189,19 +188,13 @@ class _TasksScreenState extends State<TasksScreen> {
   void _showError(String message) {
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _openTask(Task task) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => TaskDetailScreen(
-          initialTask: task,
-          service: widget.service,
-          live: widget.live,
-        ),
+        builder: (_) => TaskDetailScreen(initialTask: task, service: widget.service, live: widget.live),
       ),
     );
     // No refresh on return: the list received the same events while the detail was open.
@@ -221,19 +214,9 @@ class _TasksScreenState extends State<TasksScreen> {
           if (_loading)
             const Padding(
               padding: EdgeInsets.only(right: 8),
-              child: Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
+              child: Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
             ),
-          HudIconButton(
-            tooltip: 'Refresh',
-            icon: Icons.refresh,
-            onPressed: _loading ? null : load,
-          ),
+          HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _loading ? null : load),
           const SizedBox(width: 8),
         ],
       ),
@@ -241,10 +224,7 @@ class _TasksScreenState extends State<TasksScreen> {
         children: [
           if (_conn == TaskStreamConnection.offline) const LiveFeedNotice(),
           Expanded(
-            child: RefreshIndicator(
-              onRefresh: load,
-              child: _buildBody(),
-            ),
+            child: RefreshIndicator(onRefresh: load, child: _buildBody()),
           ),
         ],
       ),
@@ -288,7 +268,8 @@ class _TasksScreenState extends State<TasksScreen> {
               child: const HudEmptyState(
                 icon: Icons.task_alt,
                 title: 'No tasks yet',
-                message: 'Ask PAI to do something with a capability '
+                message:
+                    'Ask PAI to do something with a capability '
                     '(e.g. "take a photo") and the task will appear here.',
               ),
             ),
@@ -298,28 +279,30 @@ class _TasksScreenState extends State<TasksScreen> {
     }
 
     // Tasks available.
-    return BackToTop(child: Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 860),
-        child: ListView.separated(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(PaiSpacing.lg),
-          itemCount: tasks.length,
-          separatorBuilder: (_, _) => const SizedBox(height: PaiSpacing.md),
-          itemBuilder: (_, index) {
-            final task = tasks[index];
-            return TaskCard(
-              task: task,
-              onTap: () => _openTask(task),
-              onPause: () => _pauseTask(task),
-              onResume: () => _resumeTask(task),
-              onCancel: () => _cancelTask(task),
-            );
-          },
+    return BackToTop(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(PaiSpacing.lg),
+            itemCount: tasks.length,
+            separatorBuilder: (_, _) => const SizedBox(height: PaiSpacing.md),
+            itemBuilder: (_, index) {
+              final task = tasks[index];
+              return TaskCard(
+                task: task,
+                onTap: () => _openTask(task),
+                onPause: () => _pauseTask(task),
+                onResume: () => _resumeTask(task),
+                onCancel: () => _cancelTask(task),
+              );
+            },
+          ),
         ),
       ),
-    ));
+    );
   }
 }
 
@@ -401,11 +384,13 @@ class TaskCard extends StatelessWidget {
                 Icon(Icons.error_outline, size: 16, color: scheme.error),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text(taskFailureText(task),
-                      key: const Key('task-failure-text'),
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall?.copyWith(color: scheme.error)),
+                  child: Text(
+                    taskFailureText(task),
+                    key: const Key('task-failure-text'),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall?.copyWith(color: scheme.error),
+                  ),
                 ),
               ],
             ),
@@ -414,10 +399,7 @@ class TaskCard extends StatelessWidget {
             const SizedBox(height: PaiSpacing.sm),
             RetryCountdown(retry: task.retry!),
           ],
-          if (task.cancelAbandoned) ...[
-            const SizedBox(height: PaiSpacing.sm),
-            const AbandonedCancelNote(),
-          ],
+          if (task.cancelAbandoned) ...[const SizedBox(height: PaiSpacing.sm), const AbandonedCancelNote()],
           if (task.status == TaskStatus.running) ...[
             const SizedBox(height: PaiSpacing.md),
             const LinearProgressIndicator(minHeight: 2),
@@ -427,14 +409,14 @@ class TaskCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                if (task.canPause)
-                  HudIconButton(tooltip: 'Pause', icon: Icons.pause, onPressed: onPause),
+                if (task.canPause) HudIconButton(tooltip: 'Pause', icon: Icons.pause, onPressed: onPause),
                 if (task.canResume)
                   HudIconButton(
                     tooltip: task.awaitingConfirmation ? 'Review and approve' : 'Resume',
                     icon: task.awaitingConfirmation ? Icons.verified_user_outlined : Icons.play_arrow,
                     active: true,
-                    onPressed: onResume),
+                    onPressed: onResume,
+                  ),
                 if (task.canCancel) ...[
                   const SizedBox(width: PaiSpacing.sm),
                   HudIconButton(tooltip: 'Cancel', icon: Icons.stop, color: scheme.error, onPressed: onCancel),
@@ -447,7 +429,6 @@ class TaskCard extends StatelessWidget {
     );
   }
 }
-
 
 /// Shown on a cancelled task whose device could not confirm it stopped.
 class AbandonedCancelNote extends StatelessWidget {
@@ -465,7 +446,9 @@ class AbandonedCancelNote extends StatelessWidget {
       children: [
         Icon(Icons.info_outline, size: 16, color: amber),
         const SizedBox(width: 6),
-        Expanded(child: Text(message, style: text.bodySmall?.copyWith(color: amber))),
+        Expanded(
+          child: Text(message, style: text.bodySmall?.copyWith(color: amber)),
+        ),
       ],
     );
   }

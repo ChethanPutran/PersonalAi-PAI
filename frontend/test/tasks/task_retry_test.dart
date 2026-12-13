@@ -47,7 +47,13 @@ void main() {
     });
 
     test('missing and odd values degrade, never throw', () {
-      final r = TaskRetry.fromJson({'attempt': '2', 'max_attempts': -4, 'next_retry_at': 'not a date', 'delay_seconds': 'x', 'last_error': null})!;
+      final r = TaskRetry.fromJson({
+        'attempt': '2',
+        'max_attempts': -4,
+        'next_retry_at': 'not a date',
+        'delay_seconds': 'x',
+        'last_error': null,
+      })!;
       expect(r.attempt, 2);
       expect(r.maxAttempts, 0);
       expect(r.nextRetryAt, isNull);
@@ -84,7 +90,11 @@ void main() {
     Future<CountingTaskService> pump(WidgetTester t, List<Task> items, {double scale = 1.0}) async {
       elapsed = Duration.zero;
       final svc = CountingTaskService(items);
-      await pumpHud(t, TasksScreen(service: svc, live: feed), textScale: scale);
+      await pumpHud(
+        t,
+        TasksScreen(service: svc, live: feed),
+        textScale: scale,
+      );
       PaiClock.now = () => testNow.add(elapsed); // after pumpHud pinned it
       await t.pump(const Duration(milliseconds: 100));
       return svc;
@@ -138,14 +148,18 @@ void main() {
     });
 
     testWidgets('missing next_retry_at / last_error are handled', (t) async {
-      await pump(t, [
-        mk('a', status: TaskStatus.retrying, retry: const TaskRetry(attempt: 1, maxAttempts: 3)),
-      ]);
+      await pump(t, [mk('a', status: TaskStatus.retrying, retry: const TaskRetry(attempt: 1, maxAttempts: 3))]);
       expect(line(t), 'Retrying soon');
     });
 
     testWidgets('last_error is expandable and readable', (t) async {
-      await pump(t, [mk('a', status: TaskStatus.retrying, retry: retryIn(30, err: 'x' * 200))]);
+      await pump(t, [
+        mk(
+          'a',
+          status: TaskStatus.retrying,
+          retry: retryIn(30, err: 'x' * 200),
+        ),
+      ]);
       expect(find.byKey(const Key('retry-last-error')), findsNothing);
       await t.tap(find.byKey(const Key('retry-countdown')));
       await t.pump();

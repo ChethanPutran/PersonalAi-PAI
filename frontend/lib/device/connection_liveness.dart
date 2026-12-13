@@ -6,7 +6,7 @@
 /// refreshing the timestamp, made a healthy socket look dead after ~90s on every connection.
 class ConnectionLiveness {
   ConnectionLiveness({this.timeout = const Duration(seconds: 90), DateTime Function()? now})
-      : _now = now ?? DateTime.now;
+    : _now = now ?? DateTime.now;
 
   final Duration timeout;
   final DateTime Function() _now;

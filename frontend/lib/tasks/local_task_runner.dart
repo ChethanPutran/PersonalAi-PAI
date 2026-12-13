@@ -31,10 +31,7 @@ class LocalTaskRunner extends ChangeNotifier {
   // Public API
   // ------------------------------------------------------------------
 
-  LocalTask enqueue({
-    required String capability,
-    Map<String, dynamic> parameters = const {},
-  }) {
+  LocalTask enqueue({required String capability, Map<String, dynamic> parameters = const {}}) {
     final task = LocalTask(
       id: 'local-${DateTime.now().microsecondsSinceEpoch}-${_rand.nextInt(9999)}',
       capability: capability,
@@ -100,10 +97,7 @@ class LocalTaskRunner extends ChangeNotifier {
         notifyListeners();
 
         try {
-          final result = await dispatcher.invoke(
-            capability: task.capability,
-            parameters: task.parameters,
-          );
+          final result = await dispatcher.invoke(capability: task.capability, parameters: task.parameters);
           if (_disposed) return;
 
           if (task.status != LocalTaskStatus.cancelled) {

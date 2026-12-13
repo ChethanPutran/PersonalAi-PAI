@@ -8,7 +8,6 @@ library;
 
 import 'dart:convert';
 
-
 /// The `type` field on any WebSocket frame.
 enum DeviceMessageType {
   // Lifecycle
@@ -67,7 +66,6 @@ enum DeviceMessageType {
   bool get isTaskEvent => wire.startsWith('task.') || wire.startsWith('plan.');
 }
 
-
 /// The `op` field on a CONTROL frame.
 enum DeviceControlOp {
   pause('pause'),
@@ -85,7 +83,6 @@ enum DeviceControlOp {
     return null;
   }
 }
-
 
 /// Typed wrapper around a decoded frame — saves callers doing
 /// `jsonDecode(raw) as Map<String, dynamic>` and guessing field names.
@@ -109,26 +106,20 @@ class DeviceFrame {
       return null;
     }
     if (map == null) return null;
-    return DeviceFrame._(
-      DeviceMessageType.fromWire(map['type']?.toString()),
-      map,
-    );
+    return DeviceFrame._(DeviceMessageType.fromWire(map['type']?.toString()), map);
   }
 
   // Convenience accessors used throughout DeviceConnectionService.
-  String? get requestId   => raw['request_id']?.toString();
-  String? get capability  => raw['capability']?.toString();
-  String? get deviceId    => raw['device_id']?.toString();
-  String? get eventName   => raw['event']?.toString();
-  bool?   get ok          => raw['ok'] as bool?;
-  String? get error       => raw['error']?.toString();
+  String? get requestId => raw['request_id']?.toString();
+  String? get capability => raw['capability']?.toString();
+  String? get deviceId => raw['device_id']?.toString();
+  String? get eventName => raw['event']?.toString();
+  bool? get ok => raw['ok'] as bool?;
+  String? get error => raw['error']?.toString();
 
-  DeviceControlOp? get controlOp =>
-      DeviceControlOp.fromWire(raw['op']?.toString());
+  DeviceControlOp? get controlOp => DeviceControlOp.fromWire(raw['op']?.toString());
 
-  Map<String, dynamic> get parameters =>
-      (raw['parameters'] as Map?)?.cast<String, dynamic>() ?? {};
+  Map<String, dynamic> get parameters => (raw['parameters'] as Map?)?.cast<String, dynamic>() ?? {};
 
-  Map<String, dynamic> get data =>
-      (raw['data'] as Map?)?.cast<String, dynamic>() ?? {};
+  Map<String, dynamic> get data => (raw['data'] as Map?)?.cast<String, dynamic>() ?? {};
 }

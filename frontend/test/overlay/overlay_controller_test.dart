@@ -7,23 +7,23 @@ import 'package:pai_mobile/tasks/task.dart';
 import 'package:pai_mobile/tasks/task_service.dart';
 
 Task _waiting(String id, {bool waiting = true, String? by}) => Task.fromJson({
-      'id': id,
-      'status': waiting ? 'paused' : 'running',
-      'capability': 'computer.click',
-      'confirmation': waiting
-          ? {
-              'capability': 'computer.click',
-              'risk': 'high',
-              'requested_by_device': ?by,
-              'allowed_scopes': ['once', 'session'],
-              'default_binding': {'mode': 'any'},
-              'agent_tools': ['computer.type'],
-              'parameters_summary': [
-                {'name': 'element_id', 'value_preview': '7'}
-              ],
-            }
-          : null,
-    });
+  'id': id,
+  'status': waiting ? 'paused' : 'running',
+  'capability': 'computer.click',
+  'confirmation': waiting
+      ? {
+          'capability': 'computer.click',
+          'risk': 'high',
+          'requested_by_device': ?by,
+          'allowed_scopes': ['once', 'session'],
+          'default_binding': {'mode': 'any'},
+          'agent_tools': ['computer.type'],
+          'parameters_summary': [
+            {'name': 'element_id', 'value_preview': '7'},
+          ],
+        }
+      : null,
+});
 
 class _Tasks implements TaskService {
   _Tasks(this.paused);
@@ -34,8 +34,9 @@ class _Tasks implements TaskService {
   @override
   Future<List<Task>> getTasks({String? status}) async => paused;
   @override
-  Future<void> confirm(String id, ConfirmationDecision d) async =>
-      calls.add('confirm:$id:${d.scope.name}${d.agentTools ? ':tools' : ''}${d.binding == ParamBinding.any ? ':any' : ''}');
+  Future<void> confirm(String id, ConfirmationDecision d) async => calls.add(
+    'confirm:$id:${d.scope.name}${d.agentTools ? ':tools' : ''}${d.binding == ParamBinding.any ? ':any' : ''}',
+  );
   @override
   Future<void> deny(String id) async => calls.add('deny:$id');
 }
@@ -52,8 +53,7 @@ class _Agents implements AgentService {
   Future<void> cancel(String id) async => calls.add('cancel:$id');
 }
 
-AgentRunInfo _agent(AgentRunState s) =>
-    AgentRunInfo(id: 'a1', name: 'n', goal: 'open settings', state: s, steps: 3);
+AgentRunInfo _agent(AgentRunState s) => AgentRunInfo(id: 'a1', name: 'n', goal: 'open settings', state: s, steps: 3);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -65,7 +65,7 @@ void main() {
     expect(s.approval!['taskId'], 't1');
     expect(s.approval!['risk'], 'high');
     expect(s.approval!['detail'], contains('element_id: 7'));
-    expect(s.approval!['scopes'], 'once,session');       // the panel offers only what the server allows
+    expect(s.approval!['scopes'], 'once,session'); // the panel offers only what the server allows
     expect(s.approval!['agentTools'], 'true');
   });
 
@@ -106,11 +106,13 @@ void main() {
     setUp(() {
       pushed.clear();
       voice = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(const MethodChannel('pai/overlay'), (call) async {
-        pushed.add(call);
-        return null;
-      });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('pai/overlay'),
+        (call) async {
+          pushed.add(call);
+          return null;
+        },
+      );
       tasks = _Tasks([_waiting('t1')]);
       agents = _Agents([_agent(AgentRunState.running)]);
       c = OverlayController(agents: agents, tasks: tasks, openVoice: () async => voice++)..start();

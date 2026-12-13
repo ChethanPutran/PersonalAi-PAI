@@ -76,8 +76,10 @@ class TaskService {
       }
     }
     if (skipped > 0) {
-      debugPrint('[TaskService] parsed ${tasks.length}/${items.length} tasks '
-          '($skipped skipped)');
+      debugPrint(
+        '[TaskService] parsed ${tasks.length}/${items.length} tasks '
+        '($skipped skipped)',
+      );
     }
     if (tasks.isEmpty && items.isNotEmpty) {
       throw StateError('None of the ${items.length} tasks returned by /tasks could be parsed');
@@ -101,9 +103,7 @@ class TaskService {
     } else if (raw is Map) {
       data = Map<String, dynamic>.from(raw);
     } else {
-      throw StateError(
-        'Unexpected /tasks/$id response shape: ${raw.runtimeType}',
-      );
+      throw StateError('Unexpected /tasks/$id response shape: ${raw.runtimeType}');
     }
     return Task.fromJson(data);
   }

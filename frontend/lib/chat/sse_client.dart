@@ -60,11 +60,7 @@ class SseParser {
   void _line(String line, List<SseEvent> out) {
     if (line.isEmpty) {
       if (_data.isNotEmpty || _event.isNotEmpty) {
-        out.add(SseEvent(
-          event: _event.isEmpty ? 'message' : _event,
-          data: _data.join('\n'),
-          id: _id,
-        ));
+        out.add(SseEvent(event: _event.isEmpty ? 'message' : _event, data: _data.join('\n'), id: _id));
       }
       _event = '';
       _data.clear();
@@ -89,9 +85,7 @@ class SseParser {
 /// Turns a byte stream into [SseEvent]s (handles multi-byte UTF-8 split across chunks).
 Stream<SseEvent> parseSse(Stream<List<int>> bytes) {
   final parser = SseParser();
-  return bytes
-      .transform(utf8.decoder)
-      .expand(parser.add);
+  return bytes.transform(utf8.decoder).expand(parser.add);
 }
 
 class SseHttpException implements Exception {
@@ -105,15 +99,10 @@ class SseHttpException implements Exception {
 /// Opens `text/event-stream` responses (POST for chat replies, GET for long-lived feeds).
 class SseClient {
   final http.Client Function() _clientFactory;
-  SseClient({http.Client Function()? clientFactory})
-      : _clientFactory = clientFactory ?? http.Client.new;
+  SseClient({http.Client Function()? clientFactory}) : _clientFactory = clientFactory ?? http.Client.new;
 
   /// POSTs JSON and streams the response.
-  Stream<SseEvent> post(
-    Uri url, {
-    required Map<String, String> headers,
-    required Object body,
-  }) {
+  Stream<SseEvent> post(Uri url, {required Map<String, String> headers, required Object body}) {
     final req = http.Request('POST', url)
       ..headers.addAll({
         'Content-Type': 'application/json; charset=utf-8',
@@ -136,20 +125,19 @@ class SseClient {
   /// comment lines that never become events. A connection that goes silently dead (phone radio
   /// sleep, Wi-Fi change, a NAT dropping an idle flow) never errors or closes; the only way to
   /// notice is that the bytes stop, so the caller can watch this and reconnect.
-  Stream<SseEvent> get(Uri url,
-      {required Map<String, String> headers, void Function()? onOpen, void Function()? onActivity}) {
+  Stream<SseEvent> get(
+    Uri url, {
+    required Map<String, String> headers,
+    void Function()? onOpen,
+    void Function()? onActivity,
+  }) {
     final req = http.Request('GET', url)
-      ..headers.addAll({
-        ...headers,
-        'Accept': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-      })
+      ..headers.addAll({...headers, 'Accept': 'text/event-stream', 'Cache-Control': 'no-cache'})
       ..headers.remove('Content-Type');
     return _stream(req, onOpen: onOpen, onActivity: onActivity);
   }
 
-  Stream<SseEvent> _stream(http.Request req,
-      {void Function()? onOpen, void Function()? onActivity}) async* {
+  Stream<SseEvent> _stream(http.Request req, {void Function()? onOpen, void Function()? onActivity}) async* {
     final client = _clientFactory();
     try {
       final resp = await client.send(req);
@@ -158,12 +146,14 @@ class SseClient {
         throw SseHttpException(resp.statusCode, text);
       }
       onOpen?.call();
-      yield* parseSse(onActivity == null
-          ? resp.stream
-          : resp.stream.map((chunk) {
-              onActivity();
-              return chunk;
-            }));
+      yield* parseSse(
+        onActivity == null
+            ? resp.stream
+            : resp.stream.map((chunk) {
+                onActivity();
+                return chunk;
+              }),
+      );
     } finally {
       // Cancelling the listener (or leaving the loop) closes the connection, which
       // tells the server to stop generating / to drop this subscriber.

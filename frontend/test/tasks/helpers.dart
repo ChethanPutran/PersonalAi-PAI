@@ -26,28 +26,30 @@ Task mk(
   String? error,
   TaskErrorInfo? errorInfo,
   TaskRetry? retry,
-}) =>
-    Task(
-      id: id,
-      title: title ?? 'Task $id',
-      status: status,
-      capability: 'media.control',
-      deviceId: 'pixel-8',
-      createdAt: t0.subtract(Duration(minutes: ageMin)),
-      canPause: canPause,
-      canResume: canResume,
-      canCancel: canCancel,
-      controls: controls,
-      cancelOutcome: cancelOutcome,
-      controlBlockedReason: blockedReason,
-      error: error,
-      errorInfo: errorInfo,
-      retry: retry,
-    );
+}) => Task(
+  id: id,
+  title: title ?? 'Task $id',
+  status: status,
+  capability: 'media.control',
+  deviceId: 'pixel-8',
+  createdAt: t0.subtract(Duration(minutes: ageMin)),
+  canPause: canPause,
+  canResume: canResume,
+  canCancel: canCancel,
+  controls: controls,
+  cancelOutcome: cancelOutcome,
+  controlBlockedReason: blockedReason,
+  error: error,
+  errorInfo: errorInfo,
+  retry: retry,
+);
 
 /// The wire JSON of a task event frame (what the server sends in `data:`).
-Map<String, dynamic> eventJson(Task t, {required int seq, required String event}) =>
-    {...t.toJson(), 'seq': seq, 'event': event};
+Map<String, dynamic> eventJson(Task t, {required int seq, required String event}) => {
+  ...t.toJson(),
+  'seq': seq,
+  'event': event,
+};
 
 SseEvent frame(String event, Map<String, dynamic> data, {String? id}) =>
     SseEvent(event: event, data: jsonEncode(data), id: id);
@@ -133,8 +135,12 @@ class ScriptedSseClient extends SseClient {
   }
 
   @override
-  Stream<SseEvent> get(Uri url,
-      {required Map<String, String> headers, void Function()? onOpen, void Function()? onActivity}) {
+  Stream<SseEvent> get(
+    Uri url, {
+    required Map<String, String> headers,
+    void Function()? onOpen,
+    void Function()? onActivity,
+  }) {
     requests.add(Map.of(headers));
     final conn = _queue.isNotEmpty ? _queue.removeAt(0) : Conn();
     return conn.open(onOpen, onActivity);
@@ -168,6 +174,7 @@ class Conn {
     _onActivity?.call();
     _c.add(e);
   }
+
   Future<void> close() => _c.close(); // server closes the stream
   void error(Object e) => _c.addError(e);
 }

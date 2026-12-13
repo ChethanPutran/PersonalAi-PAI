@@ -11,17 +11,17 @@ import 'fakes.dart';
 const me = 'phone-1';
 
 DeviceInfo device(String id, {bool connected = true, String name = 'Pixel 8'}) => DeviceInfo(
-      id: id,
-      name: name,
-      appVersion: '1',
-      runtimeVersion: '1',
-      platform: 'android',
-      osVersion: '14',
-      architecture: 'arm64',
-      deviceType: 'phone',
-      status: connected ? 'online' : 'offline',
-      connected: connected,
-    );
+  id: id,
+  name: name,
+  appVersion: '1',
+  runtimeVersion: '1',
+  platform: 'android',
+  osVersion: '14',
+  architecture: 'arm64',
+  deviceType: 'phone',
+  status: connected ? 'online' : 'offline',
+  connected: connected,
+);
 
 const plugin = PluginInfo(
   id: 'camera',
@@ -77,25 +77,36 @@ Future<void> invoke(WidgetTester t) async {
 }
 
 Map<String, dynamic> awaiting({String task = 't-1', List<String> scopes = const ['once', 'session', 'always']}) => {
-      'task_id': task,
-      'status': 'awaiting_confirmation',
-      'awaiting_confirmation': true,
-      'confirmation': confirmationJson(scopes: scopes, deviceId: 'laptop-1'),
-    };
+  'task_id': task,
+  'status': 'awaiting_confirmation',
+  'awaiting_confirmation': true,
+  'confirmation': confirmationJson(scopes: scopes, deviceId: 'laptop-1'),
+};
 
 Map<String, dynamic> completed(Object output) => {
-      'task': {'status': 'completed', 'result': {'success': true, 'output': output}},
-    };
+  'task': {
+    'status': 'completed',
+    'result': {'success': true, 'output': output},
+  },
+};
 
 void main() {
   setUpAll(loadPaiFonts);
 
   group('remote device', () {
     testWidgets('admin: immediate result, no dialog', (t) async {
-      final rig = await open(t, remote: true, admin: true, routes: (api) {
-        api.routes['POST /devices/laptop-1/invoke'] =
-            (_) => {'task_id': 't-9', 'status': 'completed', 'result': {'path': '/tmp/a.jpg'}};
-      });
+      final rig = await open(
+        t,
+        remote: true,
+        admin: true,
+        routes: (api) {
+          api.routes['POST /devices/laptop-1/invoke'] = (_) => {
+            'task_id': 't-9',
+            'status': 'completed',
+            'result': {'path': '/tmp/a.jpg'},
+          };
+        },
+      );
       await invoke(t);
       await t.pumpAndSettle();
       expect(find.byKey(const Key('confirm-title')), findsNothing);
@@ -107,11 +118,15 @@ void main() {
     });
 
     testWidgets('non-admin: 202 awaiting → dialog → Allow once → result', (t) async {
-      final rig = await open(t, remote: true, routes: (api) {
-        api.routes['POST /devices/laptop-1/invoke'] = (_) => awaiting();
-        api.routes['POST /tasks/t-1/confirm'] = (_) => {'ok': true};
-        api.routes['GET /tasks/t-1'] = (_) => completed({'path': '/tmp/b.jpg'});
-      });
+      final rig = await open(
+        t,
+        remote: true,
+        routes: (api) {
+          api.routes['POST /devices/laptop-1/invoke'] = (_) => awaiting();
+          api.routes['POST /tasks/t-1/confirm'] = (_) => {'ok': true};
+          api.routes['GET /tasks/t-1'] = (_) => completed({'path': '/tmp/b.jpg'});
+        },
+      );
       await invoke(t);
       expect(find.byKey(const Key('confirm-title')), findsOneWidget);
       expect(find.text('ThinkPad'), findsWidgets);
@@ -126,11 +141,15 @@ void main() {
     });
 
     testWidgets('non-admin picks "this session": body carries scope and binding', (t) async {
-      final rig = await open(t, remote: true, routes: (api) {
-        api.routes['POST /devices/laptop-1/invoke'] = (_) => awaiting();
-        api.routes['POST /tasks/t-1/confirm'] = (_) => {'ok': true};
-        api.routes['GET /tasks/t-1'] = (_) => completed({'ok': 1});
-      });
+      final rig = await open(
+        t,
+        remote: true,
+        routes: (api) {
+          api.routes['POST /devices/laptop-1/invoke'] = (_) => awaiting();
+          api.routes['POST /tasks/t-1/confirm'] = (_) => {'ok': true};
+          api.routes['GET /tasks/t-1'] = (_) => completed({'ok': 1});
+        },
+      );
       await invoke(t);
       await t.tap(find.byKey(const Key('scope-session')));
       await t.pump(const Duration(milliseconds: 100));
@@ -144,10 +163,14 @@ void main() {
     });
 
     testWidgets('deny: server told, nothing runs, user sees "Denied"', (t) async {
-      final rig = await open(t, remote: true, routes: (api) {
-        api.routes['POST /devices/laptop-1/invoke'] = (_) => awaiting();
-        api.routes['POST /tasks/t-1/deny'] = (_) => {'ok': true};
-      });
+      final rig = await open(
+        t,
+        remote: true,
+        routes: (api) {
+          api.routes['POST /devices/laptop-1/invoke'] = (_) => awaiting();
+          api.routes['POST /tasks/t-1/deny'] = (_) => {'ok': true};
+        },
+      );
       await invoke(t);
       await t.tap(find.byKey(const Key('confirm-deny')));
       await t.pump(const Duration(milliseconds: 100));
@@ -159,11 +182,17 @@ void main() {
     });
 
     testWidgets('a task that fails after approval shows its error', (t) async {
-      await open(t, remote: true, routes: (api) {
-        api.routes['POST /devices/laptop-1/invoke'] = (_) => awaiting();
-        api.routes['POST /tasks/t-1/confirm'] = (_) => {'ok': true};
-        api.routes['GET /tasks/t-1'] = (_) => {'task': {'status': 'failed', 'error': 'camera busy'}};
-      });
+      await open(
+        t,
+        remote: true,
+        routes: (api) {
+          api.routes['POST /devices/laptop-1/invoke'] = (_) => awaiting();
+          api.routes['POST /tasks/t-1/confirm'] = (_) => {'ok': true};
+          api.routes['GET /tasks/t-1'] = (_) => {
+            'task': {'status': 'failed', 'error': 'camera busy'},
+          };
+        },
+      );
       await invoke(t);
       await t.tap(find.byKey(const Key('confirm-allow')));
       await t.pump(const Duration(milliseconds: 100));
@@ -184,9 +213,13 @@ void main() {
 
   group('this device', () {
     testWidgets('preflight allow: runs natively', (t) async {
-      final rig = await open(t, remote: false, routes: (api) {
-        api.routes['POST /authorize/preflight'] = (_) => {'decision': 'allow'};
-      });
+      final rig = await open(
+        t,
+        remote: false,
+        routes: (api) {
+          api.routes['POST /authorize/preflight'] = (_) => {'decision': 'allow'};
+        },
+      );
       await invoke(t);
       await t.pumpAndSettle();
       expect(rig.dispatcher.invoked.single['capability'], 'camera.capture');
@@ -195,9 +228,17 @@ void main() {
     });
 
     testWidgets('preflight deny: never runs, reason shown', (t) async {
-      final rig = await open(t, remote: false, admin: true, routes: (api) {
-        api.routes['POST /authorize/preflight'] = (_) => {'decision': 'deny', 'reason': 'camera is disabled by policy'};
-      });
+      final rig = await open(
+        t,
+        remote: false,
+        admin: true,
+        routes: (api) {
+          api.routes['POST /authorize/preflight'] = (_) => {
+            'decision': 'deny',
+            'reason': 'camera is disabled by policy',
+          };
+        },
+      );
       await invoke(t);
       await t.pumpAndSettle();
       expect(rig.dispatcher.invoked, isEmpty);
@@ -205,21 +246,29 @@ void main() {
     });
 
     testWidgets('an unknown decision is treated as deny', (t) async {
-      final rig = await open(t, remote: false, routes: (api) {
-        api.routes['POST /authorize/preflight'] = (_) => {'decision': 'maybe'};
-      });
+      final rig = await open(
+        t,
+        remote: false,
+        routes: (api) {
+          api.routes['POST /authorize/preflight'] = (_) => {'decision': 'maybe'};
+        },
+      );
       await invoke(t);
       await t.pumpAndSettle();
       expect(rig.dispatcher.invoked, isEmpty);
     });
 
     testWidgets('preflight confirm: dialog (no "always"), approval, then runs via the server', (t) async {
-      final rig = await open(t, remote: false, routes: (api) {
-        api.routes['POST /authorize/preflight'] = (_) => {'decision': 'confirm'};
-        api.routes['POST /devices/$me/invoke'] = (_) => awaiting(scopes: const ['once', 'session', 'always']);
-        api.routes['POST /tasks/t-1/confirm'] = (_) => {'ok': true};
-        api.routes['GET /tasks/t-1'] = (_) => completed({'path': '/sdcard/x.jpg'});
-      });
+      final rig = await open(
+        t,
+        remote: false,
+        routes: (api) {
+          api.routes['POST /authorize/preflight'] = (_) => {'decision': 'confirm'};
+          api.routes['POST /devices/$me/invoke'] = (_) => awaiting(scopes: const ['once', 'session', 'always']);
+          api.routes['POST /tasks/t-1/confirm'] = (_) => {'ok': true};
+          api.routes['GET /tasks/t-1'] = (_) => completed({'path': '/sdcard/x.jpg'});
+        },
+      );
       await invoke(t);
       expect(find.byKey(const Key('confirm-title')), findsOneWidget);
       expect(find.byKey(const Key('scope-session')), findsOneWidget);
@@ -233,11 +282,15 @@ void main() {
     });
 
     testWidgets('preflight confirm + deny: nothing runs', (t) async {
-      final rig = await open(t, remote: false, routes: (api) {
-        api.routes['POST /authorize/preflight'] = (_) => {'decision': 'confirm'};
-        api.routes['POST /devices/$me/invoke'] = (_) => awaiting();
-        api.routes['POST /tasks/t-1/deny'] = (_) => {'ok': true};
-      });
+      final rig = await open(
+        t,
+        remote: false,
+        routes: (api) {
+          api.routes['POST /authorize/preflight'] = (_) => {'decision': 'confirm'};
+          api.routes['POST /devices/$me/invoke'] = (_) => awaiting();
+          api.routes['POST /tasks/t-1/deny'] = (_) => {'ok': true};
+        },
+      );
       await invoke(t);
       await t.tap(find.byKey(const Key('confirm-deny')));
       await t.pump(const Duration(milliseconds: 100));
@@ -247,9 +300,14 @@ void main() {
     });
 
     testWidgets('server unreachable + non-admin: refused, nothing runs', (t) async {
-      final rig = await open(t, remote: false, admin: false, routes: (api) {
-        api.routes['POST /authorize/preflight'] = (_) => throw Unreachable();
-      });
+      final rig = await open(
+        t,
+        remote: false,
+        admin: false,
+        routes: (api) {
+          api.routes['POST /authorize/preflight'] = (_) => throw Unreachable();
+        },
+      );
       await captureLogs(() async {
         await invoke(t);
         await t.pumpAndSettle();
@@ -259,9 +317,14 @@ void main() {
     });
 
     testWidgets('server unreachable + admin: may run natively', (t) async {
-      final rig = await open(t, remote: false, admin: true, routes: (api) {
-        api.routes['POST /authorize/preflight'] = (_) => throw ApiException(503, {'detail': 'down'});
-      });
+      final rig = await open(
+        t,
+        remote: false,
+        admin: true,
+        routes: (api) {
+          api.routes['POST /authorize/preflight'] = (_) => throw ApiException(503, {'detail': 'down'});
+        },
+      );
       await captureLogs(() async {
         await invoke(t);
         await t.pumpAndSettle();
@@ -270,10 +333,14 @@ void main() {
     });
 
     testWidgets('server unreachable and /auth/me never answered: treated as non-admin', (t) async {
-      final rig = await open(t, remote: false, routes: (api) {
-        api.routes['GET /auth/me'] = (_) => throw Unreachable();
-        api.routes['POST /authorize/preflight'] = (_) => throw Unreachable();
-      });
+      final rig = await open(
+        t,
+        remote: false,
+        routes: (api) {
+          api.routes['GET /auth/me'] = (_) => throw Unreachable();
+          api.routes['POST /authorize/preflight'] = (_) => throw Unreachable();
+        },
+      );
       await captureLogs(() async {
         await invoke(t);
         await t.pumpAndSettle();
@@ -283,9 +350,13 @@ void main() {
   });
 
   testWidgets('the Permissions shortcut opens the permissions screen', (t) async {
-    await open(t, remote: true, routes: (api) {
-      api.routes['GET /consents'] = (_) => {'consents': []};
-    });
+    await open(
+      t,
+      remote: true,
+      routes: (api) {
+        api.routes['GET /consents'] = (_) => {'consents': []};
+      },
+    );
     await t.tap(find.byKey(const Key('open-permissions')));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));

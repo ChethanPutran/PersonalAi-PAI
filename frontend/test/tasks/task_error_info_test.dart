@@ -30,8 +30,12 @@ void main() {
   group('TaskErrorInfo', () {
     test('parses the backend error_info and survives a round trip', () {
       final t = Task.fromJson({
-        'id': 't1', 'title': 'x', 'status': 'failed', 'created_at': '2026-11-25T10:00:00Z',
-        'error': _denied.raw, 'error_info': _denied.toJson(),
+        'id': 't1',
+        'title': 'x',
+        'status': 'failed',
+        'created_at': '2026-11-25T10:00:00Z',
+        'error': _denied.raw,
+        'error_info': _denied.toJson(),
       });
       expect(t.errorInfo!.code, 'path_outside_roots');
       expect(t.errorInfo!.hint, startsWith('Pick a folder'));
@@ -39,13 +43,22 @@ void main() {
     });
 
     test('an older backend (no error_info) still parses', () {
-      final t = Task.fromJson({'id': 't1', 'title': 'x', 'status': 'failed', 'created_at': '2026-11-25T10:00:00Z', 'error': 'boom'});
+      final t = Task.fromJson({
+        'id': 't1',
+        'title': 'x',
+        'status': 'failed',
+        'created_at': '2026-11-25T10:00:00Z',
+        'error': 'boom',
+      });
       expect(t.errorInfo, isNull);
       expect(taskFailureText(t), 'boom');
     });
 
     test('failure text: explanation first, raw second, never blank', () {
-      expect(taskFailureText(mk('a', status: TaskStatus.failed, errorInfo: _denied, error: _denied.raw)), _denied.oneLine);
+      expect(
+        taskFailureText(mk('a', status: TaskStatus.failed, errorInfo: _denied, error: _denied.raw)),
+        _denied.oneLine,
+      );
       expect(taskFailureText(mk('a', status: TaskStatus.failed, error: 'raw only')), 'raw only');
       final blank = taskFailureText(mk('a', status: TaskStatus.failed));
       expect(blank, contains('nothing reported why'));
@@ -77,7 +90,7 @@ void main() {
       await settle(t);
       expect(find.byKey(const Key('task-error-message'), skipOffstage: false), findsOneWidget);
       expect(find.byKey(const Key('task-error-hint'), skipOffstage: false), findsOneWidget);
-      expect(find.text(_denied.raw!, skipOffstage: false), findsOneWidget);                  // raw is still there, just not the headline
+      expect(find.text(_denied.raw!, skipOffstage: false), findsOneWidget); // raw is still there, just not the headline
       expect(find.text('TECHNICAL DETAILS', skipOffstage: false), findsOneWidget);
     });
   });

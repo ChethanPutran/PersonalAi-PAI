@@ -28,7 +28,6 @@ import '../voice/voice_screen.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/markdown/markdown.dart';
 
-
 class ChatScreen extends StatefulWidget {
   final ChatService service;
   final String deviceId;
@@ -59,7 +58,6 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-
 class _ChatScreenState extends State<ChatScreen> {
   // Nullable because ChatStatusService requires a session id, which
   // doesn't exist until startNewSession() runs (or an existing one is
@@ -69,7 +67,7 @@ class _ChatScreenState extends State<ChatScreen> {
   // Stages and tool steps of the request running now (tap the status to read them), and of each finished reply.
   RequestProgress? _progress;
   final Map<String, RequestProgress> _progressByMessage = {};
-  AuthService? _authListener;   // holds the dispose handle
+  AuthService? _authListener; // holds the dispose handle
 
   final controller = TextEditingController();
   late final Dictation _dictation = widget.dictation ?? SpeechDictation();
@@ -87,58 +85,59 @@ class _ChatScreenState extends State<ChatScreen> {
   // Lifecycle
   // -------------------------------------------------------------------
 
-@override
-void initState() {
-  super.initState();
-  // Load (and validate) the session before opening a WS to it.
-  // If the stored id is stale, _loadSessionsAndCurrent clears it and
-  // _initStatusService becomes a no-op.
-  _bootstrap();
-  controller.addListener(_onInputChanged);
-  final up = widget.uploads;
-  if (up != null) {
-    _attachments = ChatAttachmentController(up)..addListener(_onInputChanged);
+  @override
+  void initState() {
+    super.initState();
+    // Load (and validate) the session before opening a WS to it.
+    // If the stored id is stale, _loadSessionsAndCurrent clears it and
+    // _initStatusService becomes a no-op.
+    _bootstrap();
+    controller.addListener(_onInputChanged);
+    final up = widget.uploads;
+    if (up != null) {
+      _attachments = ChatAttachmentController(up)..addListener(_onInputChanged);
+    }
+    unawaited(
+      widget.service.listSlashCommands().then((c) {
+        if (mounted) setState(() => _commands = c);
+      }),
+    );
   }
-  unawaited(widget.service.listSlashCommands().then((c) {
-    if (mounted) setState(() => _commands = c);
-  }));
-}
 
-void _onInputChanged() {
-  if (mounted) setState(() => _commandSel = 0);
-}
+  void _onInputChanged() {
+    if (mounted) setState(() => _commandSel = 0);
+  }
 
-List<SlashCommand> get _shownCommands => loading ? const [] : matchSlashCommands(controller.text, _commands);
+  List<SlashCommand> get _shownCommands => loading ? const [] : matchSlashCommands(controller.text, _commands);
 
-void _pickCommand(SlashCommand c) {
-  final text = slashCompletion(c);
-  controller.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
-}
-Future<void> _bootstrap() async {
-  await _loadSessionsAndCurrent();
-  await _initStatusService();
-}
+  void _pickCommand(SlashCommand c) {
+    final text = slashCompletion(c);
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
 
-void _onConfirmationChanged() {
-  final pending = _confirmationService?.pending;
-  if (pending == null) return;
-  _showConfirmationDialog(pending);
-}
+  Future<void> _bootstrap() async {
+    await _loadSessionsAndCurrent();
+    await _initStatusService();
+  }
 
-Future<void> _showConfirmationDialog(PendingConfirmation p) async {
-  final svc = _confirmationService;
-  if (svc == null || !mounted) return;
-  // The same approval dialog the plugin tester uses: what will run, how risky it is, and
-  // (when the server allows) "once / this session / always" with parameter binding.
-  await showConfirmationDialog(
-    context,
-    request: p.request,
-    onConfirm: svc.confirmWith,
-    onDeny: svc.deny,
-  );
-}
+  void _onConfirmationChanged() {
+    final pending = _confirmationService?.pending;
+    if (pending == null) return;
+    _showConfirmationDialog(pending);
+  }
 
- @override
+  Future<void> _showConfirmationDialog(PendingConfirmation p) async {
+    final svc = _confirmationService;
+    if (svc == null || !mounted) return;
+    // The same approval dialog the plugin tester uses: what will run, how risky it is, and
+    // (when the server allows) "once / this session / always" with parameter binding.
+    await showConfirmationDialog(context, request: p.request, onConfirm: svc.confirmWith, onDeny: svc.deny);
+  }
+
+  @override
   void dispose() {
     _authListener?.removeListener(_onAuthChanged);
     _statusService?.dispose();
@@ -153,91 +152,85 @@ Future<void> _showConfirmationDialog(PendingConfirmation p) async {
     super.dispose();
   }
 
-/// Called whenever AuthService notifies (login, restore, refresh, 401).
-/// Handles two cases:
-///   • token became available → open the status WS
-///   • token changed → dispose the old WS, open a new one with the
-///     current token (WsClient.connect reads `api.authToken` at
-///     connect time, so this is the right moment)
-Future<void> _initStatusService() async {
-  final sid = widget.service.sessionId;
+  /// Called whenever AuthService notifies (login, restore, refresh, 401).
+  /// Handles two cases:
+  ///   • token became available → open the status WS
+  ///   • token changed → dispose the old WS, open a new one with the
+  ///     current token (WsClient.connect reads `api.authToken` at
+  ///     connect time, so this is the right moment)
+  Future<void> _initStatusService() async {
+    final sid = widget.service.sessionId;
 
-  // No id → nothing to subscribe to. The first sendMessage() will
-  // create one, and _send() will reconnect the status service.
-  if (sid == null) return;
+    // No id → nothing to subscribe to. The first sendMessage() will
+    // create one, and _send() will reconnect the status service.
+    if (sid == null) return;
 
-  // Verify the session actually exists on the server before opening
-  // a WS to it. This is what kills the 403 storm after a stale id
-  // survives an app restart, and it fixes the 404 on load.
-  try {
-    await widget.service.loadSession(sid);
-  } catch (e) {
-    debugPrint('[ChatScreen] session $sid not on server, clearing: $e');
-    await widget.service.clearSession();
-    return;
-  }
-
-  await _attachLiveServices(sid);
-}
-
-/// (Re)creates the live-status and confirmation services for [sid] and connects them. Does NOT check that the
-/// session exists on the server: a brand-new chat attaches them BEFORE its first message creates the session.
-Future<void> _attachLiveServices(String sid) async {
-  // Clean up old instances
-  _statusService?.dispose();
-  _confirmationService?.removeListener(_onConfirmationChanged);
-  _confirmationService?.dispose();
-
-
-  // Initialize fresh services with the active session ID
-  _statusService = widget.statusServiceFactory?.call(widget.service.api, sid) ??
-      ChatStatusService(
-        api: widget.service.api,
-        sessionId: sid,
-      );
-
-  _confirmationService = ConfirmationService(
-    api: widget.service.api,
-    sessionId: sid,
-  );
-  _confirmationService!.addListener(_onConfirmationChanged);
-
-  final auth = widget.service.api.auth;
-  if (auth != null) {
-    // Register ONCE. The old code called addListener on every
-    // reconnect, so N reconnects → N listeners → N sockets.
-    if (_authListener == null) {
-      _authListener = auth;
-      auth.addListener(_onAuthChanged);
+    // Verify the session actually exists on the server before opening
+    // a WS to it. This is what kills the 403 storm after a stale id
+    // survives an app restart, and it fixes the 404 on load.
+    try {
+      await widget.service.loadSession(sid);
+    } catch (e) {
+      debugPrint('[ChatScreen] session $sid not on server, clearing: $e');
+      await widget.service.clearSession();
+      return;
     }
+
+    await _attachLiveServices(sid);
   }
 
-  if (auth == null || auth.token != null) {
-    await _statusService!.connect();
-    await _confirmationService!.connect();
-  } else {
-    debugPrint('[ChatScreen] token not ready; will connect on auth');
-  }
-
-  if (mounted) setState(() {});
-}
-
-void _onAuthChanged() {
-  final auth = widget.service.api.auth;
-  if (auth == null) return;
-
-  if (auth.token == null) {
+  /// (Re)creates the live-status and confirmation services for [sid] and connects them. Does NOT check that the
+  /// session exists on the server: a brand-new chat attaches them BEFORE its first message creates the session.
+  Future<void> _attachLiveServices(String sid) async {
+    // Clean up old instances
     _statusService?.dispose();
-    _statusService = null;
     _confirmationService?.removeListener(_onConfirmationChanged);
     _confirmationService?.dispose();
-    _confirmationService = null;
+
+    // Initialize fresh services with the active session ID
+    _statusService =
+        widget.statusServiceFactory?.call(widget.service.api, sid) ??
+        ChatStatusService(api: widget.service.api, sessionId: sid);
+
+    _confirmationService = ConfirmationService(api: widget.service.api, sessionId: sid);
+    _confirmationService!.addListener(_onConfirmationChanged);
+
+    final auth = widget.service.api.auth;
+    if (auth != null) {
+      // Register ONCE. The old code called addListener on every
+      // reconnect, so N reconnects → N listeners → N sockets.
+      if (_authListener == null) {
+        _authListener = auth;
+        auth.addListener(_onAuthChanged);
+      }
+    }
+
+    if (auth == null || auth.token != null) {
+      await _statusService!.connect();
+      await _confirmationService!.connect();
+    } else {
+      debugPrint('[ChatScreen] token not ready; will connect on auth');
+    }
+
     if (mounted) setState(() {});
-    return;
   }
-  _statusService?.connect();
-  _confirmationService?.connect();
-}
+
+  void _onAuthChanged() {
+    final auth = widget.service.api.auth;
+    if (auth == null) return;
+
+    if (auth.token == null) {
+      _statusService?.dispose();
+      _statusService = null;
+      _confirmationService?.removeListener(_onConfirmationChanged);
+      _confirmationService?.dispose();
+      _confirmationService = null;
+      if (mounted) setState(() {});
+      return;
+    }
+    _statusService?.connect();
+    _confirmationService?.connect();
+  }
 
   /// Tear down the old WS, open a new one for the new session id.
   /// Called after every session change (switch or new chat).
@@ -255,29 +248,31 @@ void _onAuthChanged() {
   // Data loading
   // -------------------------------------------------------------------
 
-Future<void> _loadSessionsAndCurrent() async {
-  try {
-    sessions = await widget.service.listSessions();
-    final current = widget.service.sessionId;
-    if (!mounted) return;
-    if (current != null) {
-      final detail = await widget.service.loadSession(current);
+  Future<void> _loadSessionsAndCurrent() async {
+    try {
+      sessions = await widget.service.listSessions();
+      final current = widget.service.sessionId;
       if (!mounted) return;
-      setState(() => messages
-        ..clear()
-        ..addAll(detail.messages));
-      _scrollToBottom();
-    }
-    if (mounted) setState(() {});
-  } catch (e) {
-    debugPrint('[ChatScreen] loadSessions failed: $e');
-    // Server says the session is gone — don't keep retrying it.
-    final msg = e.toString();
-    if (msg.contains('404') || msg.contains('Session not found')) {
-      await widget.service.clearSession();
+      if (current != null) {
+        final detail = await widget.service.loadSession(current);
+        if (!mounted) return;
+        setState(
+          () => messages
+            ..clear()
+            ..addAll(detail.messages),
+        );
+        _scrollToBottom();
+      }
+      if (mounted) setState(() {});
+    } catch (e) {
+      debugPrint('[ChatScreen] loadSessions failed: $e');
+      // Server says the session is gone — don't keep retrying it.
+      final msg = e.toString();
+      if (msg.contains('404') || msg.contains('Session not found')) {
+        await widget.service.clearSession();
+      }
     }
   }
-}
 
   Future<void> _openSession(ChatSessionSummary s) async {
     await widget.service.setSessionId(s.id);
@@ -319,13 +314,15 @@ Future<void> _loadSessionsAndCurrent() async {
     controller.clear();
     if (!mounted) return;
     setState(() {
-      messages.add(ChatMessage(
-        id: 'local-${DateTime.now().microsecondsSinceEpoch}',
-        role: 'user',
-        content: text,
-        createdAt: PaiClock.now(),
-        attachments: attachmentNames,
-      ));
+      messages.add(
+        ChatMessage(
+          id: 'local-${DateTime.now().microsecondsSinceEpoch}',
+          role: 'user',
+          content: text,
+          createdAt: PaiClock.now(),
+          attachments: attachmentNames,
+        ),
+      );
       loading = true;
     });
     _scrollToBottom();
@@ -343,7 +340,7 @@ Future<void> _loadSessionsAndCurrent() async {
       // The reply streams in token-by-token; `_runTurn` falls back to the
       // plain POST /chat if streaming is unavailable.
       await _runTurn(text, attachments: attachmentIds);
-      if (attached) await attach.sent();      // the files were for this message: drop the chips and the uploads
+      if (attached) await attach.sent(); // the files were for this message: drop the chips and the uploads
 
       // Clear the status bubble now that the reply has arrived. The
       // service also auto-clears after ~800ms if "done" arrives before
@@ -367,20 +364,21 @@ Future<void> _loadSessionsAndCurrent() async {
       //   • we don't have a service yet (first message in a new chat), OR
       //   • the session id changed (server adopted a different id).
       final currentStatusService = _statusService;
-      if (newSid != null &&
-          (currentStatusService == null || newSid != currentStatusService.sessionId)) {
+      if (newSid != null && (currentStatusService == null || newSid != currentStatusService.sessionId)) {
         await _reconnectStatusService();
       }
     } catch (e) {
       _statusService?.clear();
       if (!mounted) return;
       setState(() {
-        messages.add(ChatMessage(
-          id: 'err-${DateTime.now().microsecondsSinceEpoch}',
-          role: 'assistant',
-          content: 'Error: $e',
-          createdAt: PaiClock.now(),
-        ));
+        messages.add(
+          ChatMessage(
+            id: 'err-${DateTime.now().microsecondsSinceEpoch}',
+            role: 'assistant',
+            content: 'Error: $e',
+            createdAt: PaiClock.now(),
+          ),
+        );
       });
       _scrollToBottom();
     } finally {
@@ -409,12 +407,7 @@ Future<void> _loadSessionsAndCurrent() async {
     Timer? flush;
     void showAssistant(String content, {String? id, bool animate = true}) {
       if (!mounted) return;
-      final msg = ChatMessage(
-        id: id ?? msgId,
-        role: 'assistant',
-        content: content,
-        createdAt: PaiClock.now(),
-      );
+      final msg = ChatMessage(id: id ?? msgId, role: 'assistant', content: content, createdAt: PaiClock.now());
       setState(() {
         if (index < 0) {
           messages.add(msg);
@@ -500,14 +493,18 @@ Future<void> _loadSessionsAndCurrent() async {
     final attach = _attachments;
     if (attach == null || loading) return;
     if (!attach.canAddMore) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You can attach up to $kMaxChatAttachments files to a message.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('You can attach up to $kMaxChatAttachments files to a message.')));
       return;
     }
     PickedUpload? f;
     try {
       f = await widget.pickAttachment();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the file browser: $e')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the file browser: $e')));
+      }
       return;
     }
     if (f != null) await attach.add(f.name, f.bytes);
@@ -529,11 +526,7 @@ Future<void> _loadSessionsAndCurrent() async {
   }
 
   Future<void> _openVoice() async {
-    await VoiceScreen.open(
-      context,
-      chat: widget.service,
-      deviceId: widget.deviceId,
-    );
+    await VoiceScreen.open(context, chat: widget.service, deviceId: widget.deviceId);
     // Voice turns were stored in this chat session: pull them in.
     if (!mounted) return;
     await _loadSessionsAndCurrent();
@@ -556,11 +549,7 @@ Future<void> _loadSessionsAndCurrent() async {
       if (!scrollController.hasClients) return;
       final end = scrollController.position.maxScrollExtent;
       if (animate) {
-        scrollController.animateTo(
-          end,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
+        scrollController.animateTo(end, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
       } else {
         scrollController.jumpTo(end);
       }
@@ -577,12 +566,7 @@ Future<void> _loadSessionsAndCurrent() async {
       appBar: HudAppBar(
         title: 'Assistant',
         actions: [
-          HudIconButton(
-            tooltip: 'Voice conversation',
-            icon: Icons.graphic_eq,
-            active: true,
-            onPressed: _openVoice,
-          ),
+          HudIconButton(tooltip: 'Voice conversation', icon: Icons.graphic_eq, active: true, onPressed: _openVoice),
           const SizedBox(width: 8),
         ],
       ),
@@ -591,17 +575,17 @@ Future<void> _loadSessionsAndCurrent() async {
         enabled: _attachments != null && !loading,
         onFiles: _attachDropped,
         child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 860),
-          child: Column(
-            children: [
-              Expanded(child: _buildMessageList(context)),
-              _buildInputRow(context),
-            ],
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 860),
+            child: Column(
+              children: [
+                Expanded(child: _buildMessageList(context)),
+                _buildInputRow(context),
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -642,11 +626,7 @@ Future<void> _loadSessionsAndCurrent() async {
                       itemBuilder: (_, index) {
                         final s = sessions[index];
                         return ListTile(
-                          title: Text(
-                            s.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                           subtitle: Text('${s.messageCount} messages'),
                           selected: s.id == widget.service.sessionId,
                           onTap: () => _openSession(s),
@@ -669,8 +649,7 @@ Future<void> _loadSessionsAndCurrent() async {
                                 await _reconnectStatusService();
                               }
                               try {
-                                final refreshed =
-                                    await widget.service.listSessions();
+                                final refreshed = await widget.service.listSessions();
                                 if (mounted) {
                                   setState(() => sessions = refreshed);
                                 }
@@ -721,7 +700,10 @@ Future<void> _loadSessionsAndCurrent() async {
         if (done == null) return bubble;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [_StatusLine.progress(done, onTap: () => _showProgress(done)), bubble],
+          children: [
+            _StatusLine.progress(done, onTap: () => _showProgress(done)),
+            bubble,
+          ],
         );
       },
     );
@@ -737,11 +719,15 @@ Future<void> _loadSessionsAndCurrent() async {
           children: [
             const ArcReactorOrb(state: OrbState.idle, size: 132),
             const SizedBox(height: PaiSpacing.lg),
-            Text('HOW CAN I HELP?',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(color: scheme.primary, letterSpacing: 4)),
+            Text(
+              'HOW CAN I HELP?',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(color: scheme.primary, letterSpacing: 4),
+            ),
             const SizedBox(height: PaiSpacing.xs),
-            Text('Type a request, or tap the waveform to talk.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
+            Text(
+              'Type a request, or tap the waveform to talk.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
             const SizedBox(height: PaiSpacing.xl),
             Wrap(
               alignment: WrapAlignment.center,
@@ -797,10 +783,10 @@ Future<void> _loadSessionsAndCurrent() async {
         final status = svc.current;
         if (status == null || status.isTerminal) {
           // The request is out but the first stage has not arrived yet: say so instead of showing nothing.
-          final waitingForFirstStage = status == null &&
-              loading &&
-              (messages.isEmpty || messages.last.role == 'user');
-          return waitingForFirstStage ? _StatusLine(message: 'Working…', onTap: _progressTap()) : const SizedBox.shrink();
+          final waitingForFirstStage = status == null && loading && (messages.isEmpty || messages.last.role == 'user');
+          return waitingForFirstStage
+              ? _StatusLine(message: 'Working…', onTap: _progressTap())
+              : const SizedBox.shrink();
         }
         return _StatusLine(message: status.message, failure: status.isFailure, onTap: _progressTap());
       },
@@ -816,14 +802,12 @@ Future<void> _loadSessionsAndCurrent() async {
     }
     if (!await _dictation.init()) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_dictation.lastError ?? 'Dictation is not available.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_dictation.lastError ?? 'Dictation is not available.')));
       return;
     }
-    _dictationBase = controller.text.isEmpty || controller.text.endsWith(' ')
-        ? controller.text
-        : '${controller.text} ';
+    _dictationBase = controller.text.isEmpty || controller.text.endsWith(' ') ? controller.text : '${controller.text} ';
     setState(() => _dictating = true);
     await _dictation.start(
       onText: (words, _) {
@@ -852,61 +836,64 @@ Future<void> _loadSessionsAndCurrent() async {
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: PaiColors.border.withValues(alpha: 0.5))),
         ),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (_attachments != null && !_attachments!.isEmpty)
-            AttachmentChips(
-              key: const Key('attachment-chips'),
-              items: _attachments!.items,
-              onRemove: (a) => _attachments!.remove(a),
-            ),
-          SlashCommandMenu(
-            key: const Key('slash-menu'),
-            commands: _shownCommands,
-            selected: _commandSel,
-            onPick: _pickCommand,
-          ),
-          Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            if (_attachments != null)
-              HudIconButton(
-                key: const Key('attach-file'),
-                tooltip: 'Attach a file',
-                icon: Icons.attach_file,
-                onPressed: loading ? null : _attachFile,
+            if (_attachments != null && !_attachments!.isEmpty)
+              AttachmentChips(
+                key: const Key('attachment-chips'),
+                items: _attachments!.items,
+                onRemove: (a) => _attachments!.remove(a),
               ),
-            Expanded(
-              child: TextField(
-                controller: controller,
-                style: Theme.of(context).textTheme.bodyLarge,
-                decoration: InputDecoration(
-                  hintText: loading ? 'PAI is responding…' : 'Ask PAI…',
-                  prefixIcon: Icon(Icons.chevron_right, color: scheme.primary),
-                ),
-                onSubmitted: (_) => _send(),
-                enabled: !loading,
-              ),
+            SlashCommandMenu(
+              key: const Key('slash-menu'),
+              commands: _shownCommands,
+              selected: _commandSel,
+              onPick: _pickCommand,
             ),
-            if (_dictation.supported) ...[
-              const SizedBox(width: PaiSpacing.sm),
-              HudIconButton(
-                key: const Key('dictate'),
-                tooltip: _dictating ? 'Stop dictating' : 'Dictate',
-                icon: _dictating ? Icons.stop_circle_outlined : Icons.mic_none,
-                active: _dictating,
-                onPressed: loading ? null : _toggleDictation,
-              ),
-            ],
-            const SizedBox(width: PaiSpacing.sm),
-            HudIconButton(
-              tooltip: 'Send',
-              icon: Icons.arrow_upward_rounded,
-              filled: true,
-              active: true,
-              onPressed: loading || (_attachments?.uploading ?? false) ? null : _send,
+            Row(
+              children: [
+                if (_attachments != null)
+                  HudIconButton(
+                    key: const Key('attach-file'),
+                    tooltip: 'Attach a file',
+                    icon: Icons.attach_file,
+                    onPressed: loading ? null : _attachFile,
+                  ),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    style: Theme.of(context).textTheme.bodyLarge,
+                    decoration: InputDecoration(
+                      hintText: loading ? 'PAI is responding…' : 'Ask PAI…',
+                      prefixIcon: Icon(Icons.chevron_right, color: scheme.primary),
+                    ),
+                    onSubmitted: (_) => _send(),
+                    enabled: !loading,
+                  ),
+                ),
+                if (_dictation.supported) ...[
+                  const SizedBox(width: PaiSpacing.sm),
+                  HudIconButton(
+                    key: const Key('dictate'),
+                    tooltip: _dictating ? 'Stop dictating' : 'Dictate',
+                    icon: _dictating ? Icons.stop_circle_outlined : Icons.mic_none,
+                    active: _dictating,
+                    onPressed: loading ? null : _toggleDictation,
+                  ),
+                ],
+                const SizedBox(width: PaiSpacing.sm),
+                HudIconButton(
+                  tooltip: 'Send',
+                  icon: Icons.arrow_upward_rounded,
+                  filled: true,
+                  active: true,
+                  onPressed: loading || (_attachments?.uploading ?? false) ? null : _send,
+                ),
+              ],
             ),
           ],
         ),
-        ]),
       ),
     );
   }
@@ -925,20 +912,27 @@ class AttachmentChips extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: Wrap(spacing: 6, runSpacing: 4, children: [
-          for (final a in items)
-            InputChip(
-              key: Key('attachment-${a.localId}'),
-              avatar: a.uploading
-                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Icon(a.failed ? Icons.error_outline : Icons.description_outlined,
-                      size: 16, color: a.failed ? scheme.error : null),
-              label: Text(a.failed ? '${a.name}: ${a.error}' : a.name, overflow: TextOverflow.ellipsis),
-              labelStyle: a.failed ? TextStyle(color: scheme.error) : null,
-              onDeleted: () => onRemove(a),
-              deleteButtonTooltipMessage: 'Remove',
-            ),
-        ]),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            for (final a in items)
+              InputChip(
+                key: Key('attachment-${a.localId}'),
+                avatar: a.uploading
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Icon(
+                        a.failed ? Icons.error_outline : Icons.description_outlined,
+                        size: 16,
+                        color: a.failed ? scheme.error : null,
+                      ),
+                label: Text(a.failed ? '${a.name}: ${a.error}' : a.name, overflow: TextOverflow.ellipsis),
+                labelStyle: a.failed ? TextStyle(color: scheme.error) : null,
+                onDeleted: () => onRemove(a),
+                deleteButtonTooltipMessage: 'Remove',
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -968,19 +962,19 @@ class SlashCommandMenu extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        children: [
-          for (var i = 0; i < commands.length; i++)
-            ListTile(
-              key: Key('slash-${commands[i].name}'),
-              dense: true,
-              selected: i == selected,
-              title: Text(commands[i].usage, style: const TextStyle(fontFamily: 'monospace')),
-              subtitle: Text(commands[i].summary, style: muted),
-              onTap: () => onPick(commands[i]),
-            ),
-        ],
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          children: [
+            for (var i = 0; i < commands.length; i++)
+              ListTile(
+                key: Key('slash-${commands[i].name}'),
+                dense: true,
+                selected: i == selected,
+                title: Text(commands[i].usage, style: const TextStyle(fontFamily: 'monospace')),
+                subtitle: Text(commands[i].summary, style: muted),
+                onTap: () => onPick(commands[i]),
+              ),
+          ],
         ),
       ),
     );
@@ -1028,8 +1022,7 @@ class ChatMessageBubble extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(isUser ? 'YOU' : 'PAI',
-                          style: text.labelSmall?.copyWith(color: accent, letterSpacing: 2.5)),
+                      Text(isUser ? 'YOU' : 'PAI', style: text.labelSmall?.copyWith(color: accent, letterSpacing: 2.5)),
                       const SizedBox(width: 8),
                       Text(_time(message.createdAt), style: context.pai.mono(size: 11, faint: true)),
                     ],
@@ -1065,15 +1058,20 @@ class ChatMessageBubble extends StatelessWidget {
                               if (message.attachments.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 6),
-                                  child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.end, children: [
-                                    for (final n in message.attachments)
-                                      Chip(
-                                        key: Key('sent-attachment-$n'),
-                                        avatar: const Icon(Icons.description_outlined, size: 16),
-                                        label: Text(n, overflow: TextOverflow.ellipsis),
-                                        visualDensity: VisualDensity.compact,
-                                      ),
-                                  ]),
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    alignment: WrapAlignment.end,
+                                    children: [
+                                      for (final n in message.attachments)
+                                        Chip(
+                                          key: Key('sent-attachment-$n'),
+                                          avatar: const Icon(Icons.description_outlined, size: 16),
+                                          label: Text(n, overflow: TextOverflow.ellipsis),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                    ],
+                                  ),
                                 ),
                             ],
                           )
@@ -1082,10 +1080,7 @@ class ChatMessageBubble extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               MarkdownMessage(data: message.content, streaming: streaming),
-                              if (streaming) const Padding(
-                                padding: EdgeInsets.only(top: 4),
-                                child: BlinkingCursor(),
-                              ),
+                              if (streaming) const Padding(padding: EdgeInsets.only(top: 4), child: BlinkingCursor()),
                             ],
                           ),
                   ),
@@ -1121,8 +1116,8 @@ class _StatusLine extends StatelessWidget {
     final Widget lead = failure
         ? Icon(Icons.error_outline, size: 16, color: color)
         : finished
-            ? Icon(Icons.check_circle_outline, size: 16, color: color)
-            : ThinkingDots(color: color);
+        ? Icon(Icons.check_circle_outline, size: 16, color: color)
+        : ThinkingDots(color: color);
     final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1182,15 +1177,20 @@ class _ProgressSheet extends StatelessWidget {
                         width: 20,
                         child: switch (e.state) {
                           ProgressState.running => const SizedBox(
-                              width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
                           ProgressState.ok => Icon(Icons.check, size: 16, color: scheme.primary),
                           ProgressState.failed => Icon(Icons.close, size: 16, color: scheme.error),
                         },
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text(e.text,
-                            style: TextStyle(color: e.state == ProgressState.failed ? scheme.error : null)),
+                        child: Text(
+                          e.text,
+                          style: TextStyle(color: e.state == ProgressState.failed ? scheme.error : null),
+                        ),
                       ),
                     ],
                   ),

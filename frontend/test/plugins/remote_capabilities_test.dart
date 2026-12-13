@@ -30,7 +30,7 @@ class _Api extends ApiClient {
             'parameters': {
               'type': 'object',
               'properties': {
-                'url': {'type': 'string'}
+                'url': {'type': 'string'},
               },
               'required': ['url'],
             },

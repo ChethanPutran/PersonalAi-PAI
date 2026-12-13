@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:convert';
 
@@ -91,15 +90,16 @@ class _PluginTestScreenState extends State<PluginTestScreen> {
   @override
   void initState() {
     super.initState();
-    debugPrint('PluginTestScreenState initialized with plugin: ${widget.plugin?.id}, device: ${widget.device.id} thisDeviceId: ${widget.thisDeviceId}');
+    debugPrint(
+      'PluginTestScreenState initialized with plugin: ${widget.plugin?.id}, device: ${widget.device.id} thisDeviceId: ${widget.thisDeviceId}',
+    );
   }
 
   bool get _isRemote => widget.device.id != widget.thisDeviceId;
 
   bool get _isFocused => widget.plugin != null;
 
-  PermissionsService get _permissions =>
-      widget.permissions ?? PermissionsService.of(widget.manager.api);
+  PermissionsService get _permissions => widget.permissions ?? PermissionsService.of(widget.manager.api);
 
   @override
   Widget build(BuildContext context) {
@@ -116,25 +116,15 @@ class _PluginTestScreenState extends State<PluginTestScreen> {
 
     return HudScaffold(
       appBar: HudAppBar(
-        titleWidget: Text(
-          _isRemote ? '${plugin.name} on ${device.name}'
-              : plugin.name,
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Reload from catalog',
-            icon: const Icon(Icons.refresh),
-            onPressed: _reload,
-          ),
-        ],
+        titleWidget: Text(_isRemote ? '${plugin.name} on ${device.name}' : plugin.name),
+        actions: [IconButton(tooltip: 'Reload from catalog', icon: const Icon(Icons.refresh), onPressed: _reload)],
       ),
       body: RefreshIndicator(
         onRefresh: widget.manager.loadCatalog,
         child: ListView(
           padding: const EdgeInsets.all(12),
           children: [
-            if (_isRemote  && !device.connected)
-              _offlineBanner(device),
+            if (_isRemote && !device.connected) _offlineBanner(device),
             _buildPluginCard(plugin, forceExpanded: true),
           ],
         ),
@@ -163,10 +153,7 @@ class _PluginTestScreenState extends State<PluginTestScreen> {
               child: Text(
                 '${device.name} is offline. '
                 'Invocations will fail until the device reconnects.',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: PaiColors.amber,
-                ),
+                style: TextStyle(fontSize: 12, color: PaiColors.amber),
               ),
             ),
           ],
@@ -180,20 +167,12 @@ class _PluginTestScreenState extends State<PluginTestScreen> {
   // ------------------------------------------------------------------
 
   Widget _buildGlobal() {
-    final plugins = widget.manager.thisDevicePlugins
-        .where((plugin) => widget.manager.isInstalled(plugin.id))
-        .toList();
+    final plugins = widget.manager.thisDevicePlugins.where((plugin) => widget.manager.isInstalled(plugin.id)).toList();
 
     return HudScaffold(
-      appBar: HudAppBar(              
+      appBar: HudAppBar(
         titleWidget: const Text('Plugin Tester'),
-        actions: [
-          IconButton(
-            tooltip: 'Reload plugin list',
-            icon: const Icon(Icons.refresh),
-            onPressed: _reload,
-          ),
-        ],
+        actions: [IconButton(tooltip: 'Reload plugin list', icon: const Icon(Icons.refresh), onPressed: _reload)],
       ),
       body: RefreshIndicator(
         onRefresh: widget.manager.loadCatalog,
@@ -216,14 +195,7 @@ class _PluginTestScreenState extends State<PluginTestScreen> {
               )
             : ListView(
                 padding: const EdgeInsets.all(12),
-                children: plugins
-                    .map(
-                      (plugin) => _buildPluginCard(
-                        plugin,
-                        forceExpanded: false,
-                      ),
-                    )
-                    .toList(),
+                children: plugins.map((plugin) => _buildPluginCard(plugin, forceExpanded: false)).toList(),
               ),
       ),
     );
@@ -234,45 +206,38 @@ class _PluginTestScreenState extends State<PluginTestScreen> {
   // ------------------------------------------------------------------
 
   List<PluginCapability> _capabilitiesFor(PluginInfo plugin) {
-  if (_isRemote) {
+    if (_isRemote) {
+      debugPrint(
+        '[PluginTester] Remote capabilities: '
+        '${widget.remoteCapabilities.map((c) => c.id).toList()}',
+      );
+
+      return widget.remoteCapabilities;
+    }
+
+    final registered = widget.manager.service.registry.byId(plugin.id);
+
+    debugPrint('[PluginTester] Plugin ID: ${plugin.id}');
+    debugPrint('[PluginTester] Registry found: ${registered != null}');
     debugPrint(
-      '[PluginTester] Remote capabilities: '
-      '${widget.remoteCapabilities.map((c) => c.id).toList()}',
+      '[PluginTester] Registry contents: '
+      '${registered?.capabilities.map((c) => c.id).toList()}',
     );
 
-    return widget.remoteCapabilities;
+    return registered?.capabilities ?? const [];
   }
-
-  final registered = widget.manager.service.registry.byId(plugin.id);
-
-  debugPrint('[PluginTester] Plugin ID: ${plugin.id}');
-  debugPrint('[PluginTester] Registry found: ${registered != null}');
-  debugPrint('[PluginTester] Registry contents: '                                                                                                          
-      '${registered?.capabilities.map((c) => c.id).toList()}');
-
-  return registered?.capabilities ?? const [];
-}
 
   // ------------------------------------------------------------------
   // Plugin card
   // ------------------------------------------------------------------
 
-  Widget _buildPluginCard(
-    PluginInfo plugin, {
-    required bool forceExpanded,
-  }) {
+  Widget _buildPluginCard(PluginInfo plugin, {required bool forceExpanded}) {
     final installed = _isRemote
-        ? widget.manager.isInstalledOnDevice(
-            plugin.id,      
-            widget.device.id,
-          )
+        ? widget.manager.isInstalledOnDevice(plugin.id, widget.device.id)
         : widget.manager.isInstalled(plugin.id);
 
     final enabled = _isRemote
-        ? widget.manager.isEnabledOnDevice(
-            plugin.id,
-            widget.device.id,
-          )
+        ? widget.manager.isEnabledOnDevice(plugin.id, widget.device.id)
         : widget.manager.isEnabled(plugin.id);
 
     final capabilities = _capabilitiesFor(plugin);
@@ -285,28 +250,29 @@ class _PluginTestScreenState extends State<PluginTestScreen> {
           !installed
               ? Icons.error_outline
               : enabled
-                  ? Icons.check_circle
-                  : Icons.pause_circle,
+              ? Icons.check_circle
+              : Icons.pause_circle,
           color: !installed
               ? PaiColors.red
               : enabled
-                  ? PaiColors.green
-                  : PaiColors.amber,
+              ? PaiColors.green
+              : PaiColors.amber,
         ),
         title: Text(plugin.name),
         subtitle: Text(
           '${plugin.version} · '
-          '${!installed ? "not installed" : enabled ? "enabled" : "disabled"}'
+          '${!installed
+              ? "not installed"
+              : enabled
+              ? "enabled"
+              : "disabled"}'
           ' · ${capabilities.length} capabilities',
         ),
         children: [
           if (!installed)
             const ListTile(
               leading: Icon(Icons.info_outline),
-              title: Text(
-                'Plugin is not installed on this device.',
-                style: TextStyle(fontSize: 13),
-              ),
+              title: Text('Plugin is not installed on this device.', style: TextStyle(fontSize: 13)),
             )
           else if (!enabled)
             const ListTile(
@@ -326,24 +292,17 @@ class _PluginTestScreenState extends State<PluginTestScreen> {
               ),
             )
           else
-            ...capabilities.map(
-              (capability) => _buildCapabilityTile(plugin, capability),
-            ),
+            ...capabilities.map((capability) => _buildCapabilityTile(plugin, capability)),
         ],
       ),
     );
   }
 
-  Widget _buildCapabilityTile(
-    PluginInfo plugin,
-    PluginCapability capability,
-  ) {
+  Widget _buildCapabilityTile(PluginInfo plugin, PluginCapability capability) {
     return ListTile(
       leading: const Icon(Icons.build_outlined),
       title: Text(capability.id),
-      subtitle: capability.description.isEmpty
-          ? null
-          : Text(capability.description),
+      subtitle: capability.description.isEmpty ? null : Text(capability.description),
       trailing: ElevatedButton.icon(
         icon: const Icon(Icons.play_arrow, size: 18),
         label: const Text('Test'),
@@ -352,10 +311,7 @@ class _PluginTestScreenState extends State<PluginTestScreen> {
     );
   }
 
-  Future<void> _openTestSheet(
-    PluginInfo plugin,
-    PluginCapability capability,
-  ) async {
+  Future<void> _openTestSheet(PluginInfo plugin, PluginCapability capability) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -398,14 +354,11 @@ class CapabilityTestSheet extends StatefulWidget {
   });
 
   @override
-  State<CapabilityTestSheet> createState() =>
-      _CapabilityTestSheetState();
+  State<CapabilityTestSheet> createState() => _CapabilityTestSheetState();
 }
 
 class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
-  bool get _isRemote =>
-      widget.device != null &&
-      widget.device!.id != widget.thisDeviceId;
+  bool get _isRemote => widget.device != null && widget.device!.id != widget.thisDeviceId;
 
   final Map<String, dynamic> _paramValues = {};
 
@@ -540,7 +493,8 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
         await _runNative(params);
         return;
       }
-      _error = 'Can’t check permissions right now (${e.reason}). Connect to the server and try '
+      _error =
+          'Can’t check permissions right now (${e.reason}). Connect to the server and try '
           'again — only admins can run actions without a permission check.';
       return;
     }
@@ -559,10 +513,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
 
   Future<void> _runNative(Map<String, dynamic> params) async {
     _setStatus(null);
-    final result = await widget.dispatcher.invoke(
-      capability: widget.capability.id,
-      parameters: params,
-    );
+    final result = await widget.dispatcher.invoke(capability: widget.capability.id, parameters: params);
     _result = _normalizeResult(result);
   }
 
@@ -572,7 +523,8 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
   Future<void> _confirmThenRunViaServer(PreflightResult decision) async {
     final device = widget.device;
     if (device == null || !device.connected) {
-      _error = 'This action needs your approval, and this device is not connected to the '
+      _error =
+          'This action needs your approval, and this device is not connected to the '
           'server to ask for it. Connect and try again.';
       return;
     }
@@ -627,9 +579,9 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
         throw StateError('The server asked for approval but did not say which task.');
       }
       _setStatus(null);
-      final request = (outcome.confirmation ??
-              ConfirmationRequest(capability: widget.capability.id))
-          .withDeviceName(deviceName);
+      final request = (outcome.confirmation ?? ConfirmationRequest(capability: widget.capability.id)).withDeviceName(
+        deviceName,
+      );
       final approved = await showConfirmationDialog(
         context,
         request: request,
@@ -708,9 +660,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
       } else if (rune == 0x0D) {
         buffer.write(r'\r');
       } else if (rune < 0x10000) {
-        buffer.write(
-          '<U+${rune.toRadixString(16).toUpperCase().padLeft(4, '0')}>',
-        );
+        buffer.write('<U+${rune.toRadixString(16).toUpperCase().padLeft(4, '0')}>');
       } else {
         buffer.write('<U+${rune.toRadixString(16).toUpperCase()}>');
       }
@@ -733,9 +683,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
         border: Border.all(color: context.pai.line),
       ),
       child: SelectableText(
-        data is String
-            ? data
-            : const JsonEncoder.withIndent('  ').convert(data),
+        data is String ? data : const JsonEncoder.withIndent('  ').convert(data),
         style: const TextStyle(fontSize: 12),
       ),
     );
@@ -746,11 +694,15 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
     return Padding(
       key: const Key('tester-status'),
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(children: [
-        const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-        const SizedBox(width: 10),
-        Expanded(child: Text(message, style: TextStyle(color: context.pai.muted))),
-      ]),
+      child: Row(
+        children: [
+          const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(message, style: TextStyle(color: context.pai.muted)),
+          ),
+        ],
+      ),
     );
   }
 
@@ -763,10 +715,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
         border: Border.all(color: PaiColors.red.withValues(alpha: 0.45)),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Text(
-        message,
-        style: const TextStyle(color: PaiColors.red),
-      ),
+      child: Text(message, style: const TextStyle(color: PaiColors.red)),
     );
   }
 
@@ -776,9 +725,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
 
   Widget _header() {
     final device = widget.device;
-    final titleSuffix = _isRemote && device != null
-        ? ' on ${device.name}'
-        : '';
+    final titleSuffix = _isRemote && device != null ? ' on ${device.name}' : '';
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
@@ -790,18 +737,12 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
               children: [
                 Text(
                   '${widget.capability.id}$titleSuffix',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                 ),
                 if (widget.capability.description.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      widget.capability.description,
-                      style: TextStyle(color: context.pai.muted),
-                    ),
+                    child: Text(widget.capability.description, style: TextStyle(color: context.pai.muted)),
                   ),
               ],
             ),
@@ -812,10 +753,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
             icon: const Icon(Icons.verified_user_outlined),
             onPressed: _busy ? null : _openPermissions,
           ),
-          IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
+          IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(context).pop()),
         ],
       ),
     );
@@ -826,9 +764,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
       MaterialPageRoute<void>(
         builder: (_) => PermissionsScreen(
           service: widget.permissions,
-          deviceNames: {
-            if (widget.device != null) widget.device!.id: widget.device!.name,
-          },
+          deviceNames: {if (widget.device != null) widget.device!.id: widget.device!.name},
         ),
       ),
     );
@@ -842,10 +778,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
     if (_isRemote) {
       final device = widget.device!;
 
-      final enabled = widget.manager.isEnabledOnDevice(
-        widget.plugin.id,
-        device.id,
-      );
+      final enabled = widget.manager.isEnabledOnDevice(widget.plugin.id, device.id);
 
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -859,30 +792,16 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
               ),
               const SizedBox(width: 4),
               Text(
-                enabled
-                    ? 'Plugin enabled on ${device.name}'
-                    : 'Plugin disabled on ${device.name}',
-                style: TextStyle(
-                  color: enabled ? PaiColors.green : PaiColors.amber,
-                  fontWeight: FontWeight.w600,
-                ),
+                enabled ? 'Plugin enabled on ${device.name}' : 'Plugin disabled on ${device.name}',
+                style: TextStyle(color: enabled ? PaiColors.green : PaiColors.amber, fontWeight: FontWeight.w600),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            'device: ${device.id}',
-            style: const TextStyle(
-              fontSize: 12,
-              fontFamily: 'monospace',
-            ),
-          ),
+          Text('device: ${device.id}', style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
           Text(
             'platform: ${device.platform}/${device.architecture}',
-            style: const TextStyle(
-              fontSize: 12,
-              fontFamily: 'monospace',
-            ),
+            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
           ),
           _permissionChips(),
         ],
@@ -907,28 +826,16 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
               !installed
                   ? 'Plugin not installed'
                   : enabled
-                      ? 'Plugin enabled'
-                      : 'Plugin disabled',
-              style: TextStyle(
-                color: enabled ? PaiColors.green : PaiColors.amber,
-                fontWeight: FontWeight.w600,
-              ),
+                  ? 'Plugin enabled'
+                  : 'Plugin disabled',
+              style: TextStyle(color: enabled ? PaiColors.green : PaiColors.amber, fontWeight: FontWeight.w600),
             ),
           ],
         ),
         const SizedBox(height: 8),
-        Text(
-          'device: ${widget.thisDeviceId}',
-          style: const TextStyle(
-            fontSize: 12,
-            fontFamily: 'monospace',
-          ),
-        ),
+        Text('device: ${widget.thisDeviceId}', style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
         const SizedBox(height: 4),
-        const Text(
-          'Execution: CapabilityDispatcher → PluginRegistry → PluginRuntime',
-          style: TextStyle(fontSize: 11),
-        ),
+        const Text('Execution: CapabilityDispatcher → PluginRegistry → PluginRuntime', style: TextStyle(fontSize: 11)),
         _permissionChips(),
       ],
     );
@@ -948,10 +855,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
         runSpacing: 6,
         children: permissions.map((permission) {
           return Chip(
-            label: Text(
-              permission,
-              style: const TextStyle(fontSize: 11),
-            ),
+            label: Text(permission, style: const TextStyle(fontSize: 11)),
             visualDensity: VisualDensity.compact,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           );
@@ -984,19 +888,10 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
                 children: [
                   _metaSection(),
                   const SizedBox(height: 16),
-                  const Text(
-                    'Parameters',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
+                  const Text('Parameters', style: TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   if (_paramValues.isEmpty)
-                    Text(
-                      'No parameters.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: context.pai.muted,
-                      ),
-                    )
+                    Text('No parameters.', style: TextStyle(fontSize: 12, color: context.pai.muted))
                   else
                     ..._paramValues.keys.map(_buildParamField),
                   const SizedBox(height: 8),
@@ -1007,10 +902,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
                     Row(
                       children: [
                         const Expanded(
-                          child: Text(
-                            'Result',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
+                          child: Text('Result', style: TextStyle(fontWeight: FontWeight.w700)),
                         ),
                         Switch(
                           value: _showCodepoints,
@@ -1020,18 +912,11 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
                             });
                           },
                         ),
-                        const Text(
-                          'codepoints',
-                          style: TextStyle(fontSize: 11),
-                        ),
+                        const Text('codepoints', style: TextStyle(fontSize: 11)),
                       ],
                     ),
                     const SizedBox(height: 4),
-                    _jsonBox(
-                      _showCodepoints
-                          ? _jsonEscaped(_result!)
-                          : _result!,
-                    ),
+                    _jsonBox(_showCodepoints ? _jsonEscaped(_result!) : _result!),
                   ],
                 ],
               ),
@@ -1056,9 +941,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
           children: [
             Expanded(
               child: OutlinedButton(
-                onPressed: _busy
-                    ? null
-                    : () => Navigator.of(context).pop(),
+                onPressed: _busy ? null : () => Navigator.of(context).pop(),
                 child: const Text('Close'),
               ),
             ),
@@ -1066,13 +949,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
             Expanded(
               child: ElevatedButton.icon(
                 icon: _busy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                        ),
-                      )
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.play_arrow, size: 18),
                 label: const Text('Invoke'),
                 onPressed: _busy ? null : _invoke,

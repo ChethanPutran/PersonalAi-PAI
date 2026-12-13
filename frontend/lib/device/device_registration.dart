@@ -6,7 +6,6 @@ import '../core/api/api_client.dart';
 import '../core/app_version.dart';
 import '../models/device.dart';
 
-
 class DeviceRegistration {
   final ApiClient api;
 

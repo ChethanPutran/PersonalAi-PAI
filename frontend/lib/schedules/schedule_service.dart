@@ -18,28 +18,18 @@ class ScheduleService {
   Future<List<Schedule>> list() async {
     final data = await api.get(_base);
     if (data is List) {
-      return data
-          .whereType<Map>()
-          .map((m) => Schedule.fromJson(m.cast<String, dynamic>()))
-          .toList();
+      return data.whereType<Map>().map((m) => Schedule.fromJson(m.cast<String, dynamic>())).toList();
     }
     return const [];
   }
 
   Future<List<Task>> getHistory(String scheduleId) async {
-  final data = await api.get(
-    '$_base/$scheduleId/history',
-    query: {'limit': '50'},
-  );
-  if (data is Map && data['tasks'] is List) {
-    return (data['tasks'] as List)
-        .whereType<Map>()
-        .map((m) => Task.fromJson(m.cast<String, dynamic>()))
-        .toList();
+    final data = await api.get('$_base/$scheduleId/history', query: {'limit': '50'});
+    if (data is Map && data['tasks'] is List) {
+      return (data['tasks'] as List).whereType<Map>().map((m) => Task.fromJson(m.cast<String, dynamic>())).toList();
+    }
+    return const [];
   }
-  return const [];
-}
-
 
   /// Every action a user may schedule (always includes the plain reminder).
   /// Malformed entries are logged and skipped, never fatal.
@@ -47,22 +37,21 @@ class ScheduleService {
     final data = await _guard('GET', '$_base/capabilities', () => api.get('$_base/capabilities'));
     return SchedulableCapability.listFromJson(
       data,
-      onSkip: (item, e) =>
-          debugPrint('[ScheduleService] skipping malformed capability $item: $e'),
+      onSkip: (item, e) => debugPrint('[ScheduleService] skipping malformed capability $item: $e'),
     );
   }
 
   Future<Schedule> create({
     required String title,
     String? body,
-    required String kind,             // one_shot | cron | interval
-    DateTime? fireAt,                 // UTC for one_shot
+    required String kind, // one_shot | cron | interval
+    DateTime? fireAt, // UTC for one_shot
     String? cron,
     int? intervalSeconds,
     String timezone = 'UTC',
     String capability = kReminderCapability,
     String catchUp = 'once',
-    int? misfireGraceSeconds,         // null = a missed run never expires
+    int? misfireGraceSeconds, // null = a missed run never expires
     String? targetDeviceId,
     Map<String, dynamic>? parameters, // plugin-action parameters; default = the reminder text
   }) async {
@@ -100,7 +89,7 @@ class ScheduleService {
     Map<String, dynamic>? parameters,
     String? catchUp,
     int? misfireGraceSeconds,
-    bool clearMisfireGrace = false,  // explicit null: "no limit"
+    bool clearMisfireGrace = false, // explicit null: "no limit"
     String? targetDeviceId,
     bool? enabled,
   }) async {
@@ -115,8 +104,7 @@ class ScheduleService {
       'capability': ?capability,
       'parameters': ?parameters,
       'catch_up': ?catchUp,
-      if (clearMisfireGrace) 'misfire_grace_seconds': null
-      else 'misfire_grace_seconds': ?misfireGraceSeconds,
+      if (clearMisfireGrace) 'misfire_grace_seconds': null else 'misfire_grace_seconds': ?misfireGraceSeconds,
       'target_device_id': ?targetDeviceId,
       'enabled': ?enabled,
     };
@@ -127,8 +115,7 @@ class ScheduleService {
   /// Standing approval for the schedule to run on its own for [days] (1–90).
   /// Only ever called from an explicit user confirmation.
   Future<Schedule> approve(String id, {int days = 30}) async {
-    final data = await _guard(
-        'POST', '$_base/$id/consent', () => api.post('$_base/$id/consent', {'days': days}));
+    final data = await _guard('POST', '$_base/$id/consent', () => api.post('$_base/$id/consent', {'days': days}));
     return _schedule(data);
   }
 
@@ -137,8 +124,7 @@ class ScheduleService {
     return _schedule(data);
   }
 
-  Schedule _schedule(dynamic data) =>
-      Schedule.fromJson((data as Map).cast<String, dynamic>());
+  Schedule _schedule(dynamic data) => Schedule.fromJson((data as Map).cast<String, dynamic>());
 
   /// Runs [call]; logs any failure (method, path, status, body, stack) with debugPrint and
   /// turns a 422 into a typed [ScheduleValidationException].
@@ -158,8 +144,7 @@ class ScheduleService {
   }
 
   Future<Schedule> setEnabled(String id, bool enabled) async {
-    final data = await _guard(
-        'PATCH', '$_base/$id', () => api.patch('$_base/$id', {'enabled': enabled}));
+    final data = await _guard('PATCH', '$_base/$id', () => api.patch('$_base/$id', {'enabled': enabled}));
     return _schedule(data);
   }
 

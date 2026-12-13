@@ -13,25 +13,18 @@ class NotificationService {
       requestSoundPermission: true,
       requestBadgePermission: true,
     );
-    const linux = LinuxInitializationSettings(
-      defaultActionName: 'Open',
-    );
+    const linux = LinuxInitializationSettings(defaultActionName: 'Open');
     await _plugin.initialize(
       settings: const InitializationSettings(android: android, iOS: ios, linux: linux),
     );
     // Ask permission on Android 13+
     await _plugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
         ?.requestNotificationsPermission();
     _ready = true;
   }
 
-  static Future<void> show({
-    required String title,
-    required String body,
-    int id = 0,
-  }) async {
+  static Future<void> show({required String title, required String body, int id = 0}) async {
     await init();
     const details = NotificationDetails(
       android: AndroidNotificationDetails(
@@ -42,15 +35,8 @@ class NotificationService {
         priority: Priority.high,
       ),
       iOS: DarwinNotificationDetails(),
-      linux: LinuxNotificationDetails(
-        urgency: LinuxNotificationUrgency.normal,
-      ),
+      linux: LinuxNotificationDetails(urgency: LinuxNotificationUrgency.normal),
     );
-    await _plugin.show(
-      id: id,
-      title: title,
-      body: body,
-      notificationDetails: details,
-    );
+    await _plugin.show(id: id, title: title, body: body, notificationDetails: details);
   }
 }

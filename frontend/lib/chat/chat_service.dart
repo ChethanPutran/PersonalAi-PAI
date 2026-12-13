@@ -9,7 +9,7 @@ import 'sse_client.dart';
 
 class ChatService {
   final ApiClient api;
-  String? _sessionId; 
+  String? _sessionId;
 
   ChatService(this.api);
 
@@ -18,22 +18,22 @@ class ChatService {
   /// Per-user key. `auth.userId` is stable across restarts, so a
   /// returning user gets their previous session back, and switching
   /// users doesn't hand them someone else's session id.
-  String get _sessionKey =>
-      'chat_session_id_${api.auth?.userId ?? "anon"}';
-
+  String get _sessionKey => 'chat_session_id_${api.auth?.userId ?? "anon"}';
 
   Future<void> setSessionId(String? id) async {
     _sessionId = id;
     await _persistSession();
   }
+
   Future<void> restoreSession() async {
     final prefs = await SharedPreferences.getInstance();
     _sessionId = prefs.getString(_sessionKey);
   }
+
   Future<void> clearSession() async {
-  _sessionId = null;
-  await _persistSession();
-}
+    _sessionId = null;
+    await _persistSession();
+  }
 
   Future<void> _persistSession() async {
     final prefs = await SharedPreferences.getInstance();
@@ -43,7 +43,6 @@ class ChatService {
       await prefs.remove(_sessionKey);
     }
   }
-
 
   /// Streams the reply token-by-token (`POST /chat/stream`, SSE).
   ///
@@ -61,10 +60,7 @@ class ChatService {
     final sse = client ?? SseClient();
     final events = sse.post(
       api.urlFor('/chat/stream'),
-      headers: {
-        ...api.authHeaders,
-        'Idempotency-Key': ?idempotencyKey,
-      },
+      headers: {...api.authHeaders, 'Idempotency-Key': ?idempotencyKey},
       body: {
         'device_id': deviceId,
         'message': message,
@@ -90,26 +86,20 @@ class ChatService {
     String? idempotencyKey,
     List<String> attachments = const [],
   }) async {
-    final result = await api.post(
-      '/chat',
-      {
-        'device_id': deviceId,
-        'message': message,
-        'mode': mode,
-        if (_sessionId != null) 'session_id': _sessionId,
-        if (attachments.isNotEmpty) 'attachments': attachments,
-      },
-      headers: idempotencyKey == null
-          ? null
-          : {'Idempotency-Key': idempotencyKey},
-    );
+    final result = await api.post('/chat', {
+      'device_id': deviceId,
+      'message': message,
+      'mode': mode,
+      if (_sessionId != null) 'session_id': _sessionId,
+      if (attachments.isNotEmpty) 'attachments': attachments,
+    }, headers: idempotencyKey == null ? null : {'Idempotency-Key': idempotencyKey});
 
     // If this was /new, adopt the new session id.
     final sid = result['session_id']?.toString();
     if (sid != null && sid.isNotEmpty) await setSessionId(sid);
     return ChatResponse.fromJson(result);
-
   }
+
   /// The slash commands for the "/" menu (plus the app's own `/new`). Empty when the server cannot be reached.
   Future<List<SlashCommand>> listSlashCommands() async {
     final out = <SlashCommand>[];
@@ -144,7 +134,6 @@ class ChatService {
   Future<void> deleteSession(String id) async {
     await api.delete('/chat/sessions/$id');
   }
-
 
   Future<void> startNewSession() async {
     // A new chat has no session yet; the id is picked when the first message is sent

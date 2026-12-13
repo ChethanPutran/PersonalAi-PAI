@@ -83,8 +83,7 @@ class ParamBinding {
   Map<String, dynamic> toJson() => {'mode': mode.name, 'keys': keys};
 
   @override
-  bool operator ==(Object other) =>
-      other is ParamBinding && other.mode == mode && listEquals(other.keys, keys);
+  bool operator ==(Object other) => other is ParamBinding && other.mode == mode && listEquals(other.keys, keys);
 
   @override
   int get hashCode => Object.hash(mode, Object.hashAll(keys));
@@ -184,59 +183,60 @@ class ConfirmationRequest {
       pluginId: json['plugin_id']?.toString(),
       deviceId: json['device_id']?.toString(),
       risk: ConfirmationRisk.fromWire(json['risk']),
-      parametersSummary:
-          rawParams is List ? rawParams.map(ParamSummary.fromJson).toList() : const [],
+      parametersSummary: rawParams is List ? rawParams.map(ParamSummary.fromJson).toList() : const [],
       allowedScopes: scopes,
       canBindParams: json['can_bind_params'] == true,
       defaultBinding: ParamBinding.fromJson(json['default_binding']),
       requiredBindingKeys: [
         for (final k in (json['required_binding_keys'] is List ? json['required_binding_keys'] as List : const []))
-          k.toString()
+          k.toString(),
       ],
       reason: (reason == null || reason.isEmpty) ? null : reason,
       agentTools: [
-        for (final t in (json['agent_tools'] is List ? json['agent_tools'] as List : const [])) t.toString()
+        for (final t in (json['agent_tools'] is List ? json['agent_tools'] as List : const [])) t.toString(),
       ],
-      requestedByDevice: (json['requested_by_device']?.toString().isEmpty ?? true) ? null : json['requested_by_device'].toString(),
+      requestedByDevice: (json['requested_by_device']?.toString().isEmpty ?? true)
+          ? null
+          : json['requested_by_device'].toString(),
     );
   }
 
   /// Same request, restricted to a subset of scopes (the local-tester path offers only
   /// once/session). "once" is always kept.
   ConfirmationRequest restrictedTo(Set<ConfirmationScope> allowed) => ConfirmationRequest(
-        capability: capability,
-        pluginId: pluginId,
-        deviceId: deviceId,
-        deviceName: deviceName,
-        risk: risk,
-        parametersSummary: parametersSummary,
-        allowedScopes: [
-          for (final s in allowedScopes)
-            if (s == ConfirmationScope.once || allowed.contains(s)) s
-        ],
-        canBindParams: canBindParams,
-        defaultBinding: defaultBinding,
-        requiredBindingKeys: requiredBindingKeys,
-        reason: reason,
-        agentTools: agentTools,
-        requestedByDevice: requestedByDevice,
-      );
+    capability: capability,
+    pluginId: pluginId,
+    deviceId: deviceId,
+    deviceName: deviceName,
+    risk: risk,
+    parametersSummary: parametersSummary,
+    allowedScopes: [
+      for (final s in allowedScopes)
+        if (s == ConfirmationScope.once || allowed.contains(s)) s,
+    ],
+    canBindParams: canBindParams,
+    defaultBinding: defaultBinding,
+    requiredBindingKeys: requiredBindingKeys,
+    reason: reason,
+    agentTools: agentTools,
+    requestedByDevice: requestedByDevice,
+  );
 
   ConfirmationRequest withDeviceName(String? name) => ConfirmationRequest(
-        capability: capability,
-        pluginId: pluginId,
-        deviceId: deviceId,
-        deviceName: name ?? deviceName,
-        risk: risk,
-        parametersSummary: parametersSummary,
-        allowedScopes: allowedScopes,
-        canBindParams: canBindParams,
-        defaultBinding: defaultBinding,
-        requiredBindingKeys: requiredBindingKeys,
-        reason: reason,
-        agentTools: agentTools,
-        requestedByDevice: requestedByDevice,
-      );
+    capability: capability,
+    pluginId: pluginId,
+    deviceId: deviceId,
+    deviceName: name ?? deviceName,
+    risk: risk,
+    parametersSummary: parametersSummary,
+    allowedScopes: allowedScopes,
+    canBindParams: canBindParams,
+    defaultBinding: defaultBinding,
+    requiredBindingKeys: requiredBindingKeys,
+    reason: reason,
+    agentTools: agentTools,
+    requestedByDevice: requestedByDevice,
+  );
 
   /// Builds a request from a bare parameters map (legacy chat events that carry no
   /// `confirmation` block): "once" only, nothing is bindable.
@@ -244,15 +244,11 @@ class ConfirmationRequest {
     required String capability,
     required Map<String, dynamic> parameters,
     String? reason,
-  }) =>
-      ConfirmationRequest(
-        capability: capability,
-        parametersSummary: [
-          for (final e in parameters.entries)
-            ParamSummary(name: e.key, valuePreview: _preview(e.value)),
-        ],
-        reason: (reason == null || reason.isEmpty) ? null : reason,
-      );
+  }) => ConfirmationRequest(
+    capability: capability,
+    parametersSummary: [for (final e in parameters.entries) ParamSummary(name: e.key, valuePreview: _preview(e.value))],
+    reason: (reason == null || reason.isEmpty) ? null : reason,
+  );
 
   static String _preview(Object? v) {
     final s = v is String ? v : v.toString();
@@ -270,21 +266,15 @@ const int kDefaultAlwaysAllowDays = 90;
 
 @immutable
 class ConfirmationDecision {
-  const ConfirmationDecision.once()
-      : scope = ConfirmationScope.once,
-        binding = null,
-        agentTools = false,
-        days = null;
+  const ConfirmationDecision.once() : scope = ConfirmationScope.once, binding = null, agentTools = false, days = null;
 
   const ConfirmationDecision.session({this.binding = ParamBinding.exact, this.agentTools = false})
-      : scope = ConfirmationScope.session,
-        days = null;
+    : scope = ConfirmationScope.session,
+      days = null;
 
-  const ConfirmationDecision.always({
-    this.binding = ParamBinding.exact,
-    this.days = kDefaultAlwaysAllowDays,
-  })  : scope = ConfirmationScope.always,
-        agentTools = false;
+  const ConfirmationDecision.always({this.binding = ParamBinding.exact, this.days = kDefaultAlwaysAllowDays})
+    : scope = ConfirmationScope.always,
+      agentTools = false;
 
   final ConfirmationScope scope;
   final ParamBinding? binding;
@@ -296,11 +286,11 @@ class ConfirmationDecision {
   /// Body of POST /tasks/{id}/confirm. `binding` only appears for session/always grants
   /// (when the server said parameters can be bound); `days` only for "always".
   Map<String, dynamic> toBody() => {
-        'scope': scope.name,
-        if (scope != ConfirmationScope.once && binding != null) 'binding': binding!.toJson(),
-        if (scope == ConfirmationScope.always && days != null) 'days': days,
-        if (scope == ConfirmationScope.session && agentTools) 'agent_tools': true,
-      };
+    'scope': scope.name,
+    if (scope != ConfirmationScope.once && binding != null) 'binding': binding!.toJson(),
+    if (scope == ConfirmationScope.always && days != null) 'days': days,
+    if (scope == ConfirmationScope.session && agentTools) 'agent_tools': true,
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -394,16 +384,13 @@ class ConsentGrant {
 
   /// "exact params: path=/tmp/x" / "keys: path, name" / "any params"
   String get bindingSummary => switch (binding.mode) {
-        BindingMode.any => 'any params',
-        BindingMode.keys =>
-          binding.keys.isEmpty ? 'keys: (none)' : 'keys: ${binding.keys.join(', ')}',
-        BindingMode.exact => (paramsPreview == null || paramsPreview!.isEmpty)
-            ? 'exact params'
-            : 'exact params: $paramsPreview',
-      };
+    BindingMode.any => 'any params',
+    BindingMode.keys => binding.keys.isEmpty ? 'keys: (none)' : 'keys: ${binding.keys.join(', ')}',
+    BindingMode.exact =>
+      (paramsPreview == null || paramsPreview!.isEmpty) ? 'exact params' : 'exact params: $paramsPreview',
+  };
 
-  static DateTime? _date(Object? raw) =>
-      raw == null ? null : DateTime.tryParse(raw.toString());
+  static DateTime? _date(Object? raw) => raw == null ? null : DateTime.tryParse(raw.toString());
 
   static int _int(Object? raw) => raw is int ? raw : int.tryParse('${raw ?? ''}') ?? 0;
 
@@ -432,21 +419,21 @@ class ConsentGrant {
   }
 
   ConsentGrant withDeviceName(String? name) => ConsentGrant(
-        id: id,
-        scope: scope,
-        capability: capability,
-        pluginId: pluginId,
-        deviceId: deviceId,
-        deviceName: name ?? deviceName,
-        binding: binding,
-        paramsPreview: paramsPreview,
-        sessionId: sessionId,
-        createdAt: createdAt,
-        expiresAt: expiresAt,
-        lastUsedAt: lastUsedAt,
-        useCount: useCount,
-        risk: risk,
-      );
+    id: id,
+    scope: scope,
+    capability: capability,
+    pluginId: pluginId,
+    deviceId: deviceId,
+    deviceName: name ?? deviceName,
+    binding: binding,
+    paramsPreview: paramsPreview,
+    sessionId: sessionId,
+    createdAt: createdAt,
+    expiresAt: expiresAt,
+    lastUsedAt: lastUsedAt,
+    useCount: useCount,
+    risk: risk,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -477,24 +464,18 @@ class PreflightResult {
 
   factory PreflightResult.fromJson(Object? json) {
     if (json is! Map) {
-      return const PreflightResult(
-        decision: PreflightDecision.deny,
-        reason: 'The server sent an unreadable answer.',
-      );
+      return const PreflightResult(decision: PreflightDecision.deny, reason: 'The server sent an unreadable answer.');
     }
     return PreflightResult(
       decision: PreflightDecision.fromWire(json['decision']),
       reason: json['reason']?.toString(),
-      confirmation: json['confirmation'] is Map
-          ? ConfirmationRequest.fromJson(json['confirmation'])
-          : null,
+      confirmation: json['confirmation'] is Map ? ConfirmationRequest.fromJson(json['confirmation']) : null,
     );
   }
 }
 
 /// Task states the tester treats as "finished".
-bool isTerminalTaskStatus(String? status) =>
-    status == 'completed' || status == 'failed' || status == 'cancelled';
+bool isTerminalTaskStatus(String? status) => status == 'completed' || status == 'failed' || status == 'cancelled';
 
 /// Outcome of POST /devices/{id}/invoke.
 @immutable

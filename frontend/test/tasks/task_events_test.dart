@@ -16,7 +16,8 @@ List<SseEvent> parse(String wire) => SseParser().add(wire);
 void main() {
   group('SSE frame -> typed event', () {
     test('a task frame becomes TaskUpdated with the whole task and its seq', () {
-      final wire = 'id: 12\nevent: task.started\ndata: '
+      final wire =
+          'id: 12\nevent: task.started\ndata: '
           '${jsonEncode(eventJson(mk('a', status: TaskStatus.running), seq: 12, event: 'task.started'))}\n\n';
       final p = parseTaskStreamFrame(parse(wire).single);
       final e = p.event as TaskUpdated;
@@ -31,7 +32,8 @@ void main() {
       // SSE joins data lines with "\n"; JSON tolerates the whitespace only between tokens, so the
       // split must land there — split at a comma boundary to be a valid multi-line payload.
       final commaAt = json.indexOf(',');
-      final good = 'id: 3\nevent: task.created\ndata: ${json.substring(0, commaAt + 1)}\n'
+      final good =
+          'id: 3\nevent: task.created\ndata: ${json.substring(0, commaAt + 1)}\n'
           'data: ${json.substring(commaAt + 1)}\n\n';
       expect(parseTaskStreamFrame(parse(good).single).event, isA<TaskUpdated>());
       // a split inside a string literal is invalid JSON → ignored, never thrown
@@ -45,8 +47,7 @@ void main() {
     test('ready, resync carry their sequence numbers', () {
       final ready = parseTaskStreamFrame(parse('event: ready\ndata: {"latest_seq": 41}\n\n').single);
       expect((ready.event as TaskStreamReady).latestSeq, 41);
-      final resync = parseTaskStreamFrame(
-          parse('event: resync\ndata: {"reason":"gap","latest_seq":90}\n\n').single);
+      final resync = parseTaskStreamFrame(parse('event: resync\ndata: {"reason":"gap","latest_seq":90}\n\n').single);
       final r = resync.event as TaskStreamResync;
       expect((r.reason, r.latestSeq), ('gap', 90));
       expect(resync.seq, 90);
@@ -97,15 +98,19 @@ void main() {
   });
 
   group('Task control flags (contract B)', () {
-    Map<String, dynamic> json(Map<String, dynamic> extra) =>
-        {'id': 'x', 'title': 't', 'status': 'running', ...extra};
+    Map<String, dynamic> json(Map<String, dynamic> extra) => {'id': 'x', 'title': 't', 'status': 'running', ...extra};
 
     test('parsed from the server', () {
-      final t = Task.fromJson(json({
-        'controls': {'pause': false, 'cancel': 'best_effort'},
-        'can_pause': false, 'can_resume': false, 'can_cancel': true,
-        'cancel_outcome': 'abandoned', 'control_blocked_reason': 'Atomic call',
-      }));
+      final t = Task.fromJson(
+        json({
+          'controls': {'pause': false, 'cancel': 'best_effort'},
+          'can_pause': false,
+          'can_resume': false,
+          'can_cancel': true,
+          'cancel_outcome': 'abandoned',
+          'control_blocked_reason': 'Atomic call',
+        }),
+      );
       expect((t.canPause, t.canResume, t.canCancel), (false, false, true));
       expect(t.controls!.cancel, TaskCancelMode.bestEffort);
       expect(t.cancelOutcome, TaskCancelOutcome.abandoned);
@@ -121,19 +126,25 @@ void main() {
     });
 
     test('unknown values are tolerated', () {
-      final t = Task.fromJson(json({
-        'controls': {'pause': true, 'cancel': 'quantum'},
-        'cancel_outcome': 'who-knows',
-      }));
+      final t = Task.fromJson(
+        json({
+          'controls': {'pause': true, 'cancel': 'quantum'},
+          'cancel_outcome': 'who-knows',
+        }),
+      );
       expect(t.controls!.cancel, TaskCancelMode.bestEffort);
       expect(t.cancelOutcome, isNull);
     });
 
     test('toJson round-trips the flags', () {
-      final t = Task.fromJson(json({
-        'can_pause': false, 'can_cancel': true, 'cancel_outcome': 'not_started',
-        'controls': {'pause': false, 'cancel': 'none'},
-      }));
+      final t = Task.fromJson(
+        json({
+          'can_pause': false,
+          'can_cancel': true,
+          'cancel_outcome': 'not_started',
+          'controls': {'pause': false, 'cancel': 'none'},
+        }),
+      );
       final again = Task.fromJson(t.toJson());
       expect((again.canPause, again.canCancel, again.cancelOutcome), (false, true, TaskCancelOutcome.notStarted));
       expect(again.controls!.cancel, TaskCancelMode.none);
@@ -142,8 +153,9 @@ void main() {
 
   group('TaskService control errors (HTTP 409)', () {
     Future<Object?> call(int status, Object body) async {
-      final mock = MockClient((_) async => http.Response(jsonEncode(body), status,
-          headers: {'content-type': 'application/json'}));
+      final mock = MockClient(
+        (_) async => http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'}),
+      );
       Object? thrown;
       await http.runWithClient(() async {
         try {
@@ -156,9 +168,11 @@ void main() {
     }
 
     test('409 becomes TaskControlException with the server message and code', () async {
-      final e = await call(409, {
-        'detail': {'code': 'control_not_supported', 'message': 'This plugin cannot be paused.'}
-      }) as TaskControlException;
+      final e =
+          await call(409, {
+                'detail': {'code': 'control_not_supported', 'message': 'This plugin cannot be paused.'},
+              })
+              as TaskControlException;
       expect((e.code, e.message), ('control_not_supported', 'This plugin cannot be paused.'));
     });
 

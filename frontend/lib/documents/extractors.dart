@@ -35,7 +35,7 @@ String? extractTextSync(String path) {
     if (kTextExtensions.contains(ext)) return _readText(path);
     if (ext == 'docx') return docxText(path);
   } catch (_) {
-    return null;                       // corrupt / unreadable: skip the file, never fail the run
+    return null; // corrupt / unreadable: skip the file, never fail the run
   }
   return null;
 }
@@ -83,23 +83,23 @@ String docxXmlToText(String xml) {
 }
 
 String _unescape(String s) => s.replaceAllMapped(RegExp(r'&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);'), (m) {
-      final e = m[1]!;
-      switch (e) {
-        case 'amp':
-          return '&';
-        case 'lt':
-          return '<';
-        case 'gt':
-          return '>';
-        case 'quot':
-          return '"';
-        case 'apos':
-          return "'";
-      }
-      final code = e.startsWith('#x') ? int.tryParse(e.substring(2), radix: 16) : int.tryParse(e.substring(1));
-      if (code == null || code <= 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return ' ';
-      return String.fromCharCode(code);
-    });
+  final e = m[1]!;
+  switch (e) {
+    case 'amp':
+      return '&';
+    case 'lt':
+      return '<';
+    case 'gt':
+      return '>';
+    case 'quot':
+      return '"';
+    case 'apos':
+      return "'";
+  }
+  final code = e.startsWith('#x') ? int.tryParse(e.substring(2), radix: 16) : int.tryParse(e.substring(1));
+  if (code == null || code <= 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return ' ';
+  return String.fromCharCode(code);
+});
 
 /// Extracts and chunks [path] in a short-lived isolate that is killed after [timeout] (a pathological file
 /// cannot hold the app). Returns null when there is no text, the file is unsupported or the time ran out.

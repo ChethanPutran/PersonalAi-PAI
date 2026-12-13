@@ -26,8 +26,10 @@ class FakeApi extends ApiClient {
   final List<Call> calls = [];
   final Map<String, FutureOr<dynamic> Function(Map<String, dynamic>? body)> routes = {};
 
-  List<Call> where(String method, String pathStart) =>
-      [for (final c in calls) if (c.method == method && c.path.startsWith(pathStart)) c];
+  List<Call> where(String method, String pathStart) => [
+    for (final c in calls)
+      if (c.method == method && c.path.startsWith(pathStart)) c,
+  ];
 
   Future<dynamic> _dispatch(String method, String path, Map<String, dynamic>? body) async {
     calls.add(Call(method, path, body));
@@ -54,12 +56,8 @@ class Unreachable implements Exception {
 }
 
 /// PermissionsService with instant waits so polling tests don't sleep.
-PermissionsService fastService(FakeApi api, {DateTime Function()? clock}) => PermissionsService(
-      api,
-      sessionId: 'app-test',
-      clock: clock,
-      delay: (_) async {},
-    );
+PermissionsService fastService(FakeApi api, {DateTime Function()? clock}) =>
+    PermissionsService(api, sessionId: 'app-test', clock: clock, delay: (_) async {});
 
 Map<String, dynamic> confirmationJson({
   String capability = 'camera.capture',
@@ -69,22 +67,22 @@ Map<String, dynamic> confirmationJson({
   List<Map<String, String>>? params,
   String? reason,
   String? deviceId = 'pixel-8',
-}) =>
-    {
-      'capability': capability,
-      'plugin_id': 'camera',
-      'device_id': deviceId,
-      'risk': risk,
-      'parameters_summary': params ??
-          [
-            {'name': 'camera', 'value_preview': 'front'},
-            {'name': 'flash', 'value_preview': 'false'},
-          ],
-      'allowed_scopes': scopes,
-      'can_bind_params': canBind,
-      'default_binding': {'mode': 'exact', 'keys': []},
-      'reason': reason,
-    };
+}) => {
+  'capability': capability,
+  'plugin_id': 'camera',
+  'device_id': deviceId,
+  'risk': risk,
+  'parameters_summary':
+      params ??
+      [
+        {'name': 'camera', 'value_preview': 'front'},
+        {'name': 'flash', 'value_preview': 'false'},
+      ],
+  'allowed_scopes': scopes,
+  'can_bind_params': canBind,
+  'default_binding': {'mode': 'exact', 'keys': []},
+  'reason': reason,
+};
 
 ConfirmationRequest sampleRequest({
   String risk = 'medium',
@@ -92,10 +90,9 @@ ConfirmationRequest sampleRequest({
   bool canBind = true,
   List<Map<String, String>>? params,
   String? reason = 'Takes a photo with the front camera.',
-}) =>
-    ConfirmationRequest.fromJson(confirmationJson(
-        risk: risk, scopes: scopes, canBind: canBind, params: params, reason: reason))
-        .withDeviceName('Pixel 8');
+}) => ConfirmationRequest.fromJson(
+  confirmationJson(risk: risk, scopes: scopes, canBind: canBind, params: params, reason: reason),
+).withDeviceName('Pixel 8');
 
 // ---- plugin tester fakes ----------------------------------------------------------------
 
@@ -122,10 +119,7 @@ class FakeDispatcher implements CapabilityDispatcher {
   final List<Map<String, dynamic>> invoked = [];
   Map<String, dynamic> response = {'path': '/sdcard/photo.jpg'};
   @override
-  Future<Map<String, dynamic>> invoke({
-    required String capability,
-    required Map<String, dynamic> parameters,
-  }) async {
+  Future<Map<String, dynamic>> invoke({required String capability, required Map<String, dynamic> parameters}) async {
     invoked.add({'capability': capability, 'parameters': parameters});
     return response;
   }

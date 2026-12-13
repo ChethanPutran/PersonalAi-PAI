@@ -24,19 +24,14 @@ class Timing {
   final String cron; // customCron only
   final int? intervalSeconds; // keepInterval only
 
-  const Timing({
-    required this.repeat,
-    required this.fireAt,
-    this.cron = '0 9 * * *',
-    this.intervalSeconds,
-  });
+  const Timing({required this.repeat, required this.fireAt, this.cron = '0 9 * * *', this.intervalSeconds});
 
   Timing copyWith({RepeatChoice? repeat, DateTime? fireAt, String? cron}) => Timing(
-        repeat: repeat ?? this.repeat,
-        fireAt: fireAt ?? this.fireAt,
-        cron: cron ?? this.cron,
-        intervalSeconds: intervalSeconds,
-      );
+    repeat: repeat ?? this.repeat,
+    fireAt: fireAt ?? this.fireAt,
+    cron: cron ?? this.cron,
+    intervalSeconds: intervalSeconds,
+  );
 }
 
 /// What the backend receives for a [Timing].
@@ -104,28 +99,35 @@ Timing decodeTiming(Schedule s, {DateTime? now}) {
   }
   if ((m = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* ([0-6])$').firstMatch(cron)) != null) {
     return Timing(
-        repeat: RepeatChoice.weekly,
-        fireAt: at(int.parse(m!.group(2)!), int.parse(m.group(1)!), weekday: int.parse(m.group(3)!)));
+      repeat: RepeatChoice.weekly,
+      fireAt: at(int.parse(m!.group(2)!), int.parse(m.group(1)!), weekday: int.parse(m.group(3)!)),
+    );
   }
   if ((m = RegExp(r'^(\d{1,2}) (\d{1,2}) (\d{1,2}) \* \*$').firstMatch(cron)) != null) {
     return Timing(
-        repeat: RepeatChoice.monthly,
-        fireAt: at(int.parse(m!.group(2)!), int.parse(m.group(1)!), day: int.parse(m.group(3)!)));
+      repeat: RepeatChoice.monthly,
+      fireAt: at(int.parse(m!.group(2)!), int.parse(m.group(1)!), day: int.parse(m.group(3)!)),
+    );
   }
   if ((m = RegExp(r'^(\d{1,2}) (\d{1,2}) (\d{1,2}) (\d{1,2}) \*$').firstMatch(cron)) != null) {
     return Timing(
-        repeat: RepeatChoice.yearly,
-        fireAt: at(int.parse(m!.group(2)!), int.parse(m.group(1)!),
-            day: int.parse(m.group(3)!), month: int.parse(m.group(4)!)));
+      repeat: RepeatChoice.yearly,
+      fireAt: at(
+        int.parse(m!.group(2)!),
+        int.parse(m.group(1)!),
+        day: int.parse(m.group(3)!),
+        month: int.parse(m.group(4)!),
+      ),
+    );
   }
   return Timing(
-      repeat: RepeatChoice.customCron,
-      fireAt: base.add(const Duration(hours: 1)),
-      cron: cron.isEmpty ? '0 9 * * *' : cron);
+    repeat: RepeatChoice.customCron,
+    fireAt: base.add(const Duration(hours: 1)),
+    cron: cron.isEmpty ? '0 9 * * *' : cron,
+  );
 }
 
-String _hhmm(DateTime d) =>
-    '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+String _hhmm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];

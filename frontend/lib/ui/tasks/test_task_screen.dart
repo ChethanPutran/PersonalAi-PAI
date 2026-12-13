@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -14,11 +13,7 @@ class TestTaskScreen extends StatefulWidget {
   final PluginManager pluginManager;
   final LocalTaskRunner runner;
 
-  const TestTaskScreen({
-    super.key,
-    required this.pluginManager,
-    required this.runner,
-  });
+  const TestTaskScreen({super.key, required this.pluginManager, required this.runner});
 
   @override
   State<TestTaskScreen> createState() => _TestTaskScreenState();
@@ -55,10 +50,7 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
       if (devicePlugin == null) continue;
 
       for (final capability in devicePlugin.capabilities) {
-        out.add((
-          pluginName: plugin.name,
-          cap: capability,
-        ));
+        out.add((pluginName: plugin.name, cap: capability));
       }
     }
 
@@ -74,9 +66,7 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
     try {
       final raw = _paramsController.text.trim();
 
-      params = raw.isEmpty
-          ? {}
-          : (jsonDecode(raw) as Map).cast<String, dynamic>();
+      params = raw.isEmpty ? {} : (jsonDecode(raw) as Map).cast<String, dynamic>();
 
       setState(() => _paramsError = null);
     } catch (e) {
@@ -84,10 +74,7 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
       return;
     }
 
-    widget.runner.enqueue(
-      capability: selected.id,
-      parameters: params,
-    );
+    widget.runner.enqueue(capability: selected.id, parameters: params);
   }
 
   @override
@@ -107,10 +94,7 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
         children: [
           // Rebuild the composer when plugins are installed,
           // uninstalled, enabled, or disabled.
-          AnimatedBuilder(
-            animation: widget.pluginManager,
-            builder: (context, _) => _buildComposer(),
-          ),
+          AnimatedBuilder(animation: widget.pluginManager, builder: (context, _) => _buildComposer()),
           const Divider(height: 1),
           Expanded(child: _buildTaskList()),
         ],
@@ -123,10 +107,7 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
 
     // The previously selected capability might have disappeared
     // because its plugin was disabled or uninstalled.
-    final selected = caps
-        .where((entry) => entry.cap.id == _selected?.id)
-        .map((entry) => entry.cap)
-        .firstOrNull;
+    final selected = caps.where((entry) => entry.cap.id == _selected?.id).map((entry) => entry.cap).firstOrNull;
 
     if (selected == null && _selected != null) {
       _selected = null;
@@ -147,24 +128,17 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
             )
           else
             DropdownButtonFormField<PluginCapability>(
-              key: ValueKey(selected),          // a changed selection rebuilds the field (initialValue is read once)
+              key: ValueKey(selected), // a changed selection rebuilds the field (initialValue is read once)
               initialValue: selected,
               isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Capability',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
+              decoration: const InputDecoration(labelText: 'Capability', border: OutlineInputBorder(), isDense: true),
               items: caps
                   .map(
                     (entry) => DropdownMenuItem(
                       value: entry.cap,
                       child: Text(
                         '${entry.cap.id}  ·  ${entry.pluginName}',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontFamily: 'monospace',
-                        ),
+                        style: const TextStyle(fontSize: 13, fontFamily: 'monospace'),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -184,10 +158,7 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
               errorText: _paramsError,
             ),
             maxLines: 2,
-            style: const TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 12,
-            ),
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
           ),
           const SizedBox(height: 8),
           ElevatedButton.icon(
@@ -219,10 +190,7 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
           );
         }
 
-        return ListView.builder(
-          itemCount: tasks.length,
-          itemBuilder: (_, i) => _buildTaskTile(tasks[i]),
-        );
+        return ListView.builder(itemCount: tasks.length, itemBuilder: (_, i) => _buildTaskTile(tasks[i]));
       },
     );
   }
@@ -236,17 +204,8 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: ExpansionTile(
         leading: _statusIcon(task.status),
-        title: Text(
-          task.capability,
-          style: const TextStyle(
-            fontSize: 13,
-            fontFamily: 'monospace',
-          ),
-        ),
-        subtitle: Text(
-          '${_statusLabel(task.status)} · ${_elapsed(task)}',
-          style: const TextStyle(fontSize: 11),
-        ),
+        title: Text(task.capability, style: const TextStyle(fontSize: 13, fontFamily: 'monospace')),
+        subtitle: Text('${_statusLabel(task.status)} · ${_elapsed(task)}', style: const TextStyle(fontSize: 11)),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -271,39 +230,24 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
           ],
         ),
         children: [
-          if (task.parameters.isNotEmpty)
-            _kv('Parameters', task.parameters),
-          if (task.result != null)
-            _kv('Result', task.result!),
-          if (task.error != null)
-            _kv('Error', task.error!),
-          if (running)
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: LinearProgressIndicator(),
-            ),
+          if (task.parameters.isNotEmpty) _kv('Parameters', task.parameters),
+          if (task.result != null) _kv('Result', task.result!),
+          if (task.error != null) _kv('Error', task.error!),
+          if (running) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
         ],
       ),
     );
   }
 
   Widget _kv(String label, dynamic value) {
-    final text = value is String
-        ? value
-        : const JsonEncoder.withIndent('  ').convert(value);
+    final text = value is String ? value : const JsonEncoder.withIndent('  ').convert(value);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 12,
-            ),
-          ),
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
           const SizedBox(height: 4),
           Container(
             width: double.infinity,
@@ -313,13 +257,7 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: context.pai.line),
             ),
-            child: SelectableText(
-              text,
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 11,
-              ),
-            ),
+            child: SelectableText(text, style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
           ),
         ],
       ),
@@ -331,11 +269,7 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
       case LocalTaskStatus.pending:
         return const Icon(Icons.schedule, color: PaiColors.amber);
       case LocalTaskStatus.running:
-        return const SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        );
+        return const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2));
       case LocalTaskStatus.paused:
         return const Icon(Icons.pause_circle, color: PaiColors.cyan);
       case LocalTaskStatus.completed:

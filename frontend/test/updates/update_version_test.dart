@@ -5,8 +5,17 @@ void main() {
   group('parseVersion', () {
     test('accepts the forms used in tags', () {
       for (final v in [
-        '1.3.0', 'v1.3.0', '1.3.0-beta.1', '1.3.0rc2', '1.3.0-dev.20261204', '1.3.0a1', '1.3.0.dev4',
-        '1.3.0b1.dev3', '1.2.0.post1', '1!2.0', '1.0+local.1',
+        '1.3.0',
+        'v1.3.0',
+        '1.3.0-beta.1',
+        '1.3.0rc2',
+        '1.3.0-dev.20261204',
+        '1.3.0a1',
+        '1.3.0.dev4',
+        '1.3.0b1.dev3',
+        '1.2.0.post1',
+        '1!2.0',
+        '1.0+local.1',
       ]) {
         expect(parseVersion(v), isNotNull, reason: v);
       }

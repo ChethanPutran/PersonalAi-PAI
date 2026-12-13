@@ -29,8 +29,8 @@ class InstallResult {
       s == 'success'
           ? InstallStatus.success
           : s == 'pending_user_action'
-              ? InstallStatus.pendingUserAction
-              : InstallStatus.failure,
+          ? InstallStatus.pendingUserAction
+          : InstallStatus.failure,
       m['message']?.toString() ?? '',
       m['code']?.toString(),
     );

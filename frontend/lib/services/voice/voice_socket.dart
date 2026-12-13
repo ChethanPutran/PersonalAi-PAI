@@ -50,12 +50,8 @@ VoiceTransportFactory voiceTransportFor(ApiClient api) {
     if (token == null || token.isEmpty) {
       throw StateError('Not signed in: no auth token for the voice stream');
     }
-    final wsBase = api.baseUrl
-        .replaceFirst('http://', 'ws://')
-        .replaceFirst('https://', 'wss://');
-    final url = Uri.parse(
-      '$wsBase${api.apiPrefix}/voice/stream?token=${Uri.encodeComponent(token)}',
-    );
+    final wsBase = api.baseUrl.replaceFirst('http://', 'ws://').replaceFirst('https://', 'wss://');
+    final url = Uri.parse('$wsBase${api.apiPrefix}/voice/stream?token=${Uri.encodeComponent(token)}');
     return WebSocketVoiceTransport.connect(url);
   };
 }
@@ -97,12 +93,12 @@ class VoiceSocket {
     Duration initialBackoff = const Duration(seconds: 1),
     Duration maxBackoff = const Duration(seconds: 15),
     int maxAttempts = 6,
-  })  : _factory = factory,
-        _start = start,
-        _initialBackoff = initialBackoff,
-        _maxBackoff = maxBackoff,
-        _maxAttempts = maxAttempts,
-        _backoff = initialBackoff;
+  }) : _factory = factory,
+       _start = start,
+       _initialBackoff = initialBackoff,
+       _maxBackoff = maxBackoff,
+       _maxAttempts = maxAttempts,
+       _backoff = initialBackoff;
 
   Stream<VoiceServerEvent> get events => _events.stream;
   Stream<Uint8List> get audio => _audio.stream;
@@ -137,10 +133,7 @@ class VoiceSocket {
         onDone: _onDropped,
         cancelOnError: true,
       );
-      t.sendText((_chatSessionId == null
-              ? _start
-              : _start.copyWith(sessionId: _chatSessionId))
-          .encode());
+      t.sendText((_chatSessionId == null ? _start : _start.copyWith(sessionId: _chatSessionId)).encode());
       _setState(VoiceConnection.connected);
       _attempts = 0;
       _backoff = _initialBackoff;
@@ -187,11 +180,7 @@ class VoiceSocket {
       _terminal = true;
       _setState(VoiceConnection.closed);
       if (!_events.isClosed) {
-        _events.add(VoiceError(
-          code: 'auth',
-          message: 'Voice session rejected (code $code)',
-          fatal: true,
-        ));
+        _events.add(VoiceError(code: 'auth', message: 'Voice session rejected (code $code)', fatal: true));
       }
       return;
     }
@@ -204,21 +193,16 @@ class VoiceSocket {
       _terminal = true;
       _setState(VoiceConnection.closed);
       if (!_events.isClosed) {
-        _events.add(const VoiceError(
-          code: 'connection_lost',
-          message: 'Lost connection to the assistant',
-          fatal: true,
-        ));
+        _events.add(
+          const VoiceError(code: 'connection_lost', message: 'Lost connection to the assistant', fatal: true),
+        );
       }
       return;
     }
     _setState(VoiceConnection.reconnecting);
     _retry?.cancel();
     _retry = Timer(_backoff, () {
-      _backoff = Duration(
-        milliseconds:
-            (_backoff.inMilliseconds * 2).clamp(0, _maxBackoff.inMilliseconds),
-      );
+      _backoff = Duration(milliseconds: (_backoff.inMilliseconds * 2).clamp(0, _maxBackoff.inMilliseconds));
       _open(first: false);
     });
   }

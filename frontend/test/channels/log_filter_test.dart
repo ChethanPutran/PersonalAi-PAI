@@ -9,13 +9,13 @@ void main() {
     test('reads the level a line states, worst first', () {
       expect(levelOf('2026-12-01 10:00 ERROR step failed'), LogLevel.error);
       expect(levelOf('Traceback (most recent call last):'), LogLevel.error);
-      expect(levelOf('RuntimeError: CUDA out of memory'), isNull);            // no level word: not guessed
+      expect(levelOf('RuntimeError: CUDA out of memory'), isNull); // no level word: not guessed
       expect(levelOf('RuntimeError: CUDA out of memory Exception'), LogLevel.error);
       expect(levelOf('[WARNING] disk 91% full'), LogLevel.warn);
       expect(levelOf('INFO starting'), LogLevel.info);
       expect(levelOf('debug: cache miss'), LogLevel.debug);
       expect(levelOf('step 4200 loss=1.8'), isNull);
-      expect(levelOf('terror alert'), isNull);                                  // a word boundary, not a substring
+      expect(levelOf('terror alert'), isNull); // a word boundary, not a substring
       expect(levelOf('ERROR and WARN together'), LogLevel.error);
     });
   });
@@ -33,7 +33,14 @@ void main() {
   });
 
   group('LogFilter', () {
-    final data = lines(['INFO starting', 'step 1 loss=2.1', 'WARNING slow disk', 'step 2 loss=1.9', 'ERROR boom', '  at main.py:3']);
+    final data = lines([
+      'INFO starting',
+      'step 1 loss=2.1',
+      'WARNING slow disk',
+      'step 2 loss=1.9',
+      'ERROR boom',
+      '  at main.py:3',
+    ]);
 
     test('an empty filter returns the same lines untouched', () {
       final r = const LogFilter().compile()!.apply(data);
@@ -49,7 +56,13 @@ void main() {
 
     test('search ignores case unless asked, and regex mode uses the expression', () {
       expect(const LogFilter(query: 'ERROR').compile()!.apply(lines(['error x', 'ERROR y'])).lines.length, 2);
-      expect(const LogFilter(query: 'ERROR', caseSensitive: true).compile()!.apply(lines(['error x', 'ERROR y'])).lines.length, 1);
+      expect(
+        const LogFilter(
+          query: 'ERROR',
+          caseSensitive: true,
+        ).compile()!.apply(lines(['error x', 'ERROR y'])).lines.length,
+        1,
+      );
       final r = const LogFilter(query: r'step \d+ loss=1\.', regex: true).compile()!.apply(data);
       expect(r.lines.map((l) => l.seq), [4]);
     });
@@ -59,7 +72,7 @@ void main() {
       expect(bad.compile(), isNull);
       expect(bad.problem, isNotNull);
       expect(LogFilter(query: 'x' * 201).problem, contains('too long'));
-      expect(const LogFilter(query: '(a+)+').problem, isNull);                // the same text is harmless as a literal
+      expect(const LogFilter(query: '(a+)+').problem, isNull); // the same text is harmless as a literal
     });
 
     test('the level filter keeps that level and worse, and hides lines that state none', () {
@@ -76,7 +89,10 @@ void main() {
       expect(c.ranges('banana'), [(start: 1, end: 2), (start: 3, end: 4), (start: 5, end: 6)]);
       expect(c.ranges('xyz'), isEmpty);
       expect(c.ranges('a' * 500, max: 5).length, 5);
-      expect(const LogFilter(query: r'x*', regex: true).compile()!.ranges('abc'), isEmpty);   // empty matches highlight nothing
+      expect(
+        const LogFilter(query: r'x*', regex: true).compile()!.ranges('abc'),
+        isEmpty,
+      ); // empty matches highlight nothing
       expect(const LogFilter().compile()!.ranges('abc'), isEmpty);
     });
 

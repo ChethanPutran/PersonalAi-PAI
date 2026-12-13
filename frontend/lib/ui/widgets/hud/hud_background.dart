@@ -9,8 +9,7 @@ import '../../theme/theme.dart';
 class HudBackdropScope extends InheritedWidget {
   const HudBackdropScope({super.key, required super.child});
 
-  static bool isProvided(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<HudBackdropScope>() != null;
+  static bool isProvided(BuildContext context) => context.getInheritedWidgetOfExactType<HudBackdropScope>() != null;
 
   @override
   bool updateShouldNotify(HudBackdropScope old) => false;
@@ -36,8 +35,7 @@ class HudBackground extends StatefulWidget {
 }
 
 class _HudBackgroundState extends State<HudBackground> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: PaiDurations.ambient);
+  late final AnimationController _c = AnimationController(vsync: this, duration: PaiDurations.ambient);
 
   @override
   void didChangeDependencies() {
@@ -66,8 +64,7 @@ class _HudBackgroundState extends State<HudBackground> with SingleTickerProvider
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     if (HudBackground.debugFlat) {
-      return ColoredBox(
-          color: dark ? PaiColors.bg1 : Theme.of(context).scaffoldBackgroundColor, child: widget.child);
+      return ColoredBox(color: dark ? PaiColors.bg1 : Theme.of(context).scaffoldBackgroundColor, child: widget.child);
     }
     if (!dark) return ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: widget.child);
     return Stack(
@@ -171,10 +168,18 @@ class HudCornerBrackets extends CustomPainter {
     final l = math.min(length, math.min(s.width, s.height) / 3);
     final r = Rect.fromLTWH(inset, inset, s.width - inset * 2, s.height - inset * 2);
     final path = Path()
-      ..moveTo(r.left, r.top + l)..lineTo(r.left, r.top)..lineTo(r.left + l, r.top)
-      ..moveTo(r.right - l, r.top)..lineTo(r.right, r.top)..lineTo(r.right, r.top + l)
-      ..moveTo(r.right, r.bottom - l)..lineTo(r.right, r.bottom)..lineTo(r.right - l, r.bottom)
-      ..moveTo(r.left + l, r.bottom)..lineTo(r.left, r.bottom)..lineTo(r.left, r.bottom - l);
+      ..moveTo(r.left, r.top + l)
+      ..lineTo(r.left, r.top)
+      ..lineTo(r.left + l, r.top)
+      ..moveTo(r.right - l, r.top)
+      ..lineTo(r.right, r.top)
+      ..lineTo(r.right, r.top + l)
+      ..moveTo(r.right, r.bottom - l)
+      ..lineTo(r.right, r.bottom)
+      ..lineTo(r.right - l, r.bottom)
+      ..moveTo(r.left + l, r.bottom)
+      ..lineTo(r.left, r.bottom)
+      ..lineTo(r.left, r.bottom - l);
     canvas.drawPath(path, p);
   }
 

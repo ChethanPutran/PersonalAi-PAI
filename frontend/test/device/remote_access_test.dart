@@ -38,14 +38,15 @@ void main() {
     });
 
     test('REST and WebSocket shapes both parse', () {
-      expect(RemoteAccess.fromJson({'allow_remote_install': true, 'allow_remote_invoke': true}),
-          const RemoteAccess(install: true, invoke: true));
+      expect(
+        RemoteAccess.fromJson({'allow_remote_install': true, 'allow_remote_invoke': true}),
+        const RemoteAccess(install: true, invoke: true),
+      );
     });
   });
 
   group('remote install refusal', () {
-    String? refuse(String? by, RemoteAccess a) =>
-        remoteInstallRefusal(requestedBy: by, thisDeviceId: 'B', access: a);
+    String? refuse(String? by, RemoteAccess a) => remoteInstallRefusal(requestedBy: by, thisDeviceId: 'B', access: a);
 
     test('a request from another device or from nowhere is refused while the switch is off', () {
       expect(refuse('A', RemoteAccess.none), kRemoteInstallOffMessage);

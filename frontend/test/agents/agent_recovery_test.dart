@@ -34,11 +34,17 @@ void main() {
     final answers = {'p': RecoveryChoice.keepGoing, 'r': RecoveryChoice.stop};
     final asked = <String>[];
     final rec = AgentRecovery(
-        service: svc, navigatorKey: key, ask: (a) async { asked.add(a.id); return answers[a.id]; });
+      service: svc,
+      navigatorKey: key,
+      ask: (a) async {
+        asked.add(a.id);
+        return answers[a.id];
+      },
+    );
     await rec.check();
     expect(asked, ['p', 'r']);
     expect(svc.calls, ['resume:p', 'cancel:r']);
-    await rec.check();                                    // the same agent+state is not asked twice
+    await rec.check(); // the same agent+state is not asked twice
     expect(asked, ['p', 'r']);
   });
 

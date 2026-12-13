@@ -41,10 +41,7 @@ enum TaskStatus {
     return TaskStatus.created;
   }
 
-  bool get isTerminal =>
-      this == TaskStatus.completed ||
-      this == TaskStatus.failed ||
-      this == TaskStatus.cancelled;
+  bool get isTerminal => this == TaskStatus.completed || this == TaskStatus.failed || this == TaskStatus.cancelled;
 
   bool get isActive =>
       this == TaskStatus.running ||
@@ -52,7 +49,6 @@ enum TaskStatus {
       this == TaskStatus.queued ||
       this == TaskStatus.retrying;
 }
-
 
 /// Mirrors `TaskPriority`.
 enum TaskPriority {
@@ -70,7 +66,6 @@ enum TaskPriority {
   }
 }
 
-
 /// Mirrors `TaskSource`.
 enum TaskSource {
   user,
@@ -87,7 +82,6 @@ enum TaskSource {
     return TaskSource.user;
   }
 }
-
 
 /// How a cancel behaves for this task's capability (what the plugin can actually do).
 ///
@@ -112,7 +106,6 @@ enum TaskCancelMode {
   }
 }
 
-
 /// What happened when a task was cancelled.
 enum TaskCancelOutcome {
   acked, // the device confirmed it stopped
@@ -132,7 +125,6 @@ enum TaskCancelOutcome {
   }
 }
 
-
 /// The control capabilities of a task's plugin (`controls` in the task JSON).
 class TaskControls {
   final bool pause;
@@ -143,21 +135,19 @@ class TaskControls {
     if (raw is! Map) return null;
     return TaskControls(
       pause: raw['pause'] == true,
-      cancel: TaskCancelMode.fromWire(raw['cancel']?.toString()) ??
-          TaskCancelMode.bestEffort,
+      cancel: TaskCancelMode.fromWire(raw['cancel']?.toString()) ?? TaskCancelMode.bestEffort,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'pause': pause,
-        'cancel': switch (cancel) {
-          TaskCancelMode.cooperative => 'cooperative',
-          TaskCancelMode.bestEffort => 'best_effort',
-          TaskCancelMode.none => 'none',
-        },
-      };
+    'pause': pause,
+    'cancel': switch (cancel) {
+      TaskCancelMode.cooperative => 'cooperative',
+      TaskCancelMode.bestEffort => 'best_effort',
+      TaskCancelMode.none => 'none',
+    },
+  };
 }
-
 
 /// While a task is backing off before another attempt (`status == retrying`), the server tells us
 /// which attempt is next and WHEN (`retry` in the task JSON):
@@ -195,14 +185,13 @@ class TaskRetry {
   }
 
   Map<String, dynamic> toJson() => {
-        'attempt': attempt,
-        'max_attempts': maxAttempts,
-        'next_retry_at': nextRetryAt?.toUtc().toIso8601String(),
-        'delay_seconds': delaySeconds,
-        'last_error': lastError,
-      };
+    'attempt': attempt,
+    'max_attempts': maxAttempts,
+    'next_retry_at': nextRetryAt?.toUtc().toIso8601String(),
+    'delay_seconds': delaySeconds,
+    'last_error': lastError,
+  };
 }
-
 
 // ---------------------------------------------------------------------------
 // TaskResult
@@ -243,25 +232,23 @@ class TaskResult {
       deviceId: _strOrNull(json['device_id']),
       startedAt: _parseDate(json['started_at']),
       completedAt: _parseDate(json['completed_at']),
-      metadata:
-          (json['metadata'] as Map?)?.cast<String, dynamic>() ?? const {},
+      metadata: (json['metadata'] as Map?)?.cast<String, dynamic>() ?? const {},
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'success': success,
-        'output': output,
-        'error': error,
-        'executor_id': executorId,
-        'device_id': deviceId,
-        'started_at': startedAt?.toIso8601String(),
-        'completed_at': completedAt?.toIso8601String(),
-        'metadata': metadata,
-      };
+    'success': success,
+    'output': output,
+    'error': error,
+    'executor_id': executorId,
+    'device_id': deviceId,
+    'started_at': startedAt?.toIso8601String(),
+    'completed_at': completedAt?.toIso8601String(),
+    'metadata': metadata,
+  };
 
   bool get isTerminal => completedAt != null || error != null;
 }
-
 
 // ---------------------------------------------------------------------------
 // Task
@@ -283,13 +270,7 @@ class TaskErrorInfo {
   final String? hint;
   final String? raw;
 
-  const TaskErrorInfo({
-    required this.code,
-    required this.kind,
-    required this.message,
-    this.hint,
-    this.raw,
-  });
+  const TaskErrorInfo({required this.code, required this.kind, required this.message, this.hint, this.raw});
 
   static TaskErrorInfo? fromJson(dynamic j) {
     if (j is! Map) return null;
@@ -304,8 +285,7 @@ class TaskErrorInfo {
     );
   }
 
-  Map<String, dynamic> toJson() =>
-      {'code': code, 'kind': kind, 'message': message, 'hint': hint, 'raw': raw};
+  Map<String, dynamic> toJson() => {'code': code, 'kind': kind, 'message': message, 'hint': hint, 'raw': raw};
 
   /// "message hint" on one line (cards).
   String get oneLine => hint == null ? message : '$message $hint';
@@ -416,10 +396,10 @@ class Task {
     this.cancelOutcome,
     this.controlBlockedReason,
     this.retry,
-  })  : createdAt = createdAt ?? DateTime.now(),
-        _canPause = canPause,
-        _canResume = canResume,
-        _canCancel = canCancel;
+  }) : createdAt = createdAt ?? DateTime.now(),
+       _canPause = canPause,
+       _canResume = canResume,
+       _canCancel = canCancel;
 
   // ------------------------------------------------------------------
   // Derived state
@@ -453,9 +433,7 @@ class Task {
   bool get pauseBlocked => status == TaskStatus.running && !canPause;
 
   /// The task was cancelled but the device could not confirm it stopped.
-  bool get cancelAbandoned =>
-      status == TaskStatus.cancelled &&
-      cancelOutcome == TaskCancelOutcome.abandoned;
+  bool get cancelAbandoned => status == TaskStatus.cancelled && cancelOutcome == TaskCancelOutcome.abandoned;
 
   Duration? get duration {
     if (startedAt == null) return null;
@@ -473,9 +451,7 @@ class Task {
     TaskResult? parsedResult;
     final rawResult = json['result'];
     if (rawResult is Map) {
-      parsedResult = TaskResult.fromJson(
-        Map<String, dynamic>.from(rawResult),
-      );
+      parsedResult = TaskResult.fromJson(Map<String, dynamic>.from(rawResult));
     } else if (rawResult is String && rawResult.isNotEmpty) {
       // Legacy stringified result — keep the string as `output` so the
       // detail screen still shows something useful instead of null.
@@ -497,8 +473,7 @@ class Task {
       source: TaskSource.fromWire(json['source']?.toString()),
       priority: TaskPriority.fromWire(json['priority']?.toString()),
       input: (json['input'] ?? '').toString(),
-      parameters:
-          (json['parameters'] as Map?)?.cast<String, dynamic>() ?? const {},
+      parameters: (json['parameters'] as Map?)?.cast<String, dynamic>() ?? const {},
       capability: _strOrNull(json['capability']),
       plugin: _strOrNull(json['plugin']),
       deviceId: _strOrNull(json['device_id']),
@@ -514,8 +489,7 @@ class Task {
       result: parsedResult,
       error: _strOrNull(json['error']),
       errorInfo: TaskErrorInfo.fromJson(json['error_info']),
-      metadata:
-          (json['metadata'] as Map?)?.cast<String, dynamic>() ?? const {},
+      metadata: (json['metadata'] as Map?)?.cast<String, dynamic>() ?? const {},
       confirmation: json['confirmation'] is Map
           ? ConfirmationRequest.fromJson(json['confirmation'], fallbackCapability: _strOrNull(json['capability']))
           : null,
@@ -536,46 +510,47 @@ class Task {
   // ------------------------------------------------------------------
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        'status': status.name,
-        'type': type,
-        'user_id': userId,
-        'session_id': sessionId,
-        'source': source.name,
-        'priority': priority.name,
-        'input': input,
-        'parameters': parameters,
-        'capability': capability,
-        'plugin': plugin,
-        'device_id': deviceId,
-        'executor_id': executorId,
-        'timeout': timeout,
-        'max_retries': maxRetries,
-        'retry_count': retryCount,
-        'created_at': createdAt.toIso8601String(),
-        'initialized_at': initializedAt?.toIso8601String(),
-        'queued_at': queuedAt?.toIso8601String(),
-        'started_at': startedAt?.toIso8601String(),
-        'completed_at': completedAt?.toIso8601String(),
-        'result': result?.toJson(),
-        'error': error,
-        'error_info': errorInfo?.toJson(),
-        'metadata': metadata,
-        'parent_task_id': parentTaskId,
-        'child_task_ids': childTaskIds,
-        if (controls != null) 'controls': controls!.toJson(),
-        if (_canPause != null) 'can_pause': _canPause,
-        if (_canResume != null) 'can_resume': _canResume,
-        if (_canCancel != null) 'can_cancel': _canCancel,
-        if (cancelOutcome != null) 'cancel_outcome': switch (cancelOutcome!) {
-          TaskCancelOutcome.acked => 'acked',
-          TaskCancelOutcome.abandoned => 'abandoned',
-          TaskCancelOutcome.notStarted => 'not_started',
-        },
-        if (controlBlockedReason != null) 'control_blocked_reason': controlBlockedReason,
-        if (retry != null) 'retry': retry!.toJson(),
-      };
+    'id': id,
+    'title': title,
+    'status': status.name,
+    'type': type,
+    'user_id': userId,
+    'session_id': sessionId,
+    'source': source.name,
+    'priority': priority.name,
+    'input': input,
+    'parameters': parameters,
+    'capability': capability,
+    'plugin': plugin,
+    'device_id': deviceId,
+    'executor_id': executorId,
+    'timeout': timeout,
+    'max_retries': maxRetries,
+    'retry_count': retryCount,
+    'created_at': createdAt.toIso8601String(),
+    'initialized_at': initializedAt?.toIso8601String(),
+    'queued_at': queuedAt?.toIso8601String(),
+    'started_at': startedAt?.toIso8601String(),
+    'completed_at': completedAt?.toIso8601String(),
+    'result': result?.toJson(),
+    'error': error,
+    'error_info': errorInfo?.toJson(),
+    'metadata': metadata,
+    'parent_task_id': parentTaskId,
+    'child_task_ids': childTaskIds,
+    if (controls != null) 'controls': controls!.toJson(),
+    if (_canPause != null) 'can_pause': _canPause,
+    if (_canResume != null) 'can_resume': _canResume,
+    if (_canCancel != null) 'can_cancel': _canCancel,
+    if (cancelOutcome != null)
+      'cancel_outcome': switch (cancelOutcome!) {
+        TaskCancelOutcome.acked => 'acked',
+        TaskCancelOutcome.abandoned => 'abandoned',
+        TaskCancelOutcome.notStarted => 'not_started',
+      },
+    if (controlBlockedReason != null) 'control_blocked_reason': controlBlockedReason,
+    if (retry != null) 'retry': retry!.toJson(),
+  };
 
   // ------------------------------------------------------------------
   // Immutable updates
@@ -659,7 +634,6 @@ class Task {
   }
 }
 
-
 // ---------------------------------------------------------------------------
 // Parsing helpers
 // ---------------------------------------------------------------------------
@@ -704,10 +678,7 @@ DateTime? _parseDate(dynamic v) {
   }
 
   if (v is double) {
-    return DateTime.fromMillisecondsSinceEpoch(
-      (v * 1000).round(),
-      isUtc: true,
-    );
+    return DateTime.fromMillisecondsSinceEpoch((v * 1000).round(), isUtc: true);
   }
 
   final s = v.toString().trim();

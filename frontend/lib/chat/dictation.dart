@@ -56,7 +56,8 @@ class SpeechDictation implements Dictation {
         },
       );
       if (!_ready) {
-        _error = 'Speech recognition is not available or the microphone was not allowed. '
+        _error =
+            'Speech recognition is not available or the microphone was not allowed. '
             'Check the app\'s microphone permission in Settings.';
       }
     } catch (_) {
@@ -68,12 +69,12 @@ class SpeechDictation implements Dictation {
 
   /// speech_to_text error codes in words a person can act on.
   static String _plain(String code) => switch (code) {
-        'error_no_match' || 'error_speech_timeout' => 'I did not hear anything. Try again.',
-        'error_permission' => 'The microphone is not allowed for PAI. Turn it on in Settings.',
-        'error_network' || 'error_network_timeout' => 'The speech service could not be reached. Check your connection.',
-        'error_busy' => 'Speech recognition is busy. Try again in a moment.',
-        _ => 'Speech recognition stopped ($code).',
-      };
+    'error_no_match' || 'error_speech_timeout' => 'I did not hear anything. Try again.',
+    'error_permission' => 'The microphone is not allowed for PAI. Turn it on in Settings.',
+    'error_network' || 'error_network_timeout' => 'The speech service could not be reached. Check your connection.',
+    'error_busy' => 'Speech recognition is busy. Try again in a moment.',
+    _ => 'Speech recognition stopped ($code).',
+  };
 
   @override
   Future<void> start({required void Function(String text, bool isFinal) onText, required VoidCallback onDone}) async {

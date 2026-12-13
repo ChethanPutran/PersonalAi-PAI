@@ -11,8 +11,7 @@ class BlinkingCursor extends StatefulWidget {
 }
 
 class _BlinkingCursorState extends State<BlinkingCursor> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1000));
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1000));
 
   @override
   void didChangeDependencies() {
@@ -56,8 +55,7 @@ class ThinkingDots extends StatefulWidget {
 }
 
 class _ThinkingDotsState extends State<ThinkingDots> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
 
   @override
   void didChangeDependencies() {
@@ -93,7 +91,10 @@ class _ThinkingDotsState extends State<ThinkingDots> with SingleTickerProviderSt
               margin: const EdgeInsets.symmetric(horizontal: 2.5),
               width: 7,
               height: 7,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: color.withValues(alpha: a)),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: color.withValues(alpha: a),
+              ),
             );
           }),
         ),

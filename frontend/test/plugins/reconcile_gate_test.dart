@@ -7,8 +7,15 @@ void main() {
   late DateTime t;
   late ReconcileGate gate;
   late int calls;
-  Future<bool> ok() async { calls++; return true; }
-  Future<bool> fail() async { calls++; return false; }
+  Future<bool> ok() async {
+    calls++;
+    return true;
+  }
+
+  Future<bool> fail() async {
+    calls++;
+    return false;
+  }
 
   setUp(() {
     t = DateTime(2026, 1, 1);
@@ -23,7 +30,7 @@ void main() {
 
   test('a reconnect storm runs only once', () async {
     for (var i = 0; i < 10; i++) {
-      t = t.add(const Duration(seconds: 5));             // socket reconnects every 5s
+      t = t.add(const Duration(seconds: 5)); // socket reconnects every 5s
       await gate.run(ok);
     }
     expect(calls, 1);
@@ -51,7 +58,10 @@ void main() {
 
   test('never two at once, even when forced', () async {
     final release = Completer<bool>();
-    final first = gate.run(() { calls++; return release.future; });
+    final first = gate.run(() {
+      calls++;
+      return release.future;
+    });
     expect(await gate.run(ok, force: true), isFalse);
     expect(calls, 1);
     release.complete(true);

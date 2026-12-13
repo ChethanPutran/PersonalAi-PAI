@@ -55,20 +55,28 @@ void main() {
 
   testWidgets('the menu lists usage and summary, and tapping a row picks it', (t) async {
     SlashCommand? picked;
-    await t.pumpWidget(MaterialApp(
-      theme: PaiTheme.dark(),
-      home: Scaffold(body: SlashCommandMenu(commands: all, selected: 0, onPick: (c) => picked = c)),
-    ));
+    await t.pumpWidget(
+      MaterialApp(
+        theme: PaiTheme.dark(),
+        home: Scaffold(
+          body: SlashCommandMenu(commands: all, selected: 0, onPick: (c) => picked = c),
+        ),
+      ),
+    );
     expect(find.text('/usage [month]'), findsOneWidget);
     await t.tap(find.byKey(const Key('slash-help')));
     expect(picked?.name, 'help');
   });
 
   testWidgets('no commands, no menu', (t) async {
-    await t.pumpWidget(MaterialApp(
-      theme: PaiTheme.dark(),
-      home: Scaffold(body: SlashCommandMenu(commands: const [], selected: 0, onPick: (_) {})),
-    ));
+    await t.pumpWidget(
+      MaterialApp(
+        theme: PaiTheme.dark(),
+        home: Scaffold(
+          body: SlashCommandMenu(commands: const [], selected: 0, onPick: (_) {}),
+        ),
+      ),
+    );
     expect(find.byType(ListTile), findsNothing);
   });
 }

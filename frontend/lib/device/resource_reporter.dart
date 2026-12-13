@@ -11,8 +11,8 @@ import 'package:flutter/services.dart';
 
 class ResourceReporter {
   ResourceReporter({MethodChannel? channel, DateTime Function()? clock, this.profileEvery = 30})
-      : _channel = channel ?? const MethodChannel('pai/resources'),
-        _clock = clock ?? DateTime.now;
+    : _channel = channel ?? const MethodChannel('pai/resources'),
+      _clock = clock ?? DateTime.now;
 
   final MethodChannel _channel;
   final DateTime Function() _clock;
@@ -61,11 +61,7 @@ class ResourceReporter {
     final network = _map(raw['network']) ?? <String, dynamic>{};
     final rtt = lastRttMs;
     if (rtt != null) network['rtt_ms'] = rtt;
-    final out = <String, dynamic>{
-      'v': 1,
-      'sampled_at': _clock().toUtc().toIso8601String(),
-      'gpus': const <dynamic>[],
-    };
+    final out = <String, dynamic>{'v': 1, 'sampled_at': _clock().toUtc().toIso8601String(), 'gpus': const <dynamic>[]};
     void put(String k, Object? v) {
       if (v != null) out[k] = v;
     }

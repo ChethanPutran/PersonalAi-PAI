@@ -23,13 +23,17 @@ void main() {
     for (final p in TargetPlatform.values) {
       debugDefaultTargetPlatformOverride = p;
       late BuildContext ctx;
-      await t.pumpWidget(MaterialApp(
-        scrollBehavior: const PaiScrollBehavior(),
-        home: Builder(builder: (c) {
-          ctx = c;
-          return const SizedBox();
-        }),
-      ));
+      await t.pumpWidget(
+        MaterialApp(
+          scrollBehavior: const PaiScrollBehavior(),
+          home: Builder(
+            builder: (c) {
+              ctx = c;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
       const b = PaiScrollBehavior();
       expect(b.getScrollPhysics(ctx), isA<ClampingScrollPhysics>(), reason: '$p');
       expect(b.dragDevices, containsAll([PointerDeviceKind.mouse, PointerDeviceKind.touch]));

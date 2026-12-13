@@ -34,10 +34,18 @@ class _Repo implements PluginRepository {
 }
 
 PluginInfo _info() => PluginInfo(
-      id: 'files_android', name: 'Files', version: '1.1.0', type: PluginLanguage.kotlin, runtimeKind: RuntimeKind.device,
-      runtimeSpec: const PluginRuntimeSpec(kind: RuntimeKind.device, language: PluginLanguage.kotlin, nativeModule: 'pai.files'),
-      capabilities: const [],
-    );
+  id: 'files_android',
+  name: 'Files',
+  version: '1.1.0',
+  type: PluginLanguage.kotlin,
+  runtimeKind: RuntimeKind.device,
+  runtimeSpec: const PluginRuntimeSpec(
+    kind: RuntimeKind.device,
+    language: PluginLanguage.kotlin,
+    nativeModule: 'pai.files',
+  ),
+  capabilities: const [],
+);
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -45,8 +53,14 @@ void main() {
   test('store round trips settings per plugin and forgets them', () async {
     final store = PluginConfigStore();
     expect(await store.get('files_android'), isNull);
-    await store.save('files_android', {'readOnly': true, 'allowedPaths': ['/a']});
-    expect(await store.get('files_android'), {'readOnly': true, 'allowedPaths': ['/a']});
+    await store.save('files_android', {
+      'readOnly': true,
+      'allowedPaths': ['/a'],
+    });
+    expect(await store.get('files_android'), {
+      'readOnly': true,
+      'allowedPaths': ['/a'],
+    });
     expect(await store.get('other'), isNull);
     await store.forget('files_android');
     expect(await store.get('files_android'), isNull);
@@ -54,7 +68,8 @@ void main() {
 
   test('applyConfig remembers the settings and pushes them to the loaded plugin', () async {
     final runtime = _Runtime();
-    final registry = PluginRegistry()..add(DevicePlugin(info: _info(), capabilities: const [], state: PluginState.enabled));
+    final registry = PluginRegistry()
+      ..add(DevicePlugin(info: _info(), capabilities: const [], state: PluginState.enabled));
     final service = PluginService(installer: _Installer(), repository: _Repo(), runtime: runtime, registry: registry);
     final ok = await service.applyConfig('files_android', {'readOnly': true});
     expect(ok, isTrue);
@@ -64,7 +79,12 @@ void main() {
 
   test('a plugin that is not loaded still gets the settings at its next load', () async {
     final runtime = _Runtime()..takes = false;
-    final service = PluginService(installer: _Installer(), repository: _Repo(), runtime: runtime, registry: PluginRegistry());
+    final service = PluginService(
+      installer: _Installer(),
+      repository: _Repo(),
+      runtime: runtime,
+      registry: PluginRegistry(),
+    );
     expect(await service.applyConfig('files_android', {'readOnly': true}), isFalse);
     expect(await service.configStore.get('files_android'), {'readOnly': true});
   });

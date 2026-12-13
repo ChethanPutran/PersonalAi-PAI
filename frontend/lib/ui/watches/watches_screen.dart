@@ -82,7 +82,14 @@ class _WatchesScreenState extends State<WatchesScreen> {
     final req = logRequestFor(w);
     if (req == null) return;
     try {
-      await openLogViewer(context, api: widget.channels, deviceId: w.deviceId, params: req.params, title: req.title, connect: widget.connect);
+      await openLogViewer(
+        context,
+        api: widget.channels,
+        deviceId: w.deviceId,
+        params: req.params,
+        title: req.title,
+        connect: widget.connect,
+      );
     } catch (e) {
       if (!mounted) return;
       final r = refusalFrom(e);
@@ -102,7 +109,9 @@ class _WatchesScreenState extends State<WatchesScreen> {
                     await widget.channels.setLogStreaming(w.deviceId, true);
                     if (mounted) await _showLog(w);
                   } catch (e2) {
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refusalFrom(e2).message)));
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refusalFrom(e2).message)));
+                    }
                   }
                 },
                 child: const Text('Turn on log streaming'),
@@ -115,14 +124,18 @@ class _WatchesScreenState extends State<WatchesScreen> {
   }
 
   Future<void> _toggleContext(WatchView w, bool on) => _act(
-      () => widget.api.setFailureContext(w.id, on), "Couldn't change that setting. Check your connection and try again.");
+    () => widget.api.setFailureContext(w.id, on),
+    "Couldn't change that setting. Check your connection and try again.",
+  );
 
   Future<void> _showSaved(WatchView w) async {
     FailureContext ctx;
     try {
       ctx = await widget.api.failureContext(w.id);
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't load the saved lines.")));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't load the saved lines.")));
+      }
       return;
     }
     if (!mounted) return;
@@ -131,19 +144,33 @@ class _WatchesScreenState extends State<WatchesScreen> {
       builder: (c) => AlertDialog(
         title: const Text('Last lines before it failed'),
         content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (ctx.lines.isEmpty && ctx.note == null)
-              const Text('Nothing is saved any more. The server deletes these lines after a while.', key: Key('saved-empty')),
-            if (ctx.note != null) Text(ctx.note!, key: const Key('saved-note')),
-            if (ctx.lines.isNotEmpty)
-              SelectableText(ctx.lines.join('\n'), key: const Key('saved-lines'), style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
-            if (ctx.expiresAt != null)
-              Padding(
-                padding: const EdgeInsets.only(top: PaiSpacing.sm),
-                child: Text('Secrets are hidden on the device first. Kept on the server until ${_when(ctx.expiresAt!)}, then deleted.',
-                    key: const Key('saved-expiry'), style: TextStyle(fontSize: 12, color: context.pai.muted)),
-              ),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (ctx.lines.isEmpty && ctx.note == null)
+                const Text(
+                  'Nothing is saved any more. The server deletes these lines after a while.',
+                  key: Key('saved-empty'),
+                ),
+              if (ctx.note != null) Text(ctx.note!, key: const Key('saved-note')),
+              if (ctx.lines.isNotEmpty)
+                SelectableText(
+                  ctx.lines.join('\n'),
+                  key: const Key('saved-lines'),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                ),
+              if (ctx.expiresAt != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: PaiSpacing.sm),
+                  child: Text(
+                    'Secrets are hidden on the device first. Kept on the server until ${_when(ctx.expiresAt!)}, then deleted.',
+                    key: const Key('saved-expiry'),
+                    style: TextStyle(fontSize: 12, color: context.pai.muted),
+                  ),
+                ),
+            ],
+          ),
         ),
         actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close'))],
       ),
@@ -168,26 +195,38 @@ class _WatchesScreenState extends State<WatchesScreen> {
   @override
   Widget build(BuildContext context) {
     return HudScaffold(
-      appBar: HudAppBar(title: 'Watches', actions: [HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load)]),
+      appBar: HudAppBar(
+        title: 'Watches',
+        actions: [HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load)],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(PaiSpacing.md),
         children: [
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
-              child: Text(_error!, key: const Key('watches-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              child: Text(
+                _error!,
+                key: const Key('watches-error'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             ),
           if (_loaded && _watches.isEmpty && _error == null)
             Padding(
               padding: const EdgeInsets.all(PaiSpacing.lg),
-              child: Column(children: [
-                Icon(Icons.visibility_outlined, size: 48, color: context.pai.muted),
-                const SizedBox(height: PaiSpacing.md),
-                Text('Nothing is being watched', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: PaiSpacing.xs),
-                Text('Ask PAI, e.g. “tell me when the training on my GPU server finishes or crashes”.',
-                    textAlign: TextAlign.center, style: TextStyle(color: context.pai.muted)),
-              ]),
+              child: Column(
+                children: [
+                  Icon(Icons.visibility_outlined, size: 48, color: context.pai.muted),
+                  const SizedBox(height: PaiSpacing.md),
+                  Text('Nothing is being watched', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: PaiSpacing.xs),
+                  Text(
+                    'Ask PAI, e.g. “tell me when the training on my GPU server finishes or crashes”.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: context.pai.muted),
+                  ),
+                ],
+              ),
             ),
           for (final w in _watches)
             WatchCard(
@@ -228,25 +267,32 @@ class _WatchesScreenState extends State<WatchesScreen> {
 }
 
 String watchStatusLabel(WatchView w) => switch (w.status) {
-      'active' => w.condition == 'stalled'
-          ? 'Stalled'
-          : (w.condition == 'device_offline' ? 'Device offline' : 'Running'),
-      'finished' => 'Finished',
-      'error' => 'Failed',
-      'stopped' => 'Stopped',
-      'expired' => 'Expired',
-      _ => w.status,
-    };
+  'active' => w.condition == 'stalled' ? 'Stalled' : (w.condition == 'device_offline' ? 'Device offline' : 'Running'),
+  'finished' => 'Finished',
+  'error' => 'Failed',
+  'stopped' => 'Stopped',
+  'expired' => 'Expired',
+  _ => w.status,
+};
 
 class WatchCard extends StatelessWidget {
-  const WatchCard({super.key, required this.watch, required this.deviceName, this.onShowLog, this.onStop, this.onRemove, this.onToggleContext, this.onShowSaved});
+  const WatchCard({
+    super.key,
+    required this.watch,
+    required this.deviceName,
+    this.onShowLog,
+    this.onStop,
+    this.onRemove,
+    this.onToggleContext,
+    this.onShowSaved,
+  });
   final WatchView watch;
   final String deviceName;
   final VoidCallback? onShowLog;
   final VoidCallback? onStop;
   final VoidCallback? onRemove;
-  final ValueChanged<bool>? onToggleContext;   // running watch with a log: keep the last lines if it fails
-  final VoidCallback? onShowSaved;              // a failed watch whose last lines (or a reason) were saved
+  final ValueChanged<bool>? onToggleContext; // running watch with a log: keep the last lines if it fails
+  final VoidCallback? onShowSaved; // a failed watch whose last lines (or a reason) were saved
 
   @override
   Widget build(BuildContext context) {
@@ -255,52 +301,71 @@ class WatchCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
       child: HudPanel(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(watch.name, style: Theme.of(context).textTheme.titleSmall)),
-            Text(label,
-                key: Key('watch-status-${watch.id}'),
-                style: TextStyle(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text(watch.name, style: Theme.of(context).textTheme.titleSmall)),
+                Text(
+                  label,
+                  key: Key('watch-status-${watch.id}'),
+                  style: TextStyle(
                     fontWeight: FontWeight.w600,
-                    color: failed ? Theme.of(context).colorScheme.error : (watch.isRunning ? Colors.green : context.pai.muted))),
-          ]),
-          Text(deviceName, style: TextStyle(fontSize: 12, color: context.pai.muted)),
-          if (watch.summary.isNotEmpty) Padding(padding: const EdgeInsets.only(top: PaiSpacing.xs), child: Text(watch.summary)),
-          if (onToggleContext != null)
-            SwitchListTile(
-              key: Key('context-switch-${watch.id}'),
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              title: const Text('Keep the last lines if it fails'),
-              subtitle: Text(
-                'If this job fails or exits, the last ${watch.contextLines} lines of its log are copied to the server '
-                '(secrets hidden first) and deleted after a while, so you can read them later. Off by default.',
-                key: Key('context-consent-${watch.id}'),
-                style: TextStyle(fontSize: 12, color: context.pai.muted),
-              ),
-              value: watch.contextEnabled,
-              onChanged: onToggleContext,
+                    color: failed
+                        ? Theme.of(context).colorScheme.error
+                        : (watch.isRunning ? Colors.green : context.pai.muted),
+                  ),
+                ),
+              ],
             ),
-          const SizedBox(height: PaiSpacing.xs),
-          Wrap(spacing: PaiSpacing.xs, children: [
-            if (onShowLog != null)
-              OutlinedButton.icon(
-                key: Key('show-log-${watch.id}'),
-                onPressed: onShowLog,
-                icon: Icon(watch.isRunning ? Icons.stream : Icons.history, size: 18),
-                label: Text(watch.isRunning ? 'Show log (live)' : 'Show log'),
+            Text(deviceName, style: TextStyle(fontSize: 12, color: context.pai.muted)),
+            if (watch.summary.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: PaiSpacing.xs),
+                child: Text(watch.summary),
               ),
-            if (onShowSaved != null)
-              OutlinedButton.icon(
-                key: Key('saved-lines-${watch.id}'),
-                onPressed: onShowSaved,
-                icon: const Icon(Icons.article_outlined, size: 18),
-                label: const Text('Saved lines'),
+            if (onToggleContext != null)
+              SwitchListTile(
+                key: Key('context-switch-${watch.id}'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Keep the last lines if it fails'),
+                subtitle: Text(
+                  'If this job fails or exits, the last ${watch.contextLines} lines of its log are copied to the server '
+                  '(secrets hidden first) and deleted after a while, so you can read them later. Off by default.',
+                  key: Key('context-consent-${watch.id}'),
+                  style: TextStyle(fontSize: 12, color: context.pai.muted),
+                ),
+                value: watch.contextEnabled,
+                onChanged: onToggleContext,
               ),
-            if (onStop != null) TextButton(key: Key('stop-${watch.id}'), onPressed: onStop, child: const Text('Stop watching')),
-            if (onRemove != null) TextButton(key: Key('remove-${watch.id}'), onPressed: onRemove, child: const Text('Remove')),
-          ]),
-        ]),
+            const SizedBox(height: PaiSpacing.xs),
+            Wrap(
+              spacing: PaiSpacing.xs,
+              children: [
+                if (onShowLog != null)
+                  OutlinedButton.icon(
+                    key: Key('show-log-${watch.id}'),
+                    onPressed: onShowLog,
+                    icon: Icon(watch.isRunning ? Icons.stream : Icons.history, size: 18),
+                    label: Text(watch.isRunning ? 'Show log (live)' : 'Show log'),
+                  ),
+                if (onShowSaved != null)
+                  OutlinedButton.icon(
+                    key: Key('saved-lines-${watch.id}'),
+                    onPressed: onShowSaved,
+                    icon: const Icon(Icons.article_outlined, size: 18),
+                    label: const Text('Saved lines'),
+                  ),
+                if (onStop != null)
+                  TextButton(key: Key('stop-${watch.id}'), onPressed: onStop, child: const Text('Stop watching')),
+                if (onRemove != null)
+                  TextButton(key: Key('remove-${watch.id}'), onPressed: onRemove, child: const Text('Remove')),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

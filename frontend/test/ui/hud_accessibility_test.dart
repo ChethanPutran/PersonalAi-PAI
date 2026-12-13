@@ -39,12 +39,7 @@ void main() {
   tearDown(() => HudBackground.debugFlat = false);
 
   group('contrast (WCAG AA ≥ 4.5:1 for text)', () {
-    const surfaces = {
-      'bg0': PaiColors.bg0,
-      'bg1': PaiColors.bg1,
-      'bg2': PaiColors.bg2,
-      'bg3': PaiColors.bg3,
-    };
+    const surfaces = {'bg0': PaiColors.bg0, 'bg1': PaiColors.bg1, 'bg2': PaiColors.bg2, 'bg3': PaiColors.bg3};
     const texts = {
       'textHigh': PaiColors.textHigh,
       'textMid': PaiColors.textMid,
@@ -58,8 +53,7 @@ void main() {
     for (final s in surfaces.entries) {
       for (final tx in texts.entries) {
         test('${tx.key} on ${s.key}', () {
-          expect(contrast(tx.value, s.value), greaterThanOrEqualTo(4.5),
-              reason: '${tx.key} on ${s.key}');
+          expect(contrast(tx.value, s.value), greaterThanOrEqualTo(4.5), reason: '${tx.key} on ${s.key}');
         });
       }
     }
@@ -80,11 +74,13 @@ void main() {
       await pumpHud(
         t,
         Scaffold(
-          body: Column(children: [
-            HudIconButton(icon: Icons.refresh, tooltip: 'Refresh', onPressed: () {}),
-            HudIconButton(icon: Icons.stop, tooltip: 'Tiny request', onPressed: () {}, size: 24),
-            GlowButton(label: 'Go', onPressed: () {}, dense: true),
-          ]),
+          body: Column(
+            children: [
+              HudIconButton(icon: Icons.refresh, tooltip: 'Refresh', onPressed: () {}),
+              HudIconButton(icon: Icons.stop, tooltip: 'Tiny request', onPressed: () {}, size: 24),
+              GlowButton(label: 'Go', onPressed: () {}, dense: true),
+            ],
+          ),
         ),
       );
       for (final f in [find.byTooltip('Refresh'), find.byTooltip('Tiny request'), find.byType(GlowButton)]) {
@@ -98,7 +94,12 @@ void main() {
 
     testWidgets('orb announces its state', (t) async {
       for (final state in OrbState.values) {
-        await pumpHud(t, Scaffold(body: Center(child: ArcReactorOrb(state: state))));
+        await pumpHud(
+          t,
+          Scaffold(
+            body: Center(child: ArcReactorOrb(state: state)),
+          ),
+        );
         expect(find.bySemanticsLabel('Assistant: ${state.label}'), findsOneWidget);
       }
     });
@@ -110,12 +111,14 @@ void main() {
       await pumpHud(
         t,
         const Scaffold(
-          body: Stack(children: [
-            HudBackground(),
-            Center(child: ArcReactorOrb(state: OrbState.thinking)),
-            Center(child: StatusDot(status: HudStatus.running)),
-            Align(child: BlinkingCursor()),
-          ]),
+          body: Stack(
+            children: [
+              HudBackground(),
+              Center(child: ArcReactorOrb(state: OrbState.thinking)),
+              Center(child: StatusDot(status: HudStatus.running)),
+              Align(child: BlinkingCursor()),
+            ],
+          ),
         ),
       );
       await t.pump(const Duration(milliseconds: 500));
@@ -130,36 +133,63 @@ void main() {
       expect(t.takeException(), isNull);
     }
 
-    testWidgets('login', (t) async =>
-        check(t, LoginScreen(auth: AuthService(baseUrl: 'http://x.test'), onAuthenticated: () {})));
-    testWidgets('login (light theme)', (t) async => check(
-        t, LoginScreen(auth: AuthService(baseUrl: 'http://x.test'), onAuthenticated: () {}), mode: ThemeMode.light));
+    testWidgets(
+      'login',
+      (t) async => check(
+        t,
+        LoginScreen(
+          auth: AuthService(baseUrl: 'http://x.test'),
+          onAuthenticated: () {},
+        ),
+      ),
+    );
+    testWidgets(
+      'login (light theme)',
+      (t) async => check(
+        t,
+        LoginScreen(
+          auth: AuthService(baseUrl: 'http://x.test'),
+          onAuthenticated: () {},
+        ),
+        mode: ThemeMode.light,
+      ),
+    );
     testWidgets('chat empty', (t) async => check(t, ChatScreen(service: FakeChatService(), deviceId: 'd')));
-    testWidgets('tasks', (t) async => check(
-        t, TasksScreen(service: FakeTaskService(sampleTasks()))));
-    testWidgets('tasks (light theme)', (t) async => check(
-        t, TasksScreen(service: FakeTaskService(sampleTasks())),
-        mode: ThemeMode.light));
+    testWidgets('tasks', (t) async => check(t, TasksScreen(service: FakeTaskService(sampleTasks()))));
+    testWidgets(
+      'tasks (light theme)',
+      (t) async => check(t, TasksScreen(service: FakeTaskService(sampleTasks())), mode: ThemeMode.light),
+    );
     testWidgets('task detail', (t) async {
       final task = sampleTasks()[2];
       await check(t, TaskDetailScreen(initialTask: task, service: FakeTaskService([task])));
     });
-    testWidgets('plugins', (t) async => check(
+    testWidgets(
+      'plugins',
+      (t) async => check(
         t,
         PluginsScreen(
           manager: FakePluginManager(),
           deviceRepository: FakeDeviceRepository([device('desk-linux', 'Desk Linux', 'linux')]),
           thisDevice: device('pixel-8', 'Pixel 8', 'android', current: true),
-        )));
-    testWidgets('profile', (t) async => check(
+        ),
+      ),
+    );
+    testWidgets(
+      'profile',
+      (t) async => check(
         t,
         ProfileScreen(
           service: FakeProfileService(),
           settings: SettingsService(initial: const {}),
           currentDeviceId: 'pixel-8',
           onLogout: () async {},
-        )));
-    testWidgets('schedules', (t) async => check(
+        ),
+      ),
+    );
+    testWidgets(
+      'schedules',
+      (t) async => check(
         t,
         SchedulesScreen(
           service: FakeScheduleService(sampleSchedules()),
@@ -167,6 +197,8 @@ void main() {
           events: const Stream.empty(),
           profileService: FakeProfileService(),
           currentDeviceId: 'pixel-8',
-        )));
+        ),
+      ),
+    );
   });
 }

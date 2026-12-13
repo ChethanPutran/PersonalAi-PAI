@@ -44,16 +44,15 @@ Map<String, dynamic> artifactJson({
   String? sha256,
   int size = 1234,
   int? versionCode = 11,
-}) =>
-    {
-      'platform': platform,
-      'arch': arch,
-      'format': format,
-      'url': url ?? 'https://github.com/o/r/releases/download/app/pai.apk',
-      'sha256': sha256 ?? 'ab' * 32,
-      'size': size,
-      if (versionCode != null) 'version_code': versionCode,
-    };
+}) => {
+  'platform': platform,
+  'arch': arch,
+  'format': format,
+  'url': url ?? 'https://github.com/o/r/releases/download/app/pai.apk',
+  'sha256': sha256 ?? 'ab' * 32,
+  'size': size,
+  'version_code': ?versionCode,
+};
 
 Map<String, dynamic> releaseJson({
   String id = 'app',
@@ -65,16 +64,15 @@ Map<String, dynamic> releaseJson({
   String salt = '',
   int minUpdater = 1,
   List<Map<String, dynamic>>? artifacts,
-}) =>
-    {
-      'id': id,
-      'version': version,
-      'channel': channel ?? releaseChannel(version).wire,
-      'min_updater': minUpdater,
-      if (requires != null) 'requires': requires,
-      'rollout': {'percent': percent, 'salt': salt},
-      'artifacts': artifacts ?? [artifactJson(versionCode: versionCode)],
-    };
+}) => {
+  'id': id,
+  'version': version,
+  'channel': channel ?? releaseChannel(version).wire,
+  'min_updater': minUpdater,
+  'requires': ?requires,
+  'rollout': {'percent': percent, 'salt': salt},
+  'artifacts': artifacts ?? [artifactJson(versionCode: versionCode)],
+};
 
 Map<String, dynamic> manifestJson({
   String channel = 'stable',
@@ -83,24 +81,27 @@ Map<String, dynamic> manifestJson({
   String generatedAt = '2026-12-04T11:00:00Z',
   String expiresAt = '2027-01-03T11:00:00Z',
   List<Map<String, dynamic>>? components,
-}) =>
-    {
-      'schema_version': schemaVersion,
-      'channel': channel,
-      'sequence': sequence,
-      'generated_at': generatedAt,
-      'expires_at': expiresAt,
-      'repository': 'o/r',
-      'components': components ?? [releaseJson()],
-    };
+}) => {
+  'schema_version': schemaVersion,
+  'channel': channel,
+  'sequence': sequence,
+  'generated_at': generatedAt,
+  'expires_at': expiresAt,
+  'repository': 'o/r',
+  'components': components ?? [releaseJson()],
+};
 
 Uint8List signedEnvelope(Map<String, dynamic> manifest, List<TestSigner> signers) {
   final payload = Uint8List.fromList(utf8.encode(jsonEncode(manifest)));
-  return Uint8List.fromList(utf8.encode(jsonEncode({
-    'format': kEnvelopeFormat,
-    'payload': base64.encode(payload),
-    'signatures': [for (final s in signers) s.sign(payload)],
-  })));
+  return Uint8List.fromList(
+    utf8.encode(
+      jsonEncode({
+        'format': kEnvelopeFormat,
+        'payload': base64.encode(payload),
+        'signatures': [for (final s in signers) s.sign(payload)],
+      }),
+    ),
+  );
 }
 
 UpdateManifest parsedManifest(Map<String, dynamic> manifest) => UpdateManifest.fromJson(manifest);

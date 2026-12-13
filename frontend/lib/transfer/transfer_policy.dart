@@ -12,7 +12,12 @@ import '../documents/path_jail.dart';
 
 /// What a device's Files plugin lets it touch, for showing choices (enabled, or locked with a reason).
 class FolderAccess {
-  const FolderAccess({this.allowed = const [], this.denied = const [], this.readOnly = false, this.filesInstalled = true});
+  const FolderAccess({
+    this.allowed = const [],
+    this.denied = const [],
+    this.readOnly = false,
+    this.filesInstalled = true,
+  });
   final List<String> allowed;
   final List<String> denied;
   final bool readOnly;
@@ -94,7 +99,8 @@ class TransferPolicy {
     final allowed = _expand(_list(c?['allowedPaths']));
     final denied = _expand(_list(c?['deniedPaths']));
     if (write && c?['readOnly'] == true) return 'the Files plugin is read-only on this device';
-    if (denied.isNotEmpty && PathJail(allowed: const ['/'], denied: denied, canonicalize: _canon).insideCanonical(canon) == false) {
+    if (denied.isNotEmpty &&
+        PathJail(allowed: const ['/'], denied: denied, canonicalize: _canon).insideCanonical(canon) == false) {
       return 'that folder is denied in the Files plugin on this device';
     }
     final own = await appRoots();
@@ -107,6 +113,8 @@ class TransferPolicy {
         : 'that location is not in the folders you allowed in the Files plugin on this device';
   }
 
-  static const filesPluginMissing = 'file sharing needs the Files plugin: install and enable it on this device first (Plugins > Files)';
-  static const noFoldersAllowed = 'no folder is allowed in the Files plugin on this device yet: add one in the Files plugin settings first';
+  static const filesPluginMissing =
+      'file sharing needs the Files plugin: install and enable it on this device first (Plugins > Files)';
+  static const noFoldersAllowed =
+      'no folder is allowed in the Files plugin on this device yet: add one in the Files plugin settings first';
 }

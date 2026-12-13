@@ -49,23 +49,24 @@ class ScheduleValidationException implements Exception {
   }
 
   /// Messages for one top-level field ('title', 'cron', ...).
-  List<String> forField(String field) =>
-      [for (final e in errors) if (e.field == field) e.message];
+  List<String> forField(String field) => [
+    for (final e in errors)
+      if (e.field == field) e.message,
+  ];
 
   /// `parameters.<name>` errors keyed by parameter name (first message wins).
   Map<String, String> get parameterErrors => {
-        for (final e in errors)
-          if (e.field.startsWith(_paramPrefix) && e.field.length > _paramPrefix.length)
-            e.field.substring(_paramPrefix.length): e.message,
-      };
+    for (final e in errors)
+      if (e.field.startsWith(_paramPrefix) && e.field.length > _paramPrefix.length)
+        e.field.substring(_paramPrefix.length): e.message,
+  };
 
   /// Everything that is not tied to one of [knownFields] or a parameter — for the banner.
   List<String> unmapped(Set<String> knownFields) => [
-        for (final e in errors)
-          if (!knownFields.contains(e.field) &&
-              !(e.field.startsWith(_paramPrefix) && e.field.length > _paramPrefix.length))
-            e.toString(),
-      ];
+    for (final e in errors)
+      if (!knownFields.contains(e.field) && !(e.field.startsWith(_paramPrefix) && e.field.length > _paramPrefix.length))
+        e.toString(),
+  ];
 
   @override
   String toString() => 'ScheduleValidationException(${errors.join('; ')})';

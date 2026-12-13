@@ -99,7 +99,7 @@ import 'ui/tasks/test_task_screen.dart'; // NEW
 class PaiApp extends StatefulWidget {
   const PaiApp({super.key});
 
-  @override 
+  @override
   State<PaiApp> createState() => _PaiAppState();
 }
 
@@ -113,9 +113,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   /// Shown once on the sign-in screen after the server address changed (why the user was signed out).
   String? _serverNotice;
   String? deviceId;
-    final GlobalKey<NavigatorState> _navigatorKey =
-    GlobalKey<NavigatorState>();
-
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   DeviceInfo? _device;
 
@@ -125,10 +123,10 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
 
   ChatService? _chatService;
   AgentRecovery? _agentRecovery;
-  TransferHandler? _transfers;            // sends / receives files for the backend (see lib/transfer)
-  TransferTracker? _transferTracker;      // live progress shown in the Transfers screen
-  CloudServerController? _cloudServer;    // the user's PAI-managed cloud server (Profile → Devices)
-  WakeWordController? _wakeWord;          // listens for the chosen wake word (also in the background on Android)
+  TransferHandler? _transfers; // sends / receives files for the backend (see lib/transfer)
+  TransferTracker? _transferTracker; // live progress shown in the Transfers screen
+  CloudServerController? _cloudServer; // the user's PAI-managed cloud server (Profile → Devices)
+  WakeWordController? _wakeWord; // listens for the chosen wake word (also in the background on Android)
   BackgroundVoiceSession? _backgroundVoice; // a wake-word conversation running without opening the app
   WakeBackground? _wakeBackground;
   OverlayController? _overlay;
@@ -139,10 +137,10 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   /// What the owner allows other devices to do to this one (pushed by the backend; see
   /// [RemoteAccessController]) and the device-side handling of install requests.
   RemoteAccessController? _remoteAccess;
-  HttpChannelApi? _channelApi;             // live logs (lib/channels): started only by the user, from the Agents screen
-  ResourceSharingController? _resourceSharing;   // this device's "Share resource usage" switch
-  LogStreamingController? _logStreaming;   // this device's "Allow log streaming" switch
-  HttpTerminalApi? _terminalApi;           // live terminal (lib/terminal): opened only by the user, with their password
+  HttpChannelApi? _channelApi; // live logs (lib/channels): started only by the user, from the Agents screen
+  ResourceSharingController? _resourceSharing; // this device's "Share resource usage" switch
+  LogStreamingController? _logStreaming; // this device's "Allow log streaming" switch
+  HttpTerminalApi? _terminalApi; // live terminal (lib/terminal): opened only by the user, with their password
   RemoteLifecycle? _remoteLifecycle;
 
   ProfileService? _profileService;
@@ -164,13 +162,12 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
 
   /// Broadcast stream of `task.*` / `plan.*` events received over the device WebSocket.
   /// (Still used by the Reminders screen; the Tasks screens use [_taskEventStream].)
-  final _taskEventsController =
-      StreamController<Map<String, dynamic>>.broadcast(); // NEW
+  final _taskEventsController = StreamController<Map<String, dynamic>>.broadcast(); // NEW
   String? _initialUserId;
   bool _booting = true;
   bool _initializing = false;
   String? _initError;
-  static const int _remindersTabIndex = 5;      // Chat, Tasks, Agents, Notes, Plugins, Reminders, Profile
+  static const int _remindersTabIndex = 5; // Chat, Tasks, Agents, Notes, Plugins, Reminders, Profile
 
   int page = 0;
 
@@ -214,13 +211,17 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       return '${(await getApplicationDocumentsDirectory()).path}/PAI Transfers';
     }
     final home = Platform.environment['HOME'];
-    return home != null && home.isNotEmpty ? '$home/PAI Transfers' : '${(await getApplicationDocumentsDirectory()).path}/PAI Transfers';
+    return home != null && home.isNotEmpty
+        ? '$home/PAI Transfers'
+        : '${(await getApplicationDocumentsDirectory()).path}/PAI Transfers';
   }
 
   void _openDocuments() {
     final context = _navigatorKey.currentContext;
     if (context == null || !context.mounted) return;
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(api: HttpDocumentUploadsApi(api))));
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(api: HttpDocumentUploadsApi(api))));
   }
 
   /// "Live log": the user picks a device and a file; nothing else starts a channel.
@@ -228,7 +229,12 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     final channelApi = _channelApi;
     final context = _navigatorKey.currentContext;
     if (channelApi == null || context == null || !context.mounted) return;
-    openLiveLog(context, api: channelApi, devices: () => _deviceRepository?.devices ?? const [], thisDeviceId: deviceId);
+    openLiveLog(
+      context,
+      api: channelApi,
+      devices: () => _deviceRepository?.devices ?? const [],
+      thisDeviceId: deviceId,
+    );
   }
 
   /// "Terminal": the user picks a connected device and types their password; nothing else opens a shell.
@@ -236,7 +242,12 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     final terminalApi = _terminalApi;
     final context = _navigatorKey.currentContext;
     if (terminalApi == null || context == null || !context.mounted) return;
-    openTerminal(context, api: terminalApi, devices: () => _deviceRepository?.devices ?? const [], thisDeviceId: deviceId);
+    openTerminal(
+      context,
+      api: terminalApi,
+      devices: () => _deviceRepository?.devices ?? const [],
+      thisDeviceId: deviceId,
+    );
   }
 
   /// The jobs PAI is watching, each with a Show log (live while it runs, the end of the file once it is over).
@@ -244,22 +255,31 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     final channelApi = _channelApi;
     final context = _navigatorKey.currentContext;
     if (channelApi == null || context == null || !context.mounted) return;
-    Navigator.of(context).push(MaterialPageRoute<void>(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
         builder: (_) => WatchesScreen(
-            api: HttpWatchApi(api), channels: channelApi, devices: () => _deviceRepository?.devices ?? const [])));
+          api: HttpWatchApi(api),
+          channels: channelApi,
+          devices: () => _deviceRepository?.devices ?? const [],
+        ),
+      ),
+    );
   }
 
   void _openTransfers() {
     final tracker = _transferTracker;
     final context = _navigatorKey.currentContext;
     if (tracker == null || context == null || !context.mounted) return;
-    Navigator.of(context).push(MaterialPageRoute<void>(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
         builder: (_) => TransfersScreen(
-              tracker: tracker,
-              devices: () => _deviceRepository?.devices ?? const [],
-              thisDeviceId: deviceId,
-              policy: _transfers?.policy,
-            )));
+          tracker: tracker,
+          devices: () => _deviceRepository?.devices ?? const [],
+          thisDeviceId: deviceId,
+          policy: _transfers?.policy,
+        ),
+      ),
+    );
   }
 
   /// "Talk" on the floating button: the microphone needs the app in the foreground (the native side already
@@ -286,7 +306,9 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         }
         return null;
       },
-      background: _wakeBackground ??= AndroidWakeBackground.platformAvailable ? AndroidWakeBackground() : const NoWakeBackground(),
+      background: _wakeBackground ??= AndroidWakeBackground.platformAvailable
+          ? AndroidWakeBackground()
+          : const NoWakeBackground(),
       // In front: the voice screen. In the background: NO screen, a hands-free turn shown in the accessibility panel.
       onWake: (inBackground) => inBackground ? _runBackgroundVoice() : _openVoiceFromOverlay(),
     );
@@ -317,91 +339,85 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   /// Back in the foreground: an agent may have been paused or finished while the app was away.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _wakeWord?.setForeground(state == AppLifecycleState.resumed);   // no microphone in the background
-    _overlay?.appLifecycleChanged();            // the floating panel asks only while the app is NOT in front
+    _wakeWord?.setForeground(state == AppLifecycleState.resumed); // no microphone in the background
+    _overlay?.appLifecycleChanged(); // the floating panel asks only while the app is NOT in front
     if (state == AppLifecycleState.resumed) unawaited(_agentRecovery?.check() ?? Future<void>.value());
   }
 
   Future<bool> _requestPluginPermissionConsent({
-  required String pluginName,
-  required String nativeModule,
-  required List<String> permissions,
-}) async {
-  final context = _navigatorKey.currentContext;
+    required String pluginName,
+    required String nativeModule,
+    required List<String> permissions,
+  }) async {
+    final context = _navigatorKey.currentContext;
 
-if (context == null || !mounted) {
+    if (context == null || !mounted) {
+      debugPrint(
+        '[PaiApp] consent skipped for $pluginName: '
+        'context=${context != null} mounted=$mounted',
+      );
+      return false;
+    }
     debugPrint(
-      '[PaiApp] consent skipped for $pluginName: '
-      'context=${context != null} mounted=$mounted',
+      '[PaiApp] consent dialog for $pluginName '
+      '($nativeModule): $permissions',
     );
-    return false;
-  }
-   debugPrint(
-    '[PaiApp] consent dialog for $pluginName '
-    '($nativeModule): $permissions',
-  );
 
-  // A remote install is waiting for this answer: tell whoever asked.
-  unawaited(_remoteLifecycle?.awaitingPermission() ?? Future<void>.value());
+    // A remote install is waiting for this answer: tell whoever asked.
+    unawaited(_remoteLifecycle?.awaitingPermission() ?? Future<void>.value());
 
-  final approved = await showDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    builder: (dialogContext) => AlertDialog(
-      title: Text('$pluginName requires permission'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('This plugin is requesting access to:'),
-          const SizedBox(height: 12),
-          ...permissions.map((permission) {
-            final label = describePermission(permission);
-            final warn = Theme.of(dialogContext).colorScheme.error;
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    label.sensitive ? Icons.warning_amber_rounded : Icons.security,
-                    size: 18,
-                    color: label.sensitive ? warn : null,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(label.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        if (label.detail.isNotEmpty)
-                          Text(label.detail, style: Theme.of(dialogContext).textTheme.bodySmall),
-                      ],
+    final approved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('$pluginName requires permission'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('This plugin is requesting access to:'),
+            const SizedBox(height: 12),
+            ...permissions.map((permission) {
+              final label = describePermission(permission);
+              final warn = Theme.of(dialogContext).colorScheme.error;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      label.sensitive ? Icons.warning_amber_rounded : Icons.security,
+                      size: 18,
+                      color: label.sensitive ? warn : null,
                     ),
-                  ),
-                ],
-              ),
-            );
-          }),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(label.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          if (label.detail.isNotEmpty)
+                            Text(label.detail, style: Theme.of(dialogContext).textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Deny')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Allow')),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('Deny'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('Allow'),
-        ),
-      ],
-    ),
-  );
+    );
 
-  debugPrint('[PaiApp] consent result for $pluginName: $approved');
-  unawaited(_remoteLifecycle?.permissionAnswered() ?? Future<void>.value());
-  return approved == true;
-}
+    debugPrint('[PaiApp] consent result for $pluginName: $approved');
+    unawaited(_remoteLifecycle?.permissionAnswered() ?? Future<void>.value());
+    return approved == true;
+  }
 
   // ----------------------------------------------------------------
   // Boot
@@ -455,7 +471,10 @@ if (context == null || !mounted) {
       _resourceSharing?.dispose();
       final resourceReporter = ResourceReporter();
       final resourceSharing = ResourceSharingController(
-          api: ResourceSharingApi(api), deviceId: id, reporter: resourceReporter);
+        api: ResourceSharingApi(api),
+        deviceId: id,
+        reporter: resourceReporter,
+      );
       unawaited(resourceSharing.refresh());
 
       // WebSocket.
@@ -511,29 +530,29 @@ if (context == null || !mounted) {
         send: (frame) => connection.send(frame),
         reportInstall: ({required pluginId, required version, operationId, required success, error}) =>
             _pluginManager?.reportCommandInstall(
-                  pluginId: pluginId,
-                  version: version,
-                  operationId: operationId,
-                  success: success,
-                  error: error,
-                ) ??
+              pluginId: pluginId,
+              version: version,
+              operationId: operationId,
+              success: success,
+              error: error,
+            ) ??
             Future<void>.value(),
         reportUninstall: ({required pluginId, operationId, required success, error}) =>
             _pluginManager?.reportCommandUninstall(
-                  pluginId: pluginId,
-                  operationId: operationId,
-                  success: success,
-                  error: error,
-                ) ??
+              pluginId: pluginId,
+              operationId: operationId,
+              success: success,
+              error: error,
+            ) ??
             Future<void>.value(),
         bindStages: (listener) => installer.onStage = listener,
       );
 
       // 4. Command router + handler.
       final commandRouter = PluginCommandRouter(
-  service: pluginService,
-  onPermissionConsent: _requestPluginPermissionConsent,
-);
+        service: pluginService,
+        onPermissionConsent: _requestPluginPermissionConsent,
+      );
       // pluginService.attachRouter(commandRouter);
       final commandHandler = PluginCommandHandler(router: commandRouter);
 
@@ -555,11 +574,7 @@ if (context == null || !mounted) {
         deviceId: id,
         dispatcher: dispatcher,
         onPermissionConsent: _requestPluginPermissionConsent,
-        permissionReporter: PermissionReporter(
-          api: api,
-          deviceId: id,
-          status: runtime.permissionStatus,
-        ),
+        permissionReporter: PermissionReporter(api: api, deviceId: id, status: runtime.permissionStatus),
       );
 
       // Load the catalog so that the PluginManager has the latest plugin
@@ -581,10 +596,7 @@ if (context == null || !mounted) {
 
       // Add the invoke handler to the connection service so that when an 'invoke' message is received,
       // it will be dispatched to the CapabilityDispatcher.
-      connection.setInvokeHandler(({
-        required capability,
-        required parameters,
-      }) async {
+      connection.setInvokeHandler(({required capability, required parameters}) async {
         final result = await _runBuiltinOrDispatch(capability, parameters);
         // Coerce to Map — matches what the protocol needs.
         if (result is Map<String, dynamic>) return result;
@@ -632,9 +644,11 @@ if (context == null || !mounted) {
         api: HttpTransferApi(api),
         policy: TransferPolicy(
           config: () async =>
-              await pluginService.configStore.get(kFilesAndroidPluginId) ?? await pluginService.configStore.get('files'),
+              await pluginService.configStore.get(kFilesAndroidPluginId) ??
+              await pluginService.configStore.get('files'),
           filesInstalled: () =>
-              pluginService.registry.byId(kFilesAndroidPluginId) != null || pluginService.registry.byId('files') != null,
+              pluginService.registry.byId(kFilesAndroidPluginId) != null ||
+              pluginService.registry.byId('files') != null,
           isAndroid: Platform.isAndroid,
           home: Platform.environment['HOME'],
           appRoots: _transferRoots,
@@ -643,8 +657,12 @@ if (context == null || !mounted) {
         home: Platform.environment['HOME'],
         isAndroid: Platform.isAndroid,
       );
-      _agentRecovery = AgentRecovery(service: AgentService(api: api), navigatorKey: _navigatorKey);
-      if (Platform.isAndroid) {                   // the floating PAI button (Accessibility Service overlay)
+      _agentRecovery = AgentRecovery(
+        service: AgentService(api: api),
+        navigatorKey: _navigatorKey,
+      );
+      if (Platform.isAndroid) {
+        // the floating PAI button (Accessibility Service overlay)
         _overlay = OverlayController(
           agents: AgentService(api: api),
           tasks: taskService,
@@ -652,10 +670,10 @@ if (context == null || !mounted) {
           thisDeviceId: () => deviceId,
         )..start();
       }
-      unawaited(_agentRecovery!.check());          // an agent left running / paused while the app was closed
+      unawaited(_agentRecovery!.check()); // an agent left running / paused while the app was closed
 
-// Ensure the initial device card reflects ONLINE the moment WS is up.
-unawaited(_refreshDevicesAfterConnect());
+      // Ensure the initial device card reflects ONLINE the moment WS is up.
+      unawaited(_refreshDevicesAfterConnect());
 
       // Register for push (best-effort).
       unawaited(PushService.init(api: api));
@@ -699,18 +717,17 @@ unawaited(_refreshDevicesAfterConnect());
       return ok;
     });
 
-    debugPrint(ran
-        ? '[PaiApp] Plugin state reconciled + catalog refreshed'
-        : '[PaiApp] Reconcile skipped (one ran recently or is in progress)');
+    debugPrint(
+      ran
+          ? '[PaiApp] Plugin state reconciled + catalog refreshed'
+          : '[PaiApp] Reconcile skipped (one ran recently or is in progress)',
+    );
   }
 
   // ------------------------------------------------
   // Device control messages (NEW) — invoked from [_handleDeviceMessage].
   // ------------------------------------------------
-  Future<bool> _handleDeviceControl({
-    required DeviceControlOp op,
-    required String requestId,
-  }) async {
+  Future<bool> _handleDeviceControl({required DeviceControlOp op, required String requestId}) async {
     switch (op) {
       case DeviceControlOp.cancel:
         // `DeviceConnectionService._handleControl` already tracks the
@@ -732,10 +749,7 @@ unawaited(_refreshDevicesAfterConnect());
   // Device messages
   // ----------------------------------------------------------------
 
-  Future<void> _handleDeviceMessage(
-    Map<String, dynamic> message,
-    PluginCommandHandler commandHandler,
-  ) async {
+  Future<void> _handleDeviceMessage(Map<String, dynamic> message, PluginCommandHandler commandHandler) async {
     final type = message['type']?.toString();
 
     debugPrint('[PaiApp] Device message received: $type : $message');
@@ -799,7 +813,7 @@ unawaited(_refreshDevicesAfterConnect());
         return;
 
       case 'transfer.progress':
-        _transferTracker?.apply(message['transfer']);          // live speed / ETA for the Transfers screen
+        _transferTracker?.apply(message['transfer']); // live speed / ETA for the Transfers screen
         return;
 
       case 'device.remote_access':
@@ -813,7 +827,7 @@ unawaited(_refreshDevicesAfterConnect());
         if (presenceId != null && repo != null) {
           final online = message['connected'] == true;
           if (!repo.setConnected(presenceId, online)) {
-            unawaited(_refreshDevicesAfterConnect());     // a device we haven't seen yet
+            unawaited(_refreshDevicesAfterConnect()); // a device we haven't seen yet
           }
         }
         return;
@@ -825,7 +839,7 @@ unawaited(_refreshDevicesAfterConnect());
           _handleDeviceRemoved(removedDeviceId);
         }
         return;
-     case 'connected':
+      case 'connected':
         debugPrint('[PaiApp] Backend connection confirmed');
 
         // Backend has just run attach_connection → DB status is now ONLINE.
@@ -875,72 +889,56 @@ unawaited(_refreshDevicesAfterConnect());
     final requestId = message['request_id']?.toString() ?? '';
     final capability = message['capability']?.toString() ?? '';
 
-    final parameters =
-        (message['parameters'] as Map?)?.cast<String, dynamic>() ?? {};
+    final parameters = (message['parameters'] as Map?)?.cast<String, dynamic>() ?? {};
 
     try {
       final result = await _runBuiltinOrDispatch(capability, parameters);
 
-      await connection.sendResult(
-        requestId: requestId,
-        success: true,
-        result: result,
-      );
+      await connection.sendResult(requestId: requestId, success: true, result: result);
     } catch (e, st) {
       debugPrint('[PaiApp] invoke failed: $e\n$st');
 
-      await connection.sendResult(
-        requestId: requestId,
-        success: false,
-        error: e.toString(),
+      await connection.sendResult(requestId: requestId, success: false, error: e.toString());
+    }
+  }
+
+  Future<void> _refreshDevicesAfterConnect() async {
+    final repo = _deviceRepository;
+    final id = deviceId;
+    final userId = auth.userId;
+
+    if (repo == null || id == null || userId == null) {
+      debugPrint(
+        '[PaiApp] cannot refresh devices yet '
+        '(repo=${repo != null} id=$id user=$userId)',
       );
+      return;
+    }
+
+    // Optimistically flip the local copy so the UI updates instantly.
+    final current = _device;
+    if (current != null && current.id == id && mounted) {
+      setState(() => _device = current.copyWith(status: 'online', connected: true, isCurrent: true));
+    }
+
+    // Then fetch authoritative state from the backend.
+    try {
+      await repo.loadDevices(userId: userId, currentDeviceId: id);
+      if (!mounted) return;
+      final refreshed = repo.getDevice(id);
+      if (refreshed != null) {
+        setState(() => _device = refreshed);
+      }
+      debugPrint(
+        '[PaiApp] device list refreshed after WS connect: '
+        '${repo.devices.length} device(s), current=${refreshed?.status}',
+      );
+    } catch (e) {
+      debugPrint('[PaiApp] device refresh after connect failed: $e');
     }
   }
 
-Future<void> _refreshDevicesAfterConnect() async {
-  final repo = _deviceRepository;
-  final id = deviceId;
-  final userId = auth.userId;
-
-  if (repo == null || id == null || userId == null) {
-    debugPrint(
-      '[PaiApp] cannot refresh devices yet '
-      '(repo=${repo != null} id=$id user=$userId)',
-    );
-    return;
-  }
-
-  // Optimistically flip the local copy so the UI updates instantly.
-  final current = _device;
-  if (current != null && current.id == id && mounted) {
-    setState(() => _device = current.copyWith(
-          status: 'online',
-          connected: true,
-          isCurrent: true,
-        ));
-  }
-
-  // Then fetch authoritative state from the backend.
-  try {
-    await repo.loadDevices(userId: userId, currentDeviceId: id);
-    if (!mounted) return;
-    final refreshed = repo.getDevice(id);
-    if (refreshed != null) {
-      setState(() => _device = refreshed);
-    }
-    debugPrint(
-      '[PaiApp] device list refreshed after WS connect: '
-      '${repo.devices.length} device(s), current=${refreshed?.status}',
-    );
-  } catch (e) {
-    debugPrint('[PaiApp] device refresh after connect failed: $e');
-  }
-}
-
-  Future<dynamic> _runBuiltinOrDispatch(
-    String capability,
-    Map<String, dynamic> parameters,
-  ) async {
+  Future<dynamic> _runBuiltinOrDispatch(String capability, Map<String, dynamic> parameters) async {
     switch (capability) {
       case 'system.notifications.show':
         await NotificationService.show(
@@ -1031,10 +1029,7 @@ Future<void> _refreshDevicesAfterConnect() async {
   // Existing plugin-command bridge (unchanged)
   // ----------------------------------------------------------------
 
-  Future<void> _handlePluginCommand(
-    Map<String, dynamic> message,
-    PluginCommandHandler commandHandler,
-  ) async {
+  Future<void> _handlePluginCommand(Map<String, dynamic> message, PluginCommandHandler commandHandler) async {
     final requestId = message['request_id']?.toString() ?? 'unknown';
     final type = message['type']?.toString() ?? 'unknown';
 
@@ -1043,9 +1038,7 @@ Future<void> _refreshDevicesAfterConnect() async {
     final dispatcher = _dispatcher;
 
     if (connection == null || manager == null) {
-      debugPrint(
-        '[PaiApp] Cannot handle plugin command: services not initialized',
-      );
+      debugPrint('[PaiApp] Cannot handle plugin command: services not initialized');
       return;
     }
 
@@ -1088,24 +1081,14 @@ Future<void> _refreshDevicesAfterConnect() async {
         // may have changed capability resolution.
         dispatcher?.invalidateCache();
 
-        manager.handleCommandResult({
-          'success': true,
-          'result': response['result'],
-          'error': null,
-        });
+        manager.handleCommandResult({'success': true, 'result': response['result'], 'error': null});
 
         debugPrint('[PaiApp] Plugin command succeeded: $type');
         if (isLifecycle) await lifecycle.succeeded(message);
       } else {
-        manager.handleCommandFailure({
-          'success': false,
-          'result': response['result'],
-          'error': response['error'],
-        });
+        manager.handleCommandFailure({'success': false, 'result': response['result'], 'error': response['error']});
 
-        debugPrint(
-          '[PaiApp] Plugin command failed: $type - ${response['error']}',
-        );
+        debugPrint('[PaiApp] Plugin command failed: $type - ${response['error']}');
         if (isLifecycle) await lifecycle.failed(message, _commandFailureText(response['error'] ?? 'failed'));
       }
     } catch (e, st) {
@@ -1170,7 +1153,7 @@ Future<void> _refreshDevicesAfterConnect() async {
   /// system file browser puts the file the user picked in "Send a file".
   Future<List<String>> _transferRoots() async {
     final out = await _appStorageRoots();
-    out.add(await _transferInbox());               // received files go here when the sender names no folder
+    out.add(await _transferInbox()); // received files go here when the sender names no folder
     try {
       out.add((await getTemporaryDirectory()).path);
     } catch (_) {}
@@ -1196,7 +1179,7 @@ Future<void> _refreshDevicesAfterConnect() async {
     final access = _remoteAccess;
     if (manager == null || access == null) return;
     final target = message['device_id']?.toString();
-    if (target != null && target != deviceId) return;               // not for this device
+    if (target != null && target != deviceId) return; // not for this device
     final refusal = remoteInstallRefusal(
       requestedBy: message['requested_by_device']?.toString(),
       thisDeviceId: deviceId,
@@ -1248,7 +1231,7 @@ Future<void> _refreshDevicesAfterConnect() async {
     _transferTracker = null;
     _cloudServer?.dispose();
     _cloudServer = null;
-    unawaited(_wakeWord?.dispose() ?? Future<void>.value());   // closes the microphone
+    unawaited(_wakeWord?.dispose() ?? Future<void>.value()); // closes the microphone
     _wakeWord = null;
     _overlay?.stop();
     _overlay = null;
@@ -1292,12 +1275,12 @@ Future<void> _refreshDevicesAfterConnect() async {
   // ----------------------------------------------------------------
 
   Widget _serverSection({required bool signedIn}) => ServerSection(
-        currentUrl: AppConfig.baseUrl,
-        defaultUrl: AppConfig.defaultBaseUrl,
-        usingCustom: AppConfig.hasCustomServer,
-        signedIn: signedIn,
-        onApply: _applyServer,
-      );
+    currentUrl: AppConfig.baseUrl,
+    defaultUrl: AppConfig.defaultBaseUrl,
+    usingCustom: AppConfig.hasCustomServer,
+    signedIn: signedIn,
+    onApply: _applyServer,
+  );
 
   /// Saves the new address (null = back to the default) and moves the whole app to it: the WebSocket, the
   /// live task feed and every API client are rebuilt for the new base URL. Tokens belong to a server, so a
@@ -1416,7 +1399,8 @@ Future<void> _refreshDevicesAfterConnect() async {
         home: HudScaffold(
           body: HudErrorState(
             title: 'Failed to connect to PAI',
-            message: 'The assistant could not be reached. Check that the server is running '
+            message:
+                'The assistant could not be reached. Check that the server is running '
                 'and that this device can reach it.',
             details: _initError!,
             onRetry: _initialize,
@@ -1474,11 +1458,17 @@ Future<void> _refreshDevicesAfterConnect() async {
     // 5. Full app.
     final screens = <Widget>[
       ChatScreen(service: _chatService!, deviceId: deviceId!, uploads: HttpDocumentUploadsApi(api)),
-      TasksScreen(
-        service: _taskService!,
-        live: _taskEventStream,
+      TasksScreen(service: _taskService!, live: _taskEventStream),
+      AgentsScreen(
+        service: AgentService(api: api),
+        deviceId: deviceId,
+        onOpenTransfers: _openTransfers,
+        transfers: _transferTracker,
+        onOpenDocuments: _openDocuments,
+        onOpenLiveLog: _openLiveLog,
+        onOpenTerminal: _openTerminal,
+        onOpenWatches: _openWatches,
       ),
-      AgentsScreen(service: AgentService(api: api), deviceId: deviceId, onOpenTransfers: _openTransfers, transfers: _transferTracker, onOpenDocuments: _openDocuments, onOpenLiveLog: _openLiveLog, onOpenTerminal: _openTerminal, onOpenWatches: _openWatches),
       NotesTab(api: HttpNotesApi(api), plugins: _builtinPlugins),
       PluginsScreen(
         manager: _pluginManager!,
@@ -1507,11 +1497,7 @@ Future<void> _refreshDevicesAfterConnect() async {
         deviceRepository: _deviceRepository,
         cloudServer: _cloudServer,
       ),
-      if (kDebugMode)
-        TestTaskScreen(
-          pluginManager: _pluginManager!,
-          runner: _testTaskRunner!,
-        ),
+      if (kDebugMode) TestTaskScreen(pluginManager: _pluginManager!, runner: _testTaskRunner!),
     ];
     // Capture once; keep stable across frames.
     final appKey = _initialUserId ??= auth.userId;
@@ -1525,8 +1511,8 @@ Future<void> _refreshDevicesAfterConnect() async {
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
       theme: PaiTheme.light(),
-        darkTheme: PaiTheme.dark(),
-        themeMode: _themeMode,
+      darkTheme: PaiTheme.dark(),
+      themeMode: _themeMode,
       home: PaiShell(
         index: page,
         onSelect: (i) => setState(() => page = i),
@@ -1548,7 +1534,6 @@ Future<void> _refreshDevicesAfterConnect() async {
   }
 }
 
-
 /// Full-screen "initializing / connecting" state: the orb thinking, with a label.
 class _BootScreen extends StatelessWidget {
   const _BootScreen({required this.message});
@@ -1564,15 +1549,16 @@ class _BootScreen extends StatelessWidget {
           children: [
             const ArcReactorOrb(state: OrbState.thinking, size: 180),
             const SizedBox(height: PaiSpacing.xl),
-            Text(message.toUpperCase(),
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(color: scheme.primary, letterSpacing: 4)),
+            Text(
+              message.toUpperCase(),
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(color: scheme.primary, letterSpacing: 4),
+            ),
           ],
         ),
       ),
     );
   }
 }
-
 
 /// Shows a background voice turn in the accessibility panel and, always, in the service notification.
 class _PanelHud implements VoiceHud {
@@ -1581,10 +1567,10 @@ class _PanelHud implements VoiceHud {
   final WakeBackground? _background;
 
   static String _text(String phase) => switch (phase) {
-        'thinking' => 'PAI is thinking…',
-        'speaking' => 'PAI is speaking…',
-        _ => 'PAI is listening…',
-      };
+    'thinking' => 'PAI is thinking…',
+    'speaking' => 'PAI is speaking…',
+    _ => 'PAI is listening…',
+  };
 
   @override
   Future<void> show(String phase, String heard) async {

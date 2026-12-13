@@ -17,29 +17,56 @@ Map<String, dynamic> grant(
   String? lastUsed,
   int uses = 0,
   String risk = 'medium',
-}) =>
-    {
-      'id': id,
-      'scope': scope,
-      'plugin_id': plugin,
-      'capability': cap,
-      'device_id': device,
-      'binding': binding ?? {'mode': 'exact', 'keys': []},
-      'params_preview': preview,
-      'expires_at': expires,
-      'last_used_at': lastUsed,
-      'use_count': uses,
-      'risk': risk,
-    };
+}) => {
+  'id': id,
+  'scope': scope,
+  'plugin_id': plugin,
+  'capability': cap,
+  'device_id': device,
+  'binding': binding ?? {'mode': 'exact', 'keys': []},
+  'params_preview': preview,
+  'expires_at': expires,
+  'last_used_at': lastUsed,
+  'use_count': uses,
+  'risk': risk,
+};
 
 final sample = [
-  grant('g1', binding: {'mode': 'exact', 'keys': []}, preview: 'camera=front', uses: 3, lastUsed: '2026-11-23T09:00:00'),
+  grant(
+    'g1',
+    binding: {'mode': 'exact', 'keys': []},
+    preview: 'camera=front',
+    uses: 3,
+    lastUsed: '2026-11-23T09:00:00',
+  ),
   grant('g2', scope: 'session', expires: null, binding: {'mode': 'any', 'keys': []}, device: 'laptop'),
-  grant('g3', cap: 'camera.record', binding: {'mode': 'keys', 'keys': ['camera', 'flash']}, uses: 1, lastUsed: '2026-11-20T09:00:00'),
-  grant('g4', plugin: 'shell', cap: 'shell.run', device: 'laptop', risk: 'high', preview: 'cmd=ls', expires: '2027-01-01T00:00:00'),
+  grant(
+    'g3',
+    cap: 'camera.record',
+    binding: {
+      'mode': 'keys',
+      'keys': ['camera', 'flash'],
+    },
+    uses: 1,
+    lastUsed: '2026-11-20T09:00:00',
+  ),
+  grant(
+    'g4',
+    plugin: 'shell',
+    cap: 'shell.run',
+    device: 'laptop',
+    risk: 'high',
+    preview: 'cmd=ls',
+    expires: '2027-01-01T00:00:00',
+  ),
 ];
 
-Future<FakeApi> open(WidgetTester t, {List<Map<String, dynamic>>? grants, Object? failWith, double textScale = 1.0}) async {
+Future<FakeApi> open(
+  WidgetTester t, {
+  List<Map<String, dynamic>>? grants,
+  Object? failWith,
+  double textScale = 1.0,
+}) async {
   final api = FakeApi();
   api.routes['GET /consents'] = (_) {
     if (failWith != null) throw failWith;

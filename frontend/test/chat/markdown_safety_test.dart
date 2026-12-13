@@ -68,7 +68,10 @@ void main() {
   group('boundMarkdown', () {
     test('clamps blockquote nesting', () {
       final out = boundMarkdown('${'> ' * 500}deep');
-      expect('>'.allMatches(out.split('\n').first).length, lessThanOrEqualTo(const MarkdownLimits().maxBlockquoteDepth));
+      expect(
+        '>'.allMatches(out.split('\n').first).length,
+        lessThanOrEqualTo(const MarkdownLimits().maxBlockquoteDepth),
+      );
       expect(out, contains('deep'));
     });
 

@@ -9,7 +9,8 @@ class PluginOperation {
   final String deviceId;
   final String? version;
   final String kind; // install | uninstall
-  final String status; // queued | requested | delivered | downloading | verifying | installing | awaiting_permission | succeeded | failed
+  final String
+  status; // queued | requested | delivered | downloading | verifying | installing | awaiting_permission | succeeded | failed
   final bool terminal;
   final String? errorCode;
   final String? errorMessage;

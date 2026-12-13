@@ -54,14 +54,16 @@ class MicCapture implements AudioInput {
   @override
   Future<Stream<Uint8List>> start() async {
     await stop();
-    final raw = await _rec.startStream(RecordConfig(
-      encoder: AudioEncoder.pcm16bits,
-      sampleRate: sampleRate,
-      numChannels: 1,
-      echoCancel: true,
-      noiseSuppress: true,
-      autoGain: true,
-    ));
+    final raw = await _rec.startStream(
+      RecordConfig(
+        encoder: AudioEncoder.pcm16bits,
+        sampleRate: sampleRate,
+        numChannels: 1,
+        echoCancel: true,
+        noiseSuppress: true,
+        autoGain: true,
+      ),
+    );
 
     // The plugin's chunk size is platform dependent; re-frame to a steady size.
     final frameBytes = sampleRate * frameMs ~/ 1000 * 2;
@@ -192,7 +194,7 @@ class PcmPlayer implements AudioOutput {
   void feed(Uint8List pcm) {
     if (pcm.isEmpty) return;
     _ended = false;
-    _chunks.add(pcm);                // queued even before the speaker is ready (see configure)
+    _chunks.add(pcm); // queued even before the speaker is ready (see configure)
     _queuedBytes += pcm.length;
     _level = pcmLevel(pcm);
     if (_ready && _started && _starved) {
@@ -341,7 +343,9 @@ class ProcessPcmPlayer implements AudioOutput {
     if (_proc != null) return true;
     final cmd = await _command(_rate);
     if (cmd == null) {
-      debugPrint('[ProcessPcmPlayer] no player found: install pulseaudio-utils (paplay), pipewire (pw-cat) or alsa-utils (aplay)');
+      debugPrint(
+        '[ProcessPcmPlayer] no player found: install pulseaudio-utils (paplay), pipewire (pw-cat) or alsa-utils (aplay)',
+      );
       return false;
     }
     try {
@@ -349,9 +353,11 @@ class ProcessPcmPlayer implements AudioOutput {
       _tool = cmd.first;
       proc.stdout.drain<void>();
       proc.stderr.drain<void>();
-      unawaited(proc.exitCode.then((_) {
-        if (identical(_proc, proc)) _proc = null;
-      }));
+      unawaited(
+        proc.exitCode.then((_) {
+          if (identical(_proc, proc)) _proc = null;
+        }),
+      );
       _proc = proc;
       _writtenBytes = 0;
       _t0 = null;

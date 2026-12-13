@@ -38,7 +38,7 @@ class HttpTransferApi implements TransferApi {
   Future<int> putChunk(String tid, int offset, List<int> data) async {
     final req = http.Request('PUT', api.urlFor('/transfers/$tid/chunk').replace(queryParameters: {'offset': '$offset'}))
       ..bodyBytes = data;
-    final r = await api.send(req);                       // adds the token and this device's id
+    final r = await api.send(req); // adds the token and this device's id
     if (r.statusCode == 401) {
       api.auth?.handleUnauthorized();
       throw UnauthorizedException();
@@ -54,14 +54,15 @@ class HttpTransferApi implements TransferApi {
   Future<void> finish(String tid) async => api.post('/transfers/$tid/finish', {});
 
   @override
-  Future<void> complete(String tid, String? savedAs) async => api.post('/transfers/$tid/complete', {'saved_as': savedAs});
+  Future<void> complete(String tid, String? savedAs) async =>
+      api.post('/transfers/$tid/complete', {'saved_as': savedAs});
 
   @override
   Future<void> fail(String tid, String reason) async {
     try {
       await api.post('/transfers/$tid/fail', {'reason': reason.length > 300 ? reason.substring(0, 300) : reason});
     } catch (e) {
-      debugPrint('[Transfer] could not report failure of $tid: $e');   // the backend also expires a quiet transfer
+      debugPrint('[Transfer] could not report failure of $tid: $e'); // the backend also expires a quiet transfer
     }
   }
 

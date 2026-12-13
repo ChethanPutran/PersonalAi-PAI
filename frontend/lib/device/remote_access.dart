@@ -27,8 +27,7 @@ class RemoteAccess {
       RemoteAccess(install: install ?? this.install, invoke: invoke ?? this.invoke);
 
   @override
-  bool operator ==(Object other) =>
-      other is RemoteAccess && other.install == install && other.invoke == invoke;
+  bool operator ==(Object other) => other is RemoteAccess && other.install == install && other.invoke == invoke;
 
   @override
   int get hashCode => Object.hash(install, invoke);
@@ -43,18 +42,14 @@ const Set<String> kRemoteGateExempt = {'system.notifications.show'};
 
 /// True when a request did not come from this device itself (no source, or another device).
 bool isRemoteSource(String? sourceDeviceId, String? thisDeviceId) =>
-    sourceDeviceId == null ||
-    sourceDeviceId.isEmpty ||
-    thisDeviceId == null ||
-    sourceDeviceId != thisDeviceId;
+    sourceDeviceId == null || sourceDeviceId.isEmpty || thisDeviceId == null || sourceDeviceId != thisDeviceId;
 
 /// Why a plugin install/uninstall command must be refused, or `null` to run it.
 String? remoteInstallRefusal({
   required String? requestedBy,
   required String? thisDeviceId,
   required RemoteAccess access,
-}) =>
-    isRemoteSource(requestedBy, thisDeviceId) && !access.install ? kRemoteInstallOffMessage : null;
+}) => isRemoteSource(requestedBy, thisDeviceId) && !access.install ? kRemoteInstallOffMessage : null;
 
 /// Why an invoke frame must be refused, or `null` to run it.
 String? remoteInvokeRefusal({

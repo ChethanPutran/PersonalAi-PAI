@@ -107,14 +107,20 @@ class _AgentsScreenState extends State<AgentsScreen> {
     if (started == null || !mounted) return;
     await _load();
     if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => AgentDetailScreen(service: widget.service, initial: started)));
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AgentDetailScreen(service: widget.service, initial: started),
+      ),
+    );
     await _load();
   }
 
   Future<void> _open(AgentRunInfo a) async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => AgentDetailScreen(service: widget.service, initial: a)));
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AgentDetailScreen(service: widget.service, initial: a),
+      ),
+    );
     await _load();
   }
 
@@ -123,29 +129,47 @@ class _AgentsScreenState extends State<AgentsScreen> {
     final active = _agents.where((a) => a.state.isActive).toList();
     final done = _agents.where((a) => !a.state.isActive).toList();
     return HudScaffold(
-      appBar: HudAppBar(title: 'Agents', actions: [
-        if (widget.onOpenDocuments != null)
-          HudIconButton(tooltip: 'Documents', icon: Icons.description_outlined, onPressed: widget.onOpenDocuments),
-        if (widget.onOpenWatches != null)
-          HudIconButton(key: const Key('open-watches'), tooltip: 'Watches', icon: Icons.visibility_outlined, onPressed: widget.onOpenWatches),
-        if (widget.onOpenLiveLog != null)
-          HudIconButton(key: const Key('open-live-log'), tooltip: 'Live log', icon: Icons.terminal, onPressed: widget.onOpenLiveLog),
-        if (widget.onOpenTerminal != null)
-          HudIconButton(key: const Key('open-terminal'), tooltip: 'Terminal', icon: Icons.dvr_outlined, onPressed: widget.onOpenTerminal),
-        if (widget.onOpenTransfers != null)
-          ListenableBuilder(
-            listenable: widget.transfers ?? ValueNotifier<int>(0),
-            builder: (_, _) {
-              final n = widget.transfers?.activeCount ?? 0;
-              return Badge(
-                isLabelVisible: n > 0,
-                label: Text('$n'),
-                child: HudIconButton(tooltip: 'Transfers', icon: Icons.swap_horiz, onPressed: widget.onOpenTransfers),
-              );
-            },
-          ),
-        HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load),
-      ]),
+      appBar: HudAppBar(
+        title: 'Agents',
+        actions: [
+          if (widget.onOpenDocuments != null)
+            HudIconButton(tooltip: 'Documents', icon: Icons.description_outlined, onPressed: widget.onOpenDocuments),
+          if (widget.onOpenWatches != null)
+            HudIconButton(
+              key: const Key('open-watches'),
+              tooltip: 'Watches',
+              icon: Icons.visibility_outlined,
+              onPressed: widget.onOpenWatches,
+            ),
+          if (widget.onOpenLiveLog != null)
+            HudIconButton(
+              key: const Key('open-live-log'),
+              tooltip: 'Live log',
+              icon: Icons.terminal,
+              onPressed: widget.onOpenLiveLog,
+            ),
+          if (widget.onOpenTerminal != null)
+            HudIconButton(
+              key: const Key('open-terminal'),
+              tooltip: 'Terminal',
+              icon: Icons.dvr_outlined,
+              onPressed: widget.onOpenTerminal,
+            ),
+          if (widget.onOpenTransfers != null)
+            ListenableBuilder(
+              listenable: widget.transfers ?? ValueNotifier<int>(0),
+              builder: (_, _) {
+                final n = widget.transfers?.activeCount ?? 0;
+                return Badge(
+                  isLabelVisible: n > 0,
+                  label: Text('$n'),
+                  child: HudIconButton(tooltip: 'Transfers', icon: Icons.swap_horiz, onPressed: widget.onOpenTransfers),
+                );
+              },
+            ),
+          HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('new-agent'),
         onPressed: _start,
@@ -191,26 +215,33 @@ class _Header extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: PaiSpacing.md, bottom: PaiSpacing.sm),
-        child: Text(text.toUpperCase(),
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(letterSpacing: 2, color: context.pai.muted)),
-      );
+    padding: const EdgeInsets.only(top: PaiSpacing.md, bottom: PaiSpacing.sm),
+    child: Text(
+      text.toUpperCase(),
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(letterSpacing: 2, color: context.pai.muted),
+    ),
+  );
 }
 
 class _Empty extends StatelessWidget {
   const _Empty();
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 80),
-        child: Column(children: [
-          Icon(Icons.smart_toy_outlined, size: 48, color: context.pai.muted),
-          const SizedBox(height: PaiSpacing.md),
-          Text('No agents yet', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: PaiSpacing.xs),
-          Text('Give an agent a goal and it works on it step by step, even while you do something else.',
-              textAlign: TextAlign.center, style: TextStyle(color: context.pai.muted)),
-        ]),
-      );
+    padding: const EdgeInsets.only(top: 80),
+    child: Column(
+      children: [
+        Icon(Icons.smart_toy_outlined, size: 48, color: context.pai.muted),
+        const SizedBox(height: PaiSpacing.md),
+        Text('No agents yet', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: PaiSpacing.xs),
+        Text(
+          'Give an agent a goal and it works on it step by step, even while you do something else.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: context.pai.muted),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Label + colour for an agent state.
@@ -220,13 +251,13 @@ class _Empty extends StatelessWidget {
     AgentRunState.running || AgentRunState.pending => (label: 'Working', color: scheme.primary),
     AgentRunState.waitingUser => (label: 'Needs your answer', color: Colors.amber),
     AgentRunState.paused => (
-        label: a.pauseReason == 'server_restart'
-            ? 'Paused (server restarted)'
-            : a.pausedByDeviceLoss
-                ? 'Paused (device offline)'
-                : 'Paused',
-        color: Colors.orange
-      ),
+      label: a.pauseReason == 'server_restart'
+          ? 'Paused (server restarted)'
+          : a.pausedByDeviceLoss
+          ? 'Paused (device offline)'
+          : 'Paused',
+      color: Colors.orange,
+    ),
     AgentRunState.completed => (label: 'Done', color: Colors.green),
     AgentRunState.failed => (label: 'Failed', color: scheme.error),
     AgentRunState.cancelled => (label: 'Stopped', color: scheme.outline),
@@ -254,27 +285,49 @@ class AgentCard extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(PaiSpacing.md),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(agent.goal.isEmpty ? agent.name : agent.goal, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.titleSmall),
-            const SizedBox(height: PaiSpacing.xs),
-            Row(children: [
-              Icon(Icons.circle, size: 10, color: s.color),
-              const SizedBox(width: 6),
-              Flexible(child: Text('${s.label} · ${agent.steps} steps', style: text.bodySmall?.copyWith(color: s.color))),
-              const Spacer(),
-              if (agent.state.isActive && !paused && onPause != null)
-                HudIconButton(tooltip: 'Pause', icon: Icons.pause, onPressed: onPause),
-              if (paused && onResume != null)
-                HudIconButton(tooltip: 'Resume', icon: Icons.play_arrow, active: true, onPressed: onResume),
-              if (agent.state.isActive && onStop != null)
-                HudIconButton(tooltip: 'Stop', icon: Icons.stop, color: Theme.of(context).colorScheme.error, onPressed: onStop),
-            ]),
-            if (agent.pendingQuestion != null)
-              Padding(
-                padding: const EdgeInsets.only(top: PaiSpacing.xs),
-                child: Text('“${agent.pendingQuestion}”', maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodySmall),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                agent.goal.isEmpty ? agent.name : agent.goal,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleSmall,
               ),
-          ]),
+              const SizedBox(height: PaiSpacing.xs),
+              Row(
+                children: [
+                  Icon(Icons.circle, size: 10, color: s.color),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text('${s.label} · ${agent.steps} steps', style: text.bodySmall?.copyWith(color: s.color)),
+                  ),
+                  const Spacer(),
+                  if (agent.state.isActive && !paused && onPause != null)
+                    HudIconButton(tooltip: 'Pause', icon: Icons.pause, onPressed: onPause),
+                  if (paused && onResume != null)
+                    HudIconButton(tooltip: 'Resume', icon: Icons.play_arrow, active: true, onPressed: onResume),
+                  if (agent.state.isActive && onStop != null)
+                    HudIconButton(
+                      tooltip: 'Stop',
+                      icon: Icons.stop,
+                      color: Theme.of(context).colorScheme.error,
+                      onPressed: onStop,
+                    ),
+                ],
+              ),
+              if (agent.pendingQuestion != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: PaiSpacing.xs),
+                  child: Text(
+                    '“${agent.pendingQuestion}”',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

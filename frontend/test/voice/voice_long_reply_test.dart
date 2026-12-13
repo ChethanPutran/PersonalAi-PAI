@@ -12,9 +12,17 @@ import 'fakes.dart';
 /// also lay out on every screen size with the typing field open and with an error showing.
 
 const _ready = SessionReady(
-  voiceSessionId: 'v', chatSessionId: 'c', inputSampleRate: 16000, outputSampleRate: 24000,
-  maxUtteranceSeconds: 30, idleTimeoutSeconds: 120, maxSessionSeconds: 3600,
-  stt: 'fake', tts: 'fake', partialTranscripts: true, bargeIn: true,
+  voiceSessionId: 'v',
+  chatSessionId: 'c',
+  inputSampleRate: 16000,
+  outputSampleRate: 24000,
+  maxUtteranceSeconds: 30,
+  idleTimeoutSeconds: 120,
+  maxSessionSeconds: 3600,
+  stt: 'fake',
+  tts: 'fake',
+  partialTranscripts: true,
+  bargeIn: true,
 );
 
 final _longReply = List.generate(
@@ -29,7 +37,12 @@ Future<VoiceController> _open(WidgetTester t, {Size size = phone, double textSca
     player: FakePlayer(),
     pingEvery: const Duration(hours: 1),
   );
-  await pumpHud(t, VoiceScreen(controller: c, deviceId: 'dev'), size: size, textScale: textScale);
+  await pumpHud(
+    t,
+    VoiceScreen(controller: c, deviceId: 'dev'),
+    size: size,
+    textScale: textScale,
+  );
   c.handleEvent(_ready);
   c.connection = VoiceConnection.connected;
   return c;
@@ -41,8 +54,7 @@ Future<void> _settle(WidgetTester t) async {
   }
 }
 
-Future<void> _stop(WidgetTester t, VoiceController c) =>
-    t.runAsync(() => c.stop().timeout(const Duration(seconds: 2)));
+Future<void> _stop(WidgetTester t, VoiceController c) => t.runAsync(() => c.stop().timeout(const Duration(seconds: 2)));
 
 void main() {
   setUpAll(loadPaiFonts);

@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:io';
 
@@ -13,15 +12,10 @@ class PluginRepository {
   PluginRepository({required this.api});
 
   Future<Map<String, dynamic>> fetchPlugin(String id, {String? version}) async {
-    final result = await api.get(
-      '/plugins/$id',
-      query: version == null ? null : {'version': version},
-    );
+    final result = await api.get('/plugins/$id', query: version == null ? null : {'version': version});
 
     if (result is! Map) {
-      throw PluginRepositoryException(
-        'Invalid plugin response: ${result.runtimeType}',
-      );
+      throw PluginRepositoryException('Invalid plugin response: ${result.runtimeType}');
     }
 
     return Map<String, dynamic>.from(result);
@@ -34,9 +28,7 @@ class PluginRepository {
     );
 
     if (result is! Map) {
-      throw PluginRepositoryException(
-        'Invalid manifest response: ${result.runtimeType}',
-      );
+      throw PluginRepositoryException('Invalid manifest response: ${result.runtimeType}');
     }
 
     return Map<String, dynamic>.from(result);
@@ -51,11 +43,7 @@ class PluginRepository {
     return Map<String, dynamic>.from(result);
   }
 
-  Future<void> downloadArtifact({
-    required String url,
-    required String expectedSha256,
-    required File dest,
-  }) async {
+  Future<void> downloadArtifact({required String url, required String expectedSha256, required File dest}) async {
     await dest.parent.create(recursive: true);
 
     final tmp = File('${dest.path}.part');
@@ -76,9 +64,7 @@ class PluginRepository {
       final response = await api.send(request);
 
       if (response.statusCode != 200) {
-        throw PluginRepositoryException(
-          'Artifact download failed: HTTP ${response.statusCode}',
-        );
+        throw PluginRepositoryException('Artifact download failed: HTTP ${response.statusCode}');
       }
 
       fileSink = tmp.openWrite();
@@ -89,9 +75,7 @@ class PluginRepository {
       final bytes = response.bodyBytes;
 
       for (var offset = 0; offset < bytes.length; offset += 64 * 1024) {
-        final end = (offset + 64 * 1024 < bytes.length)
-            ? offset + 64 * 1024
-            : bytes.length;
+        final end = (offset + 64 * 1024 < bytes.length) ? offset + 64 * 1024 : bytes.length;
 
         final chunk = bytes.sublist(offset, end);
 
@@ -105,7 +89,7 @@ class PluginRepository {
 
       hasher.close();
 
-      final actualSha256 ="sha256:${digestSink.value}";
+      final actualSha256 = "sha256:${digestSink.value}";
 
       if (actualSha256.toLowerCase() != expectedSha256.toLowerCase()) {
         throw PluginRepositoryException(

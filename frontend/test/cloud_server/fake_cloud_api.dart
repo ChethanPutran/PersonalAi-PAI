@@ -11,14 +11,24 @@ Map<String, dynamic> serverJson({
   String device = 'dev-cloud',
   double used = 0,
   double? limit,
-}) =>
-    {
-      'id': id, 'name': name, 'status': status, 'status_reason': reason, 'error': error, 'device_id': device,
-      'provider': 'docker', 'preset': 'medium', 'resources': {'cpus': 2, 'memory_mb': 4096, 'disk_gb': 20, 'pids': 512},
-      'idle_timeout_minutes': idle, 'device_online': online, 'last_active_at': '2026-12-08T10:00:00+00:00',
-      'started_at': null, 'stopped_at': null, 'created_at': '2026-12-08T09:00:00+00:00',
-      'usage': {'used_hours': used, 'limit_hours': limit, 'exceeded': limit != null && used >= limit},
-    };
+}) => {
+  'id': id,
+  'name': name,
+  'status': status,
+  'status_reason': reason,
+  'error': error,
+  'device_id': device,
+  'provider': 'docker',
+  'preset': 'medium',
+  'resources': {'cpus': 2, 'memory_mb': 4096, 'disk_gb': 20, 'pids': 512},
+  'idle_timeout_minutes': idle,
+  'device_online': online,
+  'last_active_at': '2026-12-08T10:00:00+00:00',
+  'started_at': null,
+  'stopped_at': null,
+  'created_at': '2026-12-08T09:00:00+00:00',
+  'usage': {'used_hours': used, 'limit_hours': limit, 'exceeded': limit != null && used >= limit},
+};
 
 const optionsJson = {
   'enabled': true,
@@ -29,7 +39,12 @@ const optionsJson = {
     'large': {'cpus': 4, 'memory_mb': 8192, 'disk_gb': 40, 'pids': 512},
   },
   'idle_timeout': {'default': 30, 'min': 5, 'max': 1440},
-  'defaults': {'allow_remote_install': true, 'allow_remote_invoke': true, 'allow_terminal': false, 'allow_log_streaming': false},
+  'defaults': {
+    'allow_remote_install': true,
+    'allow_remote_invoke': true,
+    'allow_terminal': false,
+    'allow_log_streaming': false,
+  },
 };
 
 /// A scripted backend for `/servers/*` and the server device's switch routes; records every call.
@@ -78,7 +93,9 @@ class FakeCloudApi extends ApiClient {
     calls.add('POST $path');
     bodies['POST $path'] = body;
     _maybeFail();
-    if (path == '/servers') return {'server': server = serverJson(status: 'creating', online: false, name: body['name'] as String)};
+    if (path == '/servers') {
+      return {'server': server = serverJson(status: 'creating', online: false, name: body['name'] as String)};
+    }
     if (path == '/servers/me/start') return {'server': server = serverJson(status: 'starting', online: false)};
     if (path == '/servers/me/stop') return {'server': server = serverJson(status: 'stopping')};
     throw StateError('unexpected POST $path');
@@ -97,7 +114,9 @@ class FakeCloudApi extends ApiClient {
     calls.add('PATCH $path');
     bodies['PATCH $path'] = body;
     _maybeFail();
-    return {'server': server = {...?server, ...body}};
+    return {
+      'server': server = {...?server, ...body},
+    };
   }
 
   @override

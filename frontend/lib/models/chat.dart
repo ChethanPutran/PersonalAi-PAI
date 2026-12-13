@@ -4,12 +4,7 @@ class ChatResponse {
   final String sessionId;
   final List<Map<String, dynamic>> tasks;
 
-  ChatResponse({
-    required this.message,
-    required this.status,
-    required this.sessionId,
-    required this.tasks,
-  });
+  ChatResponse({required this.message, required this.status, required this.sessionId, required this.tasks});
 
   factory ChatResponse.fromJson(Map<String, dynamic> j) => ChatResponse(
     message: j['message']?.toString() ?? '',
@@ -24,34 +19,41 @@ class ChatSessionSummary {
   final String title;
   final int messageCount;
   final DateTime? lastMessageAt;
-  ChatSessionSummary({required this.id, required this.title,
-    required this.messageCount, this.lastMessageAt});
+  ChatSessionSummary({required this.id, required this.title, required this.messageCount, this.lastMessageAt});
 
   factory ChatSessionSummary.fromJson(Map<String, dynamic> j) => ChatSessionSummary(
     id: j['id'] as String,
     title: j['title'] as String? ?? 'New chat',
     messageCount: (j['message_count'] as num?)?.toInt() ?? 0,
-    lastMessageAt: j['last_message_at'] != null
-        ? DateTime.parse(j['last_message_at'] as String) : null,
+    lastMessageAt: j['last_message_at'] != null ? DateTime.parse(j['last_message_at'] as String) : null,
   );
 }
 
 class ChatMessage {
   final String id;
-  final String role;  // 'user' | 'assistant'
+  final String role; // 'user' | 'assistant'
   final String content;
   final DateTime createdAt;
+
   /// Names of the files attached to a user message (the server keeps only names, never the text).
   final List<String> attachments;
-  ChatMessage({required this.id, required this.role,
-    required this.content, required this.createdAt, this.attachments = const []});
+  ChatMessage({
+    required this.id,
+    required this.role,
+    required this.content,
+    required this.createdAt,
+    this.attachments = const [],
+  });
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
     id: j['id'] as String,
     role: j['role'] as String,
     content: j['content'] as String,
     createdAt: DateTime.parse(j['created_at'] as String),
     attachments: j['attachments'] is List
-        ? [for (final a in j['attachments'] as List) if (a is Map && a['name'] != null) a['name'].toString()]
+        ? [
+            for (final a in j['attachments'] as List)
+              if (a is Map && a['name'] != null) a['name'].toString(),
+          ]
         : const [],
   );
 }
@@ -62,15 +64,14 @@ class ChatSessionDetail {
   ChatSessionDetail({required this.session, required this.messages});
   factory ChatSessionDetail.fromJson(Map<String, dynamic> j) => ChatSessionDetail(
     session: ChatSessionSummary.fromJson(j['session']),
-    messages: (j['messages'] as List)
-        .map((e) => ChatMessage.fromJson(e)).toList(),
+    messages: (j['messages'] as List).map((e) => ChatMessage.fromJson(e)).toList(),
   );
 }
 
 class ChatStatus {
   final String sessionId;
   final String requestId;
-  final String stage;     // planning | planned | executing | replying | done | failed
+  final String stage; // planning | planned | executing | replying | done | failed
   final String message;
   final double? progress;
   final Map<String, dynamic> details;
@@ -93,12 +94,8 @@ class ChatStatus {
       stage: j['stage']?.toString() ?? '',
       message: j['message']?.toString() ?? '',
       progress: (j['progress'] as num?)?.toDouble(),
-      details: j['details'] is Map
-          ? Map<String, dynamic>.from(j['details'] as Map)
-          : const {},
-      timestamp: DateTime.tryParse(j['timestamp']?.toString() ?? '')
-              ?.toLocal() ??
-          DateTime.now(),
+      details: j['details'] is Map ? Map<String, dynamic>.from(j['details'] as Map) : const {},
+      timestamp: DateTime.tryParse(j['timestamp']?.toString() ?? '')?.toLocal() ?? DateTime.now(),
     );
   }
 

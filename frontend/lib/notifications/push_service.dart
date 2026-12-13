@@ -42,8 +42,10 @@ class PushService {
 
     // FCM supports Android, iOS, Web, macOS. Not Linux/Windows.
     if (!Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) {
-      debugPrint('[Push] Skipped — platform ${Platform.operatingSystem} '
-          'does not support FCM');
+      debugPrint(
+        '[Push] Skipped — platform ${Platform.operatingSystem} '
+        'does not support FCM',
+      );
       return;
     }
 
@@ -58,16 +60,13 @@ class PushService {
     }
 
     // Local notifications for foreground display.
-    const androidInit =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
     const iosInit = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestSoundPermission: true,
       requestBadgePermission: true,
     );
-    const linux = LinuxInitializationSettings(
-      defaultActionName: 'Open notification',
-    );
+    const linux = LinuxInitializationSettings(defaultActionName: 'Open notification');
     await _localNotif.initialize(
       settings: const InitializationSettings(android: androidInit, iOS: iosInit, linux: linux),
       onDidReceiveNotificationResponse: (resp) {
@@ -76,11 +75,7 @@ class PushService {
         // Payload is a simple `type|schedule_id|task_id` string.
         final parts = payload.split('|');
         if (parts.length >= 3 && parts[0] == 'schedule_reminder') {
-          onNotificationTap?.call({
-            'type': parts[0],
-            'schedule_id': parts[1],
-            'task_id': parts[2],
-          });
+          onNotificationTap?.call({'type': parts[0], 'schedule_id': parts[1], 'task_id': parts[2]});
         }
       },
     );
@@ -110,7 +105,8 @@ class PushService {
           iOS: DarwinNotificationDetails(),
           linux: LinuxNotificationDetails(),
         ),
-        payload: 'schedule_reminder|'
+        payload:
+            'schedule_reminder|'
             '${msg.data['schedule_id'] ?? ''}|'
             '${msg.data['task_id'] ?? ''}',
       );
@@ -124,9 +120,7 @@ class PushService {
     if (initial != null) _handleTap(initial);
 
     // Permissions (iOS + Android 13+).
-    final settings = await FirebaseMessaging.instance.requestPermission(
-      alert: true, badge: true, sound: true,
-    );
+    final settings = await FirebaseMessaging.instance.requestPermission(alert: true, badge: true, sound: true);
     if (settings.authorizationStatus == AuthorizationStatus.denied) {
       debugPrint('[Push] Notification permission denied');
       return;
@@ -170,9 +164,7 @@ class PushService {
     final tok = _currentToken;
     if (api == null || dev == null || tok == null) return;
     try {
-      await api.delete(
-        '/devices/$dev/push-token?token=${Uri.encodeComponent(tok)}',
-      );
+      await api.delete('/devices/$dev/push-token?token=${Uri.encodeComponent(tok)}');
     } catch (e) {
       debugPrint('[Push] unregister failed: $e');
     }
@@ -180,32 +172,26 @@ class PushService {
   }
 
   static String? _platformName() {
-  if (Platform.isAndroid) return 'android';
-  if (Platform.isIOS) return 'ios';
-  // Extend PushTokenIn platform pattern if you ever support these.
-  return null;
-}
+    if (Platform.isAndroid) return 'android';
+    if (Platform.isIOS) return 'ios';
+    // Extend PushTokenIn platform pattern if you ever support these.
+    return null;
+  }
 
   static Future<void> _uploadTokenIfReady() async {
-  final api = _api;
-  final dev = _currentDeviceId;
-  final tok = _currentToken;
-  final platform = _platformName();
-  if (!_initialized || api == null || dev == null || tok == null
-      || platform == null) {
-    return;
-  }
+    final api = _api;
+    final dev = _currentDeviceId;
+    final tok = _currentToken;
+    final platform = _platformName();
+    if (!_initialized || api == null || dev == null || tok == null || platform == null) {
+      return;
+    }
 
-  try {
-    await api.post('/devices/$dev/push-token', {
-      'token': tok,
-      'platform': platform,
-    });
-    debugPrint('[Push] token registered for device=$dev');
-  } catch (e) {
-    debugPrint('[Push] token upload failed: $e');
+    try {
+      await api.post('/devices/$dev/push-token', {'token': tok, 'platform': platform});
+      debugPrint('[Push] token registered for device=$dev');
+    } catch (e) {
+      debugPrint('[Push] token upload failed: $e');
+    }
   }
 }
-
-}
-

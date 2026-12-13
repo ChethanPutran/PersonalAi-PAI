@@ -42,13 +42,13 @@ class AccountProfile {
   });
 
   factory AccountProfile.fromJson(Map<String, dynamic> j) => AccountProfile(
-        id: j['id']?.toString() ?? '',
-        email: j['email']?.toString() ?? '',
-        displayName: j['display_name']?.toString() ?? '',
-        timezone: j['timezone']?.toString() ?? '',
-        locale: j['locale']?.toString() ?? '',
-        createdAt: DateTime.tryParse(j['created_at']?.toString() ?? ''),
-      );
+    id: j['id']?.toString() ?? '',
+    email: j['email']?.toString() ?? '',
+    displayName: j['display_name']?.toString() ?? '',
+    timezone: j['timezone']?.toString() ?? '',
+    locale: j['locale']?.toString() ?? '',
+    createdAt: DateTime.tryParse(j['created_at']?.toString() ?? ''),
+  );
 }
 
 class Personalization {
@@ -92,16 +92,16 @@ class Personalization {
   }
 
   Map<String, dynamic> toJson() => {
-        'preferred_name': preferredName,
-        'about': about,
-        'occupation': occupation,
-        'likes': likes,
-        'dislikes': dislikes,
-        'interests': interests,
-        'hobbies': hobbies,
-        'tone': tone,
-        'detail': detail,
-      };
+    'preferred_name': preferredName,
+    'about': about,
+    'occupation': occupation,
+    'likes': likes,
+    'dislikes': dislikes,
+    'interests': interests,
+    'hobbies': hobbies,
+    'tone': tone,
+    'detail': detail,
+  };
 
   Personalization copyWith({
     String? preferredName,
@@ -113,18 +113,17 @@ class Personalization {
     List<String>? hobbies,
     String? tone,
     String? detail,
-  }) =>
-      Personalization(
-        preferredName: preferredName ?? this.preferredName,
-        about: about ?? this.about,
-        occupation: occupation ?? this.occupation,
-        likes: likes ?? this.likes,
-        dislikes: dislikes ?? this.dislikes,
-        interests: interests ?? this.interests,
-        hobbies: hobbies ?? this.hobbies,
-        tone: tone ?? this.tone,
-        detail: detail ?? this.detail,
-      );
+  }) => Personalization(
+    preferredName: preferredName ?? this.preferredName,
+    about: about ?? this.about,
+    occupation: occupation ?? this.occupation,
+    likes: likes ?? this.likes,
+    dislikes: dislikes ?? this.dislikes,
+    interests: interests ?? this.interests,
+    hobbies: hobbies ?? this.hobbies,
+    tone: tone ?? this.tone,
+    detail: detail ?? this.detail,
+  );
 
   /// Nothing personal filled in (the defaults for tone/detail do not count).
   bool get isBlank =>
@@ -137,11 +136,11 @@ class Personalization {
       hobbies.isEmpty;
 
   @override
-  bool operator ==(Object other) =>
-      other is Personalization && _same(toJson(), other.toJson());
+  bool operator ==(Object other) => other is Personalization && _same(toJson(), other.toJson());
 
   @override
-  int get hashCode => Object.hashAll([preferredName, about, occupation, tone, detail, ...likes, ...dislikes, ...interests, ...hobbies]);
+  int get hashCode =>
+      Object.hashAll([preferredName, about, occupation, tone, detail, ...likes, ...dislikes, ...interests, ...hobbies]);
 
   static bool _same(Map<String, dynamic> a, Map<String, dynamic> b) {
     for (final k in a.keys) {
@@ -167,7 +166,10 @@ String accountErrorMessage(Object e) {
     if (d is String && d.isNotEmpty) return d;
     if (d is Map && d['message'] != null) return d['message'].toString();
     if (d is List && d.isNotEmpty) {
-      final msgs = [for (final x in d) if (x is Map && x['msg'] != null) x['msg'].toString().replaceFirst('Value error, ', '')];
+      final msgs = [
+        for (final x in d)
+          if (x is Map && x['msg'] != null) x['msg'].toString().replaceFirst('Value error, ', ''),
+      ];
       if (msgs.isNotEmpty) return msgs.join('. ');
     }
     return 'The server said no (${e.statusCode}). Try again.';

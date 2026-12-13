@@ -84,11 +84,9 @@ class HudAppBar extends StatelessWidget implements PreferredSizeWidget {
         Container(
           height: 1,
           decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [
-              primary.withValues(alpha: 0),
-              primary.withValues(alpha: 0.55),
-              primary.withValues(alpha: 0),
-            ]),
+            gradient: LinearGradient(
+              colors: [primary.withValues(alpha: 0), primary.withValues(alpha: 0.55), primary.withValues(alpha: 0)],
+            ),
           ),
         ),
       ],

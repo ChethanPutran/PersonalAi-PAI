@@ -12,14 +12,15 @@ class _Counter extends StatefulWidget {
 class _CounterState extends State<_Counter> {
   int taps = 0;
   @override
-  Widget build(BuildContext context) => TextButton(
-      onPressed: () => setState(() => taps++), child: Text('${widget.label}:$taps'));
+  Widget build(BuildContext context) =>
+      TextButton(onPressed: () => setState(() => taps++), child: Text('${widget.label}:$taps'));
 }
 
 void main() {
   testWidgets('keeps tab state, shows only the active tab, fades in', (tester) async {
     Widget app(int i) => MaterialApp(
-        home: PaiTabSwitcher(index: i, children: const [_Counter('a'), _Counter('b')]));
+      home: PaiTabSwitcher(index: i, children: const [_Counter('a'), _Counter('b')]),
+    );
     await tester.pumpWidget(app(0));
     await tester.tap(find.text('a:0'));
     await tester.pump();

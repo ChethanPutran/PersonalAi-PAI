@@ -4,7 +4,7 @@ import 'dart:typed_data';
 /// Contract (checked against the real models with `scripts/wake_word_reference.py`):
 ///  * melspectrogram.onnx: input `input` [1, samples] float (int16 scale) -> `output` [time, 1, frames, 32]
 ///  * embedding_model.onnx: input `input_1` [1, 76, 32, 1] -> `conv2d_19` [1, 1, 1, 96]
-///  * <word>.onnx: input [1, 16, 96] -> [1, 1] score in 0..1
+///  * `<word>.onnx`: input [1, 16, 96] -> [1, 1] score in 0..1
 abstract class WakeInference {
   /// Raw mel output for [audio] (n samples, int16 scale): one 32-value row per frame.
   Future<List<Float32List>> melspectrogram(Float32List audio);

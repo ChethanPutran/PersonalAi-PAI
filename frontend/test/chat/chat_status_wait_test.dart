@@ -4,8 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pai_mobile/chat/chat_status_service.dart';
 import 'package:pai_mobile/core/api/api_client.dart';
 
-ChatStatusService _svc({String sid = 's1'}) =>
-    ChatStatusService(api: ApiClient(baseUrl: 'http://test', apiPrefix: '/api/v1'), sessionId: sid);
+ChatStatusService _svc({String sid = 's1'}) => ChatStatusService(
+  api: ApiClient(baseUrl: 'http://test', apiPrefix: '/api/v1'),
+  sessionId: sid,
+);
 
 String _connected() => jsonEncode({'type': 'connected', 'session_id': 's1'});
 String _status(String stage, String message, {String sid = 's1'}) =>

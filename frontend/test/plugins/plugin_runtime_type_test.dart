@@ -22,12 +22,18 @@ void main() {
       const MethodChannel('pai/plugin_runtime'),
       (call) async {
         sent = call.arguments as Map<Object?, Object?>;
-        return <String, dynamic>{'ok': true, 'name': 'pai.camera', 'capabilities': ['camera.capture']};
+        return <String, dynamic>{
+          'ok': true,
+          'name': 'pai.camera',
+          'capabilities': ['camera.capture'],
+        };
       },
     );
     addTearDown(() async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(const MethodChannel('pai/plugin_runtime'), null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('pai/plugin_runtime'),
+        null,
+      );
       await dir.delete(recursive: true);
     });
 

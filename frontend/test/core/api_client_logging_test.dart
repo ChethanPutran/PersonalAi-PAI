@@ -26,11 +26,13 @@ void main() {
   final api = ApiClient(baseUrl: 'http://backend.test', apiPrefix: '/api/v1');
 
   test('a 500 is logged with status, backend message and stack — and still throws', () async {
-    final mock = MockClient((_) async => http.Response(
-          jsonEncode({'detail': 'Failed to list tasks: 3 validation errors for Task'}),
-          500,
-          headers: {'content-type': 'application/json'},
-        ));
+    final mock = MockClient(
+      (_) async => http.Response(
+        jsonEncode({'detail': 'Failed to list tasks: 3 validation errors for Task'}),
+        500,
+        headers: {'content-type': 'application/json'},
+      ),
+    );
     Object? thrown;
     final logs = await captureLogs(() async {
       await http.runWithClient(() async {
@@ -51,11 +53,7 @@ void main() {
   });
 
   test('successful calls are logged briefly and never leak the auth token', () async {
-    final authed = ApiClient(
-      baseUrl: 'http://backend.test',
-      apiPrefix: '/api/v1',
-      auth: null,
-    );
+    final authed = ApiClient(baseUrl: 'http://backend.test', apiPrefix: '/api/v1', auth: null);
     final mock = MockClient((req) async {
       return http.Response(jsonEncode({'ok': true}), 200);
     });
@@ -79,14 +77,20 @@ void main() {
 
   test('TaskService keeps good tasks, logs the unparsable one, and fails only if none parse', () async {
     Map<String, dynamic> task(String id) => {
-          'id': id,
-          'name': 'n',
-          'type': 'one_shot',
-          'status': 'completed',
-          'created_at': '2026-11-23T10:00:00+00:00',
-        };
-    final mixed = MockClient((_) async => http.Response(
-          jsonEncode({'tasks': [task('a'), 42, task('b')]}), 200));
+      'id': id,
+      'name': 'n',
+      'type': 'one_shot',
+      'status': 'completed',
+      'created_at': '2026-11-23T10:00:00+00:00',
+    };
+    final mixed = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'tasks': [task('a'), 42, task('b')],
+        }),
+        200,
+      ),
+    );
     late List tasks;
     final logs = await captureLogs(() async {
       await http.runWithClient(() async {
@@ -97,7 +101,14 @@ void main() {
     expect(logs.join('\n'), contains('[TaskService] skipping unparsable task #1'));
     expect(logs.join('\n'), contains('parsed 2/3 tasks'));
 
-    final allBad = MockClient((_) async => http.Response(jsonEncode({'tasks': [1, 2]}), 200));
+    final allBad = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'tasks': [1, 2],
+        }),
+        200,
+      ),
+    );
     await captureLogs(() async {
       await http.runWithClient(() async {
         await expectLater(TaskService(api).getTasks(), throwsA(isA<StateError>()));

@@ -53,7 +53,13 @@ class ChannelSession extends ChangeNotifier {
     this.connect = connectWebSocket,
     this.maxLines = 5000,
     this.notifyEvery = const Duration(milliseconds: 100),
-    this.backoff = const [Duration(seconds: 1), Duration(seconds: 2), Duration(seconds: 4), Duration(seconds: 8), Duration(seconds: 15)],
+    this.backoff = const [
+      Duration(seconds: 1),
+      Duration(seconds: 2),
+      Duration(seconds: 4),
+      Duration(seconds: 8),
+      Duration(seconds: 15),
+    ],
     this.maxFailures = 8,
   });
 
@@ -68,16 +74,16 @@ class ChannelSession extends ChangeNotifier {
   // ---- what the screen reads
   SessionPhase _phase = SessionPhase.connecting;
   final List<LogLine> _lines = [];
-  List<LogLine>? _frozen;                 // set while paused: the screen keeps showing this
+  List<LogLine>? _frozen; // set while paused: the screen keeps showing this
   int _arrivedWhilePaused = 0;
-  int droppedByDevice = 0;                // lines the device discarded to respect its limits
-  int missedLines = 0;                    // lines a gap says this viewer never received
-  int badItems = 0;                       // items that did not match the kind (dropped, never shown)
+  int droppedByDevice = 0; // lines the device discarded to respect its limits
+  int missedLines = 0; // lines a gap says this viewer never received
+  int badItems = 0; // items that did not match the kind (dropped, never shown)
   int rotations = 0;
   String? stateName;
   String? endedReason;
   String? endedMessage;
-  String? problem;                        // plain words for "could not connect"
+  String? problem; // plain words for "could not connect"
   final List<ChannelNotice> notices = [];
 
   SessionPhase get phase => _phase;
@@ -132,7 +138,7 @@ class ChannelSession extends ChangeNotifier {
     try {
       json = jsonDecode(message is String ? message : utf8.decode(message as List<int>));
     } catch (_) {
-      return;                                               // not JSON: ignore
+      return; // not JSON: ignore
     }
     final frame = parseFrame(json);
     if (frame == null) return;
@@ -174,7 +180,7 @@ class ChannelSession extends ChangeNotifier {
     badItems += f.bad;
     for (var i = 0; i < f.items.length; i++) {
       final seq = f.firstSeq + i;
-      if (seq <= _lastSeq) continue;                        // a duplicate (a replay overlapping what we have)
+      if (seq <= _lastSeq) continue; // a duplicate (a replay overlapping what we have)
       _lastSeq = seq;
       final it = f.items[i];
       if (it == null) continue;
@@ -196,7 +202,7 @@ class ChannelSession extends ChangeNotifier {
     _socket = null;
     if (code == 4404) return _end('source_error', 'This log no longer exists. Start it again.');
     if (code == 4409) {
-      _fromSeqOverride = 0;                                 // we were ahead of what the server has: take it from the start
+      _fromSeqOverride = 0; // we were ahead of what the server has: take it from the start
     }
     _failures++;
     if (_failures > maxFailures) {

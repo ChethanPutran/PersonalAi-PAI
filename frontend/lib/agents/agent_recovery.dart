@@ -24,8 +24,10 @@ class AgentRecovery {
 
   /// Agents worth asking about: paused (by the server because the device went offline, or by the user),
   /// waiting for the user's answer, or still running while the app was away.
-  static List<AgentRunInfo> needingDecision(List<AgentRunInfo> all) =>
-      [for (final a in all) if (a.state.isActive) a];
+  static List<AgentRunInfo> needingDecision(List<AgentRunInfo> all) => [
+    for (final a in all)
+      if (a.state.isActive) a,
+  ];
 
   Future<void> check() async {
     if (_checking) return;
@@ -37,7 +39,7 @@ class AgentRecovery {
         if (!_asked.add(key)) continue;
         final context = navigatorKey.currentContext;
         if (context == null || !context.mounted) {
-          _asked.remove(key);                          // no screen yet: ask again on the next check
+          _asked.remove(key); // no screen yet: ask again on the next check
           return;
         }
         final choice = await (ask != null ? ask!(a) : showAgentRecoveryDialog(context, a));
@@ -51,7 +53,7 @@ class AgentRecovery {
         }
       }
     } catch (e) {
-      debugPrint('[AgentRecovery] check failed: $e');   // never break the app over this
+      debugPrint('[AgentRecovery] check failed: $e'); // never break the app over this
     } finally {
       _checking = false;
     }
@@ -85,10 +87,7 @@ Future<RecoveryChoice?> showAgentRecoveryDialog(BuildContext context, AgentRunIn
           onPressed: () => Navigator.of(ctx).pop(RecoveryChoice.stop),
           child: const Text('Stop it'),
         ),
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(RecoveryChoice.later),
-          child: const Text('Ask later'),
-        ),
+        TextButton(onPressed: () => Navigator.of(ctx).pop(RecoveryChoice.later), child: const Text('Ask later')),
         FilledButton(
           key: const Key('agent-recovery-continue'),
           onPressed: () => Navigator.of(ctx).pop(RecoveryChoice.keepGoing),

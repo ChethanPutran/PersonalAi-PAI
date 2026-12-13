@@ -4,12 +4,7 @@ class UserProfile {
   final bool isAdmin;
   final DateTime? createdAt;
 
-  const UserProfile({
-    required this.id,
-    required this.email,
-    required this.isAdmin,
-    this.createdAt,
-  });
+  const UserProfile({required this.id, required this.email, required this.isAdmin, this.createdAt});
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     final createdAt = json['created_at']?.toString();

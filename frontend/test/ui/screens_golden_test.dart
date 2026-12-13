@@ -33,16 +33,24 @@ Future<void> settle(WidgetTester t) async {
 }
 
 VoiceController voiceController() => VoiceController(
-      socket: VoiceSocket(factory: () async => FakeTransport()),
-      mic: FakeMic(),
-      player: FakePlayer(),
-      pingEvery: const Duration(hours: 1),
-    );
+  socket: VoiceSocket(factory: () async => FakeTransport()),
+  mic: FakeMic(),
+  player: FakePlayer(),
+  pingEvery: const Duration(hours: 1),
+);
 
 const ready = SessionReady(
-  voiceSessionId: 'v', chatSessionId: 'c', inputSampleRate: 16000, outputSampleRate: 24000,
-  maxUtteranceSeconds: 30, idleTimeoutSeconds: 120, maxSessionSeconds: 3600,
-  stt: 'vosk', tts: 'piper', partialTranscripts: true, bargeIn: true,
+  voiceSessionId: 'v',
+  chatSessionId: 'c',
+  inputSampleRate: 16000,
+  outputSampleRate: 24000,
+  maxUtteranceSeconds: 30,
+  idleTimeoutSeconds: 120,
+  maxSessionSeconds: 3600,
+  stt: 'vosk',
+  tts: 'piper',
+  partialTranscripts: true,
+  bargeIn: true,
 );
 
 void main() {
@@ -55,7 +63,13 @@ void main() {
   group('login', () {
     testWidgets('phone (full backdrop)', (t) async {
       HudBackground.debugFlat = false;
-      await pumpHud(t, LoginScreen(auth: AuthService(baseUrl: 'http://backend.test'), onAuthenticated: () {}));
+      await pumpHud(
+        t,
+        LoginScreen(
+          auth: AuthService(baseUrl: 'http://backend.test'),
+          onAuthenticated: () {},
+        ),
+      );
       await expectGolden(t, 'login_phone');
     });
   });
@@ -63,7 +77,11 @@ void main() {
   group('voice', () {
     Future<VoiceController> open(WidgetTester t, {Size size = phone}) async {
       final c = voiceController();
-      await pumpHud(t, VoiceScreen(controller: c, deviceId: 'dev'), size: size);
+      await pumpHud(
+        t,
+        VoiceScreen(controller: c, deviceId: 'dev'),
+        size: size,
+      );
       c.handleEvent(ready);
       c.connection = VoiceConnection.connected;
       return c;
@@ -146,33 +164,43 @@ void main() {
       await expectGolden(t, 'tasks_list');
     });
 
-
     testWidgets('error state', (t) async {
       await pumpHud(
         t,
         TasksScreen(
-          service: FakeTaskService(const [], fail: StateError('API error 500: {detail: Failed to list tasks: 3 validation errors for Task}')),
+          service: FakeTaskService(
+            const [],
+            fail: StateError('API error 500: {detail: Failed to list tasks: 3 validation errors for Task}'),
+          ),
         ),
       );
       await settle(t);
       await expectGolden(t, 'tasks_error');
     });
 
-
     testWidgets('detail (failed, with timeline)', (t) async {
       final failed = sampleTasks()[2];
       final task = Task(
-        id: failed.id, title: failed.title, status: TaskStatus.failed, capability: failed.capability,
-        deviceId: failed.deviceId, error: failed.error, retryCount: 2, maxRetries: 3,
-        createdAt: ago(const Duration(minutes: 42)), queuedAt: ago(const Duration(minutes: 42)),
-        startedAt: ago(const Duration(minutes: 41)), completedAt: ago(const Duration(minutes: 40)),
-        plugin: 'image', executorId: 'device_executor', parameters: const {'path': '/home/me/Pictures/photo.jpg'},
+        id: failed.id,
+        title: failed.title,
+        status: TaskStatus.failed,
+        capability: failed.capability,
+        deviceId: failed.deviceId,
+        error: failed.error,
+        retryCount: 2,
+        maxRetries: 3,
+        createdAt: ago(const Duration(minutes: 42)),
+        queuedAt: ago(const Duration(minutes: 42)),
+        startedAt: ago(const Duration(minutes: 41)),
+        completedAt: ago(const Duration(minutes: 40)),
+        plugin: 'image',
+        executorId: 'device_executor',
+        parameters: const {'path': '/home/me/Pictures/photo.jpg'},
       );
       await pumpHud(t, TaskDetailScreen(initialTask: task, service: FakeTaskService([task])));
       await settle(t);
       await expectGolden(t, 'task_detail_failed');
     });
-
   });
 
   group('plugins & devices', () {
@@ -224,19 +252,19 @@ void main() {
 
   group('shell', () {
     PaiShell shell(Size _) => PaiShell(
-          index: 1,
-          onSelect: (_) {},
-          onSignOut: () {},
-          animateBackground: false,
-          destinations: const [
-            PaiDestination(icon: Icons.forum_outlined, selectedIcon: Icons.forum, label: 'Chat'),
-            PaiDestination(icon: Icons.checklist_rtl_outlined, selectedIcon: Icons.checklist_rtl, label: 'Tasks'),
-            PaiDestination(icon: Icons.extension_outlined, selectedIcon: Icons.extension, label: 'Plugins'),
-            PaiDestination(icon: Icons.alarm_outlined, selectedIcon: Icons.alarm, label: 'Reminders'),
-            PaiDestination(icon: Icons.person_outline, selectedIcon: Icons.person, label: 'Profile'),
-          ],
-          body: TasksScreen(service: FakeTaskService(sampleTasks())),
-        );
+      index: 1,
+      onSelect: (_) {},
+      onSignOut: () {},
+      animateBackground: false,
+      destinations: const [
+        PaiDestination(icon: Icons.forum_outlined, selectedIcon: Icons.forum, label: 'Chat'),
+        PaiDestination(icon: Icons.checklist_rtl_outlined, selectedIcon: Icons.checklist_rtl, label: 'Tasks'),
+        PaiDestination(icon: Icons.extension_outlined, selectedIcon: Icons.extension, label: 'Plugins'),
+        PaiDestination(icon: Icons.alarm_outlined, selectedIcon: Icons.alarm, label: 'Reminders'),
+        PaiDestination(icon: Icons.person_outline, selectedIcon: Icons.person, label: 'Profile'),
+      ],
+      body: TasksScreen(service: FakeTaskService(sampleTasks())),
+    );
 
     testWidgets('phone: bottom navigation', (t) async {
       await pumpHud(t, shell(phone));

@@ -8,12 +8,12 @@ import 'consent_widgets.dart';
 enum ScheduleMenuAction { history, edit, toggle, revoke, delete }
 
 HudStatus _runStatus(LastRunStatus s) => switch (s) {
-      LastRunStatus.ok => HudStatus.completed,
-      LastRunStatus.skippedNoConsent => HudStatus.paused,
-      LastRunStatus.denied || LastRunStatus.failed => HudStatus.failed,
-      LastRunStatus.deviceOffline => HudStatus.offline,
-      LastRunStatus.unknown => HudStatus.info,
-    };
+  LastRunStatus.ok => HudStatus.completed,
+  LastRunStatus.skippedNoConsent => HudStatus.paused,
+  LastRunStatus.denied || LastRunStatus.failed => HudStatus.failed,
+  LastRunStatus.deviceOffline => HudStatus.offline,
+  LastRunStatus.unknown => HudStatus.info,
+};
 
 /// One schedule in the reminders list: what it does (reminder or plugin action), where, when
 /// next, its approval state and how the last run went.
@@ -55,15 +55,12 @@ class _ScheduleCardState extends State<ScheduleCard> {
     final plugin = !s.isReminder;
     final lastError = s.lastRunError;
 
-    final icon = plugin
-        ? (s.enabled ? Icons.bolt : Icons.bolt_outlined)
-        : (s.enabled ? Icons.alarm : Icons.alarm_off);
+    final icon = plugin ? (s.enabled ? Icons.bolt : Icons.bolt_outlined) : (s.enabled ? Icons.alarm : Icons.alarm_off);
 
     return HudPanel(
       onTap: widget.onToggle,
       accent: s.enabled ? null : p.faint,
-      semanticLabel:
-          '${plugin ? 'Plugin action' : 'Reminder'} ${s.title}, ${s.enabled ? 'enabled' : 'disabled'}',
+      semanticLabel: '${plugin ? 'Plugin action' : 'Reminder'} ${s.title}, ${s.enabled ? 'enabled' : 'disabled'}',
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -132,26 +129,32 @@ class _ScheduleCardState extends State<ScheduleCard> {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      StatusChip(
-                        status: _runStatus(s.lastRunStatus!),
-                        label: s.lastRunStatus!.label,
-                        compact: true,
-                      ),
+                      StatusChip(status: _runStatus(s.lastRunStatus!), label: s.lastRunStatus!.label, compact: true),
                       if (s.lastRunAt != null)
-                        Text('Last run ${Schedule.formatDateTime(s.lastRunAt!)}',
-                            style: text.bodySmall?.copyWith(color: p.muted)),
+                        Text(
+                          'Last run ${Schedule.formatDateTime(s.lastRunAt!)}',
+                          style: text.bodySmall?.copyWith(color: p.muted),
+                        ),
                       if (lastError != null && lastError.isNotEmpty)
                         InkWell(
                           onTap: () => setState(() => _showError = !_showError),
                           borderRadius: BorderRadius.circular(PaiRadii.sm),
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(minHeight: 48),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Text(_showError ? 'Hide details' : 'Details',
-                                  style: text.labelMedium?.copyWith(color: scheme.primary)),
-                              Icon(_showError ? Icons.expand_less : Icons.expand_more,
-                                  size: 18, color: scheme.primary),
-                            ]),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _showError ? 'Hide details' : 'Details',
+                                  style: text.labelMedium?.copyWith(color: scheme.primary),
+                                ),
+                                Icon(
+                                  _showError ? Icons.expand_less : Icons.expand_more,
+                                  size: 18,
+                                  color: scheme.primary,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                     ],
@@ -162,10 +165,7 @@ class _ScheduleCardState extends State<ScheduleCard> {
                       width: double.infinity,
                       margin: const EdgeInsets.only(top: 4),
                       padding: const EdgeInsets.all(PaiSpacing.sm),
-                      decoration: BoxDecoration(
-                        color: p.codeBg,
-                        borderRadius: BorderRadius.circular(PaiRadii.sm),
-                      ),
+                      decoration: BoxDecoration(color: p.codeBg, borderRadius: BorderRadius.circular(PaiRadii.sm)),
                       child: Text(lastError, style: PaiText.mono(size: 12, color: p.red)),
                     ),
                 ],
@@ -178,10 +178,7 @@ class _ScheduleCardState extends State<ScheduleCard> {
             itemBuilder: (_) => [
               const PopupMenuItem(value: ScheduleMenuAction.history, child: Text('History')),
               const PopupMenuItem(value: ScheduleMenuAction.edit, child: Text('Edit')),
-              PopupMenuItem(
-                value: ScheduleMenuAction.toggle,
-                child: Text(s.enabled ? 'Disable' : 'Enable'),
-              ),
+              PopupMenuItem(value: ScheduleMenuAction.toggle, child: Text(s.enabled ? 'Disable' : 'Enable')),
               if (consent == ConsentStatus.approved || consent == ConsentStatus.expiringSoon)
                 const PopupMenuItem(value: ScheduleMenuAction.revoke, child: Text('Revoke approval')),
               const PopupMenuItem(value: ScheduleMenuAction.delete, child: Text('Delete')),
@@ -209,20 +206,24 @@ class _ApprovalRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(PaiRadii.md),
         border: Border.all(color: p.amber.withValues(alpha: 0.45)),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.verified_user_outlined, size: 18, color: p.amber),
-          const SizedBox(width: PaiSpacing.sm),
-          Expanded(
-            child: Text(kConsentNeededMessage, style: Theme.of(context).textTheme.bodySmall),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.verified_user_outlined, size: 18, color: p.amber),
+              const SizedBox(width: PaiSpacing.sm),
+              Expanded(child: Text(kConsentNeededMessage, style: Theme.of(context).textTheme.bodySmall)),
+            ],
           ),
-        ]),
-        const SizedBox(height: PaiSpacing.xs),
-        Align(
-          alignment: Alignment.centerRight,
-          child: GlowButton(label: 'Approve…', icon: Icons.verified_outlined, dense: true, onPressed: onApprove),
-        ),
-      ]),
+          const SizedBox(height: PaiSpacing.xs),
+          Align(
+            alignment: Alignment.centerRight,
+            child: GlowButton(label: 'Approve…', icon: Icons.verified_outlined, dense: true, onPressed: onApprove),
+          ),
+        ],
+      ),
     );
   }
 }

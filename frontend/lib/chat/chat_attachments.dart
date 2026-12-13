@@ -38,7 +38,10 @@ class ChatAttachmentController extends ChangeNotifier {
 
   /// Everything attached is uploaded and fine: the message may be sent.
   bool get readyToSend => items.every((a) => a.ready);
-  List<String> get ids => [for (final a in items) if (a.ready) a.id!];
+  List<String> get ids => [
+    for (final a in items)
+      if (a.ready) a.id!,
+  ];
 
   /// Uploads [bytes] as an attachment. Returns false (and does nothing) when the limit is reached.
   Future<bool> add(String name, List<int> bytes) async {
@@ -82,7 +85,10 @@ class ChatAttachmentController extends ChangeNotifier {
     }
   }
 
-  List<String> ids_() => [for (final a in items) if (a.id != null) a.id!];
+  List<String> ids_() => [
+    for (final a in items)
+      if (a.id != null) a.id!,
+  ];
 
   Future<void> _delete(String id) async {
     try {

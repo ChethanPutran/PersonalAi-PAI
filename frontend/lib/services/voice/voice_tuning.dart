@@ -17,8 +17,7 @@ class VoiceTuning {
       VoiceTuning(sensitivity: sensitivity ?? this.sensitivity, pause: pause ?? this.pause);
 
   @override
-  bool operator ==(Object other) =>
-      other is VoiceTuning && other.sensitivity == sensitivity && other.pause == pause;
+  bool operator ==(Object other) => other is VoiceTuning && other.sensitivity == sensitivity && other.pause == pause;
   @override
   int get hashCode => Object.hash(sensitivity, pause);
 }

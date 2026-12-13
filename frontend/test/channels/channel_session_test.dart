@@ -52,8 +52,8 @@ void main() {
     await r.open();
     r.sock.send(hello());
     r.sock.send(data(1, ['a', 'b', 'c']));
-    r.sock.send(data(2, ['b', 'c', 'd']));      // overlaps 2 and 3
-    r.sock.send(data(1, ['a']));                // a full duplicate
+    r.sock.send(data(2, ['b', 'c', 'd'])); // overlaps 2 and 3
+    r.sock.send(data(1, ['a'])); // a full duplicate
     await r.pump();
     expect(r.texts, ['a', 'b', 'c', 'd']);
     expect(r.session.lastSeq, 4);
@@ -84,21 +84,27 @@ void main() {
         {'text': 'ok', 'ts': 1.0},
         {'nope': 1},
         {'text': 5, 'ts': 1.0},
-        {'text': 'also ok', 'ts': 2}
+        {'text': 'also ok', 'ts': 2},
       ],
     });
     await r.pump();
     expect(r.texts, ['ok', 'also ok']);
     expect(r.session.droppedByDevice, 5);
     expect(r.session.badItems, 2);
-    expect(r.session.lastSeq, 4);                 // the bad items still used their sequence numbers
+    expect(r.session.lastSeq, 4); // the bad items still used their sequence numbers
   });
 
   test('garbage frames are ignored and never break the stream', () async {
     final r = Rig();
     await r.open();
     r.sock.send(hello());
-    for (final junk in ['not json', '{"type":"nope"}', '[]', '{"type":"data","first_seq":0,"items":[]}', '{"type":"data","first_seq":"1","items":[]}']) {
+    for (final junk in [
+      'not json',
+      '{"type":"nope"}',
+      '[]',
+      '{"type":"data","first_seq":0,"items":[]}',
+      '{"type":"data","first_seq":"1","items":[]}',
+    ]) {
       r.sock.raw(junk);
     }
     r.sock.raw(<int>[0xff, 0xfe]);
@@ -119,7 +125,7 @@ void main() {
       expect(r.session.endedMessage, contains('Update the app'));
       expect(r.texts, isEmpty);
       expect(r.sock.closed, isTrue);
-      expect(r.sockets.length, 1);                 // and it does not reconnect
+      expect(r.sockets.length, 1); // and it does not reconnect
     }
   });
 
@@ -127,7 +133,11 @@ void main() {
     final r = Rig();
     await r.open();
     r.sock.send(hello());
-    r.sock.send({'type': 'closed', 'reason': 'server_restarted', 'message': 'the server restarted; start the log again'});
+    r.sock.send({
+      'type': 'closed',
+      'reason': 'server_restarted',
+      'message': 'the server restarted; start the log again',
+    });
     await r.pump();
     expect(r.session.phase, SessionPhase.ended);
     expect(r.session.endedReason, 'server_restarted');
@@ -258,7 +268,11 @@ void main() {
     final api = FakeApi();
     final sockets = <FakeSocket>[];
     final s = ChannelSession(
-        api: api, channelId: 'chn_0123456789abcdef', connect: (u) => (sockets..add(FakeSocket(u))).last, notifyEvery: const Duration(milliseconds: 80));
+      api: api,
+      channelId: 'chn_0123456789abcdef',
+      connect: (u) => (sockets..add(FakeSocket(u))).last,
+      notifyEvery: const Duration(milliseconds: 80),
+    );
     var rebuilds = 0;
     s.addListener(() => rebuilds++);
     await s.start();
@@ -280,8 +294,12 @@ void main() {
   });
 
   test('refusals use the server\'s plain words, with fallbacks', () {
-    expect(refusalFrom(ApiException(409, {'detail': 'Work laptop is offline: a live log needs the device to be online'})).message,
-        contains('is offline'));
+    expect(
+      refusalFrom(
+        ApiException(409, {'detail': 'Work laptop is offline: a live log needs the device to be online'}),
+      ).message,
+      contains('is offline'),
+    );
     expect(refusalFrom(ApiException(404, null)).message, contains('not found'));
     expect(refusalFrom(StateError('x')).message, contains('Check your connection'));
   });

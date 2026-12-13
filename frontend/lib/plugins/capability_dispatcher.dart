@@ -1,4 +1,3 @@
-
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -20,12 +19,7 @@ class CapabilityDispatcher {
 
   final Map<String, _ModuleInfo> _cache = {};
 
-  CapabilityDispatcher({
-    required this.registry,
-    required this.installer,
-    required this.runtime,
-    required this.abi,
-  });
+  CapabilityDispatcher({required this.registry, required this.installer, required this.runtime, required this.abi});
 
   /// Call after installation, uninstallation, upgrade,
   /// or any change to native module metadata.
@@ -33,16 +27,11 @@ class CapabilityDispatcher {
     _cache.clear();
   }
 
-  Future<Map<String, dynamic>> invoke({
-    required String capability,
-    required Map<String, dynamic> parameters,
-  }) async {
+  Future<Map<String, dynamic>> invoke({required String capability, required Map<String, dynamic> parameters}) async {
     final info = await _resolve(capability);
 
     if (!await runtime.isModuleAvailable(info.nativeModule)) {
-      debugPrint(
-        '[CapabilityDispatcher] Loading ${info.nativeModule}',
-      );
+      debugPrint('[CapabilityDispatcher] Loading ${info.nativeModule}');
 
       final load = await runtime.loadNativeModule(
         nativeModule: info.nativeModule,
@@ -70,11 +59,7 @@ class CapabilityDispatcher {
       }
     }
 
-    return runtime.invoke(
-      nativeModule: info.nativeModule,
-      capability: capability,
-      parameters: parameters,
-    );
+    return runtime.invoke(nativeModule: info.nativeModule, capability: capability, parameters: parameters);
   }
 
   Future<_ModuleInfo> _resolve(String capabilityId) async {
@@ -83,54 +68,39 @@ class CapabilityDispatcher {
     final resolved = registry.resolveCapability(capabilityId);
 
     if (resolved == null) {
-      throw StateError(
-        'No enabled plugin provides capability "$capabilityId".',
-      );
+      throw StateError('No enabled plugin provides capability "$capabilityId".');
     }
 
     final plugin = resolved.plugin;
     final info = plugin.info;
 
     if (!plugin.enabled) {
-      throw StateError(
-        'Plugin ${plugin.id} is disabled.',
-      );
+      throw StateError('Plugin ${plugin.id} is disabled.');
     }
 
     if (!info.isDevice) {
-      throw StateError(
-        'Plugin ${info.id} is not a device runtime plugin.',
-      );
+      throw StateError('Plugin ${info.id} is not a device runtime plugin.');
     }
 
     // Check the cache only after verifying the current registry.
     final cached = _cache[capabilityId];
 
-    if (cached != null &&
-        cached.pluginId == plugin.id &&
-        cached.version == plugin.version) {
+    if (cached != null && cached.pluginId == plugin.id && cached.version == plugin.version) {
       return cached;
     }
 
     final platform = _platformKey();
 
-    final platformSpec = _resolvePlatformSpec(
-      info.platformSpecs,
-      platform,
-    );
+    final platformSpec = _resolvePlatformSpec(info.platformSpecs, platform);
 
     if (platformSpec == null) {
-      throw UnsupportedError(
-        'Plugin ${info.id} does not support platform "$platform".',
-      );
+      throw UnsupportedError('Plugin ${info.id} does not support platform "$platform".');
     }
 
     final nativeModule = info.runtimeSpec.nativeModule.trim();
 
     if (nativeModule.isEmpty) {
-      throw StateError(
-        'Plugin ${info.id} does not declare a native module.',
-      );
+      throw StateError('Plugin ${info.id} does not declare a native module.');
     }
 
     final entrypoint = platformSpec.entrypoint.trim();
@@ -152,9 +122,7 @@ class CapabilityDispatcher {
 
     // Use the full capability definitions from DevicePlugin to ensure
     // this capability really belongs to this installed plugin.
-    final allCapabilities = plugin.capabilities
-        .map((capability) => capability.id)
-        .toList(growable: false);
+    final allCapabilities = plugin.capabilities.map((capability) => capability.id).toList(growable: false);
 
     final moduleInfo = _ModuleInfo(
       pluginId: plugin.id,
@@ -171,10 +139,7 @@ class CapabilityDispatcher {
     return moduleInfo;
   }
 
-  PlatformSpec? _resolvePlatformSpec(
-    List<PlatformSpec> specs,
-    String platform,
-  ) {
+  PlatformSpec? _resolvePlatformSpec(List<PlatformSpec> specs, String platform) {
     for (final spec in specs) {
       if (spec.platform == platform) {
         return spec;
@@ -188,17 +153,11 @@ class CapabilityDispatcher {
     if (value == null) return const [];
 
     if (value is List) {
-      return value
-          .map((item) => item.toString())
-          .toList(growable: false);
+      return value.map((item) => item.toString()).toList(growable: false);
     }
 
     if (value is String) {
-      return value
-          .split(',')
-          .map((item) => item.trim())
-          .where((item) => item.isNotEmpty)
-          .toList(growable: false);
+      return value.split(',').map((item) => item.trim()).where((item) => item.isNotEmpty).toList(growable: false);
     }
 
     return const [];

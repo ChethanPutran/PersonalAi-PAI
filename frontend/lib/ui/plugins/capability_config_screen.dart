@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -14,15 +13,10 @@ class CapabilityConfigScreen extends StatefulWidget {
   final PluginManager manager;
   final PluginInfo plugin;
 
-  const CapabilityConfigScreen({
-    super.key,
-    required this.manager,
-    required this.plugin,
-  });
+  const CapabilityConfigScreen({super.key, required this.manager, required this.plugin});
 
   @override
-  State<CapabilityConfigScreen> createState() =>
-      _CapabilityConfigScreenState();
+  State<CapabilityConfigScreen> createState() => _CapabilityConfigScreenState();
 }
 
 class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
@@ -57,8 +51,7 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
   // ------------------------------------------------------------------
 
   List<PluginCapability> _loadCapabilityDefinitions() {
-    final devicePlugin =
-        widget.manager.service.registry.byId(widget.plugin.id);
+    final devicePlugin = widget.manager.service.registry.byId(widget.plugin.id);
 
     if (devicePlugin == null) {
       throw StateError(
@@ -85,9 +78,7 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
     try {
       final capabilities = _loadCapabilityDefinitions();
 
-      final persisted = await widget.manager.loadCapabilityConfig(
-        widget.plugin.id,
-      );
+      final persisted = await widget.manager.loadCapabilityConfig(widget.plugin.id);
 
       _caps.clear();
       _disposeControllers();
@@ -96,7 +87,7 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
         final saved = persisted[capability.id];
 
         final savedConfig = saved is Map
-          ? Map<String, dynamic>.from(saved as Map<dynamic, dynamic>)
+            ? Map<String, dynamic>.from(saved as Map<dynamic, dynamic>)
             : <String, dynamic>{};
 
         final savedParams = savedConfig['params'] is Map
@@ -127,15 +118,10 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
             }
           }
 
-          params[entry.key] = savedParams.containsKey(entry.key)
-              ? savedParams[entry.key]
-              : defaultValue;
+          params[entry.key] = savedParams.containsKey(entry.key) ? savedParams[entry.key] : defaultValue;
         }
 
-        _caps[capability.id] = {
-          'enabled': savedConfig['enabled'] as bool? ?? true,
-          'params': params,
-        };
+        _caps[capability.id] = {'enabled': savedConfig['enabled'] as bool? ?? true, 'params': params};
       }
 
       _capabilities = capabilities;
@@ -183,9 +169,7 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
 
         final key = _controllerKey(capability.id, entry.key);
 
-        _controllers[key] = TextEditingController(
-          text: params[entry.key]?.toString() ?? '',
-        );
+        _controllers[key] = TextEditingController(text: params[entry.key]?.toString() ?? '');
       }
     }
   }
@@ -218,24 +202,15 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
 
         config[entry.key] = {
           'enabled': current['enabled'] == true,
-          'params': Map<String, dynamic>.from(
-            current['params'] as Map<String, dynamic>,
-          ),
+          'params': Map<String, dynamic>.from(current['params'] as Map<String, dynamic>),
         };
       }
 
-      await widget.manager.saveCapabilityConfig(
-        widget.plugin.id,
-        config,
-      );
+      await widget.manager.saveCapabilityConfig(widget.plugin.id, config);
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Configuration saved'),
-        ),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Configuration saved')));
 
       Navigator.of(context).pop(true);
     } catch (e, stackTrace) {
@@ -244,11 +219,7 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Save failed: $e'),
-        ),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Save failed: $e')));
     } finally {
       if (mounted) {
         setState(() {
@@ -277,13 +248,8 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
       child: ExpansionTile(
         key: PageStorageKey('capability-${capability.id}'),
         initiallyExpanded: enabled,
-        title: Text(
-          capability.id,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        subtitle: capability.description.isEmpty
-            ? null
-            : Text(capability.description),
+        title: Text(capability.id, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: capability.description.isEmpty ? null : Text(capability.description),
         trailing: Switch(
           value: enabled,
           onChanged: _saving
@@ -298,10 +264,7 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
           if (capability.properties.isEmpty)
             Padding(
               padding: EdgeInsets.all(16),
-              child: Text(
-                'No parameters',
-                style: TextStyle(color: context.pai.muted),
-              ),
+              child: Text('No parameters', style: TextStyle(color: context.pai.muted)),
             )
           else
             Padding(
@@ -350,33 +313,22 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
     final enumValues = schema['enum'] as List<dynamic>?;
     final defaultValue = schema['default'];
 
-    final controller = _controllers[
-        _controllerKey(capabilityId, name)];
+    final controller = _controllers[_controllerKey(capabilityId, name)];
 
     Widget field;
 
     if (enumValues != null && enumValues.isNotEmpty) {
-      final selectedValue = enumValues.contains(value)
-          ? value
-          : enumValues.first;
+      final selectedValue = enumValues.contains(value) ? value : enumValues.first;
 
       field = DropdownButtonFormField<dynamic>(
-        key: ValueKey(selectedValue),          // a changed selection rebuilds the field (initialValue is read once)
+        key: ValueKey(selectedValue), // a changed selection rebuilds the field (initialValue is read once)
         initialValue: selectedValue,
         isExpanded: true,
         items: enumValues.map((item) {
-          return DropdownMenuItem<dynamic>(
-            value: item,
-            child: Text(item.toString()),
-          );
+          return DropdownMenuItem<dynamic>(value: item, child: Text(item.toString()));
         }).toList(),
-        onChanged: enabled
-            ? (newValue) => onChanged(newValue)
-            : null,
-        decoration: const InputDecoration(
-          border: OutlineInputBorder(),
-          isDense: true,
-        ),
+        onChanged: enabled ? (newValue) => onChanged(newValue) : null,
+        decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
       );
     } else if (type == 'boolean') {
       field = SwitchListTile(
@@ -390,41 +342,24 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
         key: ValueKey('$capabilityId.$name.integer'),
         controller: controller,
         enabled: enabled,
-        keyboardType: const TextInputType.numberWithOptions(
-          signed: true,
-        ),
-        inputFormatters: [
-          FilteringTextInputFormatter.allow(RegExp(r'^-?\d*')),
-        ],
+        keyboardType: const TextInputType.numberWithOptions(signed: true),
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^-?\d*'))],
         onChanged: (text) {
           onChanged(text.isEmpty ? null : int.tryParse(text));
         },
-        decoration: const InputDecoration(
-          border: OutlineInputBorder(),
-          isDense: true,
-        ),
+        decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
       );
     } else if (type == 'number') {
       field = TextFormField(
         key: ValueKey('$capabilityId.$name.number'),
         controller: controller,
         enabled: enabled,
-        keyboardType: const TextInputType.numberWithOptions(
-          signed: true,
-          decimal: true,
-        ),
-        inputFormatters: [
-          FilteringTextInputFormatter.allow(
-            RegExp(r'^-?\d*\.?\d*'),
-          ),
-        ],
+        keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^-?\d*\.?\d*'))],
         onChanged: (text) {
           onChanged(text.isEmpty ? null : double.tryParse(text));
         },
-        decoration: const InputDecoration(
-          border: OutlineInputBorder(),
-          isDense: true,
-        ),
+        decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
       );
     } else if (type == 'object' || type == 'array') {
       field = TextFormField(
@@ -458,10 +393,7 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
         controller: controller,
         enabled: enabled,
         onChanged: onChanged,
-        decoration: const InputDecoration(
-          border: OutlineInputBorder(),
-          isDense: true,
-        ),
+        decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
       );
     }
 
@@ -473,34 +405,19 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+                child: Text(name, style: const TextStyle(fontWeight: FontWeight.w500)),
               ),
               if (defaultValue != null)
                 Text(
                   'Default: $defaultValue',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: context.pai.muted,
-                    fontStyle: FontStyle.italic,
-                  ),
+                  style: TextStyle(fontSize: 12, color: context.pai.muted, fontStyle: FontStyle.italic),
                 ),
             ],
           ),
           if (description.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2, bottom: 4),
-              child: Text(
-                description,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: context.pai.muted,
-                ),
-              ),
+              child: Text(description, style: TextStyle(fontSize: 12, color: context.pai.muted)),
             ),
           field,
         ],
@@ -522,45 +439,28 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
             IconButton(
               tooltip: 'Save',
               icon: _saving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                      ),
-                    )
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.save),
               onPressed: _saving ? null : _save,
             ),
         ],
       ),
       body: _loading
-          ? const Center(
-              child: CircularProgressIndicator(),
-            )
+          ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      _error!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: PaiColors.red,
-                      ),
-                    ),
-                  ),
-                )
-              : _capabilities.isEmpty
-                  ? const Center(
-                      child: Text('No capabilities to configure'),
-                    )
-                  : ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: _capabilities
-                          .map(_buildCard)
-                          .toList(),
-                    ),
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: PaiColors.red),
+                ),
+              ),
+            )
+          : _capabilities.isEmpty
+          ? const Center(child: Text('No capabilities to configure'))
+          : ListView(padding: const EdgeInsets.all(16), children: _capabilities.map(_buildCard).toList()),
     );
   }
 }

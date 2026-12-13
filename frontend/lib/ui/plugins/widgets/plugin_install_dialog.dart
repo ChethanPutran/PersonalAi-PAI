@@ -108,7 +108,11 @@ class _InstallDialogState extends State<_InstallDialog> {
               if (_message != null)
                 Padding(
                   padding: const EdgeInsets.only(top: PaiSpacing.sm),
-                  child: Text(_message!, key: const Key('install-dialog-message'), style: TextStyle(color: scheme.error)),
+                  child: Text(
+                    _message!,
+                    key: const Key('install-dialog-message'),
+                    style: TextStyle(color: scheme.error),
+                  ),
                 ),
             ],
           ),

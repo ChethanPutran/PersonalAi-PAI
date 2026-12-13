@@ -23,7 +23,7 @@ class _Mid implements Random {
 class Rig {
   Rig({
     Duration stableAfter = const Duration(seconds: 10),
-    Duration idleTimeout = const Duration(hours: 1),      // off unless a test turns it on
+    Duration idleTimeout = const Duration(hours: 1), // off unless a test turns it on
     Duration idleCheckEvery = const Duration(hours: 1),
   }) {
     stream = TaskEventStream(
@@ -82,7 +82,13 @@ void main() {
     c.send(frame('ready', {'latest_seq': 10}));
     c.send(frame('task.created', eventJson(mk('a'), seq: 11, event: 'task.created'), id: '11'));
     c.send(frame('dag.started', {'seq': 12, 'task_count': 2}, id: '12'));
-    c.send(frame('task.completed', eventJson(mk('a', status: TaskStatus.completed), seq: 13, event: 'task.completed'), id: '13'));
+    c.send(
+      frame(
+        'task.completed',
+        eventJson(mk('a', status: TaskStatus.completed), seq: 13, event: 'task.completed'),
+        id: '13',
+      ),
+    );
     await r.settle();
 
     expect(r.events.map((e) => e.runtimeType.toString()), ['TaskStreamReady', 'TaskUpdated', 'TaskUpdated']);
@@ -99,7 +105,13 @@ void main() {
     await r.settle();
 
     first.send(frame('task.started', eventJson(mk('a'), seq: 5, event: 'task.started'), id: '5'));
-    first.send(frame('task.completed', eventJson(mk('a', status: TaskStatus.completed), seq: 6, event: 'task.completed'), id: '6'));
+    first.send(
+      frame(
+        'task.completed',
+        eventJson(mk('a', status: TaskStatus.completed), seq: 6, event: 'task.completed'),
+        id: '6',
+      ),
+    );
     await r.settle();
     await first.close(); // network blip
     await r.settle();
@@ -345,8 +357,13 @@ void main() {
       expect(r.client.requests.last['Last-Event-ID'], '11'); // replay from where it left off
 
       // The new connection delivers what the dead one never did.
-      second.send(frame('task.completed',
-          eventJson(mk('a', status: TaskStatus.completed), seq: 12, event: 'task.completed'), id: '12'));
+      second.send(
+        frame(
+          'task.completed',
+          eventJson(mk('a', status: TaskStatus.completed), seq: 12, event: 'task.completed'),
+          id: '12',
+        ),
+      );
       await r.settle();
       expect(r.events.whereType<TaskUpdated>().last.task.status, TaskStatus.completed);
       await r.stream.dispose();

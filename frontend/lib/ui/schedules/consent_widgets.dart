@@ -21,21 +21,17 @@ String _date(DateTime d) {
 
 /// "Approved until Dec 23, 2026" — also used by tests.
 String consentChipLabel(ConsentStatus status, DateTime? expiresAt) => switch (status) {
-      ConsentStatus.notRequired => 'No approval needed',
-      ConsentStatus.needsApproval => 'Needs approval',
-      ConsentStatus.approved =>
-        expiresAt == null ? 'Approved' : 'Approved until ${_date(expiresAt.toLocal())}',
-      ConsentStatus.expiringSoon =>
-        expiresAt == null ? 'Expires soon' : 'Expires soon · ${_date(expiresAt.toLocal())}',
-      ConsentStatus.expired => 'Approval expired',
-    };
+  ConsentStatus.notRequired => 'No approval needed',
+  ConsentStatus.needsApproval => 'Needs approval',
+  ConsentStatus.approved => expiresAt == null ? 'Approved' : 'Approved until ${_date(expiresAt.toLocal())}',
+  ConsentStatus.expiringSoon => expiresAt == null ? 'Expires soon' : 'Expires soon · ${_date(expiresAt.toLocal())}',
+  ConsentStatus.expired => 'Approval expired',
+};
 
 /// One-line, human summary of a parameters object for confirmation text.
 String parametersSummary(Map<String, dynamic> params) {
   if (params.isEmpty) return 'none';
-  return params.entries
-      .map((e) => '${e.key}: ${e.value is String ? e.value : jsonEncode(e.value)}')
-      .join('\n');
+  return params.entries.map((e) => '${e.key}: ${e.value is String ? e.value : jsonEncode(e.value)}').join('\n');
 }
 
 class RiskChip extends StatelessWidget {
@@ -62,14 +58,21 @@ class RiskChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(PaiRadii.pill),
           border: Border.all(color: c.withValues(alpha: 0.55)),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(risk == ScheduleRisk.critical ? Icons.warning_amber_rounded : Icons.shield_outlined,
-              size: compact ? 12 : 14, color: c),
-          const SizedBox(width: 5),
-          Text(label,
-              style: TextStyle(
-                  color: c, fontSize: compact ? 11 : 12, fontWeight: FontWeight.w600)),
-        ]),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              risk == ScheduleRisk.critical ? Icons.warning_amber_rounded : Icons.shield_outlined,
+              size: compact ? 12 : 14,
+              color: c,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(color: c, fontSize: compact ? 11 : 12, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -133,19 +136,25 @@ class ConsentBanner extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(Icons.verified_user_outlined, color: p.amber, size: 22),
-              const SizedBox(width: PaiSpacing.sm),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(message, style: text.titleSmall),
-                  if (detail != null) ...[
-                    const SizedBox(height: 2),
-                    Text(detail!, style: text.bodySmall?.copyWith(color: p.muted)),
-                  ],
-                ]),
-              ),
-            ]),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.verified_user_outlined, color: p.amber, size: 22),
+                const SizedBox(width: PaiSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(message, style: text.titleSmall),
+                      if (detail != null) ...[
+                        const SizedBox(height: 2),
+                        Text(detail!, style: text.bodySmall?.copyWith(color: p.muted)),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
             if (onApprove != null) ...[
               const SizedBox(height: PaiSpacing.sm),
               Align(
@@ -161,9 +170,11 @@ class ConsentBanner extends StatelessWidget {
               if (!approveEnabled && disabledReason != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text(disabledReason!,
-                      textAlign: TextAlign.end,
-                      style: text.bodySmall?.copyWith(color: p.muted)),
+                  child: Text(
+                    disabledReason!,
+                    textAlign: TextAlign.end,
+                    style: text.bodySmall?.copyWith(color: p.muted),
+                  ),
                 ),
             ],
           ],
@@ -189,12 +200,12 @@ class ApprovalRequest {
   });
 
   factory ApprovalRequest.fromSchedule(Schedule s, {required String deviceLabel}) => ApprovalRequest(
-        capability: s.capability,
-        deviceLabel: deviceLabel,
-        parameters: s.parameters,
-        scheduleLabel: s.repeatLabel,
-        risk: s.risk,
-      );
+    capability: s.capability,
+    deviceLabel: deviceLabel,
+    parameters: s.parameters,
+    scheduleLabel: s.repeatLabel,
+    risk: s.risk,
+  );
 }
 
 /// Explicit confirmation. Returns the chosen number of days, or null if cancelled.
@@ -217,16 +228,18 @@ class _ApproveConsentDialogState extends State<ApproveConsentDialog> {
   int _days = kDefaultConsentDays;
 
   Widget _row(BuildContext context, String label, Widget value) => Padding(
-        padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(
-            width: 92,
-            child: Text(label,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.muted)),
-          ),
-          Expanded(child: value),
-        ]),
-      );
+    padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 92,
+          child: Text(label, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.muted)),
+        ),
+        Expanded(child: value),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -248,8 +261,11 @@ class _ApproveConsentDialogState extends State<ApproveConsentDialog> {
             const SizedBox(height: PaiSpacing.md),
             _row(context, 'Action', Text(r.capability, style: PaiText.mono(size: 13, color: context.pai.strong))),
             _row(context, 'Device', Text(r.deviceLabel)),
-            _row(context, 'Parameters',
-                Text(parametersSummary(r.parameters), style: PaiText.mono(size: 12, color: context.pai.strong))),
+            _row(
+              context,
+              'Parameters',
+              Text(parametersSummary(r.parameters), style: PaiText.mono(size: 12, color: context.pai.strong)),
+            ),
             _row(context, 'Runs', Text(r.scheduleLabel)),
             _row(context, 'Risk', Align(alignment: Alignment.centerLeft, child: RiskChip(r.risk))),
             const SizedBox(height: PaiSpacing.sm),
@@ -258,10 +274,7 @@ class _ApproveConsentDialogState extends State<ApproveConsentDialog> {
             SegmentedButton<int>(
               showSelectedIcon: false,
               style: const ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(0, 48))),
-              segments: [
-                for (final d in kConsentDurations)
-                  ButtonSegment<int>(value: d, label: Text('$d days')),
-              ],
+              segments: [for (final d in kConsentDurations) ButtonSegment<int>(value: d, label: Text('$d days'))],
               selected: {_days},
               onSelectionChanged: (s) => setState(() => _days = s.first),
             ),
@@ -272,10 +285,7 @@ class _ApproveConsentDialogState extends State<ApproveConsentDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _days),
-          child: const Text('Approve'),
-        ),
+        FilledButton(onPressed: () => Navigator.pop(context, _days), child: const Text('Approve')),
       ],
     );
   }

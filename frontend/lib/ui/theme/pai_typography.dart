@@ -20,14 +20,34 @@ abstract final class PaiText {
   static TextTheme theme(Color color, {Color? muted}) {
     final m = muted ?? color.withValues(alpha: 0.75);
     TextStyle hud(double size, FontWeight w, {double ls = 0.4, Color? c}) => TextStyle(
-        fontFamily: PaiFonts.hud, fontSize: size, fontWeight: w, letterSpacing: ls,
-        height: 1.15, color: c ?? color);
-    TextStyle body(double size, {FontWeight w = FontWeight.w400, Color? c}) => TextStyle(
-        fontFamily: PaiFonts.body, fontSize: size, fontWeight: w, height: 1.4, color: c ?? color);
+      fontFamily: PaiFonts.hud,
+      fontSize: size,
+      fontWeight: w,
+      letterSpacing: ls,
+      height: 1.15,
+      color: c ?? color,
+    );
+    TextStyle body(double size, {FontWeight w = FontWeight.w400, Color? c}) =>
+        TextStyle(fontFamily: PaiFonts.body, fontSize: size, fontWeight: w, height: 1.4, color: c ?? color);
     return TextTheme(
-      displayLarge: const TextStyle(fontFamily: PaiFonts.display, fontSize: 40, fontWeight: FontWeight.w700, letterSpacing: 2).copyWith(color: color),
-      displayMedium: const TextStyle(fontFamily: PaiFonts.display, fontSize: 32, fontWeight: FontWeight.w700, letterSpacing: 1.6).copyWith(color: color),
-      displaySmall: const TextStyle(fontFamily: PaiFonts.display, fontSize: 24, fontWeight: FontWeight.w600, letterSpacing: 1.4).copyWith(color: color),
+      displayLarge: const TextStyle(
+        fontFamily: PaiFonts.display,
+        fontSize: 40,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 2,
+      ).copyWith(color: color),
+      displayMedium: const TextStyle(
+        fontFamily: PaiFonts.display,
+        fontSize: 32,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.6,
+      ).copyWith(color: color),
+      displaySmall: const TextStyle(
+        fontFamily: PaiFonts.display,
+        fontSize: 24,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 1.4,
+      ).copyWith(color: color),
       headlineLarge: hud(32, FontWeight.w700, ls: 0.8),
       headlineMedium: hud(26, FontWeight.w700, ls: 0.8),
       headlineSmall: hud(22, FontWeight.w600, ls: 0.8),
@@ -44,6 +64,6 @@ abstract final class PaiText {
   }
 
   /// Monospace style for ids / timestamps / logs.
-  static TextStyle mono({double size = 12, Color? color}) => TextStyle(
-      fontFamily: PaiFonts.mono, fontSize: size, color: color ?? PaiColors.textMid, height: 1.4);
+  static TextStyle mono({double size = 12, Color? color}) =>
+      TextStyle(fontFamily: PaiFonts.mono, fontSize: size, color: color ?? PaiColors.textMid, height: 1.4);
 }

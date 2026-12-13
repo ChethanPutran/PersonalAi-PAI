@@ -7,30 +7,30 @@ enum HudStatus { running, queued, paused, completed, failed, cancelled, retrying
 
 extension HudStatusX on HudStatus {
   Color get color => switch (this) {
-        HudStatus.running => PaiColors.cyan,
-        HudStatus.queued => PaiColors.azure,
-        HudStatus.paused => PaiColors.amber,
-        HudStatus.retrying => PaiColors.amber,
-        HudStatus.completed => PaiColors.green,
-        HudStatus.online => PaiColors.green,
-        HudStatus.failed => PaiColors.red,
-        HudStatus.cancelled => PaiColors.textLow,
-        HudStatus.offline => PaiColors.textLow,
-        HudStatus.info => PaiColors.azure,
-      };
+    HudStatus.running => PaiColors.cyan,
+    HudStatus.queued => PaiColors.azure,
+    HudStatus.paused => PaiColors.amber,
+    HudStatus.retrying => PaiColors.amber,
+    HudStatus.completed => PaiColors.green,
+    HudStatus.online => PaiColors.green,
+    HudStatus.failed => PaiColors.red,
+    HudStatus.cancelled => PaiColors.textLow,
+    HudStatus.offline => PaiColors.textLow,
+    HudStatus.info => PaiColors.azure,
+  };
 
   String get label => switch (this) {
-        HudStatus.running => 'Running',
-        HudStatus.queued => 'Queued',
-        HudStatus.paused => 'Paused',
-        HudStatus.retrying => 'Retrying',
-        HudStatus.completed => 'Completed',
-        HudStatus.failed => 'Failed',
-        HudStatus.cancelled => 'Cancelled',
-        HudStatus.online => 'Online',
-        HudStatus.offline => 'Offline',
-        HudStatus.info => 'Info',
-      };
+    HudStatus.running => 'Running',
+    HudStatus.queued => 'Queued',
+    HudStatus.paused => 'Paused',
+    HudStatus.retrying => 'Retrying',
+    HudStatus.completed => 'Completed',
+    HudStatus.failed => 'Failed',
+    HudStatus.cancelled => 'Cancelled',
+    HudStatus.online => 'Online',
+    HudStatus.offline => 'Offline',
+    HudStatus.info => 'Info',
+  };
 
   /// Colour for the current brightness (darker variants on light surfaces).
   Color colorOf(BuildContext context) {
@@ -49,15 +49,15 @@ extension HudStatusX on HudStatus {
 
   /// Maps a backend `TaskStatus` wire name ("running", "initialized"...) to a visual status.
   static HudStatus fromTaskStatus(String name) => switch (name) {
-        'running' => HudStatus.running,
-        'queued' || 'initialized' || 'created' => HudStatus.queued,
-        'paused' => HudStatus.paused,
-        'retrying' => HudStatus.retrying,
-        'completed' => HudStatus.completed,
-        'failed' => HudStatus.failed,
-        'cancelled' => HudStatus.cancelled,
-        _ => HudStatus.info,
-      };
+    'running' => HudStatus.running,
+    'queued' || 'initialized' || 'created' => HudStatus.queued,
+    'paused' => HudStatus.paused,
+    'retrying' => HudStatus.retrying,
+    'completed' => HudStatus.completed,
+    'failed' => HudStatus.failed,
+    'cancelled' => HudStatus.cancelled,
+    _ => HudStatus.info,
+  };
 }
 
 class StatusDot extends StatefulWidget {
@@ -71,8 +71,7 @@ class StatusDot extends StatefulWidget {
 }
 
 class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
 
   @override
   void didChangeDependencies() {
@@ -150,8 +149,9 @@ class StatusChip extends StatelessWidget {
             const SizedBox(width: 7),
             Text(
               text.toUpperCase(),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: c, letterSpacing: 1.2, fontSize: compact ? 11.5 : 12.5),
+              style: Theme.of(
+                context,
+              ).textTheme.labelSmall?.copyWith(color: c, letterSpacing: 1.2, fontSize: compact ? 11.5 : 12.5),
             ),
           ],
         ),

@@ -5,7 +5,8 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pai_mobile/documents/extractors.dart';
 
-const _xml = '<?xml version="1.0"?><w:document xmlns:w="x"><w:body>'
+const _xml =
+    '<?xml version="1.0"?><w:document xmlns:w="x"><w:body>'
     '<w:p><w:r><w:t>Hello &amp; welcome</w:t></w:r></w:p>'
     '<w:p><w:r><w:t xml:space="preserve">Tab</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>here &#65;&#x42;</w:t></w:r></w:p>'
     '<w:p><w:r><w:instrText> HYPERLINK "http://evil" </w:instrText></w:r><w:r><w:t>Line</w:t><w:br/><w:t>break</w:t></w:r></w:p>'

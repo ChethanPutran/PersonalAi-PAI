@@ -18,7 +18,9 @@ Future<void> _show(WidgetTester t, String content, {bool streaming = false, Size
     Scaffold(
       body: Padding(
         padding: const EdgeInsets.all(12),
-        child: SingleChildScrollView(child: ChatMessageBubble(message: _assistant(content), streaming: streaming)),
+        child: SingleChildScrollView(
+          child: ChatMessageBubble(message: _assistant(content), streaming: streaming),
+        ),
       ),
     ),
     size: size,
@@ -60,8 +62,12 @@ def greet(name):
   });
 
   testWidgets('streaming: partial code fence, cursor visible', (t) async {
-    await _show(t, 'Sure, here is the script:\n\n```bash\nfor f in *.jpg; do\n  echo "resizing \$f',
-        streaming: true, size: const Size(360, 340));
+    await _show(
+      t,
+      'Sure, here is the script:\n\n```bash\nfor f in *.jpg; do\n  echo "resizing \$f',
+      streaming: true,
+      size: const Size(360, 340),
+    );
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('../goldens/md_streaming_fence.png'));
   });
 
@@ -86,7 +92,9 @@ def greet(name):
           padding: const EdgeInsets.all(12),
           child: SingleChildScrollView(
             child: ChatMessageBubble(
-              message: _assistant('| Column A | Column B | Column C | Column D |\n|---|---|---|---|\n| value a | value b | value c | value d |\n\n```dart\nfinal veryLongVariableName = someFunction(argumentNumberOne, argumentNumberTwo);\n```'),
+              message: _assistant(
+                '| Column A | Column B | Column C | Column D |\n|---|---|---|---|\n| value a | value b | value c | value d |\n\n```dart\nfinal veryLongVariableName = someFunction(argumentNumberOne, argumentNumberTwo);\n```',
+              ),
               streaming: false,
             ),
           ),

@@ -25,7 +25,13 @@ void main() {
   Future<CloudServerController> pumpSection(WidgetTester t, FakeCloudApi api) async {
     final c = CloudServerController(api: api, pollEvery: const Duration(hours: 1));
     addTearDown(c.dispose);
-    await pumpHud(t, Scaffold(body: SingleChildScrollView(child: CloudServerSection(controller: c))), size: const Size(420, 1600));
+    await pumpHud(
+      t,
+      Scaffold(
+        body: SingleChildScrollView(child: CloudServerSection(controller: c)),
+      ),
+      size: const Size(420, 1600),
+    );
     await c.refresh();
     await _settle(t);
     return c;
@@ -90,8 +96,13 @@ void main() {
       await t.tap(find.byKey(const Key('cloud-create-submit')));
       await _settle(t);
       expect(api.bodies['POST /servers'], {
-        'name': 'Training box', 'preset': 'large', 'idle_timeout_minutes': 30,
-        'allow_remote_install': false, 'allow_remote_invoke': true, 'allow_terminal': true, 'allow_log_streaming': false,
+        'name': 'Training box',
+        'preset': 'large',
+        'idle_timeout_minutes': 30,
+        'allow_remote_install': false,
+        'allow_remote_invoke': true,
+        'allow_terminal': true,
+        'allow_log_streaming': false,
       });
       expect(find.byKey(const Key('cloud-create-submit')), findsNothing, reason: 'the sheet closed');
       expect(find.byKey(const Key('cloud-server-card')), findsOneWidget);
@@ -116,7 +127,9 @@ void main() {
       await pumpSection(t, api);
       await t.tap(find.byKey(const Key('cloud-server-create')));
       await _settle(t);
-      api.failNext = ApiException(409, {'detail': {'code': 'server_limit_reached', 'message': 'You already have a cloud server.'}});
+      api.failNext = ApiException(409, {
+        'detail': {'code': 'server_limit_reached', 'message': 'You already have a cloud server.'},
+      });
       await t.ensureVisible(find.byKey(const Key('cloud-create-submit')));
       await t.tap(find.byKey(const Key('cloud-create-submit')));
       await _settle(t);
@@ -136,7 +149,9 @@ void main() {
     });
 
     testWidgets('a stopped server offers Start and explains an idle stop', (t) async {
-      final api = FakeCloudApi(server: serverJson(status: 'stopped', online: false, reason: 'idle'));
+      final api = FakeCloudApi(
+        server: serverJson(status: 'stopped', online: false, reason: 'idle'),
+      );
       await pumpSection(t, api);
       expect(find.text('STOPPED (IT WAS IDLE)'), findsOneWidget);
       expect(find.byKey(const Key('cloud-server-stop')), findsNothing);
@@ -147,7 +162,12 @@ void main() {
     });
 
     testWidgets('a failed server shows why and can be started again', (t) async {
-      await pumpSection(t, FakeCloudApi(server: serverJson(status: 'failed', online: false, error: 'Could not start the server: image not found')));
+      await pumpSection(
+        t,
+        FakeCloudApi(
+          server: serverJson(status: 'failed', online: false, error: 'Could not start the server: image not found'),
+        ),
+      );
       expect(find.text('FAILED'), findsOneWidget);
       expect(find.textContaining('image not found'), findsOneWidget);
       expect(find.byKey(const Key('cloud-server-start')), findsOneWidget);
@@ -195,7 +215,8 @@ void main() {
     });
 
     testWidgets('the four switches show the device\'s real values and save to the device routes', (t) async {
-      final api = FakeCloudApi(server: serverJson())..device = {'install': true, 'invoke': false, 'terminal': false, 'logs': false};
+      final api = FakeCloudApi(server: serverJson())
+        ..device = {'install': true, 'invoke': false, 'terminal': false, 'logs': false};
       await pumpSection(t, api);
       expect(t.widget<SwitchListTile>(find.byKey(const Key('cloud-switch-install'))).value, isTrue);
       expect(t.widget<SwitchListTile>(find.byKey(const Key('cloud-switch-invoke'))).value, isFalse);
@@ -263,7 +284,12 @@ void main() {
     testWidgets('without a controller the Profile has no such section', (t) async {
       await pumpHud(
         t,
-        ProfileScreen(service: FakeProfileService(), settings: SettingsService(initial: const {}), currentDeviceId: 'pixel-8', onLogout: () async {}),
+        ProfileScreen(
+          service: FakeProfileService(),
+          settings: SettingsService(initial: const {}),
+          currentDeviceId: 'pixel-8',
+          onLogout: () async {},
+        ),
         size: const Size(420, 2000),
       );
       await _settle(t);

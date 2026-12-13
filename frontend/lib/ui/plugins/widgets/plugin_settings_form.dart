@@ -25,7 +25,9 @@ String? folderProblem(String raw) {
   final p = raw.trim();
   if (p.isEmpty) return 'Type a folder path first.';
   if (p.contains('\u0000')) return 'That is not a valid path.';
-  if (!(p.startsWith('/') || p == '~' || p.startsWith('~/'))) return 'Use a full path that starts with /, for example /storage/emulated/0/Download.';
+  if (!(p.startsWith('/') || p == '~' || p.startsWith('~/'))) {
+    return 'Use a full path that starts with /, for example /storage/emulated/0/Download.';
+  }
   if (p.split('/').contains('..')) return 'A path cannot contain "..".';
   return null;
 }
@@ -82,7 +84,8 @@ class _PluginSettingsFormState extends State<PluginSettingsForm> {
   static Map<String, dynamic> _copy(Map<String, dynamic> m) => {for (final e in m.entries) e.key: _copyValue(e.value)};
   static Object? _copyValue(Object? v) => v is List ? List<Object?>.from(v) : v;
 
-  TextEditingController _ctrl(String key, [String initial = '']) => _text.putIfAbsent(key, () => TextEditingController(text: initial));
+  TextEditingController _ctrl(String key, [String initial = '']) =>
+      _text.putIfAbsent(key, () => TextEditingController(text: initial));
 
   void _set(String key, Object? value) {
     setState(() {
@@ -99,10 +102,7 @@ class _PluginSettingsFormState extends State<PluginSettingsForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final f in widget.settings.fields) ...[
-          _field(context, f),
-          const SizedBox(height: PaiSpacing.lg),
-        ],
+        for (final f in widget.settings.fields) ...[_field(context, f), const SizedBox(height: PaiSpacing.lg)],
       ],
     );
   }
@@ -125,7 +125,10 @@ class _PluginSettingsFormState extends State<PluginSettingsForm> {
       children: [
         if (f.kind != SettingKind.boolean) Text(f.title, style: text.titleSmall),
         if (f.description.isNotEmpty && f.kind != SettingKind.boolean)
-          Padding(padding: const EdgeInsets.only(top: 2), child: Text(f.description, style: text.bodySmall)),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(f.description, style: text.bodySmall),
+          ),
         const SizedBox(height: PaiSpacing.xs),
         body,
         if (error != null)
@@ -137,7 +140,9 @@ class _PluginSettingsFormState extends State<PluginSettingsForm> {
               children: [
                 Icon(Icons.error_outline, size: 16, color: scheme.error),
                 const SizedBox(width: 6),
-                Expanded(child: Text(error, style: text.bodySmall?.copyWith(color: scheme.error))),
+                Expanded(
+                  child: Text(error, style: text.bodySmall?.copyWith(color: scheme.error)),
+                ),
               ],
             ),
           ),
@@ -180,13 +185,13 @@ class _PluginSettingsFormState extends State<PluginSettingsForm> {
   // ---- booleans ----------------------------------------------------------------------------
 
   Widget _boolField(SettingField f) => SwitchListTile(
-        key: Key('setting-switch-${f.key}'),
-        contentPadding: EdgeInsets.zero,
-        title: Text(f.title),
-        subtitle: f.description.isEmpty ? null : Text(f.description),
-        value: _values[f.key] == true,
-        onChanged: widget.enabled ? (v) => _set(f.key, v) : null,
-      );
+    key: Key('setting-switch-${f.key}'),
+    contentPadding: EdgeInsets.zero,
+    title: Text(f.title),
+    subtitle: f.description.isEmpty ? null : Text(f.description),
+    value: _values[f.key] == true,
+    onChanged: widget.enabled ? (v) => _set(f.key, v) : null,
+  );
 
   // ---- folder lists ------------------------------------------------------------------------
 
@@ -277,7 +282,9 @@ class _PluginSettingsFormState extends State<PluginSettingsForm> {
                   avatar: Icon(items.contains(s.path) ? Icons.check : Icons.add, size: 16),
                   label: Text(s.label),
                   tooltip: s.path,
-                  onPressed: widget.enabled && !items.contains(s.path) && !atMax ? () => _set(f.key, [...items, s.path]) : null,
+                  onPressed: widget.enabled && !items.contains(s.path) && !atMax
+                      ? () => _set(f.key, [...items, s.path])
+                      : null,
                 ),
             ],
           ),
@@ -301,18 +308,29 @@ class _PluginSettingsFormState extends State<PluginSettingsForm> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < items.length; i++)
-          Row(children: [
-            Expanded(child: Text(items[i])),
-            IconButton(
-              key: Key('list-remove-${f.key}-$i'),
-              icon: const Icon(Icons.close, size: 18),
-              onPressed: widget.enabled ? () => _set(f.key, [...items]..removeAt(i)) : null,
+          Row(
+            children: [
+              Expanded(child: Text(items[i])),
+              IconButton(
+                key: Key('list-remove-${f.key}-$i'),
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: widget.enabled ? () => _set(f.key, [...items]..removeAt(i)) : null,
+              ),
+            ],
+          ),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: Key('list-add-${f.key}'),
+                controller: add,
+                enabled: widget.enabled,
+                onSubmitted: (_) => submit(),
+              ),
             ),
-          ]),
-        Row(children: [
-          Expanded(child: TextField(key: Key('list-add-${f.key}'), controller: add, enabled: widget.enabled, onSubmitted: (_) => submit())),
-          TextButton(onPressed: widget.enabled ? submit : null, child: const Text('Add')),
-        ]),
+            TextButton(onPressed: widget.enabled ? submit : null, child: const Text('Add')),
+          ],
+        ),
       ],
     );
   }
@@ -341,10 +359,10 @@ class _PluginSettingsFormState extends State<PluginSettingsForm> {
   }
 
   Widget _choiceField(SettingField f) => DropdownButtonFormField<String>(
-        key: Key('setting-choice-${f.key}'),
-        initialValue: f.options.contains(_values[f.key]) ? _values[f.key] as String : null,
-        isDense: true,
-        items: [for (final o in f.options) DropdownMenuItem(value: o, child: Text(o))],
-        onChanged: widget.enabled ? (v) => v == null ? null : _set(f.key, v) : null,
-      );
+    key: Key('setting-choice-${f.key}'),
+    initialValue: f.options.contains(_values[f.key]) ? _values[f.key] as String : null,
+    isDense: true,
+    items: [for (final o in f.options) DropdownMenuItem(value: o, child: Text(o))],
+    onChanged: widget.enabled ? (v) => v == null ? null : _set(f.key, v) : null,
+  );
 }

@@ -16,19 +16,25 @@ class _FakeAdapter implements HttpClientAdapter {
   _FakeAdapter(this.handler);
 
   final ({int status, Map<String, String> headers, List<int> body}) Function(Uri url, Map<String, dynamic> headers)
-      handler;
+  handler;
   final List<Uri> requested = [];
   final List<Map<String, dynamic>> requestHeaders = [];
 
   @override
-  Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
     requested.add(options.uri);
     requestHeaders.add(Map<String, dynamic>.from(options.headers));
     final r = handler(options.uri, options.headers);
     return ResponseBody(
       Stream<Uint8List>.value(Uint8List.fromList(r.body)),
       r.status,
-      headers: {for (final e in r.headers.entries) e.key: [e.value]},
+      headers: {
+        for (final e in r.headers.entries) e.key: [e.value],
+      },
     );
   }
 
@@ -74,8 +80,10 @@ void main() {
   });
 
   test('resolveRedirect handles absolute and relative locations', () {
-    expect(resolveRedirect('https://github.com/a/b', 'https://objects.githubusercontent.com/x?y=1'),
-        'https://objects.githubusercontent.com/x?y=1');
+    expect(
+      resolveRedirect('https://github.com/a/b', 'https://objects.githubusercontent.com/x?y=1'),
+      'https://objects.githubusercontent.com/x?y=1',
+    );
     expect(resolveRedirect('https://github.com/a/b', '/c/d'), 'https://github.com/c/d');
     expect(resolveRedirect('https://github.com/a/b', 'http://evil.example/'), 'http://evil.example/');
   });
@@ -89,10 +97,14 @@ void main() {
       final bytes = utf8.encode('hello update');
       final f = File('${dir.path}/a.bin')..writeAsBytesSync(bytes);
       await verifyFileIntegrity(f, sha256: sha(bytes), size: bytes.length);
-      await expectLater(verifyFileIntegrity(f, sha256: sha(bytes), size: bytes.length + 1),
-          failsWith(UpdateException.integrityFailed));
-      await expectLater(verifyFileIntegrity(f, sha256: sha(utf8.encode('other')), size: bytes.length),
-          failsWith(UpdateException.integrityFailed));
+      await expectLater(
+        verifyFileIntegrity(f, sha256: sha(bytes), size: bytes.length + 1),
+        failsWith(UpdateException.integrityFailed),
+      );
+      await expectLater(
+        verifyFileIntegrity(f, sha256: sha(utf8.encode('other')), size: bytes.length),
+        failsWith(UpdateException.integrityFailed),
+      );
     });
 
     test('sha256OfFile matches the in-memory digest', () async {
@@ -125,8 +137,9 @@ void main() {
     });
 
     test('a redirect to a host outside the allow-list is refused before it is requested', () async {
-      final adapter = _FakeAdapter((url, h) =>
-          (status: 302, headers: {'location': 'https://evil.example/pai.apk'}, body: <int>[]));
+      final adapter = _FakeAdapter(
+        (url, h) => (status: 302, headers: {'location': 'https://evil.example/pai.apk'}, body: <int>[]),
+      );
       final dest = File('${dir.path}/pai.apk');
       await expectLater(
         makeHttp(adapter).downloadFile(url: start, dest: dest, size: body.length, sha256: sha(body)),
@@ -138,20 +151,24 @@ void main() {
 
     test('a redirect downgrade to http is refused', () async {
       final adapter = _FakeAdapter(
-          (url, h) => (status: 302, headers: {'location': 'http://github.com/pai.apk'}, body: <int>[]));
+        (url, h) => (status: 302, headers: {'location': 'http://github.com/pai.apk'}, body: <int>[]),
+      );
       await expectLater(
-        makeHttp(adapter)
-            .downloadFile(url: start, dest: File('${dir.path}/pai.apk'), size: body.length, sha256: sha(body)),
+        makeHttp(
+          adapter,
+        ).downloadFile(url: start, dest: File('${dir.path}/pai.apk'), size: body.length, sha256: sha(body)),
         failsWith(UpdateException.downloadFailed),
       );
     });
 
     test('too many redirects', () async {
       final adapter = _FakeAdapter(
-          (url, h) => (status: 302, headers: {'location': 'https://github.com/loop'}, body: <int>[]));
+        (url, h) => (status: 302, headers: {'location': 'https://github.com/loop'}, body: <int>[]),
+      );
       await expectLater(
-        makeHttp(adapter)
-            .downloadFile(url: start, dest: File('${dir.path}/pai.apk'), size: body.length, sha256: sha(body)),
+        makeHttp(
+          adapter,
+        ).downloadFile(url: start, dest: File('${dir.path}/pai.apk'), size: body.length, sha256: sha(body)),
         failsWith(UpdateException.downloadFailed),
       );
       expect(adapter.requested.length, kMaxRedirects + 1);
@@ -182,8 +199,7 @@ void main() {
     });
 
     test('too few bytes is an incomplete download, never installed', () async {
-      final adapter = _FakeAdapter(
-          (url, h) => (status: 200, headers: <String, String>{}, body: body.sublist(0, 100)));
+      final adapter = _FakeAdapter((url, h) => (status: 200, headers: <String, String>{}, body: body.sublist(0, 100)));
       final dest = File('${dir.path}/pai.apk');
       await expectLater(
         makeHttp(adapter).downloadFile(url: start, dest: dest, size: body.length, sha256: sha(body)),
@@ -197,11 +213,7 @@ void main() {
       File('${dest.path}.part').writeAsBytesSync(body.sublist(0, 2000));
       final adapter = _FakeAdapter((url, h) {
         expect(h['Range'], 'bytes=2000-');
-        return (
-          status: 206,
-          headers: {'content-range': 'bytes 2000-4999/5000'},
-          body: body.sublist(2000),
-        );
+        return (status: 206, headers: {'content-range': 'bytes 2000-4999/5000'}, body: body.sublist(2000));
       });
       await makeHttp(adapter).downloadFile(url: start, dest: dest, size: body.length, sha256: sha(body));
       expect(dest.readAsBytesSync(), body);
@@ -231,10 +243,11 @@ void main() {
       final adapter = _FakeAdapter((url, h) => (status: 200, headers: <String, String>{}, body: body));
       await expectLater(
         makeHttp(adapter).downloadFile(
-            url: 'https://evil.example/pai.apk',
-            dest: File('${dir.path}/pai.apk'),
-            size: body.length,
-            sha256: sha(body)),
+          url: 'https://evil.example/pai.apk',
+          dest: File('${dir.path}/pai.apk'),
+          size: body.length,
+          sha256: sha(body),
+        ),
         failsWith(UpdateException.downloadFailed),
       );
       expect(adapter.requested, isEmpty);
@@ -242,8 +255,9 @@ void main() {
 
     test('no Authorization header is ever sent', () async {
       final adapter = _FakeAdapter((url, h) => (status: 200, headers: <String, String>{}, body: body));
-      await makeHttp(adapter)
-          .downloadFile(url: start, dest: File('${dir.path}/pai.apk'), size: body.length, sha256: sha(body));
+      await makeHttp(
+        adapter,
+      ).downloadFile(url: start, dest: File('${dir.path}/pai.apk'), size: body.length, sha256: sha(body));
       for (final h in adapter.requestHeaders) {
         expect(h.keys.map((k) => k.toLowerCase()), isNot(contains('authorization')));
       }
@@ -262,10 +276,7 @@ void main() {
         makeHttp(ok).fetchBytes('https://github.com/m.json', maxBytes: 2),
         failsWith(UpdateException.badManifest),
       );
-      await expectLater(
-        makeHttp(ok).fetchBytes('http://github.com/m.json'),
-        failsWith(UpdateException.downloadFailed),
-      );
+      await expectLater(makeHttp(ok).fetchBytes('http://github.com/m.json'), failsWith(UpdateException.downloadFailed));
     });
   });
 }

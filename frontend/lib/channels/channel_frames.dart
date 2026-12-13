@@ -26,7 +26,13 @@ sealed class ChannelFrame {
 }
 
 class HelloFrame extends ChannelFrame {
-  const HelloFrame({required this.kindName, required this.kindVersion, required this.state, required this.oldestSeq, required this.latestSeq});
+  const HelloFrame({
+    required this.kindName,
+    required this.kindVersion,
+    required this.state,
+    required this.oldestSeq,
+    required this.latestSeq,
+  });
   final String kindName;
   final int kindVersion;
   final String state;
@@ -78,7 +84,9 @@ ChannelFrame? parseFrame(Object? raw) {
     case 'hello':
       final kind = raw['kind'];
       final oldest = raw['oldest_seq'], latest = raw['latest_seq'];
-      if (kind is! Map || kind['name'] is! String || !_isInt(kind['version']) || !_isInt(oldest) || !_isInt(latest)) return null;
+      if (kind is! Map || kind['name'] is! String || !_isInt(kind['version']) || !_isInt(oldest) || !_isInt(latest)) {
+        return null;
+      }
       final channel = raw['channel'];
       return HelloFrame(
         kindName: kind['name'] as String,
@@ -96,12 +104,17 @@ ChannelFrame? parseFrame(Object? raw) {
         if (it is Map && it['text'] is String && it['ts'] is num) {
           out.add((text: it['text'] as String, ts: (it['ts'] as num).toDouble()));
         } else {
-          out.add(null);                                            // dropped and counted, never shown
+          out.add(null); // dropped and counted, never shown
           bad++;
         }
       }
       final dropped = raw['dropped'];
-      return DataFrame(firstSeq: first, items: out, bad: bad, dropped: _isInt(dropped) && (dropped as int) > 0 ? dropped : 0);
+      return DataFrame(
+        firstSeq: first,
+        items: out,
+        bad: bad,
+        dropped: _isInt(dropped) && (dropped as int) > 0 ? dropped : 0,
+      );
     case 'gap':
       final from = raw['from_seq'], to = raw['to_seq'];
       if (!_isInt(from) || !_isInt(to) || (from as int) < 1 || (to as int) < from) return null;
@@ -121,16 +134,17 @@ ChannelFrame? parseFrame(Object? raw) {
 
 /// Why a stream ended, as the viewer says it (the server's `message` is preferred when present).
 String closedHeadline(String reason) => switch (reason) {
-      'user_closed' => 'You stopped this log.',
-      'snapshot_done' => 'End of the saved log.',
-      'no_subscribers' => 'Stopped: nobody was watching.',
-      'expired' => 'This log session ran out of time.',
-      'server_restarted' || 'server_stopping' => 'Stream ended (the server restarted).',
-      'streaming_disabled' => 'Log streaming was turned off on that device.',
-      'too_slow' => 'You could not keep up with this log, so it was closed.',
-      'lease_expired' => 'The device stopped reading because it lost the server.',
-      _ => 'The device could not keep reading the file.',
-    };
+  'user_closed' => 'You stopped this log.',
+  'snapshot_done' => 'End of the saved log.',
+  'no_subscribers' => 'Stopped: nobody was watching.',
+  'expired' => 'This log session ran out of time.',
+  'server_restarted' || 'server_stopping' => 'Stream ended (the server restarted).',
+  'streaming_disabled' => 'Log streaming was turned off on that device.',
+  'too_slow' => 'You could not keep up with this log, so it was closed.',
+  'lease_expired' => 'The device stopped reading because it lost the server.',
+  _ => 'The device could not keep reading the file.',
+};
 
 /// Reasons after which "Start again" makes sense (the source is simply gone; the same request can be made again).
-bool canStartAgain(String reason) => reason != 'snapshot_done' && reason != 'user_closed' && reason != 'streaming_disabled';
+bool canStartAgain(String reason) =>
+    reason != 'snapshot_done' && reason != 'user_closed' && reason != 'streaming_disabled';

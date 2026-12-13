@@ -66,28 +66,35 @@ class HttpChannelApi implements ChannelApi {
   }
 
   @override
-  Future<Map<String, dynamic>> create({required String deviceId, required Map<String, dynamic> params, String kind = 'log.tail'}) =>
-      _guard(() async => _map(await api.post('/channels', {
-            'device_id': deviceId,
-            'kind': kind,
-            'params': params,
-            'sink_supports': sinkSupports,       // so the server refuses a kind this app could not show
-          })));
+  Future<Map<String, dynamic>> create({
+    required String deviceId,
+    required Map<String, dynamic> params,
+    String kind = 'log.tail',
+  }) => _guard(
+    () async => _map(
+      await api.post('/channels', {
+        'device_id': deviceId,
+        'kind': kind,
+        'params': params,
+        'sink_supports': sinkSupports, // so the server refuses a kind this app could not show
+      }),
+    ),
+  );
 
   @override
   Future<Map<String, dynamic>> get(String id) => _guard(() async => _map(await api.get('/channels/$id')));
 
   @override
   Future<void> close(String id) => _guard(() async {
-        await api.delete('/channels/$id');
-      });
+    await api.delete('/channels/$id');
+  });
 
   @override
   Future<String> ticket(String id) => _guard(() async {
-        final t = _map(await api.post('/channels/$id/ticket', {}))['ticket'];
-        if (t is! String || t.isEmpty) throw ChannelRefusal('The server did not give a ticket for this log.');
-        return t;
-      });
+    final t = _map(await api.post('/channels/$id/ticket', {}))['ticket'];
+    if (t is! String || t.isEmpty) throw ChannelRefusal('The server did not give a ticket for this log.');
+    return t;
+  });
 
   @override
   Uri streamUri(String id, String ticket, int fromSeq) {
@@ -95,7 +102,10 @@ class HttpChannelApi implements ChannelApi {
     final base = http.replace(scheme: http.scheme == 'https' ? 'wss' : 'ws');
     final prefix = api.apiPrefix.startsWith('/') ? api.apiPrefix : '/${api.apiPrefix}';
     final root = base.path.endsWith('/') ? base.path.substring(0, base.path.length - 1) : base.path;
-    return base.replace(path: '$root$prefix/channels/$id/stream', queryParameters: {'ticket': ticket, 'from_seq': '$fromSeq'});
+    return base.replace(
+      path: '$root$prefix/channels/$id/stream',
+      queryParameters: {'ticket': ticket, 'from_seq': '$fromSeq'},
+    );
   }
 
   @override
@@ -103,8 +113,13 @@ class HttpChannelApi implements ChannelApi {
       _guard(() async => _map(await api.get('/devices/$deviceId/log-streaming'))['allow_log_streaming'] == true);
 
   @override
-  Future<bool> setLogStreaming(String deviceId, bool allow) => _guard(() async =>
-      _map(await api.put('/devices/$deviceId/log-streaming', {'allow_log_streaming': allow}))['allow_log_streaming'] == true);
+  Future<bool> setLogStreaming(String deviceId, bool allow) => _guard(
+    () async =>
+        _map(
+          await api.put('/devices/$deviceId/log-streaming', {'allow_log_streaming': allow}),
+        )['allow_log_streaming'] ==
+        true,
+  );
 }
 
 /// Never print a stream URL as is: it carries a one-time ticket.

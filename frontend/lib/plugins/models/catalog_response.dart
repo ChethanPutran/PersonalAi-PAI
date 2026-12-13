@@ -23,10 +23,7 @@ class DeviceDescriptor {
     this.connected = true,
   });
 
-  factory DeviceDescriptor.fromJson(
-    Map<String, dynamic> j, {
-    bool connected = true,
-  }) {
+  factory DeviceDescriptor.fromJson(Map<String, dynamic> j, {bool connected = true}) {
     return DeviceDescriptor(
       deviceId: j['device_id']?.toString() ?? '',
       name: j['name']?.toString(),
@@ -90,35 +87,23 @@ class CatalogResponse {
   final List<PluginInfo> thisDevicePlugins;
   final List<OtherDeviceGroup> otherDeviceGroups;
 
-  const CatalogResponse({
-    required this.thisDevicePlugins,
-    required this.otherDeviceGroups,
-  });
+  const CatalogResponse({required this.thisDevicePlugins, required this.otherDeviceGroups});
 
-  factory CatalogResponse.fromJson(
-    Map<String, dynamic> response, String deviceId) {
+  factory CatalogResponse.fromJson(Map<String, dynamic> response, String deviceId) {
     final thisDevicePlugins = <PluginInfo>[];
     final otherDeviceGroups = <OtherDeviceGroup>[];
 
     response.forEach((key, value) {
       final plugins = (value as List? ?? [])
-          .map(
-            (e) =>
-                PluginInfo.fromJson(Map<String, dynamic>.from(e as Map)),
-          )
+          .map((e) => PluginInfo.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
 
       if (key == deviceId) {
         thisDevicePlugins.addAll(plugins);
       } else {
-        otherDeviceGroups.add(
-          OtherDeviceGroup(deviceId: key, plugins: plugins),
-        );
+        otherDeviceGroups.add(OtherDeviceGroup(deviceId: key, plugins: plugins));
       }
     });
-    return CatalogResponse(
-      thisDevicePlugins: thisDevicePlugins,
-      otherDeviceGroups: otherDeviceGroups,
-    );
+    return CatalogResponse(thisDevicePlugins: thisDevicePlugins, otherDeviceGroups: otherDeviceGroups);
   }
 }

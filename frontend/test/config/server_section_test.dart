@@ -4,7 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pai_mobile/ui/profile/server_section.dart';
 
-Widget host({required bool signedIn, required List<String?> applied, bool custom = false, http.Client? client}) => MaterialApp(
+Widget host({required bool signedIn, required List<String?> applied, bool custom = false, http.Client? client}) =>
+    MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
           child: ServerSection(
@@ -60,10 +61,13 @@ void main() {
     expect(applied, ['https://pai.example.com']);
   });
 
-  testWidgets('plain http to a public host shows a warning; an unreachable server needs a second confirmation', (t) async {
+  testWidgets('plain http to a public host shows a warning; an unreachable server needs a second confirmation', (
+    t,
+  ) async {
     final applied = <String?>[];
-    await t.pumpWidget(host(
-        signedIn: false, applied: applied, client: MockClient((_) async => throw Exception('refused'))));
+    await t.pumpWidget(
+      host(signedIn: false, applied: applied, client: MockClient((_) async => throw Exception('refused'))),
+    );
     await t.enterText(find.byKey(const Key('server-field')), 'pai.example.com');
     await t.pump();
     expect(find.byKey(const Key('server-http-warning')), findsOneWidget);

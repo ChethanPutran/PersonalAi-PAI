@@ -36,9 +36,11 @@ void main() {
   });
 
   testWidgets('the drop zone shows its child and no hint until files are over it', (t) async {
-    await t.pumpWidget(MaterialApp(
-      home: ChatDropZone(onFiles: (_) {}, child: const Text('chat')),
-    ));
+    await t.pumpWidget(
+      MaterialApp(
+        home: ChatDropZone(onFiles: (_) {}, child: const Text('chat')),
+      ),
+    );
     expect(find.text('chat'), findsOneWidget);
     expect(find.byKey(const Key('drop-hint')), findsNothing);
   });

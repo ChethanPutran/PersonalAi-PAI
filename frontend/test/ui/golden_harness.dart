@@ -49,20 +49,19 @@ Future<void> pumpHud(
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1.0;
   addTearDown(t.view.reset);
-  await t.pumpWidget(MaterialApp(
-    debugShowCheckedModeBanner: false,
-    theme: PaiTheme.light(),
-    darkTheme: PaiTheme.dark(),
-    themeMode: mode,
-    builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(
-        disableAnimations: true,
-        textScaler: TextScaler.linear(textScale),
+  await t.pumpWidget(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: PaiTheme.light(),
+      darkTheme: PaiTheme.dark(),
+      themeMode: mode,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: true, textScaler: TextScaler.linear(textScale)),
+        child: child!,
       ),
-      child: child!,
+      home: home,
     ),
-    home: home,
-  ));
+  );
   await t.pump(const Duration(milliseconds: 150));
 }
 

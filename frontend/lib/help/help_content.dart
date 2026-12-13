@@ -11,7 +11,8 @@ class HelpTopic {
   final String say;
 }
 
-const kHelpIntro = 'Type or say a goal in plain words. PAI plans the steps and runs them on the right device, '
+const kHelpIntro =
+    'Type or say a goal in plain words. PAI plans the steps and runs them on the right device, '
     'which does not have to be the one you are talking to. What is available depends on the plugins installed '
     'and enabled, and on which of your devices are online.';
 
