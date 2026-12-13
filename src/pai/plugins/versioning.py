@@ -132,6 +132,26 @@ class _Target:
     pattern: re.Pattern[str]
     render: str  # replacement text; "{v}" is the expected value
     expected: str
+    # A pre-release of `expected` (1.0.1-dev.1 for 1.0.1) counts as in sync: the release workflow requires the app's
+    # files to carry the exact tag version, and a dev/beta build is a pre-release of the version the policy names.
+    allow_prerelease: bool = False
+
+
+# `-dev.1`, `.dev1`, `-beta.2`, `rc1`...: the suffixes the release workflow accepts on a tag.
+_PRERELEASE = r"(?:(?:-|\.)?(?:a|b|rc|alpha|beta|dev)\.?\d+)?"
+
+
+def _in_sync(t: _Target, found: str | None) -> bool:
+    """Is the copy `found` what the policy says? A pre-release of the expected version is, where the target allows it."""
+    if found == t.expected:
+        return True
+    if not (t.allow_prerelease and found):
+        return False
+    try:
+        v = Version(found)
+    except InvalidVersion:
+        return False
+    return v.is_prerelease and v.base_version == t.expected
 
 
 def _targets(p: Policy) -> list[_Target]:
@@ -174,9 +194,10 @@ def _targets(p: Policy) -> list[_Target]:
         _Target(
             "frontend/pubspec.yaml",
             "version (before +build)",
-            re.compile(r"^(version:\s*)(\d+\.\d+\.\d+)(\+\d+)?$", re.M),
+            re.compile(rf"^(version:\s*)(\d+\.\d+\.\d+{_PRERELEASE})(\+\d+)?$", re.M),
             rf"\g<1>{p.app}\g<3>",
             p.app,
+            allow_prerelease=True,
         ),
         _Target(
             "frontend/lib/core/app_version.dart",
@@ -184,6 +205,7 @@ def _targets(p: Policy) -> list[_Target]:
             re.compile(r"(const String kAppVersion = ')([^']*)(';)"),
             rf"\g<1>{p.app}\g<3>",
             p.app,
+            allow_prerelease=True,
         ),
     ]
 
@@ -224,7 +246,7 @@ def sync(policy: Policy, root: Path, *, write: bool = False) -> list[Drift]:
         new = text
         for t in targets:
             found = _found(t, new)
-            if found != t.expected:
+            if not _in_sync(t, found):
                 drift.append(Drift(rel, t.what, t.expected, found))
                 if write and t.pattern.search(new):
                     new = t.pattern.sub(t.render, new, count=1)

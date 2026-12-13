@@ -1,7 +1,7 @@
 /// The version of THIS app build. Keep in sync with `version:` in pubspec.yaml (the part
 /// before `+`). Reported to the backend at device registration, where it gates which
 /// plugin versions the device is offered (a manifest's `runtime.minAppVersion`).
-const String kAppVersion = '1.0.0';
+const String kAppVersion = '1.0.1-dev.1';
 
 /// Parsed `major.minor.patch` (extra segments ignored; `+build` / `-pre` suffixes stripped).
 List<int>? _parts(String? v) {

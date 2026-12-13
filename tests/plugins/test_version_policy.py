@@ -180,6 +180,22 @@ def test_a_missing_target_file_is_reported(repo):
     assert [d.file for d in V.sync(V.load_policy(repo), repo)] == ["frontend/pubspec.yaml"]
 
 
+@pytest.mark.parametrize("dev", ["1.2.0-dev.1", "1.2.0-beta.2", "1.2.0rc1"])
+def test_a_prerelease_of_the_app_version_is_in_sync(repo, dev):
+    (repo / "frontend/pubspec.yaml").write_text(f"name: app\nversion: {dev}+7\n")
+    (repo / "frontend/lib/core/app_version.dart").write_text(f"const String kAppVersion = '{dev}';\n")
+    assert V.sync(V.load_policy(repo), repo, write=True) == []
+    assert (repo / "frontend/pubspec.yaml").read_text() == f"name: app\nversion: {dev}+7\n"
+
+
+@pytest.mark.parametrize("other", ["1.3.0-dev.1", "1.1.9-dev.1"])
+def test_a_prerelease_of_another_version_is_drift_and_write_fixes_it(repo, other):
+    (repo / "frontend/pubspec.yaml").write_text(f"name: app\nversion: {other}+7\n")
+    assert [d.file for d in V.sync(V.load_policy(repo), repo)] == ["frontend/pubspec.yaml"]
+    V.sync(V.load_policy(repo), repo, write=True)
+    assert (repo / "frontend/pubspec.yaml").read_text() == "name: app\nversion: 1.2.0+7\n"
+
+
 def test_the_real_repository_is_in_sync():
     assert [str(d) for d in V.sync(V.load_policy(REPO), REPO)] == []
     import pai.version as pv
