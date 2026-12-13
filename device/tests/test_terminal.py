@@ -1,5 +1,6 @@
 """The device's live shell: it refuses until the owner's switch is on, runs a real shell on a real pty, and no shell
 outlives the switch, the viewer or the connection."""
+
 import asyncio
 import base64
 import os
@@ -21,7 +22,9 @@ class Kit:
         self.frames.append(frame)
 
     def text(self):
-        return b"".join(base64.b64decode(f["data"]) for f in self.frames if f["type"] == "terminal.output").decode(errors="replace")
+        return b"".join(base64.b64decode(f["data"]) for f in self.frames if f["type"] == "terminal.output").decode(
+            errors="replace"
+        )
 
     async def until(self, cond, timeout=5.0):
         end = asyncio.get_running_loop().time() + timeout
@@ -58,7 +61,7 @@ async def test_the_shell_exiting_is_reported_with_its_code(kit):
     await kit.open()
     await kit.runner.handle({"type": "terminal.input", "session_id": SID, "data": "exit 3\n"})
     await kit.until(lambda: any(f["type"] == "terminal.exit" for f in kit.frames))
-    assert [f for f in kit.frames if f["type"] == "terminal.exit"][0]["code"] == 3
+    assert next(f for f in kit.frames if f["type"] == "terminal.exit")["code"] == 3
     assert kit.runner.active() == 0
 
 
@@ -94,7 +97,7 @@ async def test_close_from_the_backend_stops_it_quietly(kit):
     await kit.open()
     await kit.runner.handle({"type": "terminal.close", "session_id": SID})
     assert kit.runner.active() == 0
-    assert not any(f["type"] == "terminal.exit" for f in kit.frames)       # the backend already knows
+    assert not any(f["type"] == "terminal.exit" for f in kit.frames)  # the backend already knows
 
 
 async def test_limits_and_bad_frames(kit):
@@ -105,7 +108,9 @@ async def test_limits_and_bad_frames(kit):
     before = len(kit.frames)
     for bad in ("../x", "trm_xyz", None, 5):
         await kit.runner.handle({"type": "terminal.open", "session_id": bad})
-    await kit.runner.handle({"type": "terminal.input", "session_id": "trm_aaaaaaaaaaaaaaaa", "data": "x"})   # unknown session
+    await kit.runner.handle(
+        {"type": "terminal.input", "session_id": "trm_aaaaaaaaaaaaaaaa", "data": "x"}
+    )  # unknown session
     assert len(kit.frames) == before
 
 
@@ -114,8 +119,15 @@ async def test_limits_and_bad_frames(kit):
 def agent(tmp_path):
     from pai_device.agent.agent import DeviceAgent
     from pai_device.config import DeviceConfig
-    cfg = DeviceConfig(backend_url="http://x", email="e", password="p", device_name="d",
-                       state_dir=tmp_path / "s", plugin_dir=tmp_path / "p")
+
+    cfg = DeviceConfig(
+        backend_url="http://x",
+        email="e",
+        password="p",
+        device_name="d",
+        state_dir=tmp_path / "s",
+        plugin_dir=tmp_path / "p",
+    )
     a = DeviceAgent(cfg)
     a.device_id = "B"
     a.sent = []
@@ -132,7 +144,7 @@ async def test_the_agent_refuses_a_terminal_until_the_backend_reports_the_switch
     await agent._handle_ws_message({"type": "terminal.open", "session_id": SID, "cols": 80, "rows": 24})
     assert agent.sent[-1]["type"] == "terminal.exit" and agent.sent[-1]["reason"] == TERMINAL_OFF
     await agent._handle_ws_message({"type": "device.switches", "device_switches": {"allow_log_streaming": True}})
-    assert agent.device_switches["allow_terminal"] is False                  # another switch does not turn this one on
+    assert agent.device_switches["allow_terminal"] is False  # another switch does not turn this one on
 
 
 async def test_turning_the_switch_off_through_the_agent_kills_the_shell(agent):
@@ -142,4 +154,4 @@ async def test_turning_the_switch_off_through_the_agent_kills_the_shell(agent):
     await agent._handle_ws_message({"type": "device.switches", "device_switches": {"allow_terminal": False}})
     assert agent.terminal.active() == 0
     await agent._handle_ws_message({"type": "device.switches", "device_switches": {"allow_terminal": "yes"}})
-    assert agent.device_switches["allow_terminal"] is False                  # only a real true counts
+    assert agent.device_switches["allow_terminal"] is False  # only a real true counts

@@ -1,10 +1,11 @@
 """Update settings shared by the backend (``update:`` in config.yaml) and the device agent (config file / env)."""
+
 from __future__ import annotations
 
 import json
 from datetime import datetime
 from importlib import resources
-from typing import Dict, List, Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -21,6 +22,7 @@ DEFAULT_ALLOWED_HOSTS = [
 
 class InstallWindow(BaseModel):
     """Local-time hours in which an update may be INSTALLED (downloads are not limited). start == end means always."""
+
     model_config = ConfigDict(extra="forbid")
     start_hour: int = Field(default=2, ge=0, le=23)
     end_hour: int = Field(default=5, ge=0, le=23)
@@ -31,28 +33,28 @@ class InstallWindow(BaseModel):
             return True
         if self.start_hour < self.end_hour:
             return self.start_hour <= h < self.end_hour
-        return h >= self.start_hour or h < self.end_hour          # wraps midnight, e.g. 22 -> 6
+        return h >= self.start_hour or h < self.end_hour  # wraps midnight, e.g. 22 -> 6
 
 
 class ComponentPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool = True
-    channel: Optional[Channel] = None          # None: the global channel
+    channel: Channel | None = None  # None: the global channel
     auto_download: bool = True
     auto_install: bool = True
-    pin: Optional[str] = None                  # exactly this version, never another
-    max_version: Optional[str] = None          # never above this version
-    managed_by: Literal["self", "external"] = "self"   # external: only reported (e.g. a Docker sidecar installs it)
+    pin: str | None = None  # exactly this version, never another
+    max_version: str | None = None  # never above this version
+    managed_by: Literal["self", "external"] = "self"  # external: only reported (e.g. a Docker sidecar installs it)
 
     @field_validator("pin", "max_version")
     @classmethod
-    def _v(cls, v: Optional[str]) -> Optional[str]:
+    def _v(cls, v: str | None) -> str | None:
         if v:
             require_version(v)
         return v or None
 
 
-def builtin_trust() -> Dict[str, object]:
+def builtin_trust() -> dict[str, object]:
     try:
         raw = resources.files(__package__).joinpath("trusted_keys.json").read_text(encoding="utf-8")
         data = json.loads(raw)
@@ -68,23 +70,25 @@ class UpdateSettings(BaseModel):
     channel: Channel = Channel.STABLE
     repository: str = "ChethanPutran/PersonalAi-PAI"
     #: where the signed ``<channel>.json`` files live; default is the rolling ``update-manifests`` GitHub release
-    manifest_base_url: Optional[str] = None
+    manifest_base_url: str | None = None
     check_interval_hours: float = Field(default=6.0, ge=0.05)
-    jitter: float = Field(default=0.2, ge=0.0, le=0.9)       # +/- fraction of the interval, so a fleet does not stampede
-    install_window: Optional[InstallWindow] = None
+    jitter: float = Field(default=0.2, ge=0.0, le=0.9)  # +/- fraction of the interval, so a fleet does not stampede
+    install_window: InstallWindow | None = None
     confirm_timeout_seconds: int = Field(default=300, ge=10)  # a new version must prove itself healthy within this
-    max_boot_attempts: int = Field(default=3, ge=1)           # unconfirmed starts before an automatic rollback
-    confirm_after_seconds: int = Field(default=30, ge=0)      # no health probe supplied: surviving this long confirms
-    keep_versions: int = Field(default=2, ge=2)               # installed versions kept on disk (current + previous)
-    download_rate_limit_kbps: Optional[int] = Field(default=None, ge=1)
-    allowed_hosts: List[str] = Field(default_factory=lambda: list(DEFAULT_ALLOWED_HOSTS))
-    trusted_keys: Dict[str, str] = Field(default_factory=dict)    # key id -> base64 public key (added to the built-in ones)
-    revoked_keys: List[str] = Field(default_factory=list)
+    max_boot_attempts: int = Field(default=3, ge=1)  # unconfirmed starts before an automatic rollback
+    confirm_after_seconds: int = Field(default=30, ge=0)  # no health probe supplied: surviving this long confirms
+    keep_versions: int = Field(default=2, ge=2)  # installed versions kept on disk (current + previous)
+    download_rate_limit_kbps: int | None = Field(default=None, ge=1)
+    allowed_hosts: list[str] = Field(default_factory=lambda: list(DEFAULT_ALLOWED_HOSTS))
+    trusted_keys: dict[str, str] = Field(
+        default_factory=dict
+    )  # key id -> base64 public key (added to the built-in ones)
+    revoked_keys: list[str] = Field(default_factory=list)
     signature_threshold: int = Field(default=1, ge=1)
-    components: Dict[str, ComponentPolicy] = Field(default_factory=dict)
+    components: dict[str, ComponentPolicy] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def _repo(self) -> "UpdateSettings":
+    def _repo(self) -> UpdateSettings:
         if self.manifest_base_url is None and self.repository.count("/") != 1:
             raise ValueError("repository must look like owner/name")
         if self.manifest_base_url is not None and not self.manifest_base_url.startswith("https://"):
@@ -93,8 +97,9 @@ class UpdateSettings(BaseModel):
 
     @property
     def base_url(self) -> str:
-        return (self.manifest_base_url or
-                f"https://github.com/{self.repository}/releases/download/update-manifests").rstrip("/")
+        return (
+            self.manifest_base_url or f"https://github.com/{self.repository}/releases/download/update-manifests"
+        ).rstrip("/")
 
     def policy_for(self, component_id: str) -> ComponentPolicy:
         return self.components.get(component_id) or ComponentPolicy()
@@ -102,11 +107,11 @@ class UpdateSettings(BaseModel):
     def channel_for(self, component_id: str) -> Channel:
         return self.policy_for(component_id).channel or self.channel
 
-    def channels_in_use(self, component_ids: List[str]) -> List[Channel]:
+    def channels_in_use(self, component_ids: list[str]) -> list[Channel]:
         return sorted({self.channel_for(c) for c in component_ids}, key=lambda c: c.rank)
 
     def trust_store(self) -> TrustStore:
         built = builtin_trust()
-        keys = {**built["keys"], **self.trusted_keys}                       # type: ignore[dict-item]
-        revoked = set(built["revoked"]) | set(self.revoked_keys)            # type: ignore[arg-type]
+        keys = {**built["keys"], **self.trusted_keys}  # type: ignore[dict-item]
+        revoked = set(built["revoked"]) | set(self.revoked_keys)  # type: ignore[arg-type]
         return TrustStore(keys, revoked, self.signature_threshold)

@@ -122,11 +122,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install ./device                       # pai-device is a local package (uv workspace member), not on PyPI
-          pip install -e ".[dev]" pytest-asyncio
+          pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1   # xdist: the main backend step runs on every core
 
       - name: Backend tests
         run: |
-          pytest tests -q -p no:cacheprovider \
+          pytest tests -q -p no:cacheprovider -n auto --dist loadfile \
             --ignore=tests/leaks \
             --ignore=tests/consent \
             --ignore=tests/memory/test_memory.py \

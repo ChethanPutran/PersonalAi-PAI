@@ -1,4 +1,5 @@
 """Device-credential sign-in: enrollment token -> device token, saved, refreshed; no password involved."""
+
 import asyncio
 import base64
 import json
@@ -14,6 +15,7 @@ from pai_device.transport import APIClient
 def jwt_with_exp(exp: float) -> str:
     def b64(d):
         return base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
+
     return f"{b64({'alg': 'none'})}.{b64({'exp': exp})}.sig"
 
 
@@ -38,7 +40,9 @@ def test_enrolls_once_saves_token_and_reports_device_id(tmp_path):
     c = client_with(handler, tmp_path, enroll_token="pai_enr_abc")
     assert c.device_mode
     assert run(c.login(retries=1)) == tok
-    assert seen == [("/api/v1/devices/enroll", {"enroll_token": "pai_enr_abc"})] or seen[0][0].endswith("/devices/enroll")
+    assert seen == [("/api/v1/devices/enroll", {"enroll_token": "pai_enr_abc"})] or seen[0][0].endswith(
+        "/devices/enroll"
+    )
     assert c.enrolled_device_id == "dev-1"
     assert (tmp_path / "device_token").read_text() == tok
     assert oct((tmp_path / "device_token").stat().st_mode & 0o777) == "0o600"

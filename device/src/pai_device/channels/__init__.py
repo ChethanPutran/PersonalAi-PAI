@@ -5,6 +5,7 @@ bounded reader (``log.tail`` first), batches what it reads under per-channel lim
 ``channel.event`` frames back. Nothing is read while no channel is open, and nothing is kept: lines exist only in the
 batch being sent. This package imports nothing from ``pai``.
 """
+
 from .runner import KINDS, ChannelRunner
 
-__all__ = ["ChannelRunner", "KINDS"]
+__all__ = ["KINDS", "ChannelRunner"]

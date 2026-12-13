@@ -5,12 +5,12 @@ the user's pin / max version, needs a newer updater, depends on a component vers
 bad (a previous install of it was rolled back), has no artifact for this platform, or this device is not yet inside
 its staged-rollout percentage. The newest release that survives is the candidate.
 """
+
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from packaging.specifiers import SpecifierSet
 
@@ -18,14 +18,16 @@ from .models import UPDATER_PROTOCOL, Artifact, ComponentRelease, UpdateManifest
 from .settings import UpdateSettings
 from .versioning import Channel, channel_allows, is_newer, parse_version, require_version
 
+_FULL_ROLLOUT_PERCENT = 100
+
 
 @dataclass(frozen=True)
 class Candidate:
     release: ComponentRelease
     artifact: Artifact
-    installed: Optional[str]
-    channel: Channel                  # the channel the component follows
-    installable: bool = True          # False when the component is managed by something else (reported only)
+    installed: str | None
+    channel: Channel  # the channel the component follows
+    installable: bool = True  # False when the component is managed by something else (reported only)
 
     @property
     def component_id(self) -> str:
@@ -50,7 +52,7 @@ def rollout_bucket(device_id: str, component_id: str, version: str, salt: str = 
     return int.from_bytes(digest[:4], "big") % 100
 
 
-def requires_problem(release: ComponentRelease, known: Mapping[str, Optional[str]]) -> Optional[Tuple[str, str]]:
+def requires_problem(release: ComponentRelease, known: Mapping[str, str | None]) -> tuple[str, str] | None:
     for comp, spec in release.requires.items():
         have = known.get(comp)
         if have is None or parse_version(have) is None:
@@ -66,15 +68,15 @@ def select_updates(
     settings: UpdateSettings,
     platform: str,
     arch: str,
-    installed: Mapping[str, Optional[str]],
-    context_versions: Optional[Mapping[str, str]] = None,
-    bad: Optional[Callable[[str, str], bool]] = None,
+    installed: Mapping[str, str | None],
+    context_versions: Mapping[str, str] | None = None,
+    bad: Callable[[str, str], bool] | None = None,
     device_id: str = "",
-) -> Tuple[List[Candidate], List[Rejection]]:
+) -> tuple[list[Candidate], list[Rejection]]:
     """-> (candidates, rejections). ``installed`` lists the components this host manages and their versions."""
-    known: Dict[str, Optional[str]] = {**(context_versions or {}), **installed}
-    candidates: List[Candidate] = []
-    rejections: List[Rejection] = []
+    known: dict[str, str | None] = {**(context_versions or {}), **installed}
+    candidates: list[Candidate] = []
+    rejections: list[Rejection] = []
 
     for component_id, current in installed.items():
         policy = settings.policy_for(component_id)
@@ -84,11 +86,12 @@ def select_updates(
         manifest = manifests.get(channel)
         if manifest is None:
             continue
-        for release in manifest.releases_for(component_id):             # newest first
+        for release in manifest.releases_for(component_id):  # newest first
             if not is_newer(release.version, current):
-                break                                                   # sorted: nothing newer follows
-            def reject(code: str, reason: str) -> None:
-                rejections.append(Rejection(component_id, release.version, code, reason))
+                break  # sorted: nothing newer follows
+
+            def reject(code: str, reason: str, _cid: str = component_id, _version: str = release.version) -> None:
+                rejections.append(Rejection(_cid, _version, code, reason))
 
             if not channel_allows(channel, release.channel):
                 reject("channel", f"{release.channel.value} release on the {channel.value} channel")
@@ -113,11 +116,13 @@ def select_updates(
             if artifact is None:
                 reject("no_artifact", f"no artifact for {platform}/{arch}")
                 continue
-            if release.rollout.percent < 100 and \
-                    rollout_bucket(device_id, component_id, release.version, release.rollout.salt) >= release.rollout.percent:
+            if (
+                release.rollout.percent < _FULL_ROLLOUT_PERCENT
+                and rollout_bucket(device_id, component_id, release.version, release.rollout.salt)
+                >= release.rollout.percent
+            ):
                 reject("rollout", f"staged rollout at {release.rollout.percent}%, not this device yet")
                 continue
-            candidates.append(Candidate(release, artifact, current, channel,
-                                        installable=policy.managed_by == "self"))
+            candidates.append(Candidate(release, artifact, current, channel, installable=policy.managed_by == "self"))
             break
     return candidates, rejections

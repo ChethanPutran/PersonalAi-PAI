@@ -11,6 +11,7 @@ a second time: two emails, two issues, two files.
 Bounded (entries, age, result size), in memory: a restarted agent has no running work to join, and a finished result
 older than ``ttl`` is not worth replaying.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -18,14 +19,14 @@ import json
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 MAX_ENTRIES = 128
 TTL_SECONDS = 600.0
 MAX_RESULT_BYTES = 256 * 1024
 
 
-def is_success(payload: Dict[str, Any]) -> bool:
+def is_success(payload: dict[str, Any]) -> bool:
     """A run worth replaying: the call worked AND the plugin did not report its own failure (``{"ok": false}``)."""
     if not payload.get("ok"):
         return False
@@ -35,18 +36,19 @@ def is_success(payload: Dict[str, Any]) -> bool:
 
 @dataclass
 class _Entry:
-    future: "asyncio.Future[Dict[str, Any]]"
-    payload: Optional[Dict[str, Any]] = None
+    future: asyncio.Future[dict[str, Any]]
+    payload: dict[str, Any] | None = None
     done_at: float = field(default=0.0)
 
 
 class InvokeDedup:
-    def __init__(self, *, max_entries: int = MAX_ENTRIES, ttl: float = TTL_SECONDS,
-                 max_result_bytes: int = MAX_RESULT_BYTES) -> None:
+    def __init__(
+        self, *, max_entries: int = MAX_ENTRIES, ttl: float = TTL_SECONDS, max_result_bytes: int = MAX_RESULT_BYTES
+    ) -> None:
         self.max_entries, self.ttl, self.max_result_bytes = max_entries, ttl, max_result_bytes
-        self._entries: "OrderedDict[str, _Entry]" = OrderedDict()
+        self._entries: OrderedDict[str, _Entry] = OrderedDict()
 
-    def lookup(self, key: str) -> Optional[Tuple[str, Any]]:
+    def lookup(self, key: str) -> tuple[str, Any] | None:
         """``("done", payload)`` for a recent success, ``("running", future)`` for a run in progress, else None."""
         entry = self._entries.get(key)
         if entry is None:
@@ -63,7 +65,7 @@ class InvokeDedup:
         self._prune()
         self._entries[key] = _Entry(future=asyncio.get_running_loop().create_future())
 
-    def finish(self, key: str, payload: Dict[str, Any]) -> None:
+    def finish(self, key: str, payload: dict[str, Any]) -> None:
         """Hand the outcome to everyone who joined; keep it only when it is a success small enough to replay."""
         entry = self._entries.get(key)
         if entry is None:
@@ -76,7 +78,7 @@ class InvokeDedup:
         else:
             del self._entries[key]
 
-    def _small(self, payload: Dict[str, Any]) -> bool:
+    def _small(self, payload: dict[str, Any]) -> bool:
         try:
             return len(json.dumps(payload, default=str)) <= self.max_result_bytes
         except (TypeError, ValueError):

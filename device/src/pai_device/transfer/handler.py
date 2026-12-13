@@ -1,13 +1,16 @@
 """Sending and receiving one file. Every failure is reported to the backend in plain words; nothing half-written
 is left behind."""
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import logging
 import os
 import shutil
-from typing import Any, Awaitable, Callable, Dict, Optional
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 import httpx
 
@@ -17,8 +20,10 @@ from .client import TransferClient
 
 logger = logging.getLogger(__name__)
 
-MAX_BYTES = 1024 ** 3
+MAX_BYTES = 1024**3
 CHUNK = 4 * 1024 * 1024
+SHA256_HEX_LEN = 64
+HTTP_SERVER_ERROR = 500
 RETRIES = 5
 DEFAULT_DIR = "~/PAI Transfers"
 
@@ -26,16 +31,22 @@ DEFAULT_DIR = "~/PAI Transfers"
 NEEDS_FILES_PLUGIN = needs_files_plugin("file sharing")
 
 
-def transfer_refusal(path: str, values: Optional[Dict[str, Any]], capability: str, installed: bool) -> Optional[str]:
+def transfer_refusal(path: str, values: dict[str, Any] | None, capability: str, installed: bool) -> str | None:
     """Why this device may not read (``files.read``) or write (``files.write``) ``path`` for a transfer, else None.
 
     The strict rule of ``files_policy`` (Files plugin required, only its allowed folders, no default fallback), plus
     PAI's own inbox (``~/PAI Transfers``) for received files when the sender names no folder."""
-    return strict_refusal(path, values, capability, installed, what="file sharing",
-                          own_roots=[DEFAULT_DIR] if capability == "files.write" else ())
+    return strict_refusal(
+        path,
+        values,
+        capability,
+        installed,
+        what="file sharing",
+        own_roots=[DEFAULT_DIR] if capability == "files.write" else (),
+    )
 
 
-def sha256_file(path: str, upto: Optional[int] = None) -> str:
+def sha256_file(path: str, upto: int | None = None) -> str:
     h = hashlib.sha256()
     left = upto
     with open(path, "rb") as f:
@@ -76,10 +87,16 @@ def unique_target(directory: str, name: str) -> str:
 
 
 class TransferHandler:
-    def __init__(self, client: TransferClient, files_values: Callable[[], Optional[Dict[str, Any]]], *,
-                 files_installed: Optional[Callable[[], bool]] = None,
-                 max_bytes: int = MAX_BYTES, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-                 concurrency: int = 2) -> None:
+    def __init__(
+        self,
+        client: TransferClient,
+        files_values: Callable[[], dict[str, Any] | None],
+        *,
+        files_installed: Callable[[], bool] | None = None,
+        max_bytes: int = MAX_BYTES,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        concurrency: int = 2,
+    ) -> None:
         self._c = client
         self._values = files_values
         # Without an explicit answer, "the Files plugin has stored settings" is the sign it is installed.
@@ -88,7 +105,7 @@ class TransferHandler:
         self._sleep = sleep
         self._slots = asyncio.Semaphore(concurrency)
 
-    async def handle(self, message: Dict[str, Any]) -> None:
+    async def handle(self, message: dict[str, Any]) -> None:
         tid = str(message.get("transfer_id") or "")
         if not tid or message.get("type") not in ("transfer.upload", "transfer.download"):
             return
@@ -141,20 +158,22 @@ class TransferHandler:
                     _log_progress("sending", tid, pos, st.st_size, last)
                 except (httpx.TransportError, httpx.HTTPStatusError) as exc:
                     failures += 1
-                    if failures > RETRIES or (isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (409, 500, 502, 503, 504)):
+                    if failures > RETRIES or (
+                        isinstance(exc, httpx.HTTPStatusError)
+                        and exc.response.status_code not in (409, 500, 502, 503, 504)
+                    ):
                         raise
-                    await self._sleep(min(2 ** failures, 20))
-                    try:                                              # where did the server get to?
+                    await self._sleep(min(2**failures, 20))
+                    # where did the server get to? (best effort: keep the old position if it does not say)
+                    with contextlib.suppress(Exception):
                         pos = int((await self._c.get(tid)).get("received", pos))
-                    except Exception:
-                        pass
         after = os.stat(real)
         if (after.st_size, after.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
             raise _Refused("the file changed while it was being sent; try again when it is not being written")
         await self._c.finish(tid)
 
     # ------------------------------------------------------------------ receiving
-    def _destination(self, dest_path: Optional[str], filename: str) -> str:
+    def _destination(self, dest_path: str | None, filename: str) -> str:
         name = clean_name(filename)
         if not dest_path:
             directory = resolve(DEFAULT_DIR)
@@ -169,12 +188,14 @@ class TransferHandler:
             raise _Refused(f"this device will not save a file there: {refusal}")
         return os.path.join(directory, name)
 
-    async def download(self, tid: str, message: Dict[str, Any]) -> None:
+    async def download(self, tid: str, message: dict[str, Any]) -> None:
         size, sha = message.get("size"), str(message.get("sha256") or "")
-        if not isinstance(size, int) or size < 0 or len(sha) != 64:
+        if not isinstance(size, int) or size < 0 or len(sha) != SHA256_HEX_LEN:
             raise _Refused("the backend sent an invalid transfer")
         if size > self._limit(message.get("max_bytes")):
-            raise _Refused(f"the file is larger than this device's {self._limit(message.get('max_bytes')) // 1024**2} MB limit")
+            raise _Refused(
+                f"the file is larger than this device's {self._limit(message.get('max_bytes')) // 1024**2} MB limit"
+            )
         target = self._destination(message.get("dest_path"), str(message.get("filename") or "file"))
         directory = os.path.dirname(target)
         os.makedirs(directory, exist_ok=True)
@@ -188,7 +209,7 @@ class TransferHandler:
             os.unlink(part)
             offset = 0
         h = hashlib.sha256()
-        if offset:                                                    # a partial copy from before: re-hash it, then continue
+        if offset:  # a partial copy from before: re-hash it, then continue
             with open(part, "rb") as f:
                 for block in iter(lambda: f.read(1024 * 1024), b""):
                     h.update(block)
@@ -205,10 +226,12 @@ class TransferHandler:
                     failures = 0
                 except (httpx.TransportError, httpx.HTTPStatusError) as exc:
                     failures += 1
-                    if failures > RETRIES or (isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500):
+                    if failures > RETRIES or (
+                        isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < HTTP_SERVER_ERROR
+                    ):
                         raise
-                    await self._sleep(min(2 ** failures, 20))
-                    offset = os.path.getsize(part)                    # keep what was written; the hash must match it
+                    await self._sleep(min(2**failures, 20))
+                    offset = os.path.getsize(part)  # keep what was written; the hash must match it
                     h = hashlib.sha256()
                     with open(part, "rb") as f:
                         for block in iter(lambda: f.read(1024 * 1024), b""):
@@ -217,16 +240,16 @@ class TransferHandler:
                 raise _Refused("the received file does not match its checksum; it was discarded")
             final = unique_target(directory, os.path.basename(target))
             try:
-                os.link(part, final)                                  # atomic and never replaces an existing file
+                os.link(part, final)  # atomic and never replaces an existing file
             except FileExistsError:
                 final = unique_target(directory, os.path.basename(target))
                 os.link(part, final)
             except OSError:
                 os.rename(part, final)
-            os.chmod(final, 0o644)                                    # received files are never executable
+            os.chmod(final, 0o644)  # received files are never executable
             await self._c.complete(tid, final)
         finally:
-            try:                                                      # the partial copy never outlives this call
+            try:  # the partial copy never outlives this call
                 os.unlink(part)
             except OSError:
                 pass

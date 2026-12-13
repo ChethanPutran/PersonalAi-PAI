@@ -1,4 +1,5 @@
 """A Python plugin's manifest `dependencies` and `postInstall` both run on the device, once, and retry after a failure."""
+
 from __future__ import annotations
 
 import sys
@@ -13,16 +14,21 @@ def _adapter(tmp_path, monkeypatch):
     a._plugin_dir = tmp_path
     calls = {"pip": [], "run": []}
 
-    async def pip(deps): calls["pip"].append(list(deps))
-    async def run(argv, label): calls["run"].append((list(argv), label))
+    async def pip(deps):
+        calls["pip"].append(list(deps))
+
+    async def run(argv, label):
+        calls["run"].append((list(argv), label))
 
     monkeypatch.setattr(a, "_pip_install", pip)
     monkeypatch.setattr(a, "_run_streamed", run)
     return a, calls
 
 
-MANIFEST = {"dependencies": ["playwright>=1.48,<2.0"],
-            "postInstall": [["python", "-m", "playwright", "install", "chromium"]]}
+MANIFEST = {
+    "dependencies": ["playwright>=1.48,<2.0"],
+    "postInstall": [["python", "-m", "playwright", "install", "chromium"]],
+}
 
 
 @pytest.mark.asyncio
@@ -59,10 +65,12 @@ async def test_runs_once_then_is_skipped_until_the_manifest_changes(tmp_path, mo
 
 @pytest.mark.asyncio
 async def test_failed_post_install_is_retried_next_time(tmp_path, monkeypatch):
-    a, calls = _adapter(tmp_path, monkeypatch)
+    a, _ = _adapter(tmp_path, monkeypatch)
 
-    async def boom(argv, label): raise RuntimeError("download failed")
+    async def boom(argv, label):
+        raise RuntimeError("download failed")
+
     monkeypatch.setattr(a, "_run_streamed", boom)
     with pytest.raises(RuntimeError):
         await a._install_dependencies(MANIFEST)
-    assert not (tmp_path / ".deps-installed").exists()          # no stamp: the next start retries
+    assert not (tmp_path / ".deps-installed").exists()  # no stamp: the next start retries

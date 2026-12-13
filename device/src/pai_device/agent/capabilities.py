@@ -3,21 +3,23 @@
 Mirrors the built-in handler in the Flutter app (`_runBuiltinOrDispatch`)
 so every device runtime responds identically to the same invoke frame.
 """
+
 from __future__ import annotations
 
 import logging
-from typing import Any, Awaitable, Callable, Dict
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from pai_device.agent.notifications import show_notification
 
 logger = logging.getLogger(__name__)
 
-Handler = Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]
+Handler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
 class BuiltinCapabilities:
     def __init__(self) -> None:
-        self._handlers: Dict[str, Handler] = {
+        self._handlers: dict[str, Handler] = {
             "system.notifications.show": self._notification_show,
         }
 
@@ -30,21 +32,24 @@ class BuiltinCapabilities:
     async def invoke(
         self,
         capability: str,
-        parameters: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        parameters: dict[str, Any],
+    ) -> dict[str, Any]:
         handler = self._handlers.get(capability)
         if handler is None:
             raise ValueError(f"Unknown built-in capability: {capability!r}")
         logger.debug(
-            "Built-in capability %s params=%s", capability, parameters,
+            "Built-in capability %s params=%s",
+            capability,
+            parameters,
         )
         return await handler(parameters)
 
     # ------------------------------------------------------------------
 
     async def _notification_show(
-        self, params: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
         title = str(params.get("title") or "PAI reminder")
         body = str(params.get("body") or "")
         urgency = str(params.get("urgency") or "normal").lower()
@@ -56,8 +61,7 @@ class BuiltinCapabilities:
             # No silent failures — raise so the backend marks the task
             # failed with a real reason instead of a phantom success.
             raise RuntimeError(
-                "OS notification could not be displayed — "
-                "check that notify-send / libnotify is installed"
+                "OS notification could not be displayed — check that notify-send / libnotify is installed"
             )
 
         return {"shown": True, "title": title, "body": body}

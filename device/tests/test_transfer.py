@@ -1,4 +1,5 @@
 """Receiving and sending one file on this device: its own folder rules, checksums, resume, no overwrite."""
+
 import hashlib
 import os
 import stat
@@ -8,12 +9,13 @@ import pytest
 
 from pai_device.transfer.handler import TransferHandler, clean_name, unique_target
 
-DATA = bytes(range(256)) * 100            # 25.6 KB
+DATA = bytes(range(256)) * 100  # 25.6 KB
 SHA = hashlib.sha256(DATA).hexdigest()
 
 
 class FakeClient:
     """Stands in for the backend's /transfers API."""
+
     def __init__(self, blob=DATA):
         self.blob = blob
         self.uploaded = bytearray()
@@ -57,7 +59,7 @@ class FakeClient:
             if self.fail_download_after is not None and sent >= self.fail_download_after:
                 self.fail_download_after = None
                 raise httpx.ReadError("connection dropped")
-            yield self.blob[i:i + step]
+            yield self.blob[i : i + step]
             sent += step
 
 
@@ -79,11 +81,19 @@ def handler(client, values=None, **kw):
 
 
 def recv_msg(**kw):
-    return {"type": "transfer.download", "transfer_id": "xfer_0123456789abcdef", "filename": "model.bin",
-            "size": len(DATA), "sha256": SHA, "dest_path": None, **kw}
+    return {
+        "type": "transfer.download",
+        "transfer_id": "xfer_0123456789abcdef",
+        "filename": "model.bin",
+        "size": len(DATA),
+        "sha256": SHA,
+        "dest_path": None,
+        **kw,
+    }
 
 
 # ------------------------------------------------------------------ receiving
+
 
 @pytest.mark.asyncio
 async def test_a_file_lands_in_pai_transfers_with_the_right_content_and_is_not_executable(home):
@@ -92,7 +102,7 @@ async def test_a_file_lands_in_pai_transfers_with_the_right_content_and_is_not_e
     final = home / "PAI Transfers" / "model.bin"
     assert final.read_bytes() == DATA and c.completed == str(final) and c.failed is None
     assert not (final.stat().st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))
-    assert not list((home / "PAI Transfers").glob(".pai-*"))                  # no partial file left
+    assert not list((home / "PAI Transfers").glob(".pai-*"))  # no partial file left
 
 
 @pytest.mark.asyncio
@@ -120,7 +130,7 @@ async def test_a_dropped_connection_resumes_from_what_was_already_written(home):
     c.fail_download_after = 10000
     await handler(c).handle(recv_msg())
     assert c.completed and (home / "PAI Transfers" / "model.bin").read_bytes() == DATA
-    assert c.downloads[0] == 0 and c.downloads[1] == 10000                    # the second request started at the offset
+    assert c.downloads[0] == 0 and c.downloads[1] == 10000  # the second request started at the offset
 
 
 @pytest.mark.asyncio
@@ -156,7 +166,7 @@ async def test_the_files_plugin_folder_rules_apply_including_read_only(home):
     ro = {**values, "readOnly": True}
     c3 = FakeClient()
     await handler(c3, ro).handle(recv_msg(dest_path=str(ok) + "/"))
-    assert c3.completed is None and c3.failed                                   # read-only means nothing may be written
+    assert c3.completed is None and c3.failed  # read-only means nothing may be written
 
 
 @pytest.mark.asyncio
@@ -171,7 +181,11 @@ async def test_a_too_big_or_invalid_transfer_is_refused_before_anything_is_writt
 
 
 def test_names_are_plain():
-    assert clean_name("../../etc/passwd") == "passwd" and clean_name("a\x00b<>.txt") == "ab.txt" and clean_name("...") == "file"
+    assert (
+        clean_name("../../etc/passwd") == "passwd"
+        and clean_name("a\x00b<>.txt") == "ab.txt"
+        and clean_name("...") == "file"
+    )
 
 
 def test_unique_target_counts_up(tmp_path):
@@ -181,6 +195,7 @@ def test_unique_target_counts_up(tmp_path):
 
 
 # ------------------------------------------------------------------ sending
+
 
 def upload_msg(path, **kw):
     return {"type": "transfer.upload", "transfer_id": "xfer_0123456789abcdef", "path": str(path), **kw}
@@ -206,11 +221,14 @@ async def test_an_upload_survives_a_failed_chunk_and_continues_where_the_server_
     assert bytes(c.uploaded) == DATA and c.finished
 
 
-@pytest.mark.parametrize("make,why", [
-    (lambda h: h / ".ssh" / "id_rsa", "secrets"),
-    (lambda h: h / "missing.bin", "does not exist"),
-    (lambda h: h, "not a regular file"),
-])
+@pytest.mark.parametrize(
+    "make,why",
+    [
+        (lambda h: h / ".ssh" / "id_rsa", "secrets"),
+        (lambda h: h / "missing.bin", "does not exist"),
+        (lambda h: h, "not a regular file"),
+    ],
+)
 @pytest.mark.asyncio
 async def test_files_this_device_must_not_send_are_refused(home, make, why):
     (home / ".ssh").mkdir()
@@ -245,6 +263,7 @@ async def test_a_symlink_out_of_the_allowed_place_is_not_followed(home):
 
 # ---- the Files plugin is required, and there is no default-folder fallback -------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_without_the_files_plugin_nothing_is_sent_or_received(home):
     (home / "a.txt").write_bytes(DATA)
@@ -261,15 +280,15 @@ async def test_plugin_without_allowed_folders_sends_nothing_but_still_receives_i
     (home / "a.txt").write_bytes(DATA)
     empty = {"allowedPaths": [], "deniedPaths": [], "readOnly": False}
     c = FakeClient()
-    await handler(c, empty).handle(upload_msg(str(home / "a.txt")))          # home is NOT a default any more
+    await handler(c, empty).handle(upload_msg(str(home / "a.txt")))  # home is NOT a default any more
     assert "no folder is allowed" in c.failed
     c2 = FakeClient()
     await handler(c2, empty).handle(recv_msg(dest_path=str(home / "elsewhere") + "/"))
     assert c2.completed is None and "no folder is allowed" not in (c2.failed or "") and c2.failed
     c3 = FakeClient()
-    await handler(c3, empty).handle(recv_msg())                               # PAI's own inbox
+    await handler(c3, empty).handle(recv_msg())  # PAI's own inbox
     assert c3.completed
     ro = {**empty, "readOnly": True}
     c4 = FakeClient()
     await handler(c4, ro).handle(recv_msg())
-    assert c4.completed is None and c4.failed                                 # read-only still wins
+    assert c4.completed is None and c4.failed  # read-only still wins

@@ -1,4 +1,5 @@
 """Where the agent stores things, and what it says when it cannot write there."""
+
 import os
 import stat
 
@@ -19,14 +20,14 @@ def test_pai_home_env_redirects_state_and_plugins(tmp_path, monkeypatch):
 
 def test_a_writable_dir_is_created_and_left_clean(tmp_path):
     d = ensure_writable_dir(tmp_path / "a" / "b", "state")
-    assert d.is_dir() and list(d.iterdir()) == []                 # the write probe is removed
+    assert d.is_dir() and list(d.iterdir()) == []  # the write probe is removed
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")
 def test_an_unwritable_dir_explains_the_fix_instead_of_a_traceback(tmp_path):
     locked = tmp_path / "locked"
     locked.mkdir()
-    locked.chmod(stat.S_IRUSR | stat.S_IXUSR)                     # like a root-owned Docker volume
+    locked.chmod(stat.S_IRUSR | stat.S_IXUSR)  # like a root-owned Docker volume
     try:
         with pytest.raises(StorageNotWritable) as err:
             ensure_writable_dir(locked / "state", "state")

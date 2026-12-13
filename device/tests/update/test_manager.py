@@ -1,10 +1,9 @@
 import asyncio
-import os
 from datetime import timedelta
 
 import pytest
 
-from pai_update.errors import IntegrityError, PolicyBlocked
+from pai_update.errors import PolicyBlocked
 from pai_update.installers import CallbackInstaller, SlotInstaller
 from pai_update.manager import LAUNCHER_ENV, UpdateManager
 from pai_update.settings import ComponentPolicy, UpdateSettings
@@ -46,16 +45,26 @@ class Env:
 
     def new_manager(self, **kw) -> UpdateManager:
         """A fresh manager over the same state/disk: what a restarted process sees."""
+
         async def emit(event, payload):
             self.events.append((event, payload))
 
         async def restart(reason, comps):
             self.restarts.append((reason, comps))
 
-        args = dict(settings=self.settings, state=StateStore(self.tmp / "state.json"), source=self.source,
-                    installers={"app": self.installer}, platform="linux", arch="x86_64",
-                    staging_dir=self.tmp / "staging", trust=trust_for(self.signer), restart=restart, emit=emit,
-                    clock=self.clock)
+        args = dict(
+            settings=self.settings,
+            state=StateStore(self.tmp / "state.json"),
+            source=self.source,
+            installers={"app": self.installer},
+            platform="linux",
+            arch="x86_64",
+            staging_dir=self.tmp / "staging",
+            trust=trust_for(self.signer),
+            restart=restart,
+            emit=emit,
+            clock=self.clock,
+        )
         args.update(kw)
         return UpdateManager(**args)
 
@@ -69,8 +78,13 @@ class Env:
             if serve:
                 self.source.serve(r.artifacts[0], tamper if tamper is not None else blob)
         self.sequence += 1
-        self.source.publish(channel, signed(manifest(channel, rels, sequence=self.sequence,
-                                                     generated=self.clock.now - timedelta(hours=1)), self.signer))
+        self.source.publish(
+            channel,
+            signed(
+                manifest(channel, rels, sequence=self.sequence, generated=self.clock.now - timedelta(hours=1)),
+                self.signer,
+            ),
+        )
 
     def names(self):
         return [e for e, _ in self.events]
@@ -86,7 +100,7 @@ async def test_full_update_cycle_download_install_restart_confirm(env):
     env.publish("1.1.0")
     result = await env.manager.run_cycle()
     assert [c.version for c in result.candidates] == ["1.1.0"]
-    assert await env.installer.current_version() == "1.1.0"              # activated
+    assert await env.installer.current_version() == "1.1.0"  # activated
     assert env.restarts == [("update", ["app"])]
     st = env.manager.state.read().components["app"]
     assert st.pending.version == "1.1.0" and st.pending.previous == "1.0.0" and st.installed == "1.0.0"
@@ -98,9 +112,16 @@ async def test_full_update_cycle_download_install_restart_confirm(env):
     await m2.confirm("app")
     st = env.manager.state.read().components["app"]
     assert (st.installed, st.previous, st.pending) == ("1.1.0", "1.0.0", None)
-    assert (env.installer.slot_path("1.0.0")).is_dir()                    # previous kept for rollback
-    assert env.names() == ["update.available", "update.downloading", "update.downloaded", "update.installing",
-                           "update.installed", "update.restart_requested", "update.confirmed"]
+    assert (env.installer.slot_path("1.0.0")).is_dir()  # previous kept for rollback
+    assert env.names() == [
+        "update.available",
+        "update.downloading",
+        "update.downloaded",
+        "update.installing",
+        "update.installed",
+        "update.restart_requested",
+        "update.confirmed",
+    ]
     assert not list((env.tmp / "staging" / "downloads").rglob("*.tar.gz"))  # download deleted after confirm
 
 
@@ -127,7 +148,7 @@ async def test_a_tampered_artifact_is_rejected_and_nothing_is_installed(env):
     assert not env.installer.slot_path("1.1.0").exists() and env.restarts == []
     st = env.manager.state.read().components["app"]
     assert st.failures["1.1.0"] == 1 and ("sha256" in st.last_error or "size" in st.last_error)
-    assert not [p for p in (env.tmp / "staging" / "downloads").rglob("*") if p.is_file()]   # the bad file is gone
+    assert not [p for p in (env.tmp / "staging" / "downloads").rglob("*") if p.is_file()]  # the bad file is gone
     assert "update.failed" in env.names()
 
 
@@ -150,11 +171,11 @@ async def test_no_trusted_key_configured_means_no_updates(env):
 
 async def test_an_older_manifest_is_a_replay_and_ignored(env):
     for _ in range(3):
-        env.publish("1.1.0", "1.2.0")                                     # manifest sequences 1, 2, 3
+        env.publish("1.1.0", "1.2.0")  # manifest sequences 1, 2, 3
     await env.manager.check()
     old_seq = env.sequence
-    env.sequence = 0                                                      # the publisher "goes back in time"
-    env.publish("1.0.5")                                                  # sequence 1 < 3
+    env.sequence = 0  # the publisher "goes back in time"
+    env.publish("1.0.5")  # sequence 1 < 3
     result = await env.manager.check()
     assert "manifest_replay" in result.errors["stable"] and result.candidates == []
     assert env.manager.state.read().sequences["stable"] == old_seq
@@ -198,19 +219,19 @@ async def test_a_new_version_that_crash_loops_is_rolled_back_and_never_offered_a
     env.publish("1.1.0")
     await env.manager.run_cycle()
     assert await env.installer.current_version() == "1.1.0"
-    for boot in range(1, 4):                                              # max_boot_attempts = 3 starts allowed
+    for boot in range(1, 4):  # max_boot_attempts = 3 starts allowed
         rep = await env.new_manager().startup()
         assert rep.awaiting_confirmation == ["app"] and rep.rolled_back == [], f"boot {boot}"
         # ... and the process dies again before it can confirm
-    rep = await env.new_manager().startup()                               # the 4th start is refused
+    rep = await env.new_manager().startup()  # the 4th start is refused
     assert rep.rolled_back == ["app"]
     assert await env.installer.current_version() == "1.0.0"
     st = env.manager.state.read().components["app"]
     assert (st.installed, st.pending) == ("1.0.0", None) and "1.1.0" in st.bad
     assert ("rollback", ["app"]) in env.restarts
-    result = await env.new_manager().check()                              # 1.1.0 is not offered again ...
+    result = await env.new_manager().check()  # 1.1.0 is not offered again ...
     assert result.candidates == [] and result.rejections[0].code == "known_bad"
-    env.publish("1.1.0", "1.1.1")                                         # ... but a fixed 1.1.1 is
+    env.publish("1.1.0", "1.1.1")  # ... but a fixed 1.1.1 is
     result = await env.new_manager().check()
     assert [c.version for c in result.candidates] == ["1.1.1"]
 
@@ -218,9 +239,9 @@ async def test_a_new_version_that_crash_loops_is_rolled_back_and_never_offered_a
 async def test_a_new_version_that_never_confirms_is_rolled_back_after_the_deadline(env):
     env.publish("1.1.0")
     await env.manager.run_cycle()
-    await env.new_manager().startup()                                     # first boot: the deadline starts now
+    await env.new_manager().startup()  # first boot: the deadline starts now
     env.clock.advance(seconds=env.settings.confirm_timeout_seconds + 5)
-    rep = await env.new_manager().startup()                               # the process hung and was restarted
+    rep = await env.new_manager().startup()  # the process hung and was restarted
     assert rep.rolled_back == ["app"]
     assert await env.installer.current_version() == "1.0.0"
 
@@ -254,16 +275,23 @@ async def test_health_probe_confirms_or_rolls_back_without_a_restart(env):
     async def rollback(to, frm):
         state["v"] = to
 
-    cb = CallbackInstaller(current=cur, stage=stage, activate=activate, rollback=rollback, health=probe,
-                           needs_download=False, requires_restart=False)
+    cb = CallbackInstaller(
+        current=cur,
+        stage=stage,
+        activate=activate,
+        rollback=rollback,
+        health=probe,
+        needs_download=False,
+        requires_restart=False,
+    )
     m = env.new_manager(installers={"app": cb})
     env.publish("1.1.0")
-    r = await m.run_cycle()
+    await m.run_cycle()
     assert state["v"] == "1.1.0" and m.state.read().components["app"].installed == "1.1.0"
     health["ok"] = False
     env.publish("1.2.0")
     await m.run_cycle()
-    assert state["v"] == "1.1.0"                                           # rolled back automatically
+    assert state["v"] == "1.1.0"  # rolled back automatically
     assert "1.2.0" in m.state.read().components["app"].bad
     assert env.restarts == []
 
@@ -282,7 +310,7 @@ async def _watch_until_resolved(m, env):
 
 async def test_watch_does_not_confirm_a_restart_update_before_the_new_version_started(env):
     env.publish("1.1.0")
-    await env.manager.run_cycle()                        # installed in this (old) process, boot_attempts == 0
+    await env.manager.run_cycle()  # installed in this (old) process, boot_attempts == 0
     stop = asyncio.Event()
     m = env.new_manager()
     task = asyncio.create_task(m.watch_pending(stop))
@@ -290,7 +318,7 @@ async def test_watch_does_not_confirm_a_restart_update_before_the_new_version_st
         await asyncio.sleep(0)
     stop.set()
     await asyncio.wait_for(task, 5)
-    assert env.manager.state.read().components["app"].pending is not None      # still unconfirmed
+    assert env.manager.state.read().components["app"].pending is not None  # still unconfirmed
 
 
 async def test_watch_pending_confirms_after_the_configured_uptime(tmp_path):
@@ -325,7 +353,7 @@ async def test_watch_pending_uses_the_health_probe_and_rolls_back_at_the_deadlin
 
 
 async def test_manual_rollback_and_nothing_to_roll_back_to(env):
-    assert await env.manager.rollback("app") is False                     # no previous version known
+    assert await env.manager.rollback("app") is False  # no previous version known
     env.publish("1.1.0")
     await env.manager.run_cycle()
     await env.new_manager().confirm("app")
@@ -354,12 +382,13 @@ async def test_auto_download_off_does_not_touch_the_network_for_artifacts(tmp_pa
 
 async def test_install_window_and_busy_host_defer_the_install(tmp_path):
     from pai_update.settings import InstallWindow
+
     hour = NOW.astimezone().hour
     closed = Env(tmp_path / "a", install_window=InstallWindow(start_hour=(hour + 3) % 24, end_hour=(hour + 4) % 24))
     closed.publish("1.1.0")
     await closed.manager.run_cycle()
     assert await closed.installer.current_version() == "1.0.0"
-    assert closed.manager.state.read().components["app"].staged is not None   # downloaded, waiting
+    assert closed.manager.state.read().components["app"].staged is not None  # downloaded, waiting
 
     busy = Env(tmp_path / "b")
     busy.publish("1.1.0")
@@ -371,7 +400,7 @@ async def test_install_window_and_busy_host_defer_the_install(tmp_path):
 async def test_one_update_at_a_time_per_component_and_bad_versions_are_blocked(env):
     env.publish("1.1.0", "1.2.0")
     cands = (await env.manager.check()).candidates
-    await env.manager.install(cands[0])                                    # 1.2.0 pending confirmation
+    await env.manager.install(cands[0])  # 1.2.0 pending confirmation
     with pytest.raises(PolicyBlocked, match="awaiting confirmation"):
         await env.manager.install(cands[0])
     await env.new_manager().rollback("app", "test")
@@ -381,12 +410,16 @@ async def test_one_update_at_a_time_per_component_and_bad_versions_are_blocked(e
 
 async def test_a_component_that_is_only_reported_cannot_be_installed(tmp_path):
     env = Env(tmp_path, components={"backend": ComponentPolicy(managed_by="external")})
-    env.publish("1.1.0")                                                   # serves a valid app 1.1.0
+    env.publish("1.1.0")  # serves a valid app 1.1.0
     blob = tar_gz({"x": "y"})
     r = release("backend", "2.0.0", blob)
     app = release("app", "1.1.0", env.blobs["1.1.0"], artifact=None)
-    env.source.publish(Channel.STABLE, signed(manifest(Channel.STABLE, [r, app], sequence=9,
-                                                       generated=env.clock.now - timedelta(hours=1)), env.signer))
+    env.source.publish(
+        Channel.STABLE,
+        signed(
+            manifest(Channel.STABLE, [r, app], sequence=9, generated=env.clock.now - timedelta(hours=1)), env.signer
+        ),
+    )
     m = env.new_manager(reported=lambda: {"backend": "1.0.0"})
     result = await m.check()
     backend = next(c for c in result.candidates if c.component_id == "backend")
@@ -394,7 +427,7 @@ async def test_a_component_that_is_only_reported_cannot_be_installed(tmp_path):
     with pytest.raises(PolicyBlocked):
         await m.install(backend)
     await m.run_cycle()
-    assert await env.installer.current_version() == "1.1.0"                 # app still updated; backend untouched
+    assert await env.installer.current_version() == "1.1.0"  # app still updated; backend untouched
 
 
 async def test_failures_back_off_instead_of_hammering(env):
@@ -402,7 +435,7 @@ async def test_failures_back_off_instead_of_hammering(env):
     for _ in range(3):
         await env.manager.run_cycle()
     st = env.manager.state.read().components["app"]
-    assert st.failures["1.1.0"] == 2                                       # the 3rd cycle was skipped (retry_after)
+    assert st.failures["1.1.0"] == 2  # the 3rd cycle was skipped (retry_after)
     assert st.retry_after["1.1.0"] > env.clock.now
     env.clock.advance(hours=2)
     await env.manager.run_cycle()
@@ -415,11 +448,12 @@ async def test_bootstrap_installs_a_missing_component(tmp_path):
     blob = tar_gz({"plugin.json": "{}"})
     r = release("plugin:browser", "1.0.0", blob)
     env.source.serve(r.artifacts[0], blob)
-    env.source.publish(Channel.STABLE, signed(manifest(Channel.STABLE, [r], generated=env.clock.now - timedelta(hours=1)),
-                                              env.signer))
+    env.source.publish(
+        Channel.STABLE, signed(manifest(Channel.STABLE, [r], generated=env.clock.now - timedelta(hours=1)), env.signer)
+    )
     m = env.new_manager(installers={"app": env.installer, "plugin:browser": plug})
     await m.run_cycle()
-    assert await plug.current_version() is None                            # never installed in the background
+    assert await plug.current_version() is None  # never installed in the background
     res = await m.bootstrap("plugin:browser")
     assert res.status == "restart_pending" and await plug.current_version() == "1.0.0"
     with pytest.raises(PolicyBlocked, match="already installed"):
@@ -429,13 +463,20 @@ async def test_bootstrap_installs_a_missing_component(tmp_path):
 # ---------------------------------------------------------------- ordering, loop, status
 def test_dependency_order_puts_required_components_first():
     from pai_update.policy import Candidate
-    mk = lambda cid, req=None: Candidate(release(cid, "2.0.0", b"x", requires=req or {}),
-                                         release(cid, "2.0.0", b"x").artifacts[0], "1.0.0", Channel.STABLE)
+
+    def mk(cid, req=None):
+        return Candidate(
+            release(cid, "2.0.0", b"x", requires=req or {}),
+            release(cid, "2.0.0", b"x").artifacts[0],
+            "1.0.0",
+            Channel.STABLE,
+        )
+
     app, backend, agent = mk("app", {"backend": ">=2"}), mk("backend"), mk("agent", {"app": ">=2"})
     order = [c.component_id for c in UpdateManager._order([agent, app, backend])]
     assert order.index("backend") < order.index("app") < order.index("agent")
     cyc_a, cyc_b = mk("app", {"agent": ">=2"}), mk("agent", {"app": ">=2"})
-    assert len(UpdateManager._order([cyc_a, cyc_b])) == 2                  # a cycle must not hang or drop items
+    assert len(UpdateManager._order([cyc_a, cyc_b])) == 2  # a cycle must not hang or drop items
 
 
 async def test_a_dependency_installed_first_unblocks_the_next_one_in_the_same_cycle(tmp_path):
@@ -450,8 +491,10 @@ async def test_a_dependency_installed_first_unblocks_the_next_one_in_the_same_cy
     plug11 = release("plugin:browser", "1.1.0", p_blob, requires={"app": ">=1.1"})
     for r, b in ((app11, a_blob), (plug11, p_blob)):
         env.source.serve(r.artifacts[0], b)
-    env.source.publish(Channel.STABLE, signed(manifest(Channel.STABLE, [plug11, app11],
-                                                       generated=env.clock.now - timedelta(hours=1)), env.signer))
+    env.source.publish(
+        Channel.STABLE,
+        signed(manifest(Channel.STABLE, [plug11, app11], generated=env.clock.now - timedelta(hours=1)), env.signer),
+    )
     m = env.new_manager(installers={"app": env.installer, "plugin:browser": plug}, restart=None)
     # app installs without a restart hook (restart_pending); the plugin stays blocked until the app is confirmed
     await m.run_cycle()
@@ -477,9 +520,9 @@ async def test_the_background_loop_survives_errors_and_stops_on_request(env):
             stop.set()
         raise RuntimeError("boom")
 
-    m.run_cycle = flaky                                                    # type: ignore[method-assign]
+    m.run_cycle = flaky  # type: ignore[method-assign]
     await asyncio.wait_for(m.run_forever(stop, initial_delay=0), 5)
-    assert cycles["n"] == 2                                                # an exception did not end the loop
+    assert cycles["n"] == 2  # an exception did not end the loop
 
 
 async def test_disabled_updates_do_nothing(tmp_path):

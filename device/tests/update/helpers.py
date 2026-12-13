@@ -1,19 +1,19 @@
 """Shared test fixtures: signed manifests, tar archives, an in-memory source."""
+
 from __future__ import annotations
 
 import hashlib
 import io
 import tarfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional
 
 from pai_update.crypto import Signer, TrustStore, generate_keypair, make_envelope
 from pai_update.models import Artifact, ComponentRelease, UpdateManifest
 from pai_update.source import FetchedManifest
 from pai_update.versioning import Channel, release_channel
 
-NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
 
 
 def new_signer() -> Signer:
@@ -25,7 +25,7 @@ def trust_for(*signers: Signer, threshold: int = 1) -> TrustStore:
     return TrustStore({s.key_id: s.public_b64() for s in signers}, threshold=threshold)
 
 
-def tar_gz(files: Dict[str, bytes | str], *, exec_names: tuple = ()) -> bytes:
+def tar_gz(files: dict[str, bytes | str], *, exec_names: tuple = ()) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for name, data in files.items():
@@ -38,8 +38,14 @@ def tar_gz(files: Dict[str, bytes | str], *, exec_names: tuple = ()) -> bytes:
 
 
 def artifact_for(blob: bytes, *, platform="linux", arch="any", fmt="tar.gz", name="pkg.tar.gz") -> Artifact:
-    return Artifact(platform=platform, arch=arch, format=fmt, url=f"https://github.com/o/r/releases/download/x/{name}",
-                    sha256=hashlib.sha256(blob).hexdigest(), size=len(blob))
+    return Artifact(
+        platform=platform,
+        arch=arch,
+        format=fmt,
+        url=f"https://github.com/o/r/releases/download/x/{name}",
+        sha256=hashlib.sha256(blob).hexdigest(),
+        size=len(blob),
+    )
 
 
 def release(component: str, version: str, blob: bytes, **kw) -> ComponentRelease:
@@ -47,10 +53,23 @@ def release(component: str, version: str, blob: bytes, **kw) -> ComponentRelease
     return ComponentRelease(id=component, version=version, channel=release_channel(version), artifacts=[art], **kw)
 
 
-def manifest(channel: Channel, releases: List[ComponentRelease], *, sequence: int = 1,
-             generated: datetime = NOW - timedelta(hours=1), ttl: timedelta = timedelta(days=30)) -> UpdateManifest:
-    return UpdateManifest(schema_version=1, channel=channel, sequence=sequence, generated_at=generated,
-                          expires_at=generated + ttl, repository="o/r", components=releases)
+def manifest(
+    channel: Channel,
+    releases: list[ComponentRelease],
+    *,
+    sequence: int = 1,
+    generated: datetime = NOW - timedelta(hours=1),
+    ttl: timedelta = timedelta(days=30),
+) -> UpdateManifest:
+    return UpdateManifest(
+        schema_version=1,
+        channel=channel,
+        sequence=sequence,
+        generated_at=generated,
+        expires_at=generated + ttl,
+        repository="o/r",
+        components=releases,
+    )
 
 
 def signed(m: UpdateManifest, *signers: Signer) -> bytes:
@@ -61,8 +80,8 @@ class FakeSource:
     """Serves signed manifests and artifact bytes from memory, like GitHub would."""
 
     def __init__(self) -> None:
-        self.manifests: Dict[Channel, bytes] = {}
-        self.blobs: Dict[str, bytes] = {}
+        self.manifests: dict[Channel, bytes] = {}
+        self.blobs: dict[str, bytes] = {}
         self.fetches = 0
         self.downloads = 0
         self.offline = False
@@ -73,8 +92,9 @@ class FakeSource:
     def serve(self, art: Artifact, blob: bytes) -> None:
         self.blobs[art.url] = blob
 
-    async def fetch_manifest(self, channel: Channel, etag: Optional[str] = None) -> Optional[FetchedManifest]:
+    async def fetch_manifest(self, channel: Channel, etag: str | None = None) -> FetchedManifest | None:
         from pai_update.errors import DownloadError, ManifestError
+
         self.fetches += 1
         if self.offline:
             raise DownloadError("network is down")
@@ -84,6 +104,7 @@ class FakeSource:
 
     async def download(self, artifact, dest: Path, progress=None) -> Path:
         from pai_update.errors import DownloadError
+
         self.downloads += 1
         if self.offline:
             raise DownloadError("network is down")

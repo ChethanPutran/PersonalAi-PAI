@@ -1,14 +1,13 @@
 """pai-device index status / now / clear."""
+
 import argparse
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).parent))
-from cli_kit import Routes, make_client, make_ctx  # noqa: E402
+from cli_kit import Routes, make_client, make_ctx
 
-from pai_device import cli_index  # noqa: E402
+from pai_device import cli_index
 
 CFG = "/plugins/device/dev-1/files/config"
 
@@ -21,8 +20,18 @@ def ns(action, **kw):
 
 def routes(tmp_path, on=True):
     r = Routes()
-    r.add("GET", CFG, json_body={"effective": {"allowedPaths": [str(tmp_path / "docs")], "indexDocuments": on,
-                                               "deniedPaths": [], "indexMaxFileMb": 20}})
+    r.add(
+        "GET",
+        CFG,
+        json_body={
+            "effective": {
+                "allowedPaths": [str(tmp_path / "docs")],
+                "indexDocuments": on,
+                "deniedPaths": [],
+                "indexMaxFileMb": 20,
+            }
+        },
+    )
     r.add("GET", "/documents/files", json_body={"files": {}})
     r.add("GET", "/documents/status", json_body={"files": 3, "chunks": 40})
     r.add("POST", "/documents/index", json_body={"chunks_stored": 1})
@@ -44,7 +53,9 @@ async def test_now_reports_progress_and_skips(tmp_path, capsys):
     r = routes(tmp_path)
     assert await cli_index.cmd_index(ns("now"), make_ctx(make_client(r), tmp_path)) == 0
     out = capsys.readouterr().out
-    assert "Sent            : 1 files, 1 chunks" in out and "Skipped" in out and r.count("POST", "/documents/index") == 1
+    assert (
+        "Sent            : 1 files, 1 chunks" in out and "Skipped" in out and r.count("POST", "/documents/index") == 1
+    )
 
 
 async def test_now_when_off_sends_nothing(tmp_path, capsys):

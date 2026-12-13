@@ -17,6 +17,7 @@ testable without hardware.
 Echo: a laptop speaker leaks into its microphone. By default the microphone is NOT sent while the
 assistant is speaking (use headphones plus ``--barge-in`` to interrupt it by talking).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -25,17 +26,18 @@ import contextlib
 import json
 import sys
 import threading
-from typing import Any, Awaitable, Callable, Dict, Optional, Protocol, TextIO
+from collections.abc import Awaitable, Callable
+from typing import Any, Protocol, TextIO
 
 import httpx
 import websockets
 
-from .cli_support import Ctx, dim, error_text, read_line
 from .chatcli import load_session, save_session
+from .cli_support import Ctx, dim, error_text, read_line
 
 INPUT_RATE = 16000
 FRAME_MS = 40
-SILENCE_FLUSH_MS = 1000          # sent after push-to-talk ends so the server's VAD closes the utterance
+SILENCE_FLUSH_MS = 1000  # sent after push-to-talk ends so the server's VAD closes the utterance
 CLOSE_TEXT = {
     4401: "the backend rejected the login (token expired?)",
     4403: "that conversation belongs to another user",
@@ -51,8 +53,10 @@ class AudioUnavailable(RuntimeError):
 
 class AudioBackend(Protocol):
     can_play: bool
-    async def start(self, on_frame: Callable[[bytes], None], *, input_rate: int, output_rate: int,
-                    want_input: bool) -> None: ...
+
+    async def start(
+        self, on_frame: Callable[[bytes], None], *, input_rate: int, output_rate: int, want_input: bool
+    ) -> None: ...
     def play(self, pcm: bytes) -> None: ...
     def clear(self) -> None: ...
     @property
@@ -73,20 +77,25 @@ class SoundDeviceAudio:
         self._lock = threading.Lock()
         self.can_play = False
 
-    def _module(self):
+    def _module(self) -> Any:
         if self._sd is not None:
             return self._sd
         try:
             import sounddevice
         except ImportError as exc:
-            raise AudioUnavailable("audio needs the 'voice' extra: pip install 'pai-device[voice]' "
-                                   "(or use --text-only)") from exc
-        except OSError as exc:                        # PortAudio library missing
-            raise AudioUnavailable(f"PortAudio is not installed on this machine ({exc}); "
-                                   "install it (e.g. apt install libportaudio2) or use --text-only") from exc
+            raise AudioUnavailable(
+                "audio needs the 'voice' extra: pip install 'pai-device[voice]' (or use --text-only)"
+            ) from exc
+        except OSError as exc:  # PortAudio library missing
+            raise AudioUnavailable(
+                f"PortAudio is not installed on this machine ({exc}); "
+                "install it (e.g. apt install libportaudio2) or use --text-only"
+            ) from exc
         return sounddevice
 
-    async def start(self, on_frame, *, input_rate: int, output_rate: int, want_input: bool) -> None:
+    async def start(
+        self, on_frame: Callable[[bytes], None], *, input_rate: int, output_rate: int, want_input: bool
+    ) -> None:
         sd = self._module()
         loop = asyncio.get_running_loop()
         if want_input:
@@ -95,26 +104,32 @@ class SoundDeviceAudio:
             except Exception as exc:
                 raise AudioUnavailable(f"no usable microphone ({exc}); use --text-only to type instead") from exc
 
-            def in_cb(indata, frames, time_info, status):          # PortAudio thread
+            def in_cb(indata: Any, frames: int, time_info: Any, status: Any) -> None:  # PortAudio thread
                 loop.call_soon_threadsafe(on_frame, bytes(indata))
 
-            self._in = sd.RawInputStream(samplerate=input_rate, channels=1, dtype="int16",
-                                         blocksize=input_rate * self._frame_ms // 1000, callback=in_cb)
+            self._in = sd.RawInputStream(
+                samplerate=input_rate,
+                channels=1,
+                dtype="int16",
+                blocksize=input_rate * self._frame_ms // 1000,
+                callback=in_cb,
+            )
             self._in.start()
         try:
-            def out_cb(outdata, frames, time_info, status):        # PortAudio thread
+
+            def out_cb(outdata: Any, frames: int, time_info: Any, status: Any) -> None:  # PortAudio thread
                 need = frames * 2
                 with self._lock:
                     chunk = bytes(self._buf[:need])
                     del self._buf[:need]
-                outdata[:len(chunk)] = chunk
+                outdata[: len(chunk)] = chunk
                 if len(chunk) < need:
-                    outdata[len(chunk):] = b"\x00" * (need - len(chunk))
+                    outdata[len(chunk) :] = b"\x00" * (need - len(chunk))
 
             self._out = sd.RawOutputStream(samplerate=output_rate, channels=1, dtype="int16", callback=out_cb)
             self._out.start()
             self.can_play = True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - any audio-output failure falls back to text only
             self.can_play = False
             dim(f"(no speaker available: {exc}; showing text only)")
 
@@ -144,11 +159,20 @@ class SoundDeviceAudio:
 
 class VoiceClient:
     def __init__(
-        self, ctx: Ctx, audio: Optional[AudioBackend], *, text_only: bool = False, ptt: bool = False,
-        barge_in: bool = False, language: Optional[str] = None, voice: Optional[str] = None,
-        session_id: Optional[str] = None, device_id: Optional[str] = None,
-        connect: Optional[Callable[..., Any]] = None, out: Optional[TextIO] = None,
-        read_line_fn: Optional[Callable[[str], Awaitable[str]]] = None,
+        self,
+        ctx: Ctx,
+        audio: AudioBackend | None,
+        *,
+        text_only: bool = False,
+        ptt: bool = False,
+        barge_in: bool = False,
+        language: str | None = None,
+        voice: str | None = None,
+        session_id: str | None = None,
+        device_id: str | None = None,
+        connect: Callable[..., Any] | None = None,
+        out: TextIO | None = None,
+        read_line_fn: Callable[[str], Awaitable[str]] | None = None,
     ) -> None:
         self.ctx, self.audio = ctx, audio
         self.text_only, self.ptt, self.barge_in = text_only, ptt, barge_in
@@ -157,25 +181,32 @@ class VoiceClient:
         self.out = out or sys.stdout
         self._read_line = read_line_fn or read_line
         self.state = "idle"
-        self.talking = False                    # push-to-talk: the user is holding the floor
+        self.talking = False  # push-to-talk: the user is holding the floor
         self.exit_code = 0
         self._ws = None
-        self._frames: "asyncio.Queue[bytes]" = asyncio.Queue(maxsize=50)
+        self._frames: asyncio.Queue[bytes] = asyncio.Queue(maxsize=50)
         self._reply_open = False
         self._partial_len = 0
         self._stop = asyncio.Event()
 
     # ------------------------------------------------------------ wire helpers
 
-    async def _send_json(self, payload: Dict[str, Any]) -> None:
+    async def _send_json(self, payload: dict[str, Any]) -> None:
         if self._ws is not None:
             await self._ws.send(json.dumps(payload))
 
-    def _start_message(self) -> Dict[str, Any]:
-        msg: Dict[str, Any] = {"type": "session.start", "input_sample_rate": INPUT_RATE,
-                               "client": {"name": CLIENT_NAME, "version": "1"}}
-        for key, value in (("session_id", self.session_id), ("device_id", self.device_id),
-                           ("language", self.language), ("voice", self.voice)):
+    def _start_message(self) -> dict[str, Any]:
+        msg: dict[str, Any] = {
+            "type": "session.start",
+            "input_sample_rate": INPUT_RATE,
+            "client": {"name": CLIENT_NAME, "version": "1"},
+        }
+        for key, value in (
+            ("session_id", self.session_id),
+            ("device_id", self.device_id),
+            ("language", self.language),
+            ("voice", self.voice),
+        ):
             if value:
                 msg[key] = value
         return msg
@@ -190,13 +221,13 @@ class VoiceClient:
             return
         speaking = self.state == "speaking" or (self.audio is not None and self.audio.playing)
         if speaking and not self.barge_in:
-            return                                   # our own speaker would be heard as the user
+            return  # our own speaker would be heard as the user
         self._enqueue(frame)
 
     def _enqueue(self, frame: bytes) -> None:
         if self._frames.full():
             with contextlib.suppress(asyncio.QueueEmpty):
-                self._frames.get_nowait()            # drop the oldest rather than fall behind
+                self._frames.get_nowait()  # drop the oldest rather than fall behind
         self._frames.put_nowait(frame)
 
     async def _sender(self) -> None:
@@ -251,7 +282,7 @@ class VoiceClient:
             self._say("\n")
             self._reply_open = False
 
-    async def handle_event(self, ev: Dict[str, Any]) -> None:
+    async def handle_event(self, ev: dict[str, Any]) -> None:
         kind = ev.get("type")
         if kind == "session.ready":
             caps = ev.get("capabilities") or {}
@@ -262,8 +293,11 @@ class VoiceClient:
             if self.audio is not None:
                 try:
                     await self.audio.start(
-                        self.on_frame, input_rate=int(ev.get("input_sample_rate") or INPUT_RATE),
-                        output_rate=int(ev.get("output_sample_rate") or 24000), want_input=not self.text_only)
+                        self.on_frame,
+                        input_rate=int(ev.get("input_sample_rate") or INPUT_RATE),
+                        output_rate=int(ev.get("output_sample_rate") or 24000),
+                        want_input=not self.text_only,
+                    )
                 except AudioUnavailable as exc:
                     if not self.text_only:
                         raise
@@ -274,7 +308,10 @@ class VoiceClient:
             elif self.ptt:
                 dim("push-to-talk: Enter to start and stop talking. Ctrl+C leaves.")
             else:
-                dim("listening: just talk. Ctrl+C leaves." + ("" if self.barge_in else " (use headphones + --barge-in to interrupt by talking)"))
+                dim(
+                    "listening: just talk. Ctrl+C leaves."
+                    + ("" if self.barge_in else " (use headphones + --barge-in to interrupt by talking)")
+                )
         elif kind == "state":
             new = ev.get("state", "idle")
             if new != self.state and new != "idle":
@@ -304,7 +341,7 @@ class VoiceClient:
             self._close_reply()
         elif kind == "assistant.interrupted":
             if self.audio is not None:
-                self.audio.clear()                   # the protocol requires dropping queued audio
+                self.audio.clear()  # the protocol requires dropping queued audio
             self._close_reply()
             dim("(interrupted)")
         elif kind == "error":
@@ -360,7 +397,7 @@ class VoiceClient:
             self._close_reply()
         return self.exit_code
 
-    async def _receive(self, ws) -> None:
+    async def _receive(self, ws: Any) -> None:
         async for message in ws:
             if isinstance(message, (bytes, bytearray)):
                 if self.audio is not None:
@@ -379,16 +416,20 @@ class VoiceClient:
 # Command
 # ---------------------------------------------------------------------------
 
-async def cmd_voice(args, ctx: Ctx, *, audio: Optional[AudioBackend] = None,
-                    connect: Optional[Callable[..., Any]] = None) -> int:
+
+async def cmd_voice(
+    args: argparse.Namespace, ctx: Ctx, *, audio: AudioBackend | None = None, connect: Callable[..., Any] | None = None
+) -> int:
     try:
         caps = await ctx.client.request_json("GET", "/voice/capabilities")
     except httpx.HTTPStatusError as exc:
         print(f"✗ {error_text(exc)[0]}", file=sys.stderr)
         return 1
     if not caps or not caps.get("available"):
-        print(f"✗ voice is not available on this backend: {(caps or {}).get('reason') or 'not configured'}",
-              file=sys.stderr)
+        print(
+            f"✗ voice is not available on this backend: {(caps or {}).get('reason') or 'not configured'}",
+            file=sys.stderr,
+        )
         return 1
 
     if audio is None:
@@ -401,9 +442,17 @@ async def cmd_voice(args, ctx: Ctx, *, audio: Optional[AudioBackend] = None,
         return 2
 
     client = VoiceClient(
-        ctx, audio, text_only=args.text_only, ptt=args.ptt, barge_in=args.barge_in, language=args.language,
-        voice=args.voice, session_id=args.session or (None if args.new else load_session(ctx)),
-        device_id=args.device or ctx.device_id, connect=connect)
+        ctx,
+        audio,
+        text_only=args.text_only,
+        ptt=args.ptt,
+        barge_in=args.barge_in,
+        language=args.language,
+        voice=args.voice,
+        session_id=args.session or (None if args.new else load_session(ctx)),
+        device_id=args.device or ctx.device_id,
+        connect=connect,
+    )
     # Probe audio before connecting so a missing microphone fails with a clear message, not mid-session.
     if not args.text_only and isinstance(audio, SoundDeviceAudio):
         try:
@@ -412,7 +461,7 @@ async def cmd_voice(args, ctx: Ctx, *, audio: Optional[AudioBackend] = None,
         except AudioUnavailable as exc:
             print(f"✗ {exc}", file=sys.stderr)
             return 2
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - any microphone probe failure is reported as no usable microphone
             print(f"✗ no usable microphone ({exc}); use --text-only to type instead", file=sys.stderr)
             return 2
     try:
@@ -425,16 +474,21 @@ async def cmd_voice(args, ctx: Ctx, *, audio: Optional[AudioBackend] = None,
         return 2
 
 
-def register(sub: "argparse._SubParsersAction", common: argparse.ArgumentParser) -> None:
+def register(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
     sp = sub.add_parser(
-        "voice", parents=[common],
+        "voice",
+        parents=[common],
         help="talk to the assistant by voice (needs: pip install 'pai-device[voice]')",
         description="Streams your microphone to the backend and plays the spoken answer as it is generated. "
-                    "Use headphones (the microphone is muted while the assistant speaks unless --barge-in).")
+        "Use headphones (the microphone is muted while the assistant speaks unless --barge-in).",
+    )
     sp.add_argument("--ptt", action="store_true", help="push-to-talk: Enter starts and stops talking")
     sp.add_argument("--text-only", action="store_true", help="type your messages, still hear (and read) the answers")
-    sp.add_argument("--barge-in", action="store_true",
-                    help="keep the microphone open while the assistant speaks so you can interrupt it (use headphones)")
+    sp.add_argument(
+        "--barge-in",
+        action="store_true",
+        help="keep the microphone open while the assistant speaks so you can interrupt it (use headphones)",
+    )
     sp.add_argument("--language", help="language hint, e.g. en")
     sp.add_argument("--voice", help="voice name (depends on the backend's speech provider)")
     sp.add_argument("--session", help="continue this conversation id (default: the last one, shared with chat)")

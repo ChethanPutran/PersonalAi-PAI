@@ -15,14 +15,17 @@ Frames out (to the backend):   ``channel.data`` ``channel.event``
 * **Content.** Lines exist only in the batch being sent. Nothing is logged or stored: log messages carry ids, counts
   and reasons, never line content.
 """
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import time
-from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
 
 from ..files_policy import strict_refusal
 from .log_tail import Batcher, Limits, LogTailReader, Poll, parse_spec
@@ -34,13 +37,16 @@ KINDS = ["log.tail/1"]
 UPDATABLE = {"log.tail": {"backlog_lines"}}
 CHANNEL_ID_RE = re.compile(r"^chn_[0-9a-f]{16}$")
 MAX_CHANNELS = 5
+MIN_LEASE_S = 5
+MAX_LEASE_S = 600
+MAX_BACKLOG_LINES = 1000
 POLL_S = 0.25
 MISSING_GIVE_UP_S = 30.0
 BACKLOG_FRAME_ITEMS = 200
 BACKLOG_FRAME_BYTES = 64 * 1024
 DEFAULT_LEASE_S = 45
 
-Send = Callable[[Dict[str, Any]], Awaitable[None]]
+Send = Callable[[dict[str, Any]], Awaitable[None]]
 STREAMING_OFF = "log streaming is turned off on this device: turn it on in this device's settings"
 REMOTE_OFF = "remote use is turned off on this device"
 
@@ -52,22 +58,26 @@ class _Channel:
     follow: bool
     lease_s: int
     last_frame: float
-    requested_by: Optional[str]
-    task: Optional[asyncio.Task] = None
+    requested_by: str | None
+    task: asyncio.Task | None = None
     batch: int = 0
     backlog_lines: int = 200
     closing: bool = False
 
 
 class ChannelRunner:
-    def __init__(self, send: Send, *,
-                 files_values: Callable[[], Optional[Dict[str, Any]]],
-                 files_installed: Callable[[], bool],
-                 streaming_allowed: Callable[[], bool],
-                 remote_invoke_allowed: Callable[[Optional[str]], bool] = lambda requested_by: True,
-                 clock: Callable[[], float] = time.monotonic,
-                 wall: Callable[[], float] = time.time,
-                 poll_s: float = POLL_S) -> None:
+    def __init__(
+        self,
+        send: Send,
+        *,
+        files_values: Callable[[], dict[str, Any] | None],
+        files_installed: Callable[[], bool],
+        streaming_allowed: Callable[[], bool],
+        remote_invoke_allowed: Callable[[str | None], bool] = lambda requested_by: True,
+        clock: Callable[[], float] = time.monotonic,
+        wall: Callable[[], float] = time.time,
+        poll_s: float = POLL_S,
+    ) -> None:
         self._send = send
         self._values = files_values
         self._installed = files_installed
@@ -76,19 +86,21 @@ class ChannelRunner:
         self._clock = clock
         self._wall = wall
         self._poll_s = poll_s
-        self._channels: Dict[str, _Channel] = {}
+        self._channels: dict[str, _Channel] = {}
 
     # ------------------------------------------------------------------ introspection
-    def kinds(self) -> List[str]:
+    def kinds(self) -> list[str]:
         return list(KINDS)
 
-    def active(self) -> List[Dict[str, Any]]:
+    def active(self) -> list[dict[str, Any]]:
         """What is being read right now, for the device's own view (never any content)."""
-        return [{"channel_id": c.id, "path": c.path, "follow": c.follow, "requested_by": c.requested_by}
-                for c in self._channels.values()]
+        return [
+            {"channel_id": c.id, "path": c.path, "follow": c.follow, "requested_by": c.requested_by}
+            for c in self._channels.values()
+        ]
 
     # ------------------------------------------------------------------ frames from the backend
-    async def handle(self, frame: Dict[str, Any]) -> None:
+    async def handle(self, frame: dict[str, Any]) -> None:
         kind = frame.get("type")
         cid = frame.get("channel_id")
         if not isinstance(cid, str) or not CHANNEL_ID_RE.match(cid):
@@ -113,13 +125,14 @@ class ChannelRunner:
         await self._emit({"type": "channel.event", "channel_id": cid, "kind": "source_error", "detail": reason[:500]})
 
     # ------------------------------------------------------------------ open
-    async def _open(self, cid: str, frame: Dict[str, Any]) -> None:
+    async def _open(self, cid: str, frame: dict[str, Any]) -> None:
         existing = self._channels.get(cid)
-        if existing is not None:                       # a re-open (after the source was lost): replace the reader
+        if existing is not None:  # a re-open (after the source was lost): replace the reader
             await self._close(cid, "re-opened")
         if frame.get("kind") != "log.tail" or frame.get("version", 1) != 1:
-            await self._refuse(cid, "this device cannot produce that kind of stream (it supports: "
-                                    + ", ".join(KINDS) + ")")
+            await self._refuse(
+                cid, "this device cannot produce that kind of stream (it supports: " + ", ".join(KINDS) + ")"
+            )
             return
         if not self._streaming_allowed():
             await self._refuse(cid, STREAMING_OFF)
@@ -138,7 +151,7 @@ class ChannelRunner:
             spec = parse_spec(frame.get("params"))
             limits = Limits.parse(frame.get("limits"))
             lease = frame.get("lease_s", DEFAULT_LEASE_S)
-            if isinstance(lease, bool) or not isinstance(lease, int) or not 5 <= lease <= 600:
+            if isinstance(lease, bool) or not isinstance(lease, int) or not MIN_LEASE_S <= lease <= MAX_LEASE_S:
                 raise ValueError("lease_s: must be a whole number from 5 to 600")
             values = self._values()
             redactor = build_redactor((values or {}).get("redactPatterns"), spec.redact_extra)
@@ -146,38 +159,63 @@ class ChannelRunner:
             await self._refuse(cid, f"this device refused the request: {exc}")
             return
 
-        def refusal(real_path: str) -> Optional[str]:
+        def refusal(real_path: str) -> str | None:
             """Asked on open and again on every poll: streaming on, Files plugin installed, folder allowed."""
             if not self._streaming_allowed():
                 return STREAMING_OFF
             return strict_refusal(real_path, self._values(), "files.read", self._installed(), what="live log streaming")
 
-        ch = _Channel(id=cid, path=spec.path, follow=spec.follow, lease_s=lease, last_frame=self._clock(),
-                      requested_by=requested_by, backlog_lines=spec.backlog_lines)
+        ch = _Channel(
+            id=cid,
+            path=spec.path,
+            follow=spec.follow,
+            lease_s=lease,
+            last_frame=self._clock(),
+            requested_by=requested_by,
+            backlog_lines=spec.backlog_lines,
+        )
         self._channels[cid] = ch
         reader = LogTailReader(spec, refusal=refusal, redactor=redactor, limits=limits)
         ch.task = asyncio.create_task(self._run(ch, reader, limits), name=f"channel:{cid}")
 
     # ------------------------------------------------------------------ update and close
-    async def _update(self, cid: str, frame: Dict[str, Any]) -> None:
+    async def _update(self, cid: str, frame: dict[str, Any]) -> None:
         ch = self._channels.get(cid)
         if ch is None:
             return
         ch.last_frame = self._clock()
         patch = frame.get("patch")
         if not isinstance(patch, dict) or not patch:
-            await self._emit({"type": "channel.event", "channel_id": cid, "kind": "updated",
-                              "detail": "the change was refused: it is empty or malformed"})
+            await self._emit(
+                {
+                    "type": "channel.event",
+                    "channel_id": cid,
+                    "kind": "updated",
+                    "detail": "the change was refused: it is empty or malformed",
+                }
+            )
             return
         bad = sorted(k for k in patch if k not in UPDATABLE["log.tail"])
         if bad:
-            await self._emit({"type": "channel.event", "channel_id": cid, "kind": "updated",
-                              "detail": f"the change was refused: {', '.join(bad)} cannot be changed on a running stream"})
+            await self._emit(
+                {
+                    "type": "channel.event",
+                    "channel_id": cid,
+                    "kind": "updated",
+                    "detail": f"the change was refused: {', '.join(bad)} cannot be changed on a running stream",
+                }
+            )
             return
         value = patch.get("backlog_lines")
-        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 1000:
-            await self._emit({"type": "channel.event", "channel_id": cid, "kind": "updated",
-                              "detail": "the change was refused: backlog_lines must be a whole number from 0 to 1000"})
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_BACKLOG_LINES:
+            await self._emit(
+                {
+                    "type": "channel.event",
+                    "channel_id": cid,
+                    "kind": "updated",
+                    "detail": "the change was refused: backlog_lines must be a whole number from 0 to 1000",
+                }
+            )
             return
         ch.backlog_lines = value
         await self._emit({"type": "channel.event", "channel_id": cid, "kind": "updated", "detail": "updated"})
@@ -191,10 +229,8 @@ class ChannelRunner:
         task = ch.task
         if task is not None and task is not asyncio.current_task():
             task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
-            except (asyncio.CancelledError, Exception):
-                pass
 
     async def stop_all(self, why: str = "stopped") -> None:
         """The WebSocket dropped, or streaming was switched off: stop every reader now."""
@@ -202,25 +238,30 @@ class ChannelRunner:
             await self._close(cid, why)
 
     # ------------------------------------------------------------------ the reader loop
-    async def _emit(self, frame: Dict[str, Any]) -> bool:
+    async def _emit(self, frame: dict[str, Any]) -> bool:
         try:
             await self._send(frame)
             return True
-        except Exception:                                 # the socket is gone: the lease or stop_all ends the channel
+        except Exception:  # noqa: BLE001 - the socket is gone: the lease or stop_all ends the channel
             logger.debug("could not send a channel frame")
             return False
 
-    async def _data(self, ch: _Channel, items: List[Dict[str, Any]], dropped: int = 0, final: bool = False) -> bool:
+    async def _data(self, ch: _Channel, items: list[dict[str, Any]], dropped: int = 0, final: bool = False) -> bool:
         ch.batch += 1
-        frame: Dict[str, Any] = {"type": "channel.data", "channel_id": ch.id, "batch": ch.batch,
-                                 "items": items, "dropped": dropped}
+        frame: dict[str, Any] = {
+            "type": "channel.data",
+            "channel_id": ch.id,
+            "batch": ch.batch,
+            "items": items,
+            "dropped": dropped,
+        }
         if final:
             frame["final"] = True
         return await self._emit(frame)
 
-    async def _send_backlog(self, ch: _Channel, lines: List[str], final: bool) -> bool:
+    async def _send_backlog(self, ch: _Channel, lines: list[str], final: bool) -> bool:
         now = self._wall()
-        chunks: List[List[Dict[str, Any]]] = [[]]
+        chunks: list[list[dict[str, Any]]] = [[]]
         size = 0
         for text in lines:
             item = {"text": text, "ts": now}
@@ -247,12 +288,16 @@ class ChannelRunner:
             if first.refused:
                 await self._finish_with_error(ch, first.refused)
                 return
-            logger.info("log tail of %s started by %s (%s)", ch.path, ch.requested_by or "outside this device",
-                        "follow" if ch.follow else "snapshot")
+            logger.info(
+                "log tail of %s started by %s (%s)",
+                ch.path,
+                ch.requested_by or "outside this device",
+                "follow" if ch.follow else "snapshot",
+            )
             for kind, detail in first.events:
                 await self._emit({"type": "channel.event", "channel_id": ch.id, "kind": kind, "detail": detail})
             if not ch.follow:
-                if reader.missing:                        # a snapshot of a missing file ends with a plain message
+                if reader.missing:  # a snapshot of a missing file ends with a plain message
                     await self._finish_with_error(ch, "the log file does not exist")
                     return
                 await self._send_backlog(ch, first.lines, final=True)
@@ -261,7 +306,7 @@ class ChannelRunner:
             if not await self._send_backlog(ch, first.lines, final=False):
                 return
             last_flush = self._clock()
-            missing_since: Optional[float] = self._clock() if reader.missing else None
+            missing_since: float | None = self._clock() if reader.missing else None
             while True:
                 await asyncio.sleep(self._poll_s)
                 now = self._clock()
@@ -292,5 +337,5 @@ class ChannelRunner:
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("channel %s failed", ch.id)           # never includes line content
+            logger.exception("channel %s failed", ch.id)  # never includes line content
             await self._finish_with_error(ch, "the reader failed on this device")

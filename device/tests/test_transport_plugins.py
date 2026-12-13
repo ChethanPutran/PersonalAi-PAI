@@ -1,12 +1,19 @@
 """APIClient plugin methods must hit routes the backend really serves."""
+
 import httpx
 import pytest
 
 from pai_device.transport import APIClient
 
-INFO = {"id": "camera_linux", "name": "Camera", "version": "1.0.0", "compatible": True,
-        "platforms": {"linux": {"artifact": "linux/x", "entrypoint": "x"}},
-        "packageUrl": "/api/v1/plugins/artifacts/camera/1.0.0/linux.tar.gz", "checksum": "sha256:ABC"}
+INFO = {
+    "id": "camera_linux",
+    "name": "Camera",
+    "version": "1.0.0",
+    "compatible": True,
+    "platforms": {"linux": {"artifact": "linux/x", "entrypoint": "x"}},
+    "packageUrl": "/api/v1/plugins/artifacts/camera/1.0.0/linux.tar.gz",
+    "checksum": "sha256:ABC",
+}
 
 
 def _client(handler) -> APIClient:
@@ -16,6 +23,7 @@ def _client(handler) -> APIClient:
     async def _tok():
         c._token = "tok"
         return "tok"
+
     c.ensure_token = _tok
     return c
 
@@ -38,7 +46,7 @@ async def test_index_manifest_and_download(tmp_path):
     index = await c.fetch_index()
     assert [p["id"] for p in index["plugins"]] == ["camera_linux"]
     v = index["plugins"][0]["versions"]["1.0.0"]
-    assert v["sha256"] == {"linux": "abc"}      # prefix stripped, lower-cased and list(v["artifacts"]) == ["linux"]
+    assert v["sha256"] == {"linux": "abc"}  # prefix stripped, lower-cased and list(v["artifacts"]) == ["linux"]
 
     assert (await c.fetch_manifest("camera_linux", "1.0.0"))["id"] == "camera_linux"
     assert seen[-1][1] == {"version": "1.0.0"}
@@ -68,7 +76,7 @@ async def test_every_call_names_the_device_it_comes_from():
         return httpx.Response(200, json={})
 
     c = _client(handler)
-    await c._request("GET", "/plugins/x")           # before registration: no header
+    await c._request("GET", "/plugins/x")  # before registration: no header
     c.device_id = "dev-1"
     await c._request("GET", "/plugins/x")
     assert seen == [None, "dev-1"]

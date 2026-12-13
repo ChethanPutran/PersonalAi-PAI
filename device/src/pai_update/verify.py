@@ -1,4 +1,5 @@
 """File integrity (sha256 + size) and hostile-archive-safe extraction."""
+
 from __future__ import annotations
 
 import hashlib
@@ -7,7 +8,6 @@ import os
 import stat
 import tarfile
 from pathlib import Path, PurePosixPath
-from typing import Optional
 
 from .errors import IntegrityError, UnsafeArchiveError
 
@@ -22,7 +22,7 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def verify_file(path: Path, sha256: str, size: Optional[int] = None) -> None:
+def verify_file(path: Path, sha256: str, size: int | None = None) -> None:
     """Raise IntegrityError unless ``path`` has exactly the signed size and sha256."""
     actual_size = path.stat().st_size
     if size is not None and actual_size != size:
@@ -68,7 +68,9 @@ def safe_extract_tar(
                     raise UnsafeArchiveError(f"{m.name!r} would be written outside the target")
                 if m.isdir():
                     if os.path.islink(target):
-                        raise UnsafeArchiveError(f"directory member {m.name!r} is a symlink created earlier in the archive")
+                        raise UnsafeArchiveError(
+                            f"directory member {m.name!r} is a symlink created earlier in the archive"
+                        )
                     target.mkdir(parents=True, exist_ok=True)
                     os.chmod(target, 0o755)
                     continue
@@ -76,7 +78,7 @@ def safe_extract_tar(
                     link = PurePosixPath(m.linkname)
                     if link.is_absolute():
                         raise UnsafeArchiveError(f"absolute symlink in archive: {m.name!r} -> {m.linkname!r}")
-                    resolved = os.path.realpath(os.path.join(target.parent, *link.parts))   # follows links made earlier
+                    resolved = os.path.realpath(os.path.join(target.parent, *link.parts))  # follows links made earlier
                     if not inside(resolved):
                         raise UnsafeArchiveError(f"symlink escapes the target: {m.name!r} -> {m.linkname!r}")
                     target.parent.mkdir(parents=True, exist_ok=True)
@@ -92,7 +94,7 @@ def safe_extract_tar(
                 mode = 0o755 if m.mode & stat.S_IXUSR else 0o644
                 try:
                     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), mode)
-                except FileExistsError as exc:                 # duplicate member, or a file over a symlink
+                except FileExistsError as exc:  # duplicate member, or a file over a symlink
                     raise UnsafeArchiveError(f"{m.name!r} appears twice or collides with a link") from exc
                 with os.fdopen(fd, "wb") as out:
                     src = tar.extractfile(m)
@@ -101,12 +103,13 @@ def safe_extract_tar(
                     written = 0
                     while chunk := src.read(_CHUNK):
                         written += len(chunk)
-                        if written > m.size:                       # a lying header
+                        if written > m.size:  # a lying header
                             raise UnsafeArchiveError(f"{m.name!r} is larger than its header says")
                         out.write(chunk)
                 os.chmod(target, mode)
     except BaseException:
         import shutil
+
         shutil.rmtree(dest, ignore_errors=True)
         raise
     return files

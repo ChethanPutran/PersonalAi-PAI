@@ -1,4 +1,5 @@
 """Watches on this device: the log/process checks, folder rules, and the runner that reports to the backend."""
+
 import asyncio
 import os
 import time
@@ -47,14 +48,18 @@ def run(c, st, procs=None, now=NOW, refuse=None):
 
 # ----------------------------------------------------------------- spec validation
 
-@pytest.mark.parametrize("bad", [
-    {"interval_seconds": 1, "process": {"pid": 1}},
-    {"interval_seconds": 30},
-    {"log": {"path": "/a/../b", "error_patterns": []}},
-    {"log": {"path": "/a.log", "error_patterns": ["(a+)+$"]}},
-    {"log": {"path": "/a.log", "progress_pattern": r"\d+"}},
-    {"process": {}},
-])
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"interval_seconds": 1, "process": {"pid": 1}},
+        {"interval_seconds": 30},
+        {"log": {"path": "/a/../b", "error_patterns": []}},
+        {"log": {"path": "/a.log", "error_patterns": ["(a+)+$"]}},
+        {"log": {"path": "/a.log", "progress_pattern": r"\d+"}},
+        {"process": {}},
+    ],
+)
 def test_a_bad_spec_from_the_backend_is_refused(bad):
     with pytest.raises(SpecError):
         validate_spec(bad)
@@ -62,13 +67,26 @@ def test_a_bad_spec_from_the_backend_is_refused(bad):
 
 # ----------------------------------------------------------------- the log
 
+
 def test_history_in_the_log_is_not_an_alarm_but_new_errors_are(tmp_path):
     log = tmp_path / "train.log"
     log.write_text("old Traceback (most recent call last)\nstep 5/100 loss=2.5\n")
-    c, st = spec(log={"path": str(log), "error_patterns": ["Traceback"],
-                      "progress_pattern": r"step (?P<step>\d+)/(?P<total>\d+) loss=(?P<loss>[\d.]+)"}), WatchState()
+    c, st = (
+        spec(
+            log={
+                "path": str(log),
+                "error_patterns": ["Traceback"],
+                "progress_pattern": r"step (?P<step>\d+)/(?P<total>\d+) loss=(?P<loss>[\d.]+)",
+            }
+        ),
+        WatchState(),
+    )
     r1 = run(c, st)
-    assert r1["condition"] == "ok" and r1["progress"] == {"step": "5", "total": "100", "loss": "2.5"}   # status works at once
+    assert r1["condition"] == "ok" and r1["progress"] == {
+        "step": "5",
+        "total": "100",
+        "loss": "2.5",
+    }  # status works at once
     with open(log, "a") as f:
         f.write("step 6/100 loss=2.4\n")
     r2 = run(c, st)
@@ -77,13 +95,16 @@ def test_history_in_the_log_is_not_an_alarm_but_new_errors_are(tmp_path):
         f.write("Traceback (most recent call last)\n  RuntimeError: boom\n")
     r3 = run(c, st)
     assert r3["condition"] == "error" and r3["matched"].startswith("Traceback")
-    assert run(c, st) is r3                                              # terminal: the same report is repeated
+    assert run(c, st) is r3  # terminal: the same report is repeated
 
 
 def test_a_done_pattern_finishes_the_watch(tmp_path):
     log = tmp_path / "t.log"
     log.write_text("")
-    c, st = spec(log={"path": str(log), "done_patterns": ["Training complete"], "error_patterns": ["Traceback"]}), WatchState()
+    c, st = (
+        spec(log={"path": str(log), "done_patterns": ["Training complete"], "error_patterns": ["Traceback"]}),
+        WatchState(),
+    )
     run(c, st)
     log.write_text("epoch 3\nTraining complete\n")
     r = run(c, st)
@@ -105,7 +126,7 @@ def test_a_rotated_log_is_read_from_the_start_again(tmp_path):
     log.write_text("x" * 5000 + "\n")
     c, st = spec(log={"path": str(log), "error_patterns": ["FATAL"]}), WatchState()
     run(c, st)
-    log.write_text("FATAL boom\n")                                       # truncated, shorter than where we were
+    log.write_text("FATAL boom\n")  # truncated, shorter than where we were
     assert run(c, st)["condition"] == "error"
 
 
@@ -131,12 +152,13 @@ def test_huge_log_chunks_are_bounded(tmp_path):
     c, st = spec(log={"path": str(log), "error_patterns": ["NEVER"]}), WatchState()
     run(c, st)
     with open(log, "a") as f:
-        f.write(("line " * 30 + "\n") * 20000)                           # ~3 MB appended between two checks
+        f.write(("line " * 30 + "\n") * 20000)  # ~3 MB appended between two checks
     t0 = time.time()
     assert run(c, st)["condition"] == "ok" and time.time() - t0 < 2
 
 
 # ----------------------------------------------------------------- folder rules
+
 
 def test_secret_and_system_folders_cannot_be_watched(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -163,13 +185,14 @@ def test_a_refused_path_is_reported_as_an_error_not_silence(tmp_path):
 
 # ----------------------------------------------------------------- processes
 
+
 def test_a_running_process_is_found_by_command_line_and_reports_stats(procroot):
     fake_proc(procroot, 4242, "python3", "python3 train.py --lr 0.1", started_ticks=100_000)
     c, st = spec(proc={"cmdline_contains": "train.py"}), WatchState()
     r = run(c, st, ProcessLister(str(procroot)))
     assert r["condition"] == "ok" and r["process"]["running"] and r["process"]["pid"] == 4242
     assert r["process"]["name"] == "python3" and r["process"]["rss_mb"] == 10.0
-    assert "cmdline" not in str(r)                                       # the command line never leaves the device
+    assert "cmdline" not in str(r)  # the command line never leaves the device
 
 
 def test_process_exit_means_finished_and_it_stays_finished(procroot):
@@ -178,6 +201,7 @@ def test_process_exit_means_finished_and_it_stays_finished(procroot):
     pl = ProcessLister(str(procroot))
     assert run(c, st, pl)["condition"] == "ok"
     import shutil
+
     shutil.rmtree(procroot / "4242")
     r = run(c, st, pl)
     assert r["condition"] == "finished" and r["detail"] == "the process exited"
@@ -204,6 +228,7 @@ def test_an_error_line_beats_the_process_exiting(procroot, tmp_path):
     pl = ProcessLister(str(procroot))
     run(c, st, pl)
     import shutil
+
     shutil.rmtree(procroot / "7")
     log.write_text("RuntimeError: CUDA out of memory\n")
     r = run(c, st, pl)
@@ -211,6 +236,7 @@ def test_an_error_line_beats_the_process_exiting(procroot, tmp_path):
 
 
 # ----------------------------------------------------------------- the runner
+
 
 @pytest.mark.asyncio
 async def test_runner_reports_applies_the_list_and_drops_removed_watches(tmp_path):
@@ -222,7 +248,7 @@ async def test_runner_reports_applies_the_list_and_drops_removed_watches(tmp_pat
         sent.append(frame)
 
     async def sleep(_):
-        await asyncio.sleep(3600)                                         # one check per start in this test
+        await asyncio.sleep(3600)  # one check per start in this test
 
     r = WatchRunner(send, lambda p: None, sleep=sleep, clock=lambda: NOW)
     w = {"id": "w1", "spec": {"interval_seconds": 30, "log": {"path": str(log), "error_patterns": ["BOOM"]}}}
@@ -233,7 +259,7 @@ async def test_runner_reports_applies_the_list_and_drops_removed_watches(tmp_pat
         await asyncio.sleep(0.01)
     assert sent[0]["type"] == "event" and sent[0]["event"] == "watch.report" and sent[0]["watch_id"] == "w1"
     assert sent[0]["condition"] == "ok" and r.ids() == ["w1"]
-    r.set_watches([])                                                     # the backend removed it
+    r.set_watches([])  # the backend removed it
     assert r.ids() == []
     await r.shutdown()
 
@@ -263,12 +289,14 @@ async def test_a_terminal_report_is_repeated_when_the_first_send_was_lost(tmp_pa
         delivered.append(frame)
 
     r = WatchRunner(send, lambda p: None, clock=lambda: NOW)
-    r.set_watches([{"id": "w", "spec": {"interval_seconds": 30, "log": {"path": str(log), "error_patterns": ["BOOM"]}}}])
-    await asyncio.sleep(0.05)                                             # first (ok) report goes out
+    r.set_watches(
+        [{"id": "w", "spec": {"interval_seconds": 30, "log": {"path": str(log), "error_patterns": ["BOOM"]}}}]
+    )
+    await asyncio.sleep(0.05)  # first (ok) report goes out
     fail["on"] = True
     log.write_text("BOOM\n")
-    await r.check_once("w")                                               # terminal, but the socket is down
+    await r.check_once("w")  # terminal, but the socket is down
     fail["on"] = False
-    await r.check_once("w")                                               # next interval: delivered
+    await r.check_once("w")  # next interval: delivered
     assert delivered[-1]["condition"] == "error" and delivered[-1]["matched"] == "BOOM"
     await r.shutdown()

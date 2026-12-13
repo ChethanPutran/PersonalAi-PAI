@@ -1,7 +1,9 @@
+import asyncio
 import json
 import os
 import time
 
+from pai_device.agent.agent import DeviceAgent
 from pai_device.outbox import ResultOutbox
 
 
@@ -29,7 +31,8 @@ def test_bounds_size_count_and_age(tmp_path):
         time.sleep(0.01)
     assert len(list(tmp_path.glob("*.json"))) == 3
     old = tmp_path / "r4.json"
-    data = json.loads(old.read_text()); data["saved_at"] = time.time() - 3600
+    data = json.loads(old.read_text())
+    data["saved_at"] = time.time() - 3600
     old.write_text(json.dumps(data))
     assert all(f["request_id"] != "r4" for f in box.pending())
     assert not old.exists()
@@ -42,13 +45,10 @@ def test_request_id_cannot_escape_the_folder(tmp_path):
     assert len(list((tmp_path / "o").glob("*.json"))) == 1
 
 
-import asyncio
-
-from pai_device.agent.agent import DeviceAgent
-
-
 class _WS:
-    def __init__(self, up): self.up, self.sent = up, []
+    def __init__(self, up):
+        self.up, self.sent = up, []
+
     async def send(self, f):
         if not self.up:
             raise RuntimeError("WebSocket not connected")
@@ -68,14 +68,15 @@ def test_agent_keeps_a_result_while_offline_and_resends_it_after_reconnect(tmp_p
     async def go():
         await agent._send_result(frame("r9"))
         assert agent.ws.sent == [] and len(agent.outbox.pending()) == 1
-        await agent._flush_outbox()                      # still down: kept
+        await agent._flush_outbox()  # still down: kept
         assert len(agent.outbox.pending()) == 1
         agent.ws.up = True
         await agent._flush_outbox()
         assert agent.ws.sent[0]["late"] is True and agent.ws.sent[0]["request_id"] == "r9"
-        assert len(agent.outbox.pending()) == 1          # sent is not delivered: it stays until the backend acknowledges
+        assert len(agent.outbox.pending()) == 1  # sent is not delivered: it stays until the backend acknowledges
         await agent._handle_ws_message({"type": "result_ack", "request_id": "r9"})
         assert agent.outbox.pending() == []
+
     asyncio.run(go())
 
 
@@ -85,12 +86,13 @@ def test_a_sent_result_stays_until_acknowledged_so_one_lost_in_flight_is_resent(
     async def go():
         await agent._send_result(frame("r1"))
         assert agent.ws.sent[0]["request_id"] == "r1"
-        assert len(agent.outbox.pending()) == 1          # the socket took it, nobody confirmed
-        await agent._flush_outbox()                      # the connection dropped and came back
+        assert len(agent.outbox.pending()) == 1  # the socket took it, nobody confirmed
+        await agent._flush_outbox()  # the connection dropped and came back
         assert [f.get("late") for f in agent.ws.sent] == [None, True]
         await agent._handle_ws_message({"type": "result_ack", "request_id": "r1"})
-        await agent._handle_ws_message({"type": "result_ack", "request_id": "unknown"})      # harmless
+        await agent._handle_ws_message({"type": "result_ack", "request_id": "unknown"})  # harmless
         assert agent.outbox.pending() == []
         await agent._flush_outbox()
-        assert len(agent.ws.sent) == 2                   # nothing left to resend
+        assert len(agent.ws.sent) == 2  # nothing left to resend
+
     asyncio.run(go())

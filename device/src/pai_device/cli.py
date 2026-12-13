@@ -2,23 +2,31 @@
 
 Reads the same .env as the agent, logs in once, then runs one command.
 """
+
 from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import sys
-from pathlib import Path
-from typing import Any, List, Optional, Sequence, Tuple
-import argcomplete
 import time
+from pathlib import Path
+
+import argcomplete
 import httpx
 
 from . import chatcli, cli_index, cli_settings, voicecli
 from .cli_support import (
-    Ctx, dim, error_text, follow_operation, parse_params, print_confirmation, print_json as _print_json,
-    print_table as _print_table, print_task_outcome, wait_for_task,
+    Ctx,
+    dim,
+    error_text,
+    follow_operation,
+    parse_params,
+    print_confirmation,
+    print_task_outcome,
+    wait_for_task,
 )
+from .cli_support import print_json as _print_json
+from .cli_support import print_table as _print_table
 from .config import DeviceConfig
 from .transport import APIClient
 
@@ -26,7 +34,7 @@ from .transport import APIClient
 MODULE_COMMANDS = {**cli_settings.COMMANDS, **chatcli.COMMANDS, **voicecli.COMMANDS, **cli_index.COMMANDS}
 
 
-def _read_device_id(config: DeviceConfig) -> Optional[str]:
+def _read_device_id(config: DeviceConfig) -> str | None:
     f = Path(config.state_dir) / "device_id"
     return f.read_text().strip() if f.exists() else None
 
@@ -35,7 +43,8 @@ def _read_device_id(config: DeviceConfig) -> Optional[str]:
 # Command implementations
 # ---------------------------------------------------------------------------
 
-async def _cmd_list(args, client: APIClient) -> int:
+
+async def _cmd_list(args: argparse.Namespace, client: APIClient) -> int:
     data = await client.list_plugins(
         user_id=client.user_id,
         platform=args.platform,
@@ -58,20 +67,19 @@ async def _cmd_list(args, client: APIClient) -> int:
         )
         for p in plugins
     ]
-    _print_table(rows, ["ID", "VERSION", "NAME","PLATFORMS", "ARCHITECTURES", "DEVICE_TYPES", "ENABLED", "CAPABILITIES"])
-    print(
-        f"\nTotal: {data.get('total', len(plugins))}  |  "
-        f"Enabled: {data.get('enabled', 0)}"
+    _print_table(
+        rows, ["ID", "VERSION", "NAME", "PLATFORMS", "ARCHITECTURES", "DEVICE_TYPES", "ENABLED", "CAPABILITIES"]
     )
+    print(f"\nTotal: {data.get('total', len(plugins))}  |  Enabled: {data.get('enabled', 0)}")
     return 0
 
 
-async def _cmd_show(args, client: APIClient) -> int:
+async def _cmd_show(args: argparse.Namespace, client: APIClient) -> int:
     _print_json(await client.get_plugin(args.plugin_id))
     return 0
 
 
-def _parse_plugin_spec(spec: str) -> tuple[str, Optional[str]]:
+def _parse_plugin_spec(spec: str) -> tuple[str, str | None]:
     """Split 'browser@1.0.1' into ('browser', '1.0.1').
 
     rsplit so a hypothetical plugin id containing '@' still works —
@@ -88,8 +96,8 @@ async def _watch_install(
     client: APIClient,
     device_id: str,
     plugin_id: str,
-    version: Optional[str] = None,
-    target_shas: Optional[set[str]] = None,
+    version: str | None = None,
+    target_shas: set[str] | None = None,
     timeout: float = 600.0,
 ) -> int:
     """Poll until the device reports the target version + sha.
@@ -104,7 +112,7 @@ async def _watch_install(
     spinner = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
     start = time.time()
     i = 0
-    last_err: Optional[str] = None
+    last_err: str | None = None
     target = f"{plugin_id}@{version}" if version else plugin_id
     target_shas = target_shas or set()
 
@@ -112,21 +120,20 @@ async def _watch_install(
         elapsed = time.time() - start
         if elapsed > timeout:
             print(f"\r✗ timed out after {timeout:.0f}s" + " " * 40)
-            print(f"  Check:  pai-device status")
+            print("  Check:  pai-device status")
             return 1
 
         print(
-            f"\r{spinner[i % len(spinner)]} "
-            f"Installing {target}… {elapsed:5.1f}s",
-            end="", flush=True,
+            f"\r{spinner[i % len(spinner)]} Installing {target}… {elapsed:5.1f}s",
+            end="",
+            flush=True,
         )
         i += 1
 
         try:
             data = await client.list_installed(device_id)
             entry = next(
-                (p for p in data.get("plugins", [])
-                 if p.get("plugin_id") == plugin_id),
+                (p for p in data.get("plugins", []) if p.get("plugin_id") == plugin_id),
                 None,
             )
             if entry is not None:
@@ -149,10 +156,7 @@ async def _watch_install(
                     sha_ok = True
 
                 if installed and version_ok and sha_ok:
-                    print(
-                        f"\r✓ installed {plugin_id}@{installed_version} "
-                        f"in {elapsed:.1f}s" + " " * 40
-                    )
+                    print(f"\r✓ installed {plugin_id}@{installed_version} in {elapsed:.1f}s" + " " * 40)
                     return 0
 
                 if err and err != last_err:
@@ -160,13 +164,13 @@ async def _watch_install(
                     return 1
                 last_err = err
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: a poll failure is shown and the loop continues
             print(f"\r! poll error: {exc}" + " " * 40)
 
         await asyncio.sleep(1.0)
 
 
-async def _cmd_install(args, client: APIClient, device_id: Optional[str]) -> int:
+async def _cmd_install(args: argparse.Namespace, client: APIClient, device_id: str | None) -> int:
     if not device_id:
         print(
             "error: no device_id — run the agent once or pass --device",
@@ -179,8 +183,7 @@ async def _cmd_install(args, client: APIClient, device_id: Optional[str]) -> int
 
     if spec_version and flag_version and spec_version != flag_version:
         print(
-            f"error: version specified twice and they disagree "
-            f"(@{spec_version} vs --version {flag_version})",
+            f"error: version specified twice and they disagree (@{spec_version} vs --version {flag_version})",
             file=sys.stderr,
         )
         return 2
@@ -200,14 +203,9 @@ async def _cmd_install(args, client: APIClient, device_id: Optional[str]) -> int
             None,
         )
         versions = (idx_entry or {}).get("versions", {})
-        vinfo = (
-            versions.get(version) if version
-            else versions.get((idx_entry or {}).get("latest"))
-        ) or {}
-        target_shas = {
-            s for s in (vinfo.get("sha256") or {}).values() if s
-        }
-    except Exception as exc:
+        vinfo = (versions.get(version) if version else versions.get((idx_entry or {}).get("latest"))) or {}
+        target_shas = {s for s in (vinfo.get("sha256") or {}).values() if s}
+    except Exception as exc:  # noqa: BLE001 - the registry index is optional; warn and continue
         print(
             f"  warning: could not fetch registry index: {exc}",
             file=sys.stderr,
@@ -222,22 +220,16 @@ async def _cmd_install(args, client: APIClient, device_id: Optional[str]) -> int
     if version and not force:
         current = await client.list_installed(device_id)
         entry = next(
-            (p for p in current.get("plugins", [])
-             if p.get("plugin_id") == pid),
+            (p for p in current.get("plugins", []) if p.get("plugin_id") == pid),
             None,
         )
-        if (
-            entry
-            and entry.get("is_installed")
-            and entry.get("version") == version
-        ):
+        if entry and entry.get("is_installed") and entry.get("version") == version:
             local_sha = entry.get("artifact_sha256")
 
             if target_shas and local_sha is not None:
                 if local_sha in target_shas:
                     print(
-                        f"✓ {pid}@{version} is already installed "
-                        f"and up-to-date on {device_id}",
+                        f"✓ {pid}@{version} is already installed and up-to-date on {device_id}",
                         file=sys.stderr,
                     )
                     return 0
@@ -251,15 +243,9 @@ async def _cmd_install(args, client: APIClient, device_id: Optional[str]) -> int
                     file=sys.stderr,
                 )
             else:
-                reason = (
-                    "installed sha not recorded"
-                    if local_sha is None
-                    else "no sha advertised in registry"
-                )
+                reason = "installed sha not recorded" if local_sha is None else "no sha advertised in registry"
                 print(
-                    f"✓ {pid}@{version} is already installed on "
-                    f"{device_id}\n"
-                    f"  ({reason}; use --force to reinstall)",
+                    f"✓ {pid}@{version} is already installed on {device_id}\n  ({reason}; use --force to reinstall)",
                     file=sys.stderr,
                 )
                 return 0
@@ -271,12 +257,12 @@ async def _cmd_install(args, client: APIClient, device_id: Optional[str]) -> int
     if args.json and (args.no_wait or not op_id):
         _print_json(data)
         return 0
-    if not op_id:                       # an older backend without operations: the legacy poll
+    if not op_id:  # an older backend without operations: the legacy poll
         print(f"Install requested: {target}", file=sys.stderr)
         return await _watch_install(client, device_id, pid, version=version, target_shas=target_shas)
     if args.no_wait:
         print(f"Install requested: {target} on {device_id}\noperation {op_id}")
-        dim(f"Follow it: pai-device operations --active")
+        dim("Follow it: pai-device operations --active")
         return 0
     print(f"Installing {target} on {device_id} …")
     code = await follow_operation(client, op_id, label=f"installing {target}", timeout=args.timeout)
@@ -284,19 +270,20 @@ async def _cmd_install(args, client: APIClient, device_id: Optional[str]) -> int
         _print_json(await client.get_operation(op_id))
     return code
 
-async def _cmd_enable(args, client: APIClient, device_id: Optional[str]) -> int:
+
+async def _cmd_enable(args: argparse.Namespace, client: APIClient, device_id: str | None) -> int:
     data = await client.enable_plugin(args.plugin_id, device_id)
     _print_json(data)
     return 0
 
 
-async def _cmd_disable(args, client: APIClient, device_id: Optional[str]) -> int:
+async def _cmd_disable(args: argparse.Namespace, client: APIClient, device_id: str | None) -> int:
     data = await client.disable_plugin(args.plugin_id, device_id)
     _print_json(data)
     return 0
 
 
-async def _cmd_status(args, client: APIClient, device_id: Optional[str]) -> int:
+async def _cmd_status(args: argparse.Namespace, client: APIClient, device_id: str | None) -> int:
     if not device_id:
         print(
             "error: no device_id — run the agent once or pass --device",
@@ -318,44 +305,43 @@ async def _cmd_status(args, client: APIClient, device_id: Optional[str]) -> int:
         )
         for p in plugins
     ]
-    _print_table(
-        rows, ["PLUGIN", "VERSION", "INSTALLED", "ENABLED", "LAST ERROR"]
-    )
+    _print_table(rows, ["PLUGIN", "VERSION", "INSTALLED", "ENABLED", "LAST ERROR"])
     return 0
 
 
-async def _cmd_registry(args, client: APIClient) -> int:
+async def _cmd_registry(args: argparse.Namespace, client: APIClient) -> int:
     data = await client.fetch_index()
     if args.json:
         _print_json(data)
         return 0
     rows = []
     for p in data.get("plugins", []):
-        rows.append((
-            p.get("id"),
-            p.get("name"),
-            p.get("latest"),
-            ", ".join((p.get("versions") or {}).keys()),
-        ))
+        rows.append(
+            (
+                p.get("id"),
+                p.get("name"),
+                p.get("latest"),
+                ", ".join((p.get("versions") or {}).keys()),
+            )
+        )
     _print_table(rows, ["ID", "NAME", "LATEST", "VERSIONS"])
     return 0
 
 
-async def _cmd_catalog(args, client: APIClient) -> int:
+async def _cmd_catalog(args: argparse.Namespace, client: APIClient) -> int:
     data = await client.get_catalog(args.platform, args.architecture)
     _print_json(data)
     return 0
 
 
-async def _cmd_system(args, client: APIClient) -> int:
+async def _cmd_system(args: argparse.Namespace, client: APIClient) -> int:
     _print_json(await client.plugin_system_status())
     return 0
 
 
-async def _cmd_installed(args, client: APIClient, device_id: Optional[str]) -> int:
+async def _cmd_installed(args: argparse.Namespace, client: APIClient, device_id: str | None) -> int:
     if not device_id:
-        print("error: no device_id — run the agent once or pass --device",
-              file=sys.stderr)
+        print("error: no device_id — run the agent once or pass --device", file=sys.stderr)
         return 1
     data = await client.list_installed(device_id)
     if args.json:
@@ -367,7 +353,7 @@ async def _cmd_installed(args, client: APIClient, device_id: Optional[str]) -> i
 
     if not installed:
         print(f"No plugins installed on device {device_id}.")
-        print(f"Available catalog:  pai-device list")
+        print("Available catalog:  pai-device list")
         return 0
 
     rows = [
@@ -387,9 +373,7 @@ async def _cmd_installed(args, client: APIClient, device_id: Optional[str]) -> i
     return 0
 
 
-async def _cmd_invoke(
-    args, client: APIClient, device_id: Optional[str]
-) -> int:
+async def _cmd_invoke(args: argparse.Namespace, client: APIClient, device_id: str | None) -> int:
     if not device_id:
         print(
             "error: no device_id — run the agent once or pass --device",
@@ -420,8 +404,11 @@ async def _cmd_invoke(
         if args.json and not args.approve:
             _print_json(resp)
             return 3
-        print_confirmation(resp.get("confirmation") or {"capability": args.capability},
-                           task_id=None if args.approve else task_id, out=print)
+        print_confirmation(
+            resp.get("confirmation") or {"capability": args.capability},
+            task_id=None if args.approve else task_id,
+            out=print,
+        )
         if not args.approve:
             dim("Not approved: nothing ran. Re-run with --approve, or approve it in the PAI app.")
             return 3
@@ -443,8 +430,7 @@ async def _cmd_invoke(
         return 0
 
     result = resp.get("result")
-    error = (resp.get("error") or (result.get("error") if isinstance(result, dict) else None)
-             or resp.get("status"))
+    error = resp.get("error") or (result.get("error") if isinstance(result, dict) else None) or resp.get("status")
     print(f"✗ {error}", file=sys.stderr)
     if isinstance(result, dict) and result.get("data") is not None:
         _print_json(result["data"])
@@ -465,37 +451,33 @@ async def _watch_uninstall(
         elapsed = time.time() - start
         if elapsed > timeout:
             print(f"\r✗ timed out after {timeout:.0f}s" + " " * 40)
-            print(f"  Check:  pai-device status")
+            print("  Check:  pai-device status")
             return 1
 
         print(
-            f"\r{spinner[i % len(spinner)]} "
-            f"Uninstalling {plugin_id}… {elapsed:5.1f}s",
-            end="", flush=True,
+            f"\r{spinner[i % len(spinner)]} Uninstalling {plugin_id}… {elapsed:5.1f}s",
+            end="",
+            flush=True,
         )
         i += 1
 
         try:
             data = await client.list_installed(device_id)
             entry = next(
-                (p for p in data.get("plugins", [])
-                 if p.get("plugin_id") == plugin_id),
+                (p for p in data.get("plugins", []) if p.get("plugin_id") == plugin_id),
                 None,
             )
             # Uninstalled = row gone, or row present with is_installed=False.
             if entry is None or not entry.get("is_installed"):
-                print(f"\r✓ uninstalled {plugin_id} in {elapsed:.1f}s"
-                      + " " * 40)
+                print(f"\r✓ uninstalled {plugin_id} in {elapsed:.1f}s" + " " * 40)
                 return 0
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: a poll failure is shown and the loop continues
             print(f"\r! poll error: {exc}" + " " * 40)
 
         await asyncio.sleep(1.0)
 
 
-async def _cmd_uninstall(
-    args, client: APIClient, device_id: Optional[str]
-) -> int:
+async def _cmd_uninstall(args: argparse.Namespace, client: APIClient, device_id: str | None) -> int:
     if not device_id:
         print(
             "error: no device_id — run the agent once or pass --device",
@@ -508,7 +490,7 @@ async def _cmd_uninstall(
     if args.json and (args.no_wait or not op_id):
         _print_json(data)
         return 0
-    if not op_id:                       # an older backend without operations
+    if not op_id:  # an older backend without operations
         return await _watch_uninstall(client, device_id, args.plugin_id)
     if args.no_wait:
         print(f"Uninstall requested: {args.plugin_id} on {device_id}\noperation {op_id}")
@@ -519,12 +501,17 @@ async def _cmd_uninstall(
         _print_json(await client.get_operation(op_id))
     return code
 
+
 # ---------------------------------------------------------------------------
 # Dispatch
 # ---------------------------------------------------------------------------
 
+
 async def _dispatch(
-    args, client: APIClient, device_id: Optional[str], config: Optional[DeviceConfig] = None,
+    args: argparse.Namespace,
+    client: APIClient,
+    device_id: str | None,
+    config: DeviceConfig | None = None,
 ) -> int:
     cmd = args.command
     handler = MODULE_COMMANDS.get(cmd)
@@ -563,10 +550,12 @@ def _print_http_error(exc: httpx.HTTPStatusError) -> None:
     """The server's own words: ``✗ message`` plus a dim ``(HTTP 403 code)`` line."""
     message, code = error_text(exc)
     print(f"✗ {message}", file=sys.stderr)
-    dim(f"  (HTTP {exc.response.status_code}{' ' + code if code else ''} on {exc.request.method} {exc.request.url.path})")
+    dim(
+        f"  (HTTP {exc.response.status_code}{' ' + code if code else ''} on {exc.request.method} {exc.request.url.path})"
+    )
 
 
-async def _amain(args) -> int:
+async def _amain(args: argparse.Namespace) -> int:
     try:
         config = DeviceConfig.from_env()
     except RuntimeError as exc:
@@ -576,7 +565,7 @@ async def _amain(args) -> int:
     client = APIClient(config.api_base, config.email, config.password)
     try:
         await client.login()
-        client.device_id = _read_device_id(config)      # THIS device: acting on another one is remote
+        client.device_id = _read_device_id(config)  # THIS device: acting on another one is remote
         device_id = args.device or client.device_id
         return await _dispatch(args, client, device_id, config)
     except httpx.HTTPStatusError as exc:
@@ -585,7 +574,7 @@ async def _amain(args) -> int:
     except httpx.TransportError as exc:
         print(f"✗ can't reach the backend at {config.api_base}: {exc}", file=sys.stderr)
         return 1
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - command boundary: report the error and exit 1
         print(f"error: {exc}", file=sys.stderr)
         return 1
     finally:
@@ -596,6 +585,7 @@ async def _amain(args) -> int:
 # Argument parser
 # ---------------------------------------------------------------------------
 
+
 def _build_parser() -> argparse.ArgumentParser:
     # Shared options that should be accepted after any subcommand.
     common = argparse.ArgumentParser(add_help=False)
@@ -604,39 +594,46 @@ def _build_parser() -> argparse.ArgumentParser:
         help="device_id (defaults to ~/.pai/state/device_id)",
     )
     common.add_argument(
-        "--json", action="store_true", help="emit raw JSON",
+        "--json",
+        action="store_true",
+        help="emit raw JSON",
     )
 
     p = argparse.ArgumentParser(
         prog="pai-device",
         description="PAI on this device: talk to the assistant (chat, voice), manage your plugins and "
-                    "settings, run capabilities, or start the device agent (`pai-device run`).",
+        "settings, run capabilities, or start the device agent (`pai-device run`).",
         epilog="Config comes from the environment: PAI_BACKEND_URL, PAI_SERVER_EMAIL, PAI_SERVER_PASSWORD "
-               "(see `pai-device config show`).",
+        "(see `pai-device config show`).",
     )
     sub = p.add_subparsers(dest="command", required=True, metavar="command")
 
-    sub.add_parser("run", help="start the device agent (same as `pai-server`; "
-                               "accepts --reload --log-dir --verbose-http)")
+    sub.add_parser(
+        "run", help="start the device agent (same as `pai-server`; accepts --reload --log-dir --verbose-http)"
+    )
 
     sp = sub.add_parser(
-        "list", parents=[common],
+        "list",
+        parents=[common],
         help="list plugins visible to this user",
     )
     sp.add_argument("--platform")
     sp.add_argument("--architecture")
 
     sp = sub.add_parser(
-        "show", parents=[common], help="show one plugin's full metadata",
+        "show",
+        parents=[common],
+        help="show one plugin's full metadata",
     )
     sp.add_argument("plugin_id")
 
     sp = sub.add_parser(
-        "install", parents=[common],
+        "install",
+        parents=[common],
         help="install a plugin on a device and follow it live (stages + clear errors)",
-        description="Installing on ANOTHER device needs that device's \"Allow remote plugin install\" switch "
-                    "(pai-device remote-access). Without --no-wait the command follows the install until it "
-                    "finishes and exits non-zero if it fails.",
+        description='Installing on ANOTHER device needs that device\'s "Allow remote plugin install" switch '
+        "(pai-device remote-access). Without --no-wait the command follows the install until it "
+        "finishes and exits non-zero if it fails.",
     )
     sp.add_argument(
         "plugin_id",
@@ -647,16 +644,18 @@ def _build_parser() -> argparse.ArgumentParser:
         help="pin a specific version (alternative to @version syntax)",
     )
     sp.add_argument(
-        "--force", action="store_true",
+        "--force",
+        action="store_true",
         help="skip the 'already installed' pre-check and force a reinstall "
-            "(needed when you've edited the artifact without bumping the version)",
+        "(needed when you've edited the artifact without bumping the version)",
     )
     sp.add_argument("--no-wait", action="store_true", help="only request it; print the operation id")
     sp.add_argument("--timeout", type=float, default=600.0, help="stop following after this many seconds")
-    sp.add_argument("--watch", action="store_true", help=argparse.SUPPRESS)      # old flag: following is the default
+    sp.add_argument("--watch", action="store_true", help=argparse.SUPPRESS)  # old flag: following is the default
 
     sp = sub.add_parser(
-        "uninstall", parents=[common],
+        "uninstall",
+        parents=[common],
         help="remove a plugin from a device and follow it live",
     )
     sp.add_argument("plugin_id")
@@ -665,78 +664,106 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--watch", action="store_true", help=argparse.SUPPRESS)
 
     sp = sub.add_parser(
-        "enable", parents=[common],
+        "enable",
+        parents=[common],
         help="enable a plugin for this user (+ device if --device given)",
     )
     sp.add_argument("plugin_id")
 
     sp = sub.add_parser(
-        "disable", parents=[common],
+        "disable",
+        parents=[common],
         help="disable a plugin for this user (+ device if --device given)",
     )
     sp.add_argument("plugin_id")
 
     sub.add_parser(
-        "status", parents=[common],
+        "status",
+        parents=[common],
         help="list plugins installed on the device",
     )
 
     sub.add_parser(
-        "registry", parents=[common],
+        "registry",
+        parents=[common],
         help="show the backend's plugin registry index",
     )
 
     sp = sub.add_parser(
-        "catalog", parents=[common],
+        "catalog",
+        parents=[common],
         help="catalog of installable plugins for a platform",
     )
     sp.add_argument("--platform", default="linux")
     sp.add_argument("--architecture", default="x86_64")
 
     sub.add_parser(
-        "system", parents=[common], help="plugin manager status",
+        "system",
+        parents=[common],
+        help="plugin manager status",
     )
 
     sub.add_parser(
-        "installed", parents=[common],
+        "installed",
+        parents=[common],
         help="list plugins actually installed on the device",
     )
 
     sp = sub.add_parser(
-        "invoke", parents=[common],
+        "invoke",
+        parents=[common],
         help="run a capability on a device and wait for the result",
         description="Goes through the real pipeline (authorization, confirmation, audit). Running on ANOTHER "
-                    "device needs its \"Allow remote plugin use\" switch. An action that needs approval is "
-                    "shown to you and does NOT run unless you pass --approve (or approve it in the app).",
+        'device needs its "Allow remote plugin use" switch. An action that needs approval is '
+        "shown to you and does NOT run unless you pass --approve (or approve it in the app).",
     )
     sp.add_argument(
         "capability",
         help="capability id, e.g. browser.navigate or camera.capture",
     )
-    sp.add_argument("--param", "-P", action="append", metavar="KEY=VALUE",
-                    help="a parameter (repeatable); values like 3, true, [1,2] are typed, the rest are text")
     sp.add_argument(
-        "--json-params", "--params", "-p", dest="json_params", default=None, metavar="JSON",
+        "--param",
+        "-P",
+        action="append",
+        metavar="KEY=VALUE",
+        help="a parameter (repeatable); values like 3, true, [1,2] are typed, the rest are text",
+    )
+    sp.add_argument(
+        "--json-params",
+        "--params",
+        "-p",
+        dest="json_params",
+        default=None,
+        metavar="JSON",
         help="parameters as a JSON object; '@file.json' reads a file; with no parameters at all, JSON on stdin is used",
     )
     sp.add_argument(
-        "--timeout", type=float, default=60.0,
+        "--timeout",
+        type=float,
+        default=60.0,
         help="seconds to wait for the plugin result (default: 60)",
     )
-    sp.add_argument("--approve", action="store_true",
-                    help="if the action needs confirmation, approve it (you have just seen what it will do)")
-    sp.add_argument("--scope", choices=["once", "session", "always"], default="once",
-                    help="how long an --approve lasts (the server limits what is allowed)")
+    sp.add_argument(
+        "--approve",
+        action="store_true",
+        help="if the action needs confirmation, approve it (you have just seen what it will do)",
+    )
+    sp.add_argument(
+        "--scope",
+        choices=["once", "session", "always"],
+        default="once",
+        help="how long an --approve lasts (the server limits what is allowed)",
+    )
 
     for module in (cli_settings, chatcli, voicecli, cli_index):
         module.register(sub, common)
     return p
 
 
-def main(argv: Optional[List[str]] = None) -> int:
-    parser = _build_parser()                 # build once
-    argcomplete.autocomplete(parser)         # arm completion on the same object
-    args = parser.parse_args(argv)           # then parse
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()  # build once
+    argcomplete.autocomplete(parser)  # arm completion on the same object
+    args = parser.parse_args(argv)  # then parse
     if args.command == "run":
         return _run_agent([])
     try:
@@ -749,18 +776,20 @@ def main(argv: Optional[List[str]] = None) -> int:
 AGENT_FLAGS = ("--reload", "--log-dir", "--verbose-http")
 
 
-def _run_agent(rest: List[str]) -> int:
+def _run_agent(rest: list[str]) -> int:
     from ._entry import main as agent_main
+
     sys.argv = ["pai-device", *rest]
     return agent_main()
 
 
-def entry(argv: Optional[List[str]] = None) -> int:
+def entry(argv: list[str] | None = None) -> int:
     """The ``pai-device`` command: the CLI, or the agent when started the old way (no arguments,
     ``run``, or the agent's own flags), so existing service files keep working."""
     args = list(sys.argv[1:] if argv is None else argv)
-    if args and args[0] == "update":                       # offline-capable: no login needed
+    if args and args[0] == "update":  # offline-capable: no login needed
         from .updater import cli as update_cli
+
         return update_cli(args[1:])
     if not args or args[0] == "run" or args[0].startswith(AGENT_FLAGS):
         return _run_agent(args[1:] if args and args[0] == "run" else args)

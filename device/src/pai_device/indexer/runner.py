@@ -3,25 +3,32 @@
 One :meth:`DocumentIndexer.run_once` = walk (in a low-priority thread), upload only what changed, remove what
 went away or is no longer allowed, then update the local state. ``indexDocuments`` off = clear everything.
 """
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 from collections import Counter
+from collections.abc import Awaitable, Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional
+from typing import Any
 
 import httpx
 
 from ..path_policy import is_within
-from .extract import PDF_INSTALL_HINT, pdf_available
+from .extract import PDF_INSTALL_HINT
 from .scanner import Item, Scanner
 from .state import Entry, IndexState
 
 logger = logging.getLogger(__name__)
+
+HTTP_CONFLICT = 409
+HTTP_TOO_MANY_REQUESTS = 429
+HTTP_SERVER_ERROR = 500
 
 BATCH_CHUNKS = 400
 REMOVE_BATCH = 200
@@ -37,11 +44,11 @@ class IndexStopped(Exception):
         self.code, self.message = code, message
 
 
-def enabled(values: Optional[Mapping[str, Any]]) -> bool:
+def enabled(values: Mapping[str, Any] | None) -> bool:
     return bool(values) and values.get("indexDocuments") is True
 
 
-def policy_changed(old: Optional[Mapping[str, Any]], new: Optional[Mapping[str, Any]]) -> bool:
+def policy_changed(old: Mapping[str, Any] | None, new: Mapping[str, Any] | None) -> bool:
     old, new = old or {}, new or {}
     return any(old.get(k) != new.get(k) for k in POLICY_KEYS)
 
@@ -56,28 +63,26 @@ class Report:
     files_removed: int = 0
     truncated: int = 0
     skipped: Counter = field(default_factory=Counter)
-    errors: List[str] = field(default_factory=list)
-    stopped: Optional[str] = None            # code of the reason the run ended early
+    errors: list[str] = field(default_factory=list)
+    stopped: str | None = None  # code of the reason the run ended early
     message: str = ""
     hint: str = ""
 
-    def as_dict(self) -> Dict[str, Any]:
+    def as_dict(self) -> dict[str, Any]:
         d = dict(self.__dict__)
         d["skipped"] = dict(self.skipped)
         return d
 
 
 def _lower_priority() -> None:
-    try:
+    with contextlib.suppress(Exception):  # best effort: not every platform has os.nice
         os.nice(10)
-    except Exception:
-        pass
 
 
 def _detail_code(exc: httpx.HTTPStatusError) -> tuple[str, str]:
     try:
         d = exc.response.json().get("detail")
-    except Exception:
+    except Exception:  # noqa: BLE001 - any non-JSON error body just has no detail
         d = None
     if isinstance(d, dict):
         return str(d.get("code") or ""), str(d.get("message") or "")
@@ -85,9 +90,16 @@ def _detail_code(exc: httpx.HTTPStatusError) -> tuple[str, str]:
 
 
 class DocumentIndexer:
-    def __init__(self, api: Any, device_id: str, state_dir: Path, *,
-                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-                 per_file_seconds: float = 60.0, yield_seconds: float = 0.02) -> None:
+    def __init__(
+        self,
+        api: Any,
+        device_id: str,
+        state_dir: Path,
+        *,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        per_file_seconds: float = 60.0,
+        yield_seconds: float = 0.02,
+    ) -> None:
         self.api, self.device_id = api, device_id
         self.state = IndexState(state_dir)
         self._sleep = sleep
@@ -104,9 +116,9 @@ class DocumentIndexer:
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
                 code, message = _detail_code(exc)
-                if status == 409 and code == "indexing_off":
+                if status == HTTP_CONFLICT and code == "indexing_off":
                     raise IndexStopped("indexing_off", message or "Indexing is off for this device") from exc
-                if status == 429 or status >= 500:
+                if status == HTTP_TOO_MANY_REQUESTS or status >= HTTP_SERVER_ERROR:
                     if attempt < len(RETRY_DELAYS):
                         try:
                             wait = float(exc.response.headers.get("retry-after", ""))
@@ -115,29 +127,32 @@ class DocumentIndexer:
                         await self._sleep(min(max(wait, RETRY_DELAYS[attempt]), 60.0))
                         continue
                     raise IndexStopped("server_busy", f"The server kept answering {status}; will retry later") from exc
-                raise IndexStopped(code or f"http_{status}", message or f"The server refused the request ({status})") from exc
+                raise IndexStopped(
+                    code or f"http_{status}", message or f"The server refused the request ({status})"
+                ) from exc
             except (httpx.TransportError, OSError) as exc:
                 if attempt < len(RETRY_DELAYS):
                     await self._sleep(RETRY_DELAYS[attempt])
                     continue
                 raise IndexStopped("offline", f"The server is not reachable ({type(exc).__name__})") from exc
-        raise IndexStopped("server_busy", "gave up")                   # pragma: no cover
+        raise IndexStopped("server_busy", "gave up")  # pragma: no cover
 
-    async def server_files(self) -> Dict[str, Dict[str, Any]]:
+    async def server_files(self) -> dict[str, dict[str, Any]]:
         data = await self._call("GET", "/documents/files", params={"device_id": self.device_id})
         files = (data or {}).get("files") or {}
         return files if isinstance(files, dict) else {}
 
-    async def server_status(self) -> Dict[str, Any]:
+    async def server_status(self) -> dict[str, Any]:
         return await self._call("GET", "/documents/status", params={"device_id": self.device_id}) or {}
 
-    async def _remove(self, paths: Optional[List[str]] = None) -> None:
+    async def _remove(self, paths: list[str] | None = None) -> None:
         if paths is None:
             await self._call("POST", "/documents/remove", json={"device_id": self.device_id})
             return
         for i in range(0, len(paths), REMOVE_BATCH):
-            await self._call("POST", "/documents/remove",
-                             json={"device_id": self.device_id, "paths": paths[i:i + REMOVE_BATCH]})
+            await self._call(
+                "POST", "/documents/remove", json={"device_id": self.device_id, "paths": paths[i : i + REMOVE_BATCH]}
+            )
 
     # -- clearing ---------------------------------------------------------------------------------
     async def clear(self) -> None:
@@ -146,8 +161,13 @@ class DocumentIndexer:
             await self._remove(None)
             self.state.clear()
 
-    async def apply(self, values: Optional[Mapping[str, Any]], *, progress: Optional[Callable[[Report], None]] = None,
-                    force_clear: bool = False) -> Report:
+    async def apply(
+        self,
+        values: Mapping[str, Any] | None,
+        *,
+        progress: Callable[[Report], None] | None = None,
+        force_clear: bool = False,
+    ) -> Report:
         """The one entry point for the agent: index when enabled, otherwise remove what was indexed."""
         if enabled(values):
             return await self.run_once(dict(values or {}), progress=progress)
@@ -161,7 +181,7 @@ class DocumentIndexer:
         return report
 
     # -- the run ----------------------------------------------------------------------------------
-    async def run_once(self, values: Dict[str, Any], *, progress: Optional[Callable[[Report], None]] = None) -> Report:
+    async def run_once(self, values: dict[str, Any], *, progress: Callable[[Report], None] | None = None) -> Report:
         async with self._lock:
             report = Report()
             try:
@@ -173,12 +193,12 @@ class DocumentIndexer:
                 logger.warning("Document indexing stopped (%s): %s", exc.code, exc.message)
             return report
 
-    async def _run(self, values: Dict[str, Any], report: Report, progress: Callable[[Report], None]) -> None:
+    async def _run(self, values: dict[str, Any], report: Report, progress: Callable[[Report], None]) -> None:
         server = await self.server_files()
         local = self.state.all()
         scanner = Scanner(values, local, server, per_file_seconds=self._per_file_seconds)
         eligible: set = set()
-        pending: List[Item] = []
+        pending: list[Item] = []
         pending_chunks = 0
         loop = asyncio.get_running_loop()
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pai-index", initializer=_lower_priority)
@@ -203,7 +223,7 @@ class DocumentIndexer:
                     eligible.add(item.path)
                     report.skipped["empty"] += 1
                     self.state.put(item.path, Entry(item.mtime, item.size, "", 0))
-                    if item.path in server:                    # it had text once, it has none now
+                    if item.path in server:  # it had text once, it has none now
                         await self._remove([item.path])
                 else:
                     eligible.add(item.path)
@@ -232,17 +252,25 @@ class DocumentIndexer:
             report.files_removed = len(gone)
         progress(report)
 
-    async def _flush(self, batch: List[Item], report: Report) -> None:
+    async def _flush(self, batch: list[Item], report: Report) -> None:
         small = [i for i in batch if len(i.chunks) <= BATCH_CHUNKS]
         if small:
-            body = {"device_id": self.device_id,
-                    "files": [{"path": i.path, "mtime": i.mtime, "size": i.size, "chunks": i.chunks} for i in small]}
+            body = {
+                "device_id": self.device_id,
+                "files": [{"path": i.path, "mtime": i.mtime, "size": i.size, "chunks": i.chunks} for i in small],
+            }
             await self._call("POST", "/documents/index", json=body)
         for i in batch:
             # A file longer than one request goes in parts: the first replaces, the others append (`start`). The local
             # state is written only after the last part, so an interrupted file is sent again from the start.
             for at in range(0, len(i.chunks), BATCH_CHUNKS) if len(i.chunks) > BATCH_CHUNKS else ():
-                part = {"path": i.path, "mtime": i.mtime, "size": i.size, "chunks": i.chunks[at:at + BATCH_CHUNKS], "start": at}
+                part = {
+                    "path": i.path,
+                    "mtime": i.mtime,
+                    "size": i.size,
+                    "chunks": i.chunks[at : at + BATCH_CHUNKS],
+                    "start": at,
+                }
                 await self._call("POST", "/documents/index", json={"device_id": self.device_id, "files": [part]})
         for i in batch:
             self.state.put(i.path, Entry(i.mtime, i.size, i.digest, len(i.chunks)))

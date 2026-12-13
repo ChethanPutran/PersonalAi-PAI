@@ -7,22 +7,22 @@ an exclusive lock on ``<state_dir>/agent.lock`` before it starts and refuses to 
 The lock is an OS advisory lock (``flock``): it is released when the process dies, however it dies, so a
 crash never leaves a stale lock. Platforms without ``fcntl`` (Windows) skip the check.
 """
+
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Optional
 
 try:
     import fcntl
-except ImportError:          # Windows: no flock; the check is skipped
-    fcntl = None             # type: ignore[assignment]
+except ImportError:  # Windows: no flock; the check is skipped
+    fcntl = None  # type: ignore[assignment]
 
 LOCK_NAME = "agent.lock"
 
 
 class AgentAlreadyRunning(RuntimeError):
-    def __init__(self, lock_path: Path, pid: Optional[int]):
+    def __init__(self, lock_path: Path, pid: int | None) -> None:
         self.lock_path = lock_path
         self.pid = pid
         who = f" (pid {pid})" if pid else ""
@@ -30,17 +30,18 @@ class AgentAlreadyRunning(RuntimeError):
             f"another pai-device agent{who} is already running for this device "
             f"(state dir {lock_path.parent}). Starting a second one would disconnect the first. "
             "Use `pai-device <command>` (for example `pai-device installed`) to inspect or manage "
-            "this device, or stop the running agent first.")
+            "this device, or stop the running agent first."
+        )
 
 
 class InstanceLock:
     """Hold for the lifetime of the agent: ``with InstanceLock(state_dir): ...``."""
 
-    def __init__(self, state_dir: Path):
+    def __init__(self, state_dir: Path) -> None:
         self.path = Path(state_dir) / LOCK_NAME
-        self._fd: Optional[int] = None
+        self._fd: int | None = None
 
-    def acquire(self) -> "InstanceLock":
+    def acquire(self) -> InstanceLock:
         if fcntl is None:
             return self
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,18 +60,18 @@ class InstanceLock:
     def release(self) -> None:
         if self._fd is not None:
             try:
-                os.close(self._fd)       # closing drops the flock
+                os.close(self._fd)  # closing drops the flock
             finally:
                 self._fd = None
 
-    def __enter__(self) -> "InstanceLock":
+    def __enter__(self) -> InstanceLock:
         return self.acquire()
 
-    def __exit__(self, *exc) -> None:
+    def __exit__(self, *exc: object) -> None:
         self.release()
 
 
-def _read_pid(fd: int) -> Optional[int]:
+def _read_pid(fd: int) -> int | None:
     try:
         raw = os.pread(fd, 32, 0).decode().strip()
         return int(raw) if raw else None

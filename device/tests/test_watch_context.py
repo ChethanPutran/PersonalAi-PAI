@@ -1,4 +1,5 @@
 """Failure context on the device: opt-in, same folder rules and redaction as a channel, bounded, sent once."""
+
 import asyncio
 
 import pytest
@@ -8,23 +9,35 @@ from pai_device.watch.checks import SpecError
 from pai_device.watch.context import capture_failure_context
 
 NOW = 1_700_000_000.0
-ALLOW = lambda p: None                                                    # noqa: E731
+ALLOW = lambda p: None  # noqa: E731
 
 
 def test_the_spec_is_off_by_default_and_needs_a_log_and_sane_bounds():
     assert validate_spec({"interval_seconds": 30, "log": {"path": "/a.log"}}).context_lines == 0
-    assert validate_spec({"interval_seconds": 30, "log": {"path": "/a.log"}, "context_on_failure": True,
-                          "context_lines": 7}).context_lines == 7
-    assert validate_spec({"interval_seconds": 30, "log": {"path": "/a.log"}, "context_on_failure": True}).context_lines == 20
-    for bad in ({"process": {"pid": 3}, "context_on_failure": True},
-                {"log": {"path": "/a.log"}, "context_on_failure": True, "context_lines": 0},
-                {"log": {"path": "/a.log"}, "context_on_failure": True, "context_lines": 51},
-                {"log": {"path": "/a.log"}, "context_on_failure": True, "context_lines": True},
-                {"log": {"path": "/a.log"}, "context_on_failure": True, "context_lines": "9"}):
+    assert (
+        validate_spec(
+            {"interval_seconds": 30, "log": {"path": "/a.log"}, "context_on_failure": True, "context_lines": 7}
+        ).context_lines
+        == 7
+    )
+    assert (
+        validate_spec({"interval_seconds": 30, "log": {"path": "/a.log"}, "context_on_failure": True}).context_lines
+        == 20
+    )
+    for bad in (
+        {"process": {"pid": 3}, "context_on_failure": True},
+        {"log": {"path": "/a.log"}, "context_on_failure": True, "context_lines": 0},
+        {"log": {"path": "/a.log"}, "context_on_failure": True, "context_lines": 51},
+        {"log": {"path": "/a.log"}, "context_on_failure": True, "context_lines": True},
+        {"log": {"path": "/a.log"}, "context_on_failure": True, "context_lines": "9"},
+    ):
         with pytest.raises(SpecError):
             validate_spec({"interval_seconds": 30, **bad})
     # "yes" is not "true": only a real boolean turns it on
-    assert validate_spec({"interval_seconds": 30, "log": {"path": "/a.log"}, "context_on_failure": "yes"}).context_lines == 0
+    assert (
+        validate_spec({"interval_seconds": 30, "log": {"path": "/a.log"}, "context_on_failure": "yes"}).context_lines
+        == 0
+    )
 
 
 def test_the_last_lines_are_returned_oldest_first(tmp_path):
@@ -36,8 +49,10 @@ def test_the_last_lines_are_returned_oldest_first(tmp_path):
 
 def test_secrets_are_redacted_before_the_lines_leave(tmp_path):
     log = tmp_path / "t.log"
-    log.write_text("starting\napi_key=sk-abcdefghijklmnopqrstuvwxyz\nAuthorization: Bearer abcdefghijklmnop\n"
-                   "my internal id ACME-12345\nTraceback (most recent call last)\n")
+    log.write_text(
+        "starting\napi_key=sk-abcdefghijklmnopqrstuvwxyz\nAuthorization: Bearer abcdefghijklmnop\n"
+        "my internal id ACME-12345\nTraceback (most recent call last)\n"
+    )
     out = capture_failure_context(str(log), 10, refusal=ALLOW, device_patterns=[r"ACME-\d+"])
     text = "\n".join(out["lines"])
     assert "sk-abcdef" not in text and "abcdefghijklmnop" not in text and "ACME-12345" not in text
@@ -78,11 +93,11 @@ def test_missing_file_is_a_note(tmp_path):
 
 def test_size_caps_hold(tmp_path):
     log = tmp_path / "t.log"
-    log.write_text("".join(("%02d" % i) + " y" * 4500 + "\n" for i in range(50)))
+    log.write_text("".join(f"{i:02d}" + " y" * 4500 + "\n" for i in range(50)))
     out = capture_failure_context(str(log), 50, refusal=ALLOW, device_patterns=None)["lines"]
-    assert all(len(l.encode()) <= 4096 for l in out)
-    assert sum(len(l.encode()) for l in out) <= 16 * 1024
-    assert out[-1].startswith("49")                                       # the newest lines win
+    assert all(len(ln.encode()) <= 4096 for ln in out)
+    assert sum(len(ln.encode()) for ln in out) <= 16 * 1024
+    assert out[-1].startswith("49")  # the newest lines win
 
 
 async def run_failure(tmp_path, spec_extra, *, refusal=ALLOW, patterns=None, with_rules=True):
@@ -97,10 +112,10 @@ async def run_failure(tmp_path, spec_extra, *, refusal=ALLOW, patterns=None, wit
     r = WatchRunner(send, ALLOW, clock=lambda: NOW, **kw)
     spec = {"interval_seconds": 30, "log": {"path": str(log), "error_patterns": ["BOOM"]}, **spec_extra}
     r.set_watches([{"id": "w", "spec": spec}])
-    await asyncio.sleep(0.05)                                             # first look: history only
+    await asyncio.sleep(0.05)  # first look: history only
     log.write_text("step 1\nstep 2\nstep 3 token=hunter2hunter2\nBOOM crashed\n")
     await r.check_once("w")
-    await r.check_once("w")                                               # repeated final report
+    await r.check_once("w")  # repeated final report
     await r.shutdown()
     return sent
 
@@ -125,12 +140,12 @@ async def test_without_the_switch_nothing_beyond_the_matched_line_is_sent(tmp_pa
 @pytest.mark.asyncio
 async def test_a_runner_with_no_rules_refuses_instead_of_guessing(tmp_path):
     sent = await run_failure(tmp_path, {"context_on_failure": True}, with_rules=False)
-    ctx = [f for f in sent if f.get("condition") == "error"][0]["context"]
+    ctx = next(f for f in sent if f.get("condition") == "error")["context"]
     assert "lines" not in ctx and ctx["note"].startswith("not saved")
 
 
 @pytest.mark.asyncio
 async def test_a_refused_folder_sends_a_note(tmp_path):
     sent = await run_failure(tmp_path, {"context_on_failure": True}, refusal=lambda p: "no folder is allowed")
-    ctx = [f for f in sent if f.get("condition") == "error"][0]["context"]
+    ctx = next(f for f in sent if f.get("condition") == "error")["context"]
     assert ctx == {"note": "not saved: no folder is allowed"}

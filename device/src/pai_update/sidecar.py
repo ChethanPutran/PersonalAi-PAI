@@ -10,6 +10,7 @@ The backend inside a container must not replace itself, so a separate small cont
 It needs the Docker socket, which is root-equivalent on the host: it is an opt-in compose profile and it only ever
 pulls digests that a trusted key signed. Configuration is by environment (see deploy/gcp/docker-compose.yml).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -19,8 +20,8 @@ import logging
 import os
 import signal
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import List, Optional, Sequence
 
 from .installers.docker import DockerInstaller
 from .manager import UpdateManager
@@ -29,10 +30,12 @@ from .source import HttpSource
 from .state import StateStore
 from .versioning import Channel
 
+_ADOPT_ARGS = 2  # `adopt` takes two extra arguments
+
 logger = logging.getLogger("pai_updater")
 
 
-def _env(name: str, default: Optional[str] = None) -> str:
+def _env(name: str, default: str | None = None) -> str:
     value = os.environ.get(name, default)
     if value is None or value == "":
         raise SystemExit(f"{name} is required")
@@ -46,7 +49,10 @@ def build_manager() -> tuple[UpdateManager, DockerInstaller]:
         channel=Channel(os.environ.get("PAI_UPDATE_CHANNEL", "stable")),
         repository=os.environ.get("PAI_UPDATE_REPOSITORY", "ChethanPutran/PersonalAi-PAI"),
         check_interval_hours=float(os.environ.get("PAI_UPDATE_INTERVAL_HOURS", "6")),
-        components={"backend": ComponentPolicy(auto_install=os.environ.get("PAI_UPDATE_AUTO_INSTALL", "true") == "true")})
+        components={
+            "backend": ComponentPolicy(auto_install=os.environ.get("PAI_UPDATE_AUTO_INSTALL", "true") == "true")
+        },
+    )
     installer = DockerInstaller(
         service=os.environ.get("PAI_UPDATE_SERVICE", "pai"),
         image=_env("PAI_UPDATE_IMAGE"),
@@ -54,12 +60,18 @@ def build_manager() -> tuple[UpdateManager, DockerInstaller]:
         base_env_files=[deploy / ".env"] if (deploy / ".env").exists() else [],
         env_file=deploy / ".env.update",
         project_name=os.environ.get("COMPOSE_PROJECT_NAME") or None,
-        health_url=os.environ.get("PAI_UPDATE_HEALTH_URL") or None)
+        health_url=os.environ.get("PAI_UPDATE_HEALTH_URL") or None,
+    )
     manager = UpdateManager(
-        settings=settings, state=StateStore(state_dir / "state.json"),
+        settings=settings,
+        state=StateStore(state_dir / "state.json"),
         source=HttpSource(settings.base_url, allowed_hosts=settings.allowed_hosts),
-        installers={"backend": installer}, platform="docker", arch="any", staging_dir=state_dir / "staging",
-        emit=lambda event, payload: logger.info("%s %s", event, json.dumps(payload, default=str)))
+        installers={"backend": installer},
+        platform="docker",
+        arch="any",
+        staging_dir=state_dir / "staging",
+        emit=lambda event, payload: logger.info("%s %s", event, json.dumps(payload, default=str)),
+    )
     return manager, installer
 
 
@@ -76,7 +88,7 @@ async def _run() -> int:
     return 0
 
 
-async def _once(cmd: str, extra: List[str]) -> int:
+async def _once(cmd: str, extra: list[str]) -> int:
     manager, installer = build_manager()
     if cmd == "adopt":
         version, digest = extra
@@ -91,17 +103,21 @@ async def _once(cmd: str, extra: List[str]) -> int:
     elif cmd == "status":
         print(json.dumps(await manager.status(), indent=2, default=str))
     elif cmd == "rollback":
-        print("rolled back" if await manager.rollback("backend", "requested on the command line") else "nothing to roll back to")
+        print(
+            "rolled back"
+            if await manager.rollback("backend", "requested on the command line")
+            else "nothing to roll back to"
+        )
     return 0
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
     p = argparse.ArgumentParser(prog="pai-updater")
     p.add_argument("command", choices=["run", "adopt", "status", "check", "rollback"])
     p.add_argument("extra", nargs="*")
     args = p.parse_args(argv)
-    if args.command == "adopt" and len(args.extra) != 2:
+    if args.command == "adopt" and len(args.extra) != _ADOPT_ARGS:
         p.error("adopt needs VERSION and DIGEST (sha256:...)")
     try:
         return asyncio.run(_run() if args.command == "run" else _once(args.command, args.extra))

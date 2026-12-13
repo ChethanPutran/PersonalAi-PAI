@@ -1,4 +1,5 @@
 """The committed cross-language vectors must match the Python implementation (and verify with it)."""
+
 import json
 from datetime import datetime
 from pathlib import Path
@@ -15,8 +16,9 @@ COMMITTED = Path(gen_vectors.OUT)
 
 def test_committed_vectors_are_current():
     assert COMMITTED.exists(), "run: python device/tests/update/gen_vectors.py"
-    assert json.loads(COMMITTED.read_text()) == json.loads(json.dumps(gen_vectors.build(), sort_keys=True)), \
+    assert json.loads(COMMITTED.read_text()) == json.loads(json.dumps(gen_vectors.build(), sort_keys=True)), (
         "vectors are stale: run python device/tests/update/gen_vectors.py and commit the result"
+    )
 
 
 @pytest.mark.parametrize("case", gen_vectors.build()["cases"], ids=lambda c: c["name"])
@@ -26,12 +28,16 @@ def test_python_agrees_with_every_vector(case):
     raw = json.dumps(case["envelope"]).encode()
     exp = case["expect"]
     if exp.get("ok"):
-        m = crypto.verify_manifest(raw, trust, expected_channel=Channel(case["channel"]), now=now,
-                                   last_sequence=case["last_sequence"])
+        m = crypto.verify_manifest(
+            raw, trust, expected_channel=Channel(case["channel"]), now=now, last_sequence=case["last_sequence"]
+        )
         assert m.sequence == exp["sequence"]
-        assert [{"id": c.id, "version": c.version, "channel": c.channel.value} for c in m.components] == exp["components"]
+        assert [{"id": c.id, "version": c.version, "channel": c.channel.value} for c in m.components] == exp[
+            "components"
+        ]
     else:
         with pytest.raises(errors.UpdateError) as e:
-            crypto.verify_manifest(raw, trust, expected_channel=Channel(case["channel"]), now=now,
-                                   last_sequence=case["last_sequence"])
+            crypto.verify_manifest(
+                raw, trust, expected_channel=Channel(case["channel"]), now=now, last_sequence=case["last_sequence"]
+            )
         assert e.value.code == exp["error"]

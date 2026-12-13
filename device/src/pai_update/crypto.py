@@ -9,6 +9,7 @@ Trust model
   * The signature covers ``DOMAIN + payload``; the domain prefix stops a signature made for something else from being
     replayed as a manifest.
 """
+
 from __future__ import annotations
 
 import base64
@@ -16,9 +17,10 @@ import binascii
 import hashlib
 import json
 import os
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+from datetime import UTC, datetime
+from typing import Any
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -28,9 +30,11 @@ from .errors import ExpiredError, ManifestError, NoTrustedKeys, ReplayError, Sig
 from .models import ENVELOPE_FORMAT, SCHEMA_VERSION, Envelope, Signature, UpdateManifest
 from .versioning import Channel
 
+_KEY_BYTES = 32  # Ed25519 key length in bytes
+
 DOMAIN = b"pai-update-manifest/v1\n"
 MAX_ENVELOPE_BYTES = 4 * 1024 * 1024
-CLOCK_SKEW_SECONDS = 24 * 3600          # devices with a wrong clock must not be locked out for small errors
+CLOCK_SKEW_SECONDS = 24 * 3600  # devices with a wrong clock must not be locked out for small errors
 
 
 def _b64d(value: str, what: str) -> bytes:
@@ -44,7 +48,7 @@ def key_id_of(public_raw: bytes) -> str:
     return hashlib.sha256(public_raw).hexdigest()[:16]
 
 
-def generate_keypair() -> Tuple[str, str, str]:
+def generate_keypair() -> tuple[str, str, str]:
     """-> (private seed b64, public key b64, key id). The private seed belongs in a CI secret, never in git."""
     priv = Ed25519PrivateKey.generate()
     seed = priv.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
@@ -58,16 +62,16 @@ class Signer:
     _key: Ed25519PrivateKey
 
     @classmethod
-    def from_seed_b64(cls, seed_b64: str) -> "Signer":
+    def from_seed_b64(cls, seed_b64: str) -> Signer:
         seed = _b64d(seed_b64.strip(), "signing key")
-        if len(seed) != 32:
+        if len(seed) != _KEY_BYTES:
             raise ValueError("an Ed25519 signing seed is 32 bytes")
         key = Ed25519PrivateKey.from_private_bytes(seed)
         pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         return cls(key_id_of(pub), key)
 
     @classmethod
-    def from_env(cls, name: str = "PAI_UPDATE_SIGNING_KEY") -> "Signer":
+    def from_env(cls, name: str = "PAI_UPDATE_SIGNING_KEY") -> Signer:
         value = os.environ.get(name, "")
         if not value:
             raise ValueError(f"{name} is not set")
@@ -82,8 +86,9 @@ class Signer:
 
 
 def canonical_payload(manifest: UpdateManifest) -> bytes:
-    return json.dumps(manifest.model_dump(mode="json"), sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=True).encode()
+    return json.dumps(
+        manifest.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode()
 
 
 def make_envelope(manifest: UpdateManifest, signers: Iterable[Signer]) -> Envelope:
@@ -102,17 +107,17 @@ class TrustStore:
             raise ValueError("threshold must be at least 1")
         self.threshold = threshold
         self.revoked = frozenset(revoked)
-        self._keys: Dict[str, Ed25519PublicKey] = {}
+        self._keys: dict[str, Ed25519PublicKey] = {}
         for kid, b64 in keys.items():
             raw = _b64d(b64, f"public key {kid}")
-            if len(raw) != 32:
+            if len(raw) != _KEY_BYTES:
                 raise ValueError(f"public key {kid} must be 32 bytes")
             if key_id_of(raw) != kid:
                 raise ValueError(f"key id {kid} does not match its public key (expected {key_id_of(raw)})")
             self._keys[kid] = Ed25519PublicKey.from_public_bytes(raw)
 
     @property
-    def key_ids(self) -> List[str]:
+    def key_ids(self) -> list[str]:
         return sorted(k for k in self._keys if k not in self.revoked)
 
     def is_empty(self) -> bool:
@@ -145,7 +150,7 @@ def verify_manifest(
     trust: TrustStore,
     *,
     expected_channel: Channel,
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
     last_sequence: int = 0,
 ) -> UpdateManifest:
     """Parse + authenticate one channel file. Order matters: nothing in the payload is looked at before the
@@ -156,9 +161,9 @@ def verify_manifest(
         envelope = Envelope.model_validate_json(raw)
     except Exception as exc:
         raise ManifestError(f"manifest envelope is malformed: {exc}") from exc
-    payload = trust.verify(envelope)                                   # <- authenticity first
+    payload = trust.verify(envelope)  # <- authenticity first
     try:
-        head: Dict[str, Any] = json.loads(payload)
+        head: dict[str, Any] = json.loads(payload)
     except ValueError as exc:
         raise ManifestError("manifest payload is not JSON") from exc
     if not isinstance(head, dict) or not isinstance(head.get("schema_version"), int):
@@ -166,14 +171,15 @@ def verify_manifest(
     if head["schema_version"] > SCHEMA_VERSION:
         raise ManifestError(
             f"manifest schema {head['schema_version']} is newer than this updater understands "
-            f"({SCHEMA_VERSION}); update the updater first")
+            f"({SCHEMA_VERSION}); update the updater first"
+        )
     try:
         manifest = UpdateManifest.model_validate(head)
     except Exception as exc:
         raise ManifestError(f"manifest is invalid: {exc}") from exc
-    if manifest.channel != expected_channel:                           # channel confusion
+    if manifest.channel != expected_channel:  # channel confusion
         raise ManifestError(f"this is the {manifest.channel.value} manifest, expected {expected_channel.value}")
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     if manifest.expires_at < now:
         raise ExpiredError(f"manifest expired at {manifest.expires_at.isoformat()}")
     if manifest.sequence < last_sequence:

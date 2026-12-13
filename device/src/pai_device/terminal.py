@@ -9,10 +9,12 @@ Frames out: ``terminal.ready``  ``terminal.output`` (base64 bytes)  ``terminal.e
   user can do and nothing more. Not sandboxed on purpose: the point is to configure and inspect the device.
 * Nothing typed or printed is logged or kept; log lines carry session ids and reasons only.
 """
+
 from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import fcntl
 import logging
 import os
@@ -21,8 +23,9 @@ import re
 import signal
 import struct
 import termios
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +35,7 @@ READ_CHUNK = 16 * 1024
 MAX_INPUT_BYTES = 16 * 1024
 TERMINAL_OFF = "the terminal is turned off on this device: turn it on in this device's settings"
 
-Send = Callable[[Dict[str, Any]], Awaitable[None]]
+Send = Callable[[dict[str, Any]], Awaitable[None]]
 
 
 def _winsize(fd: int, cols: int, rows: int) -> None:
@@ -50,23 +53,23 @@ class _Shell:
     id: str
     pid: int
     fd: int
-    task: Optional[asyncio.Task] = None
+    task: asyncio.Task | None = None
     closing: bool = False
     readable: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 class TerminalRunner:
-    def __init__(self, send: Send, *, allowed: Callable[[], bool], shell: Optional[str] = None) -> None:
+    def __init__(self, send: Send, *, allowed: Callable[[], bool], shell: str | None = None) -> None:
         self._send = send
         self._allowed = allowed
         self._shell = shell
-        self._shells: Dict[str, _Shell] = {}
+        self._shells: dict[str, _Shell] = {}
 
     def active(self) -> int:
         return len(self._shells)
 
     # ------------------------------------------------------------------ frames from the backend
-    async def handle(self, frame: Dict[str, Any]) -> None:
+    async def handle(self, frame: dict[str, Any]) -> None:
         sid = frame.get("session_id")
         if not isinstance(sid, str) or not SESSION_ID_RE.match(sid):
             logger.warning("ignoring a terminal frame with a bad session id")
@@ -86,13 +89,13 @@ class TerminalRunner:
                 except OSError:
                     pass
 
-    async def _exit(self, sid: str, reason: str, code: Optional[int] = None) -> None:
+    async def _exit(self, sid: str, reason: str, code: int | None = None) -> None:
         try:
             await self._send({"type": "terminal.exit", "session_id": sid, "code": code, "reason": reason})
-        except Exception:
+        except Exception:  # noqa: BLE001 - the socket is gone; the session ends anyway
             logger.debug("could not send a terminal frame")
 
-    async def _open(self, sid: str, frame: Dict[str, Any]) -> None:
+    async def _open(self, sid: str, frame: dict[str, Any]) -> None:
         if sid in self._shells:
             return
         if not self._allowed():
@@ -111,7 +114,7 @@ class TerminalRunner:
             logger.exception("terminal %s could not start", sid)
             await self._exit(sid, "this device could not start a shell")
             return
-        if pid == 0:                                   # child: becomes the shell (its own session and controlling tty)
+        if pid == 0:  # child: becomes the shell (its own session and controlling tty)
             try:
                 env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor", PAI_TERMINAL="1")
                 os.chdir(os.environ.get("HOME") or "/")
@@ -135,7 +138,7 @@ class TerminalRunner:
         sh = self._shells.get(sid)
         if sh is None:
             return
-        if not self._allowed():                         # the owner switched it off: end now, do not write another byte
+        if not self._allowed():  # the owner switched it off: end now, do not write another byte
             await self._close(sid, TERMINAL_OFF)
             return
         if not isinstance(data, str) or not data:
@@ -149,12 +152,12 @@ class TerminalRunner:
                 except BlockingIOError:
                     await asyncio.sleep(0.01)
         except OSError:
-            pass                                        # the shell is gone; the pump reports the exit
+            pass  # the shell is gone; the pump reports the exit
 
     # ------------------------------------------------------------------ output
     async def _pump(self, sh: _Shell) -> None:
         """Read the pty, one chunk at a time; awaiting the send is the back-pressure (the shell blocks when we lag)."""
-        code: Optional[int] = None
+        code: int | None = None
         try:
             while True:
                 await sh.readable.wait()
@@ -163,13 +166,14 @@ class TerminalRunner:
                     chunk = os.read(sh.fd, READ_CHUNK)
                 except BlockingIOError:
                     continue
-                except OSError:                          # EIO: the shell closed its side
+                except OSError:  # EIO: the shell closed its side
                     break
                 if not chunk:
                     break
-                await self._send({"type": "terminal.output", "session_id": sh.id,
-                                  "data": base64.b64encode(chunk).decode("ascii")})
-                sh.readable.set()                        # there may be more: read again before sleeping
+                await self._send(
+                    {"type": "terminal.output", "session_id": sh.id, "data": base64.b64encode(chunk).decode("ascii")}
+                )
+                sh.readable.set()  # there may be more: read again before sleeping
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -178,7 +182,7 @@ class TerminalRunner:
             code = await self._reap(sh)
             await self._close(sh.id, "the shell ended", code=code, notify=True, from_pump=True)
 
-    async def _reap(self, sh: _Shell) -> Optional[int]:
+    async def _reap(self, sh: _Shell) -> int | None:
         for _ in range(20):
             try:
                 pid, status = os.waitpid(sh.pid, os.WNOHANG)
@@ -190,16 +194,15 @@ class TerminalRunner:
         return None
 
     # ------------------------------------------------------------------ closing
-    async def _close(self, sid: str, why: str, *, code: Optional[int] = None, notify: bool = True,
-                     from_pump: bool = False) -> None:
+    async def _close(
+        self, sid: str, why: str, *, code: int | None = None, notify: bool = True, from_pump: bool = False
+    ) -> None:
         sh = self._shells.pop(sid, None)
         if sh is None:
             return
         sh.closing = True
-        try:
+        with contextlib.suppress(Exception):
             asyncio.get_running_loop().remove_reader(sh.fd)
-        except Exception:
-            pass
         if code is None:
             await self._kill(sh)
         try:
@@ -209,10 +212,8 @@ class TerminalRunner:
         task = sh.task
         if task is not None and not from_pump and task is not asyncio.current_task():
             task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
-            except (asyncio.CancelledError, Exception):
-                pass
         logger.info("terminal %s closed (%s)", sid, why)
         if notify:
             await self._exit(sid, why, code)

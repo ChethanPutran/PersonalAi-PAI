@@ -10,17 +10,26 @@ The backend enforces the same settings; the device does not trust that alone. Pu
   environment variable is left unset (the native upper bound then applies). Denied folders and read-only
   are still enforced.
 """
+
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any
 
-PATH_PARAMS = ("path", "source", "destination", "outputPath", "other", "paths")      # "paths" is a list
+PATH_PARAMS = ("path", "source", "destination", "outputPath", "other", "paths")  # "paths" is a list
 POLICY_KEYS = ("allowedPaths", "deniedPaths", "readOnly")
 # Mirrors pai.plugins.config_schema.READ_ONLY_BLOCKED (this package imports nothing from `pai`).
-READ_ONLY_BLOCKED = ("files.write", "files.delete", "files.move", "files.copy", "files.mkdir", "files.archive",
-                     "files.extract")
+READ_ONLY_BLOCKED = (
+    "files.write",
+    "files.delete",
+    "files.move",
+    "files.copy",
+    "files.mkdir",
+    "files.archive",
+    "files.extract",
+)
 # plugin id -> environment variable holding the native upper bound (";"-separated)
 ROOTS_ENV = {"files": "PAI_FILES_ROOTS", "files_server": "PAI_FILES_ROOTS", "git_server": "PAI_GIT_ROOTS"}
 
@@ -36,32 +45,33 @@ def is_within(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
-def has_policy(values: Optional[Mapping[str, Any]]) -> bool:
+def has_policy(values: Mapping[str, Any] | None) -> bool:
     return bool(values) and any(k in values for k in POLICY_KEYS)
 
 
 @dataclass(frozen=True)
 class PathPolicy:
-    allowed: List[str] = field(default_factory=list)
-    denied: List[str] = field(default_factory=list)
+    allowed: list[str] = field(default_factory=list)
+    denied: list[str] = field(default_factory=list)
     read_only: bool = False
 
     @classmethod
-    def from_values(cls, values: Mapping[str, Any]) -> "PathPolicy":
-        def strs(key: str) -> List[str]:
+    def from_values(cls, values: Mapping[str, Any]) -> PathPolicy:
+        def strs(key: str) -> list[str]:
             v = values.get(key)
             return [x for x in v if isinstance(x, str) and x.strip()] if isinstance(v, list) else []
+
         return cls(strs("allowedPaths"), strs("deniedPaths"), values.get("readOnly") is True)
 
-    def roots(self) -> List[str]:
+    def roots(self) -> list[str]:
         return [resolve(p) for p in self.allowed]
 
-    def roots_env(self) -> Optional[str]:
+    def roots_env(self) -> str | None:
         """Value for the plugin's roots variable, or None to leave the plugin default."""
         roots = self.roots()
         return ";".join(roots) if roots else None
 
-    def check(self, capability: str, parameters: Optional[Mapping[str, Any]]) -> Optional[str]:
+    def check(self, capability: str, parameters: Mapping[str, Any] | None) -> str | None:
         if self.read_only and capability in READ_ONLY_BLOCKED:
             return "This device is set to read-only for files, so PAI can't change, copy, move or delete them."
         allowed = self.roots()
@@ -81,7 +91,7 @@ class PathPolicy:
         return None
 
 
-def apply_roots_env(plugin_id: str, policy: Optional[PathPolicy]) -> None:
+def apply_roots_env(plugin_id: str, policy: PathPolicy | None) -> None:
     """Set (or clear) the native plugin's upper bound so it matches the allowed folders."""
     var = ROOTS_ENV.get(plugin_id)
     if not var:

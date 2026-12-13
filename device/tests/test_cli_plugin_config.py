@@ -1,4 +1,5 @@
 """pai-device plugins config: show, --set (incl. key+= / key-=), --reset, and the server's 422 messages."""
+
 import argparse
 import sys
 from pathlib import Path
@@ -6,18 +7,30 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from cli_kit import Routes, make_client, make_ctx  # noqa: E402
+from cli_kit import Routes, make_client, make_ctx
 
-from pai_device import cli, cli_settings  # noqa: E402
+from pai_device import cli, cli_settings
 
 URL = "/plugins/device/dev-1/files/config"
-SCHEMA = {"type": "object", "properties": {
-    "allowedPaths": {"type": "array", "title": "Folders PAI may use", "description": "Only these.",
-                     "items": {"type": "string"}},
-    "readOnly": {"type": "boolean", "title": "Read-only"},
-    "limit": {"type": "integer"}}}
-STATE = {"schema": SCHEMA, "values": {}, "defaults": {"allowedPaths": ["~/Documents"], "readOnly": False},
-         "effective": {"allowedPaths": ["~/Documents", "~/Downloads"], "readOnly": False}}
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "allowedPaths": {
+            "type": "array",
+            "title": "Folders PAI may use",
+            "description": "Only these.",
+            "items": {"type": "string"},
+        },
+        "readOnly": {"type": "boolean", "title": "Read-only"},
+        "limit": {"type": "integer"},
+    },
+}
+STATE = {
+    "schema": SCHEMA,
+    "values": {},
+    "defaults": {"allowedPaths": ["~/Documents"], "readOnly": False},
+    "effective": {"allowedPaths": ["~/Documents", "~/Downloads"], "readOnly": False},
+}
 
 
 def ns(**kw):
@@ -46,10 +59,18 @@ async def test_set_sends_only_changed_keys_with_typed_values(tmp_path, capsys):
     r.add("GET", URL, json_body=STATE)
     r.add("PUT", URL, json_body={**STATE, "delivered": True})
     code = await cli_settings.cmd_plugins(
-        ns(set=["readOnly=on", "limit=5", "allowedPaths+=/data/x", "allowedPaths+=~/Pictures"]), ctx_for(r, tmp_path))
+        ns(set=["readOnly=on", "limit=5", "allowedPaths+=/data/x", "allowedPaths+=~/Pictures"]), ctx_for(r, tmp_path)
+    )
     assert code == 0
-    assert r.bodies("PUT", URL) == [{"values": {
-        "readOnly": True, "limit": 5, "allowedPaths": ["~/Documents", "~/Downloads", "/data/x", "~/Pictures"]}}]
+    assert r.bodies("PUT", URL) == [
+        {
+            "values": {
+                "readOnly": True,
+                "limit": 5,
+                "allowedPaths": ["~/Documents", "~/Downloads", "/data/x", "~/Pictures"],
+            }
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -63,7 +84,8 @@ async def test_remove_replace_json_and_reset(tmp_path):
     assert r.bodies("PUT", URL) == [
         {"values": {"allowedPaths": ["~/Documents"]}},
         {"values": {"allowedPaths": ["/a", "/b"]}},
-        {"values": {"allowedPaths": ["/c", "/d"], "readOnly": None}}]
+        {"values": {"allowedPaths": ["/c", "/d"], "readOnly": None}},
+    ]
 
 
 @pytest.mark.asyncio
@@ -79,8 +101,12 @@ async def test_bad_edits_are_explained_and_nothing_is_sent(tmp_path, capsys, bad
 async def test_server_422_messages_are_shown_per_field(tmp_path, capsys):
     r = Routes()
     r.add("GET", URL, json_body=STATE)
-    r.add("PUT", URL, status=422, json_body={"detail": {"code": "invalid_plugin_config",
-                                                         "errors": {"allowedPaths": "must not contain '..'"}}})
+    r.add(
+        "PUT",
+        URL,
+        status=422,
+        json_body={"detail": {"code": "invalid_plugin_config", "errors": {"allowedPaths": "must not contain '..'"}}},
+    )
     assert await cli_settings.cmd_plugins(ns(set=["allowedPaths+=/a/../b"]), ctx_for(r, tmp_path)) == 1
     err = capsys.readouterr().err
     assert "allowedPaths: must not contain '..'" in err
@@ -96,5 +122,6 @@ async def test_device_option_and_no_settings(tmp_path, capsys):
 
 def test_parser_accepts_config_flags():
     a = cli._build_parser().parse_args(
-        ["plugins", "config", "files", "--device", "d", "--set", "a=1", "--set", "b+=/x", "--reset", "c"])
+        ["plugins", "config", "files", "--device", "d", "--set", "a=1", "--set", "b+=/x", "--reset", "c"]
+    )
     assert (a.action, a.plugin_id, a.device, a.set, a.reset) == ("config", "files", "d", ["a=1", "b+=/x"], ["c"])
