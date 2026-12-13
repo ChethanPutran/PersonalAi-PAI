@@ -8,7 +8,7 @@
 | Title | Keeping parallel steps from racing on the same file (resource keys and implicit ordering) |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
-| Implementation status | **Implemented, flag off** (`orchestration.resource_locks`, default `false`): manifest field, ordering module, scheduler wiring, tests. Not yet: file plugin manifests declaring `resources`, prompt note, live-planner comparison (steps 5 and 6 of section 7) |
+| Implementation status | **Implemented, flag off** (`orchestration.resource_locks`, default `false`): manifest field, ordering module, scheduler wiring, tests. File plugins declare `resources` since `files_server` 1.1.6 and `files` 1.2.2 (Android `files` 1.1.x still relies on the code table). Not yet: prompt note, live-planner comparison (step 5) |
 | Created / Updated | 2026-12-13 / 2026-12-13 |
 | Version | 1.0 |
 | Related | [task_graph_design.md](task_graph_design.md) (concurrency caps, `$ref` implied edges), [task_references_design.md](task_references_design.md), [plan_checks.md](plan_checks.md), [foreach_fan_out.md](foreach_fan_out.md), [../resource_aware_routing.md](../resource_aware_routing.md) (a different "resource": device load) |
@@ -108,7 +108,9 @@ The result is deterministic: the same plan always gets the same edges. "Plan ord
 | 2 | `planning/resources.py` with the fallback table for the file families, pure functions and unit tests (the conflict table, subtree cover, unknown device, `$ref` value gives no key, no-conflict plans unchanged, deterministic edges, cycle guard) | Done 2026-12-13 |
 | 3 | Wire into `DAGScheduler.execute` behind `orchestrator.resource_locks`; trace attributes `resource_edges`, `resource_edge_skipped`; plan view shows the edge | Done 2026-12-13 |
 | 4 | Scheduler tests: a write and a read of one file run in order though the plan has no edge, two reads still overlap (timing with events, not sleeps), different devices overlap | Done 2026-12-13 |
-| 5 | New patch version of the file plugins declaring `resources`; prompt version note (list order matters); live-planner comparison before default-on | Not Started |
+| 5a | New patch version of the file plugins declaring `resources` (`files_server` 1.1.6, `files` 1.2.2); a test keeps the manifests and the code table identical | Done 2026-12-13 |
+| 5b | Prompt version note (list order matters for steps that touch the same file) | Not Started |
+| 5c | Live-planner comparison before default-on | Not Started (needs a model endpoint) |
 | 6 | Update `task_graph_design.md`, `ISSUES.md`, `PROJECT_STATUS.md`, `COVERAGE.md` | Done 2026-12-13 (for steps 1 to 4) |
 
 ## 8. Implementation Status
@@ -138,6 +140,7 @@ Pure-function tests cover the whole conflict table. Scheduler tests use the exis
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-13 | 1.1 | `files_server` 1.1.6 and `files` 1.2.2 declare `resources` | ISS-0267 |
 | 2026-12-13 | 1.0 | Built behind `orchestration.resource_locks` (off) | ISS-0267 |
 | 2026-12-13 | 0.1 | Initial proposal | Delivery item 8 |
 
