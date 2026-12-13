@@ -75,3 +75,16 @@ class PlanRepository:
                 .values(status="interrupted", updated_at=datetime.now(timezone.utc)))
             await session.commit()
             return int(res.rowcount or 0)
+
+    async def interrupt_live(self) -> List[str]:
+        """Like ``mark_live_interrupted`` but returns the ids it moved (oldest first), so a startup pass knows exactly
+        which plans THIS restart interrupted."""
+        async with self.session_factory() as session:
+            rows = (await session.execute(
+                select(PlanModel).where(PlanModel.status.in_(LIVE)).order_by(PlanModel.created_at))).scalars().all()
+            ids = [r.id for r in rows]
+            if ids:
+                await session.execute(update(PlanModel).where(PlanModel.id.in_(ids), PlanModel.status.in_(LIVE))
+                                      .values(status="interrupted", updated_at=datetime.now(timezone.utc)))
+                await session.commit()
+            return ids

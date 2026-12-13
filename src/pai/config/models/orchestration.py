@@ -73,6 +73,13 @@ class OrchestratorConfig(BaseModel):
     # (planning/recovery.py). Never for a permission denial, a timeout or a transient error. Off by default.
     replan_on_failure: bool = Field(default=False)
     replan_max_attempts: int = Field(default=1, ge=1, le=3)
+    # After a restart, resume plans the restart interrupted without waiting for the user (PAI-ORCH-025 5.3). Only plans of
+    # a typed/tapped request that were interrupted once, are younger than auto_resume_max_age_minutes, whose user is under
+    # their usage limit and that have no remaining step declared `irreversible`. Approvals are NOT carried over: every
+    # step still asks as for a new request. At most auto_resume_max_per_start plans per start. Off by default.
+    auto_resume_interrupted: bool = Field(default=False)
+    auto_resume_max_age_minutes: int = Field(default=30, ge=1, le=1440)
+    auto_resume_max_per_start: int = Field(default=5, ge=1, le=50)
     fast_route_timeout_seconds: float = Field(default=2.5, gt=0.2)
     # NOT READ ANYWHERE (kept only so existing config files and saved settings still load). Use instead:
     #   max_concurrent_tasks -> executor.max_concurrent_tasks, task_timeout_seconds -> the capability's timeoutSeconds

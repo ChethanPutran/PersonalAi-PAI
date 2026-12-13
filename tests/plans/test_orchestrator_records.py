@@ -23,14 +23,14 @@ class Repo:
         self.ended.append((plan_id, status, outcome))
         return True
 
-    async def mark_live_interrupted(self):
+    async def interrupt_live(self):
         if self.fail:
             raise RuntimeError("db down")
         self.swept += 1
-        return 2
+        return ["p1", "p2"]
 
 
-CTX = SimpleNamespace(request_id="req-1", user_id="u1", session_id="s1")
+CTX = SimpleNamespace(request_id="req-1", user_id="u1", session_id="s1", origin="user_direct")
 
 
 def make(repo, body):

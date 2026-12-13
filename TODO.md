@@ -186,7 +186,8 @@ Built: steps of ONE plan that touch the same file are ordered behind `orchestrat
 ## Restart handling: three features today, merge and split later (PAI-ORCH-025, `design_docs/01_orchestration/execution_engine/durable_state.md` section 4a)
 Today there are three pieces for "a request was running when the server stopped": **task recovery** (`TaskManager.recover_unfinished`, automatic, per task), **plan resume** (`POST /plans/{id}/resume`, manual, per plan; it joins tasks recovery already owns since ISS-0269) and **auto-resume** (designed, flag off). They overlap on purpose for now.
 - [ ] **Later (do not start before auto-resume has run for a while): merge and split.** One restart reconciler owns every step of every RECORDED plan and decides per step: finished (reuse), in flight (wait or re-send under the same key), not started (run), may already have run (ask the user). Task recovery stays but narrows to tasks with no recorded plan (schedules, agent tool calls, `execute_action`). Manual resume becomes the same reconciler for one plan on demand. Reason to wait: recovery is working code that runs at every startup; the tests in `tests/integration/test_resume_vs_recovery.py` are the safety net for the refactor.
-- [ ] Auto-resume of interrupted plans at startup behind `orchestrator.auto_resume_interrupted` (off): PAI-ORCH-025 5.3.
+- [x] Auto-resume of interrupted plans at startup behind `orchestrator.auto_resume_interrupted` (off, built 2026-12-13, ISS-0270): PAI-ORCH-025 5.3.
+- [ ] Auto-resume leftovers: check that the plugins a step needs are still enabled, treat built-in irreversible steps as manual, write an audit event with origin `auto_resume`, measure age from the interruption.
 - [ ] Event-log compose service and the health report of the active backend (only if NATS is run): PAI-ORCH-025 5.1.
 
 ## Context budget, prompt shrinking, rolling summary (follow-ups of PAI-LLM-009, PAI-MEM-007, PAI-MEM-008)
