@@ -42,6 +42,26 @@ async def get_plan(plan_id: str, user_id: str = Depends(get_current_user),
     return plan
 
 
+@router.post("/{plan_id}/cancel")
+async def cancel_plan(plan_id: str, user_id: str = Depends(get_current_user),
+                      context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    """Cancel the whole request this plan belongs to while it runs (pending steps never start, running steps are told
+    to stop, no next stage or replacement plan). 404 unknown / someone else's / no live run; 409 the plan already ended."""
+    plan = await _repo(context).get(plan_id, user_id=user_id)
+    if plan is None:
+        raise HTTPException(404, "plan not found")
+    if plan["status"] not in ("created", "executing"):
+        raise HTTPException(409, detail={"code": "plan_not_running",
+                                         "message": f"This plan is already {plan['status']}."})
+    try:
+        res = await context.orchestrator.cancel_request(plan["goal_id"], user_id=user_id)
+    except PermissionError:
+        raise HTTPException(404, "plan not found")
+    if res is None:
+        raise HTTPException(404, detail={"code": "no_live_run", "message": "Nothing is running for this plan."})
+    return {"plan_id": plan_id, "request_id": plan["goal_id"], **res.model_dump(exclude={"request_id"})}
+
+
 @router.post("/{plan_id}/resume", status_code=202)
 async def resume_plan(plan_id: str, user_id: str = Depends(get_current_user),
                       source_device_id: Optional[str] = Depends(get_source_device_id),
