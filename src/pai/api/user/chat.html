@@ -81,6 +81,19 @@ mark.hit.cur{background:rgba(255,150,0,.65);outline:1px solid rgba(255,150,0,.9)
 .chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 .chips button{border:1px solid var(--bd);background:var(--card);border-radius:999px;padding:8px 14px;cursor:pointer;color:var(--mut)}
 .chips button:hover{color:var(--fg);border-color:var(--acc)}
+.extras{max-width:620px;margin:22px auto 0;text-align:left}
+.extras h2{font-size:.85rem;margin:16px 0 6px;color:var(--mut);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.extras .row{display:flex;align-items:center;gap:6px}
+.extras .row>button.pick{flex:1;text-align:left;border:0;background:none;padding:7px 4px;cursor:pointer;border-radius:8px}
+.extras .row>button.pick:hover{background:var(--card)}
+.extras .row>button.pick.locked{color:var(--mut)}
+.extras .row small{display:block;color:var(--mut)}
+.extras .row>button.del{border:0;background:none;cursor:pointer;color:var(--mut);padding:6px}
+.extras .none{color:var(--mut);font-size:.9rem}
+.blanks{margin:10px 0;padding:12px;border:1px solid var(--bd);border-radius:12px;background:var(--card)}
+.blanks label{display:block;margin:8px 0 2px;color:var(--mut);font-size:.85rem}
+.blanks input{width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--fg)}
+.blanks .act{display:flex;gap:8px;margin-top:10px}
 .msg{margin:0 0 18px;display:flex;flex-direction:column}
 .msg.user{align-items:flex-end}
 .bubble{max-width:100%;overflow-wrap:anywhere}
@@ -224,6 +237,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
       <form class="box" id="form">
         <textarea id="input" rows="1" placeholder="Ask PAI to do something, or type / for commands" aria-label="Message" maxlength="8000"></textarea>
         <button class="btn mic" id="mic" type="button" aria-label="Start voice conversation" aria-pressed="false" title="Talk to PAI"><svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button class="btn" id="savebtn" type="button" aria-label="Save this request" title="Save this request to reuse it">Save</button>
         <button class="btn primary send" id="send" type="submit" aria-label="Send">Send</button>
       </form>
       <div class="fine">PAI can run actions on your devices. Risky ones ask for approval.</div>
@@ -234,6 +248,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 <script src="/web-device.js"></script>
 <script src="/voice-prefs.js"></script>
 <script src="/approval-dialog.js"></script>
+<script src="/prompt-tools.js"></script>
 <script>
 "use strict";
 const API = "/api/v1", TOKEN_KEY = "pai.settings.token";
@@ -303,8 +318,65 @@ function hello(){
   const w = el("div", "hello"); w.append(el("h1", "", "How can I help?"), el("p", "", "Tell me what you want done. I will plan it and run it on the right device."));
   const c = el("div", "chips");
   for (const s of SUGGEST) { const b = el("button", "", s); b.type = "button"; b.onclick = () => send(s); c.append(b); }
-  w.append(c); thread.append(w);
+  w.append(c);
+  const ex = el("div", "extras"); ex.id = "extras"; w.append(ex); thread.append(w);
+  loadExtras();
 }
+/* ---------- starter goals and saved prompts (same ideas as the app's Home) ---------- */
+function useText(text){ const i = $("input"); i.value = text; i.dispatchEvent(new Event("input")); i.focus(); }   // fills, never sends
+function askBlanks(text){
+  // The finished request for a prompt with {blanks}, or null when cancelled. An inline form: no browser dialogs.
+  const names = PAIPromptTools.blanks(text);
+  if (!names.length) return Promise.resolve(text);
+  return new Promise(resolve => {
+    const f = el("form", "blanks"), inputs = {};
+    f.append(el("div", "", text));
+    names.forEach(n => { const l = el("label", "", n), i = el("input"); i.maxLength = PAIPromptTools.MAX_VALUE; i.setAttribute("aria-label", n); inputs[n] = i; l.append(i); f.append(l); });
+    const act = el("div", "act"), use = el("button", "btn primary", "Use"), no = el("button", "btn", "Cancel");
+    use.type = "submit"; no.type = "button"; act.append(use, no); f.append(act);
+    const values = () => Object.fromEntries(names.map(n => [n, inputs[n].value]));
+    const check = () => { use.disabled = PAIPromptTools.fill(text, values()) === null; };
+    f.addEventListener("input", check); check();
+    f.onsubmit = e => { e.preventDefault(); const out = PAIPromptTools.fill(text, values()); if (out !== null) { f.remove(); resolve(out); } };
+    no.onclick = () => { f.remove(); resolve(null); };
+    const box = $("extras"); (box || $("thread")).prepend(f); names.length && inputs[names[0]].focus();
+  });
+}
+async function loadExtras(){
+  const box = $("extras"); if (!box) return;
+  const on = {}; let known = true;
+  try { ((await api("/account/plugins")).plugins || []).forEach(p => { if (p.builtin && p.enabled) on[p.id] = true; }); } catch { known = false; }
+  if (!$("extras")) return;
+  box.replaceChildren();
+  const sp = PAIPromptTools.split(PAIPromptTools.STARTERS, id => !!on[id]);
+  const ready = sp.ready.slice(0, 4), locked = known ? sp.locked.slice(0, 3) : [];
+  if (ready.length || locked.length) {
+    box.append(el("h2", "", "Try asking"));
+    ready.forEach(g => { const r = el("div", "row"), b = el("button", "pick", g.text); b.type = "button"; b.onclick = () => useText(g.text); r.append(b); box.append(r); });
+    locked.forEach(x => { const r = el("div", "row"), b = el("button", "pick locked"); b.type = "button";
+      b.append(document.createTextNode(x.goal.text), el("small", "", "Needs " + x.missing.join(" and ") + ". Turn it on in Settings."));
+      b.onclick = () => { location.href = "/api/v1/account/settings"; }; r.append(b); box.append(r); });
+  }
+  let saved = null;
+  try { saved = (await api("/saved-prompts")).prompts || []; } catch { saved = null; }
+  if (!$("extras") || saved === null) return;
+  box.append(el("h2", "", "Saved prompts"));
+  if (!saved.length) box.append(el("div", "none", "Nothing saved yet. Type a request and press Save to keep it."));
+  saved.forEach(p => {
+    const r = el("div", "row"), b = el("button", "pick"), d = el("button", "del", "\u2715");
+    b.type = "button"; d.type = "button"; d.title = "Delete"; d.setAttribute("aria-label", "Delete saved prompt");
+    b.append(document.createTextNode(p.title || p.text)); if (p.title && p.title !== p.text) b.append(el("small", "", p.text));
+    b.onclick = async () => { const out = await askBlanks(p.text); if (out === null) return; useText(out); api("/saved-prompts/" + p.id + "/used", { method: "POST" }).catch(() => {}); };
+    d.onclick = async () => { try { await api("/saved-prompts/" + p.id, { method: "DELETE" }); r.remove(); } catch (e) { showBanner(e.message); } };
+    r.append(b, d); box.append(r);
+  });
+}
+$("savebtn").onclick = async () => {
+  const text = $("input").value.trim();
+  if (!text) { showBanner("Type a request first, then press Save."); return; }
+  try { await api("/saved-prompts", { method: "POST", body: { text } }); showBanner(""); if ($("extras")) loadExtras(); }
+  catch (e) { showBanner(e.message); }
+};
 function addUser(text){ const m = el("div", "msg user"); m.append(el("div", "bubble", text)); thread.append(m); return m; }
 function addBot(){ const m = el("div", "msg bot"), b = el("div", "bubble"); m.append(b); thread.append(m); return { m, b }; }
 function taskCards(tasks){
