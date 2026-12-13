@@ -72,3 +72,13 @@ Verified for the validation stack. `.venv/bin/python -m pytest tests/plugins tes
 | 2026-12-12 | 1.1 | Capabilities may declare `postconditions` and `sideEffects` (models and schema changed together) | PAI-ORCH-021, ISS-0237 |
 | 2026-12-12 | 1.2 | Capabilities may declare `needsGpu` | ISS-0245 |
 | 2026-12-13 | 1.3 | Capabilities may declare `minMemoryMb` (integer MiB, 1 to 1048576; models and schema changed together) | ISS-0261 |
+| 2026-12-13 | 1.4 | Capabilities may declare `undoHint` (one sentence, 1 to 300 chars; models and schema changed together) | ISS-0265 |
+
+## Undo hint (ISS-0265)
+
+`undoHint` is the manifest author's one-sentence answer to "how do I undo this?" ("Delete the file it created."). It is text for the user:
+nothing runs it and the model does not write it. `TaskOrchestrator._add_undo_hints` uses it only when a step of a request FAILED: every
+completed step of the same request whose capability declares one is listed in the result's `undo` and appended to the first failed step's
+`hint`, which the reply is told to report ("Steps that already ran were not undone: ..."). Built-ins and capabilities without the field add
+nothing; a lookup error is swallowed so a reply is never lost. No plugin declares one yet; add it where a capability's `sideEffects` is
+`reversible`. Tests: `tests/orchestration/test_undo_hint.py`.

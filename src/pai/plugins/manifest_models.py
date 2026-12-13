@@ -245,6 +245,9 @@ class CapabilitySpec(BaseModel):
     # latest report shows less available memory is penalized (never excluded); a device that reported nothing is unknown,
     # not worse. None = not declared.
     minMemoryMb: Optional[int] = Field(default=None, ge=1, le=1048576)
+    # One plain sentence on how the user can undo what this capability did ("Delete the file it created."). Shown ONLY
+    # when a later step of the same request failed, next to the step that already ran. Text for the user, never run.
+    undoHint: Optional[str] = Field(default=None, min_length=1, max_length=300)
     parameters: ParametersSchema = Field(default_factory=ParametersSchema)
 
     @model_validator(mode="before")
