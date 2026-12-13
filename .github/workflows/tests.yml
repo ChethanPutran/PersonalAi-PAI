@@ -5,7 +5,7 @@
 #
 # Two files are skipped because they call APIs that changed (see "Known Issues" in CLAUDE.md):
 #   tests/memory/test_memory.py, tests/tasks/test_task_fail_undelivered.py
-# tests/leaks measures process-wide heap growth, so it runs in its own pytest process (it is order-sensitive).
+# tests/leaks measures process-wide heap growth, so it runs in its own job (it is order-sensitive).
 
 name: tests
 
@@ -91,11 +91,29 @@ jobs:
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
           echo "backend=$backend frontend=$frontend"
 
-  backend:
+  # Three independent runs (own runner and process each) instead of three steps one after another:
+  #   main     every test except the two below, spread over all cores (xdist, a file stays on one worker)
+  #   consent  its conftest clashes with the others in one run
+  #   leaks    measures process-wide heap growth, so it must not share a process or machine load with other tests
+  backend-tests:
+    name: backend tests (${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: main
+            command: >-
+              pytest tests -q -p no:cacheprovider -n auto --dist loadfile
+              --ignore=tests/leaks --ignore=tests/consent
+              --ignore=tests/memory/test_memory.py --ignore=tests/tasks/test_task_fail_undelivered.py
+          - part: consent
+            command: pytest tests/consent -q -p no:cacheprovider
+          - part: leaks
+            command: pytest tests/leaks -q -p no:cacheprovider
     # Tests that start the app need these settings to exist. They are throwaway CI-only values, not real secrets.
     env:
       SECURITY__JWT_SECRET: ci-test-only-jwt-secret-not-a-real-secret-0123456789
@@ -117,26 +135,40 @@ jobs:
         with:
           node-version: "22"
 
+      # The whole Python installation (interpreter + installed packages) is cached, so a run whose dependencies did not
+      # change skips the install (about a minute: torch alone is hundreds of MB to unpack). The key is every file that
+      # decides what gets installed; the step below runs only on a miss and the cache is saved when the job succeeds.
+      - name: Restore the Python installation
+        id: pyenv
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.pythonLocation }}
+          key: pyenv-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('pyproject.toml', 'device/pyproject.toml', 'uv.lock') }}
+
       - name: Install (CPU-only torch, because the default wheel is several GB of CUDA libraries)
+        if: steps.pyenv.outputs.cache-hit != 'true'
         run: |
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install ./device                       # pai-device is a local package (uv workspace member), not on PyPI
-          pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1   # xdist: the main backend step runs on every core
+          pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1   # xdist: the main part runs on every core
 
-      - name: Backend tests
+      - name: Tests (${{ matrix.part }})
+        run: ${{ matrix.command }}
+
+  # One stable check name for branch protection: it passes when every part passed and is skipped with the parts.
+  backend:
+    needs: [changes, backend-tests]
+    if: always() && needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All backend test parts passed
+        env:
+          RESULT: ${{ needs.backend-tests.result }}
         run: |
-          pytest tests -q -p no:cacheprovider -n auto --dist loadfile \
-            --ignore=tests/leaks \
-            --ignore=tests/consent \
-            --ignore=tests/memory/test_memory.py \
-            --ignore=tests/tasks/test_task_fail_undelivered.py
-
-      - name: "Consent tests (own process, its conftest clashes with the others in one run)"
-        run: pytest tests/consent -q -p no:cacheprovider
-
-      - name: Memory-growth tests (own process)
-        run: pytest tests/leaks -q -p no:cacheprovider
+          echo "backend tests: $RESULT"
+          [ "$RESULT" = "success" ]
 
   frontend:
     needs: changes
