@@ -8,7 +8,7 @@
 | Title | Home and Command Center |
 | Module | [13 Frontend](README.md) |
 | Status | Approved |
-| Implementation status | Partially Implemented (T1 to T5 done; see section 8) |
+| Implementation status | Partially Implemented (T1 to T6 done; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-13 / 2026-12-13 |
 | Version | 0.1 |
@@ -76,7 +76,9 @@ workflows; T15 web parity. One branch and PR per task.
 | T3 `PaiTab` enum, Assistant / Automations / Settings labels | Done |
 | T4 Home tab (first tab) with the input, handed to the Assistant through `ChatHandoff`; `ChatScreen` sends it via its own `_send` | Done |
 | T5 Home sections: running tasks (live), devices, recent conversations, upcoming schedules, from `HomeOverview`; a conversation opens through `ChatHandoff.openSession` | Done |
-| T6 onward | Not started |
+| T6a `GET /account/devices` also returns `status` (the backend `DeviceStatus`), PR #331 | Done |
+| T6b Devices tab (`ui/devices/devices_screen.dart`): cards with real state, capability count, running tasks, last seen; detail page with capabilities and the device's tasks; `DeviceState` enum (`models/device_state.dart`) with tolerant `fromWire`; Home pills use it. Read-only: management stays in Settings ("Manage") | Done |
+| T7 onward | Not started |
 
 ## 9. Testing and Validation
 
@@ -85,7 +87,7 @@ workflows; T15 web parity. One branch and PR per task.
 
 ## 10. Known Limitations and Future Work
 
-Home sections list only what the services return; a device pill says online or offline (connecting and error arrive with T6). Home (T4) takes text only: attachments and voice are used on the Assistant tab it hands over to. The app now opens on Home, not on Chat.
+Home sections list only what the services return; a device pill shows the real state (online, offline, connecting, error; unknown counts as offline). Home (T4) takes text only: attachments and voice are used on the Assistant tab it hands over to. The app now opens on Home, not on Chat.
 
 Goldens were not regenerated (the shell tests build their own destination lists, so no committed image shows a renamed label).
 The web chat and landing page get the same changes in T11 and T15.
@@ -97,6 +99,7 @@ The web chat and landing page get the same changes in T11 and T15.
 | 2026-12-13 | 0.1 | Created with T1 to T3 |
 | 2026-12-13 | 0.2 | T4: Home tab and the hand-off to the Assistant |
 | 2026-12-13 | 0.3 | T5: Home sections; `PendingPrompt` renamed `ChatHandoff` (also opens a conversation) |
+| 2026-12-13 | 0.4 | T6: Devices tab, `DeviceState`, `status` on `/account/devices` |
 
 ## 12. References
 

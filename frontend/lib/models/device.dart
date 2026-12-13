@@ -1,5 +1,7 @@
 import 'package:pai_mobile/plugins/models/plugin_capability.dart';
 
+import 'device_state.dart';
+
 class DeviceInfo {
   // Identity
   final String id;
@@ -146,6 +148,15 @@ class DeviceInfo {
     }
 
     return parts.join(' · ');
+  }
+
+  /// The device's state from the backend's `status`; a live presence push (`connected`) wins over a stale status.
+  DeviceState get state {
+    final fromStatus = DeviceState.fromWire(status);
+    if (connected && (fromStatus == DeviceState.unknown || fromStatus == DeviceState.offline)) {
+      return DeviceState.online;
+    }
+    return fromStatus;
   }
 
   String get lastSeenLabel {
