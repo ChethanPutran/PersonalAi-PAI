@@ -1,0 +1,80 @@
+# Coding standards (docs/developer_guides/coding_standards.md): ruff lint ratchet, format of NEW files, mypy ratchet.
+#
+# The code base predates these rules, so they are a ratchet (scripts/lint_ratchet.py): findings already in
+# scripts/lint_baseline/*.json are tolerated, a new one fails. Make `ruff` a REQUIRED status check in the branch ruleset.
+# `mypy` is advisory (continue-on-error) until its baseline has proven stable on CI's dependency versions; then remove
+# that line to make it blocking.
+name: code-standards
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "src/**/*.py"
+      - "device/**/*.py"
+      - "tests/**/*.py"
+      - "scripts/**"
+      - "pyproject.toml"
+      - ".github/workflows/code-standards.yml"
+  pull_request:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: code-standards-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ruff:
+    name: ruff
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # Keep in step with the version pinned in pyproject.toml [dependency-groups].dev.
+      - run: pip install ruff==0.17.7
+
+      - name: Lint ratchet (no new findings)
+        run: python scripts/lint_ratchet.py ruff
+
+      - name: New Python files are formatted
+        if: github.event_name == 'pull_request'
+        run: python scripts/lint_ratchet.py format-new --base "origin/${{ github.base_ref }}"
+
+  mypy:
+    name: mypy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true   # advisory, see the header
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install (CPU-only torch, as in tests.yml)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install ./device
+          pip install -e . mypy==2.4.1
+
+      - name: Type ratchet (no new strict-mode findings)
+        run: python scripts/lint_ratchet.py mypy

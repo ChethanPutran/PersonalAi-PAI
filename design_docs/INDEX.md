@@ -43,6 +43,7 @@
 | PAI-FND-005 | [Project layout, entry points, CI and shared utilities](00_project_foundation/project_layout_and_tooling.md) | Approved | Implemented |
 | PAI-FND-006 | [PAI capability map: status and TODO](00_project_foundation/capability_map_status.md) | Snapshot | Not re-audited |
 | PAI-FND-007 | [Issue verification by reproduction (2026-12-11)](00_project_foundation/issue_verification_2026_12_11.md) | Approved | Verified |
+| PAI-FND-008 | [Coding standards and their enforcement](00_project_foundation/coding_standards_and_enforcement.md) | Approved | Implemented |
 
 ### 01 Orchestration
 | ID | Document | Design status | Implementation status |

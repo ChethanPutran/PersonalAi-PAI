@@ -21,7 +21,7 @@ the versioned prompt registry and the prompts themselves, versioning and release
 | `src/pai/session/` | `SessionManager` (session factory wrapper) |
 | `src/pai/config/` | `Config`, `SecretSettings`, strict loader, `settings_admin`, `reload` (`LIVE_GROUPS`), `model_registry` (overview; module 10 owns it), `models/*` per section |
 | `src/pai/prompts/` + `prompts/` | `PromptRegistry`, `PromptVersionTracker`, four prompt ids |
-| `src/pai/utils/` | `sqlite_path`, `parse_structured`, `get_date`, empty `errors.py` |
+| `src/pai/utils/` | `sqlite_path`, `parse_structured`, `get_date` (the empty `errors.py` was deleted 2026-12-13) |
 | `src/pai/models/` | unused, partly broken SQLAlchemy stubs |
 | `pyproject.toml`, `.github/workflows/` | entry points, version source of truth, CI |
 
@@ -35,6 +35,7 @@ the versioned prompt registry and the prompts themselves, versioning and release
 | [versioning_and_release_tooling](versioning_and_release_tooling.md) | PAI-FND-004 | Approved (as built) | Implemented (read, tooling not run) |
 | [project_layout_and_tooling](project_layout_and_tooling.md) | PAI-FND-005 | Approved (as built) | Implemented; leftovers listed |
 | [capability_map_status](capability_map_status.md) | PAI-FND-006 | Capability map status snapshot (moved from `docs/`; dated) | Snapshot | Not re-audited |
+| [coding_standards_and_enforcement](coding_standards_and_enforcement.md) | PAI-FND-008 | Approved | Implemented; ruff ratchet and tests run, CI workflow not run on GitHub |
 
 ## Related ADRs
 
