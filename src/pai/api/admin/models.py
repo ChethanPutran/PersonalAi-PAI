@@ -1,10 +1,11 @@
 """Typed request/response models of the admin API (no raw dicts in handlers)."""
+
 from __future__ import annotations
 
 import re
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -16,31 +17,33 @@ _SPEC_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
 # ------------------------------------------------------------------ tasks
 
+
 class AdminTask(BaseModel):
     """One task, as the admin sees it (all users)."""
+
     id: str
     name: str
     status: TaskStatus
     type: str
-    capability: Optional[str] = None
-    plugin: Optional[str] = None
-    user_id: Optional[str] = None
-    session_id: Optional[str] = None
-    device_id: Optional[str] = None
-    executor_id: Optional[str] = None
-    request_id: Optional[str] = None       # the DAG run it belongs to
-    spec_id: Optional[str] = None          # its node id inside that run
+    capability: str | None = None
+    plugin: str | None = None
+    user_id: str | None = None
+    session_id: str | None = None
+    device_id: str | None = None
+    executor_id: str | None = None
+    request_id: str | None = None  # the DAG run it belongs to
+    spec_id: str | None = None  # its node id inside that run
     created_at: datetime
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
-    duration_ms: Optional[float] = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    duration_ms: float | None = None
     retry_count: int = 0
     max_retries: int = 0
-    error: Optional[str] = None
+    error: str | None = None
     requires_confirmation: bool = False
 
     @classmethod
-    def from_task(cls, t: Task) -> "AdminTask":
+    def from_task(cls, t: Task) -> AdminTask:
         end = t.completed_at
         dur = None
         if t.started_at is not None:
@@ -50,16 +53,31 @@ class AdminTask(BaseModel):
         if key and t.spec_id and key.endswith(f":{t.spec_id}"):
             request_id = key[: -(len(t.spec_id) + 1)] or None
         return cls(
-            id=t.id, name=t.name, status=t.status, type=t.type.value, capability=t.capability,
-            plugin=t.plugin, user_id=t.user_id, session_id=t.session_id, device_id=t.device_id,
-            executor_id=t.executor_id, request_id=request_id, spec_id=t.spec_id,
-            created_at=t.created_at, started_at=t.started_at, completed_at=end, duration_ms=dur,
-            retry_count=t.retry_count, max_retries=t.max_retries, error=t.error,
-            requires_confirmation=t.requires_confirmation)
+            id=t.id,
+            name=t.name,
+            status=t.status,
+            type=t.type.value,
+            capability=t.capability,
+            plugin=t.plugin,
+            user_id=t.user_id,
+            session_id=t.session_id,
+            device_id=t.device_id,
+            executor_id=t.executor_id,
+            request_id=request_id,
+            spec_id=t.spec_id,
+            created_at=t.created_at,
+            started_at=t.started_at,
+            completed_at=end,
+            duration_ms=dur,
+            retry_count=t.retry_count,
+            max_retries=t.max_retries,
+            error=t.error,
+            requires_confirmation=t.requires_confirmation,
+        )
 
 
 class TaskPage(BaseModel):
-    items: List[AdminTask]
+    items: list[AdminTask]
     total: int
     offset: int
     limit: int
@@ -70,6 +88,7 @@ class TaskActionResponse(BaseModel):
 
 
 # --------------------------------------------------------------- overview
+
 
 class TaskCounts(BaseModel):
     created: int = 0
@@ -101,18 +120,19 @@ class DeviceCounts(BaseModel):
 
 class VoiceInfo(BaseModel):
     available: bool
-    stt: Optional[str] = None
-    tts: Optional[str] = None
+    stt: str | None = None
+    tts: str | None = None
     active_sessions: int = 0
     reason: str = ""
 
 
 class ProcessResources(BaseModel):
     """Always-available process vitals (works without the observability resources module)."""
+
     rss_mb: float
     threads: int
     asyncio_tasks: int
-    open_fds: Optional[int] = None
+    open_fds: int | None = None
     uptime_seconds: float
     gc_objects: int
 
@@ -123,21 +143,22 @@ class OverviewResponse(BaseModel):
     active_dags: int
     dags_in_history: int
     devices: DeviceCounts
-    executors: List[ExecutorInfo]
+    executors: list[ExecutorInfo]
     voice: VoiceInfo
     process: ProcessResources
     # Extra resource figures when pai.observability.resources is available (pass-through).
-    resources: Optional[Dict[str, Any]] = None
+    resources: dict[str, Any] | None = None
     test_capabilities_enabled: bool = False
-    dev_tools_enabled: bool = False     # Plugin Lab available (admin.dev_tools AND a development environment)
+    dev_tools_enabled: bool = False  # Plugin Lab available (admin.dev_tools AND a development environment)
     server_time: datetime
 
 
 # ------------------------------------------------------------------- DAGs
 
+
 class DagListResponse(BaseModel):
-    runs: List[DagSnapshot]
-    retention_days: Optional[int] = None      # how far back finished runs are kept (None = in memory only)
+    runs: list[DagSnapshot]
+    retention_days: int | None = None  # how far back finished runs are kept (None = in memory only)
 
 
 class KillTaskResponse(BaseModel):
@@ -147,14 +168,15 @@ class KillTaskResponse(BaseModel):
 
 # -------------------------------------------------------------------- run
 
+
 class NodeSpec(BaseModel):
     id: str
     capability: str = Field(min_length=1, max_length=120)
-    parameters: Dict[str, Any] = Field(default_factory=dict)
-    depends_on: List[str] = Field(default_factory=list, max_length=50)
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    depends_on: list[str] = Field(default_factory=list, max_length=50)
     type: TaskType = TaskType.ONE_SHOT
-    timeout: Optional[float] = Field(default=None, gt=0, le=3600)
-    name: Optional[str] = Field(default=None, max_length=120)
+    timeout: float | None = Field(default=None, gt=0, le=3600)
+    name: str | None = Field(default=None, max_length=120)
 
     @field_validator("id")
     @classmethod
@@ -165,13 +187,13 @@ class NodeSpec(BaseModel):
 
 
 class RunDagRequest(BaseModel):
-    tasks: List[NodeSpec] = Field(min_length=1, max_length=50)
+    tasks: list[NodeSpec] = Field(min_length=1, max_length=50)
     label: str = Field(default="admin dag", max_length=120)
 
 
 class RunGoalRequest(BaseModel):
     goal: str = Field(min_length=1, max_length=2000)
-    session_id: Optional[str] = None
+    session_id: str | None = None
 
 
 class DemoKind(StrEnum):
@@ -183,9 +205,9 @@ class DemoKind(StrEnum):
 
 class RunAccepted(BaseModel):
     request_id: str
-    kind: str                       # "goal" | "dag" | "demo:<kind>"
+    kind: str  # "goal" | "dag" | "demo:<kind>"
     status: str = "started"
-    task_count: Optional[int] = None
+    task_count: int | None = None
 
 
 class DemoInfo(BaseModel):
@@ -198,20 +220,21 @@ class CapabilityInfo(BaseModel):
     id: str
     description: str = ""
     test: bool = False
-    parameters: Optional[Dict[str, Any]] = None    # JSON Schema (inherently free-form)
+    parameters: dict[str, Any] | None = None  # JSON Schema (inherently free-form)
 
 
 class CapabilityList(BaseModel):
-    capabilities: List[CapabilityInfo]
+    capabilities: list[CapabilityInfo]
     test_capabilities_enabled: bool
-    demos: List[DemoInfo]
+    demos: list[DemoInfo]
 
 
 # ---------------------------------------------------------------- test tools
 
+
 class TtsRequest(BaseModel):
     text: str = Field(min_length=1)
-    voice: Optional[str] = None
+    voice: str | None = None
 
 
 class SttResponse(BaseModel):
@@ -224,8 +247,8 @@ class SttResponse(BaseModel):
 class VoiceStatus(BaseModel):
     available: bool
     reason: str = ""
-    stt: Optional[str] = None
-    tts: Optional[str] = None
+    stt: str | None = None
+    tts: str | None = None
     partial_transcripts: bool = False
     input_sample_rate: int
     output_sample_rate: int
@@ -237,13 +260,16 @@ class LlmTestRequest(BaseModel):
 
 class LlmRunRequest(BaseModel):
     """One non-streaming call through the LLM router, for the admin "LLM test" window."""
-    role: str = Field(default="default", pattern="^(default|planner|chat|agent|vision)$")      # which llm_routes entry to use
-    model: Optional[str] = Field(default=None, max_length=200)                                  # overrides the route's model
-    system: Optional[str] = Field(default=None, max_length=8000)
+
+    role: str = Field(
+        default="default", pattern="^(default|planner|chat|agent|vision)$"
+    )  # which llm_routes entry to use
+    model: str | None = Field(default=None, max_length=200)  # overrides the route's model
+    system: str | None = Field(default=None, max_length=8000)
     prompt: str = Field(min_length=1, max_length=8000)
     temperature: float = Field(default=0.2, ge=0, le=2)
     max_tokens: int = Field(default=512, ge=1, le=8192)
-    thinking: Optional[bool] = None                                                             # local provider only; None = the llm_provider.thinking setting
+    thinking: bool | None = None  # local provider only; None = the llm_provider.thinking setting
 
 
 class NodeKillResponse(BaseModel):
@@ -254,5 +280,5 @@ class NodeKillResponse(BaseModel):
 
 class ErrorDetail(BaseModel):
     message: str
-    issues: List[str] = Field(default_factory=list)
-    code: Optional[str] = None      # e.g. control_not_supported | control_not_acknowledged | invalid_state
+    issues: list[str] = Field(default_factory=list)
+    code: str | None = None  # e.g. control_not_supported | control_not_acknowledged | invalid_state

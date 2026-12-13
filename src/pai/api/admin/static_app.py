@@ -1,8 +1,10 @@
 """Static hosting of the admin page's extra-tab assets at /admin/static (ES modules, no CDN)."""
+
 from __future__ import annotations
 
 from pathlib import Path
 
+from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
@@ -24,11 +26,13 @@ SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-
 class AdminStaticFiles(StaticFiles):
     """StaticFiles + security headers + cache policy (everything revalidates: a changed script shows on the next load, an unchanged one is a cheap 304)."""
 
-    async def get_response(self, path: str, scope: Scope):
+    async def get_response(self, path: str, scope: Scope) -> Response:
         response = await super().get_response(path, scope)
         response.headers["Content-Security-Policy"] = TERMINAL_CSP if path == "terminal.html" else CSP
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Cache-Control"] = "no-cache"          # StaticFiles sends ETag/Last-Modified, so unchanged files cost a 304
+        response.headers["Cache-Control"] = (
+            "no-cache"  # StaticFiles sends ETag/Last-Modified, so unchanged files cost a 304
+        )
         return response

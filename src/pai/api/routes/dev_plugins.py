@@ -7,15 +7,17 @@ Nothing here runs a capability by a path of its own: invoke goes through ``orche
 remote-access switches, confirmation and audit unchanged), the LLM test through the planner / ``orchestrator.run``.
 The tool never approves a confirmation.
 """
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 import uuid
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC
 from pathlib import Path
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any
 
 import jsonschema
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -23,19 +25,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pai.api.admin.plugin_lab_cases import CaseError, CaseStore, judge
 from pai.api.dependencies import get_current_admin, get_db
 from pai.app_context import PAIAppContext, get_app_context
-from pai.api.admin.plugin_lab_cases import CaseError, CaseStore, judge
 from pai.observability.views import plan_view
-from pai.tasks.serialization import serialize_task
 from pai.storage.models import DevicePluginModel
+from pai.tasks.serialization import serialize_task
 
 router = APIRouter(prefix="/system/dev/plugins", tags=["dev-plugin-lab"])
 
 MAX_RUNS = 50
 DEFAULT_TIMEOUT_S = 60.0
 MAX_TIMEOUT_S = 300.0
-INSTANT_MS = 5.0          # a "completed" result this fast with no executor did not run anything
+INSTANT_MS = 5.0  # a "completed" result this fast with no executor did not run anything
 
 
 def dev_tools_enabled(context: PAIAppContext) -> bool:
@@ -46,7 +48,7 @@ def dev_tools_enabled(context: PAIAppContext) -> bool:
 
 async def require_dev_tools(context: PAIAppContext = Depends(get_app_context)) -> None:
     if not dev_tools_enabled(context):
-        raise HTTPException(404, "Not Found")      # the feature does not exist here
+        raise HTTPException(404, "Not Found")  # the feature does not exist here
 
 
 _GUARDS = [Depends(require_dev_tools), Depends(get_current_admin)]
@@ -54,7 +56,8 @@ _GUARDS = [Depends(require_dev_tools), Depends(get_current_admin)]
 
 # ----------------------------------------------------------------- helpers
 
-def _runs(context: PAIAppContext) -> Deque[dict]:
+
+def _runs(context: PAIAppContext) -> deque[dict[str, Any]]:
     runs = getattr(context, "_dev_plugin_runs", None)
     if runs is None:
         runs = deque(maxlen=MAX_RUNS)
@@ -67,7 +70,7 @@ def _audit(context: PAIAppContext, admin_id: str, action: str, **detail: Any) ->
         context.admin.audit(admin_id, action, **detail)
 
 
-def _plugin_or_404(context: PAIAppContext, plugin_id: str):
+def _plugin_or_404(context: PAIAppContext, plugin_id: str) -> tuple[Any, Any]:
     pm = context.orchestrator.plugin_manager
     info = pm.get_plugin(plugin_id) if pm is not None else None
     if info is None:
@@ -75,7 +78,7 @@ def _plugin_or_404(context: PAIAppContext, plugin_id: str):
     return pm, info
 
 
-def _manifest_dict(pm: Any, info: Any) -> Optional[dict]:
+def _manifest_dict(pm: Any, info: Any) -> dict[str, Any] | None:
     if getattr(info, "builtin", False):
         return None
     manifest = pm.get_manifest(info.id, info.version)
@@ -84,22 +87,22 @@ def _manifest_dict(pm: Any, info: Any) -> Optional[dict]:
     return manifest.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
-def _capability_specs(manifest: Optional[dict]) -> Dict[str, dict]:
+def _capability_specs(manifest: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     return {c["id"]: c for c in (manifest or {}).get("capabilities", []) if isinstance(c, dict) and c.get("id")}
 
 
-def _sensitive_params(spec: Optional[dict]) -> set:
+def _sensitive_params(spec: dict[str, Any] | None) -> set[str]:
     props = ((spec or {}).get("parameters") or {}).get("properties") or {}
     return {k for k, v in props.items() if isinstance(v, dict) and v.get("sensitive")}
 
 
-def _mask(params: dict, sensitive: set) -> dict:
+def _mask(params: dict[str, Any], sensitive: set[str]) -> dict[str, Any]:
     return {k: ("***" if k in sensitive else v) for k, v in (params or {}).items()}
 
 
-def _issues(manifest: Optional[dict], info: Any) -> List[str]:
+def _issues(manifest: dict[str, Any] | None, info: Any) -> list[str]:
     """Plain problems worth knowing before a test (not a validator: pai-validate-manifests is)."""
-    out: List[str] = []
+    out: list[str] = []
     if manifest is None:
         return out
     ids = [c.get("id") for c in manifest.get("capabilities", [])]
@@ -108,20 +111,25 @@ def _issues(manifest: Optional[dict], info: Any) -> List[str]:
     for c in manifest.get("capabilities", []):
         if not (c.get("description") or "").strip():
             out.append(f"{c.get('id')}: empty description (the planner reads it)")
-        if c.get("risk") in ("high", "critical") and not c.get("requireConfirmation") and not c.get("confirmationReason"):
+        if (
+            c.get("risk") in ("high", "critical")
+            and not c.get("requireConfirmation")
+            and not c.get("confirmationReason")
+        ):
             out.append(f"{c.get('id')}: {c.get('risk')} risk without a confirmation reason")
     return out
 
 
 # ------------------------------------------------------------------ detail
 
+
 @router.get("/runs", dependencies=_GUARDS)
-async def list_runs(context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def list_runs(context: PAIAppContext = Depends(get_app_context)) -> dict[str, Any]:
     return {"runs": [_public(r) for r in reversed(_runs(context))]}
 
 
 @router.get("/runs/{run_id}", dependencies=_GUARDS)
-async def get_run(run_id: str, context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def get_run(run_id: str, context: PAIAppContext = Depends(get_app_context)) -> dict[str, Any]:
     """One run, live: poll this while ``status`` is ``running``."""
     return _public(_run_or_404(context, run_id))
 
@@ -131,7 +139,7 @@ async def cancel_run(
     run_id: str,
     admin_id: str = Depends(get_current_admin),
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Cancel the task a still-running lab run started (the admin's own task)."""
     run = _run_or_404(context, run_id)
     task_id = (run.get("live") or {}).get("task_id") or run.get("task_id")
@@ -140,7 +148,7 @@ async def cancel_run(
     try:
         await context.orchestrator.task_manager.cancel(task_id, reason="cancelled from the Plugin Lab")
     except Exception as exc:
-        raise HTTPException(409, f"Could not cancel: {exc}")
+        raise HTTPException(409, f"Could not cancel: {exc}") from exc
     _audit(context, admin_id, "plugin_lab_cancel", plugin=run["plugin_id"], capability=run["capability"])
     return {"cancelled": True, "task_id": task_id}
 
@@ -151,25 +159,31 @@ async def plugin_detail(
     admin_id: str = Depends(get_current_admin),
     context: PAIAppContext = Depends(get_app_context),
     session: AsyncSession = Depends(get_db),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     pm, info = _plugin_or_404(context, plugin_id)
     manifest = _manifest_dict(pm, info)
-    rows = (await session.execute(select(DevicePluginModel).where(DevicePluginModel.plugin_id == plugin_id))).scalars().all()
+    rows = (
+        (await session.execute(select(DevicePluginModel).where(DevicePluginModel.plugin_id == plugin_id)))
+        .scalars()
+        .all()
+    )
     dm = context.orchestrator.device_manager
     installs = []
     for r in rows:
         device = await dm.get(r.device_id)
-        installs.append({
-            "device_id": r.device_id,
-            "device_name": getattr(device, "name", None),
-            "mine": bool(device is not None and getattr(device, "user_id", None) == admin_id),
-            "connected": r.device_id in getattr(dm, "_connections", {}),
-            "version": r.version,
-            "is_installed": r.is_installed,
-            "enabled_on_device": r.enabled_on_device,
-            "last_error": r.last_error,
-            "permissions": r.permissions or {},
-        })
+        installs.append(
+            {
+                "device_id": r.device_id,
+                "device_name": getattr(device, "name", None),
+                "mine": bool(device is not None and getattr(device, "user_id", None) == admin_id),
+                "connected": r.device_id in getattr(dm, "_connections", {}),
+                "version": r.version,
+                "is_installed": r.is_installed,
+                "enabled_on_device": r.enabled_on_device,
+                "last_error": r.last_error,
+                "permissions": r.permissions or {},
+            }
+        )
     specs = _capability_specs(manifest)
     capabilities = [
         {
@@ -195,10 +209,11 @@ async def plugin_detail(
 
 # ------------------------------------------------------------------ invoke
 
+
 class InvokeRequest(BaseModel):
     capability: str = Field(min_length=1)
-    parameters: Dict[str, Any] = Field(default_factory=dict)
-    device_id: Optional[str] = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    device_id: str | None = None
     timeout_seconds: float = Field(default=DEFAULT_TIMEOUT_S, gt=0, le=MAX_TIMEOUT_S)
 
 
@@ -208,14 +223,14 @@ async def _owned_device(context: PAIAppContext, user_id: str, device_id: str) ->
         raise HTTPException(404, f"Device '{device_id}' not found")
 
 
-def _run_or_404(context: PAIAppContext, run_id: str) -> dict:
+def _run_or_404(context: PAIAppContext, run_id: str) -> dict[str, Any]:
     run = next((r for r in _runs(context) if r["run_id"] == run_id), None)
     if run is None:
         raise HTTPException(404, f"Run '{run_id}' not found")
     return run
 
 
-def _public(run: dict) -> dict:
+def _public(run: dict[str, Any]) -> dict[str, Any]:
     """The run as clients see it: no internals, and no result when the capability marks its result sensitive."""
     out = {k: v for k, v in run.items() if not k.startswith("_")}
     if run.get("result_hidden"):
@@ -223,56 +238,73 @@ def _public(run: dict) -> dict:
     return out
 
 
-def _live_task(task: Any, started: float) -> dict:
+def _live_task(task: Any, started: float) -> dict[str, Any]:
     """What the running task is doing right now (status, who waits for whom), from the task store."""
     t = serialize_task(task)
     conf = t.get("confirmation")
-    return {"task_id": t["id"], "task_status": t["status"], "device_id": t.get("device_id"),
-            "executor_id": t.get("executor_id"), "progress": t.get("progress"),
-            "waiting_for_approval": bool(conf) or bool(t.get("requires_confirmation") and t["status"] in ("pending", "queued", "initialized")),
-            "elapsed_s": round(time.time() - started, 1)}
+    return {
+        "task_id": t["id"],
+        "task_status": t["status"],
+        "device_id": t.get("device_id"),
+        "executor_id": t.get("executor_id"),
+        "progress": t.get("progress"),
+        "waiting_for_approval": bool(conf)
+        or bool(t.get("requires_confirmation") and t["status"] in ("pending", "queued", "initialized")),
+        "elapsed_s": round(time.time() - started, 1),
+    }
 
 
-async def _watch(context: PAIAppContext, admin_id: str, run: dict) -> None:
+async def _watch(context: PAIAppContext, admin_id: str, run: dict[str, Any]) -> None:
     """While the run is going, copy the task's state into ``run["live"]`` twice a second."""
     tm = context.orchestrator.task_manager
     while run["status"] == "running":
-        try:
+        with contextlib.suppress(Exception):  # a progress view must never break the run
             tasks = await tm.list(user_id=admin_id, limit=50)
-            mine = [t for t in tasks if getattr(t, "capability", None) == run["capability"]
-                    and getattr(t, "created_at", None) is not None
-                    and t.created_at.replace(tzinfo=t.created_at.tzinfo or timezone.utc).timestamp() >= run["_started"] - 1]
+            mine = [
+                t
+                for t in tasks
+                if getattr(t, "capability", None) == run["capability"]
+                and getattr(t, "created_at", None) is not None
+                and t.created_at.replace(tzinfo=t.created_at.tzinfo or UTC).timestamp() >= run["_started"] - 1
+            ]
             if mine:
                 task = max(mine, key=lambda t: t.created_at)
                 run["live"] = _live_task(task, run["_started"])
                 run["task_id"] = run["live"]["task_id"]
             else:
                 run["live"] = {**(run.get("live") or {}), "elapsed_s": round(time.time() - run["_started"], 1)}
-        except Exception:                      # a progress view must never break the run
-            pass
         await asyncio.sleep(0.5)
 
 
-async def _drive(context: PAIAppContext, admin_id: str, run: dict, body: "InvokeRequest", spec: Optional[dict]) -> None:
+async def _drive(
+    context: PAIAppContext, admin_id: str, run: dict[str, Any], body: InvokeRequest, spec: dict[str, Any] | None
+) -> None:
     """Run the capability and fill in the outcome on ``run`` (shared by the blocking and the background route)."""
     watcher = asyncio.create_task(_watch(context, admin_id, run))
     t0 = time.perf_counter()
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     try:
         out = await asyncio.wait_for(
             context.orchestrator.execute_action(
-                user_id=admin_id, capability=body.capability, params=body.parameters,
-                device_id=body.device_id, request_id=run["trace_id"]),
-            timeout=body.timeout_seconds)
+                user_id=admin_id,
+                capability=body.capability,
+                params=body.parameters,
+                device_id=body.device_id,
+                request_id=run["trace_id"],
+            ),
+            timeout=body.timeout_seconds,
+        )
         run["status"], run["result"] = str(out.get("status", "completed")), out.get("result")
-    except asyncio.TimeoutError:
+    except TimeoutError:
         run["status"] = "waiting"
-        run["error"] = ("Still running after the time limit. If the capability asks for confirmation, approve it in the app; "
-                        "the task keeps going and its trace stays available.")
+        run["error"] = (
+            "Still running after the time limit. If the capability asks for confirmation, approve it in the app; "
+            "the task keeps going and its trace stays available."
+        )
     except asyncio.CancelledError:
         run["status"], run["error"] = "cancelled", "Cancelled"
         raise
-    except Exception as exc:                  # the authorization / routing refusals are the interesting part
+    except Exception as exc:  # noqa: BLE001 - recorded on the run (authorization / routing refusals)
         run["status"], run["error"] = "failed", f"{type(exc).__name__}: {exc}"
     finally:
         # a status that is still "running" here is a cancel mid-flight: _watch stops on any other value
@@ -284,13 +316,22 @@ async def _drive(context: PAIAppContext, admin_id: str, run: dict, body: "Invoke
         run["device_id"] = out.get("device_id") or (run.get("live") or {}).get("device_id") or run["device_id"]
         run["task_id"] = out.get("task_id") or run.get("task_id")
         if run["status"] == "completed" and run["duration_ms"] < INSTANT_MS and not out.get("executor_id"):
-            run["warnings"].append("Completed in a few milliseconds with no executor: this probably did not run anything. Check the trace.")
+            run["warnings"].append(
+                "Completed in a few milliseconds with no executor: this probably did not run anything. Check the trace."
+            )
         run["live"] = None
-        _audit(context, admin_id, "plugin_lab_invoke", plugin=run["plugin_id"], capability=body.capability,
-               status=run["status"], device=run["device_id"] or "-")
+        _audit(
+            context,
+            admin_id,
+            "plugin_lab_invoke",
+            plugin=run["plugin_id"],
+            capability=body.capability,
+            status=run["status"],
+            device=run["device_id"] or "-",
+        )
 
 
-async def _prepare_run(context: PAIAppContext, admin_id: str, plugin_id: str, body: "InvokeRequest") -> tuple:
+async def _prepare_run(context: PAIAppContext, admin_id: str, plugin_id: str, body: InvokeRequest) -> tuple[Any, ...]:
     """Validate the request (plugin, capability, schema, device) and register a run in state ``running``."""
     pm, info = _plugin_or_404(context, plugin_id)
     manifest = _manifest_dict(pm, info)
@@ -299,18 +340,36 @@ async def _prepare_run(context: PAIAppContext, admin_id: str, plugin_id: str, bo
         raise HTTPException(400, f"'{body.capability}' is not a capability of plugin '{plugin_id}'")
     spec = specs.get(body.capability)
     if spec is not None and spec.get("parameters"):
-        errors = sorted(jsonschema.Draft202012Validator(spec["parameters"]).iter_errors(body.parameters),
-                        key=lambda e: list(e.path))
+        errors = sorted(
+            jsonschema.Draft202012Validator(spec["parameters"]).iter_errors(body.parameters), key=lambda e: list(e.path)
+        )
         if errors:
-            raise HTTPException(422, {"message": "Parameters do not match the capability schema",
-                                      "issues": [f"{'.'.join(str(p) for p in e.path) or '(root)'}: {e.message}" for e in errors[:20]]})
+            raise HTTPException(
+                422,
+                {
+                    "message": "Parameters do not match the capability schema",
+                    "issues": [f"{'.'.join(str(p) for p in e.path) or '(root)'}: {e.message}" for e in errors[:20]],
+                },
+            )
     if body.device_id:
         await _owned_device(context, admin_id, body.device_id)
     run = {
-        "run_id": f"run-{uuid.uuid4().hex[:10]}", "at": time.time(), "_started": time.time(), "plugin_id": plugin_id,
-        "capability": body.capability, "parameters": _mask(body.parameters, _sensitive_params(spec)),
-        "device_id": body.device_id, "status": "running", "duration_ms": None, "executor_id": None, "task_id": None,
-        "trace_id": f"devlab-{uuid.uuid4().hex[:12]}", "error": None, "warnings": [], "result": None, "live": None,
+        "run_id": f"run-{uuid.uuid4().hex[:10]}",
+        "at": time.time(),
+        "_started": time.time(),
+        "plugin_id": plugin_id,
+        "capability": body.capability,
+        "parameters": _mask(body.parameters, _sensitive_params(spec)),
+        "device_id": body.device_id,
+        "status": "running",
+        "duration_ms": None,
+        "executor_id": None,
+        "task_id": None,
+        "trace_id": f"devlab-{uuid.uuid4().hex[:12]}",
+        "error": None,
+        "warnings": [],
+        "result": None,
+        "live": None,
         "result_hidden": bool((spec or {}).get("sensitiveResult")),
     }
     _runs(context).append(run)
@@ -323,7 +382,7 @@ async def invoke_capability(
     body: InvokeRequest,
     admin_id: str = Depends(get_current_admin),
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Run one capability and wait for the outcome (use ``/invoke/start`` for live progress)."""
     run, spec = await _prepare_run(context, admin_id, plugin_id, body)
     await _drive(context, admin_id, run, body, spec)
@@ -336,7 +395,7 @@ async def start_invoke(
     body: InvokeRequest,
     admin_id: str = Depends(get_current_admin),
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Start a run in the background and return at once: poll ``GET /runs/{run_id}`` for live progress."""
     run, spec = await _prepare_run(context, admin_id, plugin_id, body)
     task = asyncio.create_task(_drive(context, admin_id, run, body, spec))
@@ -344,22 +403,23 @@ async def start_invoke(
     if pending is None:
         pending = set()
         object.__setattr__(context, "_dev_plugin_tasks", pending)
-    pending.add(task)                                  # keep a reference until it finishes
+    pending.add(task)  # keep a reference until it finishes
     task.add_done_callback(pending.discard)
     return _public(run)
 
 
 # --------------------------------------------------------------------- ask
 
+
 class AskRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
-    plugin_id: Optional[str] = None
+    plugin_id: str | None = None
     restrict: bool = True
     plan_only: bool = True
-    expected_capability: Optional[str] = None
+    expected_capability: str | None = None
 
 
-def _verdict(used: List[str], plugin_caps: List[str], expected: Optional[str]) -> Dict[str, Any]:
+def _verdict(used: list[str], plugin_caps: list[str], expected: str | None) -> dict[str, Any]:
     outside = [c for c in used if plugin_caps and c not in plugin_caps and not c.startswith("chat.")]
     return {
         "capabilities_used": used,
@@ -368,15 +428,15 @@ def _verdict(used: List[str], plugin_caps: List[str], expected: Optional[str]) -
     }
 
 
-def _planning_context(plugin_caps: List[str], restrict: bool, **extra: Any) -> Dict[str, Any]:
+def _planning_context(plugin_caps: list[str], restrict: bool, **extra: Any) -> dict[str, Any]:
     """``restrict``: the planner is shown, and validated against, only this plugin's capabilities (a real filter)."""
-    ctx: Dict[str, Any] = {"dev_plugin_lab": True, **extra}
+    ctx: dict[str, Any] = {"dev_plugin_lab": True, **extra}
     if restrict and plugin_caps:
         ctx["only_capabilities"] = list(plugin_caps)
     return ctx
 
 
-async def _plan(context: PAIAppContext, admin_id: str, prompt: str, plugin_caps: List[str], restrict: bool) -> dict:
+async def _plan(context: PAIAppContext, admin_id: str, prompt: str, plugin_caps: list[str], restrict: bool) -> dict:
     orch = context.orchestrator
     try:
         exec_ctx = await orch.context_manager.create_context(user_id=admin_id, session_id=None, goal=prompt)
@@ -384,7 +444,7 @@ async def _plan(context: PAIAppContext, admin_id: str, prompt: str, plugin_caps:
         planning_context.update(_planning_context(plugin_caps, restrict, user_id=admin_id, source_device_id=None))
         plan = await orch.planner.create_plan(prompt, planning_context)
     except Exception as exc:
-        raise HTTPException(502, f"Planning failed: {type(exc).__name__}: {exc}")
+        raise HTTPException(502, f"Planning failed: {type(exc).__name__}: {exc}") from exc
     return plan_view(plan)
 
 
@@ -393,8 +453,8 @@ async def ask_llm(
     body: AskRequest,
     admin_id: str = Depends(get_current_admin),
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
-    plugin_caps: List[str] = []
+) -> dict[str, Any]:
+    plugin_caps: list[str] = []
     if body.plugin_id:
         _, info = _plugin_or_404(context, body.plugin_id)
         plugin_caps = list(info.capabilities or [])
@@ -405,25 +465,45 @@ async def ask_llm(
     if body.plan_only:
         view = await _plan(context, admin_id, prompt, plugin_caps, body.restrict)
         used = [t.get("capability") for t in view.get("tasks", []) if t.get("capability")]
-        return {"mode": "plan_only", "plan": view, "reply": None, "trace_id": None, "restricted": bool(body.restrict and plugin_caps),
-                "duration_ms": round((time.perf_counter() - started) * 1000, 1),
-                **_verdict(used, plugin_caps, body.expected_capability)}
+        return {
+            "mode": "plan_only",
+            "plan": view,
+            "reply": None,
+            "trace_id": None,
+            "restricted": bool(body.restrict and plugin_caps),
+            "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+            **_verdict(used, plugin_caps, body.expected_capability),
+        }
 
     request_id = f"devlab-{uuid.uuid4().hex[:12]}"
     try:
-        result = await context.orchestrator.run(user_id=admin_id, goal=prompt, request_id=request_id,
-                                                context=_planning_context(plugin_caps, body.restrict))
+        result = await context.orchestrator.run(
+            user_id=admin_id, goal=prompt, request_id=request_id, context=_planning_context(plugin_caps, body.restrict)
+        )
     except Exception as exc:
-        raise HTTPException(502, f"Run failed: {type(exc).__name__}: {exc}")
+        raise HTTPException(502, f"Run failed: {type(exc).__name__}: {exc}") from exc
     steps = [r for r in (result.get("results") or []) if isinstance(r, dict)]
     used = [r["capability"] for r in steps if r.get("capability")]
     reply = next((r.get("reply") for r in steps if r.get("reply")), result.get("reply"))
-    return {"mode": "run", "plan": None, "status": result.get("status"), "reply": reply, "trace_id": request_id,
-            "restricted": bool(body.restrict and plugin_caps),
-            "steps": [{"capability": r.get("capability"), "status": r.get("status"), "device_id": r.get("device_id"),
-                       "executor_id": r.get("executor_id")} for r in steps],
-            "duration_ms": round((time.perf_counter() - started) * 1000, 1),
-            **_verdict(used, plugin_caps, body.expected_capability)}
+    return {
+        "mode": "run",
+        "plan": None,
+        "status": result.get("status"),
+        "reply": reply,
+        "trace_id": request_id,
+        "restricted": bool(body.restrict and plugin_caps),
+        "steps": [
+            {
+                "capability": r.get("capability"),
+                "status": r.get("status"),
+                "device_id": r.get("device_id"),
+                "executor_id": r.get("executor_id"),
+            }
+            for r in steps
+        ],
+        "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+        **_verdict(used, plugin_caps, body.expected_capability),
+    }
 
 
 # ------------------------------------------------------------- saved cases
@@ -434,12 +514,12 @@ MAX_CASES_PER_RUN = 20
 class CaseRequest(BaseModel):
     name: str = Field(default="", max_length=80)
     prompt: str = Field(min_length=1, max_length=2000)
-    expected_capability: Optional[str] = None
+    expected_capability: str | None = None
     restrict: bool = True
 
 
 class CaseRunRequest(BaseModel):
-    case_ids: Optional[List[str]] = None        # None = every case of the plugin
+    case_ids: list[str] | None = None  # None = every case of the plugin
 
 
 def _cases(context: PAIAppContext) -> CaseStore:
@@ -451,7 +531,7 @@ def _cases(context: PAIAppContext) -> CaseStore:
 
 
 @router.get("/{plugin_id}/cases", dependencies=_GUARDS)
-async def list_cases(plugin_id: str, context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def list_cases(plugin_id: str, context: PAIAppContext = Depends(get_app_context)) -> dict[str, Any]:
     _plugin_or_404(context, plugin_id)
     return {"cases": _cases(context).list(plugin_id)}
 
@@ -462,15 +542,20 @@ async def add_case(
     body: CaseRequest,
     admin_id: str = Depends(get_current_admin),
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     _, info = _plugin_or_404(context, plugin_id)
     if body.expected_capability and body.expected_capability not in (info.capabilities or []):
         raise HTTPException(422, f"'{body.expected_capability}' is not a capability of plugin '{plugin_id}'")
     try:
-        case = _cases(context).add(plugin_id=plugin_id, name=body.name, prompt=body.prompt,
-                                   expected_capability=body.expected_capability, restrict=body.restrict)
+        case = _cases(context).add(
+            plugin_id=plugin_id,
+            name=body.name,
+            prompt=body.prompt,
+            expected_capability=body.expected_capability,
+            restrict=body.restrict,
+        )
     except CaseError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     _audit(context, admin_id, "plugin_lab_case_add", plugin=plugin_id)
     return case
 
@@ -493,7 +578,7 @@ async def run_cases(
     body: CaseRunRequest,
     admin_id: str = Depends(get_current_admin),
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Plan every selected case (plan only, nothing executes) and report pass/fail. Sequential: one model call each."""
     _, info = _plugin_or_404(context, plugin_id)
     plugin_caps = list(info.capabilities or [])
@@ -509,9 +594,19 @@ async def run_cases(
             view = await _plan(context, admin_id, case["prompt"], plugin_caps, case["restrict"])
             used = [t.get("capability") for t in view.get("tasks", []) if t.get("capability")]
             v = _verdict(used, plugin_caps, case["expected_capability"])
-            res = {"passed": judge(used, v["outside_plugin"], plugin_caps, case["expected_capability"]), "error": None, **v}
+            res = {
+                "passed": judge(used, v["outside_plugin"], plugin_caps, case["expected_capability"]),
+                "error": None,
+                **v,
+            }
         except HTTPException as exc:
-            res = {"passed": False, "error": str(exc.detail), "capabilities_used": [], "outside_plugin": [], "matched_expected": None}
+            res = {
+                "passed": False,
+                "error": str(exc.detail),
+                "capabilities_used": [],
+                "outside_plugin": [],
+                "matched_expected": None,
+            }
         res = {**res, "at": time.time(), "duration_ms": round((time.perf_counter() - t0) * 1000, 1)}
         store.record(case["id"], res)
         results.append({"case_id": case["id"], "name": case["name"], **res})

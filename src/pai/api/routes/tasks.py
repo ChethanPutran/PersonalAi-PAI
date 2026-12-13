@@ -1,37 +1,37 @@
 """API Routes - Tasks management."""
+
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
-from typing import Any, Dict, List, Optional
+from collections.abc import AsyncIterator
+from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
-
-
-import asyncio
-from loguru import logger
-import contextlib
-from sqlalchemy import select
-
 from pydantic import BaseModel
 
-from pai.api.routes.task_stream import (
-    SessionEventStream, StreamAccess, check_stream_access, parse_resume_point, sse_events, user_task_sse,
-)
-from pai.event_bus.events import Event
-from pai.planning.dag_models import CancelOutcome
-from pai.security.tokens.auth import decode_access_token
 from pai.api.dependencies import get_current_user
-from pai.api.routes.system import _serialize_task
-from pai.app_context import PAIAppContext, get_app_context, get_orchestrator
-from pai.orchestration.orchestrator import TaskOrchestrator
-from pai.storage.models import ChatSessionModel
-from pai.common.enums.permission import ConsentScope
-from pai.security.consent.models import ConsentError, GrantRequest
 from pai.api.routes.consents import GrantOut
+from pai.api.routes.system import _serialize_task
+from pai.api.routes.task_stream import (
+    SessionEventStream,
+    StreamAccess,
+    check_stream_access,
+    parse_resume_point,
+    sse_events,
+    user_task_sse,
+)
+from pai.app_context import PAIAppContext, get_app_context, get_orchestrator
+from pai.common.enums.permission import ConsentScope
+from pai.orchestration.orchestrator import TaskOrchestrator
+from pai.planning.dag_models import CancelOutcome
+from pai.security.consent.models import ConsentError, GrantRequest
+from pai.security.tokens.auth import decode_access_token
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError
-from pai.tasks.store import TaskNotFoundError
 from pai.tasks.models import Task, TaskStatus
+from pai.tasks.store import TaskNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +42,13 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 # Helpers
 # ============================================================
 
+
 class ControlErrorBody(BaseModel):
     """Body of a 409 from pause / resume / cancel: ``{"detail": {"code", "message"}}``.
 
     code: ``invalid_state`` | ``control_not_supported`` | ``control_not_acknowledged``.
     """
+
     code: str
     message: str
 
@@ -55,6 +57,7 @@ def _control_conflict(exc: InvalidTaskTransition) -> HTTPException:
     code = getattr(exc, "code", "invalid_state")
     message = getattr(exc, "message", None) or str(exc)
     return HTTPException(409, detail=ControlErrorBody(code=code, message=message).model_dump())
+
 
 async def _require_owned_task(
     task_id: str,
@@ -71,7 +74,7 @@ async def _require_owned_task(
     """
     try:
         task = await orchestrator.task_manager.get(task_id)
-    except TaskNotFoundError:           # the manager raises for an unknown id; without this it was a 500
+    except TaskNotFoundError:  # the manager raises for an unknown id; without this it was a 500
         task = None
     if task is None:
         raise HTTPException(404, "Task not found")
@@ -84,12 +87,13 @@ async def _require_owned_task(
 # List
 # ============================================================
 
+
 @router.get("")
 async def list_tasks(
-    status: Optional[str] = None,
+    status: str | None = None,
     user_id: str = Depends(get_current_user),
     orchestrator: TaskOrchestrator = Depends(get_orchestrator),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """List tasks belonging to the authenticated user.
 
     Optional `?status=running` filter — must match a `TaskStatus`
@@ -98,15 +102,14 @@ async def list_tasks(
     silently passed through to the store, which returned an empty
     list instead of telling the caller the filter was invalid.
     """
-    parsed_status: Optional[TaskStatus] = None
+    parsed_status: TaskStatus | None = None
     if status:
         try:
             parsed_status = TaskStatus(status)
         except ValueError as exc:
             raise HTTPException(
                 400,
-                f"Unknown status {status!r}. "
-                f"Valid values: {[s.value for s in TaskStatus]}",
+                f"Unknown status {status!r}. Valid values: {[s.value for s in TaskStatus]}",
             ) from exc
 
     tm = orchestrator.task_manager
@@ -121,7 +124,7 @@ async def list_tasks(
         )
     except Exception as exc:
         logger.exception("list_tasks failed for user %s", user_id)
-        raise HTTPException(500, f"Failed to list tasks: {exc}")
+        raise HTTPException(500, f"Failed to list tasks: {exc}") from exc
 
     return {"tasks": [_serialize_task(t) for t in (raw or [])]}
 
@@ -134,11 +137,12 @@ async def list_tasks(
 # Per-user live task events (SSE) — MUST stay above "/{task_id}"
 # ============================================================
 
+
 @router.get("/events")
 async def user_task_events(
     request: Request,
-    after: Optional[int] = Query(default=None, ge=0, description="Resume after this seq (same as Last-Event-ID)"),
-    last_event_id: Optional[str] = Header(default=None, alias="Last-Event-ID"),
+    after: int | None = Query(default=None, ge=0, description="Resume after this seq (same as Last-Event-ID)"),
+    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     user_id: str = Depends(get_current_user),
     context: PAIAppContext = Depends(get_app_context),
 ) -> StreamingResponse:
@@ -156,16 +160,19 @@ async def user_task_events(
         raise HTTPException(503, "Task event stream unavailable")
     resume = parse_resume_point(last_event_id, after)
 
-    async def body():
+    async def body() -> AsyncIterator[str]:
         async for chunk in user_task_sse(
-            log, user_id, resume,
+            log,
+            user_id,
+            resume,
             is_disconnected=request.is_disconnected,
             should_stop=lambda: _stopping(context),
         ):
             yield chunk
 
     return StreamingResponse(
-        body(), media_type="text/event-stream",
+        body(),
+        media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
     )
 
@@ -175,7 +182,7 @@ async def get_task(
     task_id: str,
     user_id: str = Depends(get_current_user),
     orchestrator: TaskOrchestrator = Depends(get_orchestrator),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Get task details. Enforces ownership."""
     task = await _require_owned_task(task_id, user_id, orchestrator)
     return {"task": _serialize_task(task)}
@@ -186,7 +193,7 @@ async def get_task_attempts(
     task_id: str,
     user_id: str = Depends(get_current_user),
     orchestrator: TaskOrchestrator = Depends(get_orchestrator),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Every attempt of the task, oldest first: how it ended, why it failed (class, error, whether it may have run),
     where it ran, and what it produced (output, its hash and size). Enforces ownership like `GET /tasks/{id}`."""
     await _require_owned_task(task_id, user_id, orchestrator)
@@ -201,12 +208,13 @@ async def get_task_attempts(
 # Pause / resume / cancel
 # ============================================================
 
+
 @router.post("/{task_id}/pause")
 async def pause_task(
     task_id: str,
     user_id: str = Depends(get_current_user),
     orchestrator: TaskOrchestrator = Depends(get_orchestrator),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Pause a task. Only the owner may pause."""
     await _require_owned_task(task_id, user_id, orchestrator)
 
@@ -218,7 +226,7 @@ async def pause_task(
         raise _control_conflict(exc) from exc
     except Exception as exc:
         logger.exception("pause failed for task %s", task_id)
-        raise HTTPException(500, f"Pause failed: {exc}")
+        raise HTTPException(500, f"Pause failed: {exc}") from exc
 
     if task is None:
         raise HTTPException(404, "Task not found")
@@ -230,7 +238,7 @@ async def resume_task(
     task_id: str,
     user_id: str = Depends(get_current_user),
     orchestrator: TaskOrchestrator = Depends(get_orchestrator),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Resume a paused task. Only the owner may resume."""
     await _require_owned_task(task_id, user_id, orchestrator)
 
@@ -240,7 +248,7 @@ async def resume_task(
         raise _control_conflict(exc) from exc
     except Exception as exc:
         logger.exception("resume failed for task %s", task_id)
-        raise HTTPException(500, f"Resume failed: {exc}")
+        raise HTTPException(500, f"Resume failed: {exc}") from exc
 
     if task is None:
         raise HTTPException(404, "Task not found")
@@ -252,7 +260,7 @@ async def cancel_task(
     task_id: str,
     user_id: str = Depends(get_current_user),
     orchestrator: TaskOrchestrator = Depends(get_orchestrator),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Cancel a task. Only the owner may cancel.
 
     Note the `await` below — the previous version did
@@ -270,7 +278,7 @@ async def cancel_task(
         raise _control_conflict(exc) from exc
     except Exception as exc:
         logger.exception("cancel failed for task %s", task_id)
-        raise HTTPException(500, f"Cancel failed: {exc}")
+        raise HTTPException(500, f"Cancel failed: {exc}") from exc
 
     if task is None:
         raise HTTPException(404, "Task not found")
@@ -282,7 +290,7 @@ async def retry_task(
     task_id: str,
     user_id: str = Depends(get_current_user),
     orchestrator: TaskOrchestrator = Depends(get_orchestrator),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Retry a FAILED task (grants one more attempt). Only the owner may retry."""
     await _require_owned_task(task_id, user_id, orchestrator)
     try:
@@ -295,6 +303,7 @@ async def retry_task(
 # ============================================================
 # Kill ONE task of a running DAG (independent tasks keep running)
 # ============================================================
+
 
 class DagTaskCancelResponse(BaseModel):
     request_id: str
@@ -319,9 +328,12 @@ async def cancel_dag_task(
     if outcome == CancelOutcome.NOT_FOUND:
         raise HTTPException(404, "Task not found in plan")
     if outcome == CancelOutcome.NOT_CANCELLABLE:
-        raise HTTPException(409, detail=ControlErrorBody(
-            code="control_not_supported",
-            message="This action can't be cancelled once it has started.").model_dump())
+        raise HTTPException(
+            409,
+            detail=ControlErrorBody(
+                code="control_not_supported", message="This action can't be cancelled once it has started."
+            ).model_dump(),
+        )
     return DagTaskCancelResponse(request_id=request_id, task_id=spec_id, outcome=outcome)
 
 
@@ -343,8 +355,10 @@ async def cancel_dag_request(
     is planned. Steps that cannot be cancelled once started are counted in ``not_cancellable`` and finish."""
     try:
         res = await orchestrator.cancel_request(request_id, user_id=user_id)
-    except PermissionError:
-        raise HTTPException(404, "No running plan with that request id")        # someone else's: same answer as unknown
+    except PermissionError as exc:
+        raise HTTPException(
+            404, "No running plan with that request id"
+        ) from exc  # someone else's: same answer as unknown
     if res is None:
         raise HTTPException(404, "No running plan with that request id")
     return RequestCancelResponse(**res.model_dump())
@@ -355,25 +369,28 @@ async def cancel_dag_request(
 # ============================================================
 class ConfirmResponse(BaseModel):
     """Result of POST /tasks/{id}/confirm: the (now running) task plus the grant it created."""
-    task: Dict[str, Any]
+
+    task: dict[str, Any]
     confirmed: bool = True
-    grant: Optional[GrantOut] = None
+    grant: GrantOut | None = None
 
 
 @router.post("/{task_id}/confirm")
 async def confirm_task(
     task_id: str,
-    body: Optional[GrantRequest] = Body(default=None),
+    body: GrantRequest | None = Body(default=None),
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Approve a task that is waiting for confirmation.
 
     Body (all optional; empty = approve this run only)::
 
-        {"scope": "once" | "session" | "always",
-         "binding": {"mode": "any" | "exact" | "keys", "keys": [...]},
-         "days": 90}
+        {
+            "scope": "once" | "session" | "always",
+            "binding": {"mode": "any" | "exact" | "keys", "keys": [...]},
+            "days": 90,
+        }
 
     ``session`` / ``always`` store a grant so the same action does not ask again. The server
     decides what may be remembered (risk and the manifest's ``maxGrantScope``): asking for more
@@ -389,31 +406,41 @@ async def confirm_task(
     if task.user_id != user_id:
         raise HTTPException(403, "Not your task")
     if task.status != TaskStatus.PAUSED or task.confirmation is None:
-        raise HTTPException(409, detail=ControlErrorBody(
-            code="invalid_state",
-            message=f"Task is {task.status.value} and is not waiting for confirmation.").model_dump())
+        raise HTTPException(
+            409,
+            detail=ControlErrorBody(
+                code="invalid_state", message=f"Task is {task.status.value} and is not waiting for confirmation."
+            ).model_dump(),
+        )
 
     req = body or GrantRequest()
     try:
         if req.agent_tools and req.scope != ConsentScope.SESSION:
-            raise ConsentError("agent_tools_need_session", "approving an agent's tools together is for this session only")
-        grant = await context.orchestrator.security_manager.grant_from_confirmation(
-            task, user_id=user_id, request=req)
+            raise ConsentError(
+                "agent_tools_need_session", "approving an agent's tools together is for this session only"
+            )
+        grant = await context.orchestrator.security_manager.grant_from_confirmation(task, user_id=user_id, request=req)
     except ConsentError as exc:
-        raise HTTPException(exc.status, detail=ControlErrorBody(
-            code=exc.code, message=exc.message).model_dump()) from exc
-    agent_granted: List[str] = []
+        raise HTTPException(
+            exc.status, detail=ControlErrorBody(code=exc.code, message=exc.message).model_dump()
+        ) from exc
+    agent_granted: list[str] = []
     if req.agent_tools and grant is not None:
         agent_granted = await context.orchestrator.grant_agent_tools(task, user_id=user_id)
     try:
         task = await tm.resume(task_id)
     except TaskControlError as exc:
         raise HTTPException(409, detail=ControlErrorBody(code=exc.code, message=exc.message).model_dump()) from exc
-    return {**ConfirmResponse(
-        task=_serialize_task(task), grant=GrantOut.from_grant(grant) if grant else None,
-    ).model_dump(mode="json"),
+    return {
+        **ConfirmResponse(
+            task=_serialize_task(task),
+            grant=GrantOut.from_grant(grant) if grant else None,
+        ).model_dump(mode="json"),
         # kept for older clients that read these two fields
-        "task_id": task_id, "status": "confirmed", "agent_tools_granted": agent_granted}
+        "task_id": task_id,
+        "status": "confirmed",
+        "agent_tools_granted": agent_granted,
+    }
 
 
 @router.post("/{task_id}/deny")
@@ -421,7 +448,7 @@ async def deny_task(
     task_id: str,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     tm = context.orchestrator.task_manager
     task = await tm.get(task_id)
     if task is None:
@@ -450,11 +477,11 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
     """
     # ── 1. Auth ──
     token = websocket.query_params.get("token")
-    user_id: Optional[str] = None
+    user_id: str | None = None
     if token:
         try:
             user_id = decode_access_token(token)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a bad token is logged and treated as unauthenticated
             logger.debug("chat stream token decode failed: %s", exc)
 
     if user_id is None:
@@ -468,19 +495,23 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
     access = await check_stream_access(context, session_id, user_id)
     if access == StreamAccess.FORBIDDEN:
         await websocket.accept()
-        await websocket.send_json({
-            "type": "error",
-            "message": "Session belongs to another user",
-        })
+        await websocket.send_json(
+            {
+                "type": "error",
+                "message": "Session belongs to another user",
+            }
+        )
         await websocket.close(code=4403)
         return
 
     if access == StreamAccess.UNAVAILABLE:
         await websocket.accept()
-        await websocket.send_json({
-            "type": "error",
-            "message": "Status stream unavailable",
-        })
+        await websocket.send_json(
+            {
+                "type": "error",
+                "message": "Status stream unavailable",
+            }
+        )
         await websocket.close(code=4511)
         return
 
@@ -509,7 +540,7 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
         disconnect_task = asyncio.create_task(_wait_disconnect())
         waiters = {forward_task, disconnect_task}
         flag = getattr(context, "shutting_down", None)
-        if flag is not None:                     # server stopping: end the stream, don't wait for the client
+        if flag is not None:  # server stopping: end the stream, don't wait for the client
             waiters.add(asyncio.create_task(flag.wait()))
         await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
         for t in waiters:
@@ -519,7 +550,7 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
     except Exception:
         logger.exception("chat status stream error for %s", session_id)
     finally:
-        await stream.__aexit__(None, None, None)    # best-effort unsubscribe
+        await stream.__aexit__(None, None, None)  # best-effort unsubscribe
         with contextlib.suppress(Exception):
             await websocket.close()
 
@@ -532,6 +563,7 @@ def _stopping(context: Any) -> bool:
 # ============================================================
 # SSE twin of the status WebSocket (same events, same access rule)
 # ============================================================
+
 
 @router.get("/{session_id}/events")
 async def task_events_sse(
@@ -554,10 +586,12 @@ async def task_events_sse(
     stream = SessionEventStream(context.orchestrator.event_bus, session_id)
     await stream.__aenter__()
 
-    async def body():
+    async def body() -> AsyncIterator[str]:
         try:
             async for chunk in sse_events(
-                stream, session_id=session_id, is_disconnected=request.is_disconnected,
+                stream,
+                session_id=session_id,
+                is_disconnected=request.is_disconnected,
                 should_stop=lambda: _stopping(context),
             ):
                 yield chunk

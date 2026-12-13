@@ -4,14 +4,14 @@ Safety model (see pai/scheduler): everything is validated when it is created or 
 anything that would need approval runs unattended only under a valid STANDING CONSENT that is
 granted here — through the authenticated REST endpoint — and nowhere else.
 """
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Any, List, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic import BaseModel
@@ -21,35 +21,44 @@ from pai.api.dependencies import get_current_user, get_db
 from pai.app_context import PAIAppContext, get_app_context
 from pai.scheduler import consent as consent_mod
 from pai.scheduler.validation import (
-    FieldError, SchedulableCapability, ScheduleSpec, ScheduleValidationError, ScheduleValidator,
+    FieldError,
+    SchedulableCapability,
+    ScheduleSpec,
+    ScheduleValidationError,
+    ScheduleValidator,
+    ValidatedSchedule,
 )
 from pai.security.audit.models import AuditEventType
 from pai.storage.models import ScheduleModel
 from pai.storage.repositories.schedule import ScheduleRepository
 from pai.tasks.models import (
-    ConsentRequest, ScheduleCreate, ScheduleOut, ScheduleUpdate, Task,
+    ConsentRequest,
+    ScheduleCreate,
+    ScheduleOut,
+    ScheduleUpdate,
+    Task,
 )
 
 
-def _task_to_dict(t: Task) -> dict:
+def _task_to_dict(t: Task) -> dict[str, Any]:
     if hasattr(t, "to_dict"):
         return t.to_dict()
-    return {k: v for k, v in getattr(t, "__dict__", {}).items()
-            if not k.startswith("_")}
+    return {k: v for k, v in getattr(t, "__dict__", {}).items() if not k.startswith("_")}
 
 
 router = APIRouter(prefix="/schedules", tags=["schedules"])
 
 
 class ValidationDetail(BaseModel):
-    errors: List[FieldError]
+    errors: list[FieldError]
 
 
 class CapabilitiesOut(BaseModel):
-    capabilities: List[SchedulableCapability]
+    capabilities: list[SchedulableCapability]
 
 
 # ------------------------------------------------------------------ helpers
+
 
 def _validator(context: PAIAppContext) -> ScheduleValidator:
     v = getattr(context.orchestrator.scheduler_service, "validator", None)
@@ -58,18 +67,19 @@ def _validator(context: PAIAppContext) -> ScheduleValidator:
     return v
 
 
-def _unprocessable(errors: List[FieldError]) -> HTTPException:
+def _unprocessable(errors: list[FieldError]) -> HTTPException:
     """422 in the documented shape: {"detail": {"errors": [{"field", "message"}]}}."""
     return HTTPException(422, detail=ValidationDetail(errors=errors).model_dump())
 
 
-async def request_validation_handler(request: Request, exc: RequestValidationError):
+async def request_validation_handler(request: Request, exc: RequestValidationError) -> Response:
     """Malformed request bodies on /schedules use the SAME 422 shape as our own checks."""
     if "/schedules" not in request.url.path:
         return await request_validation_exception_handler(request, exc)
     errors = [
-        FieldError(field=".".join(str(p) for p in e["loc"][1:]) or "body",
-                   message=str(e["msg"]).removeprefix("Value error, "))
+        FieldError(
+            field=".".join(str(p) for p in e["loc"][1:]) or "body", message=str(e["msg"]).removeprefix("Value error, ")
+        )
         for e in exc.errors()
     ]
     return JSONResponse(status_code=422, content={"detail": ValidationDetail(errors=errors).model_dump()})
@@ -80,9 +90,16 @@ def _audit(context: PAIAppContext, event: AuditEventType, row: ScheduleModel, us
     if audit is None:
         return
     try:
-        audit.record(event, user_id=user_id, capability=row.capability, allowed=True, reason=reason,
-                     device_id=row.target_device_id, metadata={"schedule_id": row.id})
-    except Exception:
+        audit.record(
+            event,
+            user_id=user_id,
+            capability=row.capability,
+            allowed=True,
+            reason=reason,
+            device_id=row.target_device_id,
+            metadata={"schedule_id": row.id},
+        )
+    except Exception:  # noqa: BLE001 - an audit write failure is logged and never fails the request
         logger.exception("audit write failed for schedule {}", row.id)
 
 
@@ -95,7 +112,7 @@ async def _owned(repo: ScheduleRepository, schedule_id: str, user_id: str) -> Sc
     return row
 
 
-def _apply_validated(row: ScheduleModel, v) -> None:
+def _apply_validated(row: ScheduleModel, v: ValidatedSchedule) -> None:
     row.capability = v.capability
     row.target_device_id = v.target_device_id
     row.parameters = v.parameters
@@ -108,11 +125,12 @@ def _apply_validated(row: ScheduleModel, v) -> None:
 
 # ------------------------------------------------------------------ routes
 
+
 @router.get("", response_model=list[ScheduleOut])
 async def list_schedules(
     user_id: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
-):
+) -> list[ScheduleOut]:
     repo = ScheduleRepository(session)
     rows = await repo.list_for_user(user_id)
     return [ScheduleOut.from_row(r) for r in rows]
@@ -134,20 +152,37 @@ async def create_schedule(
     user_id: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
     context: PAIAppContext = Depends(get_app_context),
-):
+) -> ScheduleOut:
     try:
-        validated = await _validator(context).validate(user_id, ScheduleSpec(
-            title=payload.title, kind=payload.kind, fire_at=payload.fire_at, cron=payload.cron,
-            interval_seconds=payload.interval_seconds, timezone=payload.timezone,
-            capability=payload.capability, parameters=payload.parameters,
-            target_device_id=payload.target_device_id))
+        validated = await _validator(context).validate(
+            user_id,
+            ScheduleSpec(
+                title=payload.title,
+                kind=payload.kind,
+                fire_at=payload.fire_at,
+                cron=payload.cron,
+                interval_seconds=payload.interval_seconds,
+                timezone=payload.timezone,
+                capability=payload.capability,
+                parameters=payload.parameters,
+                target_device_id=payload.target_device_id,
+            ),
+        )
     except ScheduleValidationError as exc:
-        raise _unprocessable(exc.errors)
+        raise _unprocessable(exc.errors) from exc
 
     row = ScheduleModel(
-        user_id=user_id, title=payload.title, body=payload.body, kind=payload.kind,
-        cron=payload.cron, interval_seconds=payload.interval_seconds, timezone=payload.timezone,
-        catch_up=payload.catch_up, misfire_grace_seconds=payload.misfire_grace_seconds, enabled=True)
+        user_id=user_id,
+        title=payload.title,
+        body=payload.body,
+        kind=payload.kind,
+        cron=payload.cron,
+        interval_seconds=payload.interval_seconds,
+        timezone=payload.timezone,
+        catch_up=payload.catch_up,
+        misfire_grace_seconds=payload.misfire_grace_seconds,
+        enabled=True,
+    )
     _apply_validated(row, validated)
 
     scheduler = context.orchestrator.scheduler_service
@@ -171,7 +206,7 @@ async def update_schedule(
     user_id: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
     context: PAIAppContext = Depends(get_app_context),
-):
+) -> ScheduleOut:
     repo = ScheduleRepository(session)
     row = await _owned(repo, schedule_id, user_id)
     sent = payload.model_dump(exclude_unset=True, exclude_none=True)
@@ -181,17 +216,17 @@ async def update_schedule(
         spec = ScheduleSpec.from_row(row)
         merged = spec.model_copy(update={k: v for k, v in sent.items() if k in ScheduleSpec.model_fields})
         if "capability" in sent and sent["capability"] != row.capability and "target_device_id" not in sent:
-            merged = merged.model_copy(update={"target_device_id": None})   # old device may not fit
+            merged = merged.model_copy(update={"target_device_id": None})  # old device may not fit
         try:
             validated = await _validator(context).validate(user_id, merged)
         except ScheduleValidationError as exc:
-            raise _unprocessable(exc.errors)
+            raise _unprocessable(exc.errors) from exc
         _apply_validated(row, validated)
 
     for field in ("title", "body", "kind", "cron", "interval_seconds", "timezone", "catch_up"):
         if field in sent:
             setattr(row, field, sent[field])
-    if "misfire_grace_seconds" in payload.model_fields_set:      # an explicit null means "no limit"
+    if "misfire_grace_seconds" in payload.model_fields_set:  # an explicit null means "no limit"
         row.misfire_grace_seconds = payload.misfire_grace_seconds
     if "fire_at" in sent and not touches_action:
         row.fire_at = sent["fire_at"]
@@ -216,7 +251,7 @@ async def grant_consent(
     user_id: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
     context: PAIAppContext = Depends(get_app_context),
-):
+) -> ScheduleOut:
     """Approve this scheduled action to run unattended for ``days`` days.
 
     The approval is bound to the schedule's exact capability, parameters and device. This is the
@@ -229,14 +264,13 @@ async def grant_consent(
     try:
         validated = await _validator(context).validate(user_id, ScheduleSpec.from_row(row))
     except ScheduleValidationError as exc:
-        raise _unprocessable(exc.errors)
+        raise _unprocessable(exc.errors) from exc
     if not validated.requires_consent:
         raise HTTPException(409, "This schedule does not need consent")
-    _apply_validated(row, validated)                    # refresh requires_consent / risk / executor
+    _apply_validated(row, validated)  # refresh requires_consent / risk / executor
     consent_mod.grant(row, by_user_id=user_id, days=body.days)
     await session.commit()
-    _audit(context, AuditEventType.SCHEDULE_CONSENT_GRANTED, row, user_id,
-           f"approved for {body.days} days")
+    _audit(context, AuditEventType.SCHEDULE_CONSENT_GRANTED, row, user_id, f"approved for {body.days} days")
     return ScheduleOut.from_row(row)
 
 
@@ -246,7 +280,7 @@ async def revoke_consent(
     user_id: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
     context: PAIAppContext = Depends(get_app_context),
-):
+) -> ScheduleOut:
     repo = ScheduleRepository(session)
     row = await _owned(repo, schedule_id, user_id)
     consent_mod.revoke(row)
@@ -260,7 +294,7 @@ async def delete_schedule(
     schedule_id: str,
     user_id: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
-):
+) -> Response:
     repo = ScheduleRepository(session)
     row = await repo.get(schedule_id)
     if row is None:
@@ -272,14 +306,14 @@ async def delete_schedule(
     return Response(status_code=204)
 
 
-@router.get("/{schedule_id}/history")
+@router.get("/{schedule_id}/history", response_model=None)
 async def schedule_history(
     schedule_id: str,
     limit: int = 50,
     user_id: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
     context: PAIAppContext = Depends(get_app_context),
-):
+) -> dict[str, Any]:
     repo = ScheduleRepository(session)
     row = await repo.get(schedule_id)
     if row is None or row.user_id != user_id:
@@ -289,15 +323,12 @@ async def schedule_history(
     # Fetch user's tasks and filter by metadata — swap for a SQL filter
     # once the tasks route supports it.
     all_tasks = await tm.list(user_id=user_id, limit=500)
-    matching = [
-        t for t in all_tasks
-        if (getattr(t, "metadata", None) or {}).get("schedule_id") == schedule_id
-    ]
+    matching = [t for t in all_tasks if (getattr(t, "metadata", None) or {}).get("schedule_id") == schedule_id]
     matching.sort(
         key=lambda t: getattr(t, "created_at", None) or "",
         reverse=True,
     )
-    matching = matching[:max(1, min(limit, 200))]
+    matching = matching[: max(1, min(limit, 200))]
 
     return {
         "schedule_id": schedule_id,

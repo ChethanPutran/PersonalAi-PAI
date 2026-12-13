@@ -8,12 +8,15 @@
 
 Nothing here is reachable from chat, a schedule or an agent: there is no capability, and ``channel.`` is denied to agents.
 """
+
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, List, Optional
+import contextlib
+from http import HTTPStatus
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, WebSocket
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -40,33 +43,46 @@ class CreateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device_id: str = Field(min_length=1, max_length=128)
     kind: str = Field(default="log.tail", min_length=1, max_length=64)
-    version: Optional[int] = Field(default=None, ge=1)
-    params: Dict[str, Any] = Field(default_factory=dict)
+    version: int | None = Field(default=None, ge=1)
+    params: dict[str, Any] = Field(default_factory=dict)
     # The kinds ("log.tail/1") this client can show. Absent = no restriction.
-    sink_supports: Optional[List[str]] = Field(default=None, max_length=20)
+    sink_supports: list[str] | None = Field(default=None, max_length=20)
 
 
 @router.post("", status_code=201)
-async def create_channel(body: CreateBody, user_id: str = Depends(get_current_user),
-                         source_device_id: Optional[str] = Depends(get_source_device_id),
-                         context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def create_channel(
+    body: CreateBody,
+    user_id: str = Depends(get_current_user),
+    source_device_id: str | None = Depends(get_source_device_id),
+    context: PAIAppContext = Depends(get_app_context),
+) -> dict[str, Any]:
     try:
-        return await _svc(context).create(user_id, device_id=body.device_id, kind=body.kind, params=body.params,
-                                          version=body.version, sink_supports=body.sink_supports,
-                                          source_device_id=source_device_id)
+        return await _svc(context).create(
+            user_id,
+            device_id=body.device_id,
+            kind=body.kind,
+            params=body.params,
+            version=body.version,
+            sink_supports=body.sink_supports,
+            source_device_id=source_device_id,
+        )
     except ChannelError as exc:
         raise _err(exc) from None
 
 
 @router.get("")
-async def list_channels(active_only: bool = False, user_id: str = Depends(get_current_user),
-                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def list_channels(
+    active_only: bool = False,
+    user_id: str = Depends(get_current_user),
+    context: PAIAppContext = Depends(get_app_context),
+) -> dict[str, Any]:
     return {"channels": _svc(context).list(user_id, active_only=active_only)}
 
 
 @router.get("/{channel_id}")
-async def get_channel(channel_id: str, user_id: str = Depends(get_current_user),
-                      context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def get_channel(
+    channel_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     try:
         return _svc(context).get(user_id, channel_id)
     except ChannelError as exc:
@@ -74,8 +90,9 @@ async def get_channel(channel_id: str, user_id: str = Depends(get_current_user),
 
 
 @router.delete("/{channel_id}")
-async def close_channel(channel_id: str, user_id: str = Depends(get_current_user),
-                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def close_channel(
+    channel_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     try:
         return await _svc(context).delete(user_id, channel_id)
     except ChannelError as exc:
@@ -83,8 +100,9 @@ async def close_channel(channel_id: str, user_id: str = Depends(get_current_user
 
 
 @router.post("/{channel_id}/ticket")
-async def channel_ticket(channel_id: str, user_id: str = Depends(get_current_user),
-                         context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def channel_ticket(
+    channel_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     try:
         return _svc(context).ticket(user_id, channel_id)
     except ChannelError as exc:
@@ -92,8 +110,9 @@ async def channel_ticket(channel_id: str, user_id: str = Depends(get_current_use
 
 
 @device_router.get("/{device_id}/channels")
-async def device_channels(device_id: str, user_id: str = Depends(get_current_user),
-                          context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def device_channels(
+    device_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     device = await context.orchestrator.device_manager.get(device_id)
     if device is None or getattr(device, "user_id", None) != user_id:
         raise HTTPException(404, "Device not found")
@@ -101,7 +120,7 @@ async def device_channels(device_id: str, user_id: str = Depends(get_current_use
 
 
 @router.websocket("/{channel_id}/stream")
-async def channel_stream(websocket: WebSocket, channel_id: str):
+async def channel_stream(websocket: WebSocket, channel_id: str) -> None:
     """Subscriber stream. Authenticates with a one-time ticket only; ownership is re-checked here."""
     await websocket.accept()
     context: PAIAppContext = websocket.app.state.context
@@ -113,12 +132,12 @@ async def channel_stream(websocket: WebSocket, channel_id: str):
         from_seq = -1
     user_id = svc.redeem(ticket, channel_id) if svc is not None and from_seq >= 0 else None
     if user_id is None:
-        await websocket.close(code=4401)                     # no reason text: nothing to learn about the channel
+        await websocket.close(code=4401)  # no reason text: nothing to learn about the channel
         return
     try:
         sub = await svc.attach(user_id, channel_id, from_seq=from_seq)
     except ChannelError as exc:
-        await websocket.close(code=4404 if exc.status == 404 else 4409, reason=str(exc)[:100])
+        await websocket.close(code=4404 if exc.status == HTTPStatus.NOT_FOUND else 4409, reason=str(exc)[:100])
         return
 
     async def writer() -> None:
@@ -128,21 +147,19 @@ async def channel_stream(websocket: WebSocket, channel_id: str):
             if isinstance(frame, Closed):
                 return
 
-    async def watcher() -> None:                             # notice the client leaving; its frames are ignored
+    async def watcher() -> None:  # notice the client leaving; its frames are ignored
         while True:
             await websocket.receive_text()
 
     tasks = [asyncio.create_task(writer()), asyncio.create_task(watcher())]
     try:
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-    except Exception:
+    except Exception:  # noqa: BLE001 - stream teardown follows; the error is logged
         logger.debug("channel stream ended with an error")
     finally:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await svc.detach(channel_id, sub)
-        try:
+        with contextlib.suppress(Exception):  # the socket may already be gone
             await websocket.close()
-        except Exception:
-            pass

@@ -1,10 +1,12 @@
 """Observability API — traces + SSE stream."""
+
 from __future__ import annotations
 
 import asyncio
 import json
 import time
-from typing import Any, AsyncIterator, Dict, List, Optional
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
@@ -12,6 +14,8 @@ from fastapi.responses import Response, StreamingResponse
 from pai.api.dependencies import get_current_admin
 from pai.observability import get_tracer
 
+if TYPE_CHECKING:
+    from pai.causal.graph import CausalGraph
 
 router = APIRouter(prefix="/system/traces", tags=["observability"])
 
@@ -28,23 +32,29 @@ router = APIRouter(prefix="/system/traces", tags=["observability"])
 # Trace listing
 # ============================================================
 
+
 @router.get("", dependencies=[Depends(get_current_admin)])
 async def list_traces(
-    user_id: Optional[str] = Query(None),
-    status: Optional[str] = Query(None),
-    has_error: Optional[bool] = Query(None),
-    has_llm: Optional[bool] = Query(None),
-    has_tool: Optional[bool] = Query(None),
+    user_id: str | None = Query(None),
+    status: str | None = Query(None),
+    has_error: bool | None = Query(None),
+    has_llm: bool | None = Query(None),
+    has_tool: bool | None = Query(None),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     tracer = get_tracer()
     if tracer.store is None:
         return {"traces": [], "total": 0, "offset": offset}
 
     traces = tracer.store.list_traces(
-        user_id=user_id, status=status, has_error=has_error,
-        has_llm=has_llm, has_tool=has_tool, limit=limit, offset=offset,
+        user_id=user_id,
+        status=status,
+        has_error=has_error,
+        has_llm=has_llm,
+        has_tool=has_tool,
+        limit=limit,
+        offset=offset,
     )
     return {
         "traces": [t.to_dict() for t in traces],
@@ -54,22 +64,27 @@ async def list_traces(
 
 
 @router.get("/proposals", dependencies=[Depends(get_current_admin)])
-async def proposal_outcomes(user_id: Optional[str] = Query(None), limit: int = Query(200, ge=1, le=500)) -> Dict[str, Any]:
+async def proposal_outcomes(user_id: str | None = Query(None), limit: int = Query(200, ge=1, le=500)) -> dict[str, Any]:
     """Proposed fixes that were shown to users (`/why`) and whether the same failure came back afterwards, judged from the
     most recent stored traces. In-memory: a restart forgets which proposals were shown. Nothing here executes a fix."""
     from pai.causal import LEDGER, build_graph
+
     tracer = get_tracer()
     if tracer.store is None:
         raise HTTPException(503, "tracing disabled")
-    graphs = [build_graph(tracer.store.get_trace(s.trace_id))
-              for s in tracer.store.list_traces(user_id=user_id, limit=limit)]
-    return {"proposals": [r.to_dict() for r in LEDGER.records(user_id)],
-            "outcomes": [o.to_dict() for o in LEDGER.evaluate(graphs, user_id)]}
+    graphs = [
+        build_graph(tracer.store.get_trace(s.trace_id)) for s in tracer.store.list_traces(user_id=user_id, limit=limit)
+    ]
+    return {
+        "proposals": [r.to_dict() for r in LEDGER.records(user_id)],
+        "outcomes": [o.to_dict() for o in LEDGER.evaluate(graphs, user_id)],
+    }
 
 
 # ============================================================
 # SSE stream
 # ============================================================
+
 
 @router.get("/stream", dependencies=[Depends(get_current_admin)])
 async def stream_events(request: Request) -> StreamingResponse:
@@ -77,8 +92,10 @@ async def stream_events(request: Request) -> StreamingResponse:
     tracer = get_tracer()
 
     if tracer.store is None:
+
         async def _empty() -> AsyncIterator[bytes]:
             yield b": tracing disabled\n\n"
+
         return StreamingResponse(_empty(), media_type="text/event-stream")
 
     async def event_gen() -> AsyncIterator[bytes]:
@@ -98,7 +115,7 @@ async def stream_events(request: Request) -> StreamingResponse:
 
                 try:
                     ev = await asyncio.wait_for(q.get(), timeout=0.5)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     yield b": keep-alive\n\n"
                     continue
 
@@ -121,13 +138,15 @@ async def stream_events(request: Request) -> StreamingResponse:
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
-            "Connection": "close",       # ← prevents HTTP keep-alive reuse
+            "Connection": "close",  # ← prevents HTTP keep-alive reuse
         },
     )
+
 
 # ============================================================
 # Trace detail
 # ============================================================
+
 
 @router.get("/{trace_id}/export", dependencies=[Depends(get_current_admin)])
 async def export_trace(trace_id: str) -> Response:
@@ -155,7 +174,7 @@ async def export_trace(trace_id: str) -> Response:
 
 
 @router.get("/{trace_id}/full/{ref}", dependencies=[Depends(get_current_admin)])
-async def get_full_value(trace_id: str, ref: str) -> Dict[str, Any]:
+async def get_full_value(trace_id: str, ref: str) -> dict[str, Any]:
     """The complete text of a value the trace shows cut (the marker ``…[+N, full:REF]`` carries REF)."""
     tracer = get_tracer()
     if tracer.store is None:
@@ -166,8 +185,9 @@ async def get_full_value(trace_id: str, ref: str) -> Dict[str, Any]:
     return {"trace_id": trace_id, "ref": ref, "text": text, "length": len(text)}
 
 
-def _graph_of(trace_id: str):
+def _graph_of(trace_id: str) -> CausalGraph:
     from pai.causal import build_graph
+
     tracer = get_tracer()
     if tracer.store is None:
         raise HTTPException(503, "tracing disabled")
@@ -177,25 +197,27 @@ def _graph_of(trace_id: str):
 
 
 @router.get("/{trace_id}/graph", dependencies=[Depends(get_current_admin)])
-async def get_trace_graph(trace_id: str) -> Dict[str, Any]:
+async def get_trace_graph(trace_id: str) -> dict[str, Any]:
     """The causal graph of one request (nodes, edges with their evidence level), size-bounded. Built on demand from
     the stored trace; nothing is cached or written."""
     from pai.causal.view import graph_view
+
     return graph_view(_graph_of(trace_id))
 
 
 @router.get("/{trace_id}/diagnose", dependencies=[Depends(get_current_admin)])
-async def diagnose_trace(trace_id: str, failure_id: Optional[str] = Query(None)) -> Dict[str, Any]:
+async def diagnose_trace(trace_id: str, failure_id: str | None = Query(None)) -> dict[str, Any]:
     """Why did this request fail? Deterministic root-cause analysis (pai.causal.analyzer), no model call."""
     from pai.causal import diagnose, propose
     from pai.causal.view import diagnosis_view
+
     graph = _graph_of(trace_id)
     diagnosis = diagnose(graph, failure_id)
     return {**diagnosis_view(diagnosis), "proposals": [p.to_dict() for p in propose(graph, diagnosis)]}
 
 
 @router.get("/{trace_id}/replay", dependencies=[Depends(get_current_admin)])
-async def replay_trace(trace_id: str, probe: List[str] = Query(default_factory=list)) -> Dict[str, Any]:
+async def replay_trace(trace_id: str, probe: list[str] = Query(default_factory=list)) -> dict[str, Any]:
     """Replay the router's recorded decisions and test what a change would have done (pai.causal.replay).
 
     `probe=kind:device[:plugin]` (repeatable; kinds: grant_permission, device_online, install_plugin) asks "would a target
@@ -204,6 +226,7 @@ async def replay_trace(trace_id: str, probe: List[str] = Query(default_factory=l
     """
     from pai.causal import Probe, diagnose, run_replay
     from pai.causal.view import diagnosis_view
+
     try:
         probes = [Probe.parse(p) for p in probe[:10]]
     except ValueError as exc:
@@ -215,7 +238,7 @@ async def replay_trace(trace_id: str, probe: List[str] = Query(default_factory=l
 
 
 @router.get("/{trace_id}", dependencies=[Depends(get_current_admin)])
-async def get_trace(trace_id: str) -> Dict[str, Any]:
+async def get_trace(trace_id: str) -> dict[str, Any]:
     tracer = get_tracer()
     if tracer.store is None:
         raise HTTPException(503, "tracing disabled")

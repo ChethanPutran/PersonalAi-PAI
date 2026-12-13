@@ -1,4 +1,5 @@
 """Public landing page served at ``/`` (the future PAI website)."""
+
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -36,8 +37,11 @@ async def web_device_script() -> Response:
     """Registers the signed-in browser as a 'Web' device and keeps it online. Static, public."""
     if not _WEB_DEVICE_JS.is_file():
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
-    return Response(_WEB_DEVICE_JS.read_text(encoding="utf-8"), media_type="application/javascript",
-                    headers={"Cache-Control": "no-cache"})
+    return Response(
+        _WEB_DEVICE_JS.read_text(encoding="utf-8"),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @router.get("/voice-prefs.js", include_in_schema=False)
@@ -45,8 +49,11 @@ async def voice_prefs_script() -> Response:
     """The browser-side voice choices (mic sensitivity, pause length). Static, public."""
     if not _VOICE_PREFS_JS.is_file():
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
-    return Response(_VOICE_PREFS_JS.read_text(encoding="utf-8"), media_type="application/javascript",
-                    headers={"Cache-Control": "no-cache"})
+    return Response(
+        _VOICE_PREFS_JS.read_text(encoding="utf-8"),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @router.get("/approval-dialog.js", include_in_schema=False)
@@ -54,8 +61,11 @@ async def approval_dialog_script() -> Response:
     """The web chat's own approval / confirm dialogs (no browser pop-ups). Static, public."""
     if not _APPROVAL_DIALOG_JS.is_file():
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
-    return Response(_APPROVAL_DIALOG_JS.read_text(encoding="utf-8"), media_type="application/javascript",
-                    headers={"Cache-Control": "no-cache"})
+    return Response(
+        _APPROVAL_DIALOG_JS.read_text(encoding="utf-8"),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 _SITE_CSS = _PAGE.with_name("site.css")
@@ -63,10 +73,14 @@ _SITE_CSS = _PAGE.with_name("site.css")
 # whitelisted so nothing else under the admin folder is exposed here, and independent of ``admin.enabled``.
 _THEME_DIR = _PAGE.parent.parent / "admin" / "static"
 _THEME_FILES = {
-    "css/tokens.css": "text/css", "css/fonts.css": "text/css",
-    "fonts/Inter-Variable.ttf": "font/ttf", "fonts/JetBrainsMono-Variable.ttf": "font/ttf",
-    "fonts/Orbitron-Variable.ttf": "font/ttf", "fonts/Rajdhani-Medium.ttf": "font/ttf",
-    "fonts/Rajdhani-SemiBold.ttf": "font/ttf", "fonts/Rajdhani-Bold.ttf": "font/ttf",
+    "css/tokens.css": "text/css",
+    "css/fonts.css": "text/css",
+    "fonts/Inter-Variable.ttf": "font/ttf",
+    "fonts/JetBrainsMono-Variable.ttf": "font/ttf",
+    "fonts/Orbitron-Variable.ttf": "font/ttf",
+    "fonts/Rajdhani-Medium.ttf": "font/ttf",
+    "fonts/Rajdhani-SemiBold.ttf": "font/ttf",
+    "fonts/Rajdhani-Bold.ttf": "font/ttf",
 }
 
 

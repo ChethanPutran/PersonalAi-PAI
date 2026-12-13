@@ -1,9 +1,11 @@
 """Admin-scoped live event stream: task, DAG, device, plugin, cloud-server, agent, user and audit events of ALL
 sessions as SSE."""
+
 from __future__ import annotations
 
 import asyncio
-from typing import Any, AsyncIterator, Awaitable, Callable, List, Optional
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
 
 from loguru import logger
 
@@ -22,11 +24,11 @@ class AdminEventStream:
 
     def __init__(self, bus: Any, *, maxsize: int = 1000) -> None:
         self._bus = bus
-        self._queue: "asyncio.Queue[StreamedEvent]" = asyncio.Queue(maxsize=maxsize)
-        self._sub_ids: List[Any] = []
+        self._queue: asyncio.Queue[StreamedEvent] = asyncio.Queue(maxsize=maxsize)
+        self._sub_ids: list[Any] = []
         self.dropped = 0
 
-    async def __aenter__(self) -> "AdminEventStream":
+    async def __aenter__(self) -> AdminEventStream:
         self._sub_ids = [await self._bus.subscribe(p, self._on_event) for p in ADMIN_PATTERNS]
         return self
 
@@ -34,13 +36,14 @@ class AdminEventStream:
         for sub_id in self._sub_ids:
             try:
                 await self._bus.unsubscribe(sub_id)
-            except Exception:                       # the bus may already be shut down
-                pass
+            except Exception as exc:  # noqa: BLE001 - the bus may already be shut down
+                logger.debug("admin SSE unsubscribe failed: {}", exc)
         self._sub_ids = []
 
     async def _on_event(self, event: Any) -> None:
-        item = StreamedEvent(event=str(getattr(event.event_type, "value", event.event_type)),
-                             data=dict(event.data or {}))
+        item = StreamedEvent(
+            event=str(getattr(event.event_type, "value", event.event_type)), data=dict(event.data or {})
+        )
         try:
             self._queue.put_nowait(item)
         except asyncio.QueueFull:
@@ -51,10 +54,10 @@ class AdminEventStream:
             except (asyncio.QueueEmpty, asyncio.QueueFull):
                 pass
 
-    async def next_or_none(self, timeout: float) -> Optional[StreamedEvent]:
+    async def next_or_none(self, timeout: float) -> StreamedEvent | None:
         try:
             return await asyncio.wait_for(self._queue.get(), timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return None
 
 

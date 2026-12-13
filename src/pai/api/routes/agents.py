@@ -10,25 +10,29 @@
 
 Everything is scoped to the caller; another user's agent is a plain 404.
 """
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
-from typing import Any, Dict, List, Optional
+from collections.abc import AsyncIterator
+from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, WebSocket
 from fastapi.responses import StreamingResponse
+from loguru import logger
 from pydantic import BaseModel, Field, ValidationError
 
-from pai.agent.errors import (AgentError, AgentLimitError, AgentNotFound, AgentSpawnError, AgentStateError)
+from pai.agent.errors import AgentError, AgentLimitError, AgentNotFound, AgentSpawnError, AgentStateError
 from pai.agent.models import AgentInfo, AgentLimits, AgentSpec, AgentState
+from pai.agent.plugin import AGENT_PLUGIN_DISABLED_MESSAGE, AGENT_PLUGIN_ID
 from pai.agent.runtime import AgentRuntime
 from pai.api.dependencies import get_current_user, get_source_device_id
 from pai.app_context import PAIAppContext, get_app_context
 from pai.security.tokens.auth import decode_access_token
 from pai.security.tokens.login_revocation import login_token_is_current
 
-from pai.agent.plugin import AGENT_PLUGIN_DISABLED_MESSAGE, AGENT_PLUGIN_ID
 router = APIRouter(prefix="/agents", tags=["agents"])
 
 SSE_KEEPALIVE_SECONDS = 15.0
@@ -39,14 +43,17 @@ WS_UNAVAILABLE = 4503
 
 class SpawnRequest(BaseModel):
     goal: str = Field(min_length=1, max_length=4000)
-    tools: List[str] = Field(default_factory=list, max_length=64,
-                             description="Capability ids or prefix globs ('browser.*') the agent may use. "
-                                         "Empty or ['auto']: the server picks the ones that fit the goal.")
-    name: Optional[str] = Field(default=None, max_length=80)
-    device_id: Optional[str] = None
-    session_id: Optional[str] = None
-    max_steps: Optional[int] = Field(default=None, ge=1, le=100)
-    max_runtime_seconds: Optional[float] = Field(default=None, gt=0, le=4 * 3600)
+    tools: list[str] = Field(
+        default_factory=list,
+        max_length=64,
+        description="Capability ids or prefix globs ('browser.*') the agent may use. "
+        "Empty or ['auto']: the server picks the ones that fit the goal.",
+    )
+    name: str | None = Field(default=None, max_length=80)
+    device_id: str | None = None
+    session_id: str | None = None
+    max_steps: int | None = Field(default=None, ge=1, le=100)
+    max_runtime_seconds: float | None = Field(default=None, gt=0, le=4 * 3600)
 
 
 class MessageRequest(BaseModel):
@@ -65,13 +72,19 @@ def _http(exc: AgentError) -> HTTPException:
 
 
 @router.post("", status_code=201, response_model=AgentInfo)
-async def start_agent(body: SpawnRequest, user_id: str = Depends(get_current_user),
-                      source_device_id: Optional[str] = Depends(get_source_device_id),
-                      context: PAIAppContext = Depends(get_app_context)) -> AgentInfo:
+async def start_agent(
+    body: SpawnRequest,
+    user_id: str = Depends(get_current_user),
+    source_device_id: str | None = Depends(get_source_device_id),
+    context: PAIAppContext = Depends(get_app_context),
+) -> AgentInfo:
     if not await context.orchestrator.plugin_manager.is_enabled_for_user(user_id, AGENT_PLUGIN_ID):
         raise HTTPException(403, detail={"code": "agent_plugin_disabled", "message": AGENT_PLUGIN_DISABLED_MESSAGE})
-    limits: Dict[str, Any] = {k: v for k, v in (("max_steps", body.max_steps),
-                                                ("max_runtime_seconds", body.max_runtime_seconds)) if v is not None}
+    limits: dict[str, Any] = {
+        k: v
+        for k, v in (("max_steps", body.max_steps), ("max_runtime_seconds", body.max_runtime_seconds))
+        if v is not None
+    }
     runtime = _runtime(context)
     tools = [t for t in body.tools if t.strip()]
     if not tools or [t.strip().lower() for t in tools] == ["auto"]:
@@ -79,10 +92,15 @@ async def start_agent(body: SpawnRequest, user_id: str = Depends(get_current_use
         if not tools:
             raise HTTPException(422, "no tools are available to this agent: enable a plugin first")
     try:
-        spec = AgentSpec(goal=body.goal, tools=tools, name=body.name,
-                         # a device named in the request wins; else the one the request came from
-                         device_id=body.device_id or source_device_id, origin_device_id=source_device_id,
-                         limits=AgentLimits(**limits))
+        spec = AgentSpec(
+            goal=body.goal,
+            tools=tools,
+            name=body.name,
+            # a device named in the request wins; else the one the request came from
+            device_id=body.device_id or source_device_id,
+            origin_device_id=source_device_id,
+            limits=AgentLimits(**limits),
+        )
     except ValidationError as exc:
         raise HTTPException(422, str(exc)) from exc
     try:
@@ -96,28 +114,34 @@ class SuggestRequest(BaseModel):
 
 
 @router.get("/tools")
-async def list_tools(user_id: str = Depends(get_current_user),
-                     context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def list_tools(
+    user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     """What an agent can be given (for a picker). Agents can never get agent.* or chat.*."""
     return {"tools": await _runtime(context).available_tools(user_id)}
 
 
 @router.post("/suggest-tools")
-async def suggest_tools(body: SuggestRequest, user_id: str = Depends(get_current_user),
-                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def suggest_tools(
+    body: SuggestRequest, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     """The tools the server would give an agent for this goal (what ``tools: ['auto']`` resolves to)."""
     return {"tools": await _runtime(context).suggest_tools(user_id, body.goal)}
 
 
-@router.get("", response_model=List[AgentInfo])
-async def list_agents(state: Optional[AgentState] = None, user_id: str = Depends(get_current_user),
-                      context: PAIAppContext = Depends(get_app_context)) -> List[AgentInfo]:
+@router.get("", response_model=list[AgentInfo])
+async def list_agents(
+    state: AgentState | None = None,
+    user_id: str = Depends(get_current_user),
+    context: PAIAppContext = Depends(get_app_context),
+) -> list[AgentInfo]:
     return _runtime(context).list(user_id, state)
 
 
 @router.get("/{agent_id}", response_model=AgentInfo)
-async def get_agent(agent_id: str, user_id: str = Depends(get_current_user),
-                    context: PAIAppContext = Depends(get_app_context)) -> AgentInfo:
+async def get_agent(
+    agent_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> AgentInfo:
     try:
         return _runtime(context).info(user_id, agent_id)
     except AgentError as exc:
@@ -125,8 +149,12 @@ async def get_agent(agent_id: str, user_id: str = Depends(get_current_user),
 
 
 @router.post("/{agent_id}/messages", status_code=202)
-async def message_agent(agent_id: str, body: MessageRequest, user_id: str = Depends(get_current_user),
-                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def message_agent(
+    agent_id: str,
+    body: MessageRequest,
+    user_id: str = Depends(get_current_user),
+    context: PAIAppContext = Depends(get_app_context),
+) -> dict[str, Any]:
     try:
         await _runtime(context).send(user_id, agent_id, body.text)
     except AgentError as exc:
@@ -143,27 +171,34 @@ async def _control(action: str, agent_id: str, user_id: str, context: PAIAppCont
 
 
 @router.post("/{agent_id}/pause", response_model=AgentInfo)
-async def pause_agent(agent_id: str, user_id: str = Depends(get_current_user),
-                      context: PAIAppContext = Depends(get_app_context)) -> AgentInfo:
+async def pause_agent(
+    agent_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> AgentInfo:
     return await _control("pause", agent_id, user_id, context)
 
 
 @router.post("/{agent_id}/resume", response_model=AgentInfo)
-async def resume_agent(agent_id: str, user_id: str = Depends(get_current_user),
-                       context: PAIAppContext = Depends(get_app_context)) -> AgentInfo:
+async def resume_agent(
+    agent_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> AgentInfo:
     return await _control("resume", agent_id, user_id, context)
 
 
 @router.post("/{agent_id}/cancel", response_model=AgentInfo)
-async def cancel_agent(agent_id: str, user_id: str = Depends(get_current_user),
-                       context: PAIAppContext = Depends(get_app_context)) -> AgentInfo:
+async def cancel_agent(
+    agent_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> AgentInfo:
     return await _control("cancel", agent_id, user_id, context)
 
 
 @router.get("/{agent_id}/log")
-async def agent_log(agent_id: str, after: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=500),
-                    user_id: str = Depends(get_current_user),
-                    context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def agent_log(
+    agent_id: str,
+    after: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
+    user_id: str = Depends(get_current_user),
+    context: PAIAppContext = Depends(get_app_context),
+) -> dict[str, Any]:
     """Plain JSON snapshot of the events after ``after`` (for clients that poll instead of streaming)."""
     try:
         events = _runtime(context).events(user_id, agent_id, after=after, limit=limit)
@@ -174,10 +209,12 @@ async def agent_log(agent_id: str, after: int = Query(default=0, ge=0), limit: i
 
 @router.get("/{agent_id}/events")
 async def agent_events(
-    agent_id: str, request: Request,
-    after: Optional[int] = Query(default=None, ge=0, description="Resume after this seq (same as Last-Event-ID)"),
-    last_event_id: Optional[str] = Header(default=None, alias="Last-Event-ID"),
-    user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context),
+    agent_id: str,
+    request: Request,
+    after: int | None = Query(default=None, ge=0, description="Resume after this seq (same as Last-Event-ID)"),
+    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+    user_id: str = Depends(get_current_user),
+    context: PAIAppContext = Depends(get_app_context),
 ) -> StreamingResponse:
     try:
         log = _runtime(context).log(user_id, agent_id)
@@ -185,12 +222,12 @@ async def agent_events(
         raise _http(exc) from exc
     cursor = after if after is not None else int(last_event_id) if (last_event_id or "").isdigit() else 0
 
-    async def frames():
+    async def frames() -> AsyncIterator[str]:
         nonlocal cursor
         while not context.shutting_down.is_set() and not await request.is_disconnected():
             batch = await log.next_batch(cursor, timeout=SSE_KEEPALIVE_SECONDS)
             if batch is None:
-                return                                   # finished and fully delivered
+                return  # finished and fully delivered
             if not batch:
                 yield ": keep-alive\n\n"
                 continue
@@ -198,8 +235,9 @@ async def agent_events(
                 cursor = event.seq
                 yield f"id: {event.seq}\nevent: {event.kind.value}\ndata: {json.dumps(event.wire(), default=str)}\n\n"
 
-    return StreamingResponse(frames(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        frames(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
 
 
 @router.websocket("/{agent_id}/ws")
@@ -210,10 +248,10 @@ async def agent_ws(websocket: WebSocket, agent_id: str) -> None:
     token = websocket.query_params.get("token")
     try:
         user_id = decode_access_token(token) if token else None
-    except Exception:
+    except Exception:  # noqa: BLE001 - a bad token means unauthenticated; the socket is refused below
         user_id = None
     if user_id and not await login_token_is_current(websocket.app.state.context, user_id, token):
-        user_id = None                                  # password changed or account deleted since (F-SEC-A7)
+        user_id = None  # password changed or account deleted since (F-SEC-A7)
     if not user_id:
         await websocket.close(code=WS_UNAUTHORIZED)
         return
@@ -258,12 +296,10 @@ async def agent_ws(websocket: WebSocket, agent_id: str) -> None:
                     await websocket.send_json({"kind": "error", "detail": f"unknown frame type {kind!r}"})
             except (AgentError, ValueError) as exc:
                 await websocket.send_json({"kind": "error", "detail": str(exc)})
-    except Exception:                                    # disconnect / bad frame: just stop
-        pass
+    except Exception as exc:  # noqa: BLE001 - disconnect / bad frame: just stop
+        logger.debug("agent websocket ended: {}", exc)
     finally:
         pump_task.cancel()
-        await asyncio.gather(pump_task, return_exceptions=True)     # no "exception never retrieved" noise
-        try:
+        await asyncio.gather(pump_task, return_exceptions=True)  # no "exception never retrieved" noise
+        with contextlib.suppress(Exception):  # the socket may already be gone
             await websocket.close()
-        except Exception:
-            pass

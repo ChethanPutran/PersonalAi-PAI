@@ -1,5 +1,8 @@
 """Device push-token registration."""
+
 from __future__ import annotations
+
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -9,7 +12,6 @@ from pai.api.dependencies import get_current_user, get_db
 from pai.app_context import PAIAppContext, get_app_context
 from pai.notifications.push_service import PushTokenRepository
 
-
 router = APIRouter(prefix="/devices", tags=["devices"])
 
 
@@ -18,14 +20,14 @@ class PushTokenIn(BaseModel):
     platform: str = Field(pattern="^(android|ios)$")
 
 
-@router.post("/{device_id}/push-token")
+@router.post("/{device_id}/push-token", response_model=None)
 async def register_push_token(
     device_id: str,
     payload: PushTokenIn,
     user_id: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
     context: PAIAppContext = Depends(get_app_context),
-):
+) -> dict[str, Any]:
     dm = context.orchestrator.device_manager
     device = await dm.get(device_id)
     if device is None:
@@ -51,7 +53,7 @@ async def unregister_push_token(
     user_id: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
     context: PAIAppContext = Depends(get_app_context),
-):
+) -> Response:
     dm = context.orchestrator.device_manager
     device = await dm.get(device_id)
     if device is None or getattr(device, "user_id", None) != user_id:
