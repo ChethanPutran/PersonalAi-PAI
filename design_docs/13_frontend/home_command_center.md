@@ -83,7 +83,6 @@ workflows; T15 web parity. One branch and PR per task.
 | T8b request steps on the task page (`ui/tasks/request_timeline_view.dart`, `tasks/request_timeline.dart`): `GET /plans/{id}/timeline` joined with the user's tasks by `(stage, step id)` for the device; a step with no known task shows no device; load failure says so with Retry; `PlanStepState` (tolerant `fromWire`) | Done |
 | T9 Activity: the Tasks tab is now **Activity** (label and title); its app bar opens **Requests** (`ui/tasks/requests_screen.dart`): `GET /plans` grouped into one row per request (`RequestSummary.fromPlans`: newest plan's status, initial plan's goal), each opening its steps (T8 view). Plugin install/uninstall operations stay on the Plugins screen where the live `plugin.operation` push already shows them (not duplicated) | Done |
 | T10 The Plugins tab is now **Capabilities**; "This device" lists plugins under outcome headings **Know / Build / Control / Automate / Other** (`plugins/capability_outcome.dart`, `kPluginOutcomes`: ONE primary outcome per plugin id, unknown ids land in Other and are never hidden). `test/plugins/capability_outcome_test.dart` reads `plugin_registry/plugins` and fails when a registry plugin has no entry. Other devices' plugin lists and the built-in section are not regrouped | Done |
-| T11 onward | Not started |
 
 ## 9. Testing and Validation
 
