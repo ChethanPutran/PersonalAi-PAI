@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../home/home_overview.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import 'home_sections.dart';
 
 /// Example requests shown under the input; tapping one fills the input, it is never sent by itself.
 const List<String> kHomeExamples = [
@@ -19,13 +21,37 @@ const List<String> kHomeExamples = [
 /// here chooses a plugin, a tool or a device.
 class HomeScreen extends StatefulWidget {
   /// Creates the Home screen.
-  const HomeScreen({super.key, required this.onSubmit, this.examples = kHomeExamples});
+  const HomeScreen({
+    super.key,
+    required this.onSubmit,
+    this.examples = kHomeExamples,
+    this.overview,
+    this.onOpenTasks,
+    this.onOpenDevices,
+    this.onOpenSchedules,
+    this.onOpenSession,
+  });
 
   /// Called with the trimmed request when the user sends it.
   final ValueChanged<String> onSubmit;
 
   /// Example requests offered as chips.
   final List<String> examples;
+
+  /// What is running, which devices are up, recent conversations and what is scheduled. Without it only the input shows.
+  final HomeOverview? overview;
+
+  /// Opens the task list.
+  final VoidCallback? onOpenTasks;
+
+  /// Opens the device list.
+  final VoidCallback? onOpenDevices;
+
+  /// Opens the schedules.
+  final VoidCallback? onOpenSchedules;
+
+  /// Opens the conversation with this id.
+  final ValueChanged<String>? onOpenSession;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -120,6 +146,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                   ],
                 ),
+                if (widget.overview != null) ...[
+                  const SizedBox(height: PaiSpacing.xl),
+                  HomeSections(
+                    overview: widget.overview!,
+                    onOpenTasks: widget.onOpenTasks ?? () {},
+                    onOpenDevices: widget.onOpenDevices ?? () {},
+                    onOpenSchedules: widget.onOpenSchedules ?? () {},
+                    onOpenSession: widget.onOpenSession ?? (_) {},
+                  ),
+                ],
               ],
             ),
           ),

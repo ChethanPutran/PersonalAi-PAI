@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pai_mobile/chat/pending_prompt.dart';
+import 'package:pai_mobile/chat/chat_handoff.dart';
 
 void main() {
   test('a submitted request is trimmed, waits, and is handed over once', () {
-    final prompt = PendingPrompt();
+    final prompt = ChatHandoff();
     expect(prompt.hasPrompt, isFalse);
     prompt.submit('  Build me a website.  ');
     expect(prompt.hasPrompt, isTrue);
@@ -13,7 +13,7 @@ void main() {
   });
 
   test('blank text is ignored and does not notify', () {
-    final prompt = PendingPrompt();
+    final prompt = ChatHandoff();
     var calls = 0;
     prompt.addListener(() => calls++);
     prompt.submit('   ');
@@ -23,7 +23,7 @@ void main() {
   });
 
   test('listeners hear a new request, and a newer one replaces one nobody took', () {
-    final prompt = PendingPrompt();
+    final prompt = ChatHandoff();
     var calls = 0;
     prompt.addListener(() => calls++);
     prompt.submit('first');

@@ -12,7 +12,7 @@ import 'package:pai_mobile/ui/plugins/permissions/confirmation_dialog.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../chat/chat_service.dart';
-import '../../chat/pending_prompt.dart';
+import '../../chat/chat_handoff.dart';
 import '../../chat/chat_attachments.dart';
 import '../../chat/chat_stream.dart';
 import '../../chat/request_progress.dart';
@@ -41,7 +41,7 @@ class ChatScreen extends StatefulWidget {
     this.dictation,
     this.uploads,
     this.pickAttachment = browseForDocument,
-    this.pendingPrompt,
+    this.handoff,
   });
 
   /// Speech-to-text for the mic button. Null uses the device's own recogniser; tests inject a fake.
@@ -51,7 +51,7 @@ class ChatScreen extends StatefulWidget {
   final DocumentUploadsApi? uploads;
 
   /// Requests typed on Home, sent here through the normal path. Null when nothing hands requests over.
-  final PendingPrompt? pendingPrompt;
+  final ChatHandoff? handoff;
 
   /// Opens the file browser for one attachment (a fake in tests).
   final Future<PickedUpload?> Function() pickAttachment;
@@ -98,7 +98,7 @@ class _ChatScreenState extends State<ChatScreen> {
     // _initStatusService becomes a no-op.
     _bootstrap();
     controller.addListener(_onInputChanged);
-    widget.pendingPrompt?.addListener(_sendPendingPrompt);
+    widget.handoff?.addListener(_onHandoff);
     final up = widget.uploads;
     if (up != null) {
       _attachments = ChatAttachmentController(up)..addListener(_onInputChanged);
@@ -146,7 +146,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _authListener?.removeListener(_onAuthChanged);
-    widget.pendingPrompt?.removeListener(_sendPendingPrompt);
+    widget.handoff?.removeListener(_onHandoff);
     _statusService?.dispose();
     _confirmationService?.removeListener(_onConfirmationChanged);
     _confirmationService?.dispose();
@@ -281,9 +281,9 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _openSession(ChatSessionSummary s) async {
-    await widget.service.setSessionId(s.id);
-    final detail = await widget.service.loadSession(s.id);
+  Future<void> _showSession(String id) async {
+    await widget.service.setSessionId(id);
+    final detail = await widget.service.loadSession(id);
     if (!mounted) return;
     setState(() {
       messages
@@ -292,6 +292,10 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     await _reconnectStatusService();
     _scrollToBottom();
+  }
+
+  Future<void> _openSession(ChatSessionSummary s) async {
+    await _showSession(s.id);
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -390,16 +394,23 @@ class _ChatScreenState extends State<ChatScreen> {
       _scrollToBottom();
     } finally {
       if (mounted) setState(() => loading = false);
-      _sendPendingPrompt();
+      _onHandoff();
     }
   }
 
-  /// Sends the request Home queued, once no reply is being written.
+  /// Acts on what Home handed over, once no reply is being written: opens a conversation, or sends a request.
   ///
-  /// It goes out through [_send], like anything typed here. If the composer holds a draft or attached files they must not
-  /// be mixed into a request the user wrote elsewhere, so then the request is placed in the composer for review instead.
-  void _sendPendingPrompt() {
-    final text = widget.pendingPrompt?.hasPrompt == true && mounted && !loading ? widget.pendingPrompt?.take() : null;
+  /// A request goes out through [_send], like anything typed here. If the composer holds a draft or attached files they
+  /// must not be mixed into a request the user wrote elsewhere, so then the request is placed in the composer for review.
+  void _onHandoff() {
+    final handoff = widget.handoff;
+    if (handoff == null || !mounted || loading) return;
+    final sessionId = handoff.takeSession();
+    if (sessionId != null) {
+      unawaited(_showSession(sessionId).whenComplete(_onHandoff));
+      return;
+    }
+    final text = handoff.take();
     if (text == null) return;
     final draft = controller.text.trim();
     final hasFiles = _attachments != null && !_attachments!.isEmpty;

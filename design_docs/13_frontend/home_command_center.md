@@ -8,7 +8,7 @@
 | Title | Home and Command Center |
 | Module | [13 Frontend](README.md) |
 | Status | Approved |
-| Implementation status | Partially Implemented (T1 to T4 done; see section 8) |
+| Implementation status | Partially Implemented (T1 to T5 done; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-13 / 2026-12-13 |
 | Version | 0.1 |
@@ -42,7 +42,7 @@ nor the plan timeline say which device ran a step (the app's `Task` model does);
 - **Tabs:** `PaiTab` (enum, navigation order) is the one place a tab is defined; `PaiApp` keys its screens by it. Labels follow
   the product names where the screen already matches (Assistant, Automations, Settings); the rest are renamed when their screen
   changes (Activity, Capabilities). Home is first, Devices is extracted from Profile.
-- **Home:** a hero and one input. It does not talk to the server: it queues the text in `PendingPrompt` and switches to the
+- **Home:** a hero and one input. It does not talk to the server: it queues the text in `ChatHandoff` and switches to the
   Assistant, whose chat screen sends it through its normal path (planning, streaming, confirmations, attachments, voice).
 - **Devices:** the existing `DeviceTile` (now in `ui/devices/`) plus a status from the server (`status` added to
   `/account/devices`, shown only when the server reports it), capabilities, tasks on that device, and, later, resources.
@@ -74,17 +74,18 @@ workflows; T15 web parity. One branch and PR per task.
 | T1 audit of device states, DAG payload, task device ids | Done |
 | T2 `DeviceTile` moved to `ui/devices/` (PR #316) | Done |
 | T3 `PaiTab` enum, Assistant / Automations / Settings labels | Done |
-| T4 Home tab (first tab) with the input, handed to the Assistant through `PendingPrompt`; `ChatScreen` sends it via its own `_send` | Done |
-| T5 onward | Not started |
+| T4 Home tab (first tab) with the input, handed to the Assistant through `ChatHandoff`; `ChatScreen` sends it via its own `_send` | Done |
+| T5 Home sections: running tasks (live), devices, recent conversations, upcoming schedules, from `HomeOverview`; a conversation opens through `ChatHandoff.openSession` | Done |
+| T6 onward | Not started |
 
 ## 9. Testing and Validation
 
-`test/ui/pai_tab_test.dart` (order, debug-only tab last, reminders index, labels, destinations), `test/ui/home_screen_test.dart` (text, trimmed send, keyboard send, blank, examples fill but do not send, small and large windows), `test/chat/pending_prompt_test.dart`, `test/chat/chat_pending_prompt_test.dart` (a Home request is sent through `_send`; a draft or attached files are never mixed in, the request goes to the composer instead; a request waits while a reply is written). Full local run through
+`test/ui/pai_tab_test.dart` (order, debug-only tab last, reminders index, labels, destinations), `test/ui/home_screen_test.dart` (text, trimmed send, keyboard send, blank, examples fill but do not send, small and large windows), `test/chat/chat_handoff_test.dart`, `test/chat/chat_handoff_chat_screen_test.dart`, `test/home/home_overview_test.dart` (active tasks only and newest first, recent conversations, enabled schedules soonest first, one failing source does not blank the others, live updates and resync), `test/ui/home_sections_test.dart` (real device names and states, empty and failed sections, taps) (a Home request is sent through `_send`; a draft or attached files are never mixed in, the request goes to the composer instead; a request waits while a reply is written). Full local run through
 `scripts/run_tests_parallel.py`: see the PR. Goldens are skipped in CI and differ locally by SDK; none were changed.
 
 ## 10. Known Limitations and Future Work
 
-Home (T4) takes text only: attachments and voice are used on the Assistant tab it hands over to. The app now opens on Home, not on Chat.
+Home sections list only what the services return; a device pill says online or offline (connecting and error arrive with T6). Home (T4) takes text only: attachments and voice are used on the Assistant tab it hands over to. The app now opens on Home, not on Chat.
 
 Goldens were not regenerated (the shell tests build their own destination lists, so no committed image shows a renamed label).
 The web chat and landing page get the same changes in T11 and T15.
@@ -95,6 +96,7 @@ The web chat and landing page get the same changes in T11 and T15.
 |---|---|---|
 | 2026-12-13 | 0.1 | Created with T1 to T3 |
 | 2026-12-13 | 0.2 | T4: Home tab and the hand-off to the Assistant |
+| 2026-12-13 | 0.3 | T5: Home sections; `PendingPrompt` renamed `ChatHandoff` (also opens a conversation) |
 
 ## 12. References
 
