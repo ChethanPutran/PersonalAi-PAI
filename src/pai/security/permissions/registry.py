@@ -1,10 +1,11 @@
+"""The registry of declared permissions and an immutable set of permission resources."""
+
 from dataclasses import dataclass
-from typing import FrozenSet
 
 from pai.common.enums.permission import PermissionAction, PermissionResource
 
-
 from .declaration import PermissionDeclaration
+
 
 @dataclass(frozen=True)
 class PermissionSet:
@@ -12,7 +13,7 @@ class PermissionSet:
     Immutable collection of permissions.
     """
 
-    permissions: FrozenSet[PermissionResource] = frozenset()
+    permissions: frozenset[PermissionResource] = frozenset()
 
     def contains(self, permission: PermissionResource | str) -> bool:
         """Check whether a permission is present."""
@@ -40,23 +41,19 @@ class PermissionSet:
 
     def add(self, permission: PermissionResource) -> "PermissionSet":
         """Return a new set with an additional permission."""
-        return PermissionSet(
-            permissions=self.permissions | {permission}
-        )
+        return PermissionSet(permissions=self.permissions | {permission})
 
     def remove(self, permission: PermissionResource) -> "PermissionSet":
         """Return a new set without the given permission."""
-        return PermissionSet(
-            permissions=self.permissions - {permission}
-        )
+        return PermissionSet(permissions=self.permissions - {permission})
 
 
 class PermissionRegistry:
-    def __init__(self):
+    def __init__(self) -> None:
         self._items: dict[str, PermissionDeclaration] = {}
         self.register_defaults()
 
-    def register(self, declaration: PermissionDeclaration):
+    def register(self, declaration: PermissionDeclaration) -> None:
         # Names are "<PermissionResource>.<PermissionAction>"; keep them consistent
         # with AuthorizationRequest.permission, which is derived the same way.
         resource, _, action = declaration.name.partition(".")
@@ -71,10 +68,10 @@ class PermissionRegistry:
     def get(self, name: str) -> PermissionDeclaration | None:
         return self._items.get(name)
 
-    def all(self):
+    def all(self) -> tuple[PermissionDeclaration, ...]:
         return tuple(self._items.values())
 
-    def register_defaults(self):
+    def register_defaults(self) -> None:
         defaults = [
             PermissionDeclaration("filesystem.read", "Read files", ("read",), "low", ("filesystem",)),
             PermissionDeclaration("filesystem.write", "Write files", ("write",), "high", ("filesystem",)),
@@ -83,12 +80,18 @@ class PermissionRegistry:
             PermissionDeclaration("system.execute", "Execute system commands", ("execute",), "critical", ("generic",)),
             PermissionDeclaration("shell.execute", "Run shell commands", ("execute",), "high", ("generic",)),
             PermissionDeclaration("camera.control", "Control the camera", ("control",), "medium", ("device",)),
-            PermissionDeclaration("microphone.control", "Record from the microphone", ("control",), "high", ("device",)),
+            PermissionDeclaration(
+                "microphone.control", "Record from the microphone", ("control",), "high", ("device",)
+            ),
             PermissionDeclaration("screen.read", "Capture the screen", ("read",), "high", ("device",)),
-            PermissionDeclaration("input.control", "Type and click on the user's behalf", ("control",), "high", ("device",)),
+            PermissionDeclaration(
+                "input.control", "Type and click on the user's behalf", ("control",), "high", ("device",)
+            ),
             PermissionDeclaration("clipboard.read", "Access the clipboard", ("read",), "medium", ("generic",)),
             PermissionDeclaration("server.read", "See what a server is doing", ("read",), "low", ("device",)),
-            PermissionDeclaration("process.control", "Stop or restart processes and containers", ("control",), "high", ("device",)),
+            PermissionDeclaration(
+                "process.control", "Stop or restart processes and containers", ("control",), "high", ("device",)
+            ),
             PermissionDeclaration("notifications.send", "Send notifications", ("send",), "medium", ("generic",)),
         ]
         for item in defaults:

@@ -1,94 +1,94 @@
 """
 Top-level AI task orchestrator.
 """
+
 from __future__ import annotations
 
-import hashlib
 import asyncio
 import collections
 import contextlib
 import dataclasses
+import hashlib
+import json
+import re
 import time
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from contextvars import ContextVar
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from pai.documents.attachments import MAX_ATTACHMENTS, Attachment, render_block
 from pai.agents.manager import AgentManager
+from pai.common.enums.permission import Origin
+from pai.common.manager import Manager
 from pai.config.models.orchestration import OrchestratorConfig
-from contextvars import ContextVar
-
+from pai.devices.manager import DeviceManager
+from pai.documents.attachments import MAX_ATTACHMENTS, Attachment, render_block
+from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
-from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
+from pai.executors.manager import ExecutorManager
 from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, TOOL_DATA, USER_PROMPT, estimate_tokens, prompt_breakdown
 from pai.llm.context_window import PromptTooLarge
+from pai.llm.cost import current_user
 from pai.llm.models import LLMMessage, LLMRequest
-from pai.notifications.push_service import PushService
-from pai.planning.models import Plan, TaskSpec
-from pai.plans.auto_resume import ineligible_reason
-from pai.plans.record import plan_row, spec_from_record
-from pai.plans.resume import PlanResumeError, ResumeJob, request_ids_of
-from pai.plugins.store import PluginArtifactStore
-from pai.prompts.registry import PromptRegistry
-from pai.prompts.registry import PromptRegistry
-from pai.memory.summary import HISTORY_WINDOW, compose_history
-from pai.prompts.shrink import cuts_summary, reply_steps, shrink
-from pai.prompts.tracker import PromptVersionTracker
-from pai.scheduler.scheduler_service import SchedulerService
-from pai.security.audit.models import AuditEventType
-from pai.security.guards.llm_guard import PromptGuard
-from pai.security.guards.plugin_guard import PluginGuard
-from pai.storage.repositories.chat import ChatRepository
-from pai.tasks.task_tracker import TaskTracker
-from pai.devices.manager import DeviceManager
-from pai.event_bus.bus import EventBus
-from pai.executors.manager import ExecutorManager
 from pai.memory.manager import MemoryManager
+from pai.memory.summary import HISTORY_WINDOW, compose_history
+from pai.notifications.push_service import PushService
 from pai.observability.tracer import get_tracer, set_attribute_once
-from pai.observability.views import plan_view, result_entries_view, task_spec_view, task_view, task_result_view, error_view
+from pai.observability.views import error_view, plan_view, result_entries_view, task_spec_view
 from pai.orchestration.capability_resolver import CapabilityResolver
 from pai.orchestration.capability_router import CapabilityRouter
-from pai.orchestration.device_selector import DeviceSelector
-from pai.orchestration.fast_route import FastRouter, TurnRoute
-from pai.orchestration.result_block import fit_json
-from pai.planning.llm_capability_select import LLMCapabilitySelector
-from pai.orchestration.state_snapshot import capture_state_snapshot
-from pai.orchestration.execution_context import (
-    ContextManager,
-    ExecutionContext,
-)
-from pai.llm.cost import current_user
 from pai.orchestration.commands import (
     CommandRegistry,
     CommandResult,
     default_command_registry,
 )
+from pai.orchestration.device_selector import DeviceSelector
+from pai.orchestration.execution_context import (
+    ContextManager,
+    ExecutionContext,
+)
+from pai.orchestration.fast_route import FastRouter, TurnRoute
 from pai.orchestration.idempotency import IdempotencyPolicy, IdempotencyRegistry
+from pai.orchestration.pending_question import PendingQuestions, resume_goal
+from pai.orchestration.result_block import fit_json
+from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
+from pai.orchestration.state_snapshot import capture_state_snapshot
 from pai.orchestration.streaming import ChatDeltaEvent, ChatReplyDoneEvent, ReplySink
-from pai.planning.dag_models import DagResult, DagStatus
-from pai.tasks.user_errors import explain_error
-from pai.security.guards.stream_guard import StreamingSanitizer
+from pai.planning.dag_models import DagResult, DagStatus, KillRunResult
 from pai.planning.dag_scheduler import DAGScheduler
-from pai.planning.recovery import (carried_after_failure, rename_tasks, repeated_calls, replan_decision,
-                                   replan_stage)
+from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS
+from pai.planning.llm_capability_select import LLMCapabilitySelector
+from pai.planning.models import Plan, TaskSpec
+from pai.planning.planner import Planner
+from pai.planning.recovery import carried_after_failure, rename_tasks, repeated_calls, replan_decision, replan_stage
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import CONTINUE_CAPABILITY_ID, should_continue, stage_digest, stage_untrusted, taint_stage
-from pai.planning.planner import Planner
+from pai.plans.auto_resume import ineligible_reason
+from pai.plans.record import plan_row, spec_from_record
+from pai.plans.resume import PlanResumeError, ResumeJob, request_ids_of
 from pai.plugins.manager import PluginManager
-from pai.common.enums.permission import Origin
+from pai.plugins.store import PluginArtifactStore
+from pai.prompts.registry import PromptRegistry
+from pai.prompts.shrink import cuts_summary, reply_steps, shrink
+from pai.prompts.tracker import PromptVersionTracker
+from pai.scheduler.scheduler_service import SchedulerService
+from pai.security.audit.models import AuditEventType
 from pai.security.authorization.context import ScopeContext
 from pai.security.authorization.decision import DecisionEffect
+from pai.security.guards.llm_guard import PromptGuard
+from pai.security.guards.plugin_guard import PluginGuard
+from pai.security.guards.stream_guard import StreamingSanitizer
 from pai.security.manager import SecurityManager
+from pai.storage.repositories.chat import ChatRepository
 from pai.tasks.manager import TaskManager
-from pai.common.manager import Manager
-import json
-from pydantic import BaseModel, Field
-from pai.orchestration.pending_question import PendingQuestions, resume_goal
-from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS
+from pai.tasks.task_tracker import TaskTracker
+from pai.tasks.user_errors import explain_error
 
+if TYPE_CHECKING:
+    from pai.llm.limits import UsageGuard
 
-import re
+_MAX_CANCEL_REQUESTS = 1000  # remembered cancel flags; the oldest are dropped
 
 # at module level
 _RETRY_PATTERNS = [
@@ -109,6 +109,7 @@ _RETRY_PATTERNS = [
 def _clip_clarify(value: Any, limit: int) -> str:
     """Single-line, boundary-escaped, length-clipped text for the clarification block."""
     from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
+
     text = " ".join(str(value or "").split())[:limit]
     return BOUNDARY_ESCAPE_RE.sub(BOUNDARY_REPLACEMENT, text)
 
@@ -116,10 +117,11 @@ def _clip_clarify(value: Any, limit: int) -> str:
 def _raw_answer_block(raw: str) -> str:
     """The planner's draft / raw material for the reply, as DATA: clipped, boundary tokens escaped."""
     from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
+
     return BOUNDARY_ESCAPE_RE.sub(BOUNDARY_REPLACEMENT, (raw or "").strip()[:4000])
 
 
-def _steps_block(prior_results: list) -> str:
+def _steps_block(prior_results: list[Any]) -> str:
     """One line per step the system really ran: ``capability: status``. The reply may only claim these."""
     lines = []
     for r in prior_results or []:
@@ -134,22 +136,24 @@ def _steps_block(prior_results: list) -> str:
 def _looks_like_retry(text: str) -> bool:
     return any(p.search(text) for p in _RETRY_PATTERNS)
 
+
 class OrchestrationError(RuntimeError):
     pass
 
 
-def action_idempotency_key(request_id: str, capability: str, params: Dict[str, Any]) -> str:
+def action_idempotency_key(request_id: str, capability: str, params: dict[str, Any]) -> str:
     """Stable key for a direct action: same request + capability + canonical params."""
     canonical = json.dumps(params or {}, sort_keys=True, separators=(",", ":"), default=str)
     digest = hashlib.sha256(canonical.encode()).hexdigest()[:16]
     return f"{request_id}:{capability}:{digest}"
 
 
-_RUN_HANDLE: ContextVar[Optional[ActiveRun]] = ContextVar("pai_run_handle", default=None)
+_RUN_HANDLE: ContextVar[ActiveRun | None] = ContextVar("pai_run_handle", default=None)
 
 
 class TaskOrchestrator(Manager):
-    name="TaskOrchestrator"
+    name = "TaskOrchestrator"
+
     def __init__(
         self,
         *,
@@ -157,7 +161,7 @@ class TaskOrchestrator(Manager):
         planning_engine: Planner,
         task_manager: TaskManager,
         device_manager: DeviceManager,
-        plugin_artifact_store:PluginArtifactStore,
+        plugin_artifact_store: PluginArtifactStore,
         plugin_manager: PluginManager,
         security_manager: SecurityManager,
         executor_manager: ExecutorManager,
@@ -171,28 +175,30 @@ class TaskOrchestrator(Manager):
         scheduler_service: SchedulerService,
         chat_repo: ChatRepository,
         push_service: PushService,
-        prompt_registry: PromptRegistry,          
-        prompt_tracker: PromptVersionTracker,    
+        prompt_registry: PromptRegistry,
+        prompt_tracker: PromptVersionTracker,
         plugin_guard: PluginGuard,
-        command_registry: Optional[CommandRegistry] = None,
-        prompt_guard: PromptGuard, 
+        command_registry: CommandRegistry | None = None,
+        prompt_guard: PromptGuard,
         orchestrator_config: OrchestratorConfig = OrchestratorConfig(),
-        plan_repo: Optional[Any] = None,           # storage.repositories.plan.PlanRepository; None = plans are not persisted
-
-    ):
+        plan_repo: Any | None = None,  # storage.repositories.plan.PlanRepository; None = plans are not persisted
+    ) -> None:
         super().__init__(event_bus=event_bus)
         self.context_manager = context_manager
         self.planner = planning_engine
         self.task_manager = task_manager
         self.agent_manager = agent_manager
         self.plugin_artifact_store = plugin_artifact_store
-        self.plugin_guard = plugin_guard 
+        self.plugin_guard = plugin_guard
         self.device_manager = device_manager
         self.plugin_manager = plugin_manager
         self.security_manager = security_manager
-        if security_manager is not None and plugin_manager is not None \
-                and getattr(security_manager, "device_config_lookup", None) is None \
-                and hasattr(plugin_manager, "get_device_config"):
+        if (
+            security_manager is not None
+            and plugin_manager is not None
+            and getattr(security_manager, "device_config_lookup", None) is None
+            and hasattr(plugin_manager, "get_device_config")
+        ):
             # the user's per-device plugin settings (allowed/denied folders...) are enforced on every call
             security_manager.device_config_lookup = plugin_manager.get_device_config
         self.executor_manager = executor_manager
@@ -206,11 +212,10 @@ class TaskOrchestrator(Manager):
         self.push_service = push_service
         self.prompts = prompt_registry
         self.prompt_tracker = prompt_tracker
-        self.usage_guard = None          # pai.llm.limits.UsageGuard, set by the app context
-        self.command_registry = (                               
-            command_registry or default_command_registry()
-        )
-        from pai.orchestration.slash_commands import register_all   # /devices /tasks /plugins /calc ...
+        self.usage_guard: UsageGuard | None = None  # pai.llm.limits.UsageGuard, set by the app context
+        self.command_registry = command_registry or default_command_registry()
+        from pai.orchestration.slash_commands import register_all  # /devices /tasks /plugins /calc ...
+
         register_all(self.command_registry)
         self._initialized = False
         self.goal_tokens_trace_size = orchestrator_config.goal_tokens_trace_size
@@ -221,12 +226,14 @@ class TaskOrchestrator(Manager):
         self.chat_reply_max_tokens = orchestrator_config.chat_reply_max_tokens
         self.chat_reply_temperature = orchestrator_config.chat_reply_temperature
         # Plain conversation skips the planner LLM call (see orchestration/fast_route.py).
-        self.documents = None            # DocumentService (wired in app_context); None in bare unit tests
-        self.pending_questions = PendingQuestions()      # chat.ask: the open question of a session and its request
-        self.user_profiles = None        # UserProfileService (wired in app_context); None in bare unit tests
+        self.documents = None  # DocumentService (wired in app_context); None in bare unit tests
+        self.pending_questions = PendingQuestions()  # chat.ask: the open question of a session and its request
+        self.user_profiles = None  # UserProfileService (wired in app_context); None in bare unit tests
         self.fast_router = FastRouter(
-            getattr(self.planner, "llm", None), enabled=orchestrator_config.fast_chat_path,
-            timeout_seconds=orchestrator_config.fast_route_timeout_seconds)
+            getattr(self.planner, "llm", None),
+            enabled=orchestrator_config.fast_chat_path,
+            timeout_seconds=orchestrator_config.fast_route_timeout_seconds,
+        )
         decomposer = getattr(self.planner, "goal_decomposer", None)
         if decomposer is not None:
             decomposer.capability_retrieval = orchestrator_config.capability_retrieval
@@ -234,8 +241,10 @@ class TaskOrchestrator(Manager):
             if orchestrator_config.capability_retrieval_mode in ("llm", "hybrid"):
                 decomposer.capability_selector_hybrid = orchestrator_config.capability_retrieval_mode == "hybrid"
                 decomposer.capability_selector = LLMCapabilitySelector(
-                    getattr(decomposer, "llm", None), route=orchestrator_config.capability_selector_route,
-                    timeout_seconds=orchestrator_config.capability_selector_timeout_seconds)
+                    getattr(decomposer, "llm", None),
+                    route=orchestrator_config.capability_selector_route,
+                    timeout_seconds=orchestrator_config.capability_selector_timeout_seconds,
+                )
             decomposer.task_references = orchestrator_config.task_references
             decomposer.staged_planning = orchestrator_config.staged_planning
         verifier = getattr(self.planner, "verifier", None)
@@ -250,7 +259,7 @@ class TaskOrchestrator(Manager):
         self.session_runs = SessionRuns()
         # Requests the user asked to cancel as a whole (bounded, oldest forgotten). Staged planning and replanning
         # read it so a cancelled request is not carried on into a next stage or a replacement plan.
-        self._cancel_requested: "collections.OrderedDict[str, None]" = collections.OrderedDict()
+        self._cancel_requested: collections.OrderedDict[str, None] = collections.OrderedDict()
         self.busy_session_policy = orchestrator_config.busy_session_policy
         self.busy_session_wait_seconds = orchestrator_config.busy_session_wait_seconds
         self.staged_max_stages = orchestrator_config.staged_planning_max_stages
@@ -263,23 +272,23 @@ class TaskOrchestrator(Manager):
         self.prompt_guard = prompt_guard
         self._tracker = TaskTracker()
         # Goal-level idempotency for POST /chat (Idempotency-Key header).
-        self.idempotency: IdempotencyRegistry = IdempotencyRegistry(IdempotencyPolicy())
-    
+        self.idempotency: IdempotencyRegistry[Any] = IdempotencyRegistry(IdempotencyPolicy())
+
     async def initialize(self) -> None:
         # ── 3. Sanity: every persisting manager has a session_factory ──
         # Ordered by dependency — insertion order matters.
         # Anything later in this list may assume earlier items are ready.
-        ordered = [
-            ("device_manager",        self.device_manager),
-            ("plugin_manager",        self.plugin_manager),
-            ("security_manager",      self.security_manager),
-            ("task_manager",          self.task_manager),
-            ("executor_manager",      self.executor_manager),
-            ("agent_manager",         self.agent_manager),
-            ("memory_manager",        self.memory_manager),
-            ("capability_router",     self.capability_router),
-            ("capability_resolver",   self.capability_resolver),
-            ("dag_scheduler",         self.dag_scheduler),
+        ordered: list[tuple[str, Any]] = [
+            ("device_manager", self.device_manager),
+            ("plugin_manager", self.plugin_manager),
+            ("security_manager", self.security_manager),
+            ("task_manager", self.task_manager),
+            ("executor_manager", self.executor_manager),
+            ("agent_manager", self.agent_manager),
+            ("memory_manager", self.memory_manager),
+            ("capability_router", self.capability_router),
+            ("capability_resolver", self.capability_resolver),
+            ("dag_scheduler", self.dag_scheduler),
         ]
 
         initialized: list[str] = []
@@ -293,15 +302,18 @@ class TaskOrchestrator(Manager):
                 init = getattr(mgr, "initialize", None)
                 if init is None:
                     logger.debug(
-                        "{} has no initialize() — treating as ready", name,
+                        "{} has no initialize() — treating as ready",
+                        name,
                     )
                 else:
                     await init()
                 initialized.append(name)
-            except Exception as exc:
+            except Exception:
                 logger.exception(
                     "Failed to initialize {} ({} initialized so far: {})",
-                    name, len(initialized), initialized,
+                    name,
+                    len(initialized),
+                    initialized,
                 )
                 # Roll back partial initialization in reverse order.
                 await self._shutdown_managers(
@@ -327,9 +339,9 @@ class TaskOrchestrator(Manager):
         *,
         raw: str,
         user_id: str,
-        session_id: Optional[str],
-        source_device_id: Optional[str],
-    ) -> Dict[str, Any]:
+        session_id: str | None,
+        source_device_id: str | None,
+    ) -> dict[str, Any]:
 
         resolved = self.command_registry.resolve(raw)
 
@@ -338,13 +350,12 @@ class TaskOrchestrator(Manager):
             name = raw.split()[0] if raw.split() else "/"
             msg = f"Unknown command {name}. Type /help for the list."
             logger.info(
-                "Unknown command from user={}: {}", user_id, name,
+                "Unknown command from user={}: {}",
+                user_id,
+                name,
             )
             return self._command_response(
-                status="completed",
-                command_name="unknown",
-                message=msg,
-                session_id=session_id
+                status="completed", command_name="unknown", message=msg, session_id=session_id
             )
 
         cmd, args = resolved
@@ -366,14 +377,11 @@ class TaskOrchestrator(Manager):
                 "args": args,
             },
         ) as trace_session:
-            
             async with tracer.span(
-                            "orchestrator.command.execute",
-                            user_id=user_id,
-                        ) as dev_span:
-                
+                "orchestrator.command.execute",
+                user_id=user_id,
+            ) as dev_span:
                 try:
-                    
                     result: CommandResult = await cmd.execute(
                         args,
                         context=execution_context,
@@ -381,9 +389,11 @@ class TaskOrchestrator(Manager):
                     )
                     logger.info(f"Command result : {result}")
                     dev_span.set_attribute("result", result)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                     logger.exception(
-                        "Command /{} failed for user={}", cmd.name, user_id,
+                        "Command /{} failed for user={}",
+                        cmd.name,
+                        user_id,
                     )
                     trace_session.set_status("failed")
                     return self._command_response(
@@ -396,7 +406,9 @@ class TaskOrchestrator(Manager):
 
             trace_session.set_status(result.status)
             logger.info(
-                "Command /{} completed for user={}", cmd.name, user_id,
+                "Command /{} completed for user={}",
+                cmd.name,
+                user_id,
             )
             return self._command_response(
                 status=result.status,
@@ -413,10 +425,10 @@ class TaskOrchestrator(Manager):
         status: str,
         command_name: str,
         message: str,
-        data: Optional[Dict[str, Any]] = None,
-         session_id: Optional[str] = None,
+        data: dict[str, Any] | None = None,
+        session_id: str | None = None,
         request_id: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Shape the response identically to a normal run() result so the
         HTTP route and the frontend don't need to special-case commands."""
         task_id = f"command:{command_name}"
@@ -435,20 +447,26 @@ class TaskOrchestrator(Manager):
             ],
             "completed": [task_id] if status == "completed" else [],
             "failed": [task_id] if status != "completed" else [],
-            "message": message,          # convenience for the HTTP route
+            "message": message,  # convenience for the HTTP route
         }
-    
+
     # =============================================================
     # PUBLIC API
     # =============================================================
 
     @staticmethod
-    def _superseded_result(request_id: Optional[str]) -> Dict[str, Any]:
+    def _superseded_result(request_id: str | None) -> dict[str, Any]:
         """What a run returns when a newer message of the same session took its place (nothing was acted on)."""
-        return {"status": "superseded", "request_id": request_id, "plan_id": None, "results": [], "failed": [],
-                "message": ""}
+        return {
+            "status": "superseded",
+            "request_id": request_id,
+            "plan_id": None,
+            "results": [],
+            "failed": [],
+            "message": "",
+        }
 
-    async def _until_superseded(self, handle: Optional[ActiveRun], coro: Any) -> Any:
+    async def _until_superseded(self, handle: ActiveRun | None, coro: Any) -> Any:
         """Await ``coro`` (the planner) unless a newer message replaces this run first; None = replaced."""
         if handle is None:
             return await coro
@@ -468,22 +486,32 @@ class TaskOrchestrator(Manager):
             if not work.done():
                 work.cancel()
 
-    async def run(self, *, user_id: str, **kwargs: Any) -> Dict[str, Any]:
+    async def run(self, *, user_id: str, **kwargs: Any) -> dict[str, Any]:
         """Run a goal for ``user_id`` (arguments: see :meth:`_run`). Every LLM call made while it runs is
         attributed to that user (per-account usage and limit); the attribution ends with the run."""
         token = current_user.set(user_id)
-        handle: Optional[ActiveRun] = None
+        handle: ActiveRun | None = None
         handle_token = None
         try:
             goal = kwargs.get("goal") or ""
-            if (getattr(self, "busy_session_policy", "allow") == "amend" and goal.strip() and not kwargs.get("agent_id")
-                    and not self.command_registry.is_command(goal)):
+            if (
+                getattr(self, "busy_session_policy", "allow") == "amend"
+                and goal.strip()
+                and not kwargs.get("agent_id")
+                and not self.command_registry.is_command(goal)
+            ):
                 handle, kwargs["goal"] = self.session_runs.enter(user_id, kwargs.get("session_id"), goal)
                 handle_token = _RUN_HANDLE.set(handle)
                 if handle.behind is not None:
-                    self._emit(EventType.CHAT_STATUS, {
-                        "session_id": kwargs.get("session_id"), "request_id": kwargs.get("request_id"),
-                        "stage": "queued", "message": "Waiting for your previous request to finish..."})
+                    self._emit(
+                        EventType.CHAT_STATUS,
+                        {
+                            "session_id": kwargs.get("session_id"),
+                            "request_id": kwargs.get("request_id"),
+                            "stage": "queued",
+                            "message": "Waiting for your previous request to finish...",
+                        },
+                    )
                     if not await self._wait_behind(handle):
                         return self._superseded_result(kwargs.get("request_id"))
                 handle.phase = Phase.PLANNING
@@ -491,12 +519,15 @@ class TaskOrchestrator(Manager):
         except Exception:
             # A request that raised (empty plan, planner down, ...) never reaches the final status below, so a client
             # following `chat.status` would wait for an end that never comes. Say it failed, then let the caller handle it.
-            self._emit(EventType.CHAT_STATUS, {
-                "session_id": kwargs.get("session_id"),
-                "request_id": kwargs.get("request_id"),
-                "stage": "failed",
-                "message": "Failed",
-            })
+            self._emit(
+                EventType.CHAT_STATUS,
+                {
+                    "session_id": kwargs.get("session_id"),
+                    "request_id": kwargs.get("request_id"),
+                    "stage": "failed",
+                    "message": "Failed",
+                },
+            )
             raise
         finally:
             if handle is not None:
@@ -517,8 +548,11 @@ class TaskOrchestrator(Manager):
         if handle.superseded.is_set():
             return False
         if not behind.finished.is_set():
-            logger.warning("Session {}: the earlier request is still running after {:.0f}s; going ahead",
-                           handle.key[1], self.busy_session_wait_seconds)
+            logger.warning(
+                "Session {}: the earlier request is still running after {:.0f}s; going ahead",
+                handle.key[1],
+                self.busy_session_wait_seconds,
+            )
         return True
 
     async def _run(
@@ -526,13 +560,13 @@ class TaskOrchestrator(Manager):
         *,
         user_id: str,
         goal: str,
-        session_id: Optional[str] = None,
-        agent_id: Optional[str] = None,
-        source_device_id: Optional[str] = None,
-        context: Optional[Dict[str, Any]] = None,
-        request_id: Optional[str] = None,
-        reply_sink: Optional[ReplySink] = None,
-    ) -> Dict[str, Any]:
+        session_id: str | None = None,
+        agent_id: str | None = None,
+        source_device_id: str | None = None,
+        context: dict[str, Any] | None = None,
+        request_id: str | None = None,
+        reply_sink: ReplySink | None = None,
+    ) -> dict[str, Any]:
         """``request_id``: pass the client's Idempotency-Key so task-level idempotency
         (request_id:spec_id) lines up with the goal-level one.
 
@@ -545,8 +579,7 @@ class TaskOrchestrator(Manager):
         if not goal or not goal.strip():
             raise ValueError("Goal cannot be empty")
 
-    
-        # ---- Built-in slash command? Bypass the whole pipeline. 
+        # ---- Built-in slash command? Bypass the whole pipeline.
         if self.command_registry.is_command(goal):
             return await self._handle_command(
                 raw=goal.strip(),
@@ -602,10 +635,11 @@ class TaskOrchestrator(Manager):
                 "goal": goal[:500],
                 "request_id": execution_context.request_id,
                 "origin": str(getattr(execution_context.origin, "value", execution_context.origin) or ""),
-                "mode": str((context or {}).get("mode") or ""),     # "voice" for spoken turns: shown in the admin Traces list
+                "mode": str(
+                    (context or {}).get("mode") or ""
+                ),  # "voice" for spoken turns: shown in the admin Traces list
             },
         ) as trace_session:
-
             # ── Device snapshot at request start ──
             # Records the exact set of devices visible to this user *before*
             # any planning happens. If a request fails with "no capabilities",
@@ -622,21 +656,17 @@ class TaskOrchestrator(Manager):
                         "devices",
                         [
                             {
-                                "id":       d.id,
-                                "name":     getattr(d, "name", "") or "",
-                                "type":     getattr(d, "device_type", "unknown"),
-                                "status":   (
-                                    d.status.value
-                                    if hasattr(d.status, "value")
-                                    else str(d.status)
-                                ),
-                                "user_id":  getattr(d, "user_id", None),
+                                "id": d.id,
+                                "name": getattr(d, "name", "") or "",
+                                "type": getattr(d, "device_type", "unknown"),
+                                "status": (d.status.value if hasattr(d.status, "value") else str(d.status)),
+                                "user_id": getattr(d, "user_id", None),
                                 "connected": d.id in self.device_manager._connections,
                             }
                             for d in devices
                         ],
                     )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                     dev_span.set_error(str(exc))
                     logger.warning("Device snapshot failed: {}", exc)
 
@@ -656,13 +686,15 @@ class TaskOrchestrator(Manager):
                 **{k: v for k, v in goal_event.items() if k != "goal"},
             ):
                 await self._publish("agent.goal", goal_event)
-                self._emit(EventType.CHAT_STATUS,
+                self._emit(
+                    EventType.CHAT_STATUS,
                     {
-                    "session_id":execution_context.session_id,
-                    "request_id":execution_context.request_id,
-                    "stage":"planning",
-                    "message":"Understanding your request...",
-                    } )
+                        "session_id": execution_context.session_id,
+                        "request_id": execution_context.request_id,
+                        "stage": "planning",
+                        "message": "Understanding your request...",
+                    },
+                )
 
             # ---- Build planning context ----
             planning_context = execution_context.to_dict()
@@ -686,16 +718,25 @@ class TaskOrchestrator(Manager):
                     plan = self.planner.chat_only_plan(planning_goal, planning_context)
                     planner_span.set_attribute("fast_chat_path", True)
                 else:
-                    plan = await self._until_superseded(_RUN_HANDLE.get(None), self.planner.create_plan(
-                        planning_goal,
-                        planning_context,
-                    ))
+                    plan = await self._until_superseded(
+                        _RUN_HANDLE.get(None),
+                        self.planner.create_plan(
+                            planning_goal,
+                            planning_context,
+                        ),
+                    )
                 _handle = _RUN_HANDLE.get(None)
                 if _handle is not None and (plan is None or _handle.superseded.is_set()):
                     planner_span.set_attribute("superseded", True)
-                    self._emit(EventType.CHAT_STATUS, {
-                        "session_id": execution_context.session_id, "request_id": execution_context.request_id,
-                        "stage": "superseded", "message": "Replaced by your newer message"})
+                    self._emit(
+                        EventType.CHAT_STATUS,
+                        {
+                            "session_id": execution_context.session_id,
+                            "request_id": execution_context.request_id,
+                            "stage": "superseded",
+                            "message": "Replaced by your newer message",
+                        },
+                    )
                     return self._superseded_result(execution_context.request_id)
                 if _handle is not None:
                     _handle.phase = Phase.ACTING
@@ -708,20 +749,20 @@ class TaskOrchestrator(Manager):
 
             logger.info(
                 "Created plan={} with {} tasks",
-                plan_id, len(task_specs),
+                plan_id,
+                len(task_specs),
             )
-            self._emit(EventType.CHAT_STATUS, {
-                "session_id":execution_context.session_id,
-                "request_id":execution_context.request_id,
-                "stage":"planned",
-                "message":f"Plan ready: {len(task_specs)} step(s)",
-                "task_count":len(task_specs),
-                "task_capabilities":[
-                    getattr(t, "capability", "?") for t in task_specs
-                ],
-                }
+            self._emit(
+                EventType.CHAT_STATUS,
+                {
+                    "session_id": execution_context.session_id,
+                    "request_id": execution_context.request_id,
+                    "stage": "planned",
+                    "message": f"Plan ready: {len(task_specs)} step(s)",
+                    "task_count": len(task_specs),
+                    "task_capabilities": [getattr(t, "capability", "?") for t in task_specs],
+                },
             )
-
 
             if not task_specs:
                 trace_session.set_status("failed")
@@ -729,14 +770,19 @@ class TaskOrchestrator(Manager):
 
             # ---- State at planning time (trace only; see pai.causal) ----
             async with tracer.span("state.snapshot") as snap_span:
-                snap_span.set_attribute("snapshot", await capture_state_snapshot(
-                    device_manager=self.device_manager,
-                    user_id=user_id,
-                    source_device_id=execution_context.source_device_id,
-                    prompt_registry=getattr(getattr(self.planner, "goal_decomposer", None), "prompts", None),
-                    plugin_manager=self.plugin_manager,
-                    include_plugins=any(getattr(t, "capability", None) not in CHAT_CAPABILITY_IDS for t in task_specs),
-                ))
+                snap_span.set_attribute(
+                    "snapshot",
+                    await capture_state_snapshot(
+                        device_manager=self.device_manager,
+                        user_id=user_id,
+                        source_device_id=execution_context.source_device_id,
+                        prompt_registry=getattr(getattr(self.planner, "goal_decomposer", None), "prompts", None),
+                        plugin_manager=self.plugin_manager,
+                        include_plugins=any(
+                            getattr(t, "capability", None) not in CHAT_CAPABILITY_IDS for t in task_specs
+                        ),
+                    ),
+                )
 
             # ---- Publish plan.created ----
             plan_event = {
@@ -747,7 +793,9 @@ class TaskOrchestrator(Manager):
                 "goal": goal,
                 "task_count": len(task_specs),
             }
-            async with tracer.span("orchestrator.publish_plan_created", event="plan.created", side_effect=True, **plan_event):
+            async with tracer.span(
+                "orchestrator.publish_plan_created", event="plan.created", side_effect=True, **plan_event
+            ):
                 await self._publish("plan.created", plan_event)
 
             # ---- Execute plan ----
@@ -764,23 +812,36 @@ class TaskOrchestrator(Manager):
                     reply_sink=reply_sink,
                 )
                 stage = 1
-                while self.staged_planning and not self.is_cancel_requested(execution_context.request_id) \
-                        and should_continue(task_specs, result, stage=stage, max_stages=self.staged_max_stages):
+                while (
+                    self.staged_planning
+                    and not self.is_cancel_requested(execution_context.request_id)
+                    and should_continue(task_specs, result, stage=stage, max_stages=self.staged_max_stages)
+                ):
                     stage += 1
                     plan, task_specs, result = await self._run_next_stage(
-                        goal=planning_goal, planning_context=planning_context, previous=result,
-                        stage=stage, context=execution_context, reply_sink=reply_sink,
-                        parent_plan_id=self._get_id(plan))
+                        goal=planning_goal,
+                        planning_context=planning_context,
+                        previous=result,
+                        stage=stage,
+                        context=execution_context,
+                        reply_sink=reply_sink,
+                        parent_plan_id=self._get_id(plan),
+                    )
                 exec_span.set_attribute(
-                    "status", result.get("status", "unknown"),
+                    "status",
+                    result.get("status", "unknown"),
                 )
                 exec_span.set_attribute(
-                    "completed", len(result.get("completed", [])),
+                    "completed",
+                    len(result.get("completed", [])),
                 )
                 exec_span.set_attribute(
-                    "failed", len(result.get("failed", [])),
+                    "failed",
+                    len(result.get("failed", [])),
                 )
-                exec_span.set_attribute("results", result_entries_view(result.get("results"), {t.id: t.capability for t in task_specs}))
+                exec_span.set_attribute(
+                    "results", result_entries_view(result.get("results"), {t.id: t.capability for t in task_specs})
+                )
 
             if not agent_id:
                 self._remember_failed_run(result, user_id, execution_context.session_id, planning_goal)
@@ -794,7 +855,6 @@ class TaskOrchestrator(Manager):
                     session_id=execution_context.session_id,
                 )
 
-   
             # ---- Memory (fire-and-forget, tracked) ----
             success = result.get("status") == "completed"
 
@@ -802,15 +862,18 @@ class TaskOrchestrator(Manager):
             # records what was true *when it was recorded*. Combined
             # with `success`, this lets recall filter stale entries
             # after capabilities change.
-            capabilities: Optional[set[str]] = None
+            capabilities: set[str] | None = None
             if self.capability_router is not None:
                 try:
                     capabilities = set(
-                        (await self.capability_router.list_capabilities(
-                            user_id,
-                        )) or []
+                        (
+                            await self.capability_router.list_capabilities(
+                                user_id,
+                            )
+                        )
+                        or []
                     )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                     logger.debug(
                         "Could not snapshot capabilities for memory: {}",
                         exc,
@@ -835,17 +898,21 @@ class TaskOrchestrator(Manager):
             elapsed_ms = (time.perf_counter() - t_start) * 1000
             logger.info(
                 "orchestrator.run complete: status={} duration={:.1f}ms",
-                result.get("status", "unknown"), elapsed_ms,
+                result.get("status", "unknown"),
+                elapsed_ms,
             )
             trace_session.set_status(result.get("status", "completed"), **self._outcome_for_trace(result))
 
-            self._emit(EventType.CHAT_STATUS,{
-                "session_id":execution_context.session_id,
-                "request_id":execution_context.request_id,
-                "stage":result.get("status", "done"),
-                "message":"Done" if result.get("status") == "completed" else "Failed"}
+            self._emit(
+                EventType.CHAT_STATUS,
+                {
+                    "session_id": execution_context.session_id,
+                    "request_id": execution_context.request_id,
+                    "stage": result.get("status", "done"),
+                    "message": "Done" if result.get("status") == "completed" else "Failed",
+                },
             )
-            
+
             return result
 
     # =============================================================
@@ -856,7 +923,7 @@ class TaskOrchestrator(Manager):
         # getattr: an orchestrator assembled without __init__ (test doubles) has nothing cancelled.
         return request_id in getattr(self, "_cancel_requested", ())
 
-    async def cancel_request(self, request_id: str, *, user_id: str):
+    async def cancel_request(self, request_id: str, *, user_id: str) -> KillRunResult | None:
         """Cancel a whole running request: every pending step never starts, every running step is told to stop
         (``DAGScheduler.kill_run``: pending first, so killing a running step cannot let a dependent slip in).
 
@@ -871,7 +938,7 @@ class TaskOrchestrator(Manager):
         if owner != user_id:
             raise PermissionError("not your plan")
         self._cancel_requested[request_id] = None
-        while len(self._cancel_requested) > 1000:
+        while len(self._cancel_requested) > _MAX_CANCEL_REQUESTS:
             self._cancel_requested.popitem(last=False)
         return await dag.kill_run(request_id)
 
@@ -881,19 +948,26 @@ class TaskOrchestrator(Manager):
         plan: Any,
         task_specs: list[TaskSpec],
         context: ExecutionContext,
-        reply_sink: Optional[ReplySink] = None,
+        reply_sink: ReplySink | None = None,
         stage: int = 1,
-        carried: Optional[Dict[str, Any]] = None,
-        prior_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
-        context_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
-    ) -> Dict[str, Any]:
+        carried: dict[str, Any] | None = None,
+        prior_outputs: dict[str, dict[str, Any]] | None = None,
+        context_outputs: dict[str, dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         """Run a plan and keep a record of it (``plans`` table): written before the first step and closed after the
         last, so a plan that was running when the process died shows as ``interrupted`` and not as running forever."""
         await self._record_plan_started(plan, context, stage)
         try:
             result = await self._execute_plan_body(
-                plan=plan, task_specs=task_specs, context=context, reply_sink=reply_sink, stage=stage,
-                carried=carried, prior_outputs=prior_outputs, context_outputs=context_outputs)
+                plan=plan,
+                task_specs=task_specs,
+                context=context,
+                reply_sink=reply_sink,
+                stage=stage,
+                carried=carried,
+                prior_outputs=prior_outputs,
+                context_outputs=context_outputs,
+            )
         except asyncio.CancelledError:
             await self._record_plan_ended(plan, "interrupted", None)
             raise
@@ -907,8 +981,9 @@ class TaskOrchestrator(Manager):
         await self._record_plan_ended(plan, "completed" if result.get("status") == "completed" else "failed", result)
         return result
 
-    async def prepare_resume(self, *, plan_id: str, user_id: str,
-                             source_device_id: Optional[str] = None, auto: bool = False) -> ResumeJob:
+    async def prepare_resume(
+        self, *, plan_id: str, user_id: str, source_device_id: str | None = None, auto: bool = False
+    ) -> ResumeJob:
         """Validate a resume and claim the plan. Raises ``PlanResumeError`` (stable code + HTTP status) when it cannot.
 
         Only a plan that is ``interrupted`` (the server stopped while it ran) can be resumed. The claim moves it to
@@ -923,38 +998,60 @@ class TaskOrchestrator(Manager):
         if row is None:
             raise PlanResumeError("not_found", "Plan not found.", 404)
         if row["status"] != "interrupted":
-            raise PlanResumeError("not_interrupted", f"Only an interrupted plan can be resumed (this one is {row['status']}).")
+            raise PlanResumeError(
+                "not_interrupted", f"Only an interrupted plan can be resumed (this one is {row['status']})."
+            )
         if not row["tasks"]:
             raise PlanResumeError("not_resumable", "The steps of this plan were not kept, so it cannot be resumed.")
         specs = [spec_from_record(t) for t in row["tasks"]]
         rows = await repo.list_for_goal(row["goal_id"], user_id=user_id)
         found = await attempts.latest_completed_outputs(
-            request_ids_of(rows, row["goal_id"]), user_id=user_id, stage=row["stage"])
+            request_ids_of(rows, row["goal_id"]), user_id=user_id, stage=row["stage"]
+        )
         prior = {sid: v for sid, v in found.items() if sid in {s.id for s in specs}}
         # A step an earlier run still owns (recovery re-queued it after the restart, or it finished, or recovery refused to
         # re-send it) is joined, never sent again under this run's new idempotency key.
-        adopted: Dict[str, str] = {}
+        adopted: dict[str, str] = {}
         adopt = getattr(self.task_manager, "adoptable_tasks", None)
         if callable(adopt):
-            adopted = await adopt(request_ids_of(rows, row["goal_id"]), [s.id for s in specs if s.id not in prior],
-                                  stage=row["stage"], user_id=user_id, session_id=row["session_id"])
+            adopted = await adopt(
+                request_ids_of(rows, row["goal_id"]),
+                [s.id for s in specs if s.id not in prior],
+                stage=row["stage"],
+                user_id=user_id,
+                session_id=row["session_id"],
+            )
         if not await repo.set_status(plan_id, "superseded", {"resumed": True}):
             raise PlanResumeError("already_taken", "This plan was just resumed or changed by another request.")
-        plan = Plan(goal=row["goal"], tasks=specs, metadata={
-            "goal_id": row["goal_id"], "parent_plan_id": row["id"], "kind": "resume", "version": row["version"] + 1,
-            **({"auto_resume": True} if auto else {})})
-        context = ExecutionContext(user_id=user_id, session_id=row["session_id"], origin=Origin.USER_DIRECT,
-                                   source_device_id=source_device_id, goal=row["goal"], adopted_tasks=dict(adopted))
+        plan = Plan(
+            goal=row["goal"],
+            tasks=specs,
+            metadata={
+                "goal_id": row["goal_id"],
+                "parent_plan_id": row["id"],
+                "kind": "resume",
+                "version": row["version"] + 1,
+                **({"auto_resume": True} if auto else {}),
+            },
+        )
+        context = ExecutionContext(
+            user_id=user_id,
+            session_id=row["session_id"],
+            origin=Origin.USER_DIRECT,
+            source_device_id=source_device_id,
+            goal=row["goal"],
+            adopted_tasks=dict(adopted),
+        )
         return ResumeJob(row=row, plan=plan, specs=specs, prior=prior, context=context, adopted=adopted)
 
-    async def run_resume(self, job: ResumeJob) -> Dict[str, Any]:
+    async def run_resume(self, job: ResumeJob) -> dict[str, Any]:
         """Run a claimed resume: the steps that did not complete run through the normal path; the others are reused."""
-        result = await self._execute_plan(plan=job.plan, task_specs=job.specs, context=job.context,
-                                          stage=job.row["stage"], prior_outputs=job.prior)
+        result = await self._execute_plan(
+            plan=job.plan, task_specs=job.specs, context=job.context, stage=job.row["stage"], prior_outputs=job.prior
+        )
         return {**result, "resumed_from": job.row["id"], "reused": sorted(job.prior), "adopted": sorted(job.adopted)}
 
-    async def resume_plan(self, *, plan_id: str, user_id: str,
-                          source_device_id: Optional[str] = None) -> Dict[str, Any]:
+    async def resume_plan(self, *, plan_id: str, user_id: str, source_device_id: str | None = None) -> dict[str, Any]:
         """``prepare_resume`` then ``run_resume`` in one call."""
         job = await self.prepare_resume(plan_id=plan_id, user_id=user_id, source_device_id=source_device_id)
         return await self.run_resume(job)
@@ -962,15 +1059,17 @@ class TaskOrchestrator(Manager):
     def spawn_resume(self, job: ResumeJob, on_done: Any) -> None:
         """Run a claimed resume in the background (tracked: shutdown cancels it and its plan closes as ``interrupted``)
         and hand the outcome to ``on_done(job, result_or_exception)``."""
+
         async def _go() -> None:
             try:
                 outcome: Any = await self.run_resume(job)
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:                                   # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 logger.exception("Resumed plan {} failed: {}", job.plan.id, exc)
                 outcome = exc
             await on_done(job, outcome)
+
         self._tracker.spawn(_go(), name=f"resume:{job.plan.id}")
 
     async def _record_plan_started(self, plan: Any, context: ExecutionContext, stage: int) -> None:
@@ -978,26 +1077,37 @@ class TaskOrchestrator(Manager):
             return
         try:
             meta = plan.metadata or {}
-            await self.plan_repo.create(plan_row(
-                plan, goal_id=meta.get("goal_id") or context.request_id, user_id=context.user_id,
-                session_id=context.session_id, stage=stage, parent_plan_id=meta.get("parent_plan_id"),
-                version=int(meta.get("version") or 1),
-                kind=meta.get("kind") or ("initial" if stage <= 1 else "stage"), request_id=context.request_id,
-                origin=getattr(context.origin, "value", context.origin)))
-        except Exception as exc:                  # bookkeeping must never fail the request
+            await self.plan_repo.create(
+                plan_row(
+                    plan,
+                    goal_id=meta.get("goal_id") or context.request_id,
+                    user_id=context.user_id,
+                    session_id=context.session_id,
+                    stage=stage,
+                    parent_plan_id=meta.get("parent_plan_id"),
+                    version=int(meta.get("version") or 1),
+                    kind=meta.get("kind") or ("initial" if stage <= 1 else "stage"),
+                    request_id=context.request_id,
+                    origin=getattr(context.origin, "value", context.origin),
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - bookkeeping must never fail the request
             logger.warning("Could not record plan {}: {}", self._get_id(plan), exc)
 
-    async def _record_plan_ended(self, plan: Any, status: str, result: Optional[Dict[str, Any]]) -> None:
+    async def _record_plan_ended(self, plan: Any, status: str, result: dict[str, Any] | None) -> None:
         if self.plan_repo is None:
             return
         try:
-            outcome = None if result is None else {
-                "completed": list(result.get("completed") or []), "failed": list(result.get("failed") or [])}
+            outcome = (
+                None
+                if result is None
+                else {"completed": list(result.get("completed") or []), "failed": list(result.get("failed") or [])}
+            )
             await self.plan_repo.set_status(self._get_id(plan), status, outcome)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
             logger.warning("Could not close the record of plan {}: {}", self._get_id(plan), exc)
 
-    async def _sweep_interrupted_plans(self) -> List[str]:
+    async def _sweep_interrupted_plans(self) -> list[str]:
         """At startup a plan still marked running belongs to a process that no longer exists. Returns their ids."""
         if self.plan_repo is None:
             return []
@@ -1006,59 +1116,65 @@ class TaskOrchestrator(Manager):
             if ids:
                 logger.warning("{} plan(s) were running when the server stopped: marked interrupted", len(ids))
             return ids
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
             logger.warning("Could not sweep interrupted plans: {}", exc)
             return []
 
-    def _irreversible_capabilities(self) -> set:
+    def _irreversible_capabilities(self) -> set[str]:
         """Capability ids any known manifest declares ``sideEffects: irreversible`` (a send, a delete, a purchase)."""
-        out: set = set()
+        out: set[str] = set()
         pm = self.plugin_manager
-        for info in (pm.get_catalog() if pm is not None else []):
+        for info in pm.get_catalog() if pm is not None else []:
             try:
                 manifest = pm.get_manifest(info.id)
-                for cap in (getattr(manifest, "capabilities", None) or []):
+                for cap in getattr(manifest, "capabilities", None) or []:
                     if getattr(cap, "sideEffects", None) == "irreversible":
                         out.add(cap.id)
-            except Exception as exc:                                    # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("auto-resume: manifest of {} unreadable: {}", getattr(info, "id", "?"), exc)
         return out
 
-    def _builtin_manual_capabilities(self) -> set:
+    def _builtin_manual_capabilities(self) -> set[str]:
         """Built-in capabilities that ask the user first (`requires_confirmation`: they reach an outside service, move a
         file, spend money). A built-in declares no `sideEffects`, so these are treated like irreversible ones."""
-        reg = getattr(self, "builtin_registry", None) or getattr(getattr(self, "capability_router", None), "builtin_registry", None)
+        reg = getattr(self, "builtin_registry", None) or getattr(
+            getattr(self, "capability_router", None), "builtin_registry", None
+        )
         try:
             return {c.id for c in reg.list_all() if c.requires_confirmation} if reg is not None else set()
-        except Exception:                                               # noqa: BLE001
+        except Exception:  # noqa: BLE001
             return set()
 
-    async def _unavailable_capabilities(self, user_id: str, capabilities: List[str]) -> set:
+    async def _unavailable_capabilities(self, user_id: str, capabilities: list[str]) -> set[str]:
         """Capabilities of a plan that can no longer be offered to this user: known to nothing (the plugin was removed)
         or a built-in plugin the user switched off. A DEVICE having the plugin enabled is not checked here (devices
         are still reconnecting at startup): such a step fails through the normal path."""
         router = getattr(self, "capability_router", None)
         reg = getattr(router, "builtin_registry", None)
-        gone: set = set()
+        gone: set[str] = set()
         try:
             builtin = reg.describe_with_schema() if reg is not None else {}
             enabled = await router._user_enabled_plugin_ids(user_id) if router is not None else set()
-            in_manifests = {c.id for info in self.plugin_manager.get_catalog()
-                            for c in (getattr(self.plugin_manager.get_manifest(info.id), "capabilities", None) or [])}
+            in_manifests = {
+                c.id
+                for info in self.plugin_manager.get_catalog()
+                for c in (getattr(self.plugin_manager.get_manifest(info.id), "capabilities", None) or [])
+            }
             for cap in capabilities:
                 entry = builtin.get(cap)
                 if entry is not None:
                     if entry.get("requires_user_enable") and not any(
-                            t.get("plugin_id") in enabled for t in entry.get("targets", [])):
+                        t.get("plugin_id") in enabled for t in entry.get("targets", [])
+                    ):
                         gone.add(cap)
                 elif cap not in in_manifests:
                     gone.add(cap)
-        except Exception as exc:                                        # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             logger.debug("auto-resume: capability check failed ({}), treating the plan as manual", exc)
             return set(capabilities)
         return gone
 
-    async def _auto_resume_pass(self, plan_ids: List[str]) -> int:
+    async def _auto_resume_pass(self, plan_ids: list[str]) -> int:
         """Resume the plans THIS restart interrupted that are safe to resume (``pai.plans.auto_resume``), through the
         same ``prepare_resume`` / ``spawn_resume`` path as the route: a step recovery still owns is joined, nothing
         approved before the restart carries over, every step asks as for a new request. Never raises; returns how many
@@ -1070,10 +1186,10 @@ class TaskOrchestrator(Manager):
         resumed = 0
         try:
             irreversible = self._irreversible_capabilities() | self._builtin_manual_capabilities()
-        except Exception as exc:                                        # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             logger.warning("auto-resume skipped: cannot tell which steps are irreversible: {}", exc)
             return 0
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for plan_id in plan_ids:
             if resumed >= self.auto_resume_max_per_start:
                 logger.info("auto-resume: limit of {} plans per start reached", self.auto_resume_max_per_start)
@@ -1084,56 +1200,78 @@ class TaskOrchestrator(Manager):
                     continue
                 rows = await repo.list_for_goal(row["goal_id"], user_id=row["user_id"])
                 done = await attempts.latest_completed_outputs(
-                    request_ids_of(rows, row["goal_id"]), user_id=row["user_id"], stage=row["stage"])
+                    request_ids_of(rows, row["goal_id"]), user_id=row["user_id"], stage=row["stage"]
+                )
                 last = None
                 for rid in request_ids_of(rows, row["goal_id"]):
                     for att in await attempts.for_request(rid, user_id=row["user_id"]):
                         last = max(filter(None, [last, att.get("ended_at")]), default=last)
                 gone = await self._unavailable_capabilities(
-                    row["user_id"], [t.get("capability") for t in row["tasks"] if t.get("capability")])
-                reason = ineligible_reason(row, now=now, max_age_minutes=self.auto_resume_max_age_minutes,
-                                           completed=done.keys(), irreversible=irreversible,
-                                           unavailable=gone, last_activity=last)
+                    row["user_id"], [t.get("capability") for t in row["tasks"] if t.get("capability")]
+                )
+                reason = ineligible_reason(
+                    row,
+                    now=now,
+                    max_age_minutes=self.auto_resume_max_age_minutes,
+                    completed=done.keys(),
+                    irreversible=irreversible,
+                    unavailable=gone,
+                    last_activity=last,
+                )
                 if reason is None and self.usage_guard is not None:
                     try:
                         await self.usage_guard.check(row["user_id"])
-                    except Exception:                                   # noqa: BLE001  (limit reached)
+                    except Exception:  # noqa: BLE001  (limit reached)
                         reason = "usage_limit"
                 if reason is not None:
                     logger.info("auto-resume: plan {} stays interrupted ({})", plan_id, reason)
                     continue
                 job = await self.prepare_resume(plan_id=plan_id, user_id=row["user_id"], auto=True)
-                logger.info("auto-resume: resuming plan {} (origin=auto_resume, request {})", plan_id, job.context.request_id)
+                logger.info(
+                    "auto-resume: resuming plan {} (origin=auto_resume, request {})", plan_id, job.context.request_id
+                )
                 self.spawn_resume(job, self._auto_resume_done)
                 resumed += 1
                 try:
                     self.security_manager.audit_logger.record(
-                        AuditEventType.PLAN_AUTO_RESUMED, user_id=row["user_id"], allowed=True,
+                        AuditEventType.PLAN_AUTO_RESUMED,
+                        user_id=row["user_id"],
+                        allowed=True,
                         reason="plan resumed automatically after a restart",
-                        metadata={"origin": "auto_resume", "plan_id": plan_id, "new_plan_id": job.plan.id,
-                                  "request_id": job.context.request_id})
-                except Exception as exc:                                # noqa: BLE001
+                        metadata={
+                            "origin": "auto_resume",
+                            "plan_id": plan_id,
+                            "new_plan_id": job.plan.id,
+                            "request_id": job.context.request_id,
+                        },
+                    )
+                except Exception as exc:  # noqa: BLE001
                     logger.debug("auto-resume audit not written: {}", exc)
                 await self._notify_auto_resume(row)
             except PlanResumeError as exc:
                 logger.info("auto-resume: plan {} not resumed ({})", plan_id, exc.code)
-            except Exception as exc:                                    # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 logger.warning("auto-resume of plan {} failed: {}", plan_id, exc)
         return resumed
 
-    async def _notify_auto_resume(self, row: Dict[str, Any]) -> None:
+    async def _notify_auto_resume(self, row: dict[str, Any]) -> None:
         """Tell the owner (push) that their request was picked up again. Best effort."""
         push = getattr(self, "push_service", None)
         if push is None or not getattr(push, "enabled", False) or self.plan_repo is None:
             return
         try:
             from pai.notifications.push_service import PushTokenRepository
+
             async with self.plan_repo.session_factory() as db:
                 tokens = await PushTokenRepository(db).get_for_user(row["user_id"])
             if tokens:
-                await push.send(tokens=tokens, title="Resumed after a restart", body=(row["goal"] or "")[:120],
-                                data={"type": "plan_auto_resumed", "plan_id": row["id"]})
-        except Exception as exc:                                        # noqa: BLE001
+                await push.send(
+                    tokens=tokens,
+                    title="Resumed after a restart",
+                    body=(row["goal"] or "")[:120],
+                    data={"type": "plan_auto_resumed", "plan_id": row["id"]},
+                )
+        except Exception as exc:  # noqa: BLE001
             logger.debug("auto-resume notification not sent: {}", exc)
 
     async def _auto_resume_done(self, job: ResumeJob, outcome: Any) -> None:
@@ -1143,26 +1281,44 @@ class TaskOrchestrator(Manager):
         try:
             from pai.api.routes.chat import _format_chat_message
             from pai.storage.repositories.chat import ChatRepository
+
             if isinstance(outcome, BaseException):
                 status, message = "failed", f"Resuming the plan after the restart failed: {outcome}"
             else:
                 status = outcome.get("status", "unknown")
-                message = _format_chat_message(goal=job.row["goal"], status=status,
-                                               results=list(outcome.get("results") or []),
-                                               failed=list(outcome.get("failed") or []))
+                message = _format_chat_message(
+                    goal=job.row["goal"],
+                    status=status,
+                    results=list(outcome.get("results") or []),
+                    failed=list(outcome.get("failed") or []),
+                )
             async with self.plan_repo.session_factory() as db:
                 await ChatRepository(db).append_message(
-                    job.row["session_id"], "assistant", message, plan_id=job.plan.id, status=status,
-                    metadata={"resumed_from": job.row["id"], "reused": sorted(job.prior), "origin": "auto_resume"})
+                    job.row["session_id"],
+                    "assistant",
+                    message,
+                    plan_id=job.plan.id,
+                    status=status,
+                    metadata={"resumed_from": job.row["id"], "reused": sorted(job.prior), "origin": "auto_resume"},
+                )
                 await db.commit()
-        except Exception as exc:                                        # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             logger.warning("Could not store the reply of auto-resumed plan {}: {}", job.plan.id, exc)
 
     async def _replan_failed_steps(
-        self, *, plan: Any, ran_specs: list[TaskSpec], failed: list[Dict[str, Any]], context: ExecutionContext,
-        stage: int, attempt: int, all_results: list, all_completed: list, all_failed: list,
-        context_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
-    ) -> Optional[list[TaskSpec]]:
+        self,
+        *,
+        plan: Any,
+        ran_specs: list[TaskSpec],
+        failed: list[dict[str, Any]],
+        context: ExecutionContext,
+        stage: int,
+        attempt: int,
+        all_results: list[dict[str, Any]],
+        all_completed: list[str],
+        all_failed: list[str],
+        context_outputs: dict[str, dict[str, Any]] | None = None,
+    ) -> list[TaskSpec] | None:
         """Ask the planner to replace the steps that failed because of their own call, run the replacement, and merge
         the outcome into the plan's results IN PLACE. Returns the replacement steps that ran, or None when nothing was
         run (the planner failed, offered no step, or only repeated a call that already failed): the failures stand.
@@ -1174,20 +1330,34 @@ class TaskOrchestrator(Manager):
         the normal authorization path; a replacement that repeats a failed call exactly is refused."""
         tracer = get_tracer()
         failed_ids = [str(f.get("spec_id") or f.get("task_id")) for f in failed]
-        async with tracer.span("orchestrator.replan", plan_id=self._get_id(plan), attempt=attempt, failed_steps=failed_ids) as span:
-            self._emit(EventType.CHAT_STATUS, {
-                "session_id": context.session_id, "request_id": context.request_id, "stage": "replanning",
-                "message": "A step could not be done as planned; trying another way..."})
-            planning_context = {**(getattr(plan, "context", None) or {}), "stage": self.staged_max_stages,
-                                "max_stages": self.staged_max_stages, "stage_results": stage_digest(all_results),
-                                "recovery": True}
+        async with tracer.span(
+            "orchestrator.replan", plan_id=self._get_id(plan), attempt=attempt, failed_steps=failed_ids
+        ) as span:
+            self._emit(
+                EventType.CHAT_STATUS,
+                {
+                    "session_id": context.session_id,
+                    "request_id": context.request_id,
+                    "stage": "replanning",
+                    "message": "A step could not be done as planned; trying another way...",
+                },
+            )
+            planning_context = {
+                **(getattr(plan, "context", None) or {}),
+                "stage": self.staged_max_stages,
+                "max_stages": self.staged_max_stages,
+                "stage_results": stage_digest(all_results),
+                "recovery": True,
+            }
             try:
                 new_plan = await self.planner.create_plan(getattr(plan, "goal", "") or "", planning_context)
-            except Exception as exc:                                    # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 logger.warning("Replan {} of plan {} could not be planned: {}", attempt, self._get_id(plan), exc)
                 span.set_error(f"replan_failed: {exc}")
                 return None
-            tool_new = [t for t in new_plan.tasks if not self._is_chat_task(t) and t.capability != CONTINUE_CAPABILITY_ID]
+            tool_new = [
+                t for t in new_plan.tasks if not self._is_chat_task(t) and t.capability != CONTINUE_CAPABILITY_ID
+            ]
             if not tool_new:
                 span.set_attribute("outcome", "nothing_to_run")
                 return None
@@ -1200,26 +1370,45 @@ class TaskOrchestrator(Manager):
             tool_new = taint_stage(rename_tasks(tool_new, f"r{attempt}_"))
             new_stage = replan_stage(stage, attempt)
             new_plan.tasks = tool_new
-            new_plan.metadata.update({"goal_id": context.request_id, "parent_plan_id": self._get_id(plan),
-                                      "kind": "replan", "version": attempt + 1})
+            new_plan.metadata.update(
+                {
+                    "goal_id": context.request_id,
+                    "parent_plan_id": self._get_id(plan),
+                    "kind": "replan",
+                    "version": attempt + 1,
+                }
+            )
             ctx = dataclasses.replace(context, stage=new_stage)
             await self._record_plan_started(new_plan, ctx, new_stage)
             span.set_attribute("replacement_plan_id", new_plan.id)
             span.set_attribute("replacement_steps", [t.id for t in tool_new])
             try:
                 dag_result = await self.dag_scheduler.execute(tool_new, context=ctx, context_outputs=context_outputs)
-            except Exception as exc:                                    # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 logger.exception("Replacement plan {} failed to run: {}", new_plan.id, exc)
                 dag_result = DagResult(status=DagStatus.FAILED, failed=[t.id for t in tool_new])
-                extra = [{"task_id": t.id, "status": "failed", "capability": t.capability, "error": str(exc) or type(exc).__name__}
-                         for t in tool_new]
+                extra = [
+                    {
+                        "task_id": t.id,
+                        "status": "failed",
+                        "capability": t.capability,
+                        "error": str(exc) or type(exc).__name__,
+                    }
+                    for t in tool_new
+                ]
             else:
                 extra = []
             carried = carried_after_failure({"results": all_results}, failed)
             note = carried["results"][-1]
-            gone = {id(r) for r in all_results if isinstance(r, dict)
-                    and (r.get("status") == "skipped" or (r.get("spec_id") or r.get("task_id")) in failed_ids)}
-            skipped_ids = {str(r.get("task_id")) for r in all_results if isinstance(r, dict) and r.get("status") == "skipped"}
+            gone = {
+                id(r)
+                for r in all_results
+                if isinstance(r, dict)
+                and (r.get("status") == "skipped" or (r.get("spec_id") or r.get("task_id")) in failed_ids)
+            }
+            skipped_ids = {
+                str(r.get("task_id")) for r in all_results if isinstance(r, dict) and r.get("status") == "skipped"
+            }
             all_results[:] = [r for r in all_results if id(r) not in gone]
             all_failed[:] = [i for i in all_failed if i not in set(failed_ids) and i not in skipped_ids]
             all_results.append(note)
@@ -1233,12 +1422,16 @@ class TaskOrchestrator(Manager):
             # succeeds (memory stores pitfalls only for a successful run) and only when plan_lessons is on.
             from pai.planning.lessons import MAX_PITFALLS, from_failure_classes
             from pai.planning.recovery import failure_class_of
+
             learned = [p.value for p in from_failure_classes(failure_class_of(f).value for f in failed)]
             if learned and isinstance(getattr(plan, "metadata", None), dict):
                 have = list(plan.metadata.get("corrections") or [])
                 plan.metadata["corrections"] = (have + [c for c in learned if c not in have])[:MAX_PITFALLS]
-            await self._record_plan_ended(new_plan, "completed" if ok else "failed", {
-                "completed": list(dag_result.completed), "failed": list(dag_result.failed) + list(dag_result.skipped)})
+            await self._record_plan_ended(
+                new_plan,
+                "completed" if ok else "failed",
+                {"completed": list(dag_result.completed), "failed": list(dag_result.failed) + list(dag_result.skipped)},
+            )
             span.set_attribute("outcome", "completed" if ok else "failed")
             return tool_new
 
@@ -1248,12 +1441,12 @@ class TaskOrchestrator(Manager):
         plan: Any,
         task_specs: list[TaskSpec],
         context: ExecutionContext,
-        reply_sink: Optional[ReplySink] = None,
+        reply_sink: ReplySink | None = None,
         stage: int = 1,
-        carried: Optional[Dict[str, Any]] = None,
-        prior_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
-        context_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
-    ) -> Dict[str, Any]:
+        carried: dict[str, Any] | None = None,
+        prior_outputs: dict[str, dict[str, Any]] | None = None,
+        context_outputs: dict[str, dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
 
         tracer = get_tracer()
 
@@ -1263,23 +1456,27 @@ class TaskOrchestrator(Manager):
 
         logger.info(
             "Executing plan={} ({} tool task(s), {} chat task(s))",
-            self._get_id(plan), len(tool_tasks), len(chat_tasks),
+            self._get_id(plan),
+            len(tool_tasks),
+            len(chat_tasks),
         )
 
         # Staged planning: what the earlier stage(s) did is part of this result and of the reply.
-        all_results: list = list((carried or {}).get("results") or [])
-        all_completed: list = list((carried or {}).get("completed") or [])
-        all_failed: list = list((carried or {}).get("failed") or [])
+        all_results: list[dict[str, Any]] = list((carried or {}).get("results") or [])
+        all_completed: list[str] = list((carried or {}).get("completed") or [])
+        all_failed: list[str] = list((carried or {}).get("failed") or [])
 
         # ---------- Phase 1: tool tasks ----------
         if tool_tasks:
-            self._emit(EventType.CHAT_STATUS,{
-                "session_id":context.session_id,
-                "request_id":context.request_id,
-                "stage":"executing",
-                "message":f"Running {len(tool_tasks)} tool task(s)...",
-                "tool_count":len(tool_tasks),
-            }
+            self._emit(
+                EventType.CHAT_STATUS,
+                {
+                    "session_id": context.session_id,
+                    "request_id": context.request_id,
+                    "stage": "executing",
+                    "message": f"Running {len(tool_tasks)} tool task(s)...",
+                    "tool_count": len(tool_tasks),
+                },
             )
             async with tracer.span(
                 "orchestrator.execute_tools",
@@ -1288,7 +1485,6 @@ class TaskOrchestrator(Manager):
                 # Full step views are on the parent (`orchestrator.execute_plan.tasks`) and on `dag.execute.tasks`.
                 task_ids=[t.id for t in tool_tasks],
             ) as tools_span:
-               
                 try:
                     dag_result = await self.dag_scheduler.execute(
                         tool_tasks,
@@ -1297,27 +1493,34 @@ class TaskOrchestrator(Manager):
                         prior_outputs=prior_outputs,
                         context_outputs=context_outputs,
                     )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                     logger.exception("DAG execution failed: {}", exc)
                     tools_span.set_attribute("error_detail", error_view(exc))
-                    await self._publish("plan.failed", {
-                        "request_id": context.request_id,
-                        "session_id": context.session_id,               
-                        "plan_id": self._get_id(plan),
-                        "status": "failed",
-                        "error": str(exc),
-                    })
+                    await self._publish(
+                        "plan.failed",
+                        {
+                            "request_id": context.request_id,
+                            "session_id": context.session_id,
+                            "plan_id": self._get_id(plan),
+                            "status": "failed",
+                            "error": str(exc),
+                        },
+                    )
                     dag_result = DagResult(
                         status=DagStatus.FAILED,
                         failed=[self._get_id(t) for t in tool_tasks],
                     )
                     # The chat reply is written from these results: without entries it would
                     # have nothing to say about a plan that never ran.
-                    all_results.extend({
-                        "task_id": self._get_id(t), "status": "failed",
-                        "capability": self._to_dict(t).get("capability"),
-                        "error": str(exc) or type(exc).__name__,
-                    } for t in tool_tasks)
+                    all_results.extend(
+                        {
+                            "task_id": self._get_id(t),
+                            "status": "failed",
+                            "capability": self._to_dict(t).get("capability"),
+                            "error": str(exc) or type(exc).__name__,
+                        }
+                        for t in tool_tasks
+                    )
 
                 # Seam: the plan-level result is still the legacy dict shape
                 # (consumed by chat routes / memory), so convert here once.
@@ -1328,11 +1531,19 @@ class TaskOrchestrator(Manager):
                 all_completed.extend(dag_result.completed)
                 all_failed.extend(dag_result.failed + dag_result.skipped)
                 # The outcome of each step; the outputs are in the parent's `orchestrator.execute_plan.results`.
-                tools_span.set_attribute("results", [
-                    {"task_id": r.get("task_id"), "capability": r.get("capability"),
-                     "status": r.get("status") or ("completed" if r.get("success") else "failed"),
-                     **({"error": str(r.get("error"))[:200]} if r.get("error") else {})}
-                    for r in all_results if isinstance(r, dict)])
+                tools_span.set_attribute(
+                    "results",
+                    [
+                        {
+                            "task_id": r.get("task_id"),
+                            "capability": r.get("capability"),
+                            "status": r.get("status") or ("completed" if r.get("success") else "failed"),
+                            **({"error": str(r.get("error"))[:200]} if r.get("error") else {}),
+                        }
+                        for r in all_results
+                        if isinstance(r, dict)
+                    ],
+                )
                 tools_span.set_attribute("completed", len(all_completed))
                 tools_span.set_attribute("failed", len(all_failed))
 
@@ -1341,16 +1552,25 @@ class TaskOrchestrator(Manager):
         ran_specs: list[TaskSpec] = list(tool_tasks)
         if tool_tasks and self.replan_on_failure and not self.is_cancel_requested(context.request_id):
             for attempt in range(1, self.replan_max_attempts + 1):
-                decision = replan_decision({"results": all_results}, replans_used=attempt - 1,
-                                           max_replans=self.replan_max_attempts)
+                decision = replan_decision(
+                    {"results": all_results}, replans_used=attempt - 1, max_replans=self.replan_max_attempts
+                )
                 if not decision.allowed:
                     if decision.failed:
                         logger.info("Not replanning plan {}: {}", self._get_id(plan), decision.reason)
                     break
                 new_specs = await self._replan_failed_steps(
-                    plan=plan, ran_specs=ran_specs, failed=decision.failed, context=context, stage=stage,
-                    attempt=attempt, all_results=all_results, all_completed=all_completed, all_failed=all_failed,
-                    context_outputs=context_outputs)
+                    plan=plan,
+                    ran_specs=ran_specs,
+                    failed=decision.failed,
+                    context=context,
+                    stage=stage,
+                    attempt=attempt,
+                    all_results=all_results,
+                    all_completed=all_completed,
+                    all_failed=all_failed,
+                    context_outputs=context_outputs,
+                )
                 if new_specs is None:
                     break
                 replanned = True
@@ -1358,12 +1578,14 @@ class TaskOrchestrator(Manager):
 
         # ---------- Phase 2: chat task (always runs last) ----------
         for chat_task in chat_tasks:
-            self._emit(EventType.CHAT_STATUS,{
-                "session_id":context.session_id,
-                "request_id":context.request_id,
-                "stage":"replying",
-                "message":"Composing reply...",
-            }
+            self._emit(
+                EventType.CHAT_STATUS,
+                {
+                    "session_id": context.session_id,
+                    "request_id": context.request_id,
+                    "stage": "replying",
+                    "message": "Composing reply...",
+                },
             )
             chat_id = self._get_id(chat_task)
             chat_cap = self._to_dict(chat_task).get("capability") or CHAT_CAPABILITY_ID
@@ -1376,8 +1598,9 @@ class TaskOrchestrator(Manager):
                 if asks:
                     # chat.ask: the planner's own question, shown as it is. No model call, nothing to compose.
                     reply = await self._ask_user(task=chat_task, context=context, reply_sink=reply_sink)
-                    self._pending().remember(context.user_id, context.session_id,
-                                             getattr(plan, "goal", "") or "", reply)
+                    self._pending().remember(
+                        context.user_id, context.session_id, getattr(plan, "goal", "") or "", reply
+                    )
                 elif answer and not raw and not all_failed and not replanned:
                     # chat.reply, raw=false: the planner's answer IS the reply, no model call. When tools ran it was
                     # written before them, so it is used only if every one succeeded; after a failure or a skip it
@@ -1392,24 +1615,28 @@ class TaskOrchestrator(Manager):
                         reply_sink=reply_sink,
                         raw_answer=answer if (raw or tools_ran) else "",
                     )
-                all_results.append({
-                    "task_id": chat_id,
-                    "status": "completed",
-                    "capability": chat_cap,
-                    "reply": reply,
-                    # chat.ask: the plan is waiting for the user's answer (their next message continues the request)
-                    **({"awaiting_user": True} if asks else {}),
-                })
+                all_results.append(
+                    {
+                        "task_id": chat_id,
+                        "status": "completed",
+                        "capability": chat_cap,
+                        "reply": reply,
+                        # chat.ask: the plan is waiting for the user's answer (their next message continues the request)
+                        **({"awaiting_user": True} if asks else {}),
+                    }
+                )
                 all_completed.append(chat_id)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                 logger.exception("Chat reply failed: {}", exc)
                 all_failed.append(chat_id)
-                all_results.append({
-                    "task_id": chat_id,
-                    "status": "failed",
-                    "capability": chat_cap,
-                    "error": str(exc),
-                })
+                all_results.append(
+                    {
+                        "task_id": chat_id,
+                        "status": "failed",
+                        "capability": chat_cap,
+                        "error": str(exc),
+                    }
+                )
 
         # ---------- Phase 3: publish result ----------
         status = "failed" if all_failed else "completed"
@@ -1420,20 +1647,27 @@ class TaskOrchestrator(Manager):
             "plan_id": self._get_id(plan),
             "status": status,
             "results": all_results,
-            "session_id": context.session_id, 
+            "session_id": context.session_id,
             "completed": all_completed,
             "failed": all_failed,
             "undo": undo,
             # What went wrong, in plain words, for every step that did not succeed.
             "errors": [
-                {"task_id": r.get("task_id"), "capability": r.get("capability"),
-                 "message": r.get("user_message"), "hint": r.get("hint"), "kind": r.get("error_kind")}
-                for r in all_results if r.get("user_message")
+                {
+                    "task_id": r.get("task_id"),
+                    "capability": r.get("capability"),
+                    "message": r.get("user_message"),
+                    "hint": r.get("hint"),
+                    "kind": r.get("error_kind"),
+                }
+                for r in all_results
+                if r.get("user_message")
             ],
         }
 
-        if not (self.staged_planning and should_continue(
-                task_specs, result, stage=stage, max_stages=self.staged_max_stages)):
+        if not (
+            self.staged_planning and should_continue(task_specs, result, stage=stage, max_stages=self.staged_max_stages)
+        ):
             # (a stage that is about to be continued is not the end of the request: no plan.completed yet)
             await self._publish(
                 "plan.completed" if status == "completed" else "plan.failed",
@@ -1442,9 +1676,17 @@ class TaskOrchestrator(Manager):
 
         return result
 
-    async def _run_next_stage(self, *, goal: str, planning_context: Dict[str, Any], previous: Dict[str, Any],
-                              stage: int, context: ExecutionContext, reply_sink: Optional[ReplySink] = None,
-                              parent_plan_id: Optional[str] = None):
+    async def _run_next_stage(
+        self,
+        *,
+        goal: str,
+        planning_context: dict[str, Any],
+        previous: dict[str, Any],
+        stage: int,
+        context: ExecutionContext,
+        reply_sink: ReplySink | None = None,
+        parent_plan_id: str | None = None,
+    ) -> tuple[Plan, list[TaskSpec], dict[str, Any]]:
         """Plan the rest of the goal from what the previous stage returned, then run it (planning/staging.py).
 
         The results reach the planner as a bounded data block. If any came from content an outsider may have written,
@@ -1456,53 +1698,82 @@ class TaskOrchestrator(Manager):
             results = previous.get("results") or []
             digest = stage_digest(results)
             untrusted = stage_untrusted(results)
-            prior = prior_outputs_for_next_stage(results)               # earlier steps this stage may reference
+            prior = prior_outputs_for_next_stage(results)  # earlier steps this stage may reference
             span.set_attribute("referenceable_steps", sorted(prior))
             span.set_attribute("stage_results_chars", len(digest))
             span.set_attribute("stage_untrusted", untrusted)
-            self._emit(EventType.CHAT_STATUS, {
-                "session_id": context.session_id, "request_id": context.request_id,
-                "stage": "planning", "message": "Planning the next step from what I found..."})
+            self._emit(
+                EventType.CHAT_STATUS,
+                {
+                    "session_id": context.session_id,
+                    "request_id": context.request_id,
+                    "stage": "planning",
+                    "message": "Planning the next step from what I found...",
+                },
+            )
             try:
                 plan = await self.planner.create_plan(
-                    goal, {**planning_context, "stage": stage, "max_stages": self.staged_max_stages,
-                           "stage_results": digest, "prior_tasks": prior_task_map(prior)})
+                    goal,
+                    {
+                        **planning_context,
+                        "stage": stage,
+                        "max_stages": self.staged_max_stages,
+                        "stage_results": digest,
+                        "prior_tasks": prior_task_map(prior),
+                    },
+                )
                 if untrusted:
                     taint_stage(plan.tasks)
-            except Exception as exc:                                    # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 logger.warning("Staged planning: stage {} could not be planned: {}", stage, exc)
                 span.set_error(f"stage_plan_failed: {exc}")
                 plan = self.planner.chat_only_plan(goal, planning_context)
             if parent_plan_id and isinstance(plan, Plan):
-                plan.metadata["parent_plan_id"] = parent_plan_id          # kept on the plan's record (pai.plans)
+                plan.metadata["parent_plan_id"] = parent_plan_id  # kept on the plan's record (pai.plans)
             span.set_attribute("plan_id", plan.id)
             span.set_attribute("task_count", len(plan.tasks))
             span.set_attribute("plan", plan_view(plan))
-            result = await self._execute_plan(plan=plan, task_specs=plan.tasks, context=context,
-                                              reply_sink=reply_sink, stage=stage, carried=previous,
-                                              context_outputs=prior)
+            result = await self._execute_plan(
+                plan=plan,
+                task_specs=plan.tasks,
+                context=context,
+                reply_sink=reply_sink,
+                stage=stage,
+                carried=previous,
+                context_outputs=prior,
+            )
             return plan, plan.tasks, result
 
         # =============================================================
+
     # CHAT HANDLING
     # =============================================================
 
     @staticmethod
-    def _outcome_for_trace(result: Dict[str, Any]) -> Dict[str, Any]:
+    def _outcome_for_trace(result: dict[str, Any]) -> dict[str, Any]:
         """Why a request ended failed, for the root `trace.end`: the failed steps (capability + raw error, cut) and how many
         were skipped behind them. Empty for a request that completed."""
         if result.get("status") == "completed":
             return {}
         steps = [r for r in result.get("results") or [] if isinstance(r, dict)]
-        failed = [{"task_id": r.get("task_id"), "capability": r.get("capability"),
-                   "error": str(r.get("error") or r.get("user_message") or "failed")[:200]}
-                  for r in steps if r.get("status") == "failed" or r.get("success") is False]
+        failed = [
+            {
+                "task_id": r.get("task_id"),
+                "capability": r.get("capability"),
+                "error": str(r.get("error") or r.get("user_message") or "failed")[:200],
+            }
+            for r in steps
+            if r.get("status") == "failed" or r.get("success") is False
+        ]
         skipped = sum(1 for r in steps if r.get("status") == "skipped")
         first = failed[0] if failed else None
-        return {"error": f"{first['capability']}: {first['error']}" if first else "the request did not complete",
-                "failed_steps": failed[:10], "skipped_count": skipped}
+        return {
+            "error": f"{first['capability']}: {first['error']}" if first else "the request did not complete",
+            "failed_steps": failed[:10],
+            "skipped_count": skipped,
+        }
 
-    def _add_undo_hints(self, results: list) -> List[Dict[str, Any]]:
+    def _add_undo_hints(self, results: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """When a step failed, tell the user how to undo the steps of the same request that already ran and whose
         manifest declares an ``undoHint``. The hint is the manifest author's text, shown as is and never run. Returns
         the list (also appended to the first failed step's ``hint``); empty when nothing failed or nothing declares one."""
@@ -1511,16 +1782,21 @@ class TaskOrchestrator(Manager):
         pm = getattr(self, "plugin_manager", None)
         if not failed or pm is None or not hasattr(pm, "get_plugin_for_capability"):
             return []
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         for r in dicts:
             cap = r.get("capability")
-            if not cap or r in failed or r.get("success") is not True and r.get("status") not in ("completed", "success"):
+            if (
+                not cap
+                or r in failed
+                or (r.get("success") is not True and r.get("status") not in ("completed", "success"))
+            ):
                 continue
             try:
                 info = pm.get_plugin_for_capability(cap)
                 manifest = pm.get_manifest(info.id) if info is not None else None
                 spec = manifest.get_capability(cap) if manifest is not None else None
-            except Exception:                                           # noqa: BLE001  (a lookup must not fail a reply)
+            except Exception as exc:  # noqa: BLE001 - a lookup must not fail a reply
+                logger.debug("undo hint lookup for {} failed: {}", cap, exc)
                 continue
             hint = getattr(spec, "undoHint", None)
             if isinstance(hint, str) and hint.strip():
@@ -1532,7 +1808,7 @@ class TaskOrchestrator(Manager):
         return out
 
     @staticmethod
-    def _explain_failures(results: list) -> None:
+    def _explain_failures(results: list[dict[str, Any]]) -> None:
         """Add ``user_message`` / ``hint`` / ``error_kind`` to every result that did not succeed.
 
         These are what the chat reply is told to report, and what clients show: a failed or
@@ -1554,10 +1830,16 @@ class TaskOrchestrator(Manager):
     @classmethod
     def _is_chat_task(cls, task: Any) -> bool:
         """True iff the task is a conversational reply request."""
-        data = cls._to_dict(task) if hasattr(cls, "_to_dict") else (
-            task if isinstance(task, dict)
-            else task.to_dict() if hasattr(task, "to_dict")
-            else getattr(task, "__dict__", {})
+        data = (
+            cls._to_dict(task)
+            if hasattr(cls, "_to_dict")
+            else (
+                task
+                if isinstance(task, dict)
+                else task.to_dict()
+                if hasattr(task, "to_dict")
+                else getattr(task, "__dict__", {})
+            )
         )
         cap = data.get("capability") or data.get("type")
         return cap in CHAT_CAPABILITY_IDS
@@ -1570,7 +1852,7 @@ class TaskOrchestrator(Manager):
             return
         try:
             profile = await profiles.get(ctx.user_id)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
             logger.debug("user profile unavailable: {}", exc)
             return
         if profile.timezone:
@@ -1579,7 +1861,7 @@ class TaskOrchestrator(Manager):
         if block:
             ctx.user_preferences["profile_block"] = block
 
-    def _remember_failed_run(self, result: Dict[str, Any], user_id: str, session_id: Optional[str], goal: str) -> None:
+    def _remember_failed_run(self, result: dict[str, Any], user_id: str, session_id: str | None, goal: str) -> None:
         """A run that ended with a failed step and no question is remembered, so a short correction continues it.
 
         Only capability and status go in (never output values). Bookkeeping: it can never fail the request."""
@@ -1588,11 +1870,14 @@ class TaskOrchestrator(Manager):
             if not result.get("failed") or any(r.get("awaiting_user") for r in rows):
                 return
             steps = "; ".join(
-                f"{r.get('capability')} {r.get('status')}" + (f" ({r.get('error_kind')})" if r.get("error_kind") else "")
-                for r in rows if r.get("capability") and r.get("capability") not in CHAT_CAPABILITY_IDS)
+                f"{r.get('capability')} {r.get('status')}"
+                + (f" ({r.get('error_kind')})" if r.get("error_kind") else "")
+                for r in rows
+                if r.get("capability") and r.get("capability") not in CHAT_CAPABILITY_IDS
+            )
             if steps:
                 self._pending().remember_failure(user_id, session_id, goal, steps)
-        except Exception as exc:                                    # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             logger.warning("could not remember the failed run: {}", exc)
 
     def _pending(self) -> PendingQuestions:
@@ -1602,8 +1887,7 @@ class TaskOrchestrator(Manager):
             store = self.pending_questions = PendingQuestions()
         return store
 
-    async def _deliver_text(self, text: str, *, context: ExecutionContext,
-                            reply_sink: Optional[ReplySink] = None) -> str:
+    async def _deliver_text(self, text: str, *, context: ExecutionContext, reply_sink: ReplySink | None = None) -> str:
         """Show text the planner wrote, as it is, with no model call: cleaned like any model text on its way out
         (secrets, tool-call syntax), then pushed to the reply sink and the event bus like a streamed reply."""
         sanitizer = StreamingSanitizer(self.prompt_guard)
@@ -1614,18 +1898,25 @@ class TaskOrchestrator(Manager):
             try:
                 await reply_sink.on_delta(reply)
                 await reply_sink.on_done(reply)
-            except Exception as exc:                        # a slow/broken consumer must not lose the text
+            except Exception as exc:  # noqa: BLE001 - a slow/broken consumer must not lose the text
                 logger.warning("reply_sink failed for a direct reply: {}", exc)
-        await self._publish(EventType.CHAT_DELTA, ChatDeltaEvent(
-            session_id=context.session_id, request_id=context.request_id, seq=1, delta=reply
-        ).model_dump(mode="json"))
-        await self._publish(EventType.CHAT_REPLY_DONE, ChatReplyDoneEvent(
-            session_id=context.session_id, request_id=context.request_id, text=reply
-        ).model_dump(mode="json"))
+        await self._publish(
+            EventType.CHAT_DELTA,
+            ChatDeltaEvent(session_id=context.session_id, request_id=context.request_id, seq=1, delta=reply).model_dump(
+                mode="json"
+            ),
+        )
+        await self._publish(
+            EventType.CHAT_REPLY_DONE,
+            ChatReplyDoneEvent(session_id=context.session_id, request_id=context.request_id, text=reply).model_dump(
+                mode="json"
+            ),
+        )
         return reply
 
-    async def _say_directly(self, *, answer: str, context: ExecutionContext,
-                            reply_sink: Optional[ReplySink] = None) -> str:
+    async def _say_directly(
+        self, *, answer: str, context: ExecutionContext, reply_sink: ReplySink | None = None
+    ) -> str:
         """``chat.reply`` with raw=false: the planner's own answer goes to the user. No model call."""
         tracer = get_tracer()
         async with tracer.span("orchestrator.chat_direct", request_id=context.request_id) as span:
@@ -1639,7 +1930,7 @@ class TaskOrchestrator(Manager):
         *,
         task: Any,
         context: ExecutionContext,
-        reply_sink: Optional[ReplySink] = None,
+        reply_sink: ReplySink | None = None,
     ) -> str:
         """``chat.ask``: put the planner's ONE question to the user, with its options. Calls no model.
 
@@ -1670,8 +1961,8 @@ class TaskOrchestrator(Manager):
         goal: str,
         task: Any,
         context: ExecutionContext,
-        prior_results: list,
-        reply_sink: Optional[ReplySink] = None,
+        prior_results: list[dict[str, Any]],
+        reply_sink: ReplySink | None = None,
         raw_answer: str = "",
     ) -> str:
         """Generate a natural-language reply via the LLM (streamed).
@@ -1691,10 +1982,9 @@ class TaskOrchestrator(Manager):
 
         async with tracer.span(
             "orchestrator.chat_reply",
-            goal=goal[:self.goal_tokens_trace_size],
+            goal=goal[: self.goal_tokens_trace_size],
             prior_result_count=len(prior_results),
         ) as span:
-
             task_dict = self._to_dict(task)
             params = task_dict.get("parameters") or {}
             tone = params.get("tone", "friendly")
@@ -1712,10 +2002,7 @@ class TaskOrchestrator(Manager):
             current_capabilities: set[str] = set()
             if self.capability_router is not None:
                 try:
-                    caps_by_id = (
-                        await self.capability_router
-                        .describe_capabilities_with_schema(context.user_id)
-                    )
+                    caps_by_id = await self.capability_router.describe_capabilities_with_schema(context.user_id)
                     current_capabilities = set(caps_by_id.keys())
                     if caps_by_id:
                         lines = [
@@ -1726,17 +2013,18 @@ class TaskOrchestrator(Manager):
                         for cap_id in sorted(caps_by_id):
                             info = caps_by_id[cap_id] or {}
                             desc = (info.get("description") or "").strip()
-                            lines.append(
-                                f"- {cap_id}: {desc}" if desc else f"- {cap_id}"
-                            )
+                            lines.append(f"- {cap_id}: {desc}" if desc else f"- {cap_id}")
                         capability_block = "\n".join(lines)
                         span.set_attribute("capability_count", len(caps_by_id))
                         set_attribute_once(
-                            span, "capabilities", sorted(caps_by_id.keys()),
+                            span,
+                            "capabilities",
+                            sorted(caps_by_id.keys()),
                         )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                     logger.warning(
-                        "Failed to fetch capabilities for chat prompt: {}", exc,
+                        "Failed to fetch capabilities for chat prompt: {}",
+                        exc,
                     )
 
             # ── 2. Chat history (recent turns in this session) ──
@@ -1750,12 +2038,11 @@ class TaskOrchestrator(Manager):
                     )
                     if msgs:
                         history_block = "\n".join(
-                            f"{getattr(m, 'role', 'unknown')}: "
-                            f"{str(getattr(m, 'content', '') or '')[:300]}"
+                            f"{getattr(m, 'role', 'unknown')}: {str(getattr(m, 'content', '') or '')[:300]}"
                             for m in msgs
                         )
                         span.set_attribute("history_message_count", len(msgs))
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                     logger.warning("Failed to fetch chat history: {}", exc)
                     span.set_error(f"history_fetch_failed: {exc}")
 
@@ -1788,7 +2075,7 @@ class TaskOrchestrator(Manager):
                     current_capabilities=current_capabilities,
                     include_failed=is_retry,
                 )
-                memory_block = memory_block[:self.memory_block_max_size]
+                memory_block = memory_block[: self.memory_block_max_size]
                 span.set_attribute("memory_injected", bool(memory_block))
 
             # ── 4. Tool results ──
@@ -1796,11 +2083,14 @@ class TaskOrchestrator(Manager):
             if prior_results:
                 prior_results_block = fit_json(prior_results, self.tool_summary_block_max_size)
 
-
             # ── 4a. Attached files (untrusted data, text only; chat route resolved + clipped them) ──
             attachment_items = [
-                Attachment(id="", name=str(a.get("name") or "file"), text=str(a.get("text") or ""),
-                           truncated=bool(a.get("truncated")))
+                Attachment(
+                    id="",
+                    name=str(a.get("name") or "file"),
+                    text=str(a.get("text") or ""),
+                    truncated=bool(a.get("truncated")),
+                )
                 for a in ((context.metadata or {}).get("attachments") or [])[:MAX_ATTACHMENTS]
                 if isinstance(a, dict)
             ]
@@ -1819,6 +2109,7 @@ class TaskOrchestrator(Manager):
 
             # ── 5. Render via registry (was: inline system_prompt + user_msg) ──
             template = self.prompts.get("chat.reply")
+
             # The guard's output, not the originals: boundary tokens in any of them are already escaped, so none of
             # them can close its own envelope and start writing instructions.
             def _render_reply(insp: Any) -> str:
@@ -1837,15 +2128,22 @@ class TaskOrchestrator(Manager):
                     clarify_question="",
                     clarify_options="",
                     user_profile_block=str((context.user_preferences or {}).get("profile_block") or ""),
-                    attachments_block=insp.attachments_block,   # boundary tokens escaped by the guard
+                    attachments_block=insp.attachments_block,  # boundary tokens escaped by the guard
                 )
 
             prompt = _render_reply(inspection)
-            span.set_attribute("prompt", prompt[:self.prompt_trace_max_size])
+            span.set_attribute("prompt", prompt[: self.prompt_trace_max_size])
             span.set_attribute("prompt_length", len(prompt))
-            prompt_tokens_by_part = prompt_breakdown(prompt, {
-                CAPABILITIES: capability_block, HISTORY: history_block, MEMORY: memory_block,
-                TOOL_DATA: prior_results_block, USER_PROMPT: goal})
+            prompt_tokens_by_part = prompt_breakdown(
+                prompt,
+                {
+                    CAPABILITIES: capability_block,
+                    HISTORY: history_block,
+                    MEMORY: memory_block,
+                    TOOL_DATA: prior_results_block,
+                    USER_PROMPT: goal,
+                },
+            )
             span.set_attribute("prompt_tokens_estimate", prompt_tokens_by_part)
 
             # ── 5b. Track version (non-fatal) ──
@@ -1862,11 +2160,10 @@ class TaskOrchestrator(Manager):
                     "injection_tags": [t for t, _ in inspection.injection_tags],
                 },
             )
-            
 
             # ── 6. Stream the reply; sanitize incrementally (post-LLM guard) ──
             sanitizer = StreamingSanitizer(self.prompt_guard)
-            finish_reason: Optional[str] = None
+            finish_reason: str | None = None
             usage = None
             seq = 0
 
@@ -1877,26 +2174,34 @@ class TaskOrchestrator(Manager):
                 seq += 1
                 if seq == 1:
                     # What the user feels: request start -> first streamed token (route, planning, recall, LLM).
-                    span.set_attribute("first_token_ms_since_request", round(
-                        (datetime.now(timezone.utc) - context.created_at).total_seconds() * 1000))
+                    span.set_attribute(
+                        "first_token_ms_since_request",
+                        round((datetime.now(UTC) - context.created_at).total_seconds() * 1000),
+                    )
                 if reply_sink is not None:
                     try:
                         await reply_sink.on_delta(piece)
-                    except Exception as exc:        # a slow/broken consumer must not kill the reply
+                    except Exception as exc:  # noqa: BLE001 - a slow/broken consumer must not kill the reply
                         logger.warning("reply_sink.on_delta failed: {}", exc)
-                await self._publish(EventType.CHAT_DELTA, ChatDeltaEvent(
-                    session_id=context.session_id, request_id=context.request_id,
-                    seq=seq, delta=piece).model_dump(mode="json"))
+                await self._publish(
+                    EventType.CHAT_DELTA,
+                    ChatDeltaEvent(
+                        session_id=context.session_id, request_id=context.request_id, seq=seq, delta=piece
+                    ).model_dump(mode="json"),
+                )
 
             shrunk_once = False
             while True:
                 try:
-                    async for chunk in self.planner.llm.stream_request(LLMRequest(
-                        messages=[LLMMessage(role="user", content=prompt)],
-                        temperature=self.chat_reply_temperature,
-                        max_tokens=self.chat_reply_max_tokens,
-                        breakdown=prompt_tokens_by_part,
-                    ), route="chat"):
+                    async for chunk in self.planner.llm.stream_request(
+                        LLMRequest(
+                            messages=[LLMMessage(role="user", content=prompt)],
+                            temperature=self.chat_reply_temperature,
+                            max_tokens=self.chat_reply_max_tokens,
+                            breakdown=prompt_tokens_by_part,
+                        ),
+                        route="chat",
+                    ):
                         if chunk.delta:
                             await _out(sanitizer.feed(chunk.delta))
                         if chunk.finish_reason:
@@ -1913,30 +2218,53 @@ class TaskOrchestrator(Manager):
                         raise
                     shrunk_once = True
 
-                    def _reply_inputs(st: Dict[str, Any]) -> Any:
+                    def _reply_inputs(st: dict[str, Any]) -> Any:
                         return self.prompt_guard.inspect_request(
-                            user_text=goal, memory_block=st["memory"],
+                            user_text=goal,
+                            memory_block=st["memory"],
                             history_block=compose_history(st["summary"], st["history"]),
                             tool_results_block=(fit_json(st["results"], st["results_max"]) if st["results"] else ""),
-                            attachments_block=render_block(st["attachments"]), span=span)
+                            attachments_block=render_block(st["attachments"]),
+                            span=span,
+                        )
 
                     scale = min(1.6, max(0.8, too_big.prompt_tokens / max(1, estimate_tokens(prompt))))
-                    shrunk = shrink({"history": history_block, "summary": summary_text, "memory": memory_block, "attachments": attachment_items,
-                                     "results": prior_results, "results_max": self.tool_summary_block_max_size},
-                                    reply_steps(), lambda st: _render_reply(_reply_inputs(st)),
-                                    need_tokens=too_big.over_by + max(0, self.chat_reply_max_tokens - 256), scale=scale)
+                    shrunk = shrink(
+                        {
+                            "history": history_block,
+                            "summary": summary_text,
+                            "memory": memory_block,
+                            "attachments": attachment_items,
+                            "results": prior_results,
+                            "results_max": self.tool_summary_block_max_size,
+                        },
+                        reply_steps(),
+                        lambda st: _render_reply(_reply_inputs(st)),
+                        need_tokens=too_big.over_by + max(0, self.chat_reply_max_tokens - 256),
+                        scale=scale,
+                    )
                     for k, v in cuts_summary(shrunk).items():
                         span.set_attribute(f"shrink_{k}", v)
-                    logger.warning("Reply prompt too large for the model window; shrank {} -> {} est. tokens ({})",
-                                   shrunk.tokens_before, shrunk.tokens_after, [c.step for c in shrunk.cuts])
+                    logger.warning(
+                        "Reply prompt too large for the model window; shrank {} -> {} est. tokens ({})",
+                        shrunk.tokens_before,
+                        shrunk.tokens_after,
+                        [c.step for c in shrunk.cuts],
+                    )
                     if not shrunk.cuts:
                         span.set_error(f"llm_failed: {too_big}")
                         raise
                     prompt = _render_reply(_reply_inputs(shrunk.state))
-                    prompt_tokens_by_part = prompt_breakdown(prompt, {
-                        CAPABILITIES: capability_block, HISTORY: compose_history(shrunk.state["summary"], shrunk.state["history"]),
-                        MEMORY: shrunk.state["memory"],
-                        TOOL_DATA: "", USER_PROMPT: goal})
+                    prompt_tokens_by_part = prompt_breakdown(
+                        prompt,
+                        {
+                            CAPABILITIES: capability_block,
+                            HISTORY: compose_history(shrunk.state["summary"], shrunk.state["history"]),
+                            MEMORY: shrunk.state["memory"],
+                            TOOL_DATA: "",
+                            USER_PROMPT: goal,
+                        },
+                    )
                 except Exception as exc:
                     span.set_error(f"llm_failed: {exc}")
                     raise
@@ -1953,11 +2281,14 @@ class TaskOrchestrator(Manager):
             if reply_sink is not None:
                 try:
                     await reply_sink.on_done(reply)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                     logger.warning("reply_sink.on_done failed: {}", exc)
-            await self._publish(EventType.CHAT_REPLY_DONE, ChatReplyDoneEvent(
-                session_id=context.session_id, request_id=context.request_id,
-                text=reply).model_dump(mode="json"))
+            await self._publish(
+                EventType.CHAT_REPLY_DONE,
+                ChatReplyDoneEvent(session_id=context.session_id, request_id=context.request_id, text=reply).model_dump(
+                    mode="json"
+                ),
+            )
 
             span.set_attribute("reply", reply)
             span.set_attribute("reply_length", len(reply))
@@ -1970,17 +2301,18 @@ class TaskOrchestrator(Manager):
             if finish_reason == "length":
                 logger.warning(
                     "chat reply truncated at max_tokens={} (request={})",
-                    self.chat_reply_max_tokens, context.request_id,
+                    self.chat_reply_max_tokens,
+                    context.request_id,
                 )
 
             logger.info(
-                "Chat reply generated: request={} length={} finish_reason={} "
-                "sanitized=%s",
-                context.request_id, len(reply), finish_reason,
+                "Chat reply generated: request={} length={} finish_reason={} sanitized=%s",
+                context.request_id,
+                len(reply),
+                finish_reason,
                 sanitizer.stats.tool_calls_stripped or sanitizer.stats.secrets_redacted,
             )
             return reply
-         
 
     # =============================================================
     # DIRECT CAPABILITY API
@@ -1991,21 +2323,21 @@ class TaskOrchestrator(Manager):
         *,
         user_id: str,
         capability: str,
-        params: Optional[Dict[str, Any]] = None,
-        device_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-        source_device_id: Optional[str] = None,
-        request_id: Optional[str] = None,
-        agent_id: Optional[str] = None,
-        agent_tools: Optional[List[str]] = None,
-    ) -> Dict[str, Any]:
+        params: dict[str, Any] | None = None,
+        device_id: str | None = None,
+        session_id: str | None = None,
+        source_device_id: str | None = None,
+        request_id: str | None = None,
+        agent_id: str | None = None,
+        agent_tools: list[str] | None = None,
+    ) -> dict[str, Any]:
 
         params = params or {}
 
         context = await self.context_manager.create_context(
             user_id=user_id,
             session_id=session_id,
-            agent_id=agent_id,          # set when an agent is acting: authorization + audit attribute it
+            agent_id=agent_id,  # set when an agent is acting: authorization + audit attribute it
             source_device_id=source_device_id,
             goal=capability,
         )
@@ -2016,7 +2348,8 @@ class TaskOrchestrator(Manager):
         # existing task instead of executing the action a second time.
         action_key = action_idempotency_key(context.request_id, capability, params)
         existing = await self.task_manager.find_by_idempotency_key(
-            action_key, user_id=context.user_id, session_id=context.session_id)
+            action_key, user_id=context.user_id, session_id=context.session_id
+        )
         if existing is not None:
             logger.info("execute_action: joining existing task {} (key={})", existing.id, action_key)
             joined = await self.task_manager.join_existing(existing, wait=True)
@@ -2043,7 +2376,6 @@ class TaskOrchestrator(Manager):
                 "source_device_id": source_device_id,
             },
         ) as trace_session:
-
             # ---- Resolve plugin ----
             async with tracer.span(
                 "action.resolve_capability",
@@ -2058,7 +2390,8 @@ class TaskOrchestrator(Manager):
                     user_id=user_id,
                 )
                 res_span.set_attribute(
-                    "plugin_id", plugin_resolution.plugin_id,
+                    "plugin_id",
+                    plugin_resolution.plugin_id,
                 )
 
             # Create task specification
@@ -2066,12 +2399,11 @@ class TaskOrchestrator(Manager):
                 name=f"execute_{capability}",
                 input="Task input for capability execution",
                 capability=capability,
-                parameters=params
+                parameters=params,
             )
             task_spec.retryable = self.task_manager.manifest_retryable(plugin_resolution, task_spec)
             for attr, value in self.task_manager.manifest_execution(plugin_resolution).items():
                 setattr(task_spec, attr, value)
-
 
             # ---- Select device ----
             async with tracer.span(
@@ -2115,7 +2447,7 @@ class TaskOrchestrator(Manager):
                         agent_id=context.agent_id,
                         session_id=context.session_id,
                         origin=context.origin or Origin.AGENT_AUTONOMOUS,
-                        trace_id=context.request_id
+                        trace_id=context.request_id,
                     )
                     if authorization.effect == DecisionEffect.DENY:
                         raise PermissionError(f"Authorization denied: {authorization.reason}")
@@ -2132,8 +2464,7 @@ class TaskOrchestrator(Manager):
                     executor_id=target.executor_id,
                     device_id=target.device_id,
                     idempotency_key=action_key,
-                    controls=self.task_manager.controls_for(
-                        task_spec.capability, plugin_resolution.plugin_manifest),
+                    controls=self.task_manager.controls_for(task_spec.capability, plugin_resolution.plugin_manifest),
                     metadata={
                         "plugin_id": plugin_resolution.plugin_id,
                         "request_id": context.request_id,
@@ -2141,12 +2472,13 @@ class TaskOrchestrator(Manager):
                         "user_id": context.user_id,
                         "source_device_id": context.source_device_id,
                         # lets the approval dialog offer "this session" for the agent's other tools too
-                        **({"agent_id": agent_id, "agent_tools": list(agent_tools)}
-                           if agent_id and agent_tools else {}),
+                        **(
+                            {"agent_id": agent_id, "agent_tools": list(agent_tools)} if agent_id and agent_tools else {}
+                        ),
                     },
                 )
                 runtime_task.plugin = runtime_task.plugin or plugin_resolution.plugin_id
-                if authorization is not None:             # built-ins have none (see above)
+                if authorization is not None:  # built-ins have none (see above)
                     await self.task_manager.apply_authorization(runtime_task, authorization, context)
                 elif capability in self.task_manager.confirming_builtins:
                     # Built-in that asks first (image.describe, document.generate_*, transfer.send...): an
@@ -2183,13 +2515,16 @@ class TaskOrchestrator(Manager):
                 "result": result,
             }
 
-    async def grant_agent_tools(self, task: Any, *, user_id: str) -> List[str]:
+    async def grant_agent_tools(self, task: Any, *, user_id: str) -> list[str]:
         """Session approvals for the other tools of the agent that ran ``task`` (see SecurityManager)."""
-        async def resolve(capability: str):
+
+        async def resolve(capability: str) -> tuple[str, Any] | None:
             try:
                 res = await self.capability_resolver.resolve(
-                    {"type": capability, "capability": capability, "parameters": {}}, user_id=user_id)
-            except Exception:
+                    {"type": capability, "capability": capability, "parameters": {}}, user_id=user_id
+                )
+            except Exception as exc:  # noqa: BLE001 - an unresolvable tool is skipped
+                logger.debug("grant_agent_tools: cannot resolve {}: {}", capability, exc)
                 return None
             return (res.plugin_id, res.plugin_manifest) if res.plugin_id else None
 
@@ -2200,17 +2535,17 @@ class TaskOrchestrator(Manager):
     # =============================================================
 
     async def _store_interaction(
-    self,
-    *,
-    goal: str,
-    result: Dict[str, Any],
-    user_id: str,
-    session_id: Optional[str] = None,
-    request_id: Optional[str] = None,
-     success: bool = True,
-        capabilities: Optional[set[str]] = None,
-        pitfalls: Optional[list[str]] = None,
-) -> None:
+        self,
+        *,
+        goal: str,
+        result: dict[str, Any],
+        user_id: str,
+        session_id: str | None = None,
+        request_id: str | None = None,
+        success: bool = True,
+        capabilities: set[str] | None = None,
+        pitfalls: list[str] | None = None,
+    ) -> None:
         if self.memory_manager is None:
             raise RuntimeError("Memory manager is not configured")
 
@@ -2223,22 +2558,21 @@ class TaskOrchestrator(Manager):
         ):
             try:
                 await self.memory_manager.store_interaction(
-                        goal,
-                        result,
-                        user_id=user_id,
-                        session_id=session_id,
-                        request_id=request_id,
-                        success=success,
-                        capabilities=capabilities,
-                        pitfalls=pitfalls,
-                    )
-            except Exception as exc:
+                    goal,
+                    result,
+                    user_id=user_id,
+                    session_id=session_id,
+                    request_id=request_id,
+                    success=success,
+                    capabilities=capabilities,
+                    pitfalls=pitfalls,
+                )
+            except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                 logger.warning("Failed to store interaction: {}", exc)
-
 
     async def sweep_stale_capability_memories(
         self,
-        user_id: Optional[str] = None,
+        user_id: str | None = None,
     ) -> int:
         """
         Remove memories that made negative claims about capabilities
@@ -2252,11 +2586,15 @@ class TaskOrchestrator(Manager):
 
         Returns the total number of stale documents deleted.
         """
-        if self.memory_manager is None or self.capability_router is None:
+        memory_manager: MemoryManager | None = self.memory_manager
+        capability_router: CapabilityRouter | None = self.capability_router
+        if memory_manager is None or capability_router is None:
             return 0
 
         sweep = getattr(
-            self.memory_manager, "sweep_stale_capability_memories", None,
+            memory_manager,
+            "sweep_stale_capability_memories",
+            None,
         )
         if sweep is None:
             return 0
@@ -2268,13 +2606,12 @@ class TaskOrchestrator(Manager):
             return 0
 
         try:
-            capabilities = set(
-                await self.capability_router.list_capabilities(target_user)
-            )
-        except Exception as exc:
+            capabilities = set(await capability_router.list_capabilities(target_user))
+        except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
             logger.warning(
                 "sweep_stale: could not list capabilities for {}: {}",
-                target_user, exc,
+                target_user,
+                exc,
             )
             return 0
 
@@ -2286,20 +2623,23 @@ class TaskOrchestrator(Manager):
             try:
                 removed = await sweep(cap_id, user_id=target_user)
                 total += removed or 0
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                 logger.debug(
-                    "sweep_stale for {} failed: {}", cap_id, exc,
+                    "sweep_stale for {} failed: {}",
+                    cap_id,
+                    exc,
                 )
 
         if total:
             logger.info(
-                "sweep_stale: removed {} stale memory doc(s) for user={} "
-                "(now-available capabilities={})",
-                total, target_user, sorted(capabilities),
+                "sweep_stale: removed {} stale memory doc(s) for user={} (now-available capabilities={})",
+                total,
+                target_user,
+                sorted(capabilities),
             )
         return total
 
-    def _default_sweep_user_id(self) -> Optional[str]:
+    def _default_sweep_user_id(self) -> str | None:
         """
         When `invalidate()` was called without a user_id, there is no
         single user to sweep. Sweeping every user in the cache is the
@@ -2313,9 +2653,8 @@ class TaskOrchestrator(Manager):
         plugin.
         """
         return None
-    
 
-    async def get_status(self, *, user_id: Optional[str] = None) -> Dict[str, Any]:
+    async def get_status(self, *, user_id: str | None = None) -> dict[str, Any]:
         return {
             "initialized": self._initialized,
             "user_id": user_id,
@@ -2329,14 +2668,12 @@ class TaskOrchestrator(Manager):
             "device_selector": await self.device_selector.get_status(user_id=user_id),
         }
 
-
-
     # =============================================================
     # HELPERS
     # =============================================================
 
     @staticmethod
-    def _to_dict(value: Any) -> Dict[str, Any]:
+    def _to_dict(value: Any) -> dict[str, Any]:
         if isinstance(value, dict):
             return value
         if hasattr(value, "to_dict"):
@@ -2354,7 +2691,6 @@ class TaskOrchestrator(Manager):
         if not self._initialized:
             return
         self._initialized = False
-
 
         # 1. Drain tracked background tasks first — they may write to
         #    memory, which we're about to close.
@@ -2378,7 +2714,7 @@ class TaskOrchestrator(Manager):
             "plugin_manager",
             "device_manager",
             "context_manager",
-            "llm",              # closes provider HTTP / SDK clients (see _shutdown_managers)
+            "llm",  # closes provider HTTP / SDK clients (see _shutdown_managers)
             "event_bus",
         ]
         await self._shutdown_managers(ordered)
@@ -2406,10 +2742,12 @@ class TaskOrchestrator(Manager):
                 if asyncio.iscoroutine(call):
                     # Bounded: one stuck component must not hold the whole shutdown hostage.
                     await asyncio.wait_for(call, timeout=self._SHUTDOWN_STEP_TIMEOUT)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.error("shutdown of {} timed out after {}s", name, self._SHUTDOWN_STEP_TIMEOUT)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                 logger.warning(
                     "Failed to shut down {}: {}: {}",
-                    name, type(exc).__name__, exc,
+                    name,
+                    type(exc).__name__,
+                    exc,
                 )

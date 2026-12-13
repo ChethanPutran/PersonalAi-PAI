@@ -1,64 +1,76 @@
+"""The security manager: wires authorization, consent, risk, audit and tokens and gates every task run."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, List, Optional
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from loguru import logger
-
-
-import uuid
-from typing import Any, Callable
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pai.common.enums.permission import (
+    ConsentScope,
+    Origin,
+    PermissionAction,
+    PermissionResource,
+    PrincipalType,
+    RiskLevel,
+)
+from pai.common.manager import Manager
 from pai.event_bus.bus import EventBus
 from pai.observability.tracer import get_tracer
 from pai.plugins.manifest import PluginManifest
-from pai.security.remote_access import remote_access_denial
-from pai.security.audit.logger import AuditLogger
-from pai.common.enums.permission import (
-    ConsentScope, Origin, PermissionAction, PermissionResource, PrincipalType, RiskLevel,
-)
 from pai.security.authorization.context import AuthorizationContext, ManifestFacts, ScopeContext
-from datetime import datetime, timedelta, timezone
 from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
 from pai.security.authorization.enforcement import enforce
-from pai.security.permissions.requirement import PermissionRequirement
 from pai.security.authorization.request import Actor, AuthorizationRequest, ResourceRef
+from pai.security.permissions.requirement import PermissionRequirement
+from pai.security.remote_access import remote_access_denial
 from pai.storage.repositories.plugin import UserPluginRepository
-from pai.common.manager import Manager
 
-from pai.event_bus.bus import EventBus
-from pai.storage.repositories.plugin import UserPluginRepository
+from .audit.logger import AuditLogger
+from .audit.models import AuditEventType
+from .audit.repository import InMemoryAuditRepository
 from .authorization.manager import AuthorizationManager
+from .consent import limits
+from .consent.binding import (
+    BindingMode,
+    ParamBinding,
+    binding_allowed,
+    default_binding_for,
+    preview_parameters,
+    required_keys,
+)
+from .consent.manager import ConsentManager
+from .consent.models import (
+    ConfirmationInfo,
+    ConsentError,
+    ConsentGrant,
+    ConsentRecord,
+    GrantRequest,
+    PreflightDecision,
+    PreflightResult,
+)
+from .consent.repository import InMemoryConsentRepository, SqlConsentGrantRepository
 from .permissions.registry import PermissionRegistry
 from .permissions.validator import PermissionValidator
-from .policies.repository import PolicyRepository
-from .policies.evaluator import PolicyEvaluator
-from .policies.combining import PolicyCombiner
-from .consent.manager import ConsentManager
-from .consent.binding import (DEFAULT_BINDING, BindingMode, ParamBinding, binding_allowed, default_binding_for,
-                              preview_parameters, required_keys)
-from .consent import limits
-from .consent.models import (
-    ConfirmationInfo, ConsentError, ConsentGrant, GrantRequest, PreflightDecision, PreflightResult,
-)
 from .policies.builtin.approval_policy import ApprovalPolicy
-from .audit.models import AuditEventType
-from .consent.repository import InMemoryConsentRepository, SqlConsentGrantRepository
-from .scopes.evaluator import ScopeEvaluator
-from .scopes.filesystem import PATH_KEYS, request_paths
+from .policies.combining import PolicyCombiner
+from .policies.evaluator import PolicyEvaluator
+from .policies.repository import PolicyRepository
 from .risk.classifier import RiskClassifier
 from .risk.registry import RiskRegistry
-from .audit.logger import AuditLogger
-from .audit.repository import InMemoryAuditRepository
+from .scopes.evaluator import ScopeEvaluator
+from .scopes.filesystem import PATH_KEYS, request_paths
 from .tokens.issuer import TokenIssuer
 from .tokens.validator import TokenValidator
 
 _ANY_BINDING = ParamBinding(mode=BindingMode.ANY)
 
 
-def always_approve_from_config(authz_config: Any = None) -> frozenset:
+def always_approve_from_config(authz_config: Any = None) -> frozenset[tuple[str, str]]:
     """Actions whose approval can never be remembered, per ``security.authorization.input_grant_scope``."""
     scope = getattr(authz_config, "input_grant_scope", "once") if authz_config is not None else "once"
     return ApprovalPolicy.always_approve_for(scope)
@@ -93,7 +105,8 @@ def build_authorization_manager(authz_config: Any = None, grant_repository: Any 
         token_issuer=TokenIssuer(),
     )
 
-from pai.plugins.config_schema import READ_ONLY_BLOCKED, path_policy   # noqa: E402  (pure module)
+
+from pai.plugins.config_schema import READ_ONLY_BLOCKED, path_policy  # noqa: E402  (pure module)
 
 _RISK_ORDER = [RiskLevel.LOW, RiskLevel.MEDIUM, RiskLevel.HIGH, RiskLevel.CRITICAL]
 
@@ -121,6 +134,7 @@ def _resource_id(res_type: PermissionResource, parameters: dict[str, Any]) -> st
     value = parameters.get("url") if res_type == PermissionResource.NETWORK else None
     return str(value) if value else None
 
+
 class SecurityManager(Manager):
     """
     Central authorization facade.
@@ -129,7 +143,8 @@ class SecurityManager(Manager):
     the DB opens a short-lived session, builds a fresh repository from
     it, queries, and closes.
     """
-    device_config_lookup = None    # see __init__; a class default keeps bare-constructed managers working
+
+    device_config_lookup = None  # see __init__; a class default keeps bare-constructed managers working
     name = "security_manager"
 
     def __init__(
@@ -145,16 +160,15 @@ class SecurityManager(Manager):
         # Standing approvals (session / always) are durable: SQL when there is a database.
         grants = SqlConsentGrantRepository(session_factory) if session_factory is not None else None
         self.always_approve = always_approve_from_config(authorization_config)
-        self.authorization:AuthorizationManager = build_authorization_manager(authorization_config, grants)
+        self.authorization: AuthorizationManager = build_authorization_manager(authorization_config, grants)
         self.audit_logger = self.authorization.audit_logger
         self.token_issuer = self.authorization.token_issuer
         self.token_validator = TokenValidator(self.token_issuer)
         # async (device_id, plugin_id) -> {"effective": {...}}: the user's settings for a plugin on a device.
         # Wired by the app (PluginManager.get_device_config). None = no per-device settings enforced.
-        self.device_config_lookup = None            # (class default below keeps bare-constructed managers working)
-        self.plugin_manager=plugin_manager
-        self.device_manager=device_manager
-
+        self.device_config_lookup = None  # (class default below keeps bare-constructed managers working)
+        self.plugin_manager = plugin_manager
+        self.device_manager = device_manager
 
     # ------------------------------------------------------------------
     # Authorization
@@ -170,7 +184,6 @@ class SecurityManager(Manager):
             return await repo.is_enabled(user_id, plugin_id)
         finally:
             await session.close()
-    
 
     async def _on_initialize(self) -> None:
         if self.authorization is None:
@@ -182,14 +195,13 @@ class SecurityManager(Manager):
 
     async def _on_shutdown(self) -> None:
         logger.info("AuthorizationManager shutdown complete")
-        
-    async def get_status(self,*, user_id: Optional[str] = None) -> dict:
+
+    async def get_status(self, *, user_id: str | None = None) -> dict[str, Any]:
         return {
             "authorization": getattr(self.authorization, "get_status", lambda: {})(),
             "plugin_manager": getattr(self.plugin_manager, "get_status", lambda: {})(),
             "device_manager": getattr(self.device_manager, "get_status", lambda: {})(),
         }
-
 
     async def authorize(
         self,
@@ -204,7 +216,7 @@ class SecurityManager(Manager):
         task_id: str | None = None,
         source_device_id: str | None = None,
         agent_id: str | None = None,
-        origin: Optional[Origin] = Origin.AGENT_AUTONOMOUS,
+        origin: Origin | None = Origin.AGENT_AUTONOMOUS,
         approved: bool = False,
         remember_consent_for: timedelta | None = None,
         dry_run: bool = False,
@@ -229,16 +241,21 @@ class SecurityManager(Manager):
         rid = str(uuid.uuid4())
 
         def _audit(**kw: Any) -> None:
-            if not dry_run:                       # a dry run is a question, not a decision
+            if not dry_run:  # a dry run is a question, not a decision
                 self.audit_logger.authorization(**kw)
+
         if plugin_manifest is None and self.plugin_manager is not None:
             plugin_manifest = self.plugin_manager.get_manifest(plugin_id)
 
         def _deny(reason: str) -> AuthorizationDecision:
             decision = AuthorizationDecision(DecisionEffect.DENY, reason, rid)
             _audit(
-                user_id=user_id, plugin_id=plugin_id, capability=capability,
-                allowed=False, reason=reason, device_id=device_id,
+                user_id=user_id,
+                plugin_id=plugin_id,
+                capability=capability,
+                allowed=False,
+                reason=reason,
+                device_id=device_id,
             )
             return decision
 
@@ -249,14 +266,12 @@ class SecurityManager(Manager):
             capability=capability,
             device_id=device_id,
             plugin_id=plugin_id,
-        ) as span:
-
+        ):
             async with tracer.span(
                 "security.resolve_plugin",
                 capability=capability,
                 pre_supplied=plugin_id is not None,
             ) as res_span:
-            
                 # 1. User plugin state — own short-lived session.
                 session = self.get_session()
                 if session is None:
@@ -275,8 +290,12 @@ class SecurityManager(Manager):
                 device_manager = getattr(self, "device_manager", None)
                 if device_manager is not None:
                     denial = await remote_access_denial(
-                        device_manager, user_id=user_id, target_device_id=device_id,
-                        source_device_id=source_device_id, kind="invoke")
+                        device_manager,
+                        user_id=user_id,
+                        target_device_id=device_id,
+                        source_device_id=source_device_id,
+                        kind="invoke",
+                    )
                     if denial is not None:
                         res_span.set_attribute("error", denial.code)
                         return _deny(denial.message)
@@ -299,8 +318,7 @@ class SecurityManager(Manager):
                 "security.evaluate_permissions",
                 capability=capability,
                 resources=list(resources),
-            ) as perm_span:
-
+            ):
                 # 3. Resolve each manifest resource to a registered (permission, action).
                 registry = self.authorization.permission_validator.registry
                 decisions: list[AuthorizationDecision] = []
@@ -360,44 +378,61 @@ class SecurityManager(Manager):
                     if approved and remember_consent_for and not dry_run:
                         # User opted to remember this approval (time-boxed).
                         self.authorization.consent_manager.grant(
-                            request.principal_key, plugin_id, request.permission,
-                            expires_at=datetime.now(timezone.utc) + remember_consent_for,
+                            request.principal_key,
+                            plugin_id,
+                            request.permission,
+                            expires_at=datetime.now(UTC) + remember_consent_for,
                         )
 
             if decisions:
                 # One signed token per permission; the executor must see all of them.
                 final = decisions[-1]
                 final.tokens = [d.token for d in decisions if d.token]
-                final.consent_grant_id = next(
-                    (d.consent_grant_id for d in decisions if d.consent_grant_id), None)
+                final.consent_grant_id = next((d.consent_grant_id for d in decisions if d.consent_grant_id), None)
                 return final
-        
+
             # Nothing privileged required (e.g. low-risk builtin-style capability).
             # The manifest's requireConfirmation still gates it.
             grant = None
             if facts.requires_confirmation and not approved:
                 # A standing grant (session / always) the user gave earlier covers this call.
                 grant = await self.consents.find_grant(
-                    user_id=user_id, plugin_id=plugin_id, capability=capability,
-                    device_id=device_id, session_id=session_id, parameters=dict(parameters or {}))
+                    user_id=user_id,
+                    plugin_id=plugin_id,
+                    capability=capability,
+                    device_id=device_id,
+                    session_id=session_id,
+                    parameters=dict(parameters or {}),
+                )
             if facts.requires_confirmation and not approved and grant is None:
                 decision = AuthorizationDecision(
                     DecisionEffect.APPROVAL_REQUIRED,
-                    "Capability requires user confirmation.", rid,
+                    "Capability requires user confirmation.",
+                    rid,
                     confirmation_reason=facts.confirmation_reason,
                 )
                 _audit(
-                    user_id=user_id, plugin_id=plugin_id, capability=capability,
-                    allowed=False, reason=decision.reason, device_id=device_id,
+                    user_id=user_id,
+                    plugin_id=plugin_id,
+                    capability=capability,
+                    allowed=False,
+                    reason=decision.reason,
+                    device_id=device_id,
                 )
                 return decision
             decision = AuthorizationDecision(
                 DecisionEffect.ALLOW,
-                "Covered by a standing approval." if grant is not None else "No permissions required.", rid,
-                consent_grant_id=grant.id if grant is not None else None)
+                "Covered by a standing approval." if grant is not None else "No permissions required.",
+                rid,
+                consent_grant_id=grant.id if grant is not None else None,
+            )
             _audit(
-                user_id=user_id, plugin_id=plugin_id, capability=capability,
-                allowed=True, reason=decision.reason, device_id=device_id,
+                user_id=user_id,
+                plugin_id=plugin_id,
+                capability=capability,
+                allowed=True,
+                reason=decision.reason,
+                device_id=device_id,
             )
             return decision
 
@@ -410,23 +445,30 @@ class SecurityManager(Manager):
         """
         auth = task.authorization
         return await self.authorize(
-            user_id=task.user_id, plugin_id=task.plugin, capability=task.capability,
-            device_id=task.device_id, plugin_manifest=None,
-            parameters=task.parameters, scope=auth.scope,
-            task_id=task.id, session_id=task.session_id,
-            source_device_id=auth.source_device_id, agent_id=auth.agent_id, origin=auth.origin,
+            user_id=task.user_id,
+            plugin_id=task.plugin,
+            capability=task.capability,
+            device_id=task.device_id,
+            plugin_manifest=None,
+            parameters=task.parameters,
+            scope=auth.scope,
+            task_id=task.id,
+            session_id=task.session_id,
+            source_device_id=auth.source_device_id,
+            agent_id=auth.agent_id,
+            origin=auth.origin,
             # pre_approved is set only by trusted server code (a valid standing consent); it
             # is not persisted, so a recovered task must be approved again.
             approved=approved or auth.pre_approved,
         )
 
-    async def _device_path_policy(self, device_id: Optional[str], plugin_id: Optional[str]) -> dict | None:
+    async def _device_path_policy(self, device_id: str | None, plugin_id: str | None) -> dict[str, Any] | None:
         """Path settings the user chose for this plugin on this device, or None when it has none."""
         if self.device_config_lookup is None or not device_id or not plugin_id:
             return None
         try:
             state = await self.device_config_lookup(device_id, plugin_id)
-        except Exception:                           # settings unavailable: fall back to the manifest, never open up
+        except Exception:  # settings unavailable: fall back to the manifest, never open up
             return None
         policy = path_policy(state.get("effective") or {})
         if not (policy["allowed"] or policy["denied"] or policy["read_only"]):
@@ -445,13 +487,20 @@ class SecurityManager(Manager):
         for token in tokens:
             try:
                 self.token_validator.validate(
-                    token, plugin_id=task.plugin, capability=task.capability,
-                    device_id=task.device_id, task_id=task.id,
+                    token,
+                    plugin_id=task.plugin,
+                    capability=task.capability,
+                    device_id=task.device_id,
+                    task_id=task.id,
                 )
             except Exception as exc:
                 self.audit_logger.authorization(
-                    user_id=task.user_id, plugin_id=task.plugin or "", capability=task.capability,
-                    allowed=False, reason=f"token rejected: {exc}", device_id=task.device_id,
+                    user_id=task.user_id,
+                    plugin_id=task.plugin or "",
+                    capability=task.capability,
+                    allowed=False,
+                    reason=f"token rejected: {exc}",
+                    device_id=task.device_id,
                 )
                 raise PermissionError(f"Invalid authorization token: {exc}") from exc
 
@@ -459,12 +508,13 @@ class SecurityManager(Manager):
     # Consent management (standing approvals)
     # ------------------------------------------------------------------
 
-    def grant_consent(self, user_id: str, plugin_id: str, permission: str,
-                      ttl: timedelta | None = None):
-        expires = datetime.now(timezone.utc) + ttl if ttl else None
+    def grant_consent(
+        self, user_id: str, plugin_id: str, permission: str, ttl: timedelta | None = None
+    ) -> ConsentRecord:
+        expires = datetime.now(UTC) + ttl if ttl else None
         return self.authorization.consent_manager.grant(f"user:{user_id}", plugin_id, permission, expires)
 
-    def revoke_consent(self, user_id: str, plugin_id: str, permission: str):
+    def revoke_consent(self, user_id: str, plugin_id: str, permission: str) -> ConsentRecord:
         return self.authorization.consent_manager.revoke(f"user:{user_id}", plugin_id, permission)
 
     # ------------------------------------------------------------------
@@ -475,9 +525,10 @@ class SecurityManager(Manager):
     def consents(self) -> ConsentManager:
         return self.authorization.consent_manager
 
-    def _cap_spec(self, plugin_id: Optional[str], capability: str, manifest: Any = None):
-        manifest = manifest or (self.plugin_manager.get_manifest(plugin_id)
-                                if (plugin_id and self.plugin_manager is not None) else None)
+    def _cap_spec(self, plugin_id: str | None, capability: str, manifest: Any = None) -> tuple[Any, Any]:
+        manifest = manifest or (
+            self.plugin_manager.get_manifest(plugin_id) if (plugin_id and self.plugin_manager is not None) else None
+        )
         return manifest, (manifest.get_capability(capability) if manifest is not None else None)
 
     def _always_approve(self, cap_spec: Any) -> bool:
@@ -493,9 +544,16 @@ class SecurityManager(Manager):
         return False
 
     async def confirmation_info_for(
-        self, *, user_id: str, plugin_id: Optional[str], capability: str, device_id: str,
-        parameters: Optional[dict], plugin_manifest: Any = None, reason: Optional[str] = None,
-        session_id: Optional[str] = None,
+        self,
+        *,
+        user_id: str,
+        plugin_id: str | None,
+        capability: str,
+        device_id: str,
+        parameters: dict[str, Any] | None,
+        plugin_manifest: Any = None,
+        reason: str | None = None,
+        session_id: str | None = None,
     ) -> ConfirmationInfo:
         """What the user is asked to approve, and the broadest approval the SERVER allows.
 
@@ -510,49 +568,66 @@ class SecurityManager(Manager):
         if manifest is not None and cap_spec is not None:
             try:
                 dry = await self.authorize(
-                    user_id=user_id, plugin_id=plugin_id, capability=capability, device_id=device_id,
-                    plugin_manifest=manifest, parameters=parameters, origin=Origin.USER_DIRECT,
-                    session_id=session_id, dry_run=True, scope=ScopeContext().with_device(device_id))
+                    user_id=user_id,
+                    plugin_id=plugin_id,
+                    capability=capability,
+                    device_id=device_id,
+                    plugin_manifest=manifest,
+                    parameters=parameters,
+                    origin=Origin.USER_DIRECT,
+                    session_id=session_id,
+                    dry_run=True,
+                    scope=ScopeContext().with_device(device_id),
+                )
                 risk = max(risk, limits.risk_of(dry.risk_level), key=_RISK_ORDER.index)
-            except Exception as exc:                               # risk stays at the manifest/registry level
+            except Exception as exc:  # risk stays at the manifest/registry level
                 logger.debug("confirmation_info dry run failed: {}", exc)
         params = dict(parameters or {})
         return ConfirmationInfo(
-            capability=capability, plugin_id=plugin_id or "builtin", device_id=device_id,
+            capability=capability,
+            plugin_id=plugin_id or "builtin",
+            device_id=device_id,
             risk=risk.value,
             parameters_summary=preview_parameters(params),
             allowed_scopes=limits.allowed_scopes(
-                risk, getattr(cap_spec, "maxGrantScope", None), self._always_approve(cap_spec)),
-            can_bind_params=bool(params), default_binding=default_binding_for(capability),
+                risk, getattr(cap_spec, "maxGrantScope", None), self._always_approve(cap_spec)
+            ),
+            can_bind_params=bool(params),
+            default_binding=default_binding_for(capability),
             required_binding_keys=list(required_keys(capability)),
             reason=reason or (cap_spec.confirmationReason if cap_spec is not None else None),
         )
 
     async def confirmation_info(self, task: Any) -> ConfirmationInfo:
         info = await self.confirmation_info_for(
-            user_id=task.user_id, plugin_id=task.plugin, capability=task.capability,
-            device_id=task.device_id or "", parameters=task.parameters,
-            reason=task.confirmation_reason or None, session_id=task.session_id)
-        others = [c for c in (getattr(task, "metadata", None) or {}).get("agent_tools") or []
-                  if c != task.capability]
+            user_id=task.user_id,
+            plugin_id=task.plugin,
+            capability=task.capability,
+            device_id=task.device_id or "",
+            parameters=task.parameters,
+            reason=task.confirmation_reason or None,
+            session_id=task.session_id,
+        )
+        others = [c for c in (getattr(task, "metadata", None) or {}).get("agent_tools") or [] if c != task.capability]
         if others and ConsentScope.SESSION in info.allowed_scopes:
             info = info.model_copy(update={"agent_tools": others})
         untrusted = list((getattr(task, "metadata", None) or {}).get("tainted_inputs") or [])
-        if untrusted:                       # an approval for this run only: the text came from someone else
-            info = info.model_copy(update={"untrusted_inputs": untrusted, "allowed_scopes": [ConsentScope.ONCE],
-                                           "can_bind_params": False})
+        if untrusted:  # an approval for this run only: the text came from someone else
+            info = info.model_copy(
+                update={"untrusted_inputs": untrusted, "allowed_scopes": [ConsentScope.ONCE], "can_bind_params": False}
+            )
         origin = (getattr(task, "metadata", None) or {}).get("source_device_id")
         if origin:
             info = info.model_copy(update={"requested_by_device": origin})
         return info
 
-    async def grant_agent_tools(self, task: Any, *, user_id: str, resolve: Any) -> List[str]:
+    async def grant_agent_tools(self, task: Any, *, user_id: str, resolve: Any) -> list[str]:
         """Approve, for this session, the OTHER tools of the agent that ran ``task`` (one question, not one
         per tool). Every limit is the usual one: a tool is skipped unless a session approval is allowed for it
         (risk, manifest, always-approve actions such as camera) and may be granted for any parameters (shell
         must pin its command, so it is skipped). ``resolve(capability)`` -> (plugin_id, manifest) or None.
         Returns the capabilities that were granted."""
-        granted: List[str] = []
+        granted: list[str] = []
         for cap in (task.metadata or {}).get("agent_tools") or []:
             if cap == task.capability or not binding_allowed(cap, _ANY_BINDING):
                 continue
@@ -562,49 +637,96 @@ class SecurityManager(Manager):
                     continue
                 plugin_id, manifest = found
                 info = await self.confirmation_info_for(
-                    user_id=user_id, plugin_id=plugin_id, capability=cap, device_id=task.device_id or "",
-                    parameters={}, plugin_manifest=manifest, session_id=task.session_id)
+                    user_id=user_id,
+                    plugin_id=plugin_id,
+                    capability=cap,
+                    device_id=task.device_id or "",
+                    parameters={},
+                    plugin_manifest=manifest,
+                    session_id=task.session_id,
+                )
                 if ConsentScope.SESSION not in info.allowed_scopes:
                     continue
                 grant = await self.consents.create_grant(
-                    user_id=user_id, plugin_id=info.plugin_id, capability=cap, device_id=task.device_id,
-                    scope=ConsentScope.SESSION, session_id=task.session_id, binding=_ANY_BINDING,
-                    parameters={}, risk=info.risk, days=None, granted_by=user_id,
-                    allowed_scopes=info.allowed_scopes)
-            except Exception as exc:                      # one tool that cannot be granted never blocks the rest
+                    user_id=user_id,
+                    plugin_id=info.plugin_id,
+                    capability=cap,
+                    device_id=task.device_id,
+                    scope=ConsentScope.SESSION,
+                    session_id=task.session_id,
+                    binding=_ANY_BINDING,
+                    parameters={},
+                    risk=info.risk,
+                    days=None,
+                    granted_by=user_id,
+                    allowed_scopes=info.allowed_scopes,
+                )
+            except Exception as exc:  # noqa: BLE001 - fails closed: that tool is simply not granted
+                # one tool that cannot be granted never blocks the rest
                 logger.debug("agent tool {} not granted: {}", cap, exc)
                 continue
             self.audit_logger.consent_event(
-                AuditEventType.CONSENT_GRANTED, user_id=user_id, plugin_id=info.plugin_id, capability=cap,
-                device_id=task.device_id, task_id=task.id, reason=f"grant {grant.id} (session, with agent tools)",
-                metadata={"grant_id": grant.id, "scope": "session", "agent_id": task.metadata.get("agent_id"),
-                          "session_id": grant.session_id})
+                AuditEventType.CONSENT_GRANTED,
+                user_id=user_id,
+                plugin_id=info.plugin_id,
+                capability=cap,
+                device_id=task.device_id,
+                task_id=task.id,
+                reason=f"grant {grant.id} (session, with agent tools)",
+                metadata={
+                    "grant_id": grant.id,
+                    "scope": "session",
+                    "agent_id": task.metadata.get("agent_id"),
+                    "session_id": grant.session_id,
+                },
+            )
             granted.append(cap)
         return granted
 
-    async def find_grant_for_task(self, task: Any) -> Optional[ConsentGrant]:
+    async def find_grant_for_task(self, task: Any) -> ConsentGrant | None:
         return await self.consents.find_grant(
-            user_id=task.user_id, plugin_id=task.plugin or "builtin", capability=task.capability,
-            device_id=task.device_id, session_id=task.session_id, parameters=task.parameters)
+            user_id=task.user_id,
+            plugin_id=task.plugin or "builtin",
+            capability=task.capability,
+            device_id=task.device_id,
+            session_id=task.session_id,
+            parameters=task.parameters,
+        )
 
     async def record_grant_use(self, grant_id: str, task: Any) -> None:
         """One use per run: bump the counters and write the audit event."""
         await self.consents.record_use(grant_id)
         self.audit_logger.consent_event(
-            AuditEventType.CONSENT_AUTO_APPROVED, user_id=task.user_id, plugin_id=task.plugin or "builtin",
-            capability=task.capability, device_id=task.device_id, task_id=task.id,
-            reason=f"auto-approved by grant {grant_id}", metadata={"grant_id": grant_id})
+            AuditEventType.CONSENT_AUTO_APPROVED,
+            user_id=task.user_id,
+            plugin_id=task.plugin or "builtin",
+            capability=task.capability,
+            device_id=task.device_id,
+            task_id=task.id,
+            reason=f"auto-approved by grant {grant_id}",
+            metadata={"grant_id": grant_id},
+        )
 
     def audit_auto_approved(self, task: Any, why: str) -> None:
         """A run proceeded without a prompt for a non-grant reason (admin tester, valid schedule consent)."""
         self.audit_logger.consent_event(
-            AuditEventType.CONSENT_AUTO_APPROVED, user_id=task.user_id, plugin_id=task.plugin or "builtin",
-            capability=task.capability, device_id=task.device_id, task_id=task.id,
-            reason=f"auto-approved: {why}", metadata={"why": why})
+            AuditEventType.CONSENT_AUTO_APPROVED,
+            user_id=task.user_id,
+            plugin_id=task.plugin or "builtin",
+            capability=task.capability,
+            device_id=task.device_id,
+            task_id=task.id,
+            reason=f"auto-approved: {why}",
+            metadata={"why": why},
+        )
 
     async def grant_from_confirmation(
-        self, task: Any, *, user_id: str, request: GrantRequest,
-    ) -> Optional[ConsentGrant]:
+        self,
+        task: Any,
+        *,
+        user_id: str,
+        request: GrantRequest,
+    ) -> ConsentGrant | None:
         """The user pressed Confirm with a scope/binding. Validates everything server-side;
         returns the stored grant (None for a one-time approval)."""
         info = await self.confirmation_info(task)
@@ -612,25 +734,50 @@ class SecurityManager(Manager):
             raise ConsentError(
                 "scope_not_allowed",
                 f"'{request.scope.value}' is broader than this action allows "
-                f"(allowed: {[s.value for s in info.allowed_scopes]})")
+                f"(allowed: {[s.value for s in info.allowed_scopes]})",
+            )
         meta = {"scope": request.scope.value, "binding": request.binding.model_dump(mode="json")}
         if request.scope == ConsentScope.ONCE:
             self.audit_logger.consent_event(
-                AuditEventType.CONSENT_APPROVED_ONCE, user_id=user_id, plugin_id=info.plugin_id,
-                capability=task.capability, device_id=task.device_id, task_id=task.id,
-                reason="approved once", metadata=meta)
+                AuditEventType.CONSENT_APPROVED_ONCE,
+                user_id=user_id,
+                plugin_id=info.plugin_id,
+                capability=task.capability,
+                device_id=task.device_id,
+                task_id=task.id,
+                reason="approved once",
+                metadata=meta,
+            )
             return None
         grant = await self.consents.create_grant(
-            user_id=user_id, plugin_id=info.plugin_id, capability=task.capability,
-            device_id=task.device_id, scope=request.scope, session_id=task.session_id,
-            binding=request.binding, parameters=task.parameters, risk=info.risk, days=request.days,
-            granted_by=user_id, allowed_scopes=info.allowed_scopes)
+            user_id=user_id,
+            plugin_id=info.plugin_id,
+            capability=task.capability,
+            device_id=task.device_id,
+            scope=request.scope,
+            session_id=task.session_id,
+            binding=request.binding,
+            parameters=task.parameters,
+            risk=info.risk,
+            days=request.days,
+            granted_by=user_id,
+            allowed_scopes=info.allowed_scopes,
+        )
         self.audit_logger.consent_event(
-            AuditEventType.CONSENT_GRANTED, user_id=user_id, plugin_id=info.plugin_id,
-            capability=task.capability, device_id=task.device_id, task_id=task.id,
+            AuditEventType.CONSENT_GRANTED,
+            user_id=user_id,
+            plugin_id=info.plugin_id,
+            capability=task.capability,
+            device_id=task.device_id,
+            task_id=task.id,
             reason=f"grant {grant.id} ({grant.scope.value})",
-            metadata={**meta, "grant_id": grant.id, "expires_at": grant.expires_at.isoformat(),
-                      "session_id": grant.session_id})
+            metadata={
+                **meta,
+                "grant_id": grant.id,
+                "expires_at": grant.expires_at.isoformat(),
+                "session_id": grant.session_id,
+            },
+        )
         return grant
 
     async def revoke_grant(self, user_id: str, grant_id: str) -> bool:
@@ -638,54 +785,95 @@ class SecurityManager(Manager):
         ok = await self.consents.revoke_grant(user_id, grant_id)
         if ok and grant is not None:
             self.audit_logger.consent_event(
-                AuditEventType.CONSENT_REVOKED, user_id=user_id, plugin_id=grant.plugin_id,
-                capability=grant.capability, device_id=grant.device_id, allowed=False,
-                reason=f"grant {grant_id} revoked", metadata={"grant_id": grant_id, "scope": grant.scope.value})
+                AuditEventType.CONSENT_REVOKED,
+                user_id=user_id,
+                plugin_id=grant.plugin_id,
+                capability=grant.capability,
+                device_id=grant.device_id,
+                allowed=False,
+                reason=f"grant {grant_id} revoked",
+                metadata={"grant_id": grant_id, "scope": grant.scope.value},
+            )
         return ok
 
-    async def revoke_grants(self, user_id: str, *, capability: Optional[str] = None,
-                            device_id: Optional[str] = None) -> int:
+    async def revoke_grants(self, user_id: str, *, capability: str | None = None, device_id: str | None = None) -> int:
         n = await self.consents.revoke_grants(user_id, capability=capability, device_id=device_id)
         if n:
             self.audit_logger.consent_event(
-                AuditEventType.CONSENT_REVOKED, user_id=user_id, plugin_id="*", capability=capability or "*",
-                device_id=device_id, allowed=False, reason=f"{n} grant(s) revoked",
-                metadata={"count": n})
+                AuditEventType.CONSENT_REVOKED,
+                user_id=user_id,
+                plugin_id="*",
+                capability=capability or "*",
+                device_id=device_id,
+                allowed=False,
+                reason=f"{n} grant(s) revoked",
+                metadata={"count": n},
+            )
         return n
 
     async def preflight(
-        self, *, user_id: str, plugin_id: str, plugin_manifest: Any, capability: str, device_id: str,
-        parameters: Optional[dict], session_id: Optional[str], is_admin: bool, device_online: bool,
+        self,
+        *,
+        user_id: str,
+        plugin_id: str,
+        plugin_manifest: Any,
+        capability: str,
+        device_id: str,
+        parameters: dict[str, Any] | None,
+        session_id: str | None,
+        is_admin: bool,
+        device_online: bool,
     ) -> PreflightResult:
         """Would this call be allowed / need confirmation / be denied? (no side effects but audit)
 
         Used by the app's LOCAL (on-device) tester before it runs natively. The admin flag is
         decided by the SERVER (never a client field); admin skips only the confirmation prompt.
         """
-        def _done(decision: PreflightDecision, reason: str, info: Optional[ConfirmationInfo] = None):
+
+        def _done(decision: PreflightDecision, reason: str, info: ConfirmationInfo | None = None) -> PreflightResult:
             self.audit_logger.consent_event(
-                AuditEventType.PREFLIGHT_DECISION, user_id=user_id, plugin_id=plugin_id,
-                capability=capability, device_id=device_id, allowed=decision == PreflightDecision.ALLOW,
+                AuditEventType.PREFLIGHT_DECISION,
+                user_id=user_id,
+                plugin_id=plugin_id,
+                capability=capability,
+                device_id=device_id,
+                allowed=decision == PreflightDecision.ALLOW,
                 reason=f"preflight {decision.value}: {reason}",
-                metadata={"admin": is_admin, "device_online": device_online})
+                metadata={"admin": is_admin, "device_online": device_online},
+            )
             return PreflightResult(decision=decision, reason=reason, confirmation=info)
 
         if not device_online and not is_admin:
-            return _done(PreflightDecision.DENY,
-                         "The device is offline, so this cannot be checked. Connect it and try again.")
+            return _done(
+                PreflightDecision.DENY, "The device is offline, so this cannot be checked. Connect it and try again."
+            )
         decision = await self.authorize(
-            user_id=user_id, plugin_id=plugin_id, capability=capability, device_id=device_id,
-            plugin_manifest=plugin_manifest, parameters=parameters, origin=Origin.USER_DIRECT,
-            session_id=session_id, approved=is_admin, dry_run=True,
+            user_id=user_id,
+            plugin_id=plugin_id,
+            capability=capability,
+            device_id=device_id,
+            plugin_manifest=plugin_manifest,
+            parameters=parameters,
+            origin=Origin.USER_DIRECT,
+            session_id=session_id,
+            approved=is_admin,
+            dry_run=True,
             # The route has verified this is the user's own, online device; without it every
             # device-scoped permission (screen, camera, input) is denied as "Device is not allowlisted".
-            scope=ScopeContext().with_device(device_id))
+            scope=ScopeContext().with_device(device_id),
+        )
         if decision.effect == DecisionEffect.DENY:
             return _done(PreflightDecision.DENY, decision.reason)
         if decision.effect == DecisionEffect.APPROVAL_REQUIRED:
             info = await self.confirmation_info_for(
-                user_id=user_id, plugin_id=plugin_id, capability=capability, device_id=device_id,
-                parameters=parameters, plugin_manifest=plugin_manifest, session_id=session_id)
+                user_id=user_id,
+                plugin_id=plugin_id,
+                capability=capability,
+                device_id=device_id,
+                parameters=parameters,
+                plugin_manifest=plugin_manifest,
+                session_id=session_id,
+            )
             return _done(PreflightDecision.CONFIRM, decision.reason, info)
         return _done(PreflightDecision.ALLOW, decision.reason)
 
@@ -698,28 +886,54 @@ class SecurityManager(Manager):
     # ------------------------------------------------------------------
 
     def audit_execution_started(
-        self, *, user_id: str, plugin_id: str, capability: str,
-        device_id: str | None = None, task_id: str | None = None,
+        self,
+        *,
+        user_id: str,
+        plugin_id: str,
+        capability: str,
+        device_id: str | None = None,
+        task_id: str | None = None,
     ) -> None:
         self.audit_logger.execution_started(
-            user_id=user_id, plugin_id=plugin_id, capability=capability,
-            device_id=device_id, task_id=task_id,
+            user_id=user_id,
+            plugin_id=plugin_id,
+            capability=capability,
+            device_id=device_id,
+            task_id=task_id,
         )
 
     def audit_execution_completed(
-        self, *, user_id: str, plugin_id: str, capability: str,
-        device_id: str | None = None, task_id: str | None = None,
+        self,
+        *,
+        user_id: str,
+        plugin_id: str,
+        capability: str,
+        device_id: str | None = None,
+        task_id: str | None = None,
     ) -> None:
         self.audit_logger.execution_completed(
-            user_id=user_id, plugin_id=plugin_id, capability=capability,
-            device_id=device_id, task_id=task_id,
+            user_id=user_id,
+            plugin_id=plugin_id,
+            capability=capability,
+            device_id=device_id,
+            task_id=task_id,
         )
 
     def audit_execution_failed(
-        self, *, user_id: str, plugin_id: str, capability: str,
-        reason: str, device_id: str | None = None, task_id: str | None = None,
+        self,
+        *,
+        user_id: str,
+        plugin_id: str,
+        capability: str,
+        reason: str,
+        device_id: str | None = None,
+        task_id: str | None = None,
     ) -> None:
         self.audit_logger.execution_failed(
-            user_id=user_id, plugin_id=plugin_id, capability=capability,
-            reason=reason, device_id=device_id, task_id=task_id,
+            user_id=user_id,
+            plugin_id=plugin_id,
+            capability=capability,
+            reason=reason,
+            device_id=device_id,
+            task_id=task_id,
         )

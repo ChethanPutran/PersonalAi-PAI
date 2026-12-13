@@ -4,16 +4,18 @@ Every reader in ``formats`` yields Markdown-like text (``# heading`` lines, ``[p
 serves all of them. The model gets the sections with their headings (what the author structured), never a blind cut.
 Text from a document is untrusted DATA: it only ever goes to the model inside ``summarize_text``'s boundary block.
 """
+
 from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _PAGE = re.compile(r"^\[page (\d+)\]\s*$")
-MAX_PARTS = 8                  # model calls for one document at most (plus one to combine)
+MAX_PARTS = 8  # model calls for one document at most (plus one to combine)
 
 
 @dataclass
@@ -21,16 +23,16 @@ class Section:
     heading: str
     level: int
     text: str
-    page: Optional[int] = None
+    page: int | None = None
 
     def render(self) -> str:
         head = ("#" * max(1, self.level) + " " + self.heading + "\n") if self.heading else ""
         page = f"[page {self.page}]\n" if self.page and not self.heading else ""
         return (head + page + self.text).strip()
 
-    def as_dict(self, limit: int = 0) -> Dict[str, Any]:
+    def as_dict(self, limit: int = 0) -> dict[str, Any]:
         t = self.text if not limit or len(self.text) <= limit else self.text[:limit]
-        out: Dict[str, Any] = {"heading": self.heading, "level": self.level, "chars": len(self.text), "text": t}
+        out: dict[str, Any] = {"heading": self.heading, "level": self.level, "chars": len(self.text), "text": t}
         if self.page:
             out["page"] = self.page
         if limit and len(self.text) > limit:
@@ -38,12 +40,12 @@ class Section:
         return out
 
 
-def split_sections(text: str) -> List[Section]:
+def split_sections(text: str) -> list[Section]:
     """Sections by Markdown headings, or one per page for a PDF. Text before the first heading is a section with no heading."""
-    out: List[Section] = []
+    out: list[Section] = []
     cur = Section("", 1, "")
-    buf: List[str] = []
-    page: Optional[int] = None
+    buf: list[str] = []
+    page: int | None = None
     in_code = False
 
     def close() -> None:
@@ -69,16 +71,23 @@ def split_sections(text: str) -> List[Section]:
     return out
 
 
-def outline(sections: List[Section]) -> List[Dict[str, Any]]:
-    return [{"heading": s.heading or "(start)", "level": s.level, "chars": len(s.text), **({"page": s.page} if s.page else {})}
-            for s in sections]
+def outline(sections: list[Section]) -> list[dict[str, Any]]:
+    return [
+        {
+            "heading": s.heading or "(start)",
+            "level": s.level,
+            "chars": len(s.text),
+            **({"page": s.page} if s.page else {}),
+        }
+        for s in sections
+    ]
 
 
-def pack(sections: List[Section], budget: int) -> List[str]:
+def pack(sections: list[Section], budget: int) -> list[str]:
     """Group consecutive sections into pieces of at most ``budget`` characters. A section bigger than the budget is cut
     on paragraph boundaries and keeps its heading on every piece."""
-    pieces: List[str] = []
-    cur: List[str] = []
+    pieces: list[str] = []
+    cur: list[str] = []
     size = 0
 
     def flush() -> None:
@@ -99,7 +108,7 @@ def pack(sections: List[Section], budget: int) -> List[str]:
         head = ("#" * s.level + " " + s.heading + " (continued)\n") if s.heading else ""
         part = ""
         for para in re.split(r"\n\s*\n", s.text):
-            while len(para) > budget - len(head):                     # one huge paragraph
+            while len(para) > budget - len(head):  # one huge paragraph
                 room = max(budget - len(head), 200)
                 if part:
                     pieces.append((head + part).strip())
@@ -116,11 +125,18 @@ def pack(sections: List[Section], budget: int) -> List[str]:
     return [p for p in pieces if p.strip()]
 
 
-Summarize = Callable[[str, str], Awaitable[Dict[str, Any]]]       # (text, instruction) -> {"text": ...}
+Summarize = Callable[[str, str], Awaitable[dict[str, Any]]]  # (text, instruction) -> {"text": ...}
 
 
-async def summarize_sections(text: str, instruction: str, summarize: Summarize, *, budget: int = 24_000,
-                             max_parts: int = MAX_PARTS, parallel: int = 3) -> Dict[str, Any]:
+async def summarize_sections(
+    text: str,
+    instruction: str,
+    summarize: Summarize,
+    *,
+    budget: int = 24_000,
+    max_parts: int = MAX_PARTS,
+    parallel: int = 3,
+) -> dict[str, Any]:
     """One call when the document fits, otherwise a summary per piece and then one call that combines them."""
     sections = split_sections(text) or [Section("", 1, text.strip())]
     pieces = pack(sections, budget)
@@ -132,14 +148,26 @@ async def summarize_sections(text: str, instruction: str, summarize: Summarize, 
 
     async def one(i: int, piece: str) -> str:
         async with sem:
-            r = await summarize(piece, f"This is part {i} of {len(used)} of a longer document. Summarize it for a reader who will "
-                                       "combine the parts: keep names, figures, dates, decisions and the headings' topics. "
-                                       + (f"Overall request: {instruction}" if instruction else ""))
-            return r["text"]
+            r = await summarize(
+                piece,
+                f"This is part {i} of {len(used)} of a longer document. Summarize it for a reader who will "
+                "combine the parts: keep names, figures, dates, decisions and the headings' topics. "
+                + (f"Overall request: {instruction}" if instruction else ""),
+            )
+            text: str = r["text"]
+            return text
 
     parts = await asyncio.gather(*(one(i + 1, p) for i, p in enumerate(used)))
     joined = "\n\n".join(f"## Part {i + 1}\n{t}" for i, t in enumerate(parts))
-    final = await summarize(joined, (instruction or "Summarize the whole document: what it is about, the main points and anything notable.")
-                            + " The text is a set of summaries of consecutive parts; write one summary of the whole document.")
-    return {**final, "parts": len(used), "sections": len(sections), "truncated": dropped > 0,
-            **({"parts_not_read": dropped} if dropped else {})}
+    final = await summarize(
+        joined,
+        (instruction or "Summarize the whole document: what it is about, the main points and anything notable.")
+        + " The text is a set of summaries of consecutive parts; write one summary of the whole document.",
+    )
+    return {
+        **final,
+        "parts": len(used),
+        "sections": len(sections),
+        "truncated": dropped > 0,
+        **({"parts_not_read": dropped} if dropped else {}),
+    }

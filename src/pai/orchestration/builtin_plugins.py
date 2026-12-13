@@ -6,10 +6,12 @@ a `build(deps)` that returns its `BuiltinCapability` objects. `BuiltinPluginSet.
 registers them: it skips a plugin whose services are missing (with one log line), refuses a capability whose id does
 not start with the plugin's prefixes, and returns the ids it registered so a startup log or a test can compare them.
 """
+
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any
 
 from loguru import logger
 
@@ -23,14 +25,14 @@ class BuiltinPluginError(ValueError):
 
 @dataclass(frozen=True)
 class BuiltinPlugin:
-    id: str                                              # the family name, e.g. "schedule"
+    id: str  # the family name, e.g. "schedule"
     title: str
     build: Callable[[Mapping[str, Any]], Sequence[BuiltinCapability]]
-    requires: Tuple[str, ...] = ()                       # deps that must be present (not None) or the plugin is skipped
-    prefixes: Tuple[str, ...] = ()                       # capability id prefixes it may own (default: "<id>.")
-    trusted_output: Tuple[str, ...] = ()                 # ids / "prefix." whose RESULT is the user's own data (taint allow-list)
-    keywords: str = ""                                   # extra words that point the capability selector at this family
-    info: Optional[Callable[[], Any]] = None             # PluginInfo factory: a USER-SWITCHED family (off until the user enables it)
+    requires: tuple[str, ...] = ()  # deps that must be present (not None) or the plugin is skipped
+    prefixes: tuple[str, ...] = ()  # capability id prefixes it may own (default: "<id>.")
+    trusted_output: tuple[str, ...] = ()  # ids / "prefix." whose RESULT is the user's own data (taint allow-list)
+    keywords: str = ""  # extra words that point the capability selector at this family
+    info: Callable[[], Any] | None = None  # PluginInfo factory: a USER-SWITCHED family (off until the user enables it)
 
     def __post_init__(self) -> None:
         register_trusted_output(self.trusted_output)
@@ -41,7 +43,7 @@ class BuiltinPlugin:
     def user_switched(self) -> bool:
         return self.info is not None
 
-    def stamped(self, caps: Sequence[BuiltinCapability]) -> List[BuiltinCapability]:
+    def stamped(self, caps: Sequence[BuiltinCapability]) -> list[BuiltinCapability]:
         """A user-switched family's capabilities belong to its plugin and are offered only once the user enables it."""
         if self.info is None:
             return list(caps)
@@ -55,7 +57,7 @@ class BuiltinPlugin:
 
 class BuiltinPluginSet:
     def __init__(self, plugins: Sequence[BuiltinPlugin] = ()) -> None:
-        self._plugins: List[BuiltinPlugin] = []
+        self._plugins: list[BuiltinPlugin] = []
         for p in plugins:
             self.add(p)
 
@@ -65,13 +67,13 @@ class BuiltinPluginSet:
         self._plugins.append(plugin)
 
     @property
-    def plugins(self) -> List[BuiltinPlugin]:
+    def plugins(self) -> list[BuiltinPlugin]:
         return list(self._plugins)
 
-    def register_user_switches(self, plugin_manager: Any) -> List[str]:
+    def register_user_switches(self, plugin_manager: Any) -> list[str]:
         """Tell the plugin manager about every user-switched family (it lists them and keeps each user's on/off).
         Done whether or not the family's services exist: the switch is the user's, not the service's."""
-        ids: List[str] = []
+        ids: list[str] = []
         for plugin in self._plugins:
             if plugin.info is not None:
                 info = plugin.info()
@@ -79,9 +81,9 @@ class BuiltinPluginSet:
                 ids.append(info.id)
         return ids
 
-    def build(self, deps: Mapping[str, Any]) -> Dict[str, List[BuiltinCapability]]:
+    def build(self, deps: Mapping[str, Any]) -> dict[str, list[BuiltinCapability]]:
         """plugin id -> its capabilities (a plugin whose required deps are missing is left out)."""
-        out: Dict[str, List[BuiltinCapability]] = {}
+        out: dict[str, list[BuiltinCapability]] = {}
         for plugin in self._plugins:
             missing = [name for name in plugin.requires if deps.get(name) is None]
             if missing:
@@ -92,13 +94,14 @@ class BuiltinPluginSet:
                 if not plugin.owns(cap.id):
                     raise BuiltinPluginError(
                         f"{cap.id!r} is declared by built-in plugin {plugin.id!r}, whose ids start with "
-                        f"{', '.join(plugin.prefixes or (plugin.id + '.',))}")
+                        f"{', '.join(plugin.prefixes or (plugin.id + '.',))}"
+                    )
             out[plugin.id] = caps
         return out
 
-    def install(self, deps: Mapping[str, Any], registry: BuiltinCapabilityRegistry) -> Dict[str, List[str]]:
+    def install(self, deps: Mapping[str, Any], registry: BuiltinCapabilityRegistry) -> dict[str, list[str]]:
         """Register everything; returns plugin id -> registered capability ids."""
-        report: Dict[str, List[str]] = {}
+        report: dict[str, list[str]] = {}
         for pid, caps in self.build(deps).items():
             for cap in caps:
                 registry.register(cap)
@@ -107,4 +110,4 @@ class BuiltinPluginSet:
         return report
 
 
-__all__ = ["BuiltinPlugin", "BuiltinPluginSet", "BuiltinPluginError"]
+__all__ = ["BuiltinPlugin", "BuiltinPluginError", "BuiltinPluginSet"]

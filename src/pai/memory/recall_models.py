@@ -1,7 +1,6 @@
 """Typed results of MemoryManager.recall (replaces the untyped dict of lists)."""
-from __future__ import annotations
 
-from typing import List, Optional
+from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
@@ -10,13 +9,14 @@ from pai.memory.safety.models import MemoryLayer, ToolOutcome, Trust
 
 class RecalledMemory(BaseModel):
     """One remembered interaction. ``text`` is already sanitized for prompt use."""
-    id: Optional[str] = None
+
+    id: str | None = None
     layer: MemoryLayer
     text: str
-    created_at: Optional[float] = None       # unix seconds
+    created_at: float | None = None  # unix seconds
     trust: Trust = Trust.UNTRUSTED
     failed: bool = False
-    outcomes: List[ToolOutcome] = Field(default_factory=list)
+    outcomes: list[ToolOutcome] = Field(default_factory=list)
 
 
 class RecalledPreference(BaseModel):
@@ -28,21 +28,23 @@ class RecalledPreference(BaseModel):
 
 class RecalledProcedure(BaseModel):
     goal_pattern: str
-    steps: List[str]
+    steps: list[str]
     success_rate: float
-    pitfalls: List[str] = Field(default_factory=list)      # closed-set codes (planning/lessons.py), never free text
+    pitfalls: list[str] = Field(default_factory=list)  # closed-set codes (planning/lessons.py), never free text
 
 
 class RecallResult(BaseModel):
-    short_term: List[RecalledMemory] = Field(default_factory=list)
-    episodic: List[RecalledMemory] = Field(default_factory=list)
-    semantic: List[RecalledMemory] = Field(default_factory=list)
-    long_term: List[RecalledPreference] = Field(default_factory=list)
-    procedural: Optional[RecalledProcedure] = None
+    short_term: list[RecalledMemory] = Field(default_factory=list)
+    episodic: list[RecalledMemory] = Field(default_factory=list)
+    semantic: list[RecalledMemory] = Field(default_factory=list)
+    long_term: list[RecalledPreference] = Field(default_factory=list)
+    procedural: RecalledProcedure | None = None
 
-    def counts(self) -> dict:
+    def counts(self) -> dict[str, int]:
         return {
-            "short_term": len(self.short_term), "episodic": len(self.episodic),
-            "semantic": len(self.semantic), "long_term": len(self.long_term),
+            "short_term": len(self.short_term),
+            "episodic": len(self.episodic),
+            "semantic": len(self.semantic),
+            "long_term": len(self.long_term),
             "procedural": 1 if self.procedural else 0,
         }

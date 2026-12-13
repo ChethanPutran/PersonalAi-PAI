@@ -5,10 +5,12 @@ the reply step as untrusted DATA (a spotlighted block, boundary tokens escaped b
 the instruction part of a prompt and never reaches the planner, so a file cannot choose which capability runs.
 Images are not handled here (they need a vision model).
 """
+
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
 
 from pai.documents.uploads import DocumentUploads, UploadError
 
@@ -24,12 +26,12 @@ class Attachment:
     text: str
     truncated: bool
 
-    def public(self) -> Dict[str, Any]:
+    def public(self) -> dict[str, Any]:
         """What is stored with the message and shown to the user: never the text."""
         return {"id": self.id, "name": self.name, "truncated": self.truncated}
 
 
-async def load_attachments(uploads: Optional[DocumentUploads], user_id: str, ids: Sequence[str]) -> List[Attachment]:
+async def load_attachments(uploads: DocumentUploads | None, user_id: str, ids: Sequence[str]) -> list[Attachment]:
     """Resolve ``ids`` to the user's own uploads. Raises ``UploadError`` (with a plain message and status) for an
     unknown / someone else's file, an unreadable one, or too many."""
     ids = list(dict.fromkeys(i for i in ids if i))
@@ -39,7 +41,7 @@ async def load_attachments(uploads: Optional[DocumentUploads], user_id: str, ids
         raise UploadError("attachments are not available on this server", 503)
     if len(ids) > MAX_ATTACHMENTS:
         raise UploadError(f"attach at most {MAX_ATTACHMENTS} files to one message", 400)
-    out: List[Attachment] = []
+    out: list[Attachment] = []
     budget = MAX_CHARS_TOTAL
     for doc_id in ids:
         limit = min(MAX_CHARS_PER_FILE, budget)

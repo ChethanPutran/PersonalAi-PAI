@@ -8,15 +8,20 @@ how tightly it is bound to the call's PARAMETERS:
   exact  the sha256 of ALL parameters (canonical JSON) — change anything and it asks again;
   keys   the sha256 of only the listed parameters — the others may vary freely.
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from enum import StrEnum
-from typing import Any, List, Mapping, Optional
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+if TYPE_CHECKING:
+    from pai.security.consent.models import ParamPreview
 
 _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-]{0,63}$")
 MAX_BOUND_KEYS = 20
@@ -24,8 +29,7 @@ MAX_BOUND_KEYS = 20
 
 def canonical_parameters(parameters: Mapping[str, Any] | None) -> str:
     """Stable JSON: same parameters => same text, regardless of key order or spacing."""
-    return json.dumps(parameters or {}, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=True, default=str)
+    return json.dumps(parameters or {}, sort_keys=True, separators=(",", ":"), ensure_ascii=True, default=str)
 
 
 class BindingMode(StrEnum):
@@ -38,11 +42,11 @@ class ParamBinding(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     mode: BindingMode = BindingMode.EXACT
-    keys: List[str] = Field(default_factory=list)
+    keys: list[str] = Field(default_factory=list)
 
     @field_validator("keys")
     @classmethod
-    def _plain_keys(cls, keys: List[str]) -> List[str]:
+    def _plain_keys(cls, keys: list[str]) -> list[str]:
         bad = [k for k in keys if not isinstance(k, str) or not _KEY_RE.match(k)]
         if bad:
             raise ValueError(f"invalid parameter name(s): {bad[:3]}")
@@ -51,7 +55,7 @@ class ParamBinding(BaseModel):
         return sorted(set(keys))
 
     @model_validator(mode="after")
-    def _keys_match_mode(self) -> "ParamBinding":
+    def _keys_match_mode(self) -> ParamBinding:
         if self.mode == BindingMode.KEYS and not self.keys:
             raise ValueError("binding mode 'keys' needs at least one parameter name")
         if self.mode != BindingMode.KEYS and self.keys:
@@ -66,7 +70,7 @@ class ParamBinding(BaseModel):
         subject = params if self.mode == BindingMode.EXACT else {k: params.get(k) for k in self.keys}
         return hashlib.sha256(canonical_parameters(subject).encode("utf-8")).hexdigest()
 
-    def unknown_keys(self, parameters: Mapping[str, Any] | None) -> List[str]:
+    def unknown_keys(self, parameters: Mapping[str, Any] | None) -> list[str]:
         """Bound names that the call does not even have (a grant on them would be meaningless)."""
         have = set(parameters or {})
         return [k for k in self.keys if k not in have]
@@ -92,17 +96,17 @@ BOUND_PARAMETERS: dict[str, tuple[str, ...]] = {
 }
 
 
-def required_keys(capability: Optional[str]) -> tuple[str, ...]:
+def required_keys(capability: str | None) -> tuple[str, ...]:
     return BOUND_PARAMETERS.get(capability or "", ())
 
 
-def binding_allowed(capability: Optional[str], binding: "ParamBinding") -> bool:
+def binding_allowed(capability: str | None, binding: ParamBinding) -> bool:
     """False when ``binding`` would let a bound capability vary the parameters it must pin."""
     need = required_keys(capability)
     if not need:
         return True
     if binding.mode == BindingMode.EXACT:
-        return True                                   # pins everything, including the command
+        return True  # pins everything, including the command
     return binding.mode == BindingMode.KEYS and set(need) <= set(binding.keys)
 
 
@@ -113,7 +117,7 @@ def binding_allowed(capability: Optional[str], binding: "ParamBinding") -> bool:
 _ANY_BY_DEFAULT_PREFIXES = ("computer.",)
 
 
-def default_binding_for(capability: Optional[str]) -> "ParamBinding":
+def default_binding_for(capability: str | None) -> ParamBinding:
     need = required_keys(capability)
     if need:
         return ParamBinding(mode=BindingMode.KEYS, keys=list(need))
@@ -122,14 +126,17 @@ def default_binding_for(capability: Optional[str]) -> "ParamBinding":
     return DEFAULT_BINDING
 
 
-_SENSITIVE = re.compile(r"(token|password|passwd|secret|api[_-]?key|authorization|credential|cookie|private[_-]?key)", re.I)
+_SENSITIVE = re.compile(
+    r"(token|password|passwd|secret|api[_-]?key|authorization|credential|cookie|private[_-]?key)", re.I
+)
 PREVIEW_MAX = 120
 
 
-def preview_parameters(parameters: Mapping[str, Any] | None, only: Optional[List[str]] = None) -> list:
+def preview_parameters(parameters: Mapping[str, Any] | None, only: list[str] | None = None) -> list[ParamPreview]:
     """(name, value_preview) pairs for the approval dialog. Secret-looking values are masked,
     long values truncated. Returns ParamPreview models (imported lazily to avoid a cycle)."""
     from pai.security.consent.models import ParamPreview
+
     out = []
     for name in sorted(parameters or {}):
         if only is not None and name not in only:

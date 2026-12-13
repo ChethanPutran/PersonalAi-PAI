@@ -13,10 +13,10 @@ job incrementally, with the same pattern sets and the same switches:
 A secret or tool envelope can therefore never reach the screen or the speaker, even
 though the model produced it token by token.
 """
+
 from __future__ import annotations
 
 import re
-from typing import List
 
 from pydantic import BaseModel
 
@@ -35,7 +35,7 @@ _TRAILING_BEARER = re.compile(r"\bBearer\s*$", re.I)
 _OPEN_FENCE = re.compile(r"^\s*```(?:json)?\s*$", re.I)
 _TAG_OPEN = re.compile(r"<\s*(tool_call|function_call|tool_use|tool)\b[^>]*>", re.I)
 _PEM_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
-_MAX_HELD_CHARS = 8000          # never hold more than this (an unterminated block is flushed)
+_MAX_HELD_CHARS = 8000  # never hold more than this (an unterminated block is flushed)
 
 
 class SanitizeStats(BaseModel):
@@ -54,10 +54,10 @@ class StreamingSanitizer:
         self.fallback_reply = guard.fallback_reply
         self.stats = SanitizeStats()
         self._partial = ""
-        self._block: List[str] = []          # lines of a held fenced/PEM block
-        self._block_end = ""                 # "```" or "-----END"
-        self._emitted: List[str] = []
-        self._seen_tail = ""                 # for jailbreak-marker detection across pieces
+        self._block: list[str] = []  # lines of a held fenced/PEM block
+        self._block_end = ""  # "```" or "-----END"
+        self._emitted: list[str] = []
+        self._seen_tail = ""  # for jailbreak-marker detection across pieces
 
     # ------------------------------------------------------------------ public
 
@@ -71,13 +71,13 @@ class StreamingSanitizer:
         if self._off or not delta:
             return self._release(delta)
         self._partial += delta
-        out: List[str] = []
+        out: list[str] = []
 
         while "\n" in self._partial:
             line, self._partial = self._partial.split("\n", 1)
             out.append(self._line(line + "\n"))
 
-        if self._block:                       # inside a held block: nothing more to release
+        if self._block:  # inside a held block: nothing more to release
             if sum(map(len, self._block)) + len(self._partial) > _MAX_HELD_CHARS:
                 out.append(self._flush_block(extra=self._partial))
                 self._partial = ""
@@ -128,7 +128,7 @@ class StreamingSanitizer:
             self._block, self._block_end = [line], "```"
             return ""
         m = _TAG_OPEN.search(line)
-        if m and not re.search(r"<\s*/\s*" + m.group(1) + r"\s*>", line[m.end():], re.I):
+        if m and not re.search(r"<\s*/\s*" + m.group(1) + r"\s*>", line[m.end() :], re.I):
             self._block, self._block_end = [line], "</" + m.group(1)
             return ""
         if _PEM_BEGIN.search(line) and "-----END" not in line:
@@ -147,14 +147,14 @@ class StreamingSanitizer:
         if not p:
             return ""
         if _ENVELOPE_START.match(p) or _BARE_TOKEN.match(p):
-            return ""                         # may still become an envelope / call: hold
+            return ""  # may still become an envelope / call: hold
         cut = max(p.rfind(" "), p.rfind("\t"))
         if cut < 0:
-            return ""                         # one unfinished word: hold
+            return ""  # one unfinished word: hold
         piece, self._partial = p[: cut + 1], p[cut + 1 :]
-        m = _TRAILING_BEARER.search(piece)    # "Bearer <token>" spans two words
+        m = _TRAILING_BEARER.search(piece)  # "Bearer <token>" spans two words
         if m:
-            self._partial = piece[m.start():] + self._partial
+            self._partial = piece[m.start() :] + self._partial
             piece = piece[: m.start()]
         return self._clean(piece)
 

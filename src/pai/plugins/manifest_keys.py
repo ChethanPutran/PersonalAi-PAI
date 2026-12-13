@@ -3,6 +3,7 @@
 Never write a bare string literal like "capabilities" in a parser,
 validator, or test — always refer to these.
 """
+
 from __future__ import annotations
 
 
@@ -24,12 +25,12 @@ class K:
     DEPENDENCIES = "dependencies"
     POST_INSTALL = "postInstall"
     METADATA = "metadata"
-    CONFIG_SCHEMA = "configSchema"          # opt-in, rarely used
+    CONFIG_SCHEMA = "configSchema"  # opt-in, rarely used
     CAPABILITIES = "capabilities"
 
     class Runtime:
         KIND = "kind"
-        LANGUAGE = "language"                # new, recommended
+        LANGUAGE = "language"  # new, recommended
         NATIVE_MODULE = "nativeModule"
         MIN_PAI_VERSION = "minPaiVersion"
         ARTIFACT = "artifact"

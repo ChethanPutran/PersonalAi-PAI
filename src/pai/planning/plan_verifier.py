@@ -1,28 +1,27 @@
 """Plan validation and safety checks."""
+
 from __future__ import annotations
 
-from typing import Any, Dict, List, Set
+from typing import Any
 
 from loguru import logger
 
 from pai.core.lifecycle import Lifecycle
 from pai.observability.tracer import get_tracer
 from pai.orchestration.capability_router import (
-    CapabilityNotAvailable,
     CapabilityRouter,
 )
 from pai.planning.artifacts import file_reference_problem
-from pai.planning.references import RefError, find_refs, ref_denied
 from pai.planning.coverage import coverage_issues
 from pai.planning.models import Plan, TaskSpec
+from pai.planning.references import RefError, find_refs, ref_denied
 
 
 class PlanVerifier(Lifecycle):
-
     #: Set by the orchestrator from config (orchestrator.task_references). Off: any reference is an issue.
     task_references = False
 
-    def __init__(self, capability_router: CapabilityRouter):
+    def __init__(self, capability_router: CapabilityRouter) -> None:
         self.capability_router = capability_router
 
     async def initialize(self) -> None:
@@ -39,8 +38,8 @@ class PlanVerifier(Lifecycle):
         if self.capability_router:
             return self.capability_router.is_initialized()
         return True
-    
-    async def verify(self, plan: Plan) -> Dict[str, Any]:
+
+    async def verify(self, plan: Plan) -> dict[str, Any]:
         tracer = get_tracer()
 
         async with tracer.span(
@@ -48,11 +47,12 @@ class PlanVerifier(Lifecycle):
             plan_id=plan.id,
             task_count=len(plan.tasks),
         ) as span:
-
-            issues: List[str] = []
+            issues: list[str] = []
 
             logger.debug(
-                "Verifying plan {} ({} tasks)", plan.id, len(plan.tasks),
+                "Verifying plan {} ({} tasks)",
+                plan.id,
+                len(plan.tasks),
             )
 
             async with tracer.span(
@@ -98,7 +98,9 @@ class PlanVerifier(Lifecycle):
                 logger.info("Plan {} passed verification", plan.id)
             else:
                 logger.warning(
-                    "Plan {} failed verification: {}", plan.id, issues,
+                    "Plan {} failed verification: {}",
+                    plan.id,
+                    issues,
                 )
 
             return {
@@ -111,9 +113,9 @@ class PlanVerifier(Lifecycle):
     # Task validation
     # ------------------------------------------------------------------
 
-    def _validate_tasks(self, tasks: List[TaskSpec]) -> List[str]:
+    def _validate_tasks(self, tasks: list[TaskSpec]) -> list[str]:
         issues = []
-        ids: Set[str] = set()
+        ids: set[str] = set()
 
         for task in tasks:
             if task.id in ids:
@@ -132,16 +134,14 @@ class PlanVerifier(Lifecycle):
     # Dependency validation
     # ------------------------------------------------------------------
 
-    def _validate_dependencies(self, plan: Plan) -> List[str]:
+    def _validate_dependencies(self, plan: Plan) -> list[str]:
         issues = []
         task_ids = {task.id for task in plan.tasks}
 
         for task in plan.tasks:
             for dependency in task.depends_on:
                 if dependency not in task_ids:
-                    issues.append(
-                        f"Task {task.id} depends on unknown task {dependency}"
-                    )
+                    issues.append(f"Task {task.id} depends on unknown task {dependency}")
                 if dependency == task.id:
                     issues.append(f"Task {task.id} depends on itself")
 
@@ -150,13 +150,13 @@ class PlanVerifier(Lifecycle):
 
         return issues
 
-    def _validate_references(self, plan: Plan) -> List[str]:
+    def _validate_references(self, plan: Plan) -> list[str]:
         """Task references (planning/references.py): the structure of every reference, whoever wrote the plan.
 
         The planner already rejects bad ones; this also covers plans that reach the scheduler another way."""
-        issues: List[str] = []
+        issues: list[str] = []
         ids = {t.id for t in plan.tasks}
-        prior = (plan.context or {}).get("prior_tasks") or {}       # steps of earlier stages: label -> capability
+        prior = (plan.context or {}).get("prior_tasks") or {}  # steps of earlier stages: label -> capability
         for task in plan.tasks:
             try:
                 refs = find_refs(task.parameters)
@@ -170,7 +170,7 @@ class PlanVerifier(Lifecycle):
                 if ref.task == task.id:
                     issues.append(f"Task {task.id}: {param!r} refers to its own output")
                 elif ref.task in prior and ref.task not in ids:
-                    pass                                                  # an earlier stage's step: already ran
+                    pass  # an earlier stage's step: already ran
                 elif ref.task not in ids:
                     issues.append(f"Task {task.id}: {param!r} refers to unknown task {ref.task}")
                 elif ref.task not in task.depends_on:
@@ -186,8 +186,8 @@ class PlanVerifier(Lifecycle):
 
     def _has_cycle(self, plan: Plan) -> bool:
         graph = {task.id: task.depends_on for task in plan.tasks}
-        visiting: Set[str] = set()
-        visited: Set[str] = set()
+        visiting: set[str] = set()
+        visited: set[str] = set()
 
         def visit(node: str) -> bool:
             if node in visiting:
@@ -212,10 +212,10 @@ class PlanVerifier(Lifecycle):
         self,
         plan: Plan,
         user_id: str | None,
-    ) -> List[str]:
+    ) -> list[str]:
         from pai.planning.goal_decomposer import CHAT_CAPABILITY_IDS
 
-        issues: List[str] = []
+        issues: list[str] = []
         router = self.capability_router
 
         if router is None:
@@ -223,8 +223,8 @@ class PlanVerifier(Lifecycle):
 
         if not user_id:
             logger.warning(
-                "PlanVerifier: plan {} has no user_id in context — "
-                "skipping capability validation", plan.id,
+                "PlanVerifier: plan {} has no user_id in context — skipping capability validation",
+                plan.id,
             )
             return issues
 
@@ -244,15 +244,13 @@ class PlanVerifier(Lifecycle):
                     preferred_device_id=task.preferred_device,
                 )
                 if not targets:
-                    issues.append(
-                        f"Task {task.id}: no routable target for capability "
-                        f"'{capability}'"
-                    )
-            except Exception as exc:
+                    issues.append(f"Task {task.id}: no routable target for capability '{capability}'")
+            except Exception as exc:  # noqa: BLE001 - routing errors are classified just below
                 # Import locally to avoid a circular import
                 from pai.orchestration.capability_router import (
                     CapabilityNotAvailable,
                 )
+
                 if isinstance(exc, CapabilityNotAvailable):
                     issues.append(
                         f"Task {task.id}: capability '{capability}' "
@@ -262,10 +260,9 @@ class PlanVerifier(Lifecycle):
                 else:
                     logger.exception(
                         "PlanVerifier: capability check failed for {}: {}",
-                        capability, exc,
+                        capability,
+                        exc,
                     )
-                    issues.append(
-                        f"Task {task.id}: capability check errored: {exc}"
-                    )
+                    issues.append(f"Task {task.id}: capability check errored: {exc}")
 
         return issues

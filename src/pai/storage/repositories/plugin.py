@@ -1,9 +1,11 @@
 """User plugin repository — per-user plugin enablement and config."""
+
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import delete, select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.observability.tracer import get_tracer
@@ -22,7 +24,9 @@ class UserPluginRepository(BaseRepository[UserPluginModel]):
     # ------------------------------------------------------------------
 
     async def get(
-        self, user_id: str, plugin_id: str,
+        self,
+        user_id: str,
+        plugin_id: str,
     ) -> UserPluginModel | None:
         """Single-row lookup by (user_id, plugin_id).
 
@@ -56,9 +60,7 @@ class UserPluginRepository(BaseRepository[UserPluginModel]):
             user_id=user_id,
         ) as span:
             result = await self.session.execute(
-                select(UserPluginModel)
-                .where(UserPluginModel.user_id == user_id)
-                .order_by(UserPluginModel.plugin_id)
+                select(UserPluginModel).where(UserPluginModel.user_id == user_id).order_by(UserPluginModel.plugin_id)
             )
             rows = list(result.scalars().all())
             span.set_attribute("count", len(rows))
@@ -84,12 +86,15 @@ class UserPluginRepository(BaseRepository[UserPluginModel]):
             rows = list(result.scalars().all())
             span.set_attribute("count", len(rows))
             span.set_attribute(
-                "plugin_ids", [r.plugin_id for r in rows],
+                "plugin_ids",
+                [r.plugin_id for r in rows],
             )
             return rows
 
     async def get_config(
-        self, user_id: str, plugin_id: str,
+        self,
+        user_id: str,
+        plugin_id: str,
     ) -> dict[str, Any]:
         """Return the stored config dict for a plugin (or {} if unset)."""
         # Not traced — one indexed lookup + dict copy.
@@ -101,7 +106,10 @@ class UserPluginRepository(BaseRepository[UserPluginModel]):
     # ------------------------------------------------------------------
 
     async def set_enabled(
-        self, user_id: str, plugin_id: str, enabled: bool,
+        self,
+        user_id: str,
+        plugin_id: str,
+        enabled: bool,
     ) -> UserPluginModel:
         """Enable or disable a plugin for a user.
 
@@ -134,7 +142,10 @@ class UserPluginRepository(BaseRepository[UserPluginModel]):
             return record
 
     async def set_config(
-        self, user_id: str, plugin_id: str, config: dict[str, Any],
+        self,
+        user_id: str,
+        plugin_id: str,
+        config: dict[str, Any],
     ) -> UserPluginModel:
         """Persist plugin config for a user (creates the row if absent).
 
@@ -179,6 +190,6 @@ class UserPluginRepository(BaseRepository[UserPluginModel]):
                     UserPluginModel.plugin_id == plugin_id,
                 )
             )
-            deleted = result.rowcount > 0
+            deleted = cast("CursorResult[Any]", result).rowcount > 0
             span.set_attribute("deleted", deleted)
             return deleted

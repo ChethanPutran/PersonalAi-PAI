@@ -17,6 +17,7 @@ or raises `ManifestError` with all problems at once.
 (skipping VCS / build / cache folders) so it never trips over
 `package.json`, `tsconfig.json`, `build/output.json`, etc.
 """
+
 from __future__ import annotations
 
 import json
@@ -29,8 +30,6 @@ from pydantic import ValidationError
 
 from pai.plugins.manifest import PluginManifest
 from pai.plugins.manifest_models import CapabilityParameter
-
-
 
 _SCHEMA_PATH = Path(__file__).with_name("manifest.schema.json")
 _SCHEMA: dict[str, Any] = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -45,21 +44,42 @@ _VALIDATOR = Draft202012Validator(_SCHEMA)
 MANIFEST_FILENAME = "manifest.json"
 
 #: Folder names that are never descended into when scanning for manifests.
-EXCLUDED_DIRS: frozenset[str] = frozenset({
-    # VCS
-    ".git", ".hg", ".svn",
-    # Python
-    "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache",
-    ".venv", "venv", "env", ".tox", ".nox", "site-packages",
-    # JS / TS
-    "node_modules", "dist", "build", ".next", ".nuxt", ".cache",
-    # JVM / Kotlin / Android
-    "target", "out", ".gradle", ".idea", ".kotlin", "build",
-    # Rust / Go
-    "target", "vendor",
-    # Editors
-    ".vscode",
-})
+EXCLUDED_DIRS: frozenset[str] = frozenset(
+    {
+        # VCS
+        ".git",
+        ".hg",
+        ".svn",
+        # Python
+        "__pycache__",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".venv",
+        "venv",
+        "env",
+        ".tox",
+        ".nox",
+        "site-packages",
+        # JS / TS
+        "node_modules",
+        "dist",
+        "build",
+        ".next",
+        ".nuxt",
+        ".cache",
+        # JVM / Kotlin / Android
+        "target",
+        "out",
+        ".gradle",
+        ".idea",
+        ".kotlin",
+        # Rust / Go
+        "vendor",
+        # Editors
+        ".vscode",
+    }
+)
 
 
 class ManifestError(ValueError):
@@ -81,6 +101,7 @@ class ManifestError(ValueError):
 # Layer 1: JSON Schema
 # ---------------------------------------------------------------------------
 
+
 def validate_dict(raw: dict[str, Any]) -> None:
     """Raise ManifestError if `raw` violates the JSON Schema."""
     errors = sorted(_VALIDATOR.iter_errors(raw), key=lambda e: list(e.absolute_path))
@@ -92,8 +113,7 @@ def validate_dict(raw: dict[str, Any]) -> None:
         loc = ".".join(str(p) for p in e.absolute_path) or "<root>"
         lines.append(f"  {loc}: {e.message}")
     raise ManifestError(
-        f"manifest failed JSON-schema validation with {len(errors)} error(s):\n"
-        + "\n".join(lines),
+        f"manifest failed JSON-schema validation with {len(errors)} error(s):\n" + "\n".join(lines),
         schema_errors=errors,
     )
 
@@ -101,6 +121,7 @@ def validate_dict(raw: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 # Layer 2: Pydantic
 # ---------------------------------------------------------------------------
+
 
 def build_model(raw: dict[str, Any]) -> PluginManifest:
     """Construct the typed model. Assumes `raw` already passed JSON Schema."""
@@ -111,6 +132,7 @@ def build_model(raw: dict[str, Any]) -> PluginManifest:
             f"manifest failed semantic validation:\n{exc}",
             model_error=exc,
         ) from exc
+
 
 def lint_manifest(m: PluginManifest) -> list[str]:
     """Non-fatal style/quality suggestions. Returns human-readable warnings."""
@@ -123,10 +145,7 @@ def lint_manifest(m: PluginManifest) -> list[str]:
                 f"'items' schema — LLM callers will not know the element shape"
             )
         if p.type == "object" and not p.properties:
-            warnings.append(
-                f"capability {name!r}: object parameter has no 'properties' "
-                f"— callers will guess the shape"
-            )
+            warnings.append(f"capability {name!r}: object parameter has no 'properties' — callers will guess the shape")
         for child_name, child in (p.properties or {}).items():
             _walk(f"{name}.{child_name}", child)
         if p.items is not None:
@@ -138,9 +157,11 @@ def lint_manifest(m: PluginManifest) -> list[str]:
 
     return warnings
 
+
 # ---------------------------------------------------------------------------
 # Convenience: dict / file / directory
 # ---------------------------------------------------------------------------
+
 
 def validate_manifest(raw: dict[str, Any]) -> PluginManifest:
     validate_dict(raw)
@@ -204,8 +225,7 @@ def load_manifest_directory(
 
     if failures:
         raise ManifestError(
-            f"{len(failures)} manifest(s) failed validation:\n\n"
-            + "\n\n".join(failures),
+            f"{len(failures)} manifest(s) failed validation:\n\n" + "\n\n".join(failures),
         )
     return result
 
@@ -214,8 +234,10 @@ def load_manifest_directory(
 # CLI: `python -m pai.plugins.manifest_install <path>...`
 # ---------------------------------------------------------------------------
 
+
 def _main(argv: list[str]) -> int:
     import sys
+
     paths = [Path(a) for a in argv]
     if not paths:
         print(
@@ -230,15 +252,12 @@ def _main(argv: list[str]) -> int:
             if p.is_dir():
                 manifests = load_manifest_directory(p)
                 if not manifests:
-                    print(f"WARN {p}: no {MANIFEST_FILENAME} files found",
-                          file=sys.stderr)
+                    print(f"WARN {p}: no {MANIFEST_FILENAME} files found", file=sys.stderr)
                 for path_str, m in manifests.items():
-                    print(f"OK  {path_str}: {m.id}@{m.version} "
-                          f"({m.type}, {m.runtime.kind})")
+                    print(f"OK  {path_str}: {m.id}@{m.version} ({m.type}, {m.runtime.kind})")
             else:
                 m = load_manifest_file(p)
-                print(f"OK  {p}: {m.id}@{m.version} "
-                      f"({m.type}, {m.runtime.kind})")
+                print(f"OK  {p}: {m.id}@{m.version} ({m.type}, {m.runtime.kind})")
                 for w in lint_manifest(m):
                     print(f"    WARN {w}", file=sys.stderr)
         except ManifestError as exc:
@@ -251,8 +270,11 @@ def _main(argv: list[str]) -> int:
 def main() -> int:
     """Console-script entry point (`pai-validate-manifests`)."""
     import sys
+
     return _main(sys.argv[1:])
+
 
 if __name__ == "__main__":
     import sys
+
     raise SystemExit(_main(sys.argv[1:]))

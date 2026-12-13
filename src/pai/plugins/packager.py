@@ -1,3 +1,4 @@
+"""PluginPackager: builds the deterministic, checksummed tar.gz artifact devices download for a plugin version."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import io
 import json
 import tarfile
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -15,6 +16,8 @@ from loguru import logger
 
 from pai.common.enums.device import DevicePlatform
 from pai.plugins.manifest import PluginManifest
+
+_MIN_ARTIFACT_PARTS = 2  # '<platform>/<file>'
 
 
 @dataclass(frozen=True)
@@ -25,10 +28,8 @@ class PackageArtifact:
 
 
 class PluginPackager:
-
     def __init__(self, packages_root: Path) -> None:
         self.packages_root = packages_root
-
 
     def package(
         self,
@@ -39,16 +40,9 @@ class PluginPackager:
         """Package the artifact declared for one platform."""
 
         if platform not in manifest.platforms:
-            raise ValueError(
-                f"Platform {platform!r} is not declared by {manifest.id}"
-            )
+            raise ValueError(f"Platform {platform!r} is not declared by {manifest.id}")
 
-        out_dir = (
-            self.packages_root
-            / manifest.id
-            / manifest.version
-            / platform.value
-        )
+        out_dir = self.packages_root / manifest.id / manifest.version / platform.value
 
         tarball = out_dir / "package.tar.gz"
         sidecar = out_dir / "package.json"
@@ -65,10 +59,7 @@ class PluginPackager:
             try:
                 meta = json.loads(sidecar.read_text())
 
-                if (
-                    meta.get("sourceDigest") == source_digest
-                    and self._verify_cached_package(tarball, meta)
-                ):
+                if meta.get("sourceDigest") == source_digest and self._verify_cached_package(tarball, meta):
                     return PackageArtifact(
                         packagePath=tarball,
                         checksum=meta["checksum"],
@@ -88,7 +79,7 @@ class PluginPackager:
             "checksum": checksum,
             "size": size,
             "sourceDigest": source_digest,
-            "builtAt": datetime.now(timezone.utc).isoformat(),
+            "builtAt": datetime.now(UTC).isoformat(),
         }
 
         sidecar.write_text(json.dumps(metadata, indent=2))
@@ -103,7 +94,6 @@ class PluginPackager:
         )
 
         return PackageArtifact(tarball, checksum, size)
-
 
     #: Per-platform folder that holds the build output (.so, dex, .py, assets, ...).
     ARTIFACT_DIR = "artifact"
@@ -131,18 +121,11 @@ class PluginPackager:
         artifact = spec.artifact
         relative = PurePosixPath(artifact)
 
-        if (
-            not artifact
-            or relative.is_absolute()
-            or ".." in relative.parts
-            or "\\" in artifact
-            or "\x00" in artifact
-        ):
+        if not artifact or relative.is_absolute() or ".." in relative.parts or "\\" in artifact or "\x00" in artifact:
             raise ValueError(f"Invalid artifact path: {artifact}")
-        if relative.parts[0] != platform.value or len(relative.parts) < 2:
+        if relative.parts[0] != platform.value or len(relative.parts) < _MIN_ARTIFACT_PARTS:
             raise ValueError(
-                f"Artifact {artifact!r} must live under '{platform.value}/' "
-                f"(e.g. '{platform.value}/libplugin.so')"
+                f"Artifact {artifact!r} must live under '{platform.value}/' (e.g. '{platform.value}/libplugin.so')"
             )
 
         root = version_dir.resolve()
@@ -160,11 +143,11 @@ class PluginPackager:
         for path in sorted(artifact_root.rglob("*")):
             inside = path.relative_to(artifact_root)
             if any(part.startswith(".") for part in inside.parts):
-                continue                      # .gitkeep, .DS_Store, ...
+                continue  # .gitkeep, .DS_Store, ...
             if path.is_symlink():
                 raise ValueError(f"Symlink not allowed in artifact folder: {path}")
             if not path.is_file():
-                continue                      # directories are implied by file paths
+                continue  # directories are implied by file paths
             if not path.resolve().is_relative_to(artifact_root):
                 raise ValueError(f"Artifact file escapes artifact folder: {path}")
             files.append((path, (PurePosixPath(platform.value) / inside.as_posix()).as_posix()))
@@ -179,7 +162,9 @@ class PluginPackager:
 
         logger.debug(
             "Collected {} artifact folder: {} file(s): {}",
-            platform, len(files), ", ".join(sorted(packaged)),
+            platform,
+            len(files),
+            ", ".join(sorted(packaged)),
         )
         return files
 
@@ -201,7 +186,6 @@ class PluginPackager:
             mode="w",
             format=tarfile.PAX_FORMAT,
         ) as tar:
-
             for source, archive_path in files:
                 info = tar.gettarinfo(
                     str(source),
@@ -236,9 +220,7 @@ class PluginPackager:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(payload)
 
-        checksum = (
-            f"sha256:{hashlib.sha256(payload).hexdigest()}"
-        )
+        checksum = f"sha256:{hashlib.sha256(payload).hexdigest()}"
 
         return checksum, len(payload)
 
@@ -281,10 +263,7 @@ class PluginPackager:
 
         actual_checksum = f"sha256:{digest.hexdigest()}"
 
-        return (
-            actual_checksum == metadata.get("checksum")
-            and tarball.stat().st_size == metadata.get("size")
-        )
+        return actual_checksum == metadata.get("checksum") and tarball.stat().st_size == metadata.get("size")
 
     # ---------------------------------------------------------
     # Output location
@@ -295,9 +274,4 @@ class PluginPackager:
         manifest: PluginManifest,
         plugin_dir: Path,
     ) -> Path:
-        return (
-            self.packages_root
-            / manifest.id
-            / manifest.version
-            / plugin_dir.name
-        )
+        return self.packages_root / manifest.id / manifest.version / plugin_dir.name

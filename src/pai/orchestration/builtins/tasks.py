@@ -1,23 +1,26 @@
 """Built-in capabilities for task queries."""
+
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import TYPE_CHECKING, Any
 
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.orchestration.builtin_plugins import BuiltinPlugin
 from pai.tasks.models import TaskStatus
 
+if TYPE_CHECKING:
+    from pai.tasks.manager import TaskManager
 
 _S = {"type": "string"}
 _ALL = {"", "all", "any", "*", "none"}
 _TASK_ROW = {"type": "object", "properties": {"id": _S, "title": _S, "status": _S, "capability": _S, "created_at": _S}}
 
 
-def build_task_capabilities(task_manager) -> list[BuiltinCapability]:
-    async def _list(params: Dict[str, Any], *, user_id: str, **_):
+def build_task_capabilities(task_manager: TaskManager) -> list[BuiltinCapability]:
+    async def _list(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         raw = str(params.get("status") or "").strip().lower()
         if raw in _ALL:
-            status = None                                   # "all" is what a model writes for "no filter"
+            status = None  # "all" is what a model writes for "no filter"
         else:
             try:
                 status = TaskStatus(raw)
@@ -42,7 +45,7 @@ def build_task_capabilities(task_manager) -> list[BuiltinCapability]:
             ]
         }
 
-    async def _get(params: Dict[str, Any], *, user_id: str, **_):
+    async def _get(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         t = await task_manager.get(params["task_id"])
         if t.user_id != user_id:
             raise ValueError(f"Task {params['task_id']} not found")
@@ -55,8 +58,11 @@ def build_task_capabilities(task_manager) -> list[BuiltinCapability]:
             parameters={
                 "type": "object",
                 "properties": {
-                    "status": {"type": "string", "enum": [s.value for s in TaskStatus],
-                               "description": "Only tasks in this state. Leave it out to list every task."},
+                    "status": {
+                        "type": "string",
+                        "enum": [s.value for s in TaskStatus],
+                        "description": "Only tasks in this state. Leave it out to list every task.",
+                    },
                     "limit": {"type": "integer", "default": 50},
                 },
             },
@@ -71,12 +77,20 @@ def build_task_capabilities(task_manager) -> list[BuiltinCapability]:
                 "properties": {"task_id": {"type": "string"}},
                 "required": ["task_id"],
             },
-            output={"type": "object", "additionalProperties": True,
-                    "properties": {"id": _S, "name": _S, "status": _S, "capability": _S, "error": _S}},
+            output={
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {"id": _S, "name": _S, "status": _S, "capability": _S, "error": _S},
+            },
             handler=_get,
         ),
     ]
 
 
-PLUGIN = BuiltinPlugin(id="task", title="Tasks", requires=("task_manager",), trusted_output=("task.",),
-                       build=lambda deps: build_task_capabilities(deps["task_manager"]))
+PLUGIN = BuiltinPlugin(
+    id="task",
+    title="Tasks",
+    requires=("task_manager",),
+    trusted_output=("task.",),
+    build=lambda deps: build_task_capabilities(deps["task_manager"]),
+)

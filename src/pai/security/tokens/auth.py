@@ -21,12 +21,13 @@ Tracing:
   field vs. wrong password vs. expired token) without ever writing
   credentials to the trace store.
 """
+
 from __future__ import annotations
 
 import asyncio
 import os
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import bcrypt
 import jwt
@@ -34,14 +35,13 @@ from loguru import logger
 
 from pai.observability.tracer import get_tracer
 
-
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
 
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRES_MINUTES = int(
-    os.environ.get("PAI_JWT_EXPIRES_MINUTES", "10080")     # 7 days
+    os.environ.get("PAI_JWT_EXPIRES_MINUTES", "10080")  # 7 days
 )
 
 # bcrypt rejects inputs over 72 bytes. Truncate here so a user with a
@@ -58,31 +58,39 @@ _BCRYPT_MAX_BYTES = 72
 # startup (`configure_jwt_secret`); code that runs without a server (scripts, unit tests) falls back to reading
 # the same environment variable the first time a token is made or checked.
 
-MIN_JWT_SECRET_LENGTH = 32          # HS256 wants a key at least as long as its 256-bit output
-_PLACEHOLDER_SECRETS = frozenset({
-    "change-me-in-production", "changeme", "change-me", "replace-me", "secret", "test", "password",
-    "validate-only-placeholder",
-})
+MIN_JWT_SECRET_LENGTH = 32  # HS256 wants a key at least as long as its 256-bit output
+_PLACEHOLDER_SECRETS = frozenset(
+    {
+        "change-me-in-production",
+        "changeme",
+        "change-me",
+        "replace-me",
+        "secret",
+        "test",
+        "password",
+        "validate-only-placeholder",
+    }
+)
 
-_jwt_secret: Optional[str] = None
+_jwt_secret: str | None = None
 
 
-def validate_jwt_secret(secret: Optional[str]) -> str:
+def validate_jwt_secret(secret: str | None) -> str:
     """Return the secret if it is usable for signing, else raise ValueError saying how to fix it."""
     value = (secret or "").strip()
     if not value:
         raise ValueError("SECURITY__JWT_SECRET is not set. Generate one with: openssl rand -hex 32")
     if value.lower() in _PLACEHOLDER_SECRETS:
-        raise ValueError(
-            "SECURITY__JWT_SECRET is a placeholder value. Generate a real one with: openssl rand -hex 32")
+        raise ValueError("SECURITY__JWT_SECRET is a placeholder value. Generate a real one with: openssl rand -hex 32")
     if len(value) < MIN_JWT_SECRET_LENGTH:
         raise ValueError(
             f"SECURITY__JWT_SECRET is too short ({len(value)} characters, need at least "
-            f"{MIN_JWT_SECRET_LENGTH}). Generate one with: openssl rand -hex 32")
+            f"{MIN_JWT_SECRET_LENGTH}). Generate one with: openssl rand -hex 32"
+        )
     return value
 
 
-def configure_jwt_secret(secret: Optional[str]) -> None:
+def configure_jwt_secret(secret: str | None) -> None:
     """Set the signing secret (the server calls this at startup). Raises ValueError if it is unusable."""
     global _jwt_secret
     _jwt_secret = validate_jwt_secret(secret)
@@ -99,6 +107,7 @@ def _signing_secret() -> str:
 # Internals
 # ---------------------------------------------------------------------------
 
+
 def _truncate(password: str) -> bytes:
     """UTF-8 encode and truncate to bcrypt's 72-byte limit."""
     return password.encode("utf-8")[:_BCRYPT_MAX_BYTES]
@@ -107,6 +116,7 @@ def _truncate(password: str) -> bytes:
 # ---------------------------------------------------------------------------
 # Password hashing (sync)
 # ---------------------------------------------------------------------------
+
 
 def hash_password(plain: str) -> str:
     """
@@ -134,11 +144,11 @@ def hash_password(plain: str) -> str:
         # you can tell the scheme ($2b$) without seeing the secret.
         result = hashed.decode("utf-8")
         span.set_attribute("hash_length", len(result))
-        span.set_attribute("hash_prefix", result[:7])    # "$2b$12$"
+        span.set_attribute("hash_prefix", result[:7])  # "$2b$12$"
         return result
 
 
-def verify_password(plain: str, hashed: Optional[str]) -> bool:
+def verify_password(plain: str, hashed: str | None) -> bool:
     """
     Return True iff ``plain`` matches ``hashed``.
 
@@ -155,7 +165,6 @@ def verify_password(plain: str, hashed: Optional[str]) -> bool:
     """
     tracer = get_tracer()
     with tracer.span("passwords.verify") as span:
-
         if not plain or not hashed:
             span.set_attribute("matched", False)
             span.set_attribute("reason", "missing_input")
@@ -198,12 +207,13 @@ def verify_password(plain: str, hashed: Optional[str]) -> bool:
 # Password hashing (async — use these in FastAPI routes)
 # ---------------------------------------------------------------------------
 
+
 async def ahash_password(plain: str) -> str:
     """Async wrapper — runs bcrypt in a thread, doesn't block the loop."""
     return await asyncio.to_thread(hash_password, plain)
 
 
-async def averify_password(plain: str, hashed: Optional[str]) -> bool:
+async def averify_password(plain: str, hashed: str | None) -> bool:
     """Async wrapper — runs bcrypt in a thread, doesn't block the loop."""
     return await asyncio.to_thread(verify_password, plain, hashed)
 
@@ -211,6 +221,7 @@ async def averify_password(plain: str, hashed: Optional[str]) -> bool:
 # ---------------------------------------------------------------------------
 # JWT
 # ---------------------------------------------------------------------------
+
 
 def create_access_token(user_id: str) -> str:
     """
@@ -226,10 +237,10 @@ def create_access_token(user_id: str) -> str:
 
     tracer = get_tracer()
     with tracer.span("jwt.create") as span:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         exp = now + timedelta(minutes=JWT_EXPIRES_MINUTES)
 
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "sub": user_id,
             "iat": int(now.timestamp()),
             "exp": int(exp.timestamp()),
@@ -242,7 +253,7 @@ def create_access_token(user_id: str) -> str:
         return token
 
 
-def decode_access_token(token: str) -> Optional[str]:
+def decode_access_token(token: str) -> str | None:
     """
     Return the user_id from a valid token, or None if the token is
     missing, expired, malformed, or signed with the wrong key.
@@ -251,7 +262,6 @@ def decode_access_token(token: str) -> Optional[str]:
     """
     tracer = get_tracer()
     with tracer.span("jwt.decode") as span:
-
         if not token or not isinstance(token, str):
             span.set_attribute("valid", False)
             span.set_attribute("reason", "missing_token")
@@ -259,8 +269,10 @@ def decode_access_token(token: str) -> Optional[str]:
 
         try:
             payload = jwt.decode(
-                token, _signing_secret(), algorithms=[JWT_ALGORITHM],
-                options={"require": ["exp"]},        # a token that never expires is refused (F-SEC-A7)
+                token,
+                _signing_secret(),
+                algorithms=[JWT_ALGORITHM],
+                options={"require": ["exp"]},  # a token that never expires is refused (F-SEC-A7)
             )
         except jwt.ExpiredSignatureError:
             span.set_attribute("valid", False)
@@ -288,7 +300,7 @@ def decode_access_token(token: str) -> Optional[str]:
         return user_id
 
 
-def login_token_issued_at(token: Optional[str]) -> int:
+def login_token_issued_at(token: str | None) -> int:
     """The ``iat`` (epoch seconds) of a login token that :func:`decode_access_token` accepted, else 0 (so it counts as
     issued before any revocation). Never raises."""
     try:

@@ -1,14 +1,11 @@
-from __future__ import annotations
+"""BaseRepository: the common parent of the repositories; holds the async session they query through."""
 
-from typing import Generic, TypeVar
+from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-ModelT = TypeVar("ModelT")
-
-
-class BaseRepository(Generic[ModelT]):
+class BaseRepository[ModelT]:
     """
     Base repository.
 

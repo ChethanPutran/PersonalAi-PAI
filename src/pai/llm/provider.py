@@ -1,22 +1,17 @@
 """LLM providers with transient-failure retry."""
+
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import random
-import re
 import time
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
-import contextvars
 from typing import (
     TYPE_CHECKING,
     Any,
-    Awaitable,
-    Callable,
-    AsyncIterator,
-    Dict,
-    Optional,
-    Type,
     cast,
 )
 
@@ -25,11 +20,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pai.common.enums.llm import LLMModel, LLMProviderName
 from pai.config.models.llm import LLMProviderConfig
-from pai.observability.tracer import get_tracer
+from pai.observability.tracer import current_trace_id, get_tracer
 
-from pai.observability.tracer import current_trace_id
 from .breakdown import current_breakdown, scale_to
-from .cost import CostTracker, PriceBook, as_cost, compute_cost, COST_CONFIGURED, COST_PROVIDER, current_route
+from .cost import COST_CONFIGURED, COST_PROVIDER, CostTracker, PriceBook, as_cost, compute_cost, current_route
 from .models import (
     LLMMessage,
     LLMRequest,
@@ -45,6 +39,7 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 # Exceptions
 # ---------------------------------------------------------------------------
+
 
 class LLMProviderError(RuntimeError):
     """Base exception for provider failures."""
@@ -75,22 +70,36 @@ class LLMAuthenticationError(LLMProviderError):
 # must still be treated as permanent.
 
 _TRANSIENT_MARKERS = (
-    "503", "502", "500", "504",         # HTTP 5xx from any provider
-    "unavailable", "overloaded",        # Gemini / Anthropic phrasing
-    "rate limit", "429",                # OpenAI, OpenRouter
-    "timed out", "timeout",             # Network / client
-    "connection", "reset", "broken pipe",  # Socket-level
+    "503",
+    "502",
+    "500",
+    "504",  # HTTP 5xx from any provider
+    "unavailable",
+    "overloaded",  # Gemini / Anthropic phrasing
+    "rate limit",
+    "429",  # OpenAI, OpenRouter
+    "timed out",
+    "timeout",  # Network / client
+    "connection",
+    "reset",
+    "broken pipe",  # Socket-level
     "temporarily",
-    "internal server error",            # httpx body of a 500
+    "internal server error",  # httpx body of a 500
 )
 
 _PERMANENT_MARKERS = (
-    "401", "403",                       # Auth
-    "unauthorized", "forbidden", "invalid api key",
-    "404", "not found",                 # Model / resource
-    "400", "invalid request", "bad request",   # Malformed
-    "quota exceeded",                   # Billing — retrying makes it worse
-    "context_length_exceeded",          # Token limit — caller must shrink
+    "401",
+    "403",  # Auth
+    "unauthorized",
+    "forbidden",
+    "invalid api key",
+    "404",
+    "not found",  # Model / resource
+    "400",
+    "invalid request",
+    "bad request",  # Malformed
+    "quota exceeded",  # Billing — retrying makes it worse
+    "context_length_exceeded",  # Token limit — caller must shrink
 )
 
 
@@ -99,28 +108,33 @@ _PERMANENT_MARKERS = (
 # puts `temperature` or `max_tokens` in `extra` gets the provider's
 # explicit value rather than a `TypeError` (OpenAI) or a silent override
 # (httpx-based providers).
-_RESERVED_KWARGS = frozenset({
-    # OpenAI-compatible providers
-    "messages", "model", "temperature", "max_tokens", "stream",
-    # Gemini
-    "contents", "system_instruction", "max_output_tokens",
-})
+_RESERVED_KWARGS = frozenset(
+    {
+        # OpenAI-compatible providers
+        "messages",
+        "model",
+        "temperature",
+        "max_tokens",
+        "stream",
+        # Gemini
+        "contents",
+        "system_instruction",
+        "max_output_tokens",
+    }
+)
 
 
-def _extra_kwargs(request: LLMRequest) -> Dict[str, Any]:
+def _extra_kwargs(request: LLMRequest) -> dict[str, Any]:
     """Return `request.extra` minus keys that would collide with
     explicitly-passed provider args."""
-    return {
-        k: v for k, v in (request.extra or {}).items()
-        if k not in _RESERVED_KWARGS
-    }
+    return {k: v for k, v in (request.extra or {}).items() if k not in _RESERVED_KWARGS}
 
 
-def _oa_message(m: LLMMessage) -> Dict[str, Any]:
+def _oa_message(m: LLMMessage) -> dict[str, Any]:
     """One chat message in the OpenAI-compatible shape. With images, `content` is a list of parts."""
     if not m.images:
         return {"role": m.role, "content": m.content}
-    parts: list[Dict[str, Any]] = [{"type": "text", "text": m.content}]
+    parts: list[dict[str, Any]] = [{"type": "text", "text": m.content}]
     parts += [{"type": "image_url", "image_url": {"url": i.data_url()}} for i in m.images]
     return {"role": m.role, "content": parts}
 
@@ -132,7 +146,7 @@ def _model_id(model: Any) -> str:
 
 # The admin "LLM test" window sets this to a dict; an OpenAI-compatible provider then stores the request body it really
 # sent and the raw reply there (never headers, so no key). One dict per asyncio task: concurrent calls cannot mix.
-wire_capture: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("llm_wire_capture", default=None)
+wire_capture: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("llm_wire_capture", default=None)
 
 
 # ---------------------------------------------------------------------------
@@ -142,34 +156,36 @@ wire_capture: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.Con
 # OpenAI-compatible chat-completion chunks (OpenAI SDK events, OpenRouter and Kimi SSE
 # `data:` payloads) are parsed into these models once, at the wire boundary.
 
+
 class _OAUsage(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    prompt_tokens: Optional[int] = 0
-    completion_tokens: Optional[int] = 0
-    total_tokens: Optional[int] = 0
-    total_cost: Any = None          # AIRouter: cost of the call in USD
-    cost: Any = None                # OpenRouter: same
+    prompt_tokens: int | None = 0
+    completion_tokens: int | None = 0
+    total_tokens: int | None = 0
+    total_cost: Any = None  # AIRouter: cost of the call in USD
+    cost: Any = None  # OpenRouter: same
 
 
 class _OADelta(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    content: Optional[str] = None            # may be null (role-only / reasoning chunks)
+    content: str | None = None  # may be null (role-only / reasoning chunks)
 
 
 class _OAChoice(BaseModel):
     model_config = ConfigDict(extra="ignore")
     delta: _OADelta = Field(default_factory=_OADelta)
-    finish_reason: Optional[str] = None
+    finish_reason: str | None = None
 
 
 class _OAChunk(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    choices: list[_OAChoice] = Field(default_factory=list)   # empty on the usage-only chunk
-    usage: Optional[_OAUsage] = None
+    choices: list[_OAChoice] = Field(default_factory=list)  # empty on the usage-only chunk
+    usage: _OAUsage | None = None
 
 
 class _StreamError(BaseModel):
     """`data: {"error": {...}}` sent by gateways in the middle of a stream."""
+
     model_config = ConfigDict(extra="ignore")
     error: Any = None
 
@@ -177,12 +193,17 @@ class _StreamError(BaseModel):
 @dataclass
 class _RawEvent:
     """Normalized upstream event: some new text and/or a finish reason and/or usage."""
+
     text: str = ""
-    finish_reason: Optional[str] = None
-    usage: Optional[LLMUsage] = None
+    finish_reason: str | None = None
+    usage: LLMUsage | None = None
 
 
 _STREAM_END = object()
+
+HTTP_BAD_REQUEST = 400
+HTTP_SERVER_ERROR = 500
+HTTP_TOO_MANY_REQUESTS = 429
 
 
 async def _aclose_quietly(it: Any) -> None:
@@ -191,25 +212,26 @@ async def _aclose_quietly(it: Any) -> None:
         return
     try:
         await close()
-    except Exception as exc:                      # never mask the real error
+    except Exception as exc:  # noqa: BLE001 - never mask the real error
         logger.debug("stream close failed: {}", exc)
 
 
-def _usage_from(u: Optional[_OAUsage]) -> Optional[LLMUsage]:
+def _usage_from(u: _OAUsage | None) -> LLMUsage | None:
     if u is None:
         return None
-    return LLMUsage(prompt_tokens=u.prompt_tokens or 0,
-                    completion_tokens=u.completion_tokens or 0,
-                    total_tokens=u.total_tokens or 0,
-                    provider_cost_usd=as_cost(u.total_cost if u.total_cost is not None else u.cost))
+    return LLMUsage(
+        prompt_tokens=u.prompt_tokens or 0,
+        completion_tokens=u.completion_tokens or 0,
+        total_tokens=u.total_tokens or 0,
+        provider_cost_usd=as_cost(u.total_cost if u.total_cost is not None else u.cost),
+    )
 
 
 def _events_from_oa_chunk(chunk: _OAChunk) -> list[_RawEvent]:
     events: list[_RawEvent] = []
     for choice in chunk.choices[:1]:
         if choice.delta.content or choice.finish_reason:
-            events.append(_RawEvent(text=choice.delta.content or "",
-                                    finish_reason=choice.finish_reason))
+            events.append(_RawEvent(text=choice.delta.content or "", finish_reason=choice.finish_reason))
     if chunk.usage is not None:
         events.append(_RawEvent(usage=_usage_from(chunk.usage)))
     return events
@@ -236,8 +258,11 @@ def _is_transient(exc: Exception) -> bool:
     if any(
         kw in name
         for kw in (
-            "ratelimit", "timeout", "connection",
-            "unavailable", "servererror",
+            "ratelimit",
+            "timeout",
+            "connection",
+            "unavailable",
+            "servererror",
         )
     ):
         return True
@@ -257,6 +282,7 @@ def _truncate_for_log(text: str, limit: int = 500) -> str:
 # Retry helper (module-level, reused by every provider)
 # ---------------------------------------------------------------------------
 
+
 async def _retry_with_backoff(
     fn: Callable[[], Awaitable[Any]],
     *,
@@ -265,7 +291,7 @@ async def _retry_with_backoff(
     max_attempts: int = 3,
     base_delay: float = 1.0,
     max_delay: float = 30.0,
-    on_attempt: Optional[Callable[[int], None]] = None,
+    on_attempt: Callable[[int], None] | None = None,
 ) -> Any:
     """
     Call `await fn()` with exponential backoff + jitter on transient failures.
@@ -284,7 +310,7 @@ async def _retry_with_backoff(
     Non-transient failures raise immediately — retrying a 401 or a 400
     only delays surfacing the real error and burns API quota.
     """
-    last_exc: Optional[Exception] = None
+    last_exc: Exception | None = None
 
     for attempt in range(1, max_attempts + 1):
         if on_attempt is not None:
@@ -306,9 +332,13 @@ async def _retry_with_backoff(
             delay *= 0.5 + random.random()
 
             logger.warning(
-                "{} {} transient failure (attempt {}/{}), "
-                "retrying in {:.1f}s: {}",
-                provider, operation, attempt, max_attempts, delay, exc,
+                "{} {} transient failure (attempt {}/{}), retrying in {:.1f}s: {}",
+                provider,
+                operation,
+                attempt,
+                max_attempts,
+                delay,
+                exc,
             )
             await asyncio.sleep(delay)
 
@@ -320,6 +350,7 @@ async def _retry_with_backoff(
 # Base provider
 # ---------------------------------------------------------------------------
 
+
 class LLMProvider(ABC):
     """Abstract interface implemented by every LLM provider."""
 
@@ -329,10 +360,10 @@ class LLMProvider(ABC):
     requires_api_key: bool = True
 
     # Set by LLMRouter. Without them tokens are still traced, cost is just not computed/recorded.
-    price_book: Optional[PriceBook] = None
-    cost_tracker: Optional[CostTracker] = None
+    price_book: PriceBook | None = None
+    cost_tracker: CostTracker | None = None
 
-    def __init__(self, config: LLMProviderConfig):
+    def __init__(self, config: LLMProviderConfig) -> None:
         self.config = config
         self.api_key = config.api_key
         self.model = config.model_name or self.default_model
@@ -360,7 +391,7 @@ class LLMProvider(ABC):
         # Health-check result cache. A `/health` endpoint hitting this
         # on every probe would burn API quota at 86k calls/day at 1 Hz.
         self._health_cached_at: float = 0.0
-        self._health_cached_ok: Optional[bool] = None
+        self._health_cached_ok: bool | None = None
 
     # ------------------------------------------------------------------
     # Abstract surface
@@ -368,12 +399,10 @@ class LLMProvider(ABC):
 
     @property
     @abstractmethod
-    def default_model(self) -> str:
-        ...
+    def default_model(self) -> str: ...
 
     @abstractmethod
-    async def generate(self, request: LLMRequest) -> LLMResponse:
-        ...
+    async def generate(self, request: LLMRequest) -> LLMResponse: ...
 
     async def stream(self, request: LLMRequest) -> AsyncIterator[LLMStreamChunk]:
         """Stream the completion as incremental chunks.
@@ -390,14 +419,13 @@ class LLMProvider(ABC):
             usage=response.usage,
         )
 
-
     async def complete(
         self,
         prompt: str,
         *,
         temperature: float = 0.7,
-        max_tokens: Optional[int] = None,
-        system: Optional[str] = None,
+        max_tokens: int | None = None,
+        system: str | None = None,
         **extra: Any,
     ) -> str:
         """
@@ -418,12 +446,14 @@ class LLMProvider(ABC):
             messages.append(LLMMessage(role="system", content=system))
         messages.append(LLMMessage(role="user", content=prompt))
 
-        response = await self.generate(LLMRequest(
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            extra=extra or {},
-        ))
+        response = await self.generate(
+            LLMRequest(
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                extra=extra or {},
+            )
+        )
         return response.content
 
     # ------------------------------------------------------------------
@@ -434,9 +464,7 @@ class LLMProvider(ABC):
         """Fail locally with a clear message instead of shipping an
         empty `messages` list to the provider and getting a cryptic 400."""
         if not request.messages:
-            raise LLMConfigurationError(
-                f"[{self.name}] LLMRequest.messages must not be empty"
-            )
+            raise LLMConfigurationError(f"[{self.name}] LLMRequest.messages must not be empty")
 
     async def _call_with_retry(
         self,
@@ -490,16 +518,20 @@ class LLMProvider(ABC):
         try:
             raw, first = await self._call_with_retry(_attempt, operation=operation)
         except Exception as exc:
-            self._trace_llm(model=model, prompt=prompt, error=str(exc),
-                            duration_ms=(time.perf_counter() - t0) * 1000,
-                            retries=self._retries_so_far)
+            self._trace_llm(
+                model=model,
+                prompt=prompt,
+                error=str(exc),
+                duration_ms=(time.perf_counter() - t0) * 1000,
+                retries=self._retries_so_far,
+            )
             raise LLMProviderError(f"{label} request failed: {exc}") from exc
 
         retries = self._retries_so_far
         text_parts: list[str] = []
-        finish_reason: Optional[str] = None
-        usage: Optional[LLMUsage] = None
-        ttft_ms: Optional[float] = None
+        finish_reason: str | None = None
+        usage: LLMUsage | None = None
+        ttft_ms: float | None = None
         completed = False
         try:
             event: Any = first
@@ -517,22 +549,33 @@ class LLMProvider(ABC):
                     event = await raw.__anext__()
                 except StopAsyncIteration:
                     event = _STREAM_END
-                except Exception as exc:          # mid-stream: surface, never replay
-                    self._trace_llm(model=model, prompt=prompt,
-                                    response="".join(text_parts), error=str(exc),
-                                    duration_ms=(time.perf_counter() - t0) * 1000,
-                                    retries=retries, ttft_ms=ttft_ms)
+                except Exception as exc:  # mid-stream: surface, never replay
+                    self._trace_llm(
+                        model=model,
+                        prompt=prompt,
+                        response="".join(text_parts),
+                        error=str(exc),
+                        duration_ms=(time.perf_counter() - t0) * 1000,
+                        retries=retries,
+                        ttft_ms=ttft_ms,
+                    )
                     raise LLMProviderError(f"{label} stream failed: {exc}") from exc
             completed = True
             finish_reason = finish_reason or "stop"
-            self._trace_llm(model=model, prompt=prompt, response="".join(text_parts),
-                            usage=usage, duration_ms=(time.perf_counter() - t0) * 1000,
-                            finish_reason=finish_reason, retries=retries, ttft_ms=ttft_ms)
+            self._trace_llm(
+                model=model,
+                prompt=prompt,
+                response="".join(text_parts),
+                usage=usage,
+                duration_ms=(time.perf_counter() - t0) * 1000,
+                finish_reason=finish_reason,
+                retries=retries,
+                ttft_ms=ttft_ms,
+            )
             yield LLMStreamChunk(delta="", finish_reason=finish_reason, usage=usage)
         finally:
             if not completed:
-                logger.debug("{} stream closed early after {} chars", label,
-                             sum(len(p) for p in text_parts))
+                logger.debug("{} stream closed early after {} chars", label, sum(len(p) for p in text_parts))
             await _aclose_quietly(raw)
 
     @property
@@ -541,7 +584,7 @@ class LLMProvider(ABC):
         return max(0, self._last_attempts - 1)
 
     def _model_for_request(self, request: LLMRequest) -> LLMModel:
-        return request.model or self.model
+        return request.model or cast(LLMModel, self.model)
 
     async def health_check(
         self,
@@ -555,19 +598,18 @@ class LLMProvider(ABC):
         provider-specific check (e.g. a models-list endpoint).
         """
         now = time.time()
-        if (
-            self._health_cached_ok is not None
-            and (now - self._health_cached_at) < cache_ttl
-        ):
+        if self._health_cached_ok is not None and (now - self._health_cached_at) < cache_ttl:
             return self._health_cached_ok
 
         try:
-            await self.generate(LLMRequest(
-                messages=[LLMMessage(role="user", content="ping")],
-                max_tokens=1,
-            ))
+            await self.generate(
+                LLMRequest(
+                    messages=[LLMMessage(role="user", content="ping")],
+                    max_tokens=1,
+                )
+            )
             ok = True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - any failure means unhealthy
             logger.debug("{} health check failed: {}", self.name, exc)
             ok = False
 
@@ -598,16 +640,16 @@ class LLMProvider(ABC):
         *,
         model: LLMModel,
         prompt: str,
-        response: Optional[str] = None,
-        usage: Optional[LLMUsage] = None,
-        error: Optional[str] = None,
-        duration_ms: Optional[float] = None,
-        finish_reason: Optional[str] = None,
-        retries: Optional[int] = None,
-        ttft_ms: Optional[float] = None,
+        response: str | None = None,
+        usage: LLMUsage | None = None,
+        error: str | None = None,
+        duration_ms: float | None = None,
+        finish_reason: str | None = None,
+        retries: int | None = None,
+        ttft_ms: float | None = None,
     ) -> None:
         tracer = get_tracer()
-        extra: Dict[str, Any] = {}
+        extra: dict[str, Any] = {}
         if usage is not None:
             self._account(model, usage)
             extra["usage"] = {
@@ -622,13 +664,14 @@ class LLMProvider(ABC):
                 # can raise the limit before users see cut-off replies.
                 logger.warning(
                     "{} response truncated by max_tokens (model={})",
-                    self.name, model,
+                    self.name,
+                    model,
                 )
         # `retries=0` is meaningful (a first-try success) — record it
         # when the value is available rather than only on >0.
         if retries is not None:
             extra["retries"] = retries
-        if ttft_ms is not None:                  # streaming: time to first token
+        if ttft_ms is not None:  # streaming: time to first token
             extra["ttft_ms"] = round(ttft_ms, 1)
 
         tracer.log_llm_call(
@@ -668,11 +711,17 @@ class LLMProvider(ABC):
             usage.recorded = True
             if self.cost_tracker is not None:
                 self.cost_tracker.record(
-                    provider=self.name, model=model, prompt_tokens=usage.prompt_tokens,
-                    completion_tokens=usage.completion_tokens, total_tokens=usage.total_tokens,
-                    cost_usd=usage.cost_usd, cost_source=usage.cost_source, breakdown=usage.breakdown,
-                    trace_id=current_trace_id())
-        except Exception as exc:
+                    provider=self.name,
+                    model=model,
+                    prompt_tokens=usage.prompt_tokens,
+                    completion_tokens=usage.completion_tokens,
+                    total_tokens=usage.total_tokens,
+                    cost_usd=usage.cost_usd,
+                    cost_source=usage.cost_source,
+                    breakdown=usage.breakdown,
+                    trace_id=current_trace_id(),
+                )
+        except Exception as exc:  # noqa: BLE001 - accounting must never fail a call
             logger.warning("LLM cost accounting failed: {}", exc)
 
 
@@ -680,26 +729,29 @@ class LLMProvider(ABC):
 # OpenAI
 # ---------------------------------------------------------------------------
 
+
 class OpenAIProvider(LLMProvider):
     name = LLMProviderName.OPENAI
 
-    def __init__(self, config: LLMProviderConfig):
+    def __init__(self, config: LLMProviderConfig) -> None:
         super().__init__(config)
         # Lazily-created client. One per provider instance so the
         # underlying connection pool is reused across requests —
         # creating a fresh AsyncOpenAI per call added a TLS handshake
         # for every plan-decompose, every chat-reply, every health check.
-        self._client = None
+        self._client: Any = None
 
     @property
     def default_model(self) -> str:
         return "gpt-4o-mini"
 
-    def _get_client(self):
+    def _get_client(self) -> Any:
         if self._client is None:
             from openai import AsyncOpenAI
+
             self._client = AsyncOpenAI(
-                api_key=self.api_key, timeout=self.timeout,
+                api_key=self.api_key,
+                timeout=self.timeout,
             )
         return self._client
 
@@ -710,10 +762,10 @@ class OpenAIProvider(LLMProvider):
             except AttributeError:
                 # Older `openai` SDK versions expose `close` only as sync
                 try:
-                    self._client.close()  # type: ignore[attr-defined]
-                except Exception:
-                    pass
-            except Exception as exc:
+                    self._client.close()
+                except Exception as exc:  # noqa: BLE001 - closing a client must never raise
+                    logger.debug("OpenAI client sync close failed: {}", exc)
+            except Exception as exc:  # noqa: BLE001 - closing a client must never raise
                 logger.debug("OpenAI client close failed: {}", exc)
             self._client = None
 
@@ -723,10 +775,7 @@ class OpenAIProvider(LLMProvider):
         try:
             from openai import AsyncOpenAI  # noqa: F401  (import check only)
         except ImportError as exc:
-            raise LLMProviderError(
-                "OpenAI package is not installed. "
-                "Install it with: pip install openai"
-            ) from exc
+            raise LLMProviderError("OpenAI package is not installed. Install it with: pip install openai") from exc
 
         client = self._get_client()
         model = self._model_for_request(request)
@@ -739,26 +788,23 @@ class OpenAIProvider(LLMProvider):
             response = await self._call_with_retry(
                 lambda: client.chat.completions.create(
                     model=_model_id(model),
-                    messages=[
-                        _oa_message(m)
-                        for m in request.messages
-                    ], # type: ignore
+                    messages=[_oa_message(m) for m in request.messages],
                     temperature=request.temperature,
                     max_tokens=request.max_tokens,
                     **_extra_kwargs(request),
-                ), # type: ignore
+                ),
                 operation="chat.completions",
             )
         except Exception as exc:
             duration_ms = (time.perf_counter() - t0) * 1000
             self._trace_llm(
-                model=model, prompt=prompt,
-                error=str(exc), duration_ms=duration_ms,
+                model=model,
+                prompt=prompt,
+                error=str(exc),
+                duration_ms=duration_ms,
                 retries=self._retries_so_far,
             )
-            raise LLMProviderError(
-                f"OpenAI request failed: {exc}"
-            ) from exc
+            raise LLMProviderError(f"OpenAI request failed: {exc}") from exc
 
         duration_ms = (time.perf_counter() - t0) * 1000
         choice = response.choices[0]
@@ -773,8 +819,10 @@ class OpenAIProvider(LLMProvider):
 
         content = (choice.message.content or "") if choice.message else ""
         self._trace_llm(
-            model=model, prompt=prompt,
-            response=content, usage=usage,
+            model=model,
+            prompt=prompt,
+            response=content,
+            usage=usage,
             duration_ms=duration_ms,
             finish_reason=choice.finish_reason,
             retries=self._retries_so_far,
@@ -789,15 +837,12 @@ class OpenAIProvider(LLMProvider):
             metadata={"id": response.id},
         )
 
-
     async def stream(self, request: LLMRequest) -> AsyncIterator[LLMStreamChunk]:
         self._validate_request(request)
         try:
             from openai import AsyncOpenAI  # noqa: F401  (import check only)
         except ImportError as exc:
-            raise LLMProviderError(
-                "OpenAI package is not installed. Install it with: pip install openai"
-            ) from exc
+            raise LLMProviderError("OpenAI package is not installed. Install it with: pip install openai") from exc
 
         client = self._get_client()
         model = self._model_for_request(request)
@@ -805,14 +850,17 @@ class OpenAIProvider(LLMProvider):
         extra = _extra_kwargs(request)
 
         async def _raw() -> AsyncIterator[_RawEvent]:
-            kwargs: Dict[str, Any] = dict(
-                model=_model_id(model), messages=messages, temperature=request.temperature,
-                max_tokens=request.max_tokens, stream=True, **extra,
+            kwargs: dict[str, Any] = dict(
+                model=_model_id(model),
+                messages=messages,
+                temperature=request.temperature,
+                max_tokens=request.max_tokens,
+                stream=True,
+                **extra,
             )
             try:
-                sdk_stream = await client.chat.completions.create(
-                    stream_options={"include_usage": True}, **kwargs)
-            except TypeError:                      # SDK/endpoint without stream_options
+                sdk_stream = await client.chat.completions.create(stream_options={"include_usage": True}, **kwargs)
+            except TypeError:  # SDK/endpoint without stream_options
                 sdk_stream = await client.chat.completions.create(**kwargs)
             try:
                 async for ev in sdk_stream:
@@ -826,8 +874,11 @@ class OpenAIProvider(LLMProvider):
                         await res
 
         async for chunk in self._stream_events(
-            model=model, prompt=self._prompt_for_trace(request), label="OpenAI",
-            open_raw=_raw, operation="chat.completions.stream",
+            model=model,
+            prompt=self._prompt_for_trace(request),
+            label="OpenAI",
+            open_raw=_raw,
+            operation="chat.completions.stream",
         ):
             yield chunk
 
@@ -836,20 +887,22 @@ class OpenAIProvider(LLMProvider):
 # Gemini
 # ---------------------------------------------------------------------------
 
+
 class GeminiProvider(LLMProvider):
     name = LLMProviderName.GEMINI
 
-    def __init__(self, config: LLMProviderConfig):
+    def __init__(self, config: LLMProviderConfig) -> None:
         super().__init__(config)
-        self._client = None
+        self._client: Any = None
 
     @property
     def default_model(self) -> str:
         return "gemini-2.5-flash"
 
-    def _get_client(self):
+    def _get_client(self) -> Any:
         if self._client is None:
             from google import genai
+
             self._client = genai.Client(api_key=self.api_key)
         return self._client
 
@@ -861,7 +914,7 @@ class GeminiProvider(LLMProvider):
                 close = getattr(self._client, "close", None)
                 if callable(close):
                     close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - closing a client must never raise
                 logger.debug("Gemini client close failed: {}", exc)
             self._client = None
 
@@ -892,17 +945,17 @@ class GeminiProvider(LLMProvider):
         if not images:
             return body
         from google.genai import types
+
         return [body, *[types.Part.from_bytes(data=i.data, mime_type=i.media_type) for i in images]]
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
         self._validate_request(request)
 
         try:
-            from google import genai 
+            from google import genai  # noqa: F401 - import check only
         except ImportError as exc:
             raise LLMProviderError(
-                "Google GenAI package is not installed. "
-                "Install it with: pip install google-genai"
+                "Google GenAI package is not installed. Install it with: pip install google-genai"
             ) from exc
 
         model = self._model_for_request(request)
@@ -910,7 +963,7 @@ class GeminiProvider(LLMProvider):
         system_text, body = self._split_system_and_body(request.messages)
         trace_prompt = self._prompt_for_trace(request)
 
-        config: Dict[str, Any] = {"temperature": request.temperature}
+        config: dict[str, Any] = {"temperature": request.temperature}
         if request.max_tokens is not None:
             config["max_output_tokens"] = request.max_tokens
         if system_text:
@@ -936,13 +989,13 @@ class GeminiProvider(LLMProvider):
         except Exception as exc:
             duration_ms = (time.perf_counter() - t0) * 1000
             self._trace_llm(
-                model=model, prompt=trace_prompt,
-                error=str(exc), duration_ms=duration_ms,
+                model=model,
+                prompt=trace_prompt,
+                error=str(exc),
+                duration_ms=duration_ms,
                 retries=self._retries_so_far,
             )
-            raise LLMProviderError(
-                f"Gemini request failed: {exc}"
-            ) from exc
+            raise LLMProviderError(f"Gemini request failed: {exc}") from exc
 
         duration_ms = (time.perf_counter() - t0) * 1000
         content = response.text or ""
@@ -955,9 +1008,7 @@ class GeminiProvider(LLMProvider):
         if um is not None:
             usage = LLMUsage(
                 prompt_tokens=getattr(um, "prompt_token_count", 0) or 0,
-                completion_tokens=(
-                    getattr(um, "candidates_token_count", 0) or 0
-                ),
+                completion_tokens=(getattr(um, "candidates_token_count", 0) or 0),
                 total_tokens=getattr(um, "total_token_count", 0) or 0,
             )
 
@@ -966,8 +1017,10 @@ class GeminiProvider(LLMProvider):
             finish_reason = str(finish_reason)
 
         self._trace_llm(
-            model=model, prompt=trace_prompt,
-            response=content, usage=usage,
+            model=model,
+            prompt=trace_prompt,
+            response=content,
+            usage=usage,
             duration_ms=duration_ms,
             finish_reason=finish_reason,
             retries=self._retries_so_far,
@@ -982,9 +1035,8 @@ class GeminiProvider(LLMProvider):
             metadata={},
         )
 
-
     @staticmethod
-    def _gemini_finish_reason(reason: Any) -> Optional[str]:
+    def _gemini_finish_reason(reason: Any) -> str | None:
         if reason is None:
             return None
         name = str(getattr(reason, "name", None) or reason).rsplit(".", 1)[-1].upper()
@@ -1002,7 +1054,7 @@ class GeminiProvider(LLMProvider):
         model = self._model_for_request(request)
         client = self._get_client()
         system_text, body = self._split_system_and_body(request.messages)
-        config: Dict[str, Any] = {"temperature": request.temperature}
+        config: dict[str, Any] = {"temperature": request.temperature}
         if request.max_tokens is not None:
             config["max_output_tokens"] = request.max_tokens
         if system_text:
@@ -1011,29 +1063,38 @@ class GeminiProvider(LLMProvider):
 
         async def _raw() -> AsyncIterator[_RawEvent]:
             sdk_stream = await client.aio.models.generate_content_stream(
-                model=_model_id(model), contents=self._contents(body, request.messages), config=config,   # the SDK accepts a plain config mapping
+                model=_model_id(model),
+                contents=self._contents(body, request.messages),
+                config=config,  # the SDK accepts a plain config mapping
             )
             try:
                 async for ev in sdk_stream:
                     candidates = getattr(ev, "candidates", None) or []
                     text = (ev.text or "") if candidates else ""
-                    finish = self._gemini_finish_reason(
-                        getattr(candidates[0], "finish_reason", None)) if candidates else None
+                    finish = (
+                        self._gemini_finish_reason(getattr(candidates[0], "finish_reason", None))
+                        if candidates
+                        else None
+                    )
                     um = getattr(ev, "usage_metadata", None)
                     usage = None
                     if um is not None and getattr(um, "total_token_count", None):
                         usage = LLMUsage(
                             prompt_tokens=getattr(um, "prompt_token_count", 0) or 0,
                             completion_tokens=getattr(um, "candidates_token_count", 0) or 0,
-                            total_tokens=getattr(um, "total_token_count", 0) or 0)
+                            total_tokens=getattr(um, "total_token_count", 0) or 0,
+                        )
                     if text or finish or usage:
                         yield _RawEvent(text=text, finish_reason=finish, usage=usage)
             finally:
                 await _aclose_quietly(sdk_stream)
 
         async for chunk in self._stream_events(
-            model=model, prompt=self._prompt_for_trace(request), label="Gemini",
-            open_raw=_raw, operation="models.generate_content_stream",
+            model=model,
+            prompt=self._prompt_for_trace(request),
+            label="Gemini",
+            open_raw=_raw,
+            operation="models.generate_content_stream",
         ):
             yield chunk
 
@@ -1042,22 +1103,24 @@ class GeminiProvider(LLMProvider):
 # OpenRouter
 # ---------------------------------------------------------------------------
 
-def _sse_events(http: Any, endpoint: str, headers: Dict[str, str], payload: Dict[str, Any],
-                label: str) -> AsyncIterator[_RawEvent]:
+
+def _sse_events(
+    http: Any, endpoint: str, headers: dict[str, str], payload: dict[str, Any], label: str
+) -> AsyncIterator[_RawEvent]:
     """Open an OpenAI-compatible SSE completion and yield normalized events.
 
     Handles comment/keep-alive lines (`: ...`), blank lines, `[DONE]`, null deltas and
     in-band `{"error": ...}` payloads. The HTTP response is closed when this generator is
     closed (consumer cancelled) or exhausted.
     """
+
     async def _gen() -> AsyncIterator[_RawEvent]:
         async with http.stream("POST", endpoint, headers=headers, json=payload) as r:
-            if r.status_code >= 400:
+            if r.status_code >= HTTP_BAD_REQUEST:
                 body = _truncate_for_log((await r.aread()).decode("utf-8", "replace"))
-                if r.status_code >= 500 or r.status_code == 429:
+                if r.status_code >= HTTP_SERVER_ERROR or r.status_code == HTTP_TOO_MANY_REQUESTS:
                     raise LLMProviderError(f"{label} HTTP {r.status_code}: {body}")
-                raise LLMProviderError(
-                    f"{label} HTTP {r.status_code} (invalid request or auth): {body}")
+                raise LLMProviderError(f"{label} HTTP {r.status_code} (invalid request or auth): {body}")
             async for line in r.aiter_lines():
                 line = line.strip()
                 if not line or line.startswith(":") or not line.startswith("data:"):
@@ -1075,23 +1138,24 @@ def _sse_events(http: Any, endpoint: str, headers: Dict[str, str], payload: Dict
                     raise LLMProviderError(f"{label} stream error: {err.error}")
                 for out in _events_from_oa_chunk(chunk):
                     yield out
+
     return _gen()
 
 
 class OpenRouterProvider(LLMProvider):
     name = LLMProviderName.OPENROUTER
     _endpoint = "https://openrouter.ai/api/v1/chat/completions"
-    _label = "OpenRouter"      # shown in errors/logs; OpenAI-compatible subclasses override it
+    _label = "OpenRouter"  # shown in errors/logs; OpenAI-compatible subclasses override it
 
-    def __init__(self, config: LLMProviderConfig):
+    def __init__(self, config: LLMProviderConfig) -> None:
         super().__init__(config)
-        self._http = None
+        self._http: Any = None
 
     @property
     def default_model(self) -> str:
         return "openai/gpt-4o-mini"
 
-    def _headers(self, accept: Optional[str] = None) -> Dict[str, str]:
+    def _headers(self, accept: str | None = None) -> dict[str, str]:
         """Request headers; `Authorization` is sent only when there is a key (local servers have none)."""
         headers = {"Content-Type": "application/json"}
         if self.api_key:
@@ -1100,15 +1164,16 @@ class OpenRouterProvider(LLMProvider):
             headers["Accept"] = accept
         return headers
 
-    def _provider_payload(self) -> Dict[str, Any]:
+    def _provider_payload(self) -> dict[str, Any]:
         """Fields this provider adds to every request body (a request's own `extra` still wins)."""
         return {}
 
-    def _get_http(self):
+    def _get_http(self) -> Any:
         """Lazy-init httpx client so the connection pool (and its TLS
         handshake) is reused across calls."""
         if self._http is None:
             import httpx
+
             self._http = httpx.AsyncClient(timeout=self.timeout)
         return self._http
 
@@ -1116,7 +1181,7 @@ class OpenRouterProvider(LLMProvider):
         if self._http is not None:
             try:
                 await self._http.aclose()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - closing a client must never raise
                 logger.debug("{} client close failed: {}", self._label, exc)
             self._http = None
 
@@ -1126,9 +1191,7 @@ class OpenRouterProvider(LLMProvider):
         try:
             import httpx  # noqa: F401
         except ImportError as exc:
-            raise LLMProviderError(
-                f"httpx is required for {self._label}."
-            ) from exc
+            raise LLMProviderError(f"httpx is required for {self._label}.") from exc
 
         model = self._model_for_request(request)
         prompt = self._prompt_for_trace(request)
@@ -1137,10 +1200,7 @@ class OpenRouterProvider(LLMProvider):
         headers = self._headers()
         payload = {
             "model": _model_id(model),
-            "messages": [
-                _oa_message(m)
-                for m in request.messages
-            ],
+            "messages": [_oa_message(m) for m in request.messages],
             "temperature": request.temperature,
         }
         if request.max_tokens is not None:
@@ -1153,43 +1213,41 @@ class OpenRouterProvider(LLMProvider):
 
         self._trace_llm(model=model, prompt=prompt)
 
-        async def _call():
+        async def _call() -> Any:
             r = await http.post(
-                self._endpoint, headers=headers, json=payload,
+                self._endpoint,
+                headers=headers,
+                json=payload,
             )
             # Capture the body — `raise_for_status()` produces messages
             # like "Client error '400 Bad Request'" with no explanation
             # of *which* parameter was wrong. The body carries it.
-            if r.status_code >= 400:
+            if r.status_code >= HTTP_BAD_REQUEST:
                 body = _truncate_for_log(r.text)
-                if r.status_code >= 500 or r.status_code == 429:
+                if r.status_code >= HTTP_SERVER_ERROR or r.status_code == HTTP_TOO_MANY_REQUESTS:
                     # Transient — retry helper will handle it
-                    raise LLMProviderError(
-                        f"{self._label} HTTP {r.status_code}: {body}"
-                    )
+                    raise LLMProviderError(f"{self._label} HTTP {r.status_code}: {body}")
                 # Permanent — raise with a distinguishing marker so
                 # `_is_transient` doesn't retry a 400.
-                raise LLMProviderError(
-                    f"{self._label} HTTP {r.status_code} "
-                    f"(invalid request or auth): {body}"
-                )
+                raise LLMProviderError(f"{self._label} HTTP {r.status_code} (invalid request or auth): {body}")
             return r
 
         t0 = time.perf_counter()
         try:
             response = await self._call_with_retry(
-                _call, operation="chat.completions",
+                _call,
+                operation="chat.completions",
             )
         except Exception as exc:
             duration_ms = (time.perf_counter() - t0) * 1000
             self._trace_llm(
-                model=model, prompt=prompt,
-                error=str(exc), duration_ms=duration_ms,
+                model=model,
+                prompt=prompt,
+                error=str(exc),
+                duration_ms=duration_ms,
                 retries=self._retries_so_far,
             )
-            raise LLMProviderError(
-                f"{self._label} request failed: {exc}"
-            ) from exc
+            raise LLMProviderError(f"{self._label} request failed: {exc}") from exc
 
         duration_ms = (time.perf_counter() - t0) * 1000
         data = response.json()
@@ -1218,13 +1276,17 @@ class OpenRouterProvider(LLMProvider):
                 "{} returned null content "
                 "(model={}, finish_reason={}). Increase max_tokens "
                 "or use a non-reasoning model.",
-                self._label, model, finish_reason,
+                self._label,
+                model,
+                finish_reason,
             )
             raw_content = ""
 
         self._trace_llm(
-            model=model, prompt=prompt,
-            response=raw_content, usage=usage,
+            model=model,
+            prompt=prompt,
+            response=raw_content,
+            usage=usage,
             duration_ms=duration_ms,
             finish_reason=finish_reason,
             retries=self._retries_so_far,
@@ -1236,7 +1298,10 @@ class OpenRouterProvider(LLMProvider):
         # store, where it's expected and queryable.
         logger.debug(
             "{} response: model={} finish_reason={} length={}",
-            self._label, model, finish_reason, len(raw_content),
+            self._label,
+            model,
+            finish_reason,
+            len(raw_content),
         )
 
         return LLMResponse(
@@ -1258,7 +1323,7 @@ class OpenRouterProvider(LLMProvider):
         model = self._model_for_request(request)
         http = self._get_http()
         headers = self._headers(accept="text/event-stream")
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": _model_id(model),
             "messages": [_oa_message(m) for m in request.messages],
             "temperature": request.temperature,
@@ -1271,7 +1336,9 @@ class OpenRouterProvider(LLMProvider):
         payload.update(_extra_kwargs(request))
 
         async for chunk in self._stream_events(
-            model=model, prompt=self._prompt_for_trace(request), label=self._label,
+            model=model,
+            prompt=self._prompt_for_trace(request),
+            label=self._label,
             open_raw=lambda: _sse_events(http, self._endpoint, headers, payload, self._label),
             operation="chat.completions.stream",
         ):
@@ -1286,11 +1353,12 @@ class AIRouterProvider(OpenRouterProvider):
     `google/gemini-3-flash`); the catalog changes, so none are hardcoded. `llm_provider.base_url`
     overrides the API base (default https://api.airouter.in/v1).
     """
+
     name = LLMProviderName.AIROUTER
     _label = "AIRouter"
     DEFAULT_BASE_URL = "https://api.airouter.in/v1"
 
-    def __init__(self, config: LLMProviderConfig):
+    def __init__(self, config: LLMProviderConfig) -> None:
         super().__init__(config)
         base = (getattr(config, "base_url", None) or self.DEFAULT_BASE_URL).rstrip("/")
         self._endpoint = f"{base}/chat/completions"
@@ -1310,17 +1378,18 @@ class LocalProvider(OpenRouterProvider):
     (`vllm serve <name>` / `ollama list`). A key is sent as `Bearer` only if `LLM_PROVIDER__API_KEY` is set
     (vLLM `--api-key`). `llm_provider.thinking` (default off) is sent as `chat_template_kwargs.enable_thinking`.
     """
+
     name = LLMProviderName.LOCAL
     _label = "Local LLM"
     requires_api_key = False
     DEFAULT_BASE_URL = "http://localhost:8001/v1"
 
-    def __init__(self, config: LLMProviderConfig):
+    def __init__(self, config: LLMProviderConfig) -> None:
         super().__init__(config)
         base = (getattr(config, "base_url", None) or self.DEFAULT_BASE_URL).rstrip("/")
         self._endpoint = f"{base}/chat/completions"
 
-    def _provider_payload(self) -> Dict[str, Any]:
+    def _provider_payload(self) -> dict[str, Any]:
         # Qwen3-style models think by default; `llm_provider.thinking` (Settings) turns it on or off per request.
         # Servers that do not know the key ignore it.
         return {"chat_template_kwargs": {"enable_thinking": bool(getattr(self.config, "thinking", False))}}
@@ -1334,21 +1403,23 @@ class LocalProvider(OpenRouterProvider):
 # Kimi / Moonshot
 # ---------------------------------------------------------------------------
 
+
 class KimiProvider(LLMProvider):
     name = LLMProviderName.KIMI
     _endpoint = "https://api.moonshot.ai/v1/chat/completions"
 
-    def __init__(self, config: LLMProviderConfig):
+    def __init__(self, config: LLMProviderConfig) -> None:
         super().__init__(config)
-        self._http = None
+        self._http: Any = None
 
     @property
     def default_model(self) -> str:
         return "moonshot-v1-8k"
 
-    def _get_http(self):
+    def _get_http(self) -> Any:
         if self._http is None:
             import httpx
+
             self._http = httpx.AsyncClient(timeout=self.timeout)
         return self._http
 
@@ -1356,7 +1427,7 @@ class KimiProvider(LLMProvider):
         if self._http is not None:
             try:
                 await self._http.aclose()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - closing a client must never raise
                 logger.debug("Kimi client close failed: {}", exc)
             self._http = None
 
@@ -1366,9 +1437,7 @@ class KimiProvider(LLMProvider):
         try:
             import httpx  # noqa: F401
         except ImportError as exc:
-            raise LLMProviderError(
-                "httpx is required for Kimi."
-            ) from exc
+            raise LLMProviderError("httpx is required for Kimi.") from exc
 
         model = self._model_for_request(request)
         prompt = self._prompt_for_trace(request)
@@ -1380,10 +1449,7 @@ class KimiProvider(LLMProvider):
         }
         payload = {
             "model": model,
-            "messages": [
-                _oa_message(m)
-                for m in request.messages
-            ],
+            "messages": [_oa_message(m) for m in request.messages],
             "temperature": request.temperature,
         }
         if request.max_tokens is not None:
@@ -1392,37 +1458,35 @@ class KimiProvider(LLMProvider):
 
         self._trace_llm(model=model, prompt=prompt)
 
-        async def _call():
+        async def _call() -> Any:
             r = await http.post(
-                self._endpoint, headers=headers, json=payload,
+                self._endpoint,
+                headers=headers,
+                json=payload,
             )
-            if r.status_code >= 400:
+            if r.status_code >= HTTP_BAD_REQUEST:
                 body = _truncate_for_log(r.text)
-                if r.status_code >= 500 or r.status_code == 429:
-                    raise LLMProviderError(
-                        f"Kimi HTTP {r.status_code}: {body}"
-                    )
-                raise LLMProviderError(
-                    f"Kimi HTTP {r.status_code} "
-                    f"(invalid request or auth): {body}"
-                )
+                if r.status_code >= HTTP_SERVER_ERROR or r.status_code == HTTP_TOO_MANY_REQUESTS:
+                    raise LLMProviderError(f"Kimi HTTP {r.status_code}: {body}")
+                raise LLMProviderError(f"Kimi HTTP {r.status_code} (invalid request or auth): {body}")
             return r
 
         t0 = time.perf_counter()
         try:
             response = await self._call_with_retry(
-                _call, operation="chat.completions",
+                _call,
+                operation="chat.completions",
             )
         except Exception as exc:
             duration_ms = (time.perf_counter() - t0) * 1000
             self._trace_llm(
-                model=model, prompt=prompt,
-                error=str(exc), duration_ms=duration_ms,
+                model=model,
+                prompt=prompt,
+                error=str(exc),
+                duration_ms=duration_ms,
                 retries=self._retries_so_far,
             )
-            raise LLMProviderError(
-                f"Kimi request failed: {exc}"
-            ) from exc
+            raise LLMProviderError(f"Kimi request failed: {exc}") from exc
 
         duration_ms = (time.perf_counter() - t0) * 1000
         data = response.json()
@@ -1441,25 +1505,29 @@ class KimiProvider(LLMProvider):
         finish_reason = choice.get("finish_reason")
         if raw_content is None:
             logger.warning(
-                "Kimi returned null content "
-                "(model={}, finish_reason={}). Increase max_tokens.",
-                model, finish_reason,
+                "Kimi returned null content (model={}, finish_reason={}). Increase max_tokens.",
+                model,
+                finish_reason,
             )
             raw_content = ""
 
         self._trace_llm(
-            model=model, prompt=prompt,
-            response=raw_content, usage=usage,
+            model=model,
+            prompt=prompt,
+            response=raw_content,
+            usage=usage,
             duration_ms=duration_ms,
             finish_reason=finish_reason,
             retries=self._retries_so_far,
         )
 
         logger.debug(
-            "Kimi response: model={} finish_reason={} length={} "
-            "usage={} request_id={}",
-            model, finish_reason, len(raw_content),
-            usage, data.get("id"),
+            "Kimi response: model={} finish_reason={} length={} usage={} request_id={}",
+            model,
+            finish_reason,
+            len(raw_content),
+            usage,
+            data.get("id"),
         )
 
         return LLMResponse(
@@ -1485,7 +1553,7 @@ class KimiProvider(LLMProvider):
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
         }
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": _model_id(model),
             "messages": [_oa_message(m) for m in request.messages],
             "temperature": request.temperature,
@@ -1497,7 +1565,9 @@ class KimiProvider(LLMProvider):
         payload.update(_extra_kwargs(request))
 
         async for chunk in self._stream_events(
-            model=model, prompt=self._prompt_for_trace(request), label="Kimi",
+            model=model,
+            prompt=self._prompt_for_trace(request),
+            label="Kimi",
             open_raw=lambda: _sse_events(http, self._endpoint, headers, payload, "Kimi"),
             operation="chat.completions.stream",
         ):
@@ -1508,7 +1578,7 @@ class KimiProvider(LLMProvider):
 # Factory
 # ---------------------------------------------------------------------------
 
-LLM_PROVIDER_CLASSES: Dict[LLMProviderName, Type[LLMProvider]] = {
+LLM_PROVIDER_CLASSES: dict[LLMProviderName, type[LLMProvider]] = {
     LLMProviderName.OPENAI: OpenAIProvider,
     LLMProviderName.GEMINI: GeminiProvider,
     LLMProviderName.OPENROUTER: OpenRouterProvider,

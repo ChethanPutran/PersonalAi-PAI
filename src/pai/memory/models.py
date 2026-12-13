@@ -1,13 +1,15 @@
+"""Shared dataclasses for memory items (MemoryRecord) and the UTC clock helper."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 @dataclass(slots=True)
@@ -21,23 +23,23 @@ class MemoryRecord:
     id: str = field(default_factory=lambda: str(uuid4()))
     memory_type: str = "generic"
 
-    user_id: Optional[str] = None
-    session_id: Optional[str] = None
+    user_id: str | None = None
+    session_id: str | None = None
 
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
 
     importance: float = 0.5
 
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     # Long-term preferences only: the preference name.
-    key: Optional[str] = None
+    key: str | None = None
 
     def __post_init__(self) -> None:
         self.importance = max(0.0, min(1.0, float(self.importance)))
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "memory_type": self.memory_type,

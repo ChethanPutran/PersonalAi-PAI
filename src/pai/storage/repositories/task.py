@@ -1,11 +1,14 @@
 """DB-backed task store — same interface as pai.tasks.store.TaskStore."""
+
 from __future__ import annotations
 
+import builtins
 import logging
-from datetime import datetime, timezone
-from typing import List, Optional
+from datetime import UTC, datetime
+from typing import Any, cast
 
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -13,14 +16,13 @@ from pai.storage.models import TaskModel
 from pai.tasks.models import Task, TaskStatus, TaskType
 from pai.tasks.store import FINAL_STORED_STATUSES, DuplicateIdempotencyKey, StaleTaskWrite, TaskNotFoundError
 
-
 logger = logging.getLogger(__name__)
 
 
 _TASK_TYPES = {t.value for t in TaskType}
 
 
-def upgrade_legacy_payload(payload: dict) -> dict:
+def upgrade_legacy_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Bring a stored task written by an older schema up to the current Task shape.
 
     Older versions stored: ``title`` (now ``name``); ``type`` as a free-form action name
@@ -65,29 +67,32 @@ class TaskRepository:
     # ------------------------------------------------------------------
 
     async def create(self, task: Task) -> Task:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         async with self.session_factory() as session:
             existing = await session.get(TaskModel, task.id)
             if existing is not None:
                 raise ValueError(f"Task already exists: {task.id}")
 
-            session.add(TaskModel(
-                id=task.id,
-                status=task.status.value,
-                user_id=task.user_id,
-                session_id=task.session_id,
-                parent_task_id=task.parent_task_id,
-                created_at=task.created_at,
-                payload=task.to_dict(),
-                idempotency_key=task.idempotency_key or None,
-                updated_at=now,
-            ))
+            session.add(
+                TaskModel(
+                    id=task.id,
+                    status=task.status.value,
+                    user_id=task.user_id,
+                    session_id=task.session_id,
+                    parent_task_id=task.parent_task_id,
+                    created_at=task.created_at,
+                    payload=task.to_dict(),
+                    idempotency_key=task.idempotency_key or None,
+                    updated_at=now,
+                )
+            )
             try:
                 await session.commit()
             except IntegrityError as exc:
                 await session.rollback()
                 if task.idempotency_key and await session.scalar(
-                        select(TaskModel.id).where(TaskModel.idempotency_key == task.idempotency_key)):
+                    select(TaskModel.id).where(TaskModel.idempotency_key == task.idempotency_key)
+                ):
                     raise DuplicateIdempotencyKey(task.idempotency_key) from exc
                 raise
         return task
@@ -99,16 +104,24 @@ class TaskRepository:
         its save cannot be undone by the stale copy: ``StaleTaskWrite`` instead. Writing the same final status
         again, and every non-final transition, are unaffected.
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         async with self.session_factory() as session:
             result = await session.execute(
                 update(TaskModel)
-                .where(TaskModel.id == task.id,
-                       or_(TaskModel.status == task.status.value,
-                           TaskModel.status.notin_(FINAL_STORED_STATUSES)))
-                .values(status=task.status.value, user_id=task.user_id, session_id=task.session_id,
-                        parent_task_id=task.parent_task_id, payload=task.to_dict(), updated_at=now))
-            if result.rowcount == 0:
+                .where(
+                    TaskModel.id == task.id,
+                    or_(TaskModel.status == task.status.value, TaskModel.status.notin_(FINAL_STORED_STATUSES)),
+                )
+                .values(
+                    status=task.status.value,
+                    user_id=task.user_id,
+                    session_id=task.session_id,
+                    parent_task_id=task.parent_task_id,
+                    payload=task.to_dict(),
+                    updated_at=now,
+                )
+            )
+            if cast("CursorResult[Any]", result).rowcount == 0:
                 await session.rollback()
                 if await session.get(TaskModel, task.id) is None:
                     raise TaskNotFoundError(task.id)
@@ -117,21 +130,23 @@ class TaskRepository:
         return task
 
     async def upsert(self, task: Task) -> Task:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         async with self.session_factory() as session:
             row = await session.get(TaskModel, task.id)
             if row is None:
-                session.add(TaskModel(
-                    id=task.id,
-                    status=task.status.value,
-                    user_id=task.user_id,
-                    session_id=task.session_id,
-                    parent_task_id=task.parent_task_id,
-                    created_at=task.created_at,
-                    payload=task.to_dict(),
-                    idempotency_key=task.idempotency_key or None,
-                    updated_at=now,
-                ))
+                session.add(
+                    TaskModel(
+                        id=task.id,
+                        status=task.status.value,
+                        user_id=task.user_id,
+                        session_id=task.session_id,
+                        parent_task_id=task.parent_task_id,
+                        created_at=task.created_at,
+                        payload=task.to_dict(),
+                        idempotency_key=task.idempotency_key or None,
+                        updated_at=now,
+                    )
+                )
             else:
                 row.status = task.status.value
                 row.user_id = task.user_id
@@ -149,13 +164,13 @@ class TaskRepository:
                 delete(TaskModel).where(TaskModel.id == task_id),
             )
             await session.commit()
-            return result.rowcount > 0
+            return cast("CursorResult[Any]", result).rowcount > 0
 
     # ------------------------------------------------------------------
     # Reads
     # ------------------------------------------------------------------
 
-    async def get(self, task_id: str) -> Optional[Task]:
+    async def get(self, task_id: str) -> Task | None:
         async with self.session_factory() as session:
             row = await session.get(TaskModel, task_id)
             if row is None:
@@ -169,8 +184,12 @@ class TaskRepository:
         return task
 
     async def get_by_idempotency_key(
-        self, key: str, *, user_id: Optional[str] = None, session_id: Optional[str] = None,
-    ) -> Optional[Task]:
+        self,
+        key: str,
+        *,
+        user_id: str | None = None,
+        session_id: str | None = None,
+    ) -> Task | None:
         """The task stored under ``key`` (one indexed lookup: the column is UNIQUE), optionally only if it is this
         user's / session's."""
         if not key:
@@ -187,16 +206,13 @@ class TaskRepository:
     async def list(
         self,
         *,
-        status: Optional[TaskStatus] = None,
-        user_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-        limit: Optional[int] = None,
-    ) -> List[Task]:
+        status: TaskStatus | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
+        limit: int | None = None,
+    ) -> builtins.list[Task]:
         async with self.session_factory() as session:
-            stmt = (
-                select(TaskModel)
-                .order_by(TaskModel.created_at.desc())
-            )
+            stmt = select(TaskModel).order_by(TaskModel.created_at.desc())
             if status is not None:
                 stmt = stmt.where(TaskModel.status == status.value)
             if user_id is not None:
@@ -207,20 +223,23 @@ class TaskRepository:
                 stmt = stmt.limit(limit)
 
             rows = (await session.execute(stmt)).scalars().all()
-            tasks: List[Task] = []
+            tasks: list[Task] = []
             for r in rows:
                 try:
                     tasks.append(self._row_to_task(r))
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - one bad row must not break the list
                     # One unreadable row must not take the whole task list down with it.
-                    logger.warning("TaskRepository: skipping unreadable task row %s: %s",
-                                   r.id, str(exc).splitlines()[0] if str(exc) else type(exc).__name__)
+                    logger.warning(
+                        "TaskRepository: skipping unreadable task row %s: %s",
+                        r.id,
+                        str(exc).splitlines()[0] if str(exc) else type(exc).__name__,
+                    )
             return tasks
 
     async def count(
         self,
         *,
-        status: Optional[TaskStatus] = None,
+        status: TaskStatus | None = None,
     ) -> int:
         async with self.session_factory() as session:
             stmt = select(func.count()).select_from(TaskModel)

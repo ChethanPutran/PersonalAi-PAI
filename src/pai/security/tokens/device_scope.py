@@ -10,13 +10,13 @@ A device token is a JWT with ``typ=device`` and ``dev=<device id>``. It is delib
 Enrollment (single use) turns a short-lived secret into the first device token; the device then refreshes it
 (``POST /devices/token/refresh``) before it expires.
 """
+
 from __future__ import annotations
 
 import hashlib
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
-from typing import Optional, Tuple
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from fastapi import HTTPException, Request
@@ -33,13 +33,18 @@ ENROLLMENT_PREFIX = "pai_enr_"
 def create_device_token(user_id: str, device_id: str, ttl: timedelta = DEVICE_TOKEN_TTL) -> str:
     if not user_id or not device_id:
         raise ValueError("user_id and device_id are required")
-    now = datetime.now(timezone.utc)
-    payload = {"sub": user_id, "dev": device_id, "typ": DEVICE_TOKEN_TYPE,
-               "iat": int(now.timestamp()), "exp": int((now + ttl).timestamp())}
+    now = datetime.now(UTC)
+    payload = {
+        "sub": user_id,
+        "dev": device_id,
+        "typ": DEVICE_TOKEN_TYPE,
+        "iat": int(now.timestamp()),
+        "exp": int((now + ttl).timestamp()),
+    }
     return jwt.encode(payload, _auth._signing_secret(), algorithm=_auth.JWT_ALGORITHM)
 
 
-def decode_device_token(token: Optional[str]) -> Optional[Tuple[str, str]]:
+def decode_device_token(token: str | None) -> tuple[str, str] | None:
     """``(user_id, device_id)`` of a valid device token, else ``None``. Never raises."""
     if not token or not isinstance(token, str):
         return None
@@ -53,7 +58,7 @@ def decode_device_token(token: Optional[str]) -> Optional[Tuple[str, str]]:
     return (user_id, device_id) if user_id and device_id else None
 
 
-def device_token_issued_at(token: Optional[str]) -> int:
+def device_token_issued_at(token: str | None) -> int:
     """The ``iat`` (epoch seconds) of a device token that :func:`decode_device_token` accepted, else 0 (so it counts
     as issued before any revocation). Never raises."""
     try:
@@ -64,6 +69,7 @@ def device_token_issued_at(token: Optional[str]) -> int:
 
 
 # ---- enrollment secrets ---------------------------------------------------------------------------------
+
 
 def new_enrollment_secret() -> str:
     return ENROLLMENT_PREFIX + secrets.token_urlsafe(32)
@@ -76,7 +82,8 @@ def hash_enrollment_secret(secret: str) -> str:
 
 # ---- what a device token may call -----------------------------------------------------------------------
 
-def _rx(pattern: str) -> "re.Pattern[str]":
+
+def _rx(pattern: str) -> re.Pattern[str]:
     return re.compile("^" + re.escape(API_PREFIX) + pattern + "$")
 
 
@@ -92,10 +99,10 @@ _ALLOWED = (
     ("GET", r"/plugins/updates"),
     ("GET", r"/plugins/versions-info"),
     ("GET", r"/plugins/operations(/[^/]+)?"),
-    ("GET", r"/plugins/[^/]+"),                                  # one catalog entry (packageUrl + checksum): what an install reads
+    ("GET", r"/plugins/[^/]+"),  # one catalog entry (packageUrl + checksum): what an install reads
     ("GET", r"/plugins/[^/]+/(manifest\.json|versions)"),
     ("GET", r"/plugins/artifacts/.+"),
-    ("POST", r"/plugins/[^/]+/report-(install|uninstall)"),     # device id is in the body: enforce_device_scope
+    ("POST", r"/plugins/[^/]+/report-(install|uninstall)"),  # device id is in the body: enforce_device_scope
     ("POST", r"/plugins/device/{dev}/(reconcile|permissions)"),
     ("GET", r"/plugins/device/{dev}/installed"),
     ("GET", r"/plugins/device/{dev}/[^/]+/config"),
@@ -110,7 +117,7 @@ def device_path_allowed(method: str, path: str, device_id: str) -> bool:
     return any(m == method.upper() and _rx(p.replace("{dev}", dev)).match(path) for m, p in _ALLOWED)
 
 
-def enforce_device_scope(request: Request, device_id: Optional[str]) -> None:
+def enforce_device_scope(request: Request, device_id: str | None) -> None:
     """403 when the caller holds a device token for a DIFFERENT device than ``device_id`` (no-op for login tokens)."""
     scope = getattr(request.state, "device_scope", None)
     if scope and device_id != scope:

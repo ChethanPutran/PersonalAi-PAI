@@ -9,9 +9,10 @@ If a client needs the full picture (parameter schemas, preconditions,
 artifacts per platform), it fetches the full manifest via
 `GET /api/v1/plugins/{id}`.
 """
+
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,6 +21,9 @@ from pai.common.enums.permission import PermissionResource
 from pai.plugins.manifest_models import Changelog, PlatformSpec, PluginRuntime
 
 from .manifest_enums import PluginLanguage, RuntimeKind
+
+if TYPE_CHECKING:
+    from pai.plugins.manifest import PluginManifest
 
 
 class PluginInfo(BaseModel):
@@ -31,26 +35,26 @@ class PluginInfo(BaseModel):
     version: str
     description: str = ""
     schemaVersion: int = 1
-    changelog: Optional[Changelog] = None
+    changelog: Changelog | None = None
 
     # ── classification ──────────────────────────────────────────
-    type: PluginLanguage            # native | kotlin | python | swift | javascript
-    runtimeKind: RuntimeKind        # server | device
+    type: PluginLanguage  # native | kotlin | python | swift | javascript
+    runtimeKind: RuntimeKind  # server | device
 
     # ── targeting ───────────────────────────────────────────────
-    platforms: Dict[DevicePlatform, PlatformSpec] = Field(default_factory=dict)
-    architectures: List[DeviceArchitecture] = Field(default_factory=list)
-    deviceTypes: List[DeviceType] = Field(default_factory=list)
-    permissions: List[PermissionResource] = Field(default_factory=list)
-    runtimeSpec: PluginRuntime 
+    platforms: dict[DevicePlatform, PlatformSpec] = Field(default_factory=dict)
+    architectures: list[DeviceArchitecture] = Field(default_factory=list)
+    deviceTypes: list[DeviceType] = Field(default_factory=list)
+    permissions: list[PermissionResource] = Field(default_factory=list)
+    runtimeSpec: PluginRuntime
 
     # ── capabilities ────────────────────────────────────────────
-    capabilities: List[str] = Field(default_factory=list)
-    requiresConfirmation: bool = False       # true if *any* capability does
+    capabilities: list[str] = Field(default_factory=list)
+    requiresConfirmation: bool = False  # true if *any* capability does
 
     # ── catalog / packaging metadata ────────────────────────────
-    packageUrl: Optional[str] = None
-    checksum: Optional[str] = None
+    packageUrl: str | None = None
+    checksum: str | None = None
     size: int = 0
 
     # Provided by the backend itself (no package, nothing to install on a device): the user only
@@ -59,7 +63,7 @@ class PluginInfo(BaseModel):
 
     # ── per-request compatibility (filled in by the catalog for a specific device) ──
     compatible: bool = True
-    incompatibleReason: Optional[str] = None
+    incompatibleReason: str | None = None
 
     # ── convenience ─────────────────────────────────────────────
     @property
@@ -74,12 +78,12 @@ class PluginInfo(BaseModel):
     @classmethod
     def from_manifest(
         cls,
-        m: "PluginManifest",
+        m: PluginManifest,
         *,
-        packageUrl: Optional[str] = None,
-        checksum: Optional[str] = None,
+        packageUrl: str | None = None,
+        checksum: str | None = None,
         size: int = 0,
-    ) -> "PluginInfo":
+    ) -> PluginInfo:
         """Build a catalog entry from a fully-validated manifest.
 
         `packageUrl` / `checksum` / `size` are *not* manifest fields —
@@ -110,12 +114,12 @@ class PluginInfo(BaseModel):
     def with_packaging(
         self,
         *,
-        packageUrl: Optional[str] = None,
-        checksum: Optional[str] = None,
-        size: Optional[int] = None,
-    ) -> "PluginInfo":
+        packageUrl: str | None = None,
+        checksum: str | None = None,
+        size: int | None = None,
+    ) -> PluginInfo:
         """Return a copy with packaging metadata attached (immutable update)."""
-        update: dict = {}
+        update: dict[str, Any] = {}
         if packageUrl is not None:
             update["packageUrl"] = packageUrl
         if checksum is not None:

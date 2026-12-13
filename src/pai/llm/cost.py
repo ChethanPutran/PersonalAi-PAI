@@ -10,6 +10,7 @@ that into money and keeps the running totals:
 * `CostTracker` keeps totals overall and per provider / model / route (planner, chat, agent ...) and,
   optionally, appends every call to a JSONL ledger so totals survive restarts.
 """
+
 from __future__ import annotations
 
 import contextvars
@@ -17,49 +18,50 @@ import json
 import threading
 import time
 from collections import deque
-from datetime import datetime, timezone
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Deque, Dict, Iterator, Mapping, Optional, Tuple
+from typing import Any, ClassVar
 
 from loguru import logger
 
 from pai.config.models.llm import ModelPrice
 
 # Which role (route) the current call belongs to; set by LLMRouter, read when the usage is recorded.
-current_route: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("llm_route", default=None)
+current_route: contextvars.ContextVar[str | None] = contextvars.ContextVar("llm_route", default=None)
 # WHO caused the call: set where a user's request enters the system (chat, agents, actions), read when the usage is
 # recorded and when the per-account limit is checked. None = system work (no user): counted globally, never limited.
-current_user: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("llm_user", default=None)
+current_user: contextvars.ContextVar[str | None] = contextvars.ContextVar("llm_user", default=None)
 
-COST_CONFIGURED = "configured"      # tokens x the price per million set in config
-COST_PROVIDER = "provider"          # the cost the gateway reported for the call
+COST_CONFIGURED = "configured"  # tokens x the price per million set in config
+COST_PROVIDER = "provider"  # the cost the gateway reported for the call
 
 
 def compute_cost(prompt_tokens: int, completion_tokens: int, price: ModelPrice) -> float:
     """USD for one call: tokens / 1e6 x price per million, input and output priced separately."""
-    return (max(0, prompt_tokens) * price.input_per_million
-            + max(0, completion_tokens) * price.output_per_million) / 1_000_000
+    return (
+        max(0, prompt_tokens) * price.input_per_million + max(0, completion_tokens) * price.output_per_million
+    ) / 1_000_000
 
 
-def as_cost(value: Any) -> Optional[float]:
+def as_cost(value: Any) -> float | None:
     """A gateway-reported cost (number or numeric string) -> float, else None. Never raises."""
     try:
         f = float(value)
     except (TypeError, ValueError):
         return None
-    return f if f >= 0 and f == f else None          # rejects negatives and NaN
+    return f if f >= 0 and f == f else None  # rejects negatives and NaN
 
 
 class PriceBook:
     """Resolves the price of a model: per-model entry first, then the provider-wide default."""
 
-    def __init__(self, per_model: Optional[Mapping[str, ModelPrice]] = None,
-                 default: Optional[ModelPrice] = None) -> None:
+    def __init__(self, per_model: Mapping[str, ModelPrice] | None = None, default: ModelPrice | None = None) -> None:
         self._per_model = dict(per_model or {})
         self._default = default
 
-    def price_for(self, model: Any) -> Optional[ModelPrice]:
+    def price_for(self, model: Any) -> ModelPrice | None:
         return self._per_model.get(str(getattr(model, "value", model))) or self._default
 
 
@@ -72,15 +74,15 @@ class UsageRecord:
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
-    cost_usd: Optional[float]
-    cost_source: Optional[str]
-    breakdown: Dict[str, int] = field(default_factory=dict)     # prompt tokens per part (estimated split)
-    trace_id: Optional[str] = None                                # the goal/request this call belonged to
-    units: Optional[float] = None                                 # metered quantity for non-token usage (voice)
-    unit: Optional[str] = None                                    # "seconds" of audio / "characters" of text
-    user_id: Optional[str] = None                                 # whose request caused the call (per-account usage and limit)
+    cost_usd: float | None
+    cost_source: str | None
+    breakdown: dict[str, int] = field(default_factory=dict)  # prompt tokens per part (estimated split)
+    trace_id: str | None = None  # the goal/request this call belonged to
+    units: float | None = None  # metered quantity for non-token usage (voice)
+    unit: str | None = None  # "seconds" of audio / "characters" of text
+    user_id: str | None = None  # whose request caused the call (per-account usage and limit)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return self.__dict__.copy()
 
 
@@ -91,7 +93,7 @@ class _Totals:
     completion_tokens: int = 0
     total_tokens: int = 0
     cost_usd: float = 0.0
-    unpriced_calls: int = 0          # calls whose cost was unknown (no price configured, none reported)
+    unpriced_calls: int = 0  # calls whose cost was unknown (no price configured, none reported)
 
     def add(self, r: UsageRecord) -> None:
         self.calls += 1
@@ -103,7 +105,7 @@ class _Totals:
         else:
             self.cost_usd += r.cost_usd
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         d = self.__dict__.copy()
         d["cost_usd"] = round(self.cost_usd, 8)
         return d
@@ -111,14 +113,18 @@ class _Totals:
 
 def month_key(ts: float) -> str:
     """Usage is limited per calendar month, UTC."""
-    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m")
+    return datetime.fromtimestamp(ts, tz=UTC).strftime("%Y-%m")
 
 
-def month_bounds(ts: float) -> Tuple[float, float]:
+DECEMBER = 12
+MAX_SERIES_POINTS = 2000  # most buckets one series() call may return
+
+
+def month_bounds(ts: float) -> tuple[float, float]:
     """(start, end) epoch seconds of the UTC month containing ``ts``."""
-    d = datetime.fromtimestamp(ts, tz=timezone.utc)
-    start = datetime(d.year, d.month, 1, tzinfo=timezone.utc)
-    end = datetime(d.year + (d.month == 12), d.month % 12 + 1, 1, tzinfo=timezone.utc)
+    d = datetime.fromtimestamp(ts, tz=UTC)
+    start = datetime(d.year, d.month, 1, tzinfo=UTC)
+    end = datetime(d.year + (d.month == DECEMBER), d.month % 12 + 1, 1, tzinfo=UTC)
     return start.timestamp(), end.timestamp()
 
 
@@ -134,26 +140,27 @@ class CostTracker:
     nothing is blocked when they run out.
     """
 
-    ledger_path: Optional[Path] = None
-    initial_credits_usd: Optional[float] = None
-    credits_path: Optional[Path] = None
+    ledger_path: Path | None = None
+    initial_credits_usd: float | None = None
+    credits_path: Path | None = None
     recent_size: int = 200
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _all: _Totals = field(default_factory=_Totals, repr=False)
-    _by: Dict[str, Dict[str, _Totals]] = field(default_factory=lambda: {"provider": {}, "model": {}, "route": {}},
-                                               repr=False)
-    _sections: Dict[str, Dict[str, int]] = field(default_factory=dict, repr=False)   # name -> {tokens, calls}
+    _by: dict[str, dict[str, _Totals]] = field(
+        default_factory=lambda: {"provider": {}, "model": {}, "route": {}}, repr=False
+    )
+    _sections: dict[str, dict[str, int]] = field(default_factory=dict, repr=False)  # name -> {tokens, calls}
     # (minute, route, model) -> totals, the source for time series (hour/day buckets are rolled up from it)
-    _minutes: Dict[Any, _Totals] = field(default_factory=dict, repr=False)
+    _minutes: dict[Any, _Totals] = field(default_factory=dict, repr=False)
     # route -> {unit, units, calls} for metered (non-token) usage such as voice
-    _units: Dict[str, Dict[str, Any]] = field(default_factory=dict, repr=False)
-    _recent: Deque[UsageRecord] = field(default_factory=deque, repr=False)
+    _units: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
+    _recent: deque[UsageRecord] = field(default_factory=deque, repr=False)
     # user_id -> "YYYY-MM" -> totals (the source of the per-account usage and limit)
-    _users: Dict[str, Dict[str, _Totals]] = field(default_factory=dict, repr=False)
+    _users: dict[str, dict[str, _Totals]] = field(default_factory=dict, repr=False)
     _since: float = field(default_factory=time.time)
     _ledger_failed: bool = False
     # the active credit baseline: {source, balance_usd, as_of} or None; spend since it was set
-    _credit: Optional[Dict[str, Any]] = field(default=None, repr=False)
+    _credit: dict[str, Any] | None = field(default=None, repr=False)
     _credit_spent: float = field(default=0.0, repr=False)
     _credit_unpriced: int = field(default=0, repr=False)
 
@@ -166,21 +173,41 @@ class CostTracker:
 
     # ------------------------------------------------------------------ record
 
-    def record(self, *, provider: Any, model: Any, prompt_tokens: int, completion_tokens: int,
-               total_tokens: int, cost_usd: Optional[float], cost_source: Optional[str],
-               route: Optional[str] = None, breakdown: Optional[Dict[str, int]] = None,
-               trace_id: Optional[str] = None, ts: Optional[float] = None,
-               units: Optional[float] = None, unit: Optional[str] = None,
-               user_id: Optional[str] = None) -> UsageRecord:
+    def record(
+        self,
+        *,
+        provider: Any,
+        model: Any,
+        prompt_tokens: int,
+        completion_tokens: int,
+        total_tokens: int,
+        cost_usd: float | None,
+        cost_source: str | None,
+        route: str | None = None,
+        breakdown: dict[str, int] | None = None,
+        trace_id: str | None = None,
+        ts: float | None = None,
+        units: float | None = None,
+        unit: str | None = None,
+        user_id: str | None = None,
+    ) -> UsageRecord:
         r = UsageRecord(
-            ts=ts if ts is not None else time.time(), provider=str(getattr(provider, "value", provider)),
-            model=str(getattr(model, "value", model)), route=route or current_route.get() or "default",
-            prompt_tokens=int(prompt_tokens), completion_tokens=int(completion_tokens),
+            ts=ts if ts is not None else time.time(),
+            provider=str(getattr(provider, "value", provider)),
+            model=str(getattr(model, "value", model)),
+            route=route or current_route.get() or "default",
+            prompt_tokens=int(prompt_tokens),
+            completion_tokens=int(completion_tokens),
             # same rule as LLMUsage: a missing/zero total means prompt + completion
             total_tokens=int(total_tokens) if int(total_tokens) > 0 else int(prompt_tokens) + int(completion_tokens),
-            cost_usd=cost_usd, cost_source=cost_source,
-            breakdown={str(k): int(v) for k, v in (breakdown or {}).items() if v}, trace_id=trace_id,
-            units=None if units is None else float(units), unit=unit, user_id=user_id or current_user.get())
+            cost_usd=cost_usd,
+            cost_source=cost_source,
+            breakdown={str(k): int(v) for k, v in (breakdown or {}).items() if v},
+            trace_id=trace_id,
+            units=None if units is None else float(units),
+            unit=unit,
+            user_id=user_id or current_user.get(),
+        )
         with self._lock:
             self._add(r)
             self._recent.append(r)
@@ -210,7 +237,7 @@ class CostTracker:
 
     # ------------------------------------------------------------------ per user
 
-    def user_usage(self, user_id: str, *, now: Optional[float] = None) -> Dict[str, Any]:
+    def user_usage(self, user_id: str, *, now: float | None = None) -> dict[str, Any]:
         """This user's usage in the current calendar month (UTC). Calls with an unknown price add tokens
         but no cost (``unpriced_calls``), the same rule as the credits."""
         now = time.time() if now is None else now
@@ -218,11 +245,18 @@ class CostTracker:
         with self._lock:
             t = (self._users.get(user_id) or {}).get(month_key(now)) or _Totals()
             d = t.to_dict()
-        return {"period_start": start, "period_end": end, "calls": d["calls"], "tokens": d["total_tokens"],
-                "prompt_tokens": d["prompt_tokens"], "completion_tokens": d["completion_tokens"],
-                "cost_usd": d["cost_usd"], "unpriced_calls": d["unpriced_calls"]}
+        return {
+            "period_start": start,
+            "period_end": end,
+            "calls": d["calls"],
+            "tokens": d["total_tokens"],
+            "prompt_tokens": d["prompt_tokens"],
+            "completion_tokens": d["completion_tokens"],
+            "cost_usd": d["cost_usd"],
+            "unpriced_calls": d["unpriced_calls"],
+        }
 
-    def users_usage(self, *, now: Optional[float] = None) -> Dict[str, Dict[str, Any]]:
+    def users_usage(self, *, now: float | None = None) -> dict[str, dict[str, Any]]:
         with self._lock:
             ids = list(self._users)
         return {uid: self.user_usage(uid, now=now) for uid in ids}
@@ -237,7 +271,7 @@ class CostTracker:
         elif self.initial_credits_usd is not None:
             self._credit = {"source": "config", "balance_usd": float(self.initial_credits_usd), "as_of": 0.0}
 
-    def _read_credit_file(self) -> Optional[Dict[str, Any]]:
+    def _read_credit_file(self) -> dict[str, Any] | None:
         if self.credits_path is None:
             return None
         try:
@@ -249,18 +283,18 @@ class CostTracker:
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
-    def set_initial_credits(self, value: Optional[float]) -> None:
+    def set_initial_credits(self, value: float | None) -> None:
         """Settings reload: a new `llm_cost.initial_credits_usd`. A balance set from the admin panel wins and is left
         alone; otherwise the configured credits are re-applied against all tracked spend."""
         with self._lock:
             self.initial_credits_usd = None if value is None else float(value)
             if self._credit is not None and self._credit["source"] == "admin":
                 return
-            self._credit = (None if value is None else {"source": "config", "balance_usd": float(value), "as_of": 0.0})
+            self._credit = None if value is None else {"source": "config", "balance_usd": float(value), "as_of": 0.0}
             self._credit_spent = self._all.cost_usd if self._credit is not None else 0.0
             self._credit_unpriced = self._all.unpriced_calls if self._credit is not None else 0
 
-    def set_credits(self, balance_usd: float, *, now: Optional[float] = None) -> Dict[str, Any]:
+    def set_credits(self, balance_usd: float, *, now: float | None = None) -> dict[str, Any]:
         """The operator says: I have this many USD of credits right now. Counting restarts from now."""
         balance = float(balance_usd)
         if not (balance >= 0) or balance == float("inf"):
@@ -274,11 +308,12 @@ class CostTracker:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps({"balance_usd": balance, "as_of": credit["as_of"]}), encoding="utf-8")
             except OSError as exc:
-                logger.warning("LLM credits file {} is not writable ({}); the balance lasts until restart",
-                               self.credits_path, exc)
+                logger.warning(
+                    "LLM credits file {} is not writable ({}); the balance lasts until restart", self.credits_path, exc
+                )
         return self.credits_summary()
 
-    def clear_credits(self) -> Dict[str, Any]:
+    def clear_credits(self) -> dict[str, Any]:
         """Forget the admin-set balance and go back to the configured initial credits (if any)."""
         if self.credits_path is not None:
             try:
@@ -295,11 +330,14 @@ class CostTracker:
 
     def _replay_credit_from_ledger(self) -> None:
         spent, unpriced = 0.0, 0
+        path, credit = self.ledger_path, self._credit
+        if path is None or credit is None:  # the caller checked both
+            return
         try:
-            for line in Path(self.ledger_path).read_text(encoding="utf-8").splitlines():
+            for line in Path(path).read_text(encoding="utf-8").splitlines():
                 try:
                     d = json.loads(line)
-                    if float(d["ts"]) < self._credit["as_of"]:
+                    if float(d["ts"]) < credit["as_of"]:
                         continue
                     if d.get("cost_usd") is None:
                         unpriced += 1
@@ -312,35 +350,77 @@ class CostTracker:
         with self._lock:
             self._credit_spent, self._credit_unpriced = spent, unpriced
 
-    def credits_summary(self) -> Dict[str, Any]:
+    def credits_summary(self) -> dict[str, Any]:
         with self._lock:
             c = self._credit
             if c is None:
-                return {"configured": False, "source": None, "initial_usd": None, "spent_usd": 0.0,
-                        "remaining_usd": None, "used_pct": None, "exhausted": False, "as_of": None,
-                        "unpriced_calls": 0}
+                return {
+                    "configured": False,
+                    "source": None,
+                    "initial_usd": None,
+                    "spent_usd": 0.0,
+                    "remaining_usd": None,
+                    "used_pct": None,
+                    "exhausted": False,
+                    "as_of": None,
+                    "unpriced_calls": 0,
+                }
             spent = round(self._credit_spent, 8)
             remaining = round(c["balance_usd"] - self._credit_spent, 8)
             pct = None if c["balance_usd"] <= 0 else round(min(100.0, 100.0 * self._credit_spent / c["balance_usd"]), 2)
-            return {"configured": True, "source": c["source"], "initial_usd": c["balance_usd"],
-                    "spent_usd": spent, "remaining_usd": remaining, "used_pct": pct,
-                    "exhausted": remaining <= 0, "as_of": c["as_of"] or None,
-                    "unpriced_calls": self._credit_unpriced}
+            return {
+                "configured": True,
+                "source": c["source"],
+                "initial_usd": c["balance_usd"],
+                "spent_usd": spent,
+                "remaining_usd": remaining,
+                "used_pct": pct,
+                "exhausted": remaining <= 0,
+                "as_of": c["as_of"] or None,
+                "unpriced_calls": self._credit_unpriced,
+            }
 
-    def record_metered(self, *, provider: Any, model: Any, route: str, units: float, unit: str,
-                       cost_usd: Optional[float], ts: Optional[float] = None) -> UsageRecord:
+    def record_metered(
+        self,
+        *,
+        provider: Any,
+        model: Any,
+        route: str,
+        units: float,
+        unit: str,
+        cost_usd: float | None,
+        ts: float | None = None,
+    ) -> UsageRecord:
         """Usage that is not tokens: seconds of audio transcribed, characters spoken. Counted as one call with
         0 tokens; its cost is deducted from the credits like any other."""
-        return self.record(provider=provider, model=model, prompt_tokens=0, completion_tokens=0, total_tokens=0,
-                           cost_usd=cost_usd, cost_source="configured" if cost_usd is not None else None,
-                           route=route, units=units, unit=unit, ts=ts)
+        return self.record(
+            provider=provider,
+            model=model,
+            prompt_tokens=0,
+            completion_tokens=0,
+            total_tokens=0,
+            cost_usd=cost_usd,
+            cost_source="configured" if cost_usd is not None else None,
+            route=route,
+            units=units,
+            unit=unit,
+            ts=ts,
+        )
 
     # ----------------------------------------------------------------- time series
 
-    BUCKETS = {"minute": 60, "hour": 3600, "day": 86400}
+    BUCKETS: ClassVar[dict[str, int]] = {"minute": 60, "hour": 3600, "day": 86400}
 
-    def series(self, *, bucket: str = "hour", since: Optional[float] = None, until: Optional[float] = None,
-               route: Optional[str] = None, model: Optional[str] = None, now: Optional[float] = None) -> Dict[str, Any]:
+    def series(
+        self,
+        *,
+        bucket: str = "hour",
+        since: float | None = None,
+        until: float | None = None,
+        route: str | None = None,
+        model: str | None = None,
+        now: float | None = None,
+    ) -> dict[str, Any]:
         """Calls, tokens and cost per time bucket (oldest first), for charts.
 
         Empty buckets inside the window are included (zeros) so a chart's x-axis has no gaps. Default window:
@@ -353,9 +433,9 @@ class CostTracker:
         start = int(since // size) * size if since is not None else end - 23 * size
         if start > end:
             start = end
-        if (end - start) // size > 2000:
+        if (end - start) // size > MAX_SERIES_POINTS:
             raise ValueError("window too large for this bucket size")
-        points: Dict[int, _Totals] = {t: _Totals() for t in range(start, end + size, size)}
+        points: dict[int, _Totals] = {t: _Totals() for t in range(start, end + size, size)}
         with self._lock:
             for (minute, r, m), tot in self._minutes.items():
                 if (route and r != route) or (model and m != model):
@@ -369,28 +449,42 @@ class CostTracker:
                     p.total_tokens += tot.total_tokens
                     p.cost_usd += tot.cost_usd
                     p.unpriced_calls += tot.unpriced_calls
-        return {"bucket": bucket, "bucket_seconds": size, "start": start, "end": end + size,
-                "points": [{"t": t, **points[t].to_dict()} for t in sorted(points)]}
+        return {
+            "bucket": bucket,
+            "bucket_seconds": size,
+            "start": start,
+            "end": end + size,
+            "points": [{"t": t, **points[t].to_dict()} for t in sorted(points)],
+        }
 
     VOICE_ROUTES = ("voice.stt", "voice.tts")
 
-    def voice_summary(self, *, now: Optional[float] = None) -> Dict[str, Any]:
+    def voice_summary(self, *, now: float | None = None) -> dict[str, Any]:
         """Voice cost at a glance: audio transcribed (seconds) and text spoken (characters), each with its cost,
         overall and for the last hour, plus the combined cost. Priced calls only count toward `cost_usd`."""
         now = now if now is not None else time.time()
-        out: Dict[str, Any] = {}
+        out: dict[str, Any] = {}
         total_cost = total_hour = 0.0
         with self._lock:
             for route in self.VOICE_ROUTES:
                 tot = self._by["route"].get(route)
                 u = self._units.get(route, {})
-                hour = sum(t.cost_usd for (minute, r, _m), t in self._minutes.items() if r == route and minute >= now - 3600)
-                hour_calls = sum(t.calls for (minute, r, _m), t in self._minutes.items() if r == route and minute >= now - 3600)
+                hour = sum(
+                    t.cost_usd for (minute, r, _m), t in self._minutes.items() if r == route and minute >= now - 3600
+                )
+                hour_calls = sum(
+                    t.calls for (minute, r, _m), t in self._minutes.items() if r == route and minute >= now - 3600
+                )
                 cost = tot.cost_usd if tot else 0.0
                 out[route.split(".")[1]] = {
-                    "calls": tot.calls if tot else 0, "unit": u.get("unit"), "units": round(u.get("units", 0.0), 3),
-                    "cost_usd": round(cost, 8), "unpriced_calls": tot.unpriced_calls if tot else 0,
-                    "last_hour_calls": hour_calls, "last_hour_cost_usd": round(hour, 8)}
+                    "calls": tot.calls if tot else 0,
+                    "unit": u.get("unit"),
+                    "units": round(u.get("units", 0.0), 3),
+                    "cost_usd": round(cost, 8),
+                    "unpriced_calls": tot.unpriced_calls if tot else 0,
+                    "last_hour_calls": hour_calls,
+                    "last_hour_cost_usd": round(hour, 8),
+                }
                 total_cost += cost
                 total_hour += hour
         out["total_cost_usd"] = round(total_cost, 8)
@@ -399,7 +493,7 @@ class CostTracker:
 
     # ----------------------------------------------------------------- reading
 
-    def summary(self, *, recent: int = 20) -> Dict[str, Any]:
+    def summary(self, *, recent: int = 20) -> dict[str, Any]:
         credits = self.credits_summary()
         with self._lock:
             return {
@@ -413,7 +507,7 @@ class CostTracker:
                 # user_prompt, tool_data). Proportions are approximate; each call's parts sum to its real total.
                 "by_section": {k: dict(v) for k, v in self._sections.items()},
                 "by_unit": {k: {**v, "units": round(v["units"], 3)} for k, v in self._units.items()},
-                "recent": [r.to_dict() for r in list(self._recent)[-max(0, recent):]],
+                "recent": [r.to_dict() for r in list(self._recent)[-max(0, recent) :]],
             }
 
     @property
@@ -435,13 +529,16 @@ class CostTracker:
             self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
             with self._lock, self.ledger_path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(r.to_dict(), separators=(",", ":")) + "\n")
-        except OSError as exc:                       # accounting must never break an LLM call
+        except OSError as exc:  # accounting must never break an LLM call
             self._ledger_failed = True
-            logger.warning("LLM usage ledger {} is not writable ({}); totals stay in memory only",
-                           self.ledger_path, exc)
+            logger.warning(
+                "LLM usage ledger {} is not writable ({}); totals stay in memory only", self.ledger_path, exc
+            )
 
     def _load_ledger(self) -> None:
         """Rebuild the totals from the ledger. Unreadable lines are skipped, not fatal."""
+        if self.ledger_path is None:  # only called when a ledger path is set
+            return
         try:
             lines: Iterator[str] = iter(self.ledger_path.read_text(encoding="utf-8").splitlines())
         except (OSError, FileNotFoundError):
@@ -451,9 +548,14 @@ class CostTracker:
             try:
                 d = json.loads(line)
                 optional = ("breakdown", "trace_id", "units", "unit", "user_id")
-                r = UsageRecord(**{k: d[k] for k in UsageRecord.__dataclass_fields__ if k not in optional},
-                                breakdown=d.get("breakdown") or {}, trace_id=d.get("trace_id"),
-                                units=d.get("units"), unit=d.get("unit"), user_id=d.get("user_id"))
+                r = UsageRecord(
+                    **{k: d[k] for k in UsageRecord.__dataclass_fields__ if k not in optional},
+                    breakdown=d.get("breakdown") or {},
+                    trace_id=d.get("trace_id"),
+                    units=d.get("units"),
+                    unit=d.get("unit"),
+                    user_id=d.get("user_id"),
+                )
             except (ValueError, KeyError, TypeError):
                 continue
             self._add(r)
@@ -461,5 +563,10 @@ class CostTracker:
             loaded += 1
             self._since = min(self._since, r.ts)
         if loaded:
-            logger.info("LLM usage: restored {} call(s) from {} ({} tokens, ${:.4f})",
-                        loaded, self.ledger_path, self._all.total_tokens, self._all.cost_usd)
+            logger.info(
+                "LLM usage: restored {} call(s) from {} ({} tokens, ${:.4f})",
+                loaded,
+                self.ledger_path,
+                self._all.total_tokens,
+                self._all.cost_usd,
+            )

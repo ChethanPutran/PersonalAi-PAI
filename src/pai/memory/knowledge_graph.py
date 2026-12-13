@@ -1,7 +1,10 @@
+"""Optional Neo4j knowledge graph of entities and relationships; every call degrades to a no-op when it is unavailable."""
+
 from __future__ import annotations
 
+import contextlib
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from loguru import logger
 from neo4j import AsyncGraphDatabase
@@ -9,7 +12,6 @@ from neo4j.exceptions import AuthError, Neo4jError, ServiceUnavailable
 
 from pai.config.models.memory import KnowledgeGraphBackend, KnowledgeGraphConfig
 from pai.observability.tracer import get_tracer
-
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -21,13 +23,13 @@ class KnowledgeGraph:
     whether the driver is connected and authenticated.
     """
 
-    def __init__(self, config: KnowledgeGraphConfig):
+    def __init__(self, config: KnowledgeGraphConfig) -> None:
         self.uri = config.uri
         self.user = config.username
         self.password = config.password
-        self.driver = None
+        self.driver: Any = None  # neo4j AsyncDriver once connected
         self._available = False
-        self._auth_warned = False          # log the auth failure only once
+        self._auth_warned = False  # log the auth failure only once
 
     @staticmethod
     def _validate_identifier(value: str, field: str) -> str:
@@ -92,9 +94,9 @@ class KnowledgeGraph:
                     self._log_auth_failure()
                 else:
                     logger.warning(
-                        "KnowledgeGraph unavailable at {}: {}. "
-                        "Continuing without it (optional feature).",
-                        self.uri, exc,
+                        "KnowledgeGraph unavailable at {}: {}. Continuing without it (optional feature).",
+                        self.uri,
+                        exc,
                     )
 
     def _log_auth_failure(self) -> None:
@@ -125,17 +127,16 @@ class KnowledgeGraph:
             "\n"
             "  Knowledge graph is optional — all other memory backends\n"
             "  (short-term, long-term, episodic, vector) work without it.",
-            self.uri, self.user,
+            self.uri,
+            self.user,
         )
 
     async def _close_silently(self) -> None:
         """Internal cleanup that never logs. Used when init fails before
         the graph was ever usable, and by `close()` itself."""
         if self.driver:
-            try:
+            with contextlib.suppress(Exception):  # closing a broken driver: nothing left to do
                 await self.driver.close()
-            except Exception:
-                pass
         self.driver = None
         self._available = False
 
@@ -150,12 +151,12 @@ class KnowledgeGraph:
     # Reads / writes — unchanged
     # ------------------------------------------------------------------
 
-    async def add_entity(self, entity_type: str, entity_id: str,
-                         properties: Optional[Dict[str, Any]] = None) -> bool:
+    async def add_entity(self, entity_type: str, entity_id: str, properties: dict[str, Any] | None = None) -> bool:
         tracer = get_tracer()
         async with tracer.span(
             "knowledge_graph.add_entity",
-            entity_type=entity_type, entity_id=entity_id,
+            entity_type=entity_type,
+            entity_id=entity_id,
             available=self._available,
         ) as span:
             if not self._available:
@@ -168,8 +169,7 @@ class KnowledgeGraph:
             """
             try:
                 async with self.driver.session() as session:
-                    await session.run(query, id=entity_id,
-                                      properties=properties or {})
+                    await session.run(query, id=entity_id, properties=properties or {})
                 span.set_attribute("success", True)
                 return True
             except Neo4jError as exc:
@@ -178,15 +178,21 @@ class KnowledgeGraph:
                 return False
 
     async def add_relationship(
-        self, subject_type: str, subject_id: str, relation: str,
-        object_type: str, object_id: str,
-        properties: Optional[Dict[str, Any]] = None,
+        self,
+        subject_type: str,
+        subject_id: str,
+        relation: str,
+        object_type: str,
+        object_id: str,
+        properties: dict[str, Any] | None = None,
     ) -> bool:
         tracer = get_tracer()
         async with tracer.span(
             "knowledge_graph.add_relationship",
-            subject_type=subject_type, relation=relation,
-            object_type=object_type, available=self._available,
+            subject_type=subject_type,
+            relation=relation,
+            object_type=object_type,
+            available=self._available,
         ) as span:
             if not self._available:
                 span.set_attribute("skipped", "unavailable")
@@ -202,9 +208,7 @@ class KnowledgeGraph:
             """
             try:
                 async with self.driver.session() as session:
-                    await session.run(query, subject_id=subject_id,
-                                      object_id=object_id,
-                                      properties=properties or {})
+                    await session.run(query, subject_id=subject_id, object_id=object_id, properties=properties or {})
                 span.set_attribute("success", True)
                 return True
             except Neo4jError as exc:
@@ -212,12 +216,12 @@ class KnowledgeGraph:
                 span.set_error(f"Neo4jError: {exc}")
                 return False
 
-    async def query(self, cypher: str,
-                    params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    async def query(self, cypher: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         tracer = get_tracer()
         async with tracer.span(
             "knowledge_graph.query",
-            cypher_length=len(cypher), param_count=len(params or {}),
+            cypher_length=len(cypher),
+            param_count=len(params or {}),
             available=self._available,
         ) as span:
             if not self._available:
@@ -234,7 +238,7 @@ class KnowledgeGraph:
                 span.set_error(f"Neo4jError: {exc}")
                 return []
 
-    async def get_user_graph(self, user_id: str, *, limit: int = 100) -> List[Dict[str, Any]]:
+    async def get_user_graph(self, user_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
         return await self.query(
             """
             MATCH (u:User {id: $user_id})-[r]->(n)
@@ -246,6 +250,7 @@ class KnowledgeGraph:
             """,
             {"user_id": user_id, "limit": limit},
         )
+
 
 def create_knowledge_graph(config: KnowledgeGraphConfig) -> KnowledgeGraph:
     """Factory function to create a KnowledgeGraph instance."""

@@ -1,12 +1,12 @@
+"""SQLite-backed long-term memory for user preferences and stable facts, scoped to a user."""
+
 from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timezone
-from pathlib import Path
-
-from pai.utils.sqlite_path import sqlite_path
-from typing import Any, Dict, List, Optional, Tuple
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any
 
 import aiosqlite
 from loguru import logger
@@ -15,9 +15,10 @@ from pai.config.models.memory import LongTermBackend, LongTermMemoryConfig
 from pai.memory.models import MemoryRecord
 from pai.memory.utils import _json_default, keyword_tokens, like_pattern
 from pai.observability.tracer import get_tracer
+from pai.utils.sqlite_path import sqlite_path
 
 
-def _require_user(user_id: Optional[str]) -> None:
+def _require_user(user_id: str | None) -> None:
     if not user_id:
         raise ValueError("user_id is required: memory reads are always scoped to one user")
 
@@ -27,21 +28,20 @@ class LongTermMemory:
     Persistent structured memory for user preferences and stable facts.
     """
 
-    def __init__(self, config: LongTermMemoryConfig):
+    def __init__(self, config: LongTermMemoryConfig) -> None:
         self.db_path = sqlite_path(config.db_url)
-        self._conn: Optional[aiosqlite.Connection] = None
+        self._conn: aiosqlite.Connection | None = None
 
     async def _check_connection(self) -> aiosqlite.Connection:
         if self._conn is None:
-            raise RuntimeError(
-                "LongTermMemory is not initialized. Call initialize() first."
-            )
+            raise RuntimeError("LongTermMemory is not initialized. Call initialize() first.")
         return self._conn
 
     async def initialize(self) -> None:
         tracer = get_tracer()
         async with tracer.span(
-            "long_term.initialize", db_path=str(self.db_path),
+            "long_term.initialize",
+            db_path=str(self.db_path),
         ) as span:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
             self._conn = await aiosqlite.connect(str(self.db_path))
@@ -67,7 +67,8 @@ class LongTermMemory:
 
                 await self._drop_global_key_unique()
                 await self._conn.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_memories_user_key ON memories(user_id, key)")
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_memories_user_key ON memories(user_id, key)"
+                )
                 await self._conn.execute(
                     """
                     CREATE INDEX IF NOT EXISTS idx_memories_user
@@ -81,23 +82,23 @@ class LongTermMemory:
 
             logger.info("LongTermMemory initialized")
 
-
     async def _drop_global_key_unique(self) -> None:
         """Old databases declared ``key UNIQUE`` (one row per key for ALL users). Rebuild the table
         without it; uniqueness is per (user_id, key) via ``uq_memories_user_key``. Idempotent."""
-        cursor = await self._conn.execute("PRAGMA index_list(memories)")
+        conn = await self._check_connection()
+        cursor = await conn.execute("PRAGMA index_list(memories)")
         legacy = False
         for row in await cursor.fetchall():
             name, unique, origin = row[1], row[2], row[3]
-            if not unique or origin != "u":          # origin 'u' = from a UNIQUE constraint
+            if not unique or origin != "u":  # origin 'u' = from a UNIQUE constraint
                 continue
-            info = await (await self._conn.execute(f"PRAGMA index_info({name})")).fetchall()
+            info = await (await conn.execute(f"PRAGMA index_info({name})")).fetchall()
             if [c[2] for c in info] == ["key"]:
                 legacy = True
         if not legacy:
             return
         logger.warning("Migrating memories: key was globally UNIQUE, making it unique per user")
-        await self._conn.executescript(
+        await conn.executescript(
             """
             BEGIN;
             ALTER TABLE memories RENAME TO memories_old;
@@ -115,31 +116,36 @@ class LongTermMemory:
                 SELECT id, key, value, user_id, importance, created_at, updated_at, metadata FROM memories_old;
             DROP TABLE memories_old;
             COMMIT;
-            """)
+            """
+        )
 
     async def _ensure_column(
-        self, table: str, column: str, ddl_type: str,
+        self,
+        table: str,
+        column: str,
+        ddl_type: str,
     ) -> None:
         """Add [column] to [table] if it doesn't exist. Idempotent."""
-        cursor = await self._conn.execute(f"PRAGMA table_info({table})")
+        conn = await self._check_connection()
+        cursor = await conn.execute(f"PRAGMA table_info({table})")
         cols = {row[1] for row in await cursor.fetchall()}
         if column not in cols:
             logger.warning(
                 "Migrating {}.{}: adding missing column ({})",
-                table, column, ddl_type,
+                table,
+                column,
+                ddl_type,
             )
-            await self._conn.execute(
-                f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}"
-            )
+            await conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}")
 
     async def set_preference(
         self,
         key: str,
         value: Any,
         *,
-        user_id: Optional[str] = None,
+        user_id: str | None = None,
         importance: float = 0.8,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> MemoryRecord:
         if not key:
             raise ValueError("Preference key cannot be empty")
@@ -152,7 +158,7 @@ class LongTermMemory:
             importance=importance,
         ) as span:
             conn = await self._check_connection()
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
 
             existing = await self.get_preference_record(key, user_id=user_id)
 
@@ -198,7 +204,10 @@ class LongTermMemory:
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        record.id, key, json.dumps(value, default=_json_default), user_id,
+                        record.id,
+                        key,
+                        json.dumps(value, default=_json_default),
+                        user_id,
                         record.importance,
                         record.created_at.isoformat(),
                         record.updated_at.isoformat(),
@@ -225,7 +234,7 @@ class LongTermMemory:
         key: str,
         default: Any = None,
         *,
-        user_id: Optional[str] = None,
+        user_id: str | None = None,
     ) -> Any:
         tracer = get_tracer()
         async with tracer.span(
@@ -241,8 +250,8 @@ class LongTermMemory:
         self,
         key: str,
         *,
-        user_id: Optional[str] = None,
-    ) -> Optional[MemoryRecord]:
+        user_id: str | None = None,
+    ) -> MemoryRecord | None:
         tracer = get_tracer()
         async with tracer.span(
             "long_term.get_preference_record",
@@ -265,8 +274,8 @@ class LongTermMemory:
         query: str,
         limit: int = 10,
         *,
-        user_id: Optional[str],
-    ) -> List[MemoryRecord]:
+        user_id: str | None,
+    ) -> list[MemoryRecord]:
         """One user's preferences whose key or value mentions any keyword of ``query``;
         falls back to their most important ones when the query has no keywords."""
         _require_user(user_id)
@@ -284,9 +293,8 @@ class LongTermMemory:
             span.set_attribute("keyword_count", len(tokens))
             t0 = time.perf_counter()
             if tokens:
-                clause = " OR ".join(
-                    "key LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\'" for _ in tokens)
-                params: list = []
+                clause = " OR ".join("key LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\'" for _ in tokens)
+                params: list[Any] = []
                 for t in tokens:
                     params += [like_pattern(t), like_pattern(t)]
                 cursor = await conn.execute(
@@ -311,11 +319,11 @@ class LongTermMemory:
             rows = list(await cursor.fetchall())
             span.set_attribute("fetch_ms", round((time.perf_counter() - t_fetch) * 1000, 1))
             span.set_attribute("row_count", len(rows))
-            records = [r for r in map(self._row_to_record, rows)
-                       if not r.metadata.get("quarantined")][:limit]
+            records = [r for r in map(self._row_to_record, rows) if not r.metadata.get("quarantined")][:limit]
             span.set_attribute("result_count", len(records))
             span.set_attribute(
-                "query_ms", round((time.perf_counter() - t0) * 1000, 1),
+                "query_ms",
+                round((time.perf_counter() - t0) * 1000, 1),
             )
             return records
 
@@ -323,13 +331,14 @@ class LongTermMemory:
         _require_user(user_id)
         conn = await self._check_connection()
         cursor = await conn.execute("SELECT COUNT(*) FROM memories WHERE user_id = ?", (user_id,))
-        return int((await cursor.fetchone())[0])
+        count_row = await cursor.fetchone()
+        return int(count_row[0]) if count_row else 0
 
     async def store(
         self,
-        data: Dict[str, Any],
+        data: dict[str, Any],
         *,
-        user_id: Optional[str] = None,
+        user_id: str | None = None,
         importance: float = 0.5,
     ) -> MemoryRecord:
         key = data.get("key")
@@ -347,8 +356,8 @@ class LongTermMemory:
 
     async def retrieve(
         self,
-        query: Dict[str, Any],
-    ) -> List[MemoryRecord]:
+        query: dict[str, Any],
+    ) -> list[MemoryRecord]:
         tracer = get_tracer()
         async with tracer.span(
             "long_term.retrieve",
@@ -383,7 +392,7 @@ class LongTermMemory:
                     (pattern, user_id, limit),
                 )
 
-            rows = await cursor.fetchall()
+            rows = list(await cursor.fetchall())
             span.set_attribute("result_count", len(rows))
             return [self._row_to_record(row) for row in rows]
 
@@ -409,7 +418,7 @@ class LongTermMemory:
                 """,
                 (
                     importance,
-                    datetime.now(timezone.utc).isoformat(),
+                    datetime.now(UTC).isoformat(),
                     key,
                 ),
             )
@@ -428,14 +437,9 @@ class LongTermMemory:
             min_importance=min_importance,
         ) as span:
             conn = await self._check_connection()
-            cutoff = (
-                datetime.now(timezone.utc).timestamp()
-                - (max_age_days * 86400)
-            )
+            cutoff = datetime.now(UTC).timestamp() - (max_age_days * 86400)
 
-            cursor = await conn.execute(
-                "SELECT id, updated_at, importance FROM memories"
-            )
+            cursor = await conn.execute("SELECT id, updated_at, importance FROM memories")
             rows = await cursor.fetchall()
 
             delete_ids = []
@@ -461,9 +465,9 @@ class LongTermMemory:
                 len(delete_ids),
             )
             removed = len(delete_ids)
-            return  removed 
+            return removed
 
-    def _row_to_record(self, row: tuple) -> MemoryRecord:
+    def _row_to_record(self, row: Sequence[Any]) -> MemoryRecord:
         return MemoryRecord(
             id=row[0],
             memory_type="long_term",
@@ -482,12 +486,11 @@ class LongTermMemory:
             self._conn = None
         logger.info("LongTermMemory shutdown")
 
+
 def create_long_term_memory(config: LongTermMemoryConfig) -> LongTermMemory:
     """Factory function to create a LongTermMemory instance."""
 
     if config.backend == LongTermBackend.SQLITE:
         return LongTermMemory(config)
     else:
-        raise NotImplementedError(
-            f"Long-term memory backend '{config.backend.value}' is not supported yet."
-        )
+        raise NotImplementedError(f"Long-term memory backend '{config.backend.value}' is not supported yet.")

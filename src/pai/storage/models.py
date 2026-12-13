@@ -1,9 +1,13 @@
+"""SQLAlchemy ORM models for every table PAI stores in its main database (chat, tasks, devices, plugins, users, ...)."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     DateTime,
@@ -11,23 +15,23 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    JSON,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from uuid import uuid4
+
 from pai.storage.database import Base
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 # ====================================================
 # Chat
 # ===================================================
-from sqlalchemy import Text
+
 
 class ChatSessionModel(Base):
     __tablename__ = "chat_sessions"
@@ -36,63 +40,86 @@ class ChatSessionModel(Base):
     user_id: Mapped[str] = mapped_column(
         String(128),
         ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False, index=True,
+        nullable=False,
+        index=True,
     )
     title: Mapped[str] = mapped_column(
-        String(256), default="New chat", nullable=False,
+        String(256),
+        default="New chat",
+        nullable=False,
     )
     message_count: Mapped[int] = mapped_column(
-        Integer, default=0, nullable=False,
+        Integer,
+        default=0,
+        nullable=False,
     )
-    last_message_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+    last_message_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
     metadata_json: Mapped[dict[str, Any]] = mapped_column(
-        "metadata", JSON, default=dict, nullable=False,
+        "metadata",
+        JSON,
+        default=dict,
+        nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False,
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False,
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
     )
 
-    messages: Mapped[list["ChatMessageModel"]] = relationship(
+    messages: Mapped[list[ChatMessageModel]] = relationship(
         back_populates="session",
         cascade="all, delete-orphan",
         order_by="ChatMessageModel.created_at",
     )
     # The running summary of the turns older than the live window (PAI-MEM-008): deleted with the chat.
-    summary: Mapped[Optional["SessionSummaryModel"]] = relationship(
-        back_populates="session", cascade="all, delete-orphan", uselist=False,
+    summary: Mapped[SessionSummaryModel | None] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+        uselist=False,
     )
 
-    __table_args__ = (
-        Index("ix_chat_sessions_user_last", "user_id", "last_message_at"),
-    )
+    __table_args__ = (Index("ix_chat_sessions_user_last", "user_id", "last_message_at"),)
 
 
 class SessionSummaryModel(Base):
     """One guard-checked running summary per chat session (PAI-MEM-008). Data, never instructions."""
+
     __tablename__ = "session_summaries"
 
     session_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("chat_sessions.id", ondelete="CASCADE"), primary_key=True,
+        String(128),
+        ForeignKey("chat_sessions.id", ondelete="CASCADE"),
+        primary_key=True,
     )
     user_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True,
+        String(128),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     text: Mapped[str] = mapped_column(Text, nullable=False)
-    covered_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)   # oldest messages folded in
-    covered_through: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)  # id of the last one
+    covered_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # oldest messages folded in
+    covered_through: Mapped[str | None] = mapped_column(String(128), nullable=True)  # id of the last one
     source_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     summary_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False,
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
     )
 
-    session: Mapped["ChatSessionModel"] = relationship(back_populates="summary")
+    session: Mapped[ChatSessionModel] = relationship(back_populates="summary")
 
 
 class ChatMessageModel(Base):
@@ -102,32 +129,42 @@ class ChatMessageModel(Base):
     session_id: Mapped[str] = mapped_column(
         String(128),
         ForeignKey("chat_sessions.id", ondelete="CASCADE"),
-        nullable=False, index=True,
+        nullable=False,
+        index=True,
     )
     role: Mapped[str] = mapped_column(
-        String(16), nullable=False,   # 'user' | 'assistant' | 'system'
+        String(16),
+        nullable=False,  # 'user' | 'assistant' | 'system'
     )
     content: Mapped[str] = mapped_column(Text, nullable=False)
 
     # Populated only on assistant messages that ran a plan.
-    plan_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-    task_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-    status: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    plan_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    task_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     metadata_json: Mapped[dict[str, Any]] = mapped_column(
-        "metadata", JSON, default=dict, nullable=False,
+        "metadata",
+        JSON,
+        default=dict,
+        nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False, index=True,
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+        index=True,
     )
 
-    session: Mapped["ChatSessionModel"] = relationship(
+    session: Mapped[ChatSessionModel] = relationship(
         back_populates="messages",
     )
-    
+
+
 # =====================================================
 # Users
 # =====================================================
+
 
 class UserModel(Base):
     __tablename__ = "users"
@@ -135,41 +172,52 @@ class UserModel(Base):
     id: Mapped[str] = mapped_column(String(128), primary_key=True)
 
     email: Mapped[str] = mapped_column(
-        String(256), unique=True, nullable=False, index=True,
+        String(256),
+        unique=True,
+        nullable=False,
+        index=True,
     )
     hashed_password: Mapped[str] = mapped_column(String(256), nullable=False)
 
     is_admin: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False, index=True,
+        Boolean,
+        default=False,
+        nullable=False,
+        index=True,
     )
 
     # Profile (settings page / apps). All optional.
-    display_name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
-    timezone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)    # IANA, e.g. "Asia/Kolkata"
-    locale: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)      # e.g. "en", "hi-IN"
+    display_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)  # IANA, e.g. "Asia/Kolkata"
+    locale: Mapped[str | None] = mapped_column(String(16), nullable=True)  # e.g. "en", "hi-IN"
     # What the user told us about themselves (likes, interests, style ...): pai.users.profile.Personalization
-    personalization: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    personalization: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # Monthly LLM spend limit in USD, set by an admin. NULL = the server default (llm_cost.default_user_limit_usd).
-    usage_limit_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    usage_limit_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     # The user's own voice choices ({"voice": "<tts voice id>"}); NULL = the server's voice. See pai.voice.user_voice.
-    voice_prefs: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    voice_prefs: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # Login tokens issued before this second (epoch) are dead: set by a password change or an admin reset
     # (pai.security.tokens.login_revocation). NULL/0 = no revocation yet.
-    tokens_valid_after: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    tokens_valid_after: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False,
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False,
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
     )
 
     # ---- relationships ----
-    plugins: Mapped[list["UserPluginModel"]] = relationship(
+    plugins: Mapped[list[UserPluginModel]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
     )
-    devices: Mapped[list["DeviceModel"]] = relationship(
+    devices: Mapped[list[DeviceModel]] = relationship(
         back_populates="user",
     )
 
@@ -177,6 +225,7 @@ class UserModel(Base):
 # =====================================================
 # Devices
 # =====================================================
+
 
 class DeviceModel(Base):
     """
@@ -203,11 +252,12 @@ class DeviceModel(Base):
     runtime_version: Mapped[str] = mapped_column(String(64), default="", nullable=False)
 
     status: Mapped[str] = mapped_column(String(32), default="offline", nullable=False)
-    last_seen: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+    last_seen: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
-    user_id: Mapped[Optional[str]] = mapped_column(
+    user_id: Mapped[str | None] = mapped_column(
         String(128),
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=False,
@@ -216,39 +266,42 @@ class DeviceModel(Base):
 
     capabilities: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(
-        "metadata", JSON, default=dict, nullable=False,
+        "metadata",
+        JSON,
+        default=dict,
+        nullable=False,
     )
 
     # What the OWNER lets their OTHER devices (and scheduled/agent runs) do to this one.
     # Off by default: a device only accepts remote plugin installs / invocations once its user
     # turns the matching switch on. Enforced server-side and again on the device.
-    allow_remote_install: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="0", nullable=False)
-    allow_remote_invoke: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="0", nullable=False)
+    allow_remote_install: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
+    allow_remote_invoke: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     # Gate B of live log channels: may lines of files on THIS device leave it? Off by default; owner only.
-    allow_log_streaming: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="0", nullable=False)
+    allow_log_streaming: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     # Live terminal: may the owner open a shell on THIS device from the app / admin panel? Off by default; owner only.
-    allow_terminal: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="0", nullable=False)
+    allow_terminal: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     # Resource reporting: may THIS device tell PAI its CPU / memory / battery / network figures (for the admin view and,
     # later, routing)? ON by default; the owner can turn it off (turning it off also deletes what was stored).
-    allow_resource_reporting: Mapped[bool] = mapped_column(
-        Boolean, default=True, server_default="1", nullable=False)
+    allow_resource_reporting: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1", nullable=False)
     # Static hardware profile the device last reported ({"cpu_model", "cores", "ram_total", "gpus", ...}); None = never.
-    resource_profile: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    resource_profile: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False,
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False,
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
     )
 
     # ---- relationships ----
-    user: Mapped[Optional["UserModel"]] = relationship(back_populates="devices")
-    plugins: Mapped[list["DevicePluginModel"]] = relationship(
+    user: Mapped[UserModel | None] = relationship(back_populates="devices")
+    plugins: Mapped[list[DevicePluginModel]] = relationship(
         back_populates="device",
         cascade="all, delete-orphan",
     )
@@ -262,9 +315,8 @@ class DevicePresenceEventModel(Base):
     __tablename__ = "device_presence_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    device_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)          # "online" | "offline"
+    device_id: Mapped[str] = mapped_column(String(128), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # "online" | "offline"
     reason: Mapped[str] = mapped_column(String(32), default="", server_default="", nullable=False)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
@@ -278,28 +330,27 @@ class DeviceResourceSampleModel(Base):
     __tablename__ = "device_resource_samples"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    device_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False)
+    device_id: Mapped[str] = mapped_column(String(128), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False)
     bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     samples: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # Every figure is nullable: a device that cannot measure something leaves it empty (never a fake 0).
-    cpu_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    cpu_max: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    mem_used_pct_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    mem_used_pct_max: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    disk_used_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    gpu_util_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    gpu_util_max: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    gpu_mem_used_pct_max: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    net_rx_bps_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    net_tx_bps_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    rtt_ms_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    battery_min: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    battery_last: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    charging: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)         # at the end of the bucket
-    pai_cpu_avg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    pai_rss_max: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    tasks_running_max: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    cpu_avg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cpu_max: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mem_used_pct_avg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mem_used_pct_max: Mapped[float | None] = mapped_column(Float, nullable=True)
+    disk_used_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gpu_util_avg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gpu_util_max: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gpu_mem_used_pct_max: Mapped[float | None] = mapped_column(Float, nullable=True)
+    net_rx_bps_avg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    net_tx_bps_avg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    rtt_ms_avg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    battery_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    battery_last: Mapped[float | None] = mapped_column(Float, nullable=True)
+    charging: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # at the end of the bucket
+    pai_cpu_avg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    pai_rss_max: Mapped[float | None] = mapped_column(Float, nullable=True)
+    tasks_running_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     __table_args__ = (Index("ux_device_resource_bucket", "device_id", "bucket_start", unique=True),)
 
@@ -311,7 +362,8 @@ class TrustedDeviceModel(Base):
     user_id: Mapped[str] = mapped_column(String, index=True)
     device_id: Mapped[str] = mapped_column(String, index=True)
     trusted_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -319,9 +371,11 @@ class TrustedDeviceModel(Base):
         {"sqlite_autoincrement": True},
     )
 
+
 # =====================================================
 # User plugins
 # =====================================================
+
 
 class UserPluginModel(Base):
     """
@@ -347,22 +401,28 @@ class UserPluginModel(Base):
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     metadata_json: Mapped[dict[str, Any]] = mapped_column(
-        "metadata", JSON, default=dict, nullable=False,
+        "metadata",
+        JSON,
+        default=dict,
+        nullable=False,
     )
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False,
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False,
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
     )
 
     # ---- relationship ----
-    user: Mapped["UserModel"] = relationship(back_populates="plugins")
+    user: Mapped[UserModel] = relationship(back_populates="plugins")
 
-    __table_args__ = (
-        UniqueConstraint("user_id", "plugin_id", name="uq_user_plugin"),
-    )
+    __table_args__ = (UniqueConstraint("user_id", "plugin_id", name="uq_user_plugin"),)
 
 
 class PluginAuditModel(Base):
@@ -371,15 +431,17 @@ class PluginAuditModel(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[str] = mapped_column(String, index=True)
     device_id: Mapped[str] = mapped_column(String, index=True)
-    source_device_id: Mapped[Optional[str]] = mapped_column(String, nullable=True, index=True)
-    task_id: Mapped[Optional[str]] = mapped_column(String, nullable=True, index=True)
+    source_device_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    task_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     capability: Mapped[str] = mapped_column(String(128), index=True)
-    parameters_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    parameters_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     result_status: Mapped[str] = mapped_column(String(32))  # allowed|denied|confirmed|cancelled|completed|failed
-    result_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    decision_reason: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    result_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decision_reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True,
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        index=True,
     )
 
 
@@ -387,84 +449,104 @@ class PluginAuditModel(Base):
 # Schedules
 # =====================================================
 
+
 class ScheduleModel(Base):
     __tablename__ = "schedules"
 
     id: Mapped[str] = mapped_column(
-        String, primary_key=True, default=lambda: str(uuid4()),
+        String,
+        primary_key=True,
+        default=lambda: str(uuid4()),
     )
     user_id: Mapped[str] = mapped_column(
-        String, ForeignKey("users.id", ondelete="CASCADE"), index=True,
+        String,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
     )
-    target_device_id: Mapped[Optional[str]] = mapped_column(
-        String, nullable=True,
+    target_device_id: Mapped[str | None] = mapped_column(
+        String,
+        nullable=True,
     )
 
     title: Mapped[str] = mapped_column(String(255))
-    body: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     kind: Mapped[str] = mapped_column(String(16))
-    fire_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+    fire_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
-    cron: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    interval_seconds: Mapped[Optional[int]] = mapped_column(
-        Integer, nullable=True,
+    cron: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    interval_seconds: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
     )
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
 
     capability: Mapped[str] = mapped_column(
-        String(128), default="system.notifications.show",
+        String(128),
+        default="system.notifications.show",
     )
-    parameters: Mapped[dict] = mapped_column(JSON, default=dict)
+    parameters: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     catch_up: Mapped[str] = mapped_column(String(8), default="once")
     # How late (seconds) a missed fire may still run. NULL = no limit. See SchedulerService._fire.
-    misfire_grace_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    misfire_grace_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     enabled: Mapped[bool] = mapped_column(
-        Boolean, default=True, index=True,
+        Boolean,
+        default=True,
+        index=True,
     )
-    last_fired_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+    last_fired_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
-    next_fire_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True, index=True,
+    next_fire_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
     )
 
     # ---- scheduled plugin calls: validation result, standing consent, last outcome ----
     # (Added after the first release: see pai.storage.migrations for the SQLite upgrade.)
     requires_consent: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="0",
+        Boolean,
+        default=False,
+        server_default="0",
     )
     risk: Mapped[str] = mapped_column(String(16), default="low", server_default="low")
-    executor: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    consent_granted_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+    executor: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    consent_granted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
-    consent_expires_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+    consent_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
-    consent_granted_by: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    consent_granted_by: Mapped[str | None] = mapped_column(String, nullable=True)
     # sha256 of (user, capability, canonical parameters, device): the consent is only valid
     # while the schedule still matches exactly what the user approved.
-    consent_binding_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    last_run_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+    consent_binding_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
-    last_run_status: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
-    last_run_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    last_task_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    last_run_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    last_run_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_task_id: Mapped[str | None] = mapped_column(String, nullable=True)
 
     __table_args__ = (Index("ix_schedules_due", "enabled", "next_fire_at"),)
+
 
 # =====================================================
 # Tasks
@@ -479,14 +561,17 @@ class TaskModel(Base):
     user_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
     session_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
     parent_task_id: Mapped[str | None] = mapped_column(
-        String, index=True, nullable=True,
+        String,
+        index=True,
+        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), index=True,
+        DateTime(timezone=True),
+        index=True,
     )
 
     # --- full serialized Task — source of truth ---
-    payload: Mapped[dict] = mapped_column(JSON)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
     # One (request, plan step) pair is one task: UNIQUE, NULL for tasks made without a key (several NULLs are allowed).
     idempotency_key: Mapped[str | None] = mapped_column(String, unique=True, index=True, nullable=True)
@@ -494,14 +579,13 @@ class TaskModel(Base):
     # --- housekeeping ---
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
         Index("ix_tasks_user_status", "user_id", "status"),
         Index("ix_tasks_status_created", "status", "created_at"),
     )
-
 
 
 # =====================================================
@@ -515,25 +599,33 @@ class PlanModel(Base):
     (``version``). Rows are never rewritten to hide history: a plan that stops being the current one gets another
     status, it is not deleted.
     """
+
     __tablename__ = "plans"
 
     id: Mapped[str] = mapped_column(String, primary_key=True)
     goal_id: Mapped[str] = mapped_column(String, index=True)
-    user_id: Mapped[Optional[str]] = mapped_column(String, index=True, nullable=True)
-    session_id: Mapped[Optional[str]] = mapped_column(String, index=True, nullable=True)
-    parent_plan_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    user_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    session_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    parent_plan_id: Mapped[str | None] = mapped_column(String, nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     stage: Mapped[int] = mapped_column(Integer, default=1)
-    kind: Mapped[str] = mapped_column(String(16), default="initial")       # initial | stage | replan
-    status: Mapped[str] = mapped_column(String(16), index=True)            # created|executing|completed|failed|interrupted|cancelled|superseded
+    kind: Mapped[str] = mapped_column(String(16), default="initial")  # initial | stage | replan
+    status: Mapped[str] = mapped_column(
+        String(16), index=True
+    )  # created|executing|completed|failed|interrupted|cancelled|superseded
     goal: Mapped[str] = mapped_column(Text, default="")
-    tasks: Mapped[list] = mapped_column(JSON)                              # the planned steps (see pai.plans.record)
-    outcome: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)   # ids of completed / failed steps once it ended
-    extra: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)     # plan.metadata (pitfall codes ...), truncated flags
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    tasks: Mapped[list[Any]] = mapped_column(JSON)  # the planned steps (see pai.plans.record)
+    outcome: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON, nullable=True
+    )  # ids of completed / failed steps once it ended
+    extra: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON, nullable=True
+    )  # plan.metadata (pitfall codes ...), truncated flags
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
     __table_args__ = (Index("ix_plans_user_status", "user_id", "status"),)
+
 
 # Task attempts
 # =====================================================
@@ -544,28 +636,29 @@ class TaskAttemptModel(Base):
     "why was it retried?" and "what can be reused after a restart?" have an answer. Outputs are capped
     (``output_truncated``); the hash is always kept, so a consumer can tell which version it read.
     """
+
     __tablename__ = "task_attempts"
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
-    task_id: Mapped[str] = mapped_column(String, index=True)                 # the runtime task (tasks.id)
-    request_id: Mapped[str] = mapped_column(String, index=True)              # the goal this attempt belongs to
-    spec_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)    # the planned step's id within its plan
-    stage: Mapped[int] = mapped_column(Integer, default=1)                   # staged planning: 1 for the first plan of a request
-    user_id: Mapped[Optional[str]] = mapped_column(String, index=True, nullable=True)
-    capability: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    attempt: Mapped[int] = mapped_column(Integer, default=0)                 # 0 = first try
-    status: Mapped[str] = mapped_column(String(16))                          # completed | failed
-    failure_class: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    may_have_run: Mapped[bool] = mapped_column(Boolean, default=False)       # a timeout / lost device: outcome unknown
-    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    executor_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    device_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    output: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
-    output_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    task_id: Mapped[str] = mapped_column(String, index=True)  # the runtime task (tasks.id)
+    request_id: Mapped[str] = mapped_column(String, index=True)  # the goal this attempt belongs to
+    spec_id: Mapped[str | None] = mapped_column(String, nullable=True)  # the planned step's id within its plan
+    stage: Mapped[int] = mapped_column(Integer, default=1)  # staged planning: 1 for the first plan of a request
+    user_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    capability: Mapped[str | None] = mapped_column(String, nullable=True)
+    attempt: Mapped[int] = mapped_column(Integer, default=0)  # 0 = first try
+    status: Mapped[str] = mapped_column(String(16))  # completed | failed
+    failure_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    may_have_run: Mapped[bool] = mapped_column(Boolean, default=False)  # a timeout / lost device: outcome unknown
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    executor_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    device_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    output: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    output_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     output_bytes: Mapped[int] = mapped_column(Integer, default=0)
     output_truncated: Mapped[bool] = mapped_column(Boolean, default=False)
-    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
     __table_args__ = (Index("ix_task_attempts_request_spec", "request_id", "spec_id"),)
 
@@ -580,18 +673,20 @@ class PromptRenderModel(Base):
     prompt_id: Mapped[str] = mapped_column(String(128), index=True)
     prompt_version: Mapped[str] = mapped_column(String(32), index=True)
     sha256: Mapped[str] = mapped_column(String(64), index=True)
-    user_id: Mapped[Optional[str]] = mapped_column(String, nullable=True, index=True)
-    session_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    user_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    session_id: Mapped[str | None] = mapped_column(String, nullable=True)
     rendered_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), index=True,
+        DateTime(timezone=True),
+        index=True,
     )
     rendered_length: Mapped[int] = mapped_column(Integer)
-    extra: Mapped[dict] = mapped_column(JSON, default=dict)
+    extra: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
-    
+
 # =====================================================
 # Device plugins
 # =====================================================
+
 
 class DevicePluginModel(Base):
     """
@@ -623,36 +718,39 @@ class DevicePluginModel(Base):
     is_installed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     enabled_on_device: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
-    artifact_sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    last_error: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    artifact_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
     # What the user has allowed ON THE DEVICE for this plugin, as the device last reported it:
     # {"screen": "granted" | "denied" | "pending"}. ADVISORY: the device re-checks before every invoke, so
     # this only lets the server say "not allowed on that device" early and stop offering the capability.
     # None / a missing key = unknown (never reported), which blocks nothing.
-    permissions: Mapped[Optional[dict[str, str]]] = mapped_column(JSON, nullable=True)
-    permissions_reported_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+    permissions: Mapped[dict[str, str] | None] = mapped_column(JSON, nullable=True)
+    permissions_reported_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     # The user's CONFIGURATION of this plugin on this device (declared by the manifest's configSchema),
     # e.g. {"allowedPaths": [...], "deniedPaths": [...]}. Only keys the user changed; defaults come from
     # the schema. Validated by pai.plugins.config_schema before it is stored.
-    config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    config: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
-    installed_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+    installed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False,
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
     )
 
     # ---- relationship ----
-    device: Mapped["DeviceModel"] = relationship(back_populates="plugins")
+    device: Mapped[DeviceModel] = relationship(back_populates="plugins")
 
-    __table_args__ = (
-        UniqueConstraint("device_id", "plugin_id", name="uq_device_plugin"),
-    )
+    __table_args__ = (UniqueConstraint("device_id", "plugin_id", name="uq_device_plugin"),)
 
 
 # =====================================================
@@ -660,6 +758,7 @@ class DevicePluginModel(Base):
 # =====================================================
 class ConsentGrantModel(Base):
     """A standing approval. See pai.security.consent.models.ConsentGrant for the semantics."""
+
     __tablename__ = "consent_grants"
 
     id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -668,22 +767,20 @@ class ConsentGrantModel(Base):
     capability: Mapped[str] = mapped_column(String(128))
     device_id: Mapped[str] = mapped_column(String(128))
     scope: Mapped[str] = mapped_column(String(16))
-    session_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    session_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     binding_mode: Mapped[str] = mapped_column(String(8), default="exact")
-    binding_keys: Mapped[list] = mapped_column(JSON, default=list)
+    binding_keys: Mapped[list[Any]] = mapped_column(JSON, default=list)
     params_hash: Mapped[str] = mapped_column(String(64), default="")
-    params_preview: Mapped[list] = mapped_column(JSON, default=list)
+    params_preview: Mapped[list[Any]] = mapped_column(JSON, default=list)
     risk: Mapped[str] = mapped_column(String(16), default="low")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     granted_by: Mapped[str] = mapped_column(String)
-    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     use_count: Mapped[int] = mapped_column(Integer, default=0)
-    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    __table_args__ = (
-        Index("ix_consent_lookup", "user_id", "plugin_id", "capability", "device_id"),
-    )
+    __table_args__ = (Index("ix_consent_lookup", "user_id", "plugin_id", "capability", "device_id"),)
 
 
 class PluginOperationModel(Base):
@@ -700,21 +797,21 @@ class PluginOperationModel(Base):
     user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     device_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     plugin_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    version: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)          # install | uninstall
+    version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # install | uninstall
     # requested | delivered | downloading | verifying | installing | awaiting_permission
     #   | succeeded | failed
     status: Mapped[str] = mapped_column(String(24), default="requested", nullable=False, index=True)
-    requested_by_device: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    requested_by_device: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
-    error_code: Mapped[Optional[str]] = mapped_column(String(48), nullable=True)
-    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)   # plain words, for the user
-    error_hint: Mapped[Optional[str]] = mapped_column(Text, nullable=True)      # what to do about it
-    error_detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)    # raw text, for logs/support
+    error_code: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)  # plain words, for the user
+    error_hint: Mapped[str | None] = mapped_column(Text, nullable=True)  # what to do about it
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)  # raw text, for logs/support
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
-    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (Index("ix_plugin_op_target", "device_id", "plugin_id"),)
 
@@ -730,21 +827,21 @@ class AgentRunModel(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
-    session_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    session_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     name: Mapped[str] = mapped_column(String(255), default="")
     state: Mapped[str] = mapped_column(String(24), default="pending", index=True)
-    spec: Mapped[dict] = mapped_column(JSON, default=dict)           # AgentSpec.model_dump()
-    tools: Mapped[list] = mapped_column(JSON, default=list)          # the capability ids it was granted
+    spec: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # AgentSpec.model_dump()
+    tools: Mapped[list[Any]] = mapped_column(JSON, default=list)  # the capability ids it was granted
     steps: Mapped[int] = mapped_column(default=0)
-    result: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    pause_reason: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    events: Mapped[list] = mapped_column(JSON, default=list)         # the last events (wire form), bounded
+    result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pause_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    events: Mapped[list[Any]] = mapped_column(JSON, default=list)  # the last events (wire form), bounded
     last_seq: Mapped[int] = mapped_column(default=0)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
-    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
@@ -757,17 +854,17 @@ class WatchModel(Base):
     user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     device_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     name: Mapped[str] = mapped_column(String(255), default="")
-    spec: Mapped[dict] = mapped_column(JSON, default=dict)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="active", index=True)
     condition: Mapped[str] = mapped_column(String(16), default="ok")
-    sample: Mapped[dict] = mapped_column(JSON, default=dict)
-    last_event: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
-    flags: Mapped[dict] = mapped_column(JSON, default=dict)
+    sample: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    last_event: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    flags: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
-    last_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class DeviceEnrollmentModel(Base):
@@ -779,10 +876,11 @@ class DeviceEnrollmentModel(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uuid4().hex)
     secret_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     user_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+        String(128), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     device_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
@@ -806,7 +904,8 @@ class ManagedServerModel(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uuid4().hex)
     user_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+        String(128), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
     device_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     provider: Mapped[str] = mapped_column(String(32), nullable=False, default="docker")
@@ -815,24 +914,24 @@ class ManagedServerModel(Base):
     volume_name: Mapped[str] = mapped_column(String(128), nullable=False)
     # creating | starting | running | stopping | stopped | failed | destroying
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="creating", index=True)
-    status_reason: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)      # idle | user | error | ...
-    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)  # idle | user | error | ...
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
     idle_timeout_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
     last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
-    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    stopped_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
     # compute quota: seconds the server ran in ``usage_month`` ("YYYY-MM", UTC); closed intervals only
-    usage_month: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)
+    usage_month: Mapped[str | None] = mapped_column(String(7), nullable=True)
     usage_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # an admin's monthly hours limit for this account; NULL = the configured default
-    hours_limit: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    hours_limit: Mapped[float | None] = mapped_column(Float, nullable=True)
     # what the owner chose for the device agent inside (log_level, heartbeat_interval, ...), passed as environment
     # variables at every start; NULL = the agent's defaults
-    agent_settings: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
-
+    agent_settings: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class NoteModel(Base):
@@ -844,7 +943,7 @@ class NoteModel(Base):
     user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     title: Mapped[str] = mapped_column(String(255), default="")
     body: Mapped[str] = mapped_column(Text, default="")
-    tags: Mapped[list] = mapped_column(JSON, default=list)
-    links: Mapped[list] = mapped_column(JSON, default=list)       # ids of related notes (two-way)
+    tags: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    links: Mapped[list[Any]] = mapped_column(JSON, default=list)  # ids of related notes (two-way)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

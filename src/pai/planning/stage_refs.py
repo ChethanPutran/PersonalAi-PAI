@@ -7,14 +7,16 @@ across stages (every plan numbers its steps task_1, task_2 ...), so a step of an
 with the same rules as inside one plan (the producer's capability decides what its value may feed, untrusted outputs
 taint their consumers).
 """
+
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Mapping, Optional
+from collections.abc import Iterable, Mapping
+from typing import Any
 
-_NOT_REFERENCEABLE = ("chat.", "plan.")           # replies and markers produce nothing a later step could use
+_NOT_REFERENCEABLE = ("chat.", "plan.")  # replies and markers produce nothing a later step could use
 
 
-def stage_label(entry: Mapping[str, Any]) -> Optional[str]:
+def stage_label(entry: Mapping[str, Any]) -> str | None:
     """``s<stage>_<step id>`` for a result entry that knows its stage and its step, else None."""
     stage, step = entry.get("stage"), entry.get("spec_id")
     if isinstance(stage, int) and not isinstance(stage, bool) and stage >= 1 and step:
@@ -22,11 +24,11 @@ def stage_label(entry: Mapping[str, Any]) -> Optional[str]:
     return None
 
 
-def prior_outputs_for_next_stage(results: Iterable[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
+def prior_outputs_for_next_stage(results: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     """label -> what the next stage's scheduler needs to resolve a reference to that step: the output, the capability
     (it decides what the value may feed), the runtime task and the device (a file handle is bound to its device).
     Only steps that finished, of a known stage, with an output; never replies or markers."""
-    out: Dict[str, Dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for r in results:
         if not isinstance(r, Mapping):
             continue
@@ -34,12 +36,21 @@ def prior_outputs_for_next_stage(results: Iterable[Mapping[str, Any]]) -> Dict[s
         cap = str(r.get("capability") or "")
         if label is None or cap.startswith(_NOT_REFERENCEABLE):
             continue
-        if r.get("success") is False or r.get("status") in ("failed", "skipped", "cancelled") or r.get("output") is None:
+        if (
+            r.get("success") is False
+            or r.get("status") in ("failed", "skipped", "cancelled")
+            or r.get("output") is None
+        ):
             continue
-        out[label] = {"output": r["output"], "capability": cap, "device_id": r.get("device_id"), "task_id": r.get("task_id")}
+        out[label] = {
+            "output": r["output"],
+            "capability": cap,
+            "device_id": r.get("device_id"),
+            "task_id": r.get("task_id"),
+        }
     return out
 
 
-def prior_task_map(prior: Mapping[str, Mapping[str, Any]]) -> Dict[str, str]:
+def prior_task_map(prior: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
     """label -> capability: what the planner is told it may reference (and what the validators check against)."""
     return {label: str(v.get("capability") or "") for label, v in prior.items()}

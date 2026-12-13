@@ -12,12 +12,14 @@ It is deliberately cheap and conservative:
   ``files.read`` is never cut in half;
 * the caller still falls back to the full list if the plan names a capability that was not offered.
 """
+
 from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Set
+from typing import Any
 
 from pai.orchestration.builtin_metadata import family_keywords
 
@@ -27,11 +29,11 @@ ALWAYS_PREFIXES = ("chat.", "schedule.", "task.", "shell.")
 
 # Words people use that the capability text does not. Keys are capability families (the part before the
 # dot) or full ids; values are extra words that point at them.
-SYNONYMS: Dict[str, str] = {
+SYNONYMS: dict[str, str] = {
     "camera": "photo picture selfie snap image shoot webcam video record capture",
     "screen": "screenshot screen capture display",
     "files": "file folder directory document documents download downloads path copy move delete rename "
-             "save read write list pdf txt home desktop",
+    "save read write list pdf txt home desktop",
     "browser": "web website url link google search internet page navigate site online book fill form",
     "app": "application launch open start close quit program run viewer",
     "audio": "sound music play speak say volume loud quiet mute voice",
@@ -59,10 +61,11 @@ SYNONYMS: Dict[str, str] = {
 
 # Words that always bring a family in, however it ranks: "notify me when it arrives" ends many plans, and a family that
 # loses the top-N race would leave the planner to misuse schedule.create for it.
-ALSO_WHEN: Dict[str, str] = {
+ALSO_WHEN: dict[str, str] = {
     "notifications": "notify notified notification alert",
 }
 
+_MIN_GOAL_TOKENS = 2  # fewer words than this is a follow-up whose meaning is in the history
 _WORD = re.compile(r"[a-z0-9]+")
 _STOP = frozenset(
     "a an the to of in on at for and or is it me my i you your do does did can could would please "
@@ -78,7 +81,7 @@ def _stem(word: str) -> str:
     return word
 
 
-def tokens(text: str) -> List[str]:
+def tokens(text: str) -> list[str]:
     return [_stem(w) for w in _WORD.findall((text or "").lower()) if w not in _STOP and len(w) > 1]
 
 
@@ -86,16 +89,16 @@ def _family(cap_id: str) -> str:
     return cap_id.split(".", 1)[0]
 
 
-def _capability_words(cap_id: str, entry: Mapping[str, Any]) -> Dict[str, float]:
+def _capability_words(cap_id: str, entry: Mapping[str, Any]) -> dict[str, float]:
     """Weighted bag of words describing one capability."""
-    words: Dict[str, float] = {}
+    words: dict[str, float] = {}
 
     def add(text: str, weight: float) -> None:
         for t in tokens(text):
             words[t] = max(words.get(t, 0.0), weight)
 
     add(cap_id.replace(".", " ").replace("_", " "), 3.0)
-    synonyms = {**SYNONYMS, **family_keywords()}      # built-in families bring their own words (BuiltinPlugin.keywords)
+    synonyms = {**SYNONYMS, **family_keywords()}  # built-in families bring their own words (BuiltinPlugin.keywords)
     add(synonyms.get(cap_id, "") + " " + synonyms.get(_family(cap_id), ""), 2.0)
     add(str(entry.get("description") or ""), 1.0)
     params = entry.get("parameters")
@@ -107,10 +110,10 @@ def _capability_words(cap_id: str, entry: Mapping[str, Any]) -> Dict[str, float]
 
 @dataclass(frozen=True)
 class Selection:
-    ids: List[str]                       # capabilities to show the planner (sorted)
-    confident: bool                      # False -> show everything
+    ids: list[str]  # capabilities to show the planner (sorted)
+    confident: bool  # False -> show everything
     reason: str = ""
-    scores: Dict[str, float] = field(default_factory=dict)
+    scores: dict[str, float] = field(default_factory=dict)
 
 
 def select_capabilities(
@@ -132,19 +135,19 @@ def select_capabilities(
         return Selection(all_ids, False, "few_capabilities")
 
     goal_tokens = set(tokens(goal))
-    if len(goal_tokens) < 2:
+    if len(goal_tokens) < _MIN_GOAL_TOKENS:
         # "again", "yes", "do it": the meaning is in the history, not the words.
         return Selection(all_ids, False, "too_short")
 
     # Inverse document frequency over capability descriptions: "file" in 8 of 50 matters less than "torch".
     bags = {cid: _capability_words(cid, capabilities[cid]) for cid in all_ids}
-    df: Dict[str, int] = {}
+    df: dict[str, int] = {}
     for bag in bags.values():
         for w in bag:
             df[w] = df.get(w, 0) + 1
     n = len(all_ids)
 
-    scores: Dict[str, float] = {}
+    scores: dict[str, float] = {}
     for cid, bag in bags.items():
         s = 0.0
         for w in goal_tokens:
@@ -160,13 +163,13 @@ def select_capabilities(
 
     # Keep the best few FAMILIES (plugins), with every sibling that matched anything: a plan that needs
     # files.list before files.read is never cut in half, and one plugin cannot crowd out the others.
-    families: List[str] = []
+    families: list[str] = []
     for cid in ranked:
         if _family(cid) not in families:
             families.append(_family(cid))
         if len(families) >= top_families:
             break
-    chosen: Set[str] = {cid for cid in all_ids if _family(cid) in families}
+    chosen: set[str] = {cid for cid in all_ids if _family(cid) in families}
     for cid in all_ids:
         if cid.startswith(ALWAYS_PREFIXES):
             chosen.add(cid)
@@ -181,7 +184,7 @@ def select_capabilities(
     return Selection(sorted(chosen), True, "ranked", scores)
 
 
-def restrict(capabilities: Mapping[str, Any], selection: Selection) -> Dict[str, Any]:
+def restrict(capabilities: Mapping[str, Any], selection: Selection) -> dict[str, Any]:
     """The capabilities to show: only the selected ones when the selection is confident."""
     if not selection.confident:
         return dict(capabilities)
@@ -189,7 +192,7 @@ def restrict(capabilities: Mapping[str, Any], selection: Selection) -> Dict[str,
     return {cid: entry for cid, entry in capabilities.items() if cid in keep}
 
 
-def missing_from(task_capabilities: Iterable[Optional[str]], shown: Mapping[str, Any]) -> List[str]:
+def missing_from(task_capabilities: Iterable[str | None], shown: Mapping[str, Any]) -> list[str]:
     """Capabilities a plan names that were not offered (the signal to re-plan with everything)."""
     return sorted({c for c in task_capabilities if c and c not in shown})
 
@@ -197,15 +200,15 @@ def missing_from(task_capabilities: Iterable[Optional[str]], shown: Mapping[str,
 _CAP_ID = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+")
 
 
-def named_in(texts: Iterable[str], capabilities: Mapping[str, Any]) -> List[str]:
+def named_in(texts: Iterable[str], capabilities: Mapping[str, Any]) -> list[str]:
     """Capability ids from ``capabilities`` that appear in ``texts`` (a verifier or validation message)."""
-    found: Set[str] = set()
+    found: set[str] = set()
     for text in texts:
         found.update(m for m in _CAP_ID.findall(text or "") if m in capabilities)
     return sorted(found)
 
 
-def widen(shown: Mapping[str, Any], capabilities: Mapping[str, Any], extra: Iterable[str]) -> Dict[str, Any]:
+def widen(shown: Mapping[str, Any], capabilities: Mapping[str, Any], extra: Iterable[str]) -> dict[str, Any]:
     """``shown`` plus the whole family of every id in ``extra``: the re-plan after a miss keeps the saving
     instead of falling back to the full list."""
     families = {_family(c) for c in extra if c in capabilities}

@@ -1,12 +1,12 @@
+"""Request, message, response and usage data classes shared by every LLM provider and the router."""
+
 from __future__ import annotations
 
 import base64
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
-
+from typing import Any
 
 from pai.common.enums.llm import LLMModel, LLMProviderName
-
 
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -49,16 +49,13 @@ class LLMMessage:
 
     role: str
     content: str
-    images: List[ImagePart] = field(default_factory=list)
+    images: list[ImagePart] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         allowed_roles = {"system", "user", "assistant", "tool"}
 
         if self.role not in allowed_roles:
-            raise ValueError(
-                f"Invalid message role '{self.role}'. "
-                f"Expected one of {sorted(allowed_roles)}."
-            )
+            raise ValueError(f"Invalid message role '{self.role}'. Expected one of {sorted(allowed_roles)}.")
 
         if not isinstance(self.content, str):
             raise TypeError("Message content must be a string.")
@@ -76,19 +73,19 @@ class LLMRequest:
     Provider-independent LLM request.
     """
 
-    messages: List[LLMMessage]
+    messages: list[LLMMessage]
 
-    model: Optional[LLMModel] = None
+    model: LLMModel | None = None
     temperature: float = 0.7
-    max_tokens: Optional[int] = 1024
+    max_tokens: int | None = 1024
 
-    provider: Optional[LLMProviderName] = None
+    provider: LLMProviderName | None = None
 
     # Estimated tokens per named part of the prompt (see pai.llm.breakdown); None = derive from message roles.
-    breakdown: Optional[Dict[str, int]] = None
+    breakdown: dict[str, int] | None = None
 
     # Optional provider-specific parameters.
-    extra: Dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.messages:
@@ -114,20 +111,20 @@ class LLMUsage:
     # Cost (USD). `provider_cost_usd` is what the gateway itself reported (AIRouter/OpenRouter);
     # `cost_usd` is the final figure used for accounting and `cost_source` says where it came from
     # ("configured" = tokens x configured price per million, "provider", or None = unknown).
-    provider_cost_usd: Optional[float] = None
-    cost_usd: Optional[float] = None
-    cost_source: Optional[str] = None
-    breakdown: Optional[Dict[str, int]] = None   # prompt tokens per part (system_prompt, memory, history...); sums to prompt_tokens
-    recorded: bool = False        # set once the call has been added to the cost tracker (never twice)
+    provider_cost_usd: float | None = None
+    cost_usd: float | None = None
+    cost_source: str | None = None
+    breakdown: dict[str, int] | None = (
+        None  # prompt tokens per part (system_prompt, memory, history...); sums to prompt_tokens
+    )
+    recorded: bool = False  # set once the call has been added to the cost tracker (never twice)
 
     def __post_init__(self) -> None:
         self.prompt_tokens = max(0, self.prompt_tokens)
         self.completion_tokens = max(0, self.completion_tokens)
 
         if self.total_tokens <= 0:
-            self.total_tokens = (
-                self.prompt_tokens + self.completion_tokens
-            )
+            self.total_tokens = self.prompt_tokens + self.completion_tokens
 
 
 @dataclass
@@ -139,8 +136,8 @@ class LLMStreamChunk:
     """
 
     delta: str = ""
-    finish_reason: Optional[str] = None
-    usage: Optional["LLMUsage"] = None
+    finish_reason: str | None = None
+    usage: LLMUsage | None = None
 
 
 @dataclass
@@ -153,14 +150,13 @@ class LLMResponse:
     provider: LLMProviderName
     model: LLMModel
 
-    usage: Optional[LLMUsage] = None
+    usage: LLMUsage | None = None
 
-    finish_reason: Optional[str] = None
+    finish_reason: str | None = None
 
     # Provider-specific metadata.
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.content, str):
             raise TypeError("LLMResponse.content must be a string.")
-

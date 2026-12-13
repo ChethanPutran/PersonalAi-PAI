@@ -15,17 +15,20 @@ or `android_executor`. Those were per-transport executors. Now there is
 one transport per *kind* of plugin: WebSocket for device plugins, in-
 process for server plugins.
 """
+
 from __future__ import annotations
 
-import json
 import asyncio
+import json
 import time
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pai.common.manager import Manager
 from pai.devices.manager import DeviceManager
 from pai.devices.models import DeviceStatus
 from pai.observability.tracer import get_tracer, set_attribute_once
@@ -33,7 +36,6 @@ from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.plugins.manager import PluginManager
 from pai.storage.repositories.device_plugin import NOT_ALLOWED, DevicePluginRepository
 from pai.storage.repositories.plugin import UserPluginRepository
-from pai.common.manager import Manager
 
 # ============================================================================
 # Executor ids
@@ -51,10 +53,10 @@ _EXECUTOR_SERVER = "server_executor"
 # ============================================================================
 _PLATFORM_ALIASES = {
     "android": {"android"},
-    "ios":     {"ios"},
-    "linux":   {"linux"},
+    "ios": {"ios"},
+    "linux": {"linux"},
     "windows": {"windows"},
-    "macos":   {"macos", "darwin", "osx"},
+    "macos": {"macos", "darwin", "osx"},
 }
 
 _CACHE_TTL_SECONDS = 30.0
@@ -63,6 +65,7 @@ _CACHE_TTL_SECONDS = 30.0
 # ============================================================================
 # Target / error dataclasses
 # ============================================================================
+
 
 @dataclass(frozen=True)
 class CapabilityTarget:
@@ -76,18 +79,19 @@ class CapabilityTarget:
     requires_device: bool = True
     # Version of the plugin THIS target runs. A device keeps the version it installed, so two
     # devices can offer different capability sets (and schemas) for the same plugin.
-    plugin_version: Optional[str] = None
+    plugin_version: str | None = None
 
 
 @dataclass(frozen=True)
 class _DeviceInstall:
     """A plugin installed AND enabled on a device: its version, and what the user allowed there."""
+
     version: str
     #: device-reported {permission: "granted" | "denied" | "pending"}; empty = never reported (unknown)
-    permissions: Dict[str, str] = field(default_factory=dict)
+    permissions: dict[str, str] = field(default_factory=dict)
 
 
-def not_allowed_on_device(manifest: Any, reported: Dict[str, str]) -> List[str]:
+def not_allowed_on_device(manifest: Any, reported: dict[str, str]) -> list[str]:
     """The permissions this plugin declares that the device says the user has NOT allowed.
 
     ADVISORY: the device re-checks before every invoke. A permission the device never reported is unknown
@@ -101,18 +105,18 @@ def not_allowed_on_device(manifest: Any, reported: Dict[str, str]) -> List[str]:
 class CapabilityError:
     capability: str
     reason: str
-    detail: Dict[str, Any] = field(default_factory=dict)
+    detail: dict[str, Any] = field(default_factory=dict)
 
 
 class CapabilityNotAvailable(RuntimeError):
-    def __init__(self, error: CapabilityError):
+    def __init__(self, error: CapabilityError) -> None:
         super().__init__(f"{error.capability}: {error.reason}")
         self.error = error
 
 
 @dataclass
 class _CacheEntry:
-    index: Dict[str, List[CapabilityTarget]]
+    index: dict[str, list[CapabilityTarget]]
     built_at: float
 
 
@@ -120,29 +124,31 @@ class _CacheEntry:
 # CapabilityRouter
 # ============================================================================
 
-class CapabilityRouter(Manager):             
+
+class CapabilityRouter(Manager):
     name = "capability_router"
+
     def __init__(
         self,
         plugin_manager: PluginManager,
         device_manager: DeviceManager,
-        session_factory: Optional[Callable[[], AsyncSession]] = None,
-        builtin_registry: Optional[BuiltinCapabilityRegistry] = None,
-    ):
-        super().__init__(session_factory=session_factory)   
+        session_factory: Callable[[], AsyncSession] | None = None,
+        builtin_registry: BuiltinCapabilityRegistry | None = None,
+    ) -> None:
+        super().__init__(session_factory=session_factory)
         self.plugin_manager = plugin_manager
         self.device_manager = device_manager
         self.builtin_registry = builtin_registry
-        self._cache: Dict[str, _CacheEntry] = {}
+        self._cache: dict[str, _CacheEntry] = {}
         self._cache_lock = asyncio.Lock()
         # user_id -> capability -> device/plugin pairs the last index build left out, and why. Kept only so a
         # `router.resolve` span can say what was NOT chosen (causal trace); never used to decide anything.
-        self._rejections: Dict[str, Dict[str, List[Dict[str, str]]]] = {}
+        self._rejections: dict[str, dict[str, list[dict[str, str]]]] = {}
         # user_id → list of async callbacks fired on invalidate
-        self._on_change: list = []
-        self._callback_tasks: set = set()
+        self._on_change: list[Callable[[str | None], Coroutine[Any, Any, object]]] = []
+        self._callback_tasks: set[asyncio.Task[Any]] = set()
 
-    def register_change_listener(self, callback) -> None:
+    def register_change_listener(self, callback: Callable[[str | None], Coroutine[Any, Any, object]]) -> None:
         """
         Register an async callback invoked after a cache invalidation.
 
@@ -155,7 +161,7 @@ class CapabilityRouter(Manager):
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
-    async def _on_initialize(self) -> None:                
+    async def _on_initialize(self) -> None:
         if not self.plugin_manager.is_initialized():
             raise RuntimeError("CapabilityRouter: plugin_manager not initialized")
         logger.info(
@@ -167,7 +173,7 @@ class CapabilityRouter(Manager):
         is_initialized = getattr(self.plugin_manager, "is_initialized", None)
         return bool(is_initialized()) if callable(is_initialized) else False
 
-    async def _on_shutdown(self) -> None:                  
+    async def _on_shutdown(self) -> None:
         pending = list(self._callback_tasks)
         for t in pending:
             t.cancel()
@@ -177,7 +183,7 @@ class CapabilityRouter(Manager):
         self._rejection_store().clear()
         logger.info("CapabilityRouter shutdown complete")
 
-    async def get_status(self,*, user_id: Optional[str] = None) -> Dict[str, Any]:
+    async def get_status(self, *, user_id: str | None = None) -> dict[str, Any]:
         return {
             "cached_users": list(self._cache.keys()),
             "catalog_plugins": len(self.plugin_manager.get_catalog()),
@@ -187,7 +193,7 @@ class CapabilityRouter(Manager):
     # Cache
     # ------------------------------------------------------------------
 
-    def invalidate(self, user_id: Optional[str] = None) -> None:
+    def invalidate(self, user_id: str | None = None) -> None:
         """Unchanged behaviour, plus fire listeners asynchronously."""
         # existing cache-clear logic
         if user_id is None:
@@ -201,10 +207,11 @@ class CapabilityRouter(Manager):
             return
 
         import asyncio
+
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
-            return                      # no running loop (e.g. during shutdown): nothing to notify
+            return  # no running loop (e.g. during shutdown): nothing to notify
         for cb in self._on_change:
             task = loop.create_task(cb(user_id))
             # keep a strong reference until done (an unreferenced task can be garbage-collected
@@ -221,8 +228,8 @@ class CapabilityRouter(Manager):
         *,
         capability: str,
         user_id: str,
-        preferred_device_id: Optional[str] = None,
-    ) -> List[CapabilityTarget]:
+        preferred_device_id: str | None = None,
+    ) -> list[CapabilityTarget]:
         tracer = get_tracer()
         async with tracer.span(
             "router.resolve",
@@ -230,7 +237,6 @@ class CapabilityRouter(Manager):
             user_id=user_id,
             preferred_device_id=preferred_device_id,
         ) as span:
-
             index = await self._get_index(user_id)
             targets = list(index.get(capability, []))
             span.set_attribute("candidate_count", len(targets))
@@ -266,27 +272,39 @@ class CapabilityRouter(Manager):
 
             logger.debug(
                 "Router: capability={} user={} → {} target(s): {}",
-                capability, user_id, len(targets),
+                capability,
+                user_id,
+                len(targets),
                 [f"{t.device_id}@{t.executor_id}" for t in targets],
             )
             return targets
 
-    def _rejection_store(self) -> Dict[str, Dict[str, List[Dict[str, str]]]]:
+    def _rejection_store(self) -> dict[str, dict[str, list[dict[str, str]]]]:
         """The trace-only rejection notes. Created on first use so a router built without `__init__` (several tests
         do that) still works; this store never affects routing."""
         return self.__dict__.setdefault("_rejections", {})
 
     def _decision_record(
-        self, user_id: str, capability: str, ranked: List[CapabilityTarget], preferred_device_id: Optional[str],
-    ) -> Dict[str, Any]:
+        self,
+        user_id: str,
+        capability: str,
+        ranked: list[CapabilityTarget],
+        preferred_device_id: str | None,
+    ) -> dict[str, Any]:
         """Why this target: every candidate in rank order and every device/plugin pair that was left out, with the
         reason. Written to the trace so a failure can be traced back to the choice (see pai.causal)."""
         return {
             "ranked_by": ["preferred_device", "score", "device_id"],
             "preferred_device_id": preferred_device_id,
             "candidates": [
-                {"rank": i + 1, "device_id": t.device_id, "plugin_id": t.plugin_id, "executor_id": t.executor_id,
-                 "plugin_version": t.plugin_version, "score": t.score}
+                {
+                    "rank": i + 1,
+                    "device_id": t.device_id,
+                    "plugin_id": t.plugin_id,
+                    "executor_id": t.executor_id,
+                    "plugin_version": t.plugin_version,
+                    "score": t.score,
+                }
                 for i, t in enumerate(ranked[:10])
             ],
             "rejected": list(self._rejection_store().get(user_id, {}).get(capability, []))[:10],
@@ -299,13 +317,14 @@ class CapabilityRouter(Manager):
         except CapabilityNotAvailable:
             return False
 
-    async def list_capabilities(self, user_id: str) -> List[str]:
+    async def list_capabilities(self, user_id: str) -> list[str]:
         index = await self._get_index(user_id)
         return sorted(index.keys())
 
     async def describe_capabilities(
-        self, user_id: str,
-    ) -> Dict[str, List[Dict[str, Any]]]:
+        self,
+        user_id: str,
+    ) -> dict[str, list[dict[str, Any]]]:
         index = await self._get_index(user_id)
         return {
             cap: [
@@ -322,29 +341,26 @@ class CapabilityRouter(Manager):
         }
 
     async def describe_capabilities_with_schema(
-        self, user_id: str,
-    ) -> Dict[str, Dict[str, Any]]:
+        self,
+        user_id: str,
+    ) -> dict[str, dict[str, Any]]:
         tracer = get_tracer()
         async with tracer.span(
             "router.describe_with_schema",
             user_id=user_id,
         ) as span:
-
             targets_by_cap = await self.describe_capabilities(user_id)
             catalog = {p.id: p for p in self.plugin_manager.get_catalog()}
-            builtin_schemas = (
-                self.builtin_registry.describe_with_schema()
-                if self.builtin_registry is not None else {}
-            )
+            builtin_schemas = self.builtin_registry.describe_with_schema() if self.builtin_registry is not None else {}
 
-            out: Dict[str, Dict[str, Any]] = {}
+            out: dict[str, dict[str, Any]] = {}
             missing_schema = 0
 
             for cap_id, targets in targets_by_cap.items():
                 # ── Builtin: registry is the source of truth ──
                 if cap_id in builtin_schemas:
                     entry = dict(builtin_schemas[cap_id])
-                    entry["targets"] = targets      # keep the resolved targets
+                    entry["targets"] = targets  # keep the resolved targets
                     out[cap_id] = entry
                     continue
 
@@ -359,8 +375,7 @@ class CapabilityRouter(Manager):
                     plugin = catalog.get(plugin_id_candidate)
                     # Try full manifest first (has parameters)
                     # The schema of the version this target actually runs, not the newest one.
-                    manifest = self.plugin_manager.get_manifest(
-                        plugin_id_candidate, target.get("plugin_version"))
+                    manifest = self.plugin_manager.get_manifest(plugin_id_candidate, target.get("plugin_version"))
                     if manifest and cap_id in manifest.capability_schemas:
                         schema_entry = manifest.capability_schemas[cap_id]
                         # Also attach requires_confirmation and precondition from manifest
@@ -380,8 +395,7 @@ class CapabilityRouter(Manager):
                                 "task_type",
                                 getattr(getattr(cap_spec, "taskType", None), "value", "one_shot"),
                             )
-                            schema_entry.setdefault(
-                                "timeout_seconds", getattr(cap_spec, "timeoutSeconds", None))
+                            schema_entry.setdefault("timeout_seconds", getattr(cap_spec, "timeoutSeconds", None))
                             schema_entry.setdefault(
                                 "confirmation_reason",
                                 getattr(cap_spec, "confirmationReason", ""),
@@ -422,7 +436,8 @@ class CapabilityRouter(Manager):
                     "precondition": schema_entry.get("precondition"),
                     "description": schema_entry.get("description", ""),
                     "plugin_metadata": {
-                        k: v for k, v in (plugin_metadata or {}).items()
+                        k: v
+                        for k, v in (plugin_metadata or {}).items()
                         if k in {"allowed_prefixes"}  # whitelist which keys pass through
                     },
                     "parameters": schema_entry.get("parameters", {}),
@@ -437,9 +452,10 @@ class CapabilityRouter(Manager):
                     out[cap_id] = entry
 
             span.set_attribute("capability_count", len(out))
-            span.set_attribute("missing_schema_count", missing_schema)      # should be 0
+            span.set_attribute("missing_schema_count", missing_schema)  # should be 0
             span.set_attribute(
-                "builtin_capability_count", len(builtin_schemas),
+                "builtin_capability_count",
+                len(builtin_schemas),
             )
             return out
 
@@ -447,7 +463,7 @@ class CapabilityRouter(Manager):
     # Index construction
     # ------------------------------------------------------------------
 
-    async def _get_index(self, user_id: str) -> Dict[str, List[CapabilityTarget]]:
+    async def _get_index(self, user_id: str) -> dict[str, list[CapabilityTarget]]:
         async with self._cache_lock:
             entry = self._cache.get(user_id)
             if entry and (time.time() - entry.built_at) < _CACHE_TTL_SECONDS:
@@ -458,17 +474,18 @@ class CapabilityRouter(Manager):
             self._cache[user_id] = _CacheEntry(index=index, built_at=time.time())
         return index
 
-    async def _build_index(self, user_id: str) -> Dict[str, List[CapabilityTarget]]:
+    async def _build_index(self, user_id: str) -> dict[str, list[CapabilityTarget]]:
         tracer = get_tracer()
         async with tracer.span("router.build_index", user_id=user_id) as span:
             # ── Built-ins: unconditional, don't need devices or plugins ──
-            index: Dict[str, List[CapabilityTarget]] = {}
+            index: dict[str, list[CapabilityTarget]] = {}
             enabled_ids = await self._user_enabled_plugin_ids(user_id)
             if self.builtin_registry is not None:
                 for cap_id, entry in self.builtin_registry.describe_with_schema().items():
                     # Built-in PLUGINS (e.g. "agent") are offered only to users who turned them on.
                     if entry.get("requires_user_enable") and not any(
-                            t.get("plugin_id") in enabled_ids for t in entry.get("targets", [])):
+                        t.get("plugin_id") in enabled_ids for t in entry.get("targets", [])
+                    ):
                         continue
                     for t in entry.get("targets", []):
                         index.setdefault(cap_id, []).append(
@@ -479,15 +496,14 @@ class CapabilityRouter(Manager):
                                 executor_id=t.get("executor_id", "builtin_executor"),
                                 device_type=t.get("device_type", "server"),
                                 score=100.0,
-                                requires_device=False, # built-ins don't require a device to run
+                                requires_device=False,  # built-ins don't require a device to run
                             )
                         )
                 set_attribute_once(
-                    span, "builtin_capabilities", sorted(
-                        self.builtin_registry.describe_with_schema().keys()
-                    ),
+                    span,
+                    "builtin_capabilities",
+                    sorted(self.builtin_registry.describe_with_schema().keys()),
                 )
-
 
             # ---- 1. User-enabled plugins ----
             span.set_attribute("user_enabled_plugins", sorted(enabled_ids))
@@ -499,7 +515,8 @@ class CapabilityRouter(Manager):
             # Built-in plugins run in the backend (handled above): they are not device plugins.
             catalog = {p.id: p for p in self.plugin_manager.get_catalog() if not p.builtin}
             set_attribute_once(
-                span, "catalog_capability_counts",
+                span,
+                "catalog_capability_counts",
                 {pid: len(p.capabilities) for pid, p in catalog.items()},
             )
             span.set_attribute(
@@ -507,20 +524,16 @@ class CapabilityRouter(Manager):
                 [pid for pid in enabled_ids if pid not in catalog],
             )
 
-            capable = {
-                pid: catalog[pid]
-                for pid in enabled_ids
-                if pid in catalog and catalog[pid].capabilities
-            }
+            capable = {pid: catalog[pid] for pid in enabled_ids if pid in catalog and catalog[pid].capabilities}
             span.set_attribute("capable_plugins", sorted(capable.keys()))
             if not capable:
                 span.set_attribute("stage", "no_capable_plugins")
                 return index
-            
+
             # ---- 3. User's devices ----
             devices = await self.device_manager.list_devices(user_id)
-            online: Dict[str, Any] = {}
-            offline_reasons: Dict[str, str] = {}
+            online: dict[str, Any] = {}
+            offline_reasons: dict[str, str] = {}
 
             for d in devices:
                 status = getattr(d, "status", "unknown")
@@ -532,20 +545,21 @@ class CapabilityRouter(Manager):
             span.set_attribute(
                 "device_breakdown",
                 {
-                    "total":   len(devices),
-                    "online":  len(online),
+                    "total": len(devices),
+                    "online": len(online),
                     "offline": len(offline_reasons),
                 },
             )
             set_attribute_once(
-                span, "online_devices",
+                span,
+                "online_devices",
                 [
                     {
-                        "id":       d.id,
-                        "name":     getattr(d, "name", "") or "",
-                        "type":     getattr(d, "device_type", "unknown"),
+                        "id": d.id,
+                        "name": getattr(d, "name", "") or "",
+                        "type": getattr(d, "device_type", "unknown"),
                         "platform": getattr(d, "platform", "unknown"),
-                        "user_id":  getattr(d, "user_id", None),
+                        "user_id": getattr(d, "user_id", None),
                     }
                     for d in online.values()
                 ],
@@ -565,13 +579,14 @@ class CapabilityRouter(Manager):
                 list(online.keys()),
             )
             set_attribute_once(
-                span, "device_plugin_state",
+                span,
+                "device_plugin_state",
                 {did: {pid: i.version for pid, i in sorted(pv.items())} for did, pv in device_plugins.items()},
             )
 
             # ---- 5. Cross-product ----
-            skipped: List[Dict[str, str]] = []
-            server_plugins: List[str] = []
+            skipped: list[dict[str, str]] = []
+            server_plugins: list[str] = []
 
             for plugin_id, plugin in capable.items():
                 executor_id = self._executor_for(plugin)
@@ -602,11 +617,13 @@ class CapabilityRouter(Manager):
                 # the plugin installed AND enabled in `device_plugins`.
                 for device_id, device in online.items():
                     if plugin_id not in device_plugins.get(device_id, {}):
-                        skipped.append({
-                            "device": device_id,
-                            "plugin": plugin_id,
-                            "reason": "not installed/enabled on device",
-                        })
+                        skipped.append(
+                            {
+                                "device": device_id,
+                                "plugin": plugin_id,
+                                "reason": "not installed/enabled on device",
+                            }
+                        )
                         continue
 
                     # Offer only what the INSTALLED version exposes (e.g. a device still on
@@ -615,28 +632,38 @@ class CapabilityRouter(Manager):
                     installed_version = install.version
                     manifest = self.plugin_manager.get_manifest(plugin_id, installed_version)
                     if manifest is None:
-                        skipped.append({
-                            "device": device_id, "plugin": plugin_id,
-                            "reason": f"installed version {installed_version} unknown to server",
-                        })
+                        skipped.append(
+                            {
+                                "device": device_id,
+                                "plugin": plugin_id,
+                                "reason": f"installed version {installed_version} unknown to server",
+                            }
+                        )
                         continue
                     compat = self.plugin_manager.registry.entry_compatibility(
-                        manifest, getattr(device, "app_version", None))
+                        manifest, getattr(device, "app_version", None)
+                    )
                     if not compat.compatible:
-                        skipped.append({
-                            "device": device_id, "plugin": plugin_id,
-                            "reason": f"{installed_version}: {compat.reason}",
-                        })
+                        skipped.append(
+                            {
+                                "device": device_id,
+                                "plugin": plugin_id,
+                                "reason": f"{installed_version}: {compat.reason}",
+                            }
+                        )
                         continue
 
                     # The user has not allowed this plugin's permission ON THAT DEVICE (as the device reports):
                     # it would refuse every call, so do not offer its capabilities to the planner or agents.
                     blocked = not_allowed_on_device(manifest, install.permissions)
                     if blocked:
-                        skipped.append({
-                            "device": device_id, "plugin": plugin_id,
-                            "reason": f"permission not allowed on the device: {', '.join(blocked)}",
-                        })
+                        skipped.append(
+                            {
+                                "device": device_id,
+                                "plugin": plugin_id,
+                                "reason": f"permission not allowed on the device: {', '.join(blocked)}",
+                            }
+                        )
                         continue
 
                     for cap in manifest.capability_names:
@@ -658,18 +685,24 @@ class CapabilityRouter(Manager):
             for device_id, status in offline_reasons.items():
                 for plugin_id, plugin in capable.items():
                     if self._executor_for(plugin) != _EXECUTOR_SERVER:
-                        trace_only.append({"device": device_id, "plugin": plugin_id,
-                                           "reason": f"device offline ({getattr(status, 'value', status)})"})
-            rejections: Dict[str, List[Dict[str, str]]] = {}
+                        trace_only.append(
+                            {
+                                "device": device_id,
+                                "plugin": plugin_id,
+                                "reason": f"device offline ({getattr(status, 'value', status)})",
+                            }
+                        )
+            rejections: dict[str, list[dict[str, str]]] = {}
             for entry in trace_only:
                 plugin = capable.get(entry["plugin"])
-                for cap in (plugin.capabilities if plugin is not None else []):
+                for cap in plugin.capabilities if plugin is not None else []:
                     rejections.setdefault(str(cap), []).append(entry)
             self._rejection_store()[user_id] = rejections
 
             set_attribute_once(span, "capabilities", sorted(index.keys()))
             span.set_attribute(
-                "targets_total", sum(len(v) for v in index.values()),
+                "targets_total",
+                sum(len(v) for v in index.values()),
             )
             span.set_attribute("server_plugins", sorted(server_plugins))
             if skipped:
@@ -706,13 +739,14 @@ class CapabilityRouter(Manager):
             await session.close()
 
     async def _device_enabled_plugin_ids(
-        self, device_ids: List[str],
-    ) -> Dict[str, Dict[str, "_DeviceInstall"]]:
+        self,
+        device_ids: list[str],
+    ) -> dict[str, dict[str, _DeviceInstall]]:
         """device_id -> {plugin_id: what is installed + what the user allowed} for installed AND enabled plugins."""
         if self._session_factory is None or not device_ids:
             return {d: {} for d in device_ids}
 
-        out: Dict[str, Dict[str, _DeviceInstall]] = {d: {} for d in device_ids}
+        out: dict[str, dict[str, _DeviceInstall]] = {d: {} for d in device_ids}
         session = self._session_factory()
         try:
             repo = DevicePluginRepository(session)
@@ -735,15 +769,13 @@ class CapabilityRouter(Manager):
             capability=capability,
             user_id=user_id,
         ) as span:
-
             # Built-ins should never be missing from the index — if they are,
             # it's a wiring bug, not a user problem.
             if self.builtin_registry is not None and self.builtin_registry.has(capability):
                 return CapabilityError(
                     capability=capability,
                     reason=(
-                        f"Built-in '{capability}' is registered but missing from "
-                        f"the index — router wiring is broken."
+                        f"Built-in '{capability}' is registered but missing from the index — router wiring is broken."
                     ),
                     detail={"stage": "builtin_missing_from_index"},
                 )
@@ -755,8 +787,7 @@ class CapabilityRouter(Manager):
                 return CapabilityError(
                     capability=capability,
                     reason=(
-                        f"No plugin in the catalog provides '{capability}'. "
-                        f"Install a plugin that does, then enable it."
+                        f"No plugin in the catalog provides '{capability}'. Install a plugin that does, then enable it."
                     ),
                     detail={"stage": "not_in_catalog"},
                 )
@@ -779,10 +810,7 @@ class CapabilityRouter(Manager):
                 )
 
             # Server plugin → only needs an online device (any will do)
-            server_providers = [
-                p for p in enabled_providers
-                if self._executor_for(p) == _EXECUTOR_SERVER
-            ]
+            server_providers = [p for p in enabled_providers if self._executor_for(p) == _EXECUTOR_SERVER]
             devices = await self.device_manager.list_devices(user_id)
             online = [d for d in devices if d.status == DeviceStatus.ONLINE.value]
 
@@ -790,10 +818,7 @@ class CapabilityRouter(Manager):
                 span.set_attribute("stage", "no_online_devices")
                 return CapabilityError(
                     capability=capability,
-                    reason=(
-                        f"'{capability}' is enabled but you have no online "
-                        f"devices. Connect a device and retry."
-                    ),
+                    reason=(f"'{capability}' is enabled but you have no online devices. Connect a device and retry."),
                     detail={
                         "stage": "no_online_devices",
                         "providers": [p.id for p in enabled_providers],
@@ -827,7 +852,7 @@ class CapabilityRouter(Manager):
 
             installed_somewhere = False
             compatible_somewhere = False
-            not_allowed: Dict[str, List[str]] = {}       # device -> permissions the user has not allowed there
+            not_allowed: dict[str, list[str]] = {}  # device -> permissions the user has not allowed there
             allowed_somewhere = False
             for device_id, plugin_set in state.items():
                 if not any(pid in plugin_set for pid in provider_ids):
@@ -869,10 +894,7 @@ class CapabilityRouter(Manager):
                     },
                 )
 
-            stage = (
-                "not_enabled_on_device" if installed_somewhere
-                else "not_installed_on_device"
-            )
+            stage = "not_enabled_on_device" if installed_somewhere else "not_installed_on_device"
             if installed_somewhere and not compatible_somewhere:
                 stage = "platform_mismatch"
 
@@ -890,9 +912,7 @@ class CapabilityRouter(Manager):
                     "stage": stage,
                     "providers": provider_ids,
                     "online_devices": [d.id for d in online],
-                    "device_platforms": {
-                        d.id: getattr(d, "platform", "unknown") for d in online
-                    },
+                    "device_platforms": {d.id: getattr(d, "platform", "unknown") for d in online},
                 },
             )
 
@@ -957,11 +977,7 @@ class CapabilityRouter(Manager):
     @staticmethod
     def _plugin_supports_device(plugin: Any, device: Any) -> bool:
         """True if the plugin declares support for the device's platform."""
-        plugin_platforms = {
-            (p or "").lower()
-            for p in (getattr(plugin, "platforms", []) or [])
-            if p
-        }
+        plugin_platforms = {(p or "").lower() for p in (getattr(plugin, "platforms", []) or []) if p}
         if not plugin_platforms:
             return True
 

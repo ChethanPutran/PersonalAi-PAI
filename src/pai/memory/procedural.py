@@ -4,6 +4,7 @@ Per-user on purpose (one user's learned procedures must never steer another's
 plans) and typed: a procedure is a list of capability ids taken from a plan that
 the server validated and ran, never free text from the user, the LLM or a tool.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +12,6 @@ import json
 import re
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
 
 from loguru import logger
 from pydantic import BaseModel, Field, ValidationError
@@ -31,10 +31,10 @@ class ProcedureStep(BaseModel):
 
 class Workflow(BaseModel):
     goal_pattern: str
-    steps: List[ProcedureStep]
+    steps: list[ProcedureStep]
     successes: int = 0
     failures: int = 0
-    pitfalls: List[Pitfall] = Field(default_factory=list)      # what an earlier plan for this goal got wrong (a closed set)
+    pitfalls: list[Pitfall] = Field(default_factory=list)  # what an earlier plan for this goal got wrong (a closed set)
 
     @property
     def success_rate(self) -> float:
@@ -44,12 +44,17 @@ class Workflow(BaseModel):
 
 class WorkflowFile(BaseModel):
     """On-disk format: {"version": 2, "users": {user_id: {goal_pattern: Workflow}}}."""
+
     version: int = 2
-    users: Dict[str, Dict[str, Workflow]] = Field(default_factory=dict)
+    users: dict[str, dict[str, Workflow]] = Field(default_factory=dict)
+
+
+_MIN_SHARED_WORDS = 2
+_MIN_SHARED_RATIO = 0.8
 
 
 class ProceduralMemory:
-    def __init__(self, path: str = "./data/procedural.json"):
+    def __init__(self, path: str = "./data/procedural.json") -> None:
         self.path = Path(path)
         self.data = WorkflowFile()
         self._lock = asyncio.Lock()
@@ -78,8 +83,13 @@ class ProceduralMemory:
         tmp.replace(self.path)
 
     async def add_workflow(
-        self, user_id: str, goal_pattern: str, steps: List[ProcedureStep], *, success: bool = True,
-        pitfalls: Optional[List[Pitfall]] = None,
+        self,
+        user_id: str,
+        goal_pattern: str,
+        steps: list[ProcedureStep],
+        *,
+        success: bool = True,
+        pitfalls: list[Pitfall] | None = None,
     ) -> None:
         if not user_id:
             raise ValueError("user_id is required")
@@ -89,14 +99,16 @@ class ProceduralMemory:
         if not steps or len(steps) > _MAX_STEPS:
             raise ValueError(f"a workflow needs 1..{_MAX_STEPS} steps")
 
-        codes = [Pitfall(c) for c in pitfalls or []]        # ValueError for anything outside the closed set
+        codes = [Pitfall(c) for c in pitfalls or []]  # ValueError for anything outside the closed set
         tracer = get_tracer()
-        async with tracer.span("procedural.add_workflow", side_effect=True, step_count=len(steps), success=success) as span:
+        async with tracer.span(
+            "procedural.add_workflow", side_effect=True, step_count=len(steps), success=success
+        ) as span:
             t0 = time.perf_counter()
             async with self._lock:
                 mine = self.data.users.setdefault(user_id, {})
                 if goal_pattern not in mine and len(mine) >= _MAX_WORKFLOWS_PER_USER:
-                    oldest = next(iter(mine))             # insertion order = age
+                    oldest = next(iter(mine))  # insertion order = age
                     del mine[oldest]
                 wf = mine.setdefault(goal_pattern, Workflow(goal_pattern=goal_pattern, steps=steps))
                 wf.steps = steps
@@ -111,7 +123,7 @@ class ProceduralMemory:
                 await self._save()
             span.set_attribute("persist_ms", round((time.perf_counter() - t0) * 1000, 1))
 
-    async def get_workflow(self, user_id: str, goal: str) -> Optional[Workflow]:
+    async def get_workflow(self, user_id: str, goal: str) -> Workflow | None:
         """Best workflow of this user whose pattern appears in ``goal``."""
         if not user_id:
             raise ValueError("user_id is required")
@@ -121,7 +133,7 @@ class ProceduralMemory:
             tokens = set(keyword_tokens(pattern, max_tokens=24))
             shared = len(tokens & goal_tokens)
             # Same task if they share >=2 content words covering >=80% of the shorter one.
-            if shared >= 2 and shared / max(1, min(len(tokens), len(goal_tokens))) >= 0.8:
+            if shared >= _MIN_SHARED_WORDS and shared / max(1, min(len(tokens), len(goal_tokens))) >= _MIN_SHARED_RATIO:
                 key = (shared, wf.success_rate)
                 if best_key is None or key > best_key:
                     best, best_key = wf, key
@@ -131,5 +143,5 @@ class ProceduralMemory:
         async with self._lock:
             try:
                 await self._save()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                 logger.warning("Failed to persist procedural memory on shutdown: {}", exc)

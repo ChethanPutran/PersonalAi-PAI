@@ -9,12 +9,14 @@ What it does not do: it never looks at a value it cannot see at plan time (a ``$
 orders that step behind its producer), it does not resolve symlinks, ``~`` or relative paths (the server cannot see the
 device's file system; the device re-checks every path), and it orders steps of ONE plan only.
 """
+
 from __future__ import annotations
 
 import dataclasses
 import posixpath
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any
 
 ANY_DEVICE = "*"
 
@@ -22,10 +24,11 @@ ANY_DEVICE = "*"
 @dataclass(frozen=True)
 class Use:
     """One declared use: parameter name, mode, and whether the value's whole subtree is used."""
+
     param: str
-    mode: str                                   # "read" | "write"
+    mode: str  # "read" | "write"
     recursive: bool = False
-    recursive_param: Optional[str] = None
+    recursive_param: str | None = None
 
 
 @dataclass(frozen=True)
@@ -40,7 +43,7 @@ R, W = "read", "write"
 
 #: capability -> declared uses for the file plugins (`files`, `files_server`, `files_android`: same ids). A manifest's
 #: own `resources` wins over this table.
-FILE_FALLBACK: Dict[str, Tuple[Use, ...]] = {
+FILE_FALLBACK: dict[str, tuple[Use, ...]] = {
     "files.list": (Use("path", R, recursive_param="recursive"),),
     "files.read": (Use("path", R),),
     "files.stat": (Use("path", R),),
@@ -58,15 +61,18 @@ FILE_FALLBACK: Dict[str, Tuple[Use, ...]] = {
     "files.extract": (Use("source", R), Use("destination", W, recursive=True)),
 }
 
-_declared: Dict[str, Tuple[Use, ...]] = {}      # capability -> uses from manifests (the last one loaded wins)
+_declared: dict[str, tuple[Use, ...]] = {}  # capability -> uses from manifests (the last one loaded wins)
 
 
 def load_manifest(manifest: Any) -> int:
     """Register the `resources` every capability of a plugin manifest declares. Returns how many capabilities declared any."""
     n = 0
     for cap in getattr(manifest, "capabilities", None) or []:
-        uses = tuple(Use(r.param, r.mode, bool(r.recursive), r.recursiveParam)
-                     for r in (getattr(cap, "resources", None) or []) if getattr(r, "kind", "path") == "path")
+        uses = tuple(
+            Use(r.param, r.mode, bool(r.recursive), r.recursiveParam)
+            for r in (getattr(cap, "resources", None) or [])
+            if getattr(r, "kind", "path") == "path"
+        )
         if uses:
             _declared[cap.id] = uses
             n += 1
@@ -77,29 +83,29 @@ def reset() -> None:
     _declared.clear()
 
 
-def uses_of(capability: Optional[str]) -> Tuple[Use, ...]:
+def uses_of(capability: str | None) -> tuple[Use, ...]:
     cap = capability or ""
     return _declared.get(cap) or FILE_FALLBACK.get(cap, ())
 
 
-def normalize(value: Any) -> Optional[str]:
+def normalize(value: Any) -> str | None:
     """A comparable path, or None when the value is not a plain literal string (a `$ref`, a number, empty)."""
     if not isinstance(value, str) or not value.strip():
         return None
     v = value.strip()
     if "\\" in v or (len(v) > 1 and v[1] == ":"):
-        return v                                     # not a POSIX path: compare the text as it is
+        return v  # not a POSIX path: compare the text as it is
     return posixpath.normpath(v)
 
 
-def keys_of(spec: Any) -> List[Key]:
+def keys_of(spec: Any) -> list[Key]:
     """The resource keys of one step. A value that is not a literal gives no key."""
     uses = uses_of(getattr(spec, "capability", None))
     if not uses:
         return []
     params = getattr(spec, "parameters", None) or {}
     device = getattr(spec, "preferred_device", None) or ANY_DEVICE
-    out: List[Key] = []
+    out: list[Key] = []
     for u in uses:
         raw = params.get(u.param)
         values: Iterable[Any] = raw if isinstance(raw, (list, tuple)) else [raw]
@@ -119,9 +125,7 @@ def overlaps(a: Key, b: Key) -> bool:
     """Same resource: devices can be the same, and the paths are equal or one covers the other's subtree."""
     if a.device != b.device and ANY_DEVICE not in (a.device, b.device):
         return False
-    return (a.path == b.path
-            or (a.subtree and _under(b.path, a.path))
-            or (b.subtree and _under(a.path, b.path)))
+    return a.path == b.path or (a.subtree and _under(b.path, a.path)) or (b.subtree and _under(a.path, b.path))
 
 
 def conflicts(a: Key, b: Key) -> bool:
@@ -129,7 +133,7 @@ def conflicts(a: Key, b: Key) -> bool:
     return (a.mode == W or b.mode == W) and overlaps(a, b)
 
 
-def _reaches(deps: Dict[str, List[str]], start: str, target: str) -> bool:
+def _reaches(deps: dict[str, list[str]], start: str, target: str) -> bool:
     """True when `start` depends, directly or not, on `target`."""
     seen, stack = set(), [start]
     while stack:
@@ -143,7 +147,7 @@ def _reaches(deps: Dict[str, List[str]], start: str, target: str) -> bool:
     return False
 
 
-def add_resource_edges(specs: Sequence[Any]) -> Tuple[List[Any], List[Dict[str, Any]], List[Dict[str, Any]]]:
+def add_resource_edges(specs: Sequence[Any]) -> tuple[list[Any], list[dict[str, Any]], list[dict[str, Any]]]:
     """Return ``(specs, added, skipped)``.
 
     For every pair (i earlier, j later, in list order) that conflicts and that no dependency path orders yet, j gets
@@ -155,11 +159,13 @@ def add_resource_edges(specs: Sequence[Any]) -> Tuple[List[Any], List[Dict[str, 
     keys = [keys_of(s) for s in specs]
     if not any(keys):
         return specs, [], []
-    ids = [str(getattr(s, "id")) for s in specs]
-    deps: Dict[str, List[str]] = {i: list(getattr(s, "depends_on", None) or []) for i, s in zip(ids, specs)}
-    reasons: Dict[str, List[Dict[str, Any]]] = {}
-    added: List[Dict[str, Any]] = []
-    skipped: List[Dict[str, Any]] = []
+    ids = [str(s.id) for s in specs]
+    deps: dict[str, list[str]] = {
+        i: list(getattr(s, "depends_on", None) or []) for i, s in zip(ids, specs, strict=False)
+    }
+    reasons: dict[str, list[dict[str, Any]]] = {}
+    added: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
     for j in range(len(specs)):
         for i in range(j):
             if not keys[i] or not keys[j] or ids[i] == ids[j]:
@@ -168,9 +174,11 @@ def add_resource_edges(specs: Sequence[Any]) -> Tuple[List[Any], List[Dict[str, 
             if hit is None:
                 continue
             if _reaches(deps, ids[j], ids[i]):
-                continue                                          # already ordered earlier -> later
+                continue  # already ordered earlier -> later
             if _reaches(deps, ids[i], ids[j]):
-                skipped.append({"after": ids[i], "step": ids[j], "path": hit[1].path, "why": "plan orders them the other way"})
+                skipped.append(
+                    {"after": ids[i], "step": ids[j], "path": hit[1].path, "why": "plan orders them the other way"}
+                )
                 continue
             deps[ids[j]].append(ids[i])
             mode = "write" if W in (hit[0].mode, hit[1].mode) else "read"
@@ -180,10 +188,12 @@ def add_resource_edges(specs: Sequence[Any]) -> Tuple[List[Any], List[Dict[str, 
     if not added:
         return specs, [], skipped
     out = []
-    for s, sid in zip(specs, ids):
+    for s, sid in zip(specs, ids, strict=False):
         if sid in reasons:
             s = dataclasses.replace(
-                s, depends_on=list(deps[sid]),
-                metadata={**(getattr(s, "metadata", None) or {}), "resource_edges": reasons[sid]})
+                s,
+                depends_on=list(deps[sid]),
+                metadata={**(getattr(s, "metadata", None) or {}), "resource_edges": reasons[sid]},
+            )
         out.append(s)
     return out, added, skipped

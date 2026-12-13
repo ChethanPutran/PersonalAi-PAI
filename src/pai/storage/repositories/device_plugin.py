@@ -1,10 +1,12 @@
 """Device plugin repository — per-device plugin install state."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
+from typing import Any, cast
 
 from sqlalchemy import delete, select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.observability.tracer import get_tracer
@@ -13,7 +15,7 @@ from pai.storage.repositories.base import BaseRepository
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 #: What a device may report for one permission. "pending" = asked but not answered yet (or declined).
@@ -33,7 +35,9 @@ class DevicePluginRepository(BaseRepository[DevicePluginModel]):
     # ------------------------------------------------------------------
 
     async def get(
-        self, device_id: str, plugin_id: str,
+        self,
+        device_id: str,
+        plugin_id: str,
     ) -> DevicePluginModel | None:
         """Single-row lookup. Not traced (fast path)."""
         result = await self.session.execute(
@@ -69,14 +73,12 @@ class DevicePluginRepository(BaseRepository[DevicePluginModel]):
             rows = list(result.scalars().all())
             span.set_attribute("count", len(rows))
             span.set_attribute(
-                "plugin_ids", [r.plugin_id for r in rows],
+                "plugin_ids",
+                [r.plugin_id for r in rows],
             )
             span.set_attribute(
                 "installed_and_enabled",
-                [
-                    r.plugin_id for r in rows
-                    if r.is_installed and r.enabled_on_device
-                ],
+                [r.plugin_id for r in rows if r.is_installed and r.enabled_on_device],
             )
             return rows
 
@@ -89,7 +91,7 @@ class DevicePluginRepository(BaseRepository[DevicePluginModel]):
         device_id: str,
         plugin_id: str,
         version: str,
-        artifact_sha256: Optional[str] = None,
+        artifact_sha256: str | None = None,
     ) -> DevicePluginModel:
         """Record a plugin as installed on a device.
 
@@ -132,7 +134,9 @@ class DevicePluginRepository(BaseRepository[DevicePluginModel]):
             return record
 
     async def mark_uninstalled(
-        self, device_id: str, plugin_id: str,
+        self,
+        device_id: str,
+        plugin_id: str,
     ) -> bool:
         """Record a plugin as uninstalled on a device.
 
@@ -152,14 +156,17 @@ class DevicePluginRepository(BaseRepository[DevicePluginModel]):
             record.is_installed = False
             record.enabled_on_device = False
             record.installed_at = None
-            record.permissions = None                    # nothing installed, nothing to report
+            record.permissions = None  # nothing installed, nothing to report
             record.permissions_reported_at = None
             await self.session.flush()
             span.set_attribute("found", True)
             return True
 
     async def set_permissions(
-        self, device_id: str, plugin_id: str, permissions: dict[str, str],
+        self,
+        device_id: str,
+        plugin_id: str,
+        permissions: dict[str, str],
     ) -> bool:
         """Store what the device says the user allowed for an INSTALLED plugin.
 
@@ -174,24 +181,33 @@ class DevicePluginRepository(BaseRepository[DevicePluginModel]):
         await self.session.flush()
         return True
 
-    async def get_config(self, device_id: str, plugin_id: str) -> dict:
+    async def get_config(self, device_id: str, plugin_id: str) -> dict[str, Any]:
         record = await self.get(device_id, plugin_id)
         return dict(record.config or {}) if record is not None else {}
 
-    async def set_config(self, device_id: str, plugin_id: str, config: dict, *, version: str = "") -> None:
+    async def set_config(self, device_id: str, plugin_id: str, config: dict[str, Any], *, version: str = "") -> None:
         """Store the (already validated) configuration. It may be chosen BEFORE the plugin is installed
         (the install dialog), so a missing row is created as "not installed"; installing keeps it."""
         record = await self.get(device_id, plugin_id)
         if record is None:
-            record = DevicePluginModel(device_id=device_id, plugin_id=plugin_id, version=version or "0",
-                                       is_installed=False, enabled_on_device=False, config=dict(config))
+            record = DevicePluginModel(
+                device_id=device_id,
+                plugin_id=plugin_id,
+                version=version or "0",
+                is_installed=False,
+                enabled_on_device=False,
+                config=dict(config),
+            )
             self.session.add(record)
         else:
             record.config = dict(config)
         await self.session.flush()
 
     async def set_device_enabled(
-        self, device_id: str, plugin_id: str, enabled: bool,
+        self,
+        device_id: str,
+        plugin_id: str,
+        enabled: bool,
     ) -> DevicePluginModel | None:
         """Flip the per-device enabled flag.
 
@@ -216,7 +232,10 @@ class DevicePluginRepository(BaseRepository[DevicePluginModel]):
             return record
 
     async def record_error(
-        self, device_id: str, plugin_id: str, error: str,
+        self,
+        device_id: str,
+        plugin_id: str,
+        error: str,
     ) -> None:
         """Attach an error message to a plugin row (creating it if absent).
 
@@ -264,7 +283,7 @@ class DevicePluginRepository(BaseRepository[DevicePluginModel]):
                     DevicePluginModel.plugin_id == plugin_id,
                 )
             )
-            deleted = result.rowcount > 0
+            deleted = cast("CursorResult[Any]", result).rowcount > 0
             span.set_attribute("deleted", deleted)
             return deleted
 
@@ -275,8 +294,8 @@ class DevicePluginRepository(BaseRepository[DevicePluginModel]):
     async def reconcile(
         self,
         device_id: str,
-        device_plugins: list[dict],
-    ) -> dict:
+        device_plugins: list[dict[str, Any]],
+    ) -> dict[str, Any]:
         """
         Reconcile the backend's view against the device's report.
 
@@ -308,14 +327,14 @@ class DevicePluginRepository(BaseRepository[DevicePluginModel]):
             now = _utc_now()
 
             # 1. Remove entries the device no longer has.
-            for plugin_id, record in existing_map.items():
+            for plugin_id, stale in existing_map.items():
                 if plugin_id not in report:
-                    if record.is_installed or record.enabled_on_device:
-                        record.is_installed = False
-                        record.enabled_on_device = False
-                        record.installed_at = None
-                        record.permissions = None
-                        record.permissions_reported_at = None
+                    if stale.is_installed or stale.enabled_on_device:
+                        stale.is_installed = False
+                        stale.enabled_on_device = False
+                        stale.installed_at = None
+                        stale.permissions = None
+                        stale.permissions_reported_at = None
                         removed.append(plugin_id)
 
             # 2. Add or update entries from the report.

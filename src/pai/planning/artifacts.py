@@ -10,18 +10,22 @@ fails with `reference_needs_transfer`, cross-device copies are Phase 3). The mod
 file reference is accepted only by parameters that are declared as files (`FILE_PARAMETERS`), so untrusted text can
 never choose which file a plugin opens. Pure module: no I/O, no model calls.
 """
+
 from __future__ import annotations
 
 import mimetypes
 import posixpath
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Dict, Mapping, Optional
+from typing import Any
+
+from loguru import logger
 
 from pai.planning.references import REF_KEY, _device_data
 
 #: producer capability -> JSON pointer of the absolute path inside its output.
-PRODUCERS: Dict[str, str] = {
+PRODUCERS: dict[str, str] = {
     "camera.capture": "/path",
     "camera.record": "/path",
     "screen.capture": "/path",
@@ -29,7 +33,7 @@ PRODUCERS: Dict[str, str] = {
 
 #: server-side producers: capability -> JSON pointer of the artifact id (`art_...`) in its output. The file is held by
 #: the SERVER (device id "self"); a device task that takes it gets a copy through `transfer.send` (server -> device).
-SERVER_PRODUCERS: Dict[str, str] = {
+SERVER_PRODUCERS: dict[str, str] = {
     "artifact.create": "/file",
 }
 SERVER_DEVICE = "self"
@@ -37,7 +41,7 @@ SERVER_DEVICE = "self"
 #: listing producers: capability -> pointer of the list of names in its output. One ENTRY of the list (`/entries/0`) is a
 #: file on the device that listed it (a name is resolved against the output's `path`). The names come from the device's
 #: own folder, never from model text, and the consumer's device re-checks its folder rules on every path it opens.
-LIST_PRODUCERS: Dict[str, str] = {
+LIST_PRODUCERS: dict[str, str] = {
     "files.list": "/entries",
 }
 #: wording the planner looks for to give this mistake ONE targeted retry, then ask the user (see planner.create_plan).
@@ -49,46 +53,56 @@ MAX_LISTED_FILES = 64
 _ART_ID = re.compile(r"^art_[0-9a-f]{16}$")
 
 #: consumer capability -> parameters that name a file ON THE EXECUTING DEVICE (and take nothing else from a reference).
-FILE_PARAMETERS: Dict[str, frozenset] = {
+FILE_PARAMETERS: dict[str, frozenset[str]] = {
     "files.read": frozenset({"path"}),
     "files.grep": frozenset({"path"}),
     "files.hash": frozenset({"path"}),
     "files.stat": frozenset({"path"}),
     "files.copy": frozenset({"source"}),
     "files.move": frozenset({"source"}),
-    "image.describe": frozenset({"image"}),   # server-side too: staged on the server first, then sent to a vision model
-    "transfer.send": frozenset({"path"}),      # only a SERVER producer's file (artifact.create); see file_reference_problem
-    "artifact.inspect": frozenset({"file"}),      # server-side: the file is staged on the server first (transfer.stage)
+    "image.describe": frozenset({"image"}),  # server-side too: staged on the server first, then sent to a vision model
+    "transfer.send": frozenset({"path"}),  # only a SERVER producer's file (artifact.create); see file_reference_problem
+    "artifact.inspect": frozenset({"file"}),  # server-side: the file is staged on the server first (transfer.stage)
 }
 
 #: consumer capability -> parameters that take a LIST of files on the executing device. They accept `/entries/*` of a
 #: `files.list` (every entry of the listing, on the device that listed it) and nothing else from a reference.
-ARRAY_FILE_PARAMETERS: Dict[str, frozenset] = {
+ARRAY_FILE_PARAMETERS: dict[str, frozenset[str]] = {
     "files.read_many": frozenset({"paths"}),
 }
 
 #: parameter names that hold a path: a text reference may not fill them (only a file handle may).
-PATH_LIKE_PARAMETERS = frozenset({"path", "source", "destination", "src", "dest", "file", "filename", "directory", "dir", "other", "paths"})
+PATH_LIKE_PARAMETERS = frozenset(
+    {"path", "source", "destination", "src", "dest", "file", "filename", "directory", "dir", "other", "paths"}
+)
 
-FILE_REFS_KEY = "file_refs"      # spec.metadata: {param: device_id}, set by the scheduler, read by TaskManager
-FILE_LIST_REFS_KEY = "file_list_refs"   # spec.metadata: {param: device_id} of a LIST of files from a listing (never copied)
+FILE_REFS_KEY = "file_refs"  # spec.metadata: {param: device_id}, set by the scheduler, read by TaskManager
+FILE_LIST_REFS_KEY = (
+    "file_list_refs"  # spec.metadata: {param: device_id} of a LIST of files from a listing (never copied)
+)
 
 
 @dataclass(frozen=True)
 class FileHandle:
-    task: str                    # spec id of the producing task
+    task: str  # spec id of the producing task
     capability: str
     device_id: str
-    path: str                    # device-local; never shown to the model, never traced
+    path: str  # device-local; never shown to the model, never traced
     name: str
     media_type: str
 
-    def describe(self, param: str) -> Dict[str, Any]:
+    def describe(self, param: str) -> dict[str, Any]:
         """Trace record: what the file is, never where it is."""
-        return {"param": param, "from_task": self.task, "kind": "file", "name": self.name, "media_type": self.media_type}
+        return {
+            "param": param,
+            "from_task": self.task,
+            "kind": "file",
+            "name": self.name,
+            "media_type": self.media_type,
+        }
 
 
-_declared: Dict[str, frozenset] = {}       # capability -> file parameters declared by manifests (`x-pai-kind: file`)
+_declared: dict[str, frozenset[str]] = {}  # capability -> file parameters declared by manifests (`x-pai-kind: file`)
 
 
 def register_file_params(capability: str, params: Any) -> None:
@@ -103,10 +117,14 @@ def load_manifest(manifest: Any) -> int:
     for cap in getattr(manifest, "capabilities", None) or []:
         try:
             props = cap.parameters.properties or {}
-            names = {k for k, spec in props.items()
-                     if getattr(spec, "pai_kind", None) == "file"
-                     or (getattr(spec, "model_extra", None) or {}).get("x-pai-kind") == "file"}
-        except Exception:
+            names = {
+                k
+                for k, spec in props.items()
+                if getattr(spec, "pai_kind", None) == "file"
+                or (getattr(spec, "model_extra", None) or {}).get("x-pai-kind") == "file"
+            }
+        except Exception as exc:  # noqa: BLE001 - a malformed manifest entry is skipped, not fatal
+            logger.debug("skipping file-parameter scan of {}: {}", getattr(cap, "id", "?"), exc)
             continue
         if names:
             register_file_params(cap.id, names)
@@ -118,42 +136,47 @@ def reset() -> None:
     _declared.clear()
 
 
-def is_file_param(capability: Optional[str], param: str) -> bool:
+def is_file_param(capability: str | None, param: str) -> bool:
     cap = capability or ""
     return param in FILE_PARAMETERS.get(cap, ()) or param in _declared.get(cap, ())
 
 
-def is_array_file_param(capability: Optional[str], param: str) -> bool:
+def is_array_file_param(capability: str | None, param: str) -> bool:
     return param in ARRAY_FILE_PARAMETERS.get(capability or "", ())
 
 
-def file_reference_problem(producer: Optional[str], consumer: str, param: str, pointer: str) -> Optional[str]:
+def file_reference_problem(producer: str | None, consumer: str, param: str, pointer: str) -> str | None:
     """Plan-time check of one reference using only capability ids (the scheduler re-checks with the real result)."""
     if producer in LIST_PRODUCERS and ALL_ENTRIES.match(pointer or "") and is_array_file_param(consumer, param):
-        return None                                       # every entry of a listing, for a parameter that takes a list of files
+        return None  # every entry of a listing, for a parameter that takes a list of files
     if producer in LIST_PRODUCERS and _ENTRY.match(pointer or ""):
         if is_file_param(consumer, param):
-            return None                                   # one entry of a listing is a file for a file parameter
+            return None  # one entry of a listing is a file for a file parameter
         if param not in PATH_LIKE_PARAMETERS:
-            return None                                   # a plain text parameter reads the entry as text
+            return None  # a plain text parameter reads the entry as text
         return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted({*PRODUCERS, *SERVER_PRODUCERS}))}) or one entry of a files.list, not other text"
     if producer in LIST_PRODUCERS and (is_file_param(consumer, param) or param in PATH_LIKE_PARAMETERS):
         # The whole listing (or `*`, a details line ...) as a file parameter: the model's usual mistake is
         # files.read_many with paths = /entries (trace 6faad075). Say what works instead of the generic text.
-        return (f"{param!r} of {consumer} {LISTING_AS_FILES} {pointer or '(the whole result)'!r} of a {producer}: a listing "
-                "gives ONE file at a time ({\"$ref\": {\"task\": \"<id>\", \"path\": \"/entries/0\"}}, to a parameter "
-                "that names one file; a parameter that takes a LIST of files, files.read_many paths, takes "
-                "{\"$ref\": {\"task\": \"<id>\", \"path\": \"/entries/*\"}}). To search the files a listing chose "
-                "(\"the errors in the 3 largest logs\"), drop the listing and use ONE files.grep with glob, sort and "
-                "max_files; otherwise write the paths in the plan")
+        return (
+            f"{param!r} of {consumer} {LISTING_AS_FILES} {pointer or '(the whole result)'!r} of a {producer}: a listing "
+            'gives ONE file at a time ({"$ref": {"task": "<id>", "path": "/entries/0"}}, to a parameter '
+            "that names one file; a parameter that takes a LIST of files, files.read_many paths, takes "
+            '{"$ref": {"task": "<id>", "path": "/entries/*"}}). To search the files a listing chose '
+            '("the errors in the 3 largest logs"), drop the listing and use ONE files.grep with glob, sort and '
+            "max_files; otherwise write the paths in the plan"
+        )
     path = PRODUCERS.get(producer or "", SERVER_PRODUCERS.get(producer or ""))
     if consumer == "transfer.send" and param == "path":
         if producer in SERVER_PRODUCERS and pointer in ("", SERVER_PRODUCERS[producer]):
             return None
         return "'path' of transfer.send takes a file made by artifact.create (the whole task result), nothing else; write other paths in the plan"
     if path is not None and pointer in ("", path):
-        return None if is_file_param(consumer, param) else \
-            f"{param!r} of {consumer} does not take a file, but {producer} produces one"
+        return (
+            None
+            if is_file_param(consumer, param)
+            else f"{param!r} of {consumer} does not take a file, but {producer} produces one"
+        )
     if is_file_param(consumer, param) or param in PATH_LIKE_PARAMETERS:
         return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted({*PRODUCERS, *SERVER_PRODUCERS}))}), not text"
     return None
@@ -164,7 +187,7 @@ def _unwrap(output: Any) -> Any:
     return output if inner is None else inner
 
 
-def file_from_output(capability: str, output: Any, device_id: Optional[str], task: str) -> Optional[FileHandle]:
+def file_from_output(capability: str, output: Any, device_id: str | None, task: str) -> FileHandle | None:
     """A handle for a completed task's file output, or None when the capability does not produce one.
 
     A device answers `{"ok": true, "data": <what the plugin returned>}` (pai-device wraps every plugin result); the
@@ -176,13 +199,29 @@ def file_from_output(capability: str, output: Any, device_id: Optional[str], tas
         if not isinstance(art, str) or not _ART_ID.match(art):
             return None
         name = str(output.get("name") or "file")
-        return FileHandle(task=task, capability=capability, device_id=SERVER_DEVICE, path=art, name=name,
-                          media_type=mimetypes.guess_type(name)[0] or "application/octet-stream")
+        return FileHandle(
+            task=task,
+            capability=capability,
+            device_id=SERVER_DEVICE,
+            path=art,
+            name=name,
+            media_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
+        )
     if capability in LIST_PRODUCERS and device_id and isinstance(output, Mapping):
         base = output.get("path")
-        if isinstance(base, str) and base.startswith("/") and isinstance(output.get(LIST_PRODUCERS[capability].lstrip("/")), list):
-            return FileHandle(task=task, capability=capability, device_id=device_id, path=base,
-                              name=posixpath.basename(base) or "folder", media_type="inode/directory")
+        if (
+            isinstance(base, str)
+            and base.startswith("/")
+            and isinstance(output.get(LIST_PRODUCERS[capability].lstrip("/")), list)
+        ):
+            return FileHandle(
+                task=task,
+                capability=capability,
+                device_id=device_id,
+                path=base,
+                name=posixpath.basename(base) or "folder",
+                media_type="inode/directory",
+            )
         return None
     pointer = PRODUCERS.get(capability)
     if not pointer or not device_id or not isinstance(output, Mapping):
@@ -191,11 +230,17 @@ def file_from_output(capability: str, output: Any, device_id: Optional[str], tas
     if not isinstance(path, str) or not path.startswith("/"):
         return None
     name = posixpath.basename(path) or "file"
-    return FileHandle(task=task, capability=capability, device_id=device_id, path=path, name=name,
-                      media_type=mimetypes.guess_type(name)[0] or "application/octet-stream")
+    return FileHandle(
+        task=task,
+        capability=capability,
+        device_id=device_id,
+        path=path,
+        name=name,
+        media_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
+    )
 
 
-def listing_entry_handle(handle: FileHandle, output: Any, pointer: str) -> Optional[FileHandle]:
+def listing_entry_handle(handle: FileHandle, output: Any, pointer: str) -> FileHandle | None:
     """The file one `/entries/N` of a listing points at (same device), or None when it is not an entry of a listing."""
     m = _ENTRY.match(pointer or "")
     output = _unwrap(output)
@@ -208,13 +253,18 @@ def listing_entry_handle(handle: FileHandle, output: Any, pointer: str) -> Optio
     name = entries[idx]
     path = posixpath.normpath(name if name.startswith("/") else posixpath.join(handle.path, name))
     if not name.startswith("/") and not (path == handle.path or path.startswith(handle.path.rstrip("/") + "/")):
-        return None                                   # a relative name never leaves the listed folder
-    return FileHandle(task=handle.task, capability=handle.capability, device_id=handle.device_id, path=path,
-                      name=posixpath.basename(path) or "file",
-                      media_type=mimetypes.guess_type(path)[0] or "application/octet-stream")
+        return None  # a relative name never leaves the listed folder
+    return FileHandle(
+        task=handle.task,
+        capability=handle.capability,
+        device_id=handle.device_id,
+        path=path,
+        name=posixpath.basename(path) or "file",
+        media_type=mimetypes.guess_type(path)[0] or "application/octet-stream",
+    )
 
 
-def listing_entry_handles(handle: FileHandle, output: Any) -> Optional[list]:
+def listing_entry_handles(handle: FileHandle, output: Any) -> list[Any] | None:
     """Every entry of a listing as a file on the device that listed it (`/entries/*`). All or nothing: None when ANY entry
     is not a usable name, or the listing is empty or longer than MAX_LISTED_FILES (never a partial list)."""
     output = _unwrap(output)
@@ -232,5 +282,28 @@ def is_file_ref_target(handle: FileHandle, pointer: str) -> bool:
     return pointer in ("", PRODUCERS.get(handle.capability, SERVER_PRODUCERS.get(handle.capability, "")))
 
 
-__all__ = ["FileHandle", "ARRAY_FILE_PARAMETERS", "ALL_ENTRIES", "FILE_LIST_REFS_KEY", "MAX_LISTED_FILES", "is_array_file_param", "listing_entry_handles", "PRODUCERS", "SERVER_PRODUCERS", "LIST_PRODUCERS", "listing_entry_handle", "SERVER_DEVICE", "FILE_PARAMETERS", "PATH_LIKE_PARAMETERS", "FILE_REFS_KEY", "REF_KEY",
-           "is_file_param", "file_reference_problem", "load_manifest", "register_file_params", "reset", "file_from_output", "is_file_ref_target"]
+__all__ = [
+    "ALL_ENTRIES",
+    "ARRAY_FILE_PARAMETERS",
+    "FILE_LIST_REFS_KEY",
+    "FILE_PARAMETERS",
+    "FILE_REFS_KEY",
+    "LIST_PRODUCERS",
+    "MAX_LISTED_FILES",
+    "PATH_LIKE_PARAMETERS",
+    "PRODUCERS",
+    "REF_KEY",
+    "SERVER_DEVICE",
+    "SERVER_PRODUCERS",
+    "FileHandle",
+    "file_from_output",
+    "file_reference_problem",
+    "is_array_file_param",
+    "is_file_param",
+    "is_file_ref_target",
+    "listing_entry_handle",
+    "listing_entry_handles",
+    "load_manifest",
+    "register_file_params",
+    "reset",
+]

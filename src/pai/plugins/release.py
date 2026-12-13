@@ -4,6 +4,7 @@ Used by `.github/workflows/release-plugin.yml` after a tag such as `plugin/deskt
 one deterministic `<id>-<version>-<platform>.tar.gz` per platform (the same packager the server uses, so the file is
 byte-identical to what devices download), a `SHA256SUMS` file, and `RELEASE_NOTES.md` from the manifest changelog.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -12,13 +13,16 @@ import json
 import shutil
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Any
 
 from pai.common.enums.device import DevicePlatform
 from pai.plugins.manifest_install import load_manifest_file
 from pai.plugins.packager import PluginPackager
-from pai.plugins.versioning import Policy, PolicyError, SEMVER, find_root, load_policy
+from pai.plugins.versioning import SEMVER, Policy, PolicyError, find_root, load_policy
+
+_HEADER_LINES = 2  # the title and the blank line: nothing else was added
 
 
 class ReleaseError(ValueError):
@@ -32,14 +36,14 @@ def parse_tag(policy: Policy, tag: str) -> tuple[str, str]:
     tag = tag.removeprefix("refs/tags/")
     if not (tag.startswith(head) and tag.endswith(end) if end else tag.startswith(head)):
         raise ReleaseError(f"tag {tag!r} does not match tag_format {policy.tag_format!r}")
-    body = tag[len(head): len(tag) - len(end)] if end else tag[len(head):]
+    body = tag[len(head) : len(tag) - len(end)] if end else tag[len(head) :]
     plugin_id, sep, version = body.partition(mid)
     if not sep or not plugin_id or not SEMVER.match(version):
         raise ReleaseError(f"tag {tag!r} does not match tag_format {policy.tag_format!r} (id + X.Y.Z)")
     return plugin_id, version
 
 
-def release_notes(plugin_id: str, version: str, manifests: Sequence[dict]) -> str:
+def release_notes(plugin_id: str, version: str, manifests: Sequence[dict[str, Any]]) -> str:
     cl = next((m.get("changelog") for m in manifests if m.get("changelog")), None) or {}
     lines = [f"# {plugin_id} {version}", ""]
     if cl.get("summary"):
@@ -47,22 +51,27 @@ def release_notes(plugin_id: str, version: str, manifests: Sequence[dict]) -> st
     for key, title in (("breaking", "Breaking changes"), ("features", "New"), ("fixes", "Fixes")):
         if cl.get(key):
             lines += [f"## {title}", *[f"- {item}" for item in cl[key]], ""]
-    if len(lines) == 2:
+    if len(lines) == _HEADER_LINES:
         lines += ["No changelog was provided for this version.", ""]
     rt = (manifests[0].get("runtime") or {}) if manifests else {}
-    needs = [f"PAI runtime ≥ {rt['minPaiVersion']}" if rt.get("minPaiVersion") else "", f"PAI app ≥ {rt['minAppVersion']}" if rt.get("minAppVersion") else ""]
+    needs = [
+        f"PAI runtime ≥ {rt['minPaiVersion']}" if rt.get("minPaiVersion") else "",
+        f"PAI app ≥ {rt['minAppVersion']}" if rt.get("minAppVersion") else "",
+    ]
     if any(needs):
         lines += ["## Requires", *[f"- {n}" for n in needs if n], ""]
     return "\n".join(lines)
 
 
-def package_release(root: Path, policy: Policy, plugin_id: str, version: str, out: Path) -> List[Path]:
+def package_release(root: Path, policy: Policy, plugin_id: str, version: str, out: Path) -> list[Path]:
     version_dir = root / policy.registry / plugin_id / version
     if not version_dir.is_dir():
-        raise ReleaseError(f"{version_dir.relative_to(root)} does not exist: the tag must point at a commit that contains this version")
+        raise ReleaseError(
+            f"{version_dir.relative_to(root)} does not exist: the tag must point at a commit that contains this version"
+        )
     out.mkdir(parents=True, exist_ok=True)
-    produced: List[Path] = []
-    raw: List[dict] = []
+    produced: list[Path] = []
+    raw: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as tmp:
         packager = PluginPackager(Path(tmp))
         for platform_dir in sorted(p for p in version_dir.iterdir() if p.is_dir()):
@@ -81,13 +90,15 @@ def package_release(root: Path, policy: Policy, plugin_id: str, version: str, ou
     if not produced:
         raise ReleaseError(f"no platform with a {policy.manifest_name} under {version_dir.relative_to(root)}")
     sums = out / "SHA256SUMS"
-    sums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in produced), encoding="utf-8")
+    sums.write_text(
+        "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in produced), encoding="utf-8"
+    )
     notes = out / "RELEASE_NOTES.md"
     notes.write_text(release_notes(plugin_id, version, raw), encoding="utf-8")
     return [*produced, sums, notes]
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="pai-package-plugin", description=__doc__)
     ap.add_argument("plugin", help="plugin folder id, e.g. desktop — or a release tag like plugin/desktop/v1.2.0")
     ap.add_argument("version", nargs="?", help="X.Y.Z (omit when the first argument is a tag)")

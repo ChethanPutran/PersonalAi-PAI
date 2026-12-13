@@ -1,6 +1,10 @@
-from pai.common.enums.permission import PermissionResource
+"""Policy with the hard denies that no consent can override."""
 
-from ..models import Policy, PolicyResult, PolicyEffect
+from typing import ClassVar
+
+from pai.security.authorization.context import AuthorizationContext
+
+from ..models import Policy, PolicyEffect, PolicyResult
 
 
 class SystemRestrictionsPolicy(Policy):
@@ -11,15 +15,15 @@ class SystemRestrictionsPolicy(Policy):
     Add resources/actions here (or load from config) to extend.
     """
 
-    BLOCKED = {"system.shutdown", "system.format", "security.disable"}
+    BLOCKED: ClassVar[set[str]] = {"system.shutdown", "system.format", "security.disable"}
     # (resource-type, action) pairs that are always denied.
-    BLOCKED_RESOURCE_ACTIONS: set = set()
+    BLOCKED_RESOURCE_ACTIONS: ClassVar[set[tuple[str, str]]] = set()
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__("system-restrictions", priority=0, evaluator=self.evaluate)
 
     @classmethod
-    def evaluate(cls, ctx):
+    def evaluate(cls, ctx: AuthorizationContext) -> PolicyResult:
         req = ctx.request
         resource_type = req.permission.split(".", 1)[0]
         if (

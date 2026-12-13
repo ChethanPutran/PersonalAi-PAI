@@ -6,10 +6,11 @@ the closed `Pitfall` set is stored, never the checker's message, the model's tex
 planner reads is the fixed text below. Pure module (no I/O, no model); written through `MemoryManager.remember_procedure`
 like every memory write.
 """
+
 from __future__ import annotations
 
+from collections.abc import Iterable
 from enum import StrEnum
-from typing import Iterable, List
 
 
 class Pitfall(StrEnum):
@@ -28,7 +29,7 @@ class Pitfall(StrEnum):
 
 #: What the planner is told (fixed system text; nothing here ever comes from a user, a tool or a model).
 HINTS = {
-    Pitfall.BROKEN_JSON: "an earlier plan for a goal like this was not valid JSON; keep every {\"$ref\": ...} as a whole parameter value, never inside a string",
+    Pitfall.BROKEN_JSON: 'an earlier plan for a goal like this was not valid JSON; keep every {"$ref": ...} as a whole parameter value, never inside a string',
     Pitfall.FILE_PARAMETER: "an earlier plan for a goal like this put text or a listing into a parameter that names a file; use a written path or a file from a producer step",
     Pitfall.UNKNOWN_CAPABILITY: "an earlier plan for a goal like this used a capability that does not exist; use only the capability ids listed",
     Pitfall.REFERENCE_NOT_ALLOWED: "an earlier plan for a goal like this passed another task's result where only a written value is allowed (shell, transfers, devices)",
@@ -66,9 +67,9 @@ _FROM_FAILURE = {
 }
 
 
-def from_failure_classes(classes: Iterable[str]) -> List[Pitfall]:
+def from_failure_classes(classes: Iterable[str]) -> list[Pitfall]:
     """The pitfall codes for the failure classes of steps a replan repaired (each once, in order; others ignored)."""
-    found: List[Pitfall] = []
+    found: list[Pitfall] = []
     for c in classes:
         code = _FROM_FAILURE.get(str(c))
         if code is not None and code not in found:
@@ -76,9 +77,9 @@ def from_failure_classes(classes: Iterable[str]) -> List[Pitfall]:
     return found
 
 
-def classify(issues: Iterable[str]) -> List[Pitfall]:
+def classify(issues: Iterable[str]) -> list[Pitfall]:
     """The pitfall codes for some checker messages (unrecognised messages are ignored), each once, in order."""
-    found: List[Pitfall] = []
+    found: list[Pitfall] = []
     for issue in issues:
         low = str(issue)
         for needle, code in _RULES:
@@ -87,9 +88,9 @@ def classify(issues: Iterable[str]) -> List[Pitfall]:
     return found
 
 
-def hints(codes: Iterable[str]) -> List[str]:
+def hints(codes: Iterable[str]) -> list[str]:
     """The fixed hint text for stored codes (an unknown or tampered code is skipped)."""
-    out: List[str] = []
+    out: list[str] = []
     for c in codes:
         try:
             out.append(HINTS[Pitfall(c)])

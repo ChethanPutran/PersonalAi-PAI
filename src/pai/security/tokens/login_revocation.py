@@ -13,25 +13,33 @@ A positive answer is remembered for a short time so a client's steady stream of 
 changing the password or deleting the account calls :meth:`forget`, so the old token stops working at once on this
 server process.
 """
+
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any
 
 POSITIVE_TTL_SECONDS = 30.0
 MAX_ENTRIES = 4096
 
 #: ``user_id -> (the user exists, tokens_valid_after epoch seconds or 0)``
-StateOf = Callable[[str], Awaitable[Tuple[bool, int]]]
+StateOf = Callable[[str], Awaitable[tuple[bool, int]]]
 
 
 class LoginTokenGuard:
-    def __init__(self, state_of: StateOf, *, ttl: float = POSITIVE_TTL_SECONDS, max_entries: int = MAX_ENTRIES,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        state_of: StateOf,
+        *,
+        ttl: float = POSITIVE_TTL_SECONDS,
+        max_entries: int = MAX_ENTRIES,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._state_of = state_of
         self._ttl, self._max, self._clock = ttl, max_entries, clock
-        self._known: Dict[str, Tuple[int, float]] = {}          # user_id -> (valid_after, valid until)
+        self._known: dict[str, tuple[int, float]] = {}  # user_id -> (valid_after, valid until)
 
     async def is_current(self, user_id: str, issued_at: int) -> bool:
         """True while a token issued at ``issued_at`` (epoch seconds) for ``user_id`` may be used. Raises whatever the
@@ -44,10 +52,10 @@ class LoginTokenGuard:
             exists, valid_after = await self._state_of(user_id)
             if not exists:
                 self._known.pop(user_id, None)
-                return False                                     # the account is gone
+                return False  # the account is gone
             self._known[user_id] = (valid_after, now + self._ttl)
             while len(self._known) > self._max:
-                self._known.pop(next(iter(self._known)))         # oldest first (dicts keep insertion order)
+                self._known.pop(next(iter(self._known)))  # oldest first (dicts keep insertion order)
         return issued_at >= valid_after
 
     def forget(self, user_id: str) -> None:
@@ -58,12 +66,13 @@ def make_state_of(session_factory: Any) -> StateOf:
     """The guard's lookup against the ``users`` table."""
     from pai.storage.models import UserModel
 
-    async def state_of(user_id: str) -> Tuple[bool, int]:
+    async def state_of(user_id: str) -> tuple[bool, int]:
         async with session_factory() as session:
             row = await session.get(UserModel, user_id)
             if row is None:
                 return False, 0
             return True, int(getattr(row, "tokens_valid_after", 0) or 0)
+
     return state_of
 
 
@@ -80,14 +89,15 @@ async def login_token_is_current(context: Any, user_id: str, token: str) -> bool
     """False for a token that predates a password change or belongs to a deleted account. Fails CLOSED: when the
     check cannot be made it returns False (a WebSocket then closes as unauthorized)."""
     from pai.security.tokens.auth import login_token_issued_at
+
     try:
         return await login_guard_for(context).is_current(user_id, login_token_issued_at(token))
-    except Exception:                                            # noqa: BLE001
+    except Exception:  # noqa: BLE001
         return False
 
 
 def revoke_before_now(user: Any) -> int:
     """Set ``user.tokens_valid_after`` to the current second (the caller commits) and return it."""
-    now = int(datetime.now(timezone.utc).timestamp())
+    now = int(datetime.now(UTC).timestamp())
     user.tokens_valid_after = now
     return now

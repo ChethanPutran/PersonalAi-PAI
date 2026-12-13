@@ -9,19 +9,23 @@ narrative layer: it subscribes to the facts and emits the narrative.
 Adding a new stage to the UI is one `_ROUTES` entry here, not a
 refactor of five components.
 """
+
 from __future__ import annotations
 
-import asyncio
-from typing import Any, Dict
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
+from pydantic import BaseModel, ConfigDict
 
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import Event, EventType
-from pydantic import BaseModel, ConfigDict
+
+if TYPE_CHECKING:
+    from pai.devices.manager import DeviceManager
 
 # Per-frame stream events are for the realtime SSE/WS streams, not for TasksScreen: forwarding
 # them would make every device reload its task list dozens of times a second.
+_MAX_PROGRESS_ENTRIES = 1000
 _NOT_FORWARDED = {EventType.TASK_STREAM, EventType.TASK_STREAM.value}
 
 
@@ -33,13 +37,14 @@ class TaskEventFrame(BaseModel):
     overwrite the event name, so clients saw ``type: one_shot`` and ignored every task event.
     The task's own type travels as ``task_type``.
     """
+
     model_config = ConfigDict(extra="allow")
 
     type: str
     task_type: str | None = None
 
     @classmethod
-    def from_event(cls, event: Event) -> "TaskEventFrame":
+    def from_event(cls, event: Event) -> TaskEventFrame:
         data = dict(event.data)
         task_type = data.pop("type", None)
         name = getattr(event.event_type, "value", str(event.event_type))
@@ -51,29 +56,41 @@ class StatusBridge:
         self,
         *,
         event_bus: EventBus,
-        device_manager=None,        # for task.* → device WS forwarding
+        device_manager: DeviceManager | None = None,  # for task.* → device WS forwarding
     ) -> None:
         self._bus = event_bus
         self._dm = device_manager
         self._subs: list[str] = []
-        self._progress: Dict[str, tuple[int, int]] = {}
+        self._progress: dict[str, tuple[int, int]] = {}
 
     async def start(self) -> None:
         # Orchestration-level events → chat.status narrative
-        self._subs.append(await self._bus.subscribe(
-            EventType.PLAN_CREATING, self._on_plan_creating,
-        ))
-        self._subs.append(await self._bus.subscribe(
-            EventType.PLAN_CREATED, self._on_plan_created,
-        ))
-        self._subs.append(await self._bus.subscribe(
-            EventType.PLAN_FAILED, self._on_plan_failed,
-        ))
+        self._subs.append(
+            await self._bus.subscribe(
+                EventType.PLAN_CREATING,
+                self._on_plan_creating,
+            )
+        )
+        self._subs.append(
+            await self._bus.subscribe(
+                EventType.PLAN_CREATED,
+                self._on_plan_created,
+            )
+        )
+        self._subs.append(
+            await self._bus.subscribe(
+                EventType.PLAN_FAILED,
+                self._on_plan_failed,
+            )
+        )
 
         # Task-level events → device WS (TasksScreen live refresh)
-        self._subs.append(await self._bus.subscribe(
-            "task.*", self._on_task_event,
-        ))
+        self._subs.append(
+            await self._bus.subscribe(
+                "task.*",
+                self._on_task_event,
+            )
+        )
 
         logger.info(
             "StatusBridge subscribed to {} event streams",
@@ -84,8 +101,8 @@ class StatusBridge:
         for sub_id in self._subs:
             try:
                 await self._bus.unsubscribe(sub_id)
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - shutdown: keep unsubscribing the rest
+                logger.debug("status bridge: unsubscribe {} failed: {}", sub_id, exc)
         self._subs.clear()
 
     # ------------------------------------------------------------------
@@ -98,7 +115,7 @@ class StatusBridge:
             return
         total = int(event.data.get("task_count", 0) or 0)
         self._progress[session_id] = (0, total)
-        while len(self._progress) > 1000:                  # entries are removed on completion/failure;
+        while len(self._progress) > _MAX_PROGRESS_ENTRIES:  # entries are removed on completion/failure;
             self._progress.pop(next(iter(self._progress)))  # this bounds the ones that never finish
         await self._bus.publish(
             EventType.CHAT_STATUS,
@@ -154,23 +171,27 @@ class StatusBridge:
         for device_id in await self._target_devices(event.data):
             try:
                 await self._dm.send(device_id, frame.model_dump(mode="json"))
-            except Exception:
+            except Exception as exc:  # noqa: BLE001 - best effort, see below
+                logger.debug("status bridge: send to device {} failed: {}", device_id, exc)
                 # Device went offline between the check and the send: best-effort.
                 # (TasksScreen also refreshes on a timer as a fallback.)
-                pass
 
-    async def _target_devices(self, data: Dict[str, Any]) -> list[str]:
+    async def _target_devices(self, data: dict[str, Any]) -> list[str]:
         user_id = data.get("user_id")
         if not user_id:
-            device_id = data.get("device_id")           # legacy events without an owner
+            device_id = data.get("device_id")  # legacy events without an owner
             return [device_id] if device_id else []
+        dm = self._dm
+        if dm is None:
+            return []
         try:
-            devices = await self._dm.list_devices(user_id)
-        except Exception:
+            devices = await dm.list_devices(user_id)
+        except Exception as exc:  # noqa: BLE001 - no device list means nobody to forward to
+            logger.debug("status bridge: list devices for {} failed: {}", user_id, exc)
             return []
         out: list[str] = []
         for d in devices:
             dev_id = getattr(d, "id", None)
-            if dev_id and await self._dm.is_connected(dev_id):
+            if dev_id and await dm.is_connected(dev_id):
                 out.append(dev_id)
         return out

@@ -1,15 +1,19 @@
+"""DAG scheduler: runs a plan's tasks respecting `depends_on`, resolves `$ref` parameters, tracks run snapshots/history and emits DAG events."""
+
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import time
 from collections import deque
-import dataclasses
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable, Deque, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any, ClassVar
 
 from loguru import logger
+from pydantic import ValidationError
 
 from pai.core.lifecycle import Lifecycle
 from pai.event_bus.bus import EventBus
@@ -17,22 +21,55 @@ from pai.event_bus.events import EventType
 from pai.observability.tracer import get_tracer
 from pai.observability.views import error_view, task_result_view, task_spec_view
 from pai.orchestration.execution_context import ExecutionContext
-from pai.tasks.lifecycle import TaskControlError
-from pai.tasks.manager import TaskManager
-from pai.tasks.models import TaskResult
+from pai.planning.artifacts import (
+    ALL_ENTRIES,
+    FILE_LIST_REFS_KEY,
+    FILE_REFS_KEY,
+    LIST_PRODUCERS,
+    PATH_LIKE_PARAMETERS,
+    FileHandle,
+    file_from_output,
+    is_array_file_param,
+    is_file_param,
+    is_file_ref_target,
+    listing_entry_handle,
+    listing_entry_handles,
+)
 from pai.planning.dag_models import (
-    CancelOutcome, DagCounts, DagEdge, DagEvent, DagFailedEvent, DagNodeSnapshot, DagRunStatus,
-    DagSnapshot, KillRunResult, NodeStatus, DagFinishedEvent, DagResult, DagStartedEvent, DagStatus,
-    DagTaskFinishedEvent, DagTaskStartedEvent, SkippedTask,
+    CancelOutcome,
+    DagCounts,
+    DagEdge,
+    DagEvent,
+    DagFailedEvent,
+    DagFinishedEvent,
+    DagNodeSnapshot,
+    DagResult,
+    DagRunStatus,
+    DagSnapshot,
+    DagStartedEvent,
+    DagStatus,
+    DagTaskFinishedEvent,
+    DagTaskStartedEvent,
+    KillRunResult,
+    NodeStatus,
+    SkippedTask,
 )
 from pai.planning.llm_tasks import is_llm_task
 from pai.planning.models import TaskSpec
+from pai.planning.references import (
+    EXPECTED_TYPES_KEY,
+    RefError,
+    find_refs,
+    hide_referenced,
+    ref_denied,
+    resolve_parameters,
+    server_file_to_transfer,
+)
 from pai.planning.resources import add_resource_edges
-from pai.planning.artifacts import (ALL_ENTRIES, FILE_LIST_REFS_KEY, FILE_REFS_KEY, PATH_LIKE_PARAMETERS, FileHandle,
-                                    file_from_output, is_array_file_param, is_file_param, is_file_ref_target,
-                                    listing_entry_handle, listing_entry_handles, LIST_PRODUCERS)
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_untrusted, tainted_inputs
-from pai.planning.references import RefError, find_refs, hide_referenced, ref_denied, resolve_parameters, server_file_to_transfer, EXPECTED_TYPES_KEY
+from pai.tasks.lifecycle import TaskControlError
+from pai.tasks.manager import TaskManager
+from pai.tasks.models import TaskResult
 
 
 class _UserSlot:
@@ -42,13 +79,13 @@ class _UserSlot:
     def __init__(self, limit: int, forget: Callable[[], Any]) -> None:
         self._sem = asyncio.Semaphore(limit)
         self._forget = forget
-        self._users = 0                    # holding + waiting
+        self._users = 0  # holding + waiting
 
-    async def __aenter__(self) -> "_UserSlot":
+    async def __aenter__(self) -> _UserSlot:
         self._users += 1
         try:
             await self._sem.acquire()
-        except BaseException:              # cancelled while waiting for a turn
+        except BaseException:  # cancelled while waiting for a turn
             self._leave()
             raise
         return self
@@ -66,45 +103,51 @@ class _UserSlot:
 @dataclass
 class _DagRun:
     """Live bookkeeping for one execute() call, so single tasks can be killed."""
+
     context: ExecutionContext
-    task_map: Dict[str, TaskSpec]
-    started: set = field(default_factory=set)
-    finished: set = field(default_factory=set)
-    skipped: Dict[str, str] = field(default_factory=dict)
-    results: List[TaskResult | SkippedTask] = field(default_factory=list)
-    user_cancelled: set = field(default_factory=set)
-    futures: Dict[str, "asyncio.Task"] = field(default_factory=dict)   # spec id -> its run_one future
+    task_map: dict[str, TaskSpec]
+    started: set[str] = field(default_factory=set)
+    finished: set[str] = field(default_factory=set)
+    skipped: dict[str, str] = field(default_factory=dict)
+    results: list[TaskResult | SkippedTask] = field(default_factory=list)
+    user_cancelled: set[str] = field(default_factory=set)
+    futures: dict[str, asyncio.Task[Any]] = field(default_factory=dict)  # spec id -> its run_one future
     # --- live view (read by the admin DAG panel) ---
-    nodes: Dict[str, DagNodeSnapshot] = field(default_factory=dict)
-    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    finished_at: Optional[datetime] = None
+    nodes: dict[str, DagNodeSnapshot] = field(default_factory=dict)
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    finished_at: datetime | None = None
     killed: bool = False
-    interrupted: bool = False                         # the server is shutting down: the run is archived for recovery, not as killed
-    paused: set = field(default_factory=set)          # spec ids whose task a user has paused (refreshed with the runtime ids)
+    interrupted: bool = False  # the server is shutting down: the run is archived for recovery, not as killed
+    paused: set[str] = field(
+        default_factory=set
+    )  # spec ids whose task a user has paused (refreshed with the runtime ids)
     # Another execute() of the SAME request id started while this one was live and took the registry slot: this run
     # stays reachable behind it (see _register_run / _unregister_run).
-    shadowed: Optional["_DagRun"] = None
+    shadowed: _DagRun | None = None
     done: bool = False
 
     def init_nodes(self) -> None:
         for tid, spec in self.task_map.items():
             self.nodes[tid] = DagNodeSnapshot(
-                spec_id=tid, capability=spec.capability,
+                spec_id=tid,
+                capability=spec.capability,
                 task_type=getattr(spec.type, "value", str(spec.type)),
-                depends_on=list(spec.depends_on))
+                depends_on=list(spec.depends_on),
+            )
 
     def mark_running(self, tid: str) -> None:
         n = self.nodes.get(tid)
         if n is not None:
-            n.status, n.started_at = NodeStatus.RUNNING, datetime.now(timezone.utc)
+            n.status, n.started_at = NodeStatus.RUNNING, datetime.now(UTC)
 
-    def mark_done(self, tid: str, status: NodeStatus, *, error: Optional[str] = None,
-                  runtime_task_id: Optional[str] = None) -> None:
+    def mark_done(
+        self, tid: str, status: NodeStatus, *, error: str | None = None, runtime_task_id: str | None = None
+    ) -> None:
         n = self.nodes.get(tid)
         if n is None:
             return
         n.status, n.error = status, error
-        n.finished_at = datetime.now(timezone.utc)
+        n.finished_at = datetime.now(UTC)
         if runtime_task_id and runtime_task_id != tid:
             n.runtime_task_id = runtime_task_id
         if n.started_at is not None:
@@ -118,7 +161,7 @@ class _DagRun:
         bad = {NodeStatus.FAILED, NodeStatus.SKIPPED, NodeStatus.CANCELLED}
         return DagRunStatus.FAILED if any(n.status in bad for n in self.nodes.values()) else DagRunStatus.COMPLETED
 
-    def to_snapshot(self, runtime_ids: Optional[Dict[str, str]] = None) -> DagSnapshot:
+    def to_snapshot(self, runtime_ids: dict[str, str] | None = None) -> DagSnapshot:
         paused = self.paused
         nodes = [n.model_copy(deep=True) for n in self.nodes.values()]
         for n in nodes:
@@ -128,17 +171,23 @@ class _DagRun:
         counts = DagCounts(**{k: sum(1 for n in nodes if n.status.value == k) for k in DagCounts.model_fields})
         end = self.finished_at
         return DagSnapshot(
-            request_id=self.context.request_id, user_id=self.context.user_id,
-            session_id=getattr(self.context, "session_id", None), status=self.run_status(),
-            started_at=self.started_at, finished_at=end,
-            duration_ms=round(((end or datetime.now(timezone.utc)) - self.started_at).total_seconds() * 1000, 1),
+            request_id=self.context.request_id,
+            user_id=self.context.user_id,
+            session_id=getattr(self.context, "session_id", None),
+            status=self.run_status(),
+            started_at=self.started_at,
+            finished_at=end,
+            duration_ms=round(((end or datetime.now(UTC)) - self.started_at).total_seconds() * 1000, 1),
             nodes=nodes,
             edges=[DagEdge(source=d, target=n.spec_id) for n in nodes for d in n.depends_on if d in self.nodes],
-            counts=counts)
+            counts=counts,
+        )
+
+
+_STORED_CACHE_SECONDS = 10.0
 
 
 class DAGScheduler(Lifecycle):
-
     def __init__(
         self,
         *,
@@ -148,7 +197,7 @@ class DAGScheduler(Lifecycle):
         history_size: int = 200,
         history_store: Any = None,
         max_steps_per_user: int = 0,
-    ):
+    ) -> None:
         self.task_manager = task_manager
         self._event_bus = event_bus
         self.max_concurrency = max_concurrency
@@ -156,25 +205,25 @@ class DAGScheduler(Lifecycle):
         # ``max_concurrency`` caps one run; several runs of one user could still pile any number of steps onto the
         # devices and the model. A step over the cap waits its turn, first come first served.
         self.max_steps_per_user = max(0, int(max_steps_per_user))
-        self._user_slots: Dict[str, "_UserSlot"] = {}
-        self._runs: Dict[str, _DagRun] = {}     # request_id -> live run
+        self._user_slots: dict[str, _UserSlot] = {}
+        self._runs: dict[str, _DagRun] = {}  # request_id -> live run
         # Finished runs for the admin DAG view. Bounded: the oldest are dropped.
-        self._history: Deque[DagSnapshot] = deque(maxlen=max(1, history_size))
+        self._history: deque[DagSnapshot] = deque(maxlen=max(1, history_size))
         # Optional persistent store (pai.api.admin.history.AdminHistory): finished runs survive a restart and
         # stay viewable for its retention window, beyond the bounded in-memory deque.
         self._store = history_store
-        self._stored_cache: Dict[Any, Any] = {}
-        self._recovered_final: Dict[str, DagSnapshot] = {}      # interrupted runs whose recovered tasks have all finished
+        self._stored_cache: dict[Any, tuple[float, list[DagSnapshot]]] = {}
+        self._recovered_final: dict[str, DagSnapshot] = {}  # interrupted runs whose recovered tasks have all finished
         # Set by the orchestrator from config (orchestrator.task_references). Off: a task that holds a reference
         # fails with `references_disabled` instead of running with a literal {"$ref": ...} object.
-        self.file_staging = False        # copy files between devices when needed (orchestrator.task_reference_file_staging)
+        self.file_staging = False  # copy files between devices when needed (orchestrator.task_reference_file_staging)
         self.task_references = False
         # Set by the orchestrator (orchestration.resource_locks): order steps of one plan that touch the same file.
         self.resource_locks = False
-        self.taint_tracking = True       # a value from untrusted content forces a fresh approval (orchestration.task_reference_taint)
-        logger.debug(
-            "DAGScheduler initialized max_concurrency={}", max_concurrency
+        self.taint_tracking = (
+            True  # a value from untrusted content forces a fresh approval (orchestration.task_reference_taint)
         )
+        logger.debug("DAGScheduler initialized max_concurrency={}", max_concurrency)
 
     async def initialize(self) -> None:
         logger.debug("DAGScheduler initialization complete")
@@ -191,11 +240,11 @@ class DAGScheduler(Lifecycle):
 
     async def execute(
         self,
-        tasks: List[TaskSpec],
+        tasks: list[TaskSpec],
         context: ExecutionContext,
         wait: bool = True,
-        prior_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
-        context_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
+        prior_outputs: dict[str, dict[str, Any]] | None = None,
+        context_outputs: dict[str, dict[str, Any]] | None = None,
     ) -> DagResult:
         """Run the plan. ``prior_outputs`` maps a step id to what that step already produced
         (``{"output": ..., "task_id": <runtime task>, "device_id": ...}``): such a step is NOT run again, it counts as
@@ -216,7 +265,6 @@ class DAGScheduler(Lifecycle):
             request_id=context.request_id,
             tasks=[task_spec_view(t) for t in tasks],
         ) as dag_span:
-
             tasks = [self._with_implied_dependencies(t) for t in tasks]
             if self.resource_locks:
                 tasks, edges, skipped_edges = add_resource_edges(tasks)
@@ -227,7 +275,8 @@ class DAGScheduler(Lifecycle):
             total = len(tasks)
             logger.info(
                 "DAG execution starting: tasks={} max_concurrency={}",
-                total, self.max_concurrency,
+                total,
+                self.max_concurrency,
             )
 
             if total == 0:
@@ -238,8 +287,8 @@ class DAGScheduler(Lifecycle):
             # ------------------------------------------------------------------
             # Build id → task map
             # ------------------------------------------------------------------
-            task_map: Dict[str, TaskSpec] = {}
-            duplicates: List[str] = []
+            task_map: dict[str, TaskSpec] = {}
+            duplicates: list[str] = []
             for task in tasks:
                 if task.id in task_map and task.id not in duplicates:
                     duplicates.append(task.id)
@@ -251,8 +300,10 @@ class DAGScheduler(Lifecycle):
                 logger.error("DAG has duplicate task id(s), refusing to execute: {}", dup_str)
                 dag_span.set_error(f"Duplicate task ids: {dup_str}")
                 dag_span.set_attribute("duplicate_ids", len(duplicates))
-                self._emit_model(EventType.DAG_FAILED, DagFailedEvent(
-                    error=f"Duplicate task ids: {dup_str}", **self._routing(context)))
+                self._emit_model(
+                    EventType.DAG_FAILED,
+                    DagFailedEvent(error=f"Duplicate task ids: {dup_str}", **self._routing(context)),
+                )
                 raise RuntimeError(f"DAG has duplicate task id(s): {dup_str}")
 
             # ------------------------------------------------------------------
@@ -261,12 +312,11 @@ class DAGScheduler(Lifecycle):
             cycle = self._detect_cycle(task_map)
             if cycle:
                 cycle_str = " → ".join(cycle)
-                logger.error(
-                    "DAG contains a cycle, refusing to execute: {}", cycle_str
-                )
+                logger.error("DAG contains a cycle, refusing to execute: {}", cycle_str)
                 dag_span.set_error(f"Cycle detected: {cycle_str}")
-                self._emit_model(EventType.DAG_FAILED, DagFailedEvent(
-                    error=f"Cycle detected: {cycle_str}", **self._routing(context)))
+                self._emit_model(
+                    EventType.DAG_FAILED, DagFailedEvent(error=f"Cycle detected: {cycle_str}", **self._routing(context))
+                )
                 raise RuntimeError(f"DAG contains a cycle: {cycle_str}")
 
             routing = self._routing(context)
@@ -276,17 +326,20 @@ class DAGScheduler(Lifecycle):
                 logger.warning("DAG has dependencies; ignoring wait=False")
                 wait = True
 
-            self._emit_model(EventType.DAG_STARTED, DagStartedEvent(
-                task_count=len(task_map), max_concurrency=self.max_concurrency,
-                task_ids=list(task_map), **routing))
+            self._emit_model(
+                EventType.DAG_STARTED,
+                DagStartedEvent(
+                    task_count=len(task_map), max_concurrency=self.max_concurrency, task_ids=list(task_map), **routing
+                ),
+            )
 
             # All bookkeeping is by *spec* id (what depends_on refers to).
             # TaskResult.task_id is the runtime task's id and differs.
             completed: set[str] = set()
             failed: set[str] = set()
-            outputs: Dict[str, Any] = {}      # spec id -> output of a task that completed (what references read)
-            handles: Dict[str, FileHandle] = {}   # spec id -> the file a completed task produced (Phase 2)
-            tainted: set[str] = set()         # spec ids whose output may hold text an outsider wrote (planning/taint.py)
+            outputs: dict[str, Any] = {}  # spec id -> output of a task that completed (what references read)
+            handles: dict[str, FileHandle] = {}  # spec id -> the file a completed task produced (Phase 2)
+            tainted: set[str] = set()  # spec ids whose output may hold text an outsider wrote (planning/taint.py)
             run = _DagRun(context=context, task_map=task_map)
             skipped, started, results = run.skipped, run.started, run.results
             self._register_run(run)
@@ -305,10 +358,12 @@ class DAGScheduler(Lifecycle):
                         task=task_spec_view(task_spec),
                     ) as task_span:
                         t0 = time.perf_counter()
-                        self._emit_model(EventType.DAG_TASK_STARTED, DagTaskStartedEvent(
-                            task_id=task_id, capability=task_spec.capability, **routing))
+                        self._emit_model(
+                            EventType.DAG_TASK_STARTED,
+                            DagTaskStartedEvent(task_id=task_id, capability=task_spec.capability, **routing),
+                        )
                         try:
-                            ref_params: List[str] = []
+                            ref_params: list[str] = []
                             try:
                                 task_spec, inputs = self._resolve_task_references(task_spec, outputs, handles)
                             except RefError as exc:
@@ -319,7 +374,14 @@ class DAGScheduler(Lifecycle):
                                 inputs = mark_inputs(inputs, tainted)
                                 if bad:
                                     task_spec = dataclasses.replace(
-                                        task_spec, metadata={**(task_spec.metadata or {}), TAINTED_INPUTS_KEY: sorted({*((task_spec.metadata or {}).get(TAINTED_INPUTS_KEY) or []), *bad})})
+                                        task_spec,
+                                        metadata={
+                                            **(task_spec.metadata or {}),
+                                            TAINTED_INPUTS_KEY: sorted(
+                                                {*((task_spec.metadata or {}).get(TAINTED_INPUTS_KEY) or []), *bad}
+                                            ),
+                                        },
+                                    )
                                     task_span.set_attribute("tainted_inputs", bad)
                             if inputs:
                                 # Where each value came from and what it is (kind, size, sha256): never the value.
@@ -327,12 +389,17 @@ class DAGScheduler(Lifecycle):
                                 ref_params = [i["param"] for i in inputs]
                             with hide_referenced(ref_params):
                                 result = await self.task_manager.run(
-                                    task_spec, context=context, wait=wait,
+                                    task_spec,
+                                    context=context,
+                                    wait=wait,
                                 )
+                            task_span.set_attribute("duration_ms", round((time.perf_counter() - t0) * 1000, 1))
                             task_span.set_attribute(
-                                "duration_ms", round((time.perf_counter() - t0) * 1000, 1))
-                            task_span.set_attribute("result", task_result_view(result, task_spec.capability)
-                                                    if hasattr(result, "success") else result)
+                                "result",
+                                task_result_view(result, task_spec.capability)
+                                if hasattr(result, "success")
+                                else result,
+                            )
                             return result
                         except asyncio.CancelledError:
                             task_span.set_error("cancelled")
@@ -342,7 +409,7 @@ class DAGScheduler(Lifecycle):
                             task_span.set_attribute("error_detail", error_view(exc))
                             raise
 
-            def _unknown_deps(t: TaskSpec) -> List[str]:
+            def _unknown_deps(t: TaskSpec) -> list[str]:
                 return [d for d in t.depends_on if d not in task_map and d not in external]
 
             def _propagate_skips() -> None:
@@ -356,16 +423,19 @@ class DAGScheduler(Lifecycle):
                         bad = [d for d in t.depends_on if d in failed or d in skipped]
                         unknown = _unknown_deps(t)
                         if bad or unknown:
-                            reason = (f"dependency failed: {bad}" if bad
-                                      else f"unknown dependency: {unknown}")
+                            reason = f"dependency failed: {bad}" if bad else f"unknown dependency: {unknown}"
                             skipped[tid] = reason
                             run.mark_done(tid, NodeStatus.SKIPPED, error=reason)
                             results.append(SkippedTask(task_id=tid, error=reason, capability=t.capability))
-                            self._emit_model(EventType.DAG_TASK_FINISHED, DagTaskFinishedEvent(
-                                task_id=tid, capability=t.capability, status="skipped", error=reason, **routing))
+                            self._emit_model(
+                                EventType.DAG_TASK_FINISHED,
+                                DagTaskFinishedEvent(
+                                    task_id=tid, capability=t.capability, status="skipped", error=reason, **routing
+                                ),
+                            )
                             changed = True
 
-            reused: List[str] = []
+            reused: list[str] = []
             for tid, prior in (prior_outputs or {}).items():
                 spec = task_map.get(tid)
                 if spec is None or not isinstance(prior, dict) or "output" not in prior:
@@ -377,14 +447,30 @@ class DAGScheduler(Lifecycle):
                 fh = file_from_output(spec.capability, prior["output"], prior.get("device_id"), tid)
                 if fh is not None:
                     handles[tid] = fh
-                done = TaskResult(task_id=str(prior.get("task_id") or tid), success=True, output=prior["output"],
-                                  device_id=prior.get("device_id"), capability=spec.capability, spec_id=tid)
+                done = TaskResult(
+                    task_id=str(prior.get("task_id") or tid),
+                    success=True,
+                    output=prior["output"],
+                    device_id=prior.get("device_id"),
+                    capability=spec.capability,
+                    spec_id=tid,
+                )
                 done.reused = True
                 results.append(done)
                 run.mark_done(tid, NodeStatus.COMPLETED, runtime_task_id=prior.get("task_id"))
-                self._emit_model(EventType.DAG_TASK_FINISHED, DagTaskFinishedEvent(
-                    task_id=tid, capability=spec.capability, status="completed", completed=len(completed),
-                    failed=0, skipped=0, total=len(task_map), **routing))
+                self._emit_model(
+                    EventType.DAG_TASK_FINISHED,
+                    DagTaskFinishedEvent(
+                        task_id=tid,
+                        capability=spec.capability,
+                        status="completed",
+                        completed=len(completed),
+                        failed=0,
+                        skipped=0,
+                        total=len(task_map),
+                        **routing,
+                    ),
+                )
             if self.taint_tracking and reused:
                 # Same rule as for a step that ran (output of an untrusted capability, or read from a tainted step),
                 # applied in dependency order because a reused step may itself have read a reused one.
@@ -392,9 +478,11 @@ class DAGScheduler(Lifecycle):
                 for _ in range(len(pending) + 1):
                     for tid in pending:
                         spec = task_map[tid]
-                        if tid not in tainted and (output_untrusted(spec.capability)
-                                                   or (spec.metadata or {}).get(TAINTED_INPUTS_KEY)
-                                                   or any(r.task in tainted for r in _refs_of(spec))):
+                        if tid not in tainted and (
+                            output_untrusted(spec.capability)
+                            or (spec.metadata or {}).get(TAINTED_INPUTS_KEY)
+                            or any(r.task in tainted for r in _refs_of(spec))
+                        ):
                             tainted.add(tid)
             external = set(context_outputs or {})
             for label, prior in (context_outputs or {}).items():
@@ -407,9 +495,9 @@ class DAGScheduler(Lifecycle):
                         tainted.add(label)
                 else:
                     external.discard(label)
-            running: Dict[asyncio.Task, str] = {}
-            failed_errors: Dict[str, str] = {}      # task id -> why it failed (for the trace: the span of a task that
-            try:                                    # never ran, or died before its own span, has no other record)
+            running: dict[asyncio.Task[Any], str] = {}
+            failed_errors: dict[str, str] = {}  # task id -> why it failed (for the trace: the span of a task that
+            try:  # never ran, or died before its own span, has no other record)
                 while True:
                     _propagate_skips()
                     # Launch everything whose dependencies are ALL complete — right
@@ -443,7 +531,7 @@ class DAGScheduler(Lifecycle):
                             # asyncio.wait() above, not here.
                             error = "Task cancelled"
                             res = TaskResult(task_id=tid, success=False, error=error)
-                        except Exception as exc:
+                        except Exception as exc:  # noqa: BLE001 - one task must not abort the DAG; failed and logged
                             # One task blowing up (e.g. authorization denied) must not
                             # abort the DAG: fail it, skip its dependents, keep going.
                             logger.error("DAG task {} raised: {}", tid, exc)
@@ -468,11 +556,14 @@ class DAGScheduler(Lifecycle):
                             if res.success:
                                 completed.add(tid)
                                 outputs[tid] = res.output
-                                if self.taint_tracking and (output_untrusted(task_map[tid].capability)
-                                                            or any(r.task in tainted for r in _refs_of(task_map[tid]))):
+                                if self.taint_tracking and (
+                                    output_untrusted(task_map[tid].capability)
+                                    or any(r.task in tainted for r in _refs_of(task_map[tid]))
+                                ):
                                     tainted.add(tid)
-                                fh = file_from_output(task_map[tid].capability, res.output,
-                                                      getattr(res, "device_id", None), tid)
+                                fh = file_from_output(
+                                    task_map[tid].capability, res.output, getattr(res, "device_id", None), tid
+                                )
                                 if fh is not None:
                                     handles[tid] = fh
                                 status = "completed"
@@ -482,14 +573,30 @@ class DAGScheduler(Lifecycle):
                                 status = "failed"
                         run.mark_done(
                             tid,
-                            (NodeStatus.CANCELLED if status == "failed" and error == "Task cancelled"
-                             else NodeStatus.FAILED if status == "failed" else NodeStatus.COMPLETED),
+                            (
+                                NodeStatus.CANCELLED
+                                if status == "failed" and error == "Task cancelled"
+                                else NodeStatus.FAILED
+                                if status == "failed"
+                                else NodeStatus.COMPLETED
+                            ),
                             error=error if status == "failed" else None,
-                            runtime_task_id=getattr(res, "task_id", None))
-                        self._emit_model(EventType.DAG_TASK_FINISHED, DagTaskFinishedEvent(
-                            task_id=tid, capability=task_map[tid].capability, status=status, error=error,
-                            completed=len(completed), failed=len(failed),
-                            skipped=len(skipped), total=len(task_map), **routing))
+                            runtime_task_id=getattr(res, "task_id", None),
+                        )
+                        self._emit_model(
+                            EventType.DAG_TASK_FINISHED,
+                            DagTaskFinishedEvent(
+                                task_id=tid,
+                                capability=task_map[tid].capability,
+                                status=status,
+                                error=error,
+                                completed=len(completed),
+                                failed=len(failed),
+                                skipped=len(skipped),
+                                total=len(task_map),
+                                **routing,
+                            ),
+                        )
                         if status == "failed" and error != "Task cancelled":
                             new_failure = tid
                     if new_failure is not None and self.cancel_llm_on_failure:
@@ -499,8 +606,9 @@ class DAGScheduler(Lifecycle):
                             if other_fut.done() or not is_llm_task(task_map[other].capability):
                                 continue
                             logger.info("DAG: {} failed; cancelling the running model call {}", new_failure, other)
-                            await self.cancel(context.request_id, other,
-                                              reason=f"cancelled because {new_failure} failed")
+                            await self.cancel(
+                                context.request_id, other, reason=f"cancelled because {new_failure} failed"
+                            )
             except asyncio.CancelledError:
                 run.interrupted = True
                 logger.warning("DAGScheduler cancelled; cancelling {} running task(s)", len(running))
@@ -509,8 +617,8 @@ class DAGScheduler(Lifecycle):
                 await asyncio.gather(*running, return_exceptions=True)
                 raise
             finally:
-                run.finished_at = datetime.now(timezone.utc)
-                if run.run_status() == DagRunStatus.RUNNING:       # (defensive) never archive as running
+                run.finished_at = datetime.now(UTC)
+                if run.run_status() == DagRunStatus.RUNNING:  # (defensive) never archive as running
                     run.killed = True
                 finished = run.to_snapshot()
                 if run.interrupted and not run.killed:
@@ -524,8 +632,12 @@ class DAGScheduler(Lifecycle):
 
             logger.info(
                 "DAG execution {} in {:.1f}ms: completed={} failed={} skipped={} total={}",
-                status.value, elapsed_total_s * 1000, len(completed), len(failed),
-                len(skipped), len(task_map),
+                status.value,
+                elapsed_total_s * 1000,
+                len(completed),
+                len(failed),
+                len(skipped),
+                len(task_map),
             )
             dag_span.set_attribute("status", status.value)
             dag_span.set_attribute("completed", len(completed))
@@ -540,13 +652,22 @@ class DAGScheduler(Lifecycle):
             self._emit_model(
                 EventType.DAG_COMPLETED if status == DagStatus.COMPLETED else EventType.DAG_FAILED,
                 DagFinishedEvent(
-                    status=status, completed=len(completed), failed=len(failed),
-                    skipped=len(skipped), duration_ms=round(elapsed_total_s * 1000, 1), **routing),
+                    status=status,
+                    completed=len(completed),
+                    failed=len(failed),
+                    skipped=len(skipped),
+                    duration_ms=round(elapsed_total_s * 1000, 1),
+                    **routing,
+                ),
             )
 
             return DagResult(
-                status=status, results=results, completed=list(completed),
-                failed=list(failed), skipped=list(skipped), reused=reused,
+                status=status,
+                results=results,
+                completed=list(completed),
+                failed=list(failed),
+                skipped=list(skipped),
+                reused=reused,
             )
 
     # ------------------------------------------------------------------
@@ -560,12 +681,13 @@ class DAGScheduler(Lifecycle):
         try:
             targets = [r.task for r in find_refs(spec.parameters).values()]
         except RefError:
-            return spec                                   # reported when the task is about to run
+            return spec  # reported when the task is about to run
         missing = [t for t in dict.fromkeys(targets) if t not in spec.depends_on and t != spec.id]
         return dataclasses.replace(spec, depends_on=[*spec.depends_on, *missing]) if missing else spec
 
-    def _resolve_task_references(self, spec: TaskSpec, outputs: Dict[str, Any],
-                                 handles: Optional[Dict[str, FileHandle]] = None):
+    def _resolve_task_references(
+        self, spec: TaskSpec, outputs: dict[str, Any], handles: dict[str, FileHandle] | None = None
+    ) -> tuple[TaskSpec, list[dict[str, Any]]]:
         """(spec with real values, input records). A spec without references is returned as it is."""
         handles = handles or {}
         refs = find_refs(spec.parameters)
@@ -579,43 +701,59 @@ class DAGScheduler(Lifecycle):
             if why:
                 raise RefError("reference_not_allowed", why)
             if ref.task not in spec.depends_on:
-                raise RefError("reference_unresolved", f"{param!r} reads {ref.task!r}, which this task does not depend on")
-        files: Dict[str, FileHandle] = {}
-        file_lists: Dict[str, list] = {}                  # param -> the files of a whole listing (`/entries/*`)
-        server_send: Optional[FileHandle] = None
+                raise RefError(
+                    "reference_unresolved", f"{param!r} reads {ref.task!r}, which this task does not depend on"
+                )
+        files: dict[str, FileHandle] = {}
+        file_lists: dict[str, list[Any]] = {}  # param -> the files of a whole listing (`/entries/*`)
+        server_send: FileHandle | None = None
         for param, ref in refs.items():
             handle = handles.get(ref.task)
-            if handle is not None and handle.capability in LIST_PRODUCERS and ALL_ENTRIES.match(ref.pointer or "") \
-                    and is_array_file_param(spec.capability, param):
+            if (
+                handle is not None
+                and handle.capability in LIST_PRODUCERS
+                and ALL_ENTRIES.match(ref.pointer or "")
+                and is_array_file_param(spec.capability, param)
+            ):
                 entries = listing_entry_handles(handle, outputs.get(ref.task))
                 if entries is None:
-                    raise RefError("reference_unresolved",
-                                   f"{param!r}: the listing of {ref.task!r} is empty, too long or has an entry that is not a file name")
+                    raise RefError(
+                        "reference_unresolved",
+                        f"{param!r}: the listing of {ref.task!r} is empty, too long or has an entry that is not a file name",
+                    )
                 file_lists[param] = entries
                 continue
             if handle is not None and server_file_to_transfer(spec.capability, param, handle.capability, ref.pointer):
-                server_send = handle                      # a file the server holds, sent on by transfer.send (see below)
+                server_send = handle  # a file the server holds, sent on by transfer.send (see below)
                 continue
             entry = listing_entry_handle(handle, outputs.get(ref.task), ref.pointer) if handle is not None else None
             if entry is not None and not is_file_param(spec.capability, param):
-                entry = None                             # not a file parameter: the entry is plain text (path-like ones refuse below)
+                entry = None  # not a file parameter: the entry is plain text (path-like ones refuse below)
                 handle = None
             elif entry is not None:
-                handle = entry                           # one entry of a listing: a file on the device that listed it
+                handle = entry  # one entry of a listing: a file on the device that listed it
             elif handle is not None and handle.capability in LIST_PRODUCERS:
-                handle = None                            # the listing itself (or text out of it) is not a file
+                handle = None  # the listing itself (or text out of it) is not a file
             if handle is not None and (entry is not None or is_file_ref_target(handle, ref.pointer)):
                 if not is_file_param(spec.capability, param):
-                    raise RefError("reference_kind_unsupported",
-                                   f"{param!r} of {spec.capability} does not take a file; {ref.task!r} produced one")
+                    raise RefError(
+                        "reference_kind_unsupported",
+                        f"{param!r} of {spec.capability} does not take a file; {ref.task!r} produced one",
+                    )
                 files[param] = handle
             elif param in PATH_LIKE_PARAMETERS:
-                raise RefError("reference_not_allowed",
-                               f"{param!r} names a file, so it takes a file from an earlier task, not text")
-        rest = {k: v for k, v in spec.parameters.items()
-                if k not in files and k not in file_lists and not (server_send and k == "path")}
+                raise RefError(
+                    "reference_not_allowed",
+                    f"{param!r} names a file, so it takes a file from an earlier task, not text",
+                )
+        rest = {
+            k: v
+            for k, v in spec.parameters.items()
+            if k not in files and k not in file_lists and not (server_send and k == "path")
+        }
         resolved, records = resolve_parameters(
-            rest, outputs, expected_types=(spec.metadata or {}).get(EXPECTED_TYPES_KEY))
+            rest, outputs, expected_types=(spec.metadata or {}).get(EXPECTED_TYPES_KEY)
+        )
         metadata = dict(spec.metadata or {})
         if server_send is not None:
             # transfer.send of a file the server holds: the source is the server, and the transfer ALWAYS asks the user
@@ -630,8 +768,10 @@ class DAGScheduler(Lifecycle):
             list_devices = {h.device_id for hs in file_lists.values() for h in hs}
             devices_all = list_devices | {h.device_id for h in files.values()}
             if len(devices_all) > 1 or (preferred and preferred not in devices_all):
-                raise RefError("reference_needs_transfer",
-                               "a list of files from a listing can only be used on the device that listed them")
+                raise RefError(
+                    "reference_needs_transfer",
+                    "a list of files from a listing can only be used on the device that listed them",
+                )
             preferred = preferred or next(iter(list_devices))
             metadata[FILE_LIST_REFS_KEY] = {p: hs[0].device_id for p, hs in file_lists.items()}
             for param, hs in file_lists.items():
@@ -640,8 +780,10 @@ class DAGScheduler(Lifecycle):
         if files:
             devices = [h.device_id for h in files.values()]
             if not self.file_staging and (len(set(devices)) > 1 or (preferred and preferred not in devices)):
-                raise RefError("reference_needs_transfer",
-                               "the files come from a different device than this task runs on; copying between devices is not supported yet")
+                raise RefError(
+                    "reference_needs_transfer",
+                    "the files come from a different device than this task runs on; copying between devices is not supported yet",
+                )
             # Staging on: the router may still put the task elsewhere and the file is copied there first.
             preferred = preferred or max(set(devices), key=devices.count)
             metadata[FILE_REFS_KEY] = {p: h.device_id for p, h in files.items()}
@@ -658,20 +800,24 @@ class DAGScheduler(Lifecycle):
     # Read-only views (admin panel)
     # ------------------------------------------------------------------
 
-    async def _runtime_ids(self, run: _DagRun) -> Dict[str, str]:
+    async def _runtime_ids(self, run: _DagRun) -> dict[str, str]:
         """spec id -> runtime task id for a live run (via the stable idempotency key). Also records which of the
         run's tasks a user has paused (`run.paused`), from the same listing."""
         try:
             tasks = await self.task_manager.store.list(
-                user_id=run.context.user_id, session_id=getattr(run.context, "session_id", None))
-        except Exception as exc:                       # a view must never break the scheduler
+                user_id=run.context.user_id, session_id=getattr(run.context, "session_id", None)
+            )
+        except Exception as exc:  # noqa: BLE001 - a view must never break the scheduler
             logger.debug("runtime id lookup failed: {}", exc)
             return {}
         prefix = run.context.task_key_prefix
         mine = [t for t in tasks if t.idempotency_key and t.idempotency_key.startswith(prefix)]
-        run.paused = {t.idempotency_key[len(prefix):] for t in mine
-                      if getattr(getattr(t, "status", None), "value", getattr(t, "status", None)) == "paused"}
-        return {t.idempotency_key[len(prefix):]: t.id for t in mine}
+        run.paused = {
+            t.idempotency_key[len(prefix) :]
+            for t in mine
+            if getattr(getattr(t, "status", None), "value", getattr(t, "status", None)) == "paused"
+        }
+        return {t.idempotency_key[len(prefix) :]: t.id for t in mine}
 
     def _persist(self, snap: DagSnapshot) -> None:
         if self._store is None:
@@ -681,41 +827,46 @@ class DAGScheduler(Lifecycle):
             # A list cached a moment ago does not have this run: without this, a run that has just aged out of the
             # in-memory history would be missing from the DAG list for up to 10 s.
             self._stored_cache = {}
-        except Exception as exc:                      # history must never break a run
+        except Exception as exc:  # noqa: BLE001 - history must never break a run
             logger.warning("could not persist DAG run {}: {}", snap.request_id, exc)
 
-    def _stored(self, *, days: Optional[float], limit: int) -> List[DagSnapshot]:
+    def _stored(self, *, days: float | None, limit: int) -> list[DagSnapshot]:
         """Finished runs from the persistent history. Cached for a few seconds: the admin DAG list polls
         every 2 s and anything that just finished is already in the in-memory history."""
         if self._store is None:
             return []
         key = (days, limit)
         hit = self._stored_cache.get(key)
-        if hit is not None and time.monotonic() - hit[0] < 10.0:
+        if hit is not None and time.monotonic() - hit[0] < _STORED_CACHE_SECONDS:
             return hit[1]
         out = self._read_stored(days=days, limit=limit)
         self._stored_cache = {key: (time.monotonic(), out)}
         return out
 
-    def _read_stored(self, *, days: Optional[float], limit: int) -> List[DagSnapshot]:
-        out: List[DagSnapshot] = []
+    def _read_stored(self, *, days: float | None, limit: int) -> list[DagSnapshot]:
+        out: list[DagSnapshot] = []
         try:
-            latest: Dict[str, DagSnapshot] = {}
+            latest: dict[str, DagSnapshot] = {}
             for rec in self._store.read_dags(days=days, limit=limit):
                 try:
                     snap = DagSnapshot.model_validate(rec)
-                except Exception:
-                    continue                          # a record from an older schema is skipped, not fatal
-                old = latest.get(snap.request_id)     # an interrupted run is written twice: keep the later record
+                except ValidationError as exc:
+                    logger.debug("skipping a DAG history record that does not validate: {}", exc)
+                    continue  # a record from an older schema is skipped, not fatal
+                old = latest.get(snap.request_id)  # an interrupted run is written twice: keep the later record
                 if old is None or (snap.finished_at or snap.started_at) >= (old.finished_at or old.started_at):
                     latest[snap.request_id] = snap
             out = list(latest.values())
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - history must never break the scheduler
             logger.warning("could not read DAG history: {}", exc)
         return out
 
     # ---------------------------------------------------- runs interrupted by a restart
-    _TASK_NODE = {"completed": NodeStatus.COMPLETED, "failed": NodeStatus.FAILED, "cancelled": NodeStatus.CANCELLED}
+    _TASK_NODE: ClassVar[dict[str, NodeStatus]] = {
+        "completed": NodeStatus.COMPLETED,
+        "failed": NodeStatus.FAILED,
+        "cancelled": NodeStatus.CANCELLED,
+    }
 
     async def _overlay_interrupted(self, snap: DagSnapshot) -> DagSnapshot:
         """A run the server stopped under is archived as interrupted. Its tasks are re-queued on the next start, so the real
@@ -729,19 +880,28 @@ class DAGScheduler(Lifecycle):
             return done
         try:
             tasks = await self.task_manager.store.list(user_id=snap.user_id, session_id=snap.session_id)
-        except Exception as exc:                          # a view must never break the scheduler
+        except Exception as exc:  # noqa: BLE001 - a view must never break the scheduler
             logger.debug("recovered-run lookup failed: {}", exc)
             return snap
         prefix = f"{snap.request_id}:"
-        by_spec = {t.idempotency_key[len(prefix):]: t for t in tasks if t.idempotency_key and t.idempotency_key.startswith(prefix)}
-        if any(getattr(getattr(t, "status", None), "value", getattr(t, "status", None)) is None for t in by_spec.values()):
-            return snap                                   # a task without a known state: show the archived run as it was
+        by_spec = {
+            t.idempotency_key[len(prefix) :]: t
+            for t in tasks
+            if t.idempotency_key and t.idempotency_key.startswith(prefix)
+        }
+        if any(
+            getattr(getattr(t, "status", None), "value", getattr(t, "status", None)) is None for t in by_spec.values()
+        ):
+            return snap  # a task without a known state: show the archived run as it was
         out, inflight = snap.model_copy(deep=True), False
         for n in out.nodes:
             t = by_spec.get(n.spec_id)
             if t is None:
                 if n.status in (NodeStatus.PENDING, NodeStatus.RUNNING):
-                    n.status, n.error = NodeStatus.SKIPPED, "The server restarted before this task started; the run cannot continue."
+                    n.status, n.error = (
+                        NodeStatus.SKIPPED,
+                        "The server restarted before this task started; the run cannot continue.",
+                    )
                 continue
             word = getattr(getattr(t, "status", None), "value", getattr(t, "status", None))
             n.runtime_task_id, n.recovered = t.id, bool(getattr(t, "recovery_count", 0))
@@ -760,13 +920,15 @@ class DAGScheduler(Lifecycle):
         bad = {NodeStatus.FAILED, NodeStatus.SKIPPED, NodeStatus.CANCELLED}
         out.status = DagRunStatus.FAILED if any(n.status in bad for n in out.nodes) else DagRunStatus.COMPLETED
         out.interrupted = False
-        out.finished_at = max([n.finished_at for n in out.nodes if n.finished_at] or [snap.finished_at or snap.started_at])
+        out.finished_at = max(
+            [n.finished_at for n in out.nodes if n.finished_at] or [snap.finished_at or snap.started_at]
+        )
         out.duration_ms = round((out.finished_at - out.started_at).total_seconds() * 1000, 1)
         self._recovered_final[snap.request_id] = out
         self._persist(out)
         return out
 
-    async def _kill_recovered(self, request_id: str, spec_id: Optional[str] = None) -> Optional[KillRunResult]:
+    async def _kill_recovered(self, request_id: str, spec_id: str | None = None) -> KillRunResult | None:
         """Cancel the re-queued tasks of an interrupted run (one node, or all). None if this is not a recovered run."""
         snap = await self.snapshot(request_id)
         if snap is None or not snap.recovered or snap.status != DagRunStatus.RUNNING:
@@ -778,13 +940,13 @@ class DAGScheduler(Lifecycle):
             try:
                 await self.task_manager.cancel(n.runtime_task_id, reason="Killed from the DAG view (recovered run)")
                 out.cancelled_running += 1
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - counted as not cancellable and logged
                 logger.debug("cancel of recovered task {} failed: {}", n.runtime_task_id, exc)
                 out.not_cancellable += 1
         self._recovered_final.pop(request_id, None)
         return out
 
-    async def snapshot(self, request_id: str) -> Optional[DagSnapshot]:
+    async def snapshot(self, request_id: str) -> DagSnapshot | None:
         """A live run, else a finished one (in memory, else from the persistent history), else None."""
         run = self._runs.get(request_id)
         if run is not None:
@@ -795,11 +957,13 @@ class DAGScheduler(Lifecycle):
         try:
             rec = self._store.get_dag(request_id)
             return await self._overlay_interrupted(DagSnapshot.model_validate(rec)) if rec else None
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - a view must never break the scheduler
+            logger.debug("could not read DAG run {}: {}", request_id, exc)
             return None
 
-    async def list_runs(self, *, active_only: bool = False, days: Optional[float] = None,
-                        limit: int = 500) -> List[DagSnapshot]:
+    async def list_runs(
+        self, *, active_only: bool = False, days: float | None = None, limit: int = 500
+    ) -> list[DagSnapshot]:
         """Live runs first (oldest first), then finished runs newest first: the in-memory history, then
         older ones from the persistent history (within `days`, at most the store's retention)."""
         # Iterate a COPY: we await inside the loop, and a run that finishes meanwhile removes
@@ -820,19 +984,21 @@ class DAGScheduler(Lifecycle):
         finished.sort(key=lambda s: s.finished_at or s.started_at, reverse=True)
         return live + finished[: max(0, limit)]
 
-    def _user_slot(self, user_id: Optional[str]) -> "_UserSlot | contextlib.AbstractAsyncContextManager":
+    def _user_slot(self, user_id: str | None) -> _UserSlot | contextlib.AbstractAsyncContextManager[Any]:
         """The per-user step slot (a no-op when no cap is set or the run has no user: system work is never limited)."""
         if not self.max_steps_per_user or not user_id:
             return contextlib.nullcontext()
         slot = self._user_slots.get(user_id)
         if slot is None:
-            slot = self._user_slots[user_id] = _UserSlot(self.max_steps_per_user, lambda: self._user_slots.pop(user_id, None))
+            slot = self._user_slots[user_id] = _UserSlot(
+                self.max_steps_per_user, lambda: self._user_slots.pop(user_id, None)
+            )
         return slot
 
     def active_run_count(self) -> int:
         return len(self._runs)
 
-    async def kill_run(self, request_id: str) -> Optional[KillRunResult]:
+    async def kill_run(self, request_id: str) -> KillRunResult | None:
         """Kill every unfinished node of a run. Pending nodes first, so killing a running
         node can't let a dependent slip in; None if the run is not live."""
         run = self._runs.get(request_id)
@@ -883,16 +1049,25 @@ class DAGScheduler(Lifecycle):
         if spec_id not in run.started:
             run.skipped[spec_id] = reason
             run.mark_done(spec_id, NodeStatus.CANCELLED, error=reason)
-            run.results.append(SkippedTask(task_id=spec_id, error=reason,
-                                           capability=getattr(run.task_map.get(spec_id), "capability", None)))
-            self._emit_model(EventType.DAG_TASK_FINISHED, DagTaskFinishedEvent(
-                task_id=spec_id, capability=getattr(run.task_map.get(spec_id), "capability", None),
-                status="skipped", error=reason, **routing))
+            run.results.append(
+                SkippedTask(
+                    task_id=spec_id, error=reason, capability=getattr(run.task_map.get(spec_id), "capability", None)
+                )
+            )
+            self._emit_model(
+                EventType.DAG_TASK_FINISHED,
+                DagTaskFinishedEvent(
+                    task_id=spec_id,
+                    capability=getattr(run.task_map.get(spec_id), "capability", None),
+                    status="skipped",
+                    error=reason,
+                    **routing,
+                ),
+            )
             return CancelOutcome.CANCELLED_PENDING
 
         # Running: find its runtime task by spec id within this request's session.
-        candidates = await self.task_manager.store.list(
-            user_id=run.context.user_id, session_id=run.context.session_id)
+        candidates = await self.task_manager.store.list(user_id=run.context.user_id, session_id=run.context.session_id)
         # Match this run's task exactly (request_id:spec_id), not just the spec id: two live
         # runs may reuse spec ids ("a", "b") in one session and must not kill each other.
         key = run.context.task_key(spec_id)
@@ -918,25 +1093,28 @@ class DAGScheduler(Lifecycle):
         return CancelOutcome.CANCELLED_RUNNING
 
     @staticmethod
-    def _routing(context: ExecutionContext) -> dict:
+    def _routing(context: ExecutionContext) -> dict[str, Any]:
         """Kwargs for the DagEvent base model (splatted into its constructor)."""
-        return {"request_id": context.request_id, "user_id": context.user_id,
-                "session_id": getattr(context, "session_id", None)}
+        return {
+            "request_id": context.request_id,
+            "user_id": context.user_id,
+            "session_id": getattr(context, "session_id", None),
+        }
 
     def _emit_model(self, event_type: EventType, payload: DagEvent) -> None:
         # The bus carries plain JSON; serialize only here, at the boundary.
         self._emit(event_type, payload.model_dump(mode="json"))
 
     @staticmethod
-    def _dict(task):
+    def _dict(task: Any) -> dict[str, Any]:
         if isinstance(task, dict):
             return task
         if hasattr(task, "to_dict"):
-            return task.to_dict()
-        return task.__dict__
+            return dict(task.to_dict())
+        return dict(task.__dict__)
 
     @classmethod
-    def _id(cls, task):
+    def _id(cls, task: Any) -> str:
         data = cls._dict(task)
         task_id = data.get("id")
         if task_id is None:
@@ -967,23 +1145,23 @@ class DAGScheduler(Lifecycle):
             else:
                 self._runs.pop(rid, None)
             return
-        node = current                                    # a newer run owns the slot: unlink this one behind it
+        node = current  # a newer run owns the slot: unlink this one behind it
         while node is not None and node.shadowed is not run:
             node = node.shadowed
         if node is not None:
             node.shadowed = run.shadowed
 
     @staticmethod
-    def _detect_cycle(task_map: Dict[str, Any]) -> List[str]:
+    def _detect_cycle(task_map: dict[str, Any]) -> list[str]:
         WHITE, GRAY, BLACK = 0, 1, 2
-        colour: Dict[str, int] = {tid: WHITE for tid in task_map}
-        stack: List[str] = []
+        colour: dict[str, int] = {tid: WHITE for tid in task_map}
+        stack: list[str] = []
 
-        def _deps(tid: str) -> List[str]:
+        def _deps(tid: str) -> list[str]:
             data = DAGScheduler._dict(task_map[tid])
             return [str(d) for d in (data.get("depends_on") or [])]
 
-        def dfs(tid: str) -> List[str]:
+        def dfs(tid: str) -> list[str]:
             colour[tid] = GRAY
             stack.append(tid)
             for dep in _deps(tid):
@@ -991,7 +1169,7 @@ class DAGScheduler(Lifecycle):
                     continue
                 if colour[dep] == GRAY:
                     idx = stack.index(dep)
-                    return stack[idx:] + [dep]
+                    return [*stack[idx:], dep]
                 if colour[dep] == WHITE:
                     res = dfs(dep)
                     if res:
@@ -1008,7 +1186,7 @@ class DAGScheduler(Lifecycle):
         return []
 
 
-def _refs_of(spec: TaskSpec):
+def _refs_of(spec: TaskSpec) -> Iterable[Any]:
     """The references a spec holds (none when they are malformed: that is reported when the task runs)."""
     try:
         return find_refs(spec.parameters).values()

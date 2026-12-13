@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from enum import Enum, StrEnum
-from typing import Any, Dict, List, Optional
 import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any
 
 from pai.tasks.models import TaskType
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class PlanStatus(StrEnum):
@@ -22,8 +22,8 @@ class PlanStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
-    INTERRUPTED = "interrupted"    # the process stopped while it was running (see pai.plans)
-    SUPERSEDED = "superseded"      # replaced by a newer plan of the same goal
+    INTERRUPTED = "interrupted"  # the process stopped while it was running (see pai.plans)
+    SUPERSEDED = "superseded"  # replaced by a newer plan of the same goal
 
 
 class PlanTaskStatus(StrEnum):
@@ -41,25 +41,25 @@ class TaskSpec:
     The planning layer only describes what needs to be done.
     """
 
-    name: str = ""          # defaults to the capability / id (see __post_init__)
+    name: str = ""  # defaults to the capability / id (see __post_init__)
     input: str = ""
     type: TaskType = TaskType.ONE_SHOT
-    parameters: Dict[str, Any] = field(default_factory=dict)
+    parameters: dict[str, Any] = field(default_factory=dict)
 
     id: str = field(default_factory=lambda: f"task_{uuid.uuid4().hex[:12]}")
-    
+
     # Executor/capability requirements.
-    capability: Optional[str] = None
-    preferred_executor: Optional[str] = None
-    preferred_device: Optional[str] = None
+    capability: str | None = None
+    preferred_executor: str | None = None
+    preferred_device: str | None = None
 
     # Task dependencies.
-    depends_on: List[str] = field(default_factory=list)
+    depends_on: list[str] = field(default_factory=list)
 
     # Planning metadata.
-    timeout: float = field(default=10) #10s
+    timeout: float = field(default=10)  # 10s
     retry_count: int = 3
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     status: PlanTaskStatus = PlanTaskStatus.PENDING
 
@@ -77,7 +77,7 @@ class TaskSpec:
         if self.timeout is None:
             self.timeout = 10
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "type": self.type,
@@ -94,14 +94,13 @@ class TaskSpec:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "TaskSpec":
+    def from_dict(cls, data: dict[str, Any]) -> TaskSpec:
         status = data.get("status", PlanTaskStatus.PENDING)
 
         if not isinstance(status, PlanTaskStatus):
             status = PlanTaskStatus(status)
 
         name = data.get("name", f"task_{uuid.uuid4().hex[:12]}")
-
 
         return cls(
             id=data.get("id", f"task_{uuid.uuid4().hex[:12]}"),
@@ -132,30 +131,26 @@ class Plan:
     """
 
     goal: str
-    tasks: List[TaskSpec]
+    tasks: list[TaskSpec]
 
     id: str = field(default_factory=lambda: f"plan_{uuid.uuid4().hex[:12]}")
     status: PlanStatus = PlanStatus.CREATED
 
-    context: Dict[str, Any] = field(default_factory=dict)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    context: dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
 
-    verification_issues: List[str] = field(default_factory=list)
+    verification_issues: list[str] = field(default_factory=list)
 
-    def task_map(self) -> Dict[str, TaskSpec]:
+    def task_map(self) -> dict[str, TaskSpec]:
         return {task.id: task for task in self.tasks}
 
-    def dependencies(self) -> Dict[str, List[str]]:
-        return {
-            task.id: list(task.depends_on)
-            for task in self.tasks
-            if task.depends_on
-        }
+    def dependencies(self) -> dict[str, list[str]]:
+        return {task.id: list(task.depends_on) for task in self.tasks if task.depends_on}
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "goal": self.goal,
@@ -169,7 +164,7 @@ class Plan:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "Plan":
+    def from_dict(cls, data: dict[str, Any]) -> Plan:
         status = data.get("status", PlanStatus.CREATED)
 
         if not isinstance(status, PlanStatus):
@@ -178,20 +173,11 @@ class Plan:
         return cls(
             id=data["id"],
             goal=data["goal"],
-            tasks=[
-                TaskSpec.from_dict(task)
-                for task in data.get("tasks", [])
-            ],
+            tasks=[TaskSpec.from_dict(task) for task in data.get("tasks", [])],
             status=status,
             context=dict(data.get("context", {})),
             metadata=dict(data.get("metadata", {})),
-            created_at=datetime.fromisoformat(
-                data["created_at"]
-            ) if data.get("created_at") else utc_now(),
-            updated_at=datetime.fromisoformat(
-                data["updated_at"]
-            ) if data.get("updated_at") else utc_now(),
-            verification_issues=list(
-                data.get("verification_issues", [])
-            ),
+            created_at=datetime.fromisoformat(data["created_at"]) if data.get("created_at") else utc_now(),
+            updated_at=datetime.fromisoformat(data["updated_at"]) if data.get("updated_at") else utc_now(),
+            verification_issues=list(data.get("verification_issues", [])),
         )

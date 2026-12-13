@@ -1,7 +1,10 @@
+"""A permission granted to a subject for a plugin on a device, with its expiry."""
+
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pai.common.enums.permission import PermissionAction, PermissionResource, PolicySubject
+
 
 @dataclass
 class PermissionGrant:
@@ -15,8 +18,8 @@ class PermissionGrant:
     revoked_at: datetime | None = None
     scopes: list[str] = field(default_factory=list)
     constraints: dict[str, object] = field(default_factory=dict)
-    
-    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
-    def is_valid(self):
-        return self.granted and (self.expires_at is None or datetime.now(timezone.utc) < self.expires_at)
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    def is_valid(self) -> bool:
+        return self.granted and (self.expires_at is None or datetime.now(UTC) < self.expires_at)

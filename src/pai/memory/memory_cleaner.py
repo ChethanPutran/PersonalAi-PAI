@@ -1,3 +1,5 @@
+"""Detects retry/follow-up wording in a goal, kept local so planning needs no import of the memory package."""
+
 import re
 
 # Same patterns as `memory.manager._looks_like_retry`. Kept local so

@@ -12,10 +12,11 @@ here so every path (plugin routes, the tester, chat plans, schedules, agents) as
 question. The device re-checks on its own side before acting; this server check is not the only
 gate.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 RemoteKind = Literal["install", "invoke"]
 
@@ -34,10 +35,10 @@ async def remote_access_denial(
     device_manager: Any,
     *,
     user_id: str,
-    target_device_id: Optional[str],
-    source_device_id: Optional[str],
+    target_device_id: str | None,
+    source_device_id: str | None,
     kind: RemoteKind,
-) -> Optional[RemoteAccessDenial]:
+) -> RemoteAccessDenial | None:
     """``None`` when allowed, else why not. ``source_device_id`` is the device the request
     came from (None for the web, a schedule, an agent...)."""
     device = await device_manager.get(target_device_id) if target_device_id else None
@@ -46,7 +47,7 @@ async def remote_access_denial(
         return RemoteAccessDenial(DEVICE_NOT_FOUND, "Device not found.")
 
     if source_device_id and source_device_id == target_device_id:
-        return None                                   # the device acting on itself: local
+        return None  # the device acting on itself: local
 
     name = getattr(device, "name", "") or "that device"
     if kind == "install":
@@ -54,10 +55,12 @@ async def remote_access_denial(
             return RemoteAccessDenial(
                 REMOTE_INSTALL_DISABLED,
                 f"Remote plugin installation is turned off on '{name}'. "
-                f"Turn on \"Allow remote plugin install\" in the PAI app on that device.")
+                f'Turn on "Allow remote plugin install" in the PAI app on that device.',
+            )
     elif not getattr(device, "allow_remote_invoke", False):
         return RemoteAccessDenial(
             REMOTE_INVOKE_DISABLED,
             f"Remote plugin use is turned off on '{name}'. "
-            f"Turn on \"Allow remote plugin use\" in the PAI app on that device.")
+            f'Turn on "Allow remote plugin use" in the PAI app on that device.',
+        )
     return None

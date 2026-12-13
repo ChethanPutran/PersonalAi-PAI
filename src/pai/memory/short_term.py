@@ -1,10 +1,12 @@
+"""In-memory, size- and TTL-bounded working memory for the current session."""
+
 from __future__ import annotations
 
 import asyncio
 import time
 from collections import deque
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from loguru import logger
 
@@ -24,10 +26,7 @@ class ShortTermMemory:
       - Not persistent
     """
 
-    def __init__(
-        self,
-        config:ShortTermMemoryConfig
-    ):
+    def __init__(self, config: ShortTermMemoryConfig) -> None:
         self.max_size = config.size
         self.ttl_seconds = config.ttl_seconds
 
@@ -36,8 +35,9 @@ class ShortTermMemory:
 
     async def initialize(self) -> None:
         logger.info(
-            "ShortTermMemory initialized "
-            "(max_size={}, ttl={}s)", self.max_size, self.ttl_seconds,
+            "ShortTermMemory initialized (max_size={}, ttl={}s)",
+            self.max_size,
+            self.ttl_seconds,
         )
 
     # ------------------------------------------------------------------
@@ -48,10 +48,10 @@ class ShortTermMemory:
         self,
         content: Any,
         *,
-        user_id: Optional[str] = None,
-        session_id: Optional[str] = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
         importance: float = 0.5,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> MemoryRecord:
         tracer = get_tracer()
 
@@ -79,7 +79,8 @@ class ShortTermMemory:
             span.set_attribute("record_id", record.id)
             span.set_attribute("store_size", size_after)
             span.set_attribute(
-                "lock_wait_ms", round(wait_ms, 2),
+                "lock_wait_ms",
+                round(wait_ms, 2),
             )
             return record
 
@@ -91,9 +92,9 @@ class ShortTermMemory:
         self,
         limit: int = 10,
         *,
-        user_id: Optional[str],
-        session_id: Optional[str] = None,
-    ) -> List[MemoryRecord]:
+        user_id: str | None,
+        session_id: str | None = None,
+    ) -> list[MemoryRecord]:
         """Recent working memory of ONE user (optionally one session).
 
         user_id is mandatory — the buffer is shared by all users in the process.
@@ -114,26 +115,22 @@ class ShortTermMemory:
                 wait_ms = (time.perf_counter() - t0) * 1000
                 self._purge_expired()
 
-                records = [
-                    r for r in self._store
-                    if r.user_id == user_id and not r.metadata.get("quarantined")
-                ]
+                records = [r for r in self._store if r.user_id == user_id and not r.metadata.get("quarantined")]
 
                 if session_id is not None:
-                    records = [
-                        r for r in records if r.session_id == session_id
-                    ]
+                    records = [r for r in records if r.session_id == session_id]
 
                 result = records[-limit:][::-1]
 
             span.set_attribute("store_size", len(self._store))
             span.set_attribute("returned", len(result))
             span.set_attribute(
-                "lock_wait_ms", round(wait_ms, 2),
+                "lock_wait_ms",
+                round(wait_ms, 2),
             )
             return result
 
-    async def get(self, memory_id: str) -> Optional[MemoryRecord]:
+    async def get(self, memory_id: str) -> MemoryRecord | None:
         # Cheap linear scan inside the lock. Only add a span if it ever
         # becomes a bottleneck — right now it's <50µs.
         async with self._lock:
@@ -150,7 +147,7 @@ class ShortTermMemory:
     async def clear(
         self,
         *,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
     ) -> None:
         tracer = get_tracer()
         async with tracer.span(
@@ -163,22 +160,16 @@ class ShortTermMemory:
                 if session_id is None:
                     self._store.clear()
                 else:
-                    remaining = [
-                        r for r in self._store
-                        if r.session_id != session_id
-                    ]
+                    remaining = [r for r in self._store if r.session_id != session_id]
                     self._store = deque(remaining, maxlen=self.max_size)
 
             span.set_attribute("cleared", before - len(self._store))
             span.set_attribute("remaining", len(self._store))
 
     def _purge_expired(self) -> None:
-        now = datetime.now(timezone.utc).timestamp()
+        now = datetime.now(UTC).timestamp()
         valid = deque(
-            (
-                r for r in self._store
-                if now - r.created_at.timestamp() <= self.ttl_seconds
-            ),
+            (r for r in self._store if now - r.created_at.timestamp() <= self.ttl_seconds),
             maxlen=self.max_size,
         )
         self._store = valid
@@ -193,7 +184,5 @@ def create_short_term_memory(
 ) -> ShortTermMemory:
     """Factory function to create a ShortTermMemory instance."""
     if config.backend != ShortTermBackend.MEMORY:
-        raise NotImplementedError(
-            f"Short-term memory backend '{config.backend.value}' is not supported yet."
-        )
+        raise NotImplementedError(f"Short-term memory backend '{config.backend.value}' is not supported yet.")
     return ShortTermMemory(config=config)

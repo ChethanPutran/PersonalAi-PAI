@@ -8,13 +8,15 @@ Safety rules:
     and one that is too large to rewrite in memory.
   * Limits: columns, rows per call and total rows are capped; a request over a cap is refused, never cut.
 """
+
 from __future__ import annotations
 
 import io
 import re
 import zipfile
+from collections.abc import Sequence
 from datetime import date
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 from pai.documents.tables import MAX_CELL_CHARS, MAX_COLS, MAX_ROWS, MAX_UNCOMPRESSED_BYTES, TableError
 
@@ -25,9 +27,10 @@ _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _LOSSY_PARTS = ("xl/charts/", "xl/drawings/", "xl/media/", "xl/vbaProject.bin", "xl/pivotTables/", "xl/embeddings/")
 
 
-def _openpyxl():
+def _openpyxl() -> Any:
     try:
         import openpyxl
+
         return openpyxl
     except ImportError:
         raise TableError("Excel files need the 'openpyxl' package on the server (uv add openpyxl)") from None
@@ -57,15 +60,15 @@ def _put(ws: Any, row: int, col: int, v: Any) -> None:
     cell = ws.cell(row=row, column=col)
     cell.value = value
     if isinstance(value, str):
-        cell.data_type = "s"                       # text, whatever it starts with: never a formula
+        cell.data_type = "s"  # text, whatever it starts with: never a formula
     elif isinstance(value, date):
         cell.number_format = "yyyy-mm-dd"
 
 
-def _header(columns: Sequence[Any]) -> List[str]:
+def _header(columns: Sequence[Any]) -> list[str]:
     cols = [re.sub(r"\s+", " ", str(c).strip())[:80] for c in columns or []]
     if not cols or any(not c for c in cols):
-        raise TableError("Give the column names, for example [\"Date\", \"Category\", \"Description\", \"Amount\"].")
+        raise TableError('Give the column names, for example ["Date", "Category", "Description", "Amount"].')
     if len(cols) > MAX_COLS:
         raise TableError(f"At most {MAX_COLS} columns.")
     if len({c.lower() for c in cols}) != len(cols):
@@ -73,11 +76,11 @@ def _header(columns: Sequence[Any]) -> List[str]:
     return cols
 
 
-def _row_values(row: Any, header: List[str]) -> List[Any]:
+def _row_values(row: Any, header: list[str]) -> list[Any]:
     """A row as a list in column order. A row is a list (by position) or an object keyed by column name."""
     if isinstance(row, dict):
         lookup = {h.lower(): i for i, h in enumerate(header)}
-        out: List[Any] = [None] * len(header)
+        out: list[Any] = [None] * len(header)
         for k, v in row.items():
             i = lookup.get(str(k).strip().lower())
             if i is None:
@@ -86,12 +89,14 @@ def _row_values(row: Any, header: List[str]) -> List[Any]:
         return out
     if isinstance(row, (list, tuple)):
         if len(row) > len(header):
-            raise TableError(f"A row has {len(row)} values but the sheet has {len(header)} columns: {', '.join(header)}")
+            raise TableError(
+                f"A row has {len(row)} values but the sheet has {len(header)} columns: {', '.join(header)}"
+            )
         return list(row) + [None] * (len(header) - len(row))
     raise TableError("A row is a list of values or an object of {column: value}.")
 
 
-def new_workbook(columns: Sequence[Any], rows: Sequence[Any] = (), sheet: str = "Sheet1") -> Tuple[bytes, int]:
+def new_workbook(columns: Sequence[Any], rows: Sequence[Any] = (), sheet: str = "Sheet1") -> tuple[bytes, int]:
     """(file bytes, rows added) of a new workbook: bold header row, frozen, then the given rows."""
     openpyxl = _openpyxl()
     header = _header(columns)
@@ -101,6 +106,7 @@ def new_workbook(columns: Sequence[Any], rows: Sequence[Any] = (), sheet: str = 
     ws = wb.active
     ws.title = re.sub(r"[\\/*?:\[\]]", " ", sheet or "Sheet1").strip()[:31] or "Sheet1"
     from openpyxl.styles import Font
+
     for c, name in enumerate(header, 1):
         _put(ws, 1, c, name)
         ws.cell(row=1, column=c).font = Font(bold=True)
@@ -116,6 +122,7 @@ def new_workbook(columns: Sequence[Any], rows: Sequence[Any] = (), sheet: str = 
 
 def _check_editable(path: Any) -> None:
     import os
+
     if os.path.getsize(path) > MAX_EDIT_BYTES:
         raise TableError("This workbook is too large to edit here.")
     try:
@@ -127,10 +134,12 @@ def _check_editable(path: Any) -> None:
         raise TableError("this is not a valid .xlsx file") from None
     lossy = [n for n in names if n.startswith(_LOSSY_PARTS) or n in _LOSSY_PARTS]
     if lossy:
-        raise TableError("This workbook has charts, images, pivot tables or macros that editing it here would lose, so it was not changed.")
+        raise TableError(
+            "This workbook has charts, images, pivot tables or macros that editing it here would lose, so it was not changed."
+        )
 
 
-def append_rows(path: Any, rows: Sequence[Any], sheet: Optional[str] = None) -> Tuple[bytes, int, int, str]:
+def append_rows(path: Any, rows: Sequence[Any], sheet: str | None = None) -> tuple[bytes, int, int, str]:
     """(new file bytes, rows added, total data rows, sheet name). Rows go after the last row that holds anything."""
     openpyxl = _openpyxl()
     if not rows:
@@ -140,8 +149,8 @@ def append_rows(path: Any, rows: Sequence[Any], sheet: Optional[str] = None) -> 
     _check_editable(path)
     with open(path, "rb") as fh:
         try:
-            wb = openpyxl.load_workbook(fh, data_only=False)     # keep existing formulas: only the new rows are written
-        except Exception as exc:
+            wb = openpyxl.load_workbook(fh, data_only=False)  # keep existing formulas: only the new rows are written
+        except Exception as exc:  # noqa: BLE001 - third-party parser, reported as TableError
             raise TableError(f"could not open this workbook ({type(exc).__name__})") from None
     try:
         if sheet:
@@ -151,7 +160,10 @@ def append_rows(path: Any, rows: Sequence[Any], sheet: Optional[str] = None) -> 
             ws = wb[names[str(sheet).lower()]]
         else:
             ws = wb.worksheets[0]
-        header = [str(c.value).strip() if c.value not in (None, "") else "" for c in next(ws.iter_rows(min_row=1, max_row=1), [])]
+        header = [
+            str(c.value).strip() if c.value not in (None, "") else ""
+            for c in next(ws.iter_rows(min_row=1, max_row=1), [])
+        ]
         header = [h for h in header]
         while header and not header[-1]:
             header.pop()

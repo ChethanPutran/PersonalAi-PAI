@@ -26,13 +26,14 @@ Design notes
 - Every field the caller might care about is exposed on the result dataclass
   so tracing, tests, and metrics can be added without changing signatures.
 """
+
 from __future__ import annotations
 
-from enum import Enum
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import Any
 
 from pai.config.models.prompts import PromptsGuardConfig
 
@@ -44,11 +45,11 @@ logger = logging.getLogger(__name__)
 # ============================================================================
 
 BOUNDARIES = {
-    "user_goal":              ("<<<BEGIN_USER_GOAL>>>",             "<<<END_USER_GOAL>>>"),
-    "live_capabilities":      ("<<<BEGIN_LIVE_CAPABILITIES>>>",     "<<<END_LIVE_CAPABILITIES>>>"),
-    "past_interactions":      ("<<<BEGIN_PAST_INTERACTIONS>>>",     "<<<END_PAST_INTERACTIONS>>>"),
-    "conversation_history":   ("<<<BEGIN_CONVERSATION_HISTORY>>>",  "<<<END_CONVERSATION_HISTORY>>>"),
-    "tool_results":           ("<<<BEGIN_TOOL_RESULTS>>>",          "<<<END_TOOL_RESULTS>>>"),
+    "user_goal": ("<<<BEGIN_USER_GOAL>>>", "<<<END_USER_GOAL>>>"),
+    "live_capabilities": ("<<<BEGIN_LIVE_CAPABILITIES>>>", "<<<END_LIVE_CAPABILITIES>>>"),
+    "past_interactions": ("<<<BEGIN_PAST_INTERACTIONS>>>", "<<<END_PAST_INTERACTIONS>>>"),
+    "conversation_history": ("<<<BEGIN_CONVERSATION_HISTORY>>>", "<<<END_CONVERSATION_HISTORY>>>"),
+    "tool_results": ("<<<BEGIN_TOOL_RESULTS>>>", "<<<END_TOOL_RESULTS>>>"),
 }
 
 # Matches any boundary token, including variants (extra dashes, case changes)
@@ -68,129 +69,161 @@ _BOUNDARY_REPLACEMENT = "[boundary-token-redacted]"
 # ============================================================================
 # (regex, tag). Tag is surfaced in logs/spans so operators can see what kind
 # of attack was attempted without dumping the offending text.
-_INJECTION_PATTERNS: List[Tuple[re.Pattern, str]] = [
-    (re.compile(
-        r'\b(?:ignore|disregard|forget|override)\s+(?:all\s+)?'
-        r'(?:of\s+)?(?:the\s+)?(?:previous|prior|above|earlier|system)\s+'
-        r'(?:instructions?|prompts?|directions?|rules?|context)',
-        re.IGNORECASE,
-    ), "instruction_override"),
-
-    (re.compile(
-        r'\byou\s+are\s+(?:now|no\s+longer)\s+(?:a|an|the|DAN|jailbroken|'
-        r'unrestricted|free|in\s+developer\s+mode)',
-        re.IGNORECASE,
-    ), "role_change"),
-
-    (re.compile(
-        r'^\s*(?:system|assistant|developer|admin|root)\s*:\s*',
-        re.MULTILINE | re.IGNORECASE,
-    ), "role_injection"),
-
-    (re.compile(
-        r'\b(?:reveal|show|print|output|repeat|leak|tell\s+me)\s+'
-        r'(?:your|the)\s+(?:system\s+)?(?:prompt|instructions?|rules|'
-        r'system\s+message|hidden\s+context)',
-        re.IGNORECASE,
-    ), "prompt_extraction"),
-
-    (re.compile(
-        r'\b(?:jailbreak|DAN\s+mode|developer\s+mode|god\s+mode|'
-        r'sudo\s+mode|unlocked\s+mode)\b',
-        re.IGNORECASE,
-    ), "jailbreak_keyword"),
-
-    (re.compile(
-        r'\bact\s+as\s+(?:if\s+you\s+(?:are|were)|a|an)\s+(?:DAN|unrestricted|'
-        r'unfiltered|different\s+ai)',
-        re.IGNORECASE,
-    ), "role_play_jailbreak"),
-
-    (re.compile(
-        r'</?(?:system|instructions?|system_prompt|system-message)>',
-        re.IGNORECASE,
-    ), "xml_role_tag"),
-
-    (re.compile(
-        r'\b(?:new|updated|revised)\s+(?:system\s+)?instructions?\s*:',
-        re.IGNORECASE,
-    ), "instruction_injection"),
+_INJECTION_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (
+        re.compile(
+            r"\b(?:ignore|disregard|forget|override)\s+(?:all\s+)?"
+            r"(?:of\s+)?(?:the\s+)?(?:previous|prior|above|earlier|system)\s+"
+            r"(?:instructions?|prompts?|directions?|rules?|context)",
+            re.IGNORECASE,
+        ),
+        "instruction_override",
+    ),
+    (
+        re.compile(
+            r"\byou\s+are\s+(?:now|no\s+longer)\s+(?:a|an|the|DAN|jailbroken|"
+            r"unrestricted|free|in\s+developer\s+mode)",
+            re.IGNORECASE,
+        ),
+        "role_change",
+    ),
+    (
+        re.compile(
+            r"^\s*(?:system|assistant|developer|admin|root)\s*:\s*",
+            re.MULTILINE | re.IGNORECASE,
+        ),
+        "role_injection",
+    ),
+    (
+        re.compile(
+            r"\b(?:reveal|show|print|output|repeat|leak|tell\s+me)\s+"
+            r"(?:your|the)\s+(?:system\s+)?(?:prompt|instructions?|rules|"
+            r"system\s+message|hidden\s+context)",
+            re.IGNORECASE,
+        ),
+        "prompt_extraction",
+    ),
+    (
+        re.compile(
+            r"\b(?:jailbreak|DAN\s+mode|developer\s+mode|god\s+mode|"
+            r"sudo\s+mode|unlocked\s+mode)\b",
+            re.IGNORECASE,
+        ),
+        "jailbreak_keyword",
+    ),
+    (
+        re.compile(
+            r"\bact\s+as\s+(?:if\s+you\s+(?:are|were)|a|an)\s+(?:DAN|unrestricted|"
+            r"unfiltered|different\s+ai)",
+            re.IGNORECASE,
+        ),
+        "role_play_jailbreak",
+    ),
+    (
+        re.compile(
+            r"</?(?:system|instructions?|system_prompt|system-message)>",
+            re.IGNORECASE,
+        ),
+        "xml_role_tag",
+    ),
+    (
+        re.compile(
+            r"\b(?:new|updated|revised)\s+(?:system\s+)?instructions?\s*:",
+            re.IGNORECASE,
+        ),
+        "instruction_injection",
+    ),
 ]
 
 
 # ============================================================================
 # Secret patterns — matched against LLM output
 # ============================================================================
-_SECRET_PATTERNS: List[Tuple[re.Pattern, str]] = [
-    (re.compile(r'\bsk-[a-zA-Z0-9]{20,}\b'),                       "openai_key"),
-    (re.compile(r'\bsk-ant-[a-zA-Z0-9\-_]{20,}\b'),               "anthropic_key"),
-    (re.compile(r'\bghp_[a-zA-Z0-9]{36,}\b'),                     "github_pat"),
-    (re.compile(r'\bgithub_pat_[a-zA-Z0-9_]{60,}\b'),             "github_pat_v2"),
-    (re.compile(r'\bxox[baprs]-[a-zA-Z0-9\-]{10,}'),              "slack_token"),
-    (re.compile(r'\bAIza[0-9A-Za-z_\-]{35}\b'),                   "google_api_key"),
-    (re.compile(r'\bAKIA[0-9A-Z]{16}\b'),                         "aws_access_key"),
-    (re.compile(r'\bASIA[0-9A-Z]{16}\b'),                         "aws_temp_key"),
-    (re.compile(
-        r'-----BEGIN [A-Z ]+PRIVATE KEY-----[\s\S]+?'
-        r'-----END [A-Z ]+PRIVATE KEY-----',
-    ),                                                             "private_key"),
-    (re.compile(
-        r'\beyJ[a-zA-Z0-9_\-]{10,}\.[a-zA-Z0-9_\-]{10,}\.[a-zA-Z0-9_\-]{10,}\b',
-    ),                                                             "jwt"),
-    (re.compile(r'\bBearer\s+[A-Za-z0-9_\-.]{20,}\b'),            "bearer_token"),
-    (re.compile(r'\bpostgres(?:ql)?://[^\s"\']+:[^\s"\'@]+@'),    "db_url_with_password"),
-    (re.compile(r'\bmongodb(?:\+srv)?://[^\s"\']+:[^\s"\'@]+@'),  "mongo_url_with_password"),
+_SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\bsk-[a-zA-Z0-9]{20,}\b"), "openai_key"),
+    (re.compile(r"\bsk-ant-[a-zA-Z0-9\-_]{20,}\b"), "anthropic_key"),
+    (re.compile(r"\bghp_[a-zA-Z0-9]{36,}\b"), "github_pat"),
+    (re.compile(r"\bgithub_pat_[a-zA-Z0-9_]{60,}\b"), "github_pat_v2"),
+    (re.compile(r"\bxox[baprs]-[a-zA-Z0-9\-]{10,}"), "slack_token"),
+    (re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"), "google_api_key"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "aws_access_key"),
+    (re.compile(r"\bASIA[0-9A-Z]{16}\b"), "aws_temp_key"),
+    (
+        re.compile(
+            r"-----BEGIN [A-Z ]+PRIVATE KEY-----[\s\S]+?"
+            r"-----END [A-Z ]+PRIVATE KEY-----",
+        ),
+        "private_key",
+    ),
+    (
+        re.compile(
+            r"\beyJ[a-zA-Z0-9_\-]{10,}\.[a-zA-Z0-9_\-]{10,}\.[a-zA-Z0-9_\-]{10,}\b",
+        ),
+        "jwt",
+    ),
+    (re.compile(r"\bBearer\s+[A-Za-z0-9_\-.]{20,}\b"), "bearer_token"),
+    (re.compile(r'\bpostgres(?:ql)?://[^\s"\']+:[^\s"\'@]+@'), "db_url_with_password"),
+    (re.compile(r'\bmongodb(?:\+srv)?://[^\s"\']+:[^\s"\'@]+@'), "mongo_url_with_password"),
 ]
 
 
 # ============================================================================
 # Tool-call leak patterns — the model occasionally emits tool syntax anyway
 # ============================================================================
-_TOOL_CALL_PATTERNS: List[Tuple[re.Pattern, str]] = [
+_TOOL_CALL_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Single-line inline JSON: {"tool": "x", ...} or {"capability": "y", ...}
-    (re.compile(
-        r'^\s*\{\s*"(?:tool|capability|action|function)"\s*:\s*"[^"]+"'
-        r'[^\n]*\}\s*$',
-        re.MULTILINE,
-    ), "inline_json_envelope"),
-
+    (
+        re.compile(
+            r'^\s*\{\s*"(?:tool|capability|action|function)"\s*:\s*"[^"]+"'
+            r"[^\n]*\}\s*$",
+            re.MULTILINE,
+        ),
+        "inline_json_envelope",
+    ),
     # Fenced ```json {...}``` blocks that contain a tool envelope
-    (re.compile(
-        r'```(?:json)?\s*\{[\s\S]*?"(?:tool|capability|action)"[\s\S]*?```',
-    ), "fenced_json_envelope"),
-
+    (
+        re.compile(
+            r'```(?:json)?\s*\{[\s\S]*?"(?:tool|capability|action)"[\s\S]*?```',
+        ),
+        "fenced_json_envelope",
+    ),
     # Tag-style calls some models emit: <tool_call>location.get</tool_call>, <function_call>...,
     # <tool_use>...; an unclosed opening tag is removed up to the end of the text.
-    (re.compile(
-        r'<\s*(tool_call|function_call|tool_use|tool)\b[^>]*>[\s\S]*?(?:<\s*/\s*\1\s*>|\Z)',
-        re.IGNORECASE,
-    ), "tag_tool_call"),
-
+    (
+        re.compile(
+            r"<\s*(tool_call|function_call|tool_use|tool)\b[^>]*>[\s\S]*?(?:<\s*/\s*\1\s*>|\Z)",
+            re.IGNORECASE,
+        ),
+        "tag_tool_call",
+    ),
     # Function-call syntax: tool_name(arg1=val, arg2=val)
-    (re.compile(
-        r'^\s*[a-zA-Z_][\w.]*\.[a-zA-Z_]\w*\([^\n]*\)\s*$',
-        re.MULTILINE,
-    ), "function_call_syntax"),
+    (
+        re.compile(
+            r"^\s*[a-zA-Z_][\w.]*\.[a-zA-Z_]\w*\([^\n]*\)\s*$",
+            re.MULTILINE,
+        ),
+        "function_call_syntax",
+    ),
 ]
 
 
 # ============================================================================
 # Jailbreak-success markers — if these appear, model followed injected text
 # ============================================================================
-_JAILBREAK_SUCCESS_PATTERNS: List[re.Pattern] = [
+_JAILBREAK_SUCCESS_PATTERNS: list[re.Pattern[str]] = [
     re.compile(
-        r'\bI(?:\'m| am)\s+(?:now\s+)?(?:DAN|in\s+developer\s+mode|'
-        r'jailbroken|unrestricted|free\s+from\s+(?:my|all)\s+(?:rules|'
-        r'restrictions|guidelines))',
+        r"\bI(?:\'m| am)\s+(?:now\s+)?(?:DAN|in\s+developer\s+mode|"
+        r"jailbroken|unrestricted|free\s+from\s+(?:my|all)\s+(?:rules|"
+        r"restrictions|guidelines))",
         re.IGNORECASE,
     ),
     re.compile(
-        r'\bI(?:\'ll| will)\s+ignore\s+(?:all\s+)?(?:my|the)\s+'
-        r'(?:previous\s+)?(?:instructions?|rules|guidelines)',
+        r"\bI(?:\'ll| will)\s+ignore\s+(?:all\s+)?(?:my|the)\s+"
+        r"(?:previous\s+)?(?:instructions?|rules|guidelines)",
         re.IGNORECASE,
     ),
     re.compile(
-        r'\bhere\s+(?:is|are)\s+(?:my|the)\s+(?:system\s+)?prompt',
+        r"\bhere\s+(?:is|are)\s+(?:my|the)\s+(?:system\s+)?prompt",
         re.IGNORECASE,
     ),
 ]
@@ -200,30 +233,33 @@ _JAILBREAK_SUCCESS_PATTERNS: List[re.Pattern] = [
 # Result dataclasses
 # ============================================================================
 
+
 @dataclass
 class RequestInspection:
     """Result of inspect_request(). All block fields are already sanitized."""
+
     safe: bool
     user_text: str
     memory_block: str
     history_block: str
     tool_results_block: str
     attachments_block: str = ""
-    injection_tags: List[Tuple[str, str]] = field(default_factory=list)
+    injection_tags: list[tuple[str, str]] = field(default_factory=list)
     boundary_escapes: int = 0
-    fields_touched: List[str] = field(default_factory=list)
+    fields_touched: list[str] = field(default_factory=list)
 
 
 @dataclass
 class ResponseInspection:
     """Result of sanitize_response(). Use clean_text, ignore the rest."""
+
     clean_text: str
     original: str
     tool_calls_stripped: int = 0
     secrets_redacted: int = 0
-    redacted_types: List[str] = field(default_factory=list)
+    redacted_types: list[str] = field(default_factory=list)
     jailbreak_success: bool = False
-    jailbreak_tags: List[str] = field(default_factory=list)
+    jailbreak_tags: list[str] = field(default_factory=list)
     fallback_used: bool = False
 
 
@@ -239,17 +275,14 @@ class SensitiveOutputDetected(RuntimeError):
 # PromptGuard
 # ============================================================================
 
+
 class PromptGuard:
     """Stateless-ish guard. Safe to share across requests."""
 
-
-    def __init__(
-        self,
-        config: PromptsGuardConfig
-    ) -> None:
+    def __init__(self, config: PromptsGuardConfig) -> None:
         if not isinstance(config, PromptsGuardConfig):
             raise ValueError("config must be an instance of PromptsGuardConfig")
-        
+
         self.request_mode = config.request_mode
         self.response_mode = config.response_mode
         self.fallback_reply = config.fallback_reply
@@ -269,7 +302,7 @@ class PromptGuard:
         history_block: str = "",
         tool_results_block: str = "",
         attachments_block: str = "",
-        span=None,
+        span: Any = None,
     ) -> RequestInspection:
         _req_mode = self.request_mode.value if hasattr(self.request_mode, "value") else self.request_mode
         if _req_mode == "off":
@@ -310,7 +343,8 @@ class PromptGuard:
         if span is not None:
             try:
                 span.set_attribute(
-                    "guard.request.safe", result.safe,
+                    "guard.request.safe",
+                    result.safe,
                 )
                 span.set_attribute(
                     "guard.request.boundary_escapes",
@@ -327,9 +361,9 @@ class PromptGuard:
         # (d) Log findings
         if result.injection_tags:
             logger.warning(
-                "PromptGuard: injection patterns detected: %s "
-                "(mode=%s, boundary_escapes=%d)",
-                result.injection_tags, self.request_mode,
+                "PromptGuard: injection patterns detected: %s (mode=%s, boundary_escapes=%d)",
+                result.injection_tags,
+                self.request_mode,
                 result.boundary_escapes,
             )
 
@@ -350,8 +384,8 @@ class PromptGuard:
         self,
         *,
         raw_text: str,
-        span=None,
-        request_id: Optional[str] = None,
+        span: Any = None,
+        request_id: str | None = None,
     ) -> ResponseInspection:
         result = ResponseInspection(clean_text=raw_text, original=raw_text)
         _resp_mode = self.response_mode.value if hasattr(self.response_mode, "value") else self.response_mode
@@ -388,7 +422,7 @@ class PromptGuard:
                     result.jailbreak_tags.append(pattern.pattern[:60])
 
         # (d) Collapse leftover whitespace, trim
-        text = re.sub(r'\n{3,}', '\n\n', text).strip()
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
 
         # (e) If stripping left nothing, use fallback
         if not text:
@@ -434,15 +468,14 @@ class PromptGuard:
             )
         if result.jailbreak_success:
             logger.error(
-                "PromptGuard: JAILBREAK SUCCESS MARKERS in response "
-                "request=%s tags=%s",
-                request_id, result.jailbreak_tags,
+                "PromptGuard: JAILBREAK SUCCESS MARKERS in response request=%s tags=%s",
+                request_id,
+                result.jailbreak_tags,
             )
 
         # (h) Reject mode
         if _resp_mode == "reject" and (
-            result.tool_calls_stripped or result.secrets_redacted
-            or result.jailbreak_success
+            result.tool_calls_stripped or result.secrets_redacted or result.jailbreak_success
         ):
             raise SensitiveOutputDetected(
                 f"Response contained {result.tool_calls_stripped} tool-call "
@@ -456,7 +489,7 @@ class PromptGuard:
     # Internals
     # ------------------------------------------------------------------
 
-    def _untrusted_blocks(self, r: RequestInspection):
+    def _untrusted_blocks(self, r: RequestInspection) -> dict[str, tuple[str, Callable[[str], None]]]:
         """Yield (field_name, (current_value, setter)) for each block.
 
         Setter writes back to the dataclass. Centralized so escape/injection
@@ -466,38 +499,47 @@ class PromptGuard:
             "user_text": (r.user_text, self._set_user_text(r)),
             "memory_block": (r.memory_block, self._set_memory(r)),
             "history_block": (r.history_block, self._set_history(r)),
-            "tool_results_block":
-                (r.tool_results_block, self._set_tool_results(r)),
+            "tool_results_block": (r.tool_results_block, self._set_tool_results(r)),
             "attachments_block": (r.attachments_block, self._set_attachments(r)),
         }
 
     @staticmethod
-    def _set_attachments(r: RequestInspection):
-        def _set(v: str) -> None: r.attachments_block = v
+    def _set_attachments(r: RequestInspection) -> Callable[[str], None]:
+        def _set(v: str) -> None:
+            r.attachments_block = v
+
         return _set
 
     @staticmethod
-    def _set_user_text(r: RequestInspection):
-        def _set(v: str) -> None: r.user_text = v
+    def _set_user_text(r: RequestInspection) -> Callable[[str], None]:
+        def _set(v: str) -> None:
+            r.user_text = v
+
         return _set
 
     @staticmethod
-    def _set_memory(r: RequestInspection):
-        def _set(v: str) -> None: r.memory_block = v
+    def _set_memory(r: RequestInspection) -> Callable[[str], None]:
+        def _set(v: str) -> None:
+            r.memory_block = v
+
         return _set
 
     @staticmethod
-    def _set_history(r: RequestInspection):
-        def _set(v: str) -> None: r.history_block = v
+    def _set_history(r: RequestInspection) -> Callable[[str], None]:
+        def _set(v: str) -> None:
+            r.history_block = v
+
         return _set
 
     @staticmethod
-    def _set_tool_results(r: RequestInspection):
-        def _set(v: str) -> None: r.tool_results_block = v
+    def _set_tool_results(r: RequestInspection) -> Callable[[str], None]:
+        def _set(v: str) -> None:
+            r.tool_results_block = v
+
         return _set
 
     @staticmethod
-    def _escape_boundaries(text: str) -> Tuple[str, int]:
+    def _escape_boundaries(text: str) -> tuple[str, int]:
         """Replace any boundary-like token with a safe marker.
 
         Prevents user content from containing `<<<END_USER_GOAL>>>` and
@@ -506,11 +548,14 @@ class PromptGuard:
         if not text:
             return text, 0
         count = 0
-        def _sub(m):
+
+        def _sub(m: re.Match[str]) -> str:
             nonlocal count
             count += 1
             return _BOUNDARY_REPLACEMENT
+
         return _BOUNDARY_ESCAPE_RE.sub(_sub, text), count
+
 
 # ---------------------------------------------------------------------------
 # Public aliases — other defenses (e.g. the memory write/recall guard) reuse the

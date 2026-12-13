@@ -8,10 +8,11 @@ The manifest can only make this STRICTER. Always-approve actions (e.g. camera co
 see ApprovalPolicy.ALWAYS_APPROVE) can never be remembered. Keyboard/mouse control is in that set by
 default and leaves it when security.authorization.input_grant_scope is "session".
 """
+
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import List, Optional
+from typing import Any
 
 from pai.common.enums.permission import ConsentScope, RiskLevel
 
@@ -29,24 +30,24 @@ _RISK_MAX = {
 _ORDER = [ConsentScope.ONCE, ConsentScope.SESSION, ConsentScope.ALWAYS]
 
 
-def risk_of(value: object) -> RiskLevel:
+def risk_of(value: Any) -> RiskLevel:
     try:
         return RiskLevel(getattr(value, "value", value))
     except ValueError:
-        return RiskLevel.HIGH            # a risk we do not understand is treated cautiously
+        return RiskLevel.HIGH  # a risk we do not understand is treated cautiously
 
 
-def max_scope(risk: object, manifest_max: Optional[ConsentScope] = None,
-              always_approve: bool = False) -> ConsentScope:
+def max_scope(risk: object, manifest_max: ConsentScope | None = None, always_approve: bool = False) -> ConsentScope:
     broadest = _RISK_MAX[risk_of(risk)]
     if manifest_max is not None and manifest_max.rank < broadest.rank:
-        broadest = manifest_max          # only ever stricter
+        broadest = manifest_max  # only ever stricter
     if always_approve:
         broadest = ConsentScope.ONCE
     return broadest
 
 
-def allowed_scopes(risk: object, manifest_max: Optional[ConsentScope] = None,
-                   always_approve: bool = False) -> List[ConsentScope]:
+def allowed_scopes(
+    risk: object, manifest_max: ConsentScope | None = None, always_approve: bool = False
+) -> list[ConsentScope]:
     limit = max_scope(risk, manifest_max, always_approve)
     return [s for s in _ORDER if s.rank <= limit.rank]
