@@ -1,4 +1,6 @@
-from enum import Enum, StrEnum
+"""Settings for the memory stores: short-term, long-term, episodic, vector store and embeddings."""
+
+from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
@@ -8,38 +10,49 @@ class ShortTermBackend(StrEnum):
     REDIS = "redis"
     SQLITE = "sqlite"
 
+
 class ShortTermMemoryConfig(BaseModel):
     """Short-term memory configuration."""
+
     enabled: bool = Field(default=True)
     ttl_seconds: int = Field(default=3600)  # seconds
     size: int = Field(default=100)
     backend: ShortTermBackend = Field(default=ShortTermBackend.MEMORY)
+
 
 class LongTermBackend(StrEnum):
     SQLITE = "sqlite"
     POSTGRESQL = "postgresql"
     MONGODB = "mongodb"
 
+
 class LongTermMemoryConfig(BaseModel):
     """Long-term memory configuration."""
+
     enabled: bool = Field(default=True)
     backend: LongTermBackend = Field(default=LongTermBackend.SQLITE)
     db_url: str = Field(default="./data/long_term.db")
 
+
 class EpisodicMemoryConfig(BaseModel):
     """Episodic memory configuration."""
+
     enabled: bool = Field(default=True)
     backend: LongTermBackend = Field(default=LongTermBackend.SQLITE)
-    db_url: str = Field(default="./data/episodic.db")   
+    db_url: str = Field(default="./data/episodic.db")
+
 
 class VectorStoreProvider(StrEnum):
     """Enum-like class for vector store providers."""
+
     CHROMA = "chroma"
     FAISS = "faiss"
     MILVUS = "milvus"
 
+
 class EmbeddingModelProvider(StrEnum):
     """Enum-like class for embedding model providers."""
+
     OPENAI = "openai"
     COHERE = "cohere"
     HUGGINGFACE = "huggingface"
@@ -48,16 +61,19 @@ class EmbeddingModelProvider(StrEnum):
 
 class EmbeddingConfig(BaseModel):
     """Embedding configuration."""
-    provider: EmbeddingModelProvider = Field(default=EmbeddingModelProvider.SENTENCE_TRANSFORMERS) 
+
+    provider: EmbeddingModelProvider = Field(default=EmbeddingModelProvider.SENTENCE_TRANSFORMERS)
     model_name: str = Field(default="sentence-transformers/all-MiniLM-L6-v2")
     device: str = Field(default="auto")  # Options: "cpu", "cuda", "auto"
     max_tokens: int = Field(default=8191)
     batch_size: int = Field(default=100)
 
+
 class VectorStoreConfig(BaseModel):
     """Vector store configuration."""
+
     enabled: bool = Field(default=True)
-    backend: VectorStoreProvider = Field(default=VectorStoreProvider.CHROMA) 
+    backend: VectorStoreProvider = Field(default=VectorStoreProvider.CHROMA)
     persist_directory: str = Field(default="./data/chroma")
     collection_name: str = Field(default="pai_memory")
     # Load the embedding model in the background at startup instead of on the first search/add, which then waited
@@ -67,22 +83,25 @@ class VectorStoreConfig(BaseModel):
     embeddings: EmbeddingConfig = EmbeddingConfig()
 
 
-
 class ProceduralMemoryConfig(BaseModel):
     """Procedural memory configuration."""
+
     path: str = Field(default="./data/procedural.json")
 
 
 class KnowledgeGraphBackend(StrEnum):
     """Enum-like class for knowledge graph backends."""
+
     NEO4J = "neo4j"
     ARANGO = "arango"
     JANUSGRAPH = "janusgraph"
     ORIENTDB = "orientdb"
     TIGERGRAPH = "tigergraph"
 
+
 class KnowledgeGraphConfig(BaseModel):
     """Knowledge graph configuration."""
+
     enabled: bool = Field(default=True)
     backend: KnowledgeGraphBackend = Field(default=KnowledgeGraphBackend.NEO4J)
     uri: str | None = Field(default=None)
@@ -90,16 +109,19 @@ class KnowledgeGraphConfig(BaseModel):
     username: str | None = Field(default=None)
     password: str | None = Field(default=None)
 
+
 class MemorySafetyMode(StrEnum):
     """What to do with a write that looks like a poisoning attempt."""
-    OFF = "off"                   # no checks (tests / debugging only)
-    WARN = "warn"                 # log + event, store as-is
-    QUARANTINE = "quarantine"     # store sanitized + flagged, never recalled or indexed
-    REJECT = "reject"             # do not store at all
+
+    OFF = "off"  # no checks (tests / debugging only)
+    WARN = "warn"  # log + event, store as-is
+    QUARANTINE = "quarantine"  # store sanitized + flagged, never recalled or indexed
+    REJECT = "reject"  # do not store at all
 
 
 class MemorySafetyConfig(BaseModel):
     """Memory-poisoning defenses (see pai/memory/safety)."""
+
     mode: MemorySafetyMode = MemorySafetyMode.QUARANTINE
     # A write whose risk score is at or above this is treated as an attack.
     risk_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
@@ -126,10 +148,11 @@ class MemorySafetyConfig(BaseModel):
 
 class MemoryConfig(BaseModel):
     """Memory system configuration."""
+
     short_term: ShortTermMemoryConfig = ShortTermMemoryConfig()
     long_term: LongTermMemoryConfig = LongTermMemoryConfig()
     episodic: EpisodicMemoryConfig = EpisodicMemoryConfig()
     vector_store: VectorStoreConfig = VectorStoreConfig()
-    procedural: ProceduralMemoryConfig = ProceduralMemoryConfig()   
+    procedural: ProceduralMemoryConfig = ProceduralMemoryConfig()
     knowledge_graph: KnowledgeGraphConfig = KnowledgeGraphConfig()
     safety: MemorySafetyConfig = MemorySafetyConfig()

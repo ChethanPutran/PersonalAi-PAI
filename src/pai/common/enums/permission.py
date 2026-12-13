@@ -1,12 +1,16 @@
+"""Enums for roles and permissions."""
 
 from enum import StrEnum
 
+
 class Role(StrEnum):
     """Supported roles for plugins."""
+
     ADMIN = "admin"
     USER = "user"
     GUEST = "guest"
-    
+
+
 # Who is requesting the operation?
 class PrincipalType(StrEnum):
     USER = "user"
@@ -15,6 +19,7 @@ class PrincipalType(StrEnum):
     DEVICE = "device"
     SERVICE = "service"
     TASK = "task"
+
 
 # How did this request come about? Lets policies treat a scheduled job
 # differently from a direct tap on the phone.
@@ -27,6 +32,7 @@ class Origin(StrEnum):
     # so sensitive actions started by voice need on-screen approval, like autonomous ones.
     VOICE = "voice"
 
+
 class PolicySubject(StrEnum):
     USER = "user"
     ROLE = "role"
@@ -34,11 +40,13 @@ class PolicySubject(StrEnum):
     PLUGIN = "plugin"
     ANY = "any"
 
+
 class ConsentScope(StrEnum):
     """How long an approval lasts. ONCE is never stored; SESSION and ALWAYS are grants."""
-    ONCE = "once"          # just this run
-    SESSION = "session"    # until the session (chat/voice/tester) ends or the TTL passes
-    ALWAYS = "always"      # persistent, revocable, expiring
+
+    ONCE = "once"  # just this run
+    SESSION = "session"  # until the session (chat/voice/tester) ends or the TTL passes
+    ALWAYS = "always"  # persistent, revocable, expiring
 
     @property
     def rank(self) -> int:
@@ -52,7 +60,8 @@ class RiskLevel(StrEnum):
     MEDIUM = "medium"
     HIGH = "high"
     CRITICAL = "critical"
-    
+
+
 # Which resources does the plugin need access to?
 class PermissionResource(StrEnum):
     CAMERA = "camera"
@@ -76,11 +85,12 @@ class PermissionResource(StrEnum):
     DEVICE = "device"
     PROCESS = "process"
     SYSTEM = "system"
-    SERVER = "server"          # read what a server device is doing (load, disks, processes, containers)
+    SERVER = "server"  # read what a server device is doing (load, disks, processes, containers)
     STORAGE = "storage"
 
     MEMORY = "memory"
     PERSONAL_DATA = "personal_data"
+
 
 # What actions does this capability need to perform on those resources?
 class PermissionAction(StrEnum):
@@ -96,6 +106,7 @@ class PermissionAction(StrEnum):
     MANAGE = "manage"
     REQUEST = "request"
     SEND = "send"
+
 
 # Scope & Context
 # Which paths, files, devices, recipients, or data are accessible, and under what conditions?

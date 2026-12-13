@@ -4,12 +4,13 @@ app so none of them keeps a hand-written copy (design section 10, "canonical sch
     .venv/bin/python -m pai.channels.schema_gen --write     # regenerate after changing models.py or descriptor.py
     .venv/bin/python -m pai.channels.schema_gen --check     # exit 1 if the committed file is stale (CI / tests)
 """
+
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 from pydantic import TypeAdapter
 
@@ -20,14 +21,14 @@ SCHEMA_PATH = Path(__file__).parent / "schema" / "channels.schema.json"
 FIXTURES_DIR = Path(__file__).parent / "schema" / "fixtures"
 
 
-def build_schema() -> Dict[str, Any]:
+def build_schema() -> dict[str, Any]:
     families = {
         "device": TypeAdapter(DeviceFrame).json_schema(ref_template="#/$defs/{model}"),
         "server_to_device": TypeAdapter(ServerToDeviceFrame).json_schema(ref_template="#/$defs/{model}"),
         "subscriber": TypeAdapter(SubscriberFrame).json_schema(ref_template="#/$defs/{model}"),
     }
-    defs: Dict[str, Any] = {}
-    out_families: Dict[str, Any] = {}
+    defs: dict[str, Any] = {}
+    out_families: dict[str, Any] = {}
     for name, schema in families.items():
         defs.update(schema.pop("$defs", {}))
         out_families[name] = schema

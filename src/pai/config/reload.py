@@ -12,18 +12,20 @@ swapped safely and says plainly what cannot:
 Nothing is half-applied: the new configuration is loaded and validated first, each live group either applies or reports
 why it did not, and `running_settings` only moves for what really changed.
 """
+
 from __future__ import annotations
 
 import asyncio
 import copy
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from loguru import logger
 
 from pai.config import settings_admin as S
 
 # path prefixes that can be applied to a running server, and the group that applies them
-LIVE_GROUPS: Dict[str, Tuple[str, ...]] = {
+LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "llm": ("llm_provider", "llm_routes", "llm_reasoning", "llm_pricing", "models_file", "llm_context"),
     "voice": ("voice",),
     "credits": ("llm_cost.initial_credits_usd",),
@@ -36,20 +38,21 @@ LIVE_GROUPS: Dict[str, Tuple[str, ...]] = {
 }
 
 
-def _group_of(path: str) -> Optional[str]:
+def _group_of(path: str) -> str | None:
     for group, prefixes in LIVE_GROUPS.items():
         if any(path == p or path.startswith(p + ".") for p in prefixes):
             return group
     return None
 
 
-def diff_settings(running: Mapping[str, Any], new: Mapping[str, Any]) -> List[str]:
+def diff_settings(running: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
     """Leaf setting paths whose value differs between two (secret-free) config dumps."""
     a, b = S.flatten(running), S.flatten(new)
     return sorted(p for p in set(a) | set(b) if a.get(p, None) != b.get(p, None))
 
 
 # ─────────────────────────────────────────────────────── the live groups
+
 
 def _fill_voice_prices(config: Any, registry: Any) -> Any:
     """Voice prices that are null in the config come from models.yaml (the same rule as at startup).
@@ -64,20 +67,31 @@ def _fill_voice_prices(config: Any, registry: Any) -> Any:
 
 def _reload_llm(context: Any, config: Any) -> str:
     from pai.config.model_registry import check_configured, load_registry
+
     registry = load_registry(config.models_file)
     pricing = {**registry.llm_pricing(), **config.llm_pricing}
     router = context.orchestrator.planner.llm
-    router.reconfigure(config.llm_provider, routes=dict(config.llm_routes), pricing=pricing,
-                       reasoning=dict(config.llm_reasoning), reasoning_support=registry.reasoning_support(),
-                       context=config.llm_context, context_windows=registry.context_windows())
+    router.reconfigure(
+        config.llm_provider,
+        routes=dict(config.llm_routes),
+        pricing=pricing,
+        reasoning=dict(config.llm_reasoning),
+        reasoning_support=registry.reasoning_support(),
+        context=config.llm_context,
+        context_windows=registry.context_windows(),
+    )
     air_stt, air_tts = _fill_voice_prices(config, registry)
     roles = {"default": str(config.llm_provider.model_name), **{r: str(m) for r, m in config.llm_routes.items()}}
     context.model_registry = registry
     context.model_roles = {**roles, "stt": air_stt.model or "", "tts": air_tts.model or ""}
-    for note in [*registry.warnings, *check_configured(registry, roles, stt=air_stt.model, tts=air_tts.model,
-                                                                reasoning=config.llm_reasoning)]:
+    for note in [
+        *registry.warnings,
+        *check_configured(registry, roles, stt=air_stt.model, tts=air_tts.model, reasoning=config.llm_reasoning),
+    ]:
         logger.warning("models registry: {}", note)
-    return f"model '{config.llm_provider.model_name}', {len(config.llm_routes)} route(s), {len(pricing)} priced model(s)"
+    return (
+        f"model '{config.llm_provider.model_name}', {len(config.llm_routes)} route(s), {len(pricing)} priced model(s)"
+    )
 
 
 def _reload_voice(context: Any, config: Any) -> str:
@@ -85,11 +99,13 @@ def _reload_voice(context: Any, config: Any) -> str:
     if voice is None:
         return "voice is not configured"
     from pai.config.model_registry import load_registry
+
     _fill_voice_prices(config, load_registry(config.models_file))
     tracker = getattr(context.orchestrator.planner.llm, "cost_tracker", None)
     voice.reload(config.voice, cost_tracker=tracker)
     from pai.voice.whisper_install import schedule_whisper_install
-    note = schedule_whisper_install(config.voice)         # a newly chosen Whisper model is installed on pai-whisper
+
+    note = schedule_whisper_install(config.voice)  # a newly chosen Whisper model is installed on pai-whisper
     state = "voice available" if voice.available else f"voice unavailable: {voice.unavailable_reason}"
     return f"{state}; {note}" if note else state
 
@@ -122,33 +138,40 @@ def _reload_web_search(context: Any, config: Any) -> str:
     svc = getattr(context, "web_search", None)
     if svc is None:
         return "web search is not set up"
-    return svc.reconfigure(config.web_search)
+    summary: str = svc.reconfigure(config.web_search)
+    return summary
 
 
 def _reload_maps(context: Any, config: Any) -> str:
     svc = getattr(context, "maps", None)
     if svc is None:
         return "maps is not set up"
-    return svc.reconfigure(config.maps)
+    summary: str = svc.reconfigure(config.maps)
+    return summary
 
 
 def _reload_generation(context: Any, config: Any) -> str:
     svc = getattr(context, "generation", None)
     if svc is None:
         return "generation is not set up"
-    return svc.reconfigure(config.generation)
+    summary: str = svc.reconfigure(config.generation)
+    return summary
 
 
 def _reload_tracing(context: Any, config: Any) -> str:
     from pai.observability.sensitive import configure_result_capture
     from pai.observability.tracer import configure_repeat_warning
+
     mode = configure_result_capture(config.tracing.tool_results, environment=config.app.environment)
     size = configure_repeat_warning(config.tracing.warn_repeated_min_bytes)
     return f"tool results in traces: {mode}; repeated-value warning from {size or 'off'} bytes"
 
 
-_RELOADERS: Dict[str, Callable[[Any, Any], str]] = {
-    "llm": _reload_llm, "voice": _reload_voice, "credits": _reload_credits, "history": _reload_history,
+_RELOADERS: dict[str, Callable[[Any, Any], str]] = {
+    "llm": _reload_llm,
+    "voice": _reload_voice,
+    "credits": _reload_credits,
+    "history": _reload_history,
     "web_search": _reload_web_search,
     "maps": _reload_maps,
     "generation": _reload_generation,
@@ -159,40 +182,47 @@ _RELOADERS: Dict[str, Callable[[Any, Any], str]] = {
 
 # ─────────────────────────────────────────────────────── the entry point
 
-async def reload_settings(context: Any, load_config: Callable[[], Any]) -> Dict[str, Any]:
+
+async def reload_settings(context: Any, load_config: Callable[[], Any]) -> dict[str, Any]:
     """Load the saved configuration and apply what can be applied live. Never raises for a bad configuration: the
     report says `ok: false` and nothing has been changed."""
     try:
         new_config = await asyncio.to_thread(load_config)
-    except Exception as exc:                                   # a typo in overrides.yaml must not take the server down
-        return {"ok": False, "error": f"the saved settings could not be loaded: {str(exc).splitlines()[0][:300]}",
-                "applied": [], "restart_required": [], "failed": []}
+    except Exception as exc:  # noqa: BLE001 - a typo in overrides.yaml must not take the server down
+        logger.warning("settings reload: saved settings could not be loaded: {}", str(exc).splitlines()[0][:300])
+        return {
+            "ok": False,
+            "error": f"the saved settings could not be loaded: {str(exc).splitlines()[0][:300]}",
+            "applied": [],
+            "restart_required": [],
+            "failed": [],
+        }
 
     new_dump = S.strip_secrets(new_config.model_dump(mode="json"))
     running = S.strip_secrets(context.running_settings)
     changed = diff_settings(running, new_dump)
-    live: Dict[str, List[str]] = {}
-    cold: List[str] = []
+    live: dict[str, list[str]] = {}
+    cold: list[str] = []
     for path in changed:
         group = _group_of(path)
         (live.setdefault(group, []) if group else cold).append(path)
 
-    applied: List[Dict[str, Any]] = []
-    failed: List[Dict[str, Any]] = []
+    applied: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
     new_running = copy.deepcopy(context.running_settings)
-    for group in (g for g in LIVE_GROUPS if g in live):         # fixed order: llm before voice, credits, history
+    for group in (g for g in LIVE_GROUPS if g in live):  # fixed order: llm before voice, credits, history
         paths = live[group]
         try:
             detail = _RELOADERS[group](context, new_config)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - one group failing must not stop the others; reported in `failed`
             logger.exception("settings reload: {} failed", group)
             failed.append({"group": group, "paths": paths, "error": str(exc)[:300]})
             continue
         applied.append({"group": group, "paths": paths, "detail": detail})
-        for p in paths:                                         # the running config now really has this value
+        for p in paths:  # the running config now really has this value
             S.set_path(new_running, p, S.get_path(new_dump, p))
     context.running_settings = new_running
-    logger.info("settings reload: applied {} group(s), {} need a restart, {} failed",
-                len(applied), len(cold), len(failed))
-    return {"ok": not failed, "applied": applied, "failed": failed,
-            "restart_required": cold, "unchanged": not changed}
+    logger.info(
+        "settings reload: applied {} group(s), {} need a restart, {} failed", len(applied), len(cold), len(failed)
+    )
+    return {"ok": not failed, "applied": applied, "failed": failed, "restart_required": cold, "unchanged": not changed}

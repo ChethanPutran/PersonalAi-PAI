@@ -4,6 +4,7 @@ LLMs sometimes emit a JSON object as a *string*, JSON or a Python-style repr
 (``"{'lens': 'back'}"``). Accept those safely: JSON first, then ``ast.literal_eval`` (which only
 evaluates literals — no names, calls or attribute access, so it cannot execute anything).
 """
+
 from __future__ import annotations
 
 import ast

@@ -607,9 +607,6 @@
   "BLE001": 1,
   "D100": 1
  },
- "src/pai/__init__.py": {
-  "ANN202": 1
- },
  "src/pai/admin_ai/assistant.py": {
   "F401": 2,
   "UP006": 18,
@@ -724,13 +721,6 @@
   "UP006": 17,
   "UP035": 3,
   "UP045": 9
- },
- "src/pai/agent_runtime.py": {
-  "ANN001": 2,
-  "BLE001": 1,
-  "S110": 1,
-  "UP041": 3,
-  "UP045": 1
  },
  "src/pai/agents/base.py": {
   "ANN204": 1,
@@ -1108,136 +1098,6 @@
   "UP006": 5,
   "UP035": 1
  },
- "src/pai/app_context.py": {
-  "ANN001": 2,
-  "ANN202": 1,
-  "F401": 3,
-  "F811": 1,
-  "F841": 1,
-  "I001": 4,
-  "UP035": 1,
-  "UP045": 26
- },
- "src/pai/causal/__init__.py": {
-  "I001": 1,
-  "RUF022": 1
- },
- "src/pai/causal/analyzer.py": {
-  "RUF005": 4,
-  "UP006": 37,
-  "UP035": 4,
-  "UP045": 5
- },
- "src/pai/causal/builder.py": {
-  "B007": 1,
-  "F401": 1,
-  "UP006": 49,
-  "UP007": 3,
-  "UP035": 3,
-  "UP045": 9
- },
- "src/pai/causal/compare.py": {
-  "F401": 1,
-  "F541": 1,
-  "UP006": 21,
-  "UP035": 3
- },
- "src/pai/causal/graph.py": {
-  "UP006": 17,
-  "UP035": 4,
-  "UP045": 6
- },
- "src/pai/causal/models.py": {
-  "UP006": 3,
-  "UP035": 1,
-  "UP045": 3
- },
- "src/pai/causal/patterns.py": {
-  "ANN001": 1,
-  "UP006": 16,
-  "UP035": 4,
-  "UP045": 1
- },
- "src/pai/causal/proposals.py": {
-  "ANN001": 1,
-  "F401": 1,
-  "UP006": 14,
-  "UP035": 3,
-  "UP045": 7
- },
- "src/pai/causal/replay.py": {
-  "F401": 1,
-  "PLR2004": 2,
-  "UP006": 13,
-  "UP035": 3,
-  "UP037": 2,
-  "UP045": 6
- },
- "src/pai/causal/view.py": {
-  "F401": 1,
-  "UP006": 5,
-  "UP035": 3
- },
- "src/pai/channels/descriptor.py": {
-  "UP006": 8,
-  "UP035": 3,
-  "UP045": 1
- },
- "src/pai/channels/kinds/__init__.py": {
-  "UP006": 8,
-  "UP035": 4
- },
- "src/pai/channels/kinds/log_tail.py": {
-  "UP006": 5,
-  "UP035": 3
- },
- "src/pai/channels/models.py": {
-  "UP006": 9,
-  "UP007": 3,
-  "UP035": 2,
-  "UP037": 2,
-  "UP045": 3
- },
- "src/pai/channels/ring.py": {
-  "B905": 1,
-  "UP006": 8,
-  "UP007": 2,
-  "UP035": 5,
-  "UP045": 5
- },
- "src/pai/channels/schema_gen.py": {
-  "UP006": 3,
-  "UP035": 1
- },
- "src/pai/channels/service.py": {
-  "ANN202": 1,
-  "BLE001": 6,
-  "I001": 1,
-  "PLR2004": 1,
-  "S110": 1,
-  "UP006": 19,
-  "UP017": 1,
-  "UP035": 3,
-  "UP045": 23
- },
- "src/pai/channels/state.py": {
-  "UP006": 5,
-  "UP035": 3,
-  "UP045": 1
- },
- "src/pai/channels/tickets.py": {
-  "PLR2004": 1,
-  "UP006": 1,
-  "UP035": 2,
-  "UP045": 1
- },
- "src/pai/channels/transport.py": {
-  "F401": 1,
-  "RUF013": 1,
-  "UP006": 4,
-  "UP035": 4,
-  "UP045": 2
- },
  "src/pai/code_review/__init__.py": {
   "RUF022": 1
  },
@@ -1326,232 +1186,6 @@
   "UP006": 6,
   "UP035": 4,
   "UP041": 1
- },
- "src/pai/common/constants.py": {
-  "D100": 1
- },
- "src/pai/common/enums/common.py": {
-  "D100": 1
- },
- "src/pai/common/enums/device.py": {
-  "ANN001": 2,
-  "ANN206": 2,
-  "F401": 1,
-  "I001": 1
- },
- "src/pai/common/enums/llm.py": {
-  "ANN001": 2,
-  "ANN202": 1,
-  "ANN206": 1,
-  "D100": 1,
-  "F401": 1
- },
- "src/pai/common/enums/permission.py": {
-  "D100": 1,
-  "I001": 1
- },
- "src/pai/common/enums/plugins.py": {
-  "D100": 1,
-  "F401": 1,
-  "I001": 1
- },
- "src/pai/common/enums/task.py": {
-  "D100": 1,
-  "F401": 1
- },
- "src/pai/common/manager.py": {
-  "ANN201": 1,
-  "I001": 1,
-  "UP006": 1,
-  "UP035": 2,
-  "UP045": 7
- },
- "src/pai/common/provider.py": {
-  "UP006": 2,
-  "UP035": 2,
-  "UP045": 1
- },
- "src/pai/common/ref_match.py": {
-  "UP035": 1,
-  "UP047": 1
- },
- "src/pai/config/app.py": {
-  "D100": 1,
-  "F401": 1,
-  "I001": 1,
-  "UP006": 3,
-  "UP035": 1
- },
- "src/pai/config/environment.py": {
-  "D100": 1
- },
- "src/pai/config/loader.py": {
-  "D100": 1
- },
- "src/pai/config/model_registry.py": {
-  "ANN001": 2,
-  "E731": 1,
-  "RUF046": 1,
-  "UP006": 26,
-  "UP035": 4,
-  "UP045": 26
- },
- "src/pai/config/models/admin.py": {
-  "D100": 1,
-  "F401": 1
- },
- "src/pai/config/models/app.py": {
-  "D100": 1,
-  "I001": 1
- },
- "src/pai/config/models/context.py": {
-  "D100": 1,
-  "UP045": 1
- },
- "src/pai/config/models/database.py": {
-  "D100": 1,
-  "F401": 1
- },
- "src/pai/config/models/devices.py": {
-  "D100": 1,
-  "F401": 1,
-  "I001": 1
- },
- "src/pai/config/models/event_bus.py": {
-  "D100": 1,
-  "I001": 1
- },
- "src/pai/config/models/executor.py": {
-  "D100": 1,
-  "I001": 1,
-  "UP006": 2,
-  "UP035": 1
- },
- "src/pai/config/models/features.py": {
-  "D100": 1
- },
- "src/pai/config/models/generation.py": {
-  "UP045": 7
- },
- "src/pai/config/models/llm.py": {
-  "D100": 1,
-  "F401": 1,
-  "I001": 1,
-  "UP006": 2,
-  "UP035": 1,
-  "UP045": 10
- },
- "src/pai/config/models/logging.py": {
-  "D100": 1,
-  "F401": 1,
-  "I001": 1
- },
- "src/pai/config/models/managed_servers.py": {
-  "UP006": 2,
-  "UP035": 1,
-  "UP045": 4
- },
- "src/pai/config/models/maps.py": {
-  "UP045": 3
- },
- "src/pai/config/models/memory.py": {
-  "D100": 1,
-  "F401": 1
- },
- "src/pai/config/models/orchestration.py": {
-  "D100": 1
- },
- "src/pai/config/models/plugin.py": {
-  "D100": 1,
-  "I001": 1
- },
- "src/pai/config/models/prompts.py": {
-  "D100": 1,
-  "F401": 1,
-  "UP006": 1,
-  "UP035": 1
- },
- "src/pai/config/models/redis.py": {
-  "D100": 1,
-  "UP045": 3
- },
- "src/pai/config/models/resources.py": {
-  "D100": 1
- },
- "src/pai/config/models/scheduler.py": {
-  "D100": 1,
-  "F401": 1,
-  "I001": 1
- },
- "src/pai/config/models/security.py": {
-  "D100": 1,
-  "F401": 1,
-  "I001": 1,
-  "UP045": 1
- },
- "src/pai/config/models/storage.py": {
-  "D100": 1,
-  "F401": 1,
-  "I001": 1
- },
- "src/pai/config/models/task_events.py": {
-  "D100": 1,
-  "F401": 1
- },
- "src/pai/config/models/tasks.py": {
-  "D100": 1,
-  "I001": 1
- },
- "src/pai/config/models/tracing.py": {
-  "D100": 1
- },
- "src/pai/config/models/update.py": {
-  "I001": 1
- },
- "src/pai/config/models/voice.py": {
-  "D100": 1,
-  "F401": 1,
-  "I001": 1,
-  "UP006": 2,
-  "UP035": 2,
-  "UP045": 12
- },
- "src/pai/config/models/voice_catalog.py": {
-  "UP006": 17,
-  "UP035": 3
- },
- "src/pai/config/models/web_search.py": {
-  "UP045": 1
- },
- "src/pai/config/reload.py": {
-  "BLE001": 2,
-  "UP006": 12,
-  "UP035": 4,
-  "UP045": 1
- },
- "src/pai/config/settings_admin.py": {
-  "I001": 1,
-  "UP006": 28,
-  "UP035": 4,
-  "UP045": 1
- },
- "src/pai/config/strict.py": {
-  "F841": 1,
-  "RUF059": 1,
-  "UP006": 24,
-  "UP035": 5,
-  "UP045": 10
- },
- "src/pai/core/lifecycle.py": {
-  "B904": 1,
-  "BLE001": 4,
-  "F401": 2,
-  "I001": 1,
-  "UP006": 5,
-  "UP035": 1,
-  "UP037": 1,
-  "UP041": 3,
-  "UP045": 7
  },
  "src/pai/devices/__init__.py": {
   "F401": 1
@@ -1736,39 +1370,6 @@
   "UP035": 3,
   "UP037": 1,
   "UP045": 3
- },
- "src/pai/event_bus/bus.py": {
-  "ANN001": 1,
-  "ANN204": 1,
-  "D100": 1,
-  "F401": 1,
-  "I001": 1,
-  "UP006": 9,
-  "UP007": 1,
-  "UP035": 3,
-  "UP041": 2,
-  "UP045": 9
- },
- "src/pai/event_bus/events.py": {
-  "D100": 1,
-  "F401": 1,
-  "UP006": 6,
-  "UP017": 2,
-  "UP035": 1,
-  "UP037": 1,
-  "UP045": 5
- },
- "src/pai/event_bus/task_log.py": {
-  "BLE001": 12,
-  "I001": 2,
-  "PLR2004": 2,
-  "RUF023": 1,
-  "S110": 4,
-  "UP006": 11,
-  "UP035": 3,
-  "UP037": 5,
-  "UP041": 1,
-  "UP045": 8
  },
  "src/pai/executors/__init__.py": {
   "F401": 1,
@@ -2121,24 +1722,6 @@
   "UP035": 2,
   "UP045": 5
  },
- "src/pai/models/event.py": {
-  "D100": 1,
-  "I001": 1
- },
- "src/pai/models/memory.py": {
-  "D100": 1,
-  "I001": 1
- },
- "src/pai/models/task.py": {
-  "D100": 1,
-  "F401": 1,
-  "I001": 1
- },
- "src/pai/models/user.py": {
-  "D100": 1,
-  "F821": 1,
-  "I001": 1
- },
  "src/pai/notes/plugin.py": {
   "ANN001": 13,
   "ANN003": 10,
@@ -2156,15 +1739,6 @@
   "UP006": 11,
   "UP017": 2,
   "UP035": 2
- },
- "src/pai/notifications/push_models.py": {
-  "UP017": 2
- },
- "src/pai/notifications/push_service.py": {
-  "ANN202": 1,
-  "I001": 1,
-  "UP017": 1,
-  "UP045": 2
  },
  "src/pai/observability/__init__.py": {
   "I001": 1,
@@ -2749,24 +2323,6 @@
   "UP035": 5,
   "UP045": 7
  },
- "src/pai/prompts/registry.py": {
-  "I001": 1,
-  "UP006": 5,
-  "UP035": 1,
-  "UP045": 1
- },
- "src/pai/prompts/shrink.py": {
-  "UP006": 8,
-  "UP035": 4,
-  "UP045": 14
- },
- "src/pai/prompts/tracker.py": {
-  "ANN001": 2,
-  "UP006": 1,
-  "UP017": 1,
-  "UP035": 1,
-  "UP045": 3
- },
  "src/pai/scheduler/consent.py": {
   "RUF100": 1,
   "UP017": 3,
@@ -3178,12 +2734,6 @@
   "UP037": 1,
   "UP041": 1
  },
- "src/pai/session/manager.py": {
-  "ANN204": 1,
-  "D100": 1,
-  "I001": 1,
-  "UP035": 1
- },
  "src/pai/storage/database.py": {
   "ANN001": 2,
   "BLE001": 2,
@@ -3359,12 +2909,6 @@
   "UP037": 1,
   "UP045": 4
  },
- "src/pai/text/builtins.py": {
-  "ANN003": 1,
-  "ANN202": 1,
-  "UP006": 3,
-  "UP035": 2
- },
  "src/pai/transfer/artifacts.py": {
   "PLR2004": 2,
   "UP006": 4,
@@ -3418,25 +2962,8 @@
   "UP035": 2,
   "UP045": 7
  },
- "src/pai/utils/errors.py": {
-  "D100": 1
- },
- "src/pai/utils/helpers.py": {
-  "D100": 1
- },
  "src/pai/version.py": {
   "UP045": 12
- },
- "src/pai/vision/builtins.py": {
-  "ANN003": 1,
-  "ANN202": 1,
-  "I001": 1,
-  "UP006": 2,
-  "UP035": 2,
-  "UP045": 1
- },
- "src/pai/vision/images.py": {
-  "UP045": 1
  },
  "src/pai/voice/audio.py": {
   "PLR2004": 2,

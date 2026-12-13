@@ -4,6 +4,7 @@
 log, stdlib logging) and every naive ``datetime.now()`` print local time in that zone, whatever the host or
 container clock says. Stored timestamps that are timezone-aware UTC stay UTC; only display and "local" times move.
 """
+
 from __future__ import annotations
 
 import os
@@ -29,7 +30,7 @@ def configure_timezone(name: str) -> ZoneInfo:
     global _current
     _current = validate_timezone(name)
     os.environ["TZ"] = _current
-    if hasattr(time, "tzset"):                      # not on Windows
+    if hasattr(time, "tzset"):  # not on Windows
         time.tzset()
     return get_tz()
 

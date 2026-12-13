@@ -13,50 +13,53 @@ plain marker; boundary markers belong to the template, which is never touched, s
 Never cut (no step touches them): the user's goal, the plan feedback of a re-plan, the output-format rules, the safety text,
 and the schemas of capabilities. The order of the steps is code, not config: a reorder could cut safety text.
 """
+
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any
 
 from pai.llm.breakdown import estimate_tokens
 
-State = Dict[str, Any]
-Step = Tuple[str, str, Callable[[State], Optional[State]]]       # (step name, prompt part, apply)
+State = dict[str, Any]
+Step = tuple[str, str, Callable[[State], State | None]]  # (step name, prompt part, apply)
 
-HISTORY_LINE_CHARS = 150          # step "halve_history": the planner/reply history lines are 300 characters at most
+HISTORY_LINE_CHARS = 150  # step "halve_history": the planner/reply history lines are 300 characters at most
 HISTORY_KEEP_LINES = 4
-SUMMARY_CHARS = 500               # the running summary (PAI-MEM-008) is the densest history text: it is cut last
-MEMORY_CHARS = (1000, 500)        # planner; the reply's memory block is already 800 characters
+SUMMARY_CHARS = 500  # the running summary (PAI-MEM-008) is the densest history text: it is cut last
+MEMORY_CHARS = (1000, 500)  # planner; the reply's memory block is already 800 characters
 REPLY_MEMORY_CHARS = (400,)
-ATTACHMENT_CHARS = (6000, 1500)   # per attached file, tried in this order
-RESULT_MIN_CHARS = 800            # tool-result block: halved down to this, every list item keeps a place (fit_json)
+ATTACHMENT_CHARS = (6000, 1500)  # per attached file, tried in this order
+RESULT_MIN_CHARS = 800  # tool-result block: halved down to this, every list item keeps a place (fit_json)
 
 
 @dataclass(frozen=True)
 class Cut:
-    part: str            # "history", "memory", "capabilities", ...
-    step: str            # "halve_history", "drop_widened", ...
+    part: str  # "history", "memory", "capabilities", ...
+    step: str  # "halve_history", "drop_widened", ...
     tokens_saved: int
 
 
 @dataclass(frozen=True)
 class ShrinkResult:
     state: State
-    cuts: Tuple[Cut, ...]
+    cuts: tuple[Cut, ...]
     reached: bool
     tokens_before: int
     tokens_after: int
 
 
-def shrink(state: State, steps: Sequence[Step], render: Callable[[State], str], *, need_tokens: int,
-           scale: float = 1.0) -> ShrinkResult:
+def shrink(
+    state: State, steps: Sequence[Step], render: Callable[[State], str], *, need_tokens: int, scale: float = 1.0
+) -> ShrinkResult:
     """Apply `steps` in order until the rendered prompt is `need_tokens` smaller (in the provider's units; `scale` converts
     our estimate to them: reported / estimated). Returns the state to render, what was cut, and whether it was enough."""
     prompt = render(state)
     before = estimate_tokens(prompt)
     target = before - math.ceil(max(1, need_tokens) / max(scale, 0.5))
-    cuts: List[Cut] = []
+    cuts: list[Cut] = []
     now = before
     for name, part, apply in steps:
         candidate = apply(state)
@@ -64,7 +67,7 @@ def shrink(state: State, steps: Sequence[Step], render: Callable[[State], str], 
             continue
         rendered = render(candidate)
         size = estimate_tokens(rendered)
-        if size >= now:                              # it did not help: keep the text as it was
+        if size >= now:  # it did not help: keep the text as it was
             continue
         cuts.append(Cut(part, name, now - size))
         state, now = candidate, size
@@ -74,6 +77,7 @@ def shrink(state: State, steps: Sequence[Step], render: Callable[[State], str], 
 
 
 # ── text helpers (pure) ──────────────────────────────────────────────────
+
 
 def shorten_lines(text: str, max_chars: int) -> str:
     """Every line cut to `max_chars` (with an ellipsis); text with no long line is returned as is."""
@@ -121,39 +125,44 @@ def first_sentence(text: str, limit: int = 160) -> str:
 
 # ── steps ───────────────────────────────────────────────────────────────
 
+
 def _with(state: State, **changes: Any) -> State:
     return {**state, **changes}
 
 
-def _history_lines(chars: int) -> Callable[[State], Optional[State]]:
-    def apply(st: State) -> Optional[State]:
+def _history_lines(chars: int) -> Callable[[State], State | None]:
+    def apply(st: State) -> State | None:
         new = shorten_lines(st.get("history", ""), chars)
         return None if new == st.get("history", "") else _with(st, history=new)
+
     return apply
 
 
-def _history_last(n: int) -> Callable[[State], Optional[State]]:
-    def apply(st: State) -> Optional[State]:
+def _history_last(n: int) -> Callable[[State], State | None]:
+    def apply(st: State) -> State | None:
         new = keep_last_lines(st.get("history", ""), n)
         return None if new == st.get("history", "") else _with(st, history=new)
+
     return apply
 
 
-def _memory(chars: int, marker: str = "[memory shortened]") -> Callable[[State], Optional[State]]:
-    def apply(st: State) -> Optional[State]:
+def _memory(chars: int, marker: str = "[memory shortened]") -> Callable[[State], State | None]:
+    def apply(st: State) -> State | None:
         new = cut_block(st.get("memory", ""), chars, marker)
         return None if new == st.get("memory", "") else _with(st, memory=new)
+
     return apply
 
 
-def _summary(chars: int) -> Callable[[State], Optional[State]]:
-    def apply(st: State) -> Optional[State]:
+def _summary(chars: int) -> Callable[[State], State | None]:
+    def apply(st: State) -> State | None:
         new = cut_block(st.get("summary", ""), chars, "[summary shortened]")
         return None if new == st.get("summary", "") else _with(st, summary=new)
+
     return apply
 
 
-def _drop_widened(st: State) -> Optional[State]:
+def _drop_widened(st: State) -> State | None:
     """Back to what the first plan was shown plus only the capabilities the miss/feedback named (not their whole families)."""
     minimal, shown = st.get("minimal_shown"), st.get("shown")
     if not minimal or not shown or set(minimal) >= set(shown):
@@ -161,11 +170,11 @@ def _drop_widened(st: State) -> Optional[State]:
     return _with(st, shown={cid: shown[cid] for cid in minimal if cid in shown})
 
 
-def _short_descriptions(st: State) -> Optional[State]:
+def _short_descriptions(st: State) -> State | None:
     shown = st.get("shown")
     if not shown:
         return None
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     changed = False
     for cid, entry in shown.items():
         desc = entry.get("description") if isinstance(entry, Mapping) else None
@@ -177,8 +186,8 @@ def _short_descriptions(st: State) -> Optional[State]:
     return _with(st, shown=out) if changed else None
 
 
-def _attachments(chars: int) -> Callable[[State], Optional[State]]:
-    def apply(st: State) -> Optional[State]:
+def _attachments(chars: int) -> Callable[[State], State | None]:
+    def apply(st: State) -> State | None:
         items = st.get("attachments")
         if not items:
             return None
@@ -189,10 +198,11 @@ def _attachments(chars: int) -> Callable[[State], Optional[State]]:
                 changed = True
             out.append(a)
         return _with(st, attachments=out) if changed else None
+
     return apply
 
 
-def _results_smaller(st: State) -> Optional[State]:
+def _results_smaller(st: State) -> State | None:
     """Re-fit the tool results into half the size; every list item keeps a place (result_block.fit_json)."""
     current = int(st.get("results_max") or 0)
     if not st.get("results") or current <= RESULT_MIN_CHARS:
@@ -200,7 +210,7 @@ def _results_smaller(st: State) -> Optional[State]:
     return _with(st, results_max=max(RESULT_MIN_CHARS, current // 2))
 
 
-def planner_steps() -> List[Step]:
+def planner_steps() -> list[Step]:
     return [
         ("drop_widened", "capabilities", _drop_widened),
         ("halve_history", "history", _history_lines(HISTORY_LINE_CHARS)),
@@ -212,7 +222,7 @@ def planner_steps() -> List[Step]:
     ]
 
 
-def reply_steps() -> List[Step]:
+def reply_steps() -> list[Step]:
     return [
         ("attachments_6000", "attachments", _attachments(ATTACHMENT_CHARS[0])),
         ("attachments_1500", "attachments", _attachments(ATTACHMENT_CHARS[1])),
@@ -223,9 +233,11 @@ def reply_steps() -> List[Step]:
     ]
 
 
-def cuts_summary(result: ShrinkResult) -> Dict[str, Any]:
+def cuts_summary(result: ShrinkResult) -> dict[str, Any]:
     """Trace attributes for one shrink: what was cut and by how much."""
     return {
-        "reached": result.reached, "tokens_before": result.tokens_before, "tokens_after": result.tokens_after,
+        "reached": result.reached,
+        "tokens_before": result.tokens_before,
+        "tokens_after": result.tokens_after,
         "cuts": [f"{c.part}:{c.step}:-{c.tokens_saved}" for c in result.cuts],
     }

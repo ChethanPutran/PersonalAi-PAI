@@ -23,12 +23,13 @@ agent must therefore not fire its first HTTP login before that bind
 completes — hence `_INITIAL_DELAY`. If you later modify the agent to
 retry its initial login, this delay can be dropped to 0.
 """
+
 from __future__ import annotations
 
 import asyncio
 import logging
 import os
-from typing import Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ class EmbeddedAgent:
         initial_delay: float = _INITIAL_DELAY,
         stop_timeout: float = _STOP_TIMEOUT,
     ) -> None:
-        self._task: Optional[asyncio.Task] = None
+        self._task: asyncio.Task[None] | None = None
         self._agent = None
         self._initial_delay = initial_delay
         self._stop_timeout = stop_timeout
@@ -62,9 +63,14 @@ class EmbeddedAgent:
         if flag in ("0", "false", "no", "off"):
             return False
         # Auto-detect: run if the credentials are present
-        return all(os.environ.get(k) for k in (
-            "PAI_BACKEND_URL", "PAI_EMAIL", "PAI_PASSWORD",
-        ))
+        return all(
+            os.environ.get(k)
+            for k in (
+                "PAI_BACKEND_URL",
+                "PAI_EMAIL",
+                "PAI_PASSWORD",
+            )
+        )
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -72,10 +78,7 @@ class EmbeddedAgent:
 
     async def start(self) -> None:
         if not self.is_enabled():
-            logger.info(
-                "Embedded agent disabled "
-                "(PAI_EMBED_AGENT not set and credentials missing)"
-            )
+            logger.info("Embedded agent disabled (PAI_EMBED_AGENT not set and credentials missing)")
             return
 
         try:
@@ -89,7 +92,8 @@ class EmbeddedAgent:
             cfg = DeviceConfig.from_env()
         except RuntimeError as exc:
             logger.warning(
-                "Embedded agent: config error: %s — skipping start", exc,
+                "Embedded agent: config error: %s — skipping start",
+                exc,
             )
             return
 
@@ -98,19 +102,20 @@ class EmbeddedAgent:
             name="embedded_agent",
         )
         logger.info(
-            "Embedded agent starting "
-            "(backend=%s, delay=%.1fs)",
-            cfg.backend_url, self._initial_delay,
+            "Embedded agent starting (backend=%s, delay=%.1fs)",
+            cfg.backend_url,
+            self._initial_delay,
         )
 
-    async def _supervised_run(self, cfg, agent_cls) -> None:
+    async def _supervised_run(self, cfg: Any, agent_cls: Any) -> None:
         # Give uvicorn time to bind its socket.
         try:
             await asyncio.wait_for(
-                self._stop_event.wait(), timeout=self._initial_delay,
+                self._stop_event.wait(),
+                timeout=self._initial_delay,
             )
             return  # stop requested before we even started
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
 
         attempt = 0
@@ -119,7 +124,8 @@ class EmbeddedAgent:
             self._agent = agent
             try:
                 logger.info(
-                    "Embedded agent: starting (attempt %d)", attempt + 1,
+                    "Embedded agent: starting (attempt %d)",
+                    attempt + 1,
                 )
                 await agent.run()
                 logger.info("Embedded agent: exited cleanly")
@@ -139,10 +145,11 @@ class EmbeddedAgent:
                 logger.info("Embedded agent: restarting in %.1fs", delay)
                 try:
                     await asyncio.wait_for(
-                        self._stop_event.wait(), timeout=delay,
+                        self._stop_event.wait(),
+                        timeout=delay,
                     )
                     return  # stop requested during backoff
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     pass
 
     async def stop(self) -> None:
@@ -161,9 +168,10 @@ class EmbeddedAgent:
 
         try:
             await asyncio.wait_for(
-                self._task, timeout=self._stop_timeout,
+                self._task,
+                timeout=self._stop_timeout,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning(
                 "Embedded agent did not stop in %.1fs — cancelling",
                 self._stop_timeout,
@@ -171,8 +179,8 @@ class EmbeddedAgent:
             self._task.cancel()
             try:
                 await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
+            except (asyncio.CancelledError, Exception) as exc:  # noqa: BLE001 - best-effort drain of a cancelled task
+                logger.debug("Embedded agent task ended with {}: {}", type(exc).__name__, exc)
         except Exception:
             logger.exception("Embedded agent: stop wait failed")
 

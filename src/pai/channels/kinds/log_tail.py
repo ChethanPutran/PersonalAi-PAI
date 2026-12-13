@@ -3,9 +3,11 @@
 The parameter and item models below are the single source: the descriptor's JSON Schemas are generated from them, so
 the schema a client sees can never drift from what the server enforces.
 """
+
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
@@ -26,10 +28,10 @@ class LogTailParams(BaseModel):
 
     path: str = Field(min_length=1, max_length=1024)
     backlog_lines: StrictInt = Field(default=DEFAULT_BACKLOG_LINES, ge=0, le=MAX_BACKLOG_LINES)
-    follow: StrictBool = True                                    # false = snapshot: the backlog, then done
+    follow: StrictBool = True  # false = snapshot: the backlog, then done
     strip_ansi: StrictBool = True
     # Added to the built-in and per-device redaction; a request can never remove those (design section 9).
-    redact_extra: List[str] = Field(default_factory=list, max_length=MAX_PATTERNS)
+    redact_extra: list[str] = Field(default_factory=list, max_length=MAX_PATTERNS)
 
     @field_validator("path")
     @classmethod
@@ -42,14 +44,14 @@ class LogTailParams(BaseModel):
 
     @field_validator("redact_extra")
     @classmethod
-    def _patterns(cls, v: List[str]) -> List[str]:
+    def _patterns(cls, v: list[str]) -> list[str]:
         return [check_pattern(p) for p in v]
 
 
 class LogLine(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(max_length=MAX_LINE_BYTES)           # characters; the byte limit is checked in validate_item
+    text: str = Field(max_length=MAX_LINE_BYTES)  # characters; the byte limit is checked in validate_item
     ts: float = Field(ge=0)
 
 
@@ -76,17 +78,17 @@ def _first_error(exc: ValidationError) -> str:
 class LogTailKind:
     descriptor = DESCRIPTOR
 
-    def validate_params(self, params: Mapping[str, Any]) -> Dict[str, Any]:
+    def validate_params(self, params: Mapping[str, Any]) -> dict[str, Any]:
         try:
             return LogTailParams.model_validate(dict(params)).model_dump()
         except ValidationError as exc:
             raise ParamError(_first_error(exc)) from None
 
-    def validate_item(self, item: Mapping[str, Any]) -> Dict[str, Any]:
+    def validate_item(self, item: Mapping[str, Any]) -> dict[str, Any]:
         try:
             line = LogLine.model_validate(dict(item))
         except ValidationError:
-            raise ItemError("item does not match log.tail/1") from None       # never echo the content
+            raise ItemError("item does not match log.tail/1") from None  # never echo the content
         if len(line.text.encode("utf-8", "replace")) > MAX_LINE_BYTES:
             raise ItemError("line is longer than the limit")
         return line.model_dump()

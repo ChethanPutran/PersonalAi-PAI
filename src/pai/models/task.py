@@ -1,5 +1,11 @@
-from sqlalchemy import Column, Integer, String, Boolean, JSON, DateTime, ForeignKey
+"""Legacy standalone SQLAlchemy stub for tasks. NOT the application's schema (that is pai/storage/models.py); only
+scripts/setup_db.py refers to it.
+"""
+
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String
+
 from pai.models.user import Base
+
 
 class Task(Base):
     __tablename__ = "tasks"

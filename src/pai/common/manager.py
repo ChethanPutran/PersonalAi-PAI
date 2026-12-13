@@ -13,12 +13,14 @@ raw public hooks — e.g. to add tracing around the whole thing — it should
 override `initialize` and call `await super().initialize()` first/last. The
 simpler pattern is almost always the right one.
 """
+
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Awaitable, Callable, Dict, Optional, TypeVar
-
 import contextlib
+from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
+from typing import Any, TypeVar
 
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,7 +28,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pai.core.lifecycle import Lifecycle
 from pai.event_bus.bus import EventBus
 from pai.session.manager import SessionManager
-
 
 T = TypeVar("T")
 
@@ -57,21 +58,18 @@ class Manager(Lifecycle):
     def __init__(
         self,
         *,
-        event_bus: Optional[EventBus] = None,
-        session_factory: Optional[Callable[[], AsyncSession]] = None,
-         **kwargs: Any
-
+        event_bus: EventBus | None = None,
+        session_factory: Callable[[], AsyncSession] | None = None,
+        **kwargs: Any,
     ) -> None:
-        self._sessions: Optional[SessionManager] = (
-            SessionManager(session_factory) if session_factory else None
-        )
+        self._sessions: SessionManager | None = SessionManager(session_factory) if session_factory else None
         # Keep the raw factory as a plain attribute — main.py checks it via
         # `getattr(mgr, "_session_factory", None)` during startup.
         self._session_factory = session_factory
         self._initialized = False
-        self._init_lock: Optional[asyncio.Lock] = None
+        self._init_lock: asyncio.Lock | None = None
         self._event_bus = event_bus
-        
+
     @property
     def event_bus(self) -> EventBus:
         return self._event_bus
@@ -87,7 +85,7 @@ class Manager(Lifecycle):
         if self._init_lock is None:
             self._init_lock = asyncio.Lock()
         async with self._init_lock:
-            if self._initialized:          # double-checked
+            if self._initialized:  # double-checked
                 return
             logger.debug("{}: initializing", self.name)
             await self._on_initialize()
@@ -97,7 +95,7 @@ class Manager(Lifecycle):
     def is_initialized(self) -> bool:
         """Check if the manager is initialized."""
         return self._initialized
-    
+
     async def _on_initialize(self) -> None:
         """Override. Runs exactly once, guarded by `initialize`."""
         pass
@@ -127,7 +125,7 @@ class Manager(Lifecycle):
     # _publish() and _emit() are inherited from Lifecycle (core/lifecycle.py)
     # which supports the full `distributed=` keyword argument.
 
-    def get_session(self) -> Optional[AsyncSession]:
+    def get_session(self) -> AsyncSession | None:
         """Get a session from the session manager, if any."""
         if self._sessions is None:
             return None
@@ -145,7 +143,7 @@ class Manager(Lifecycle):
     def has_session(self) -> bool:
         return self._sessions is not None
 
-    def session(self):
+    def session(self) -> AbstractAsyncContextManager[AsyncSession]:
         """
         Async context manager yielding a scoped AsyncSession:
             async with manager.session() as s: ...
@@ -154,15 +152,13 @@ class Manager(Lifecycle):
         Raises if this manager was constructed without a session_factory.
         """
         if self._sessions is None:
-            raise RuntimeError(
-                f"{type(self).__name__}.{self.name} has no session_factory"
-            )
+            raise RuntimeError(f"{type(self).__name__}.{self.name} has no session_factory")
         return self._sessions.session()
 
     async def _with_session(
         self,
         fn: Callable[[AsyncSession], Awaitable[T]],
-    ) -> Optional[T]:
+    ) -> T | None:
         """
         Run `fn(session)` with commit/rollback/close.
 
@@ -174,7 +170,6 @@ class Manager(Lifecycle):
         async with self._sessions.session() as session:
             return await fn(session)
 
-
     # ------------------------------------------------------------------
     # Status / repr
     # ------------------------------------------------------------------
@@ -182,8 +177,8 @@ class Manager(Lifecycle):
     async def get_status(
         self,
         *,
-        user_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        user_id: str | None = None,
+    ) -> dict[str, Any]:
         """
         Default status. Subclasses may extend via
             return {**super().get_status(...), "extra": ...}
@@ -198,6 +193,3 @@ class Manager(Lifecycle):
     def __repr__(self) -> str:
         state = "ready" if self._initialized else "uninitialized"
         return f"<{type(self).__name__} {self.name!r} {state}>"
-
-
-   

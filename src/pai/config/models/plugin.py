@@ -1,11 +1,15 @@
+"""Settings for the plugin system (the ``plugins:`` section): registry location, artifact storage and plugin security."""
+
 from pathlib import Path
 
 from pydantic import BaseModel, Field
 
 from pai.common.enums.plugins import ArtifactStoreType
 
+
 class PluginSecurityConfig(BaseModel):
     """Plugin security configuration."""
+
     require_signature: bool = Field(default=True)
     verify_signature: bool = Field(default=True)
     allow_unsigned_plugins: bool = Field(default=False)
@@ -14,11 +18,14 @@ class PluginSecurityConfig(BaseModel):
     allow_local_plugins: bool = Field(default=True)
     allow_third_party_plugins: bool = Field(default=True)
 
+
 class S3Config(BaseModel):
     """S3 configuration for plugin storage."""
+
     bucket: str | None = None
     prefix: str = Field(default="pai-plugins")
     ttl_seconds: int = Field(default=3600)
+
 
 class PluginConfig(BaseModel):
     """Plugin configuration."""

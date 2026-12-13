@@ -4,6 +4,7 @@
 those stores talk to SQLite directly (aiosqlite), so they need a filesystem path. Using `Path(url)` produced the
 relative path `sqlite+aiosqlite:/data/x.db` and created a folder with that name in the working directory.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -17,8 +18,8 @@ def sqlite_path(value: str | Path) -> Path:
     raw = str(value).strip()
     for scheme in _SCHEMES:
         if raw.lower().startswith(scheme):
-            rest = raw[len(scheme):]
-            return Path(rest or ":memory:")        # SQLAlchemy: nothing after the slashes = in-memory
+            rest = raw[len(scheme) :]
+            return Path(rest or ":memory:")  # SQLAlchemy: nothing after the slashes = in-memory
     if "://" in raw:
         raise ValueError(f"not a SQLite database URL: {raw!r} (expected sqlite+aiosqlite:///<path> or a file path)")
     return Path(raw)

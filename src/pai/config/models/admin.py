@@ -1,11 +1,13 @@
+"""Settings for the admin panel (the ``admin:`` section of config.yaml)."""
+
 import os
-from typing import Optional
 
 from pydantic import BaseModel, Field, model_validator
 
 
 class AdminConfig(BaseModel):
     """Admin panel (see pai/api/admin)."""
+
     enabled: bool = True
     # Register the device-free `admin.test.*` capabilities (sleep / echo / fail / stream) so
     # DAGs, long-running tasks and kill can be demonstrated without a phone. Off by default:

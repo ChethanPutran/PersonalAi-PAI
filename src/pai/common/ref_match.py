@@ -6,10 +6,12 @@ its id parameter through `resolve_ref`: an exact id wins; else exactly ONE item 
 punctuation ignored); several matches are an error that lists them (nothing is touched), none is "not found".
 Only the caller's own items are ever passed in, so another user's item can never match.
 """
+
 from __future__ import annotations
 
 import re
-from typing import Callable, Iterable, TypeVar
+from collections.abc import Callable, Iterable
+from typing import TypeVar
 
 T = TypeVar("T")
 
@@ -23,8 +25,9 @@ def norm(text: object) -> str:
     return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
 
 
-def resolve_ref(ref: object, items: Iterable[T], *, id_of: Callable[[T], str], name_of: Callable[[T], str],
-                noun: str = "item") -> T | None:
+def resolve_ref[T](
+    ref: object, items: Iterable[T], *, id_of: Callable[[T], str], name_of: Callable[[T], str], noun: str = "item"
+) -> T | None:
     """The item whose id is `ref`, else the single item named `ref`; None when nothing matches."""
     rows = list(items)
     text = str(ref or "")

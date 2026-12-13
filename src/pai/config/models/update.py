@@ -3,10 +3,12 @@
 Everything from ``UpdateSettings`` (channel, interval, trusted keys, per-component policy, ...) plus the few things
 that only make sense on a server.
 """
+
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
+
 from pai_update.settings import UpdateSettings
 
 

@@ -1,4 +1,6 @@
-from enum import Enum, StrEnum
+"""Settings for the main database (the ``database:`` section): backend, URL, pool size and the admin tool's URL."""
+
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -10,9 +12,11 @@ class DatabaseBackend(StrEnum):
     ORACLE = "oracle"
     SQLSERVER = "sqlserver"
 
+
 class DatabaseConfig(BaseModel):
     """Database configuration."""
-    model_config = ConfigDict(validate_assignment=True)    # assigning `url` re-derives `backend`
+
+    model_config = ConfigDict(validate_assignment=True)  # assigning `url` re-derives `backend`
 
     backend: DatabaseBackend = Field(default=DatabaseBackend.SQLITE)
     url: str = Field(default="sqlite+aiosqlite:///./pai.db")
@@ -30,5 +34,5 @@ class DatabaseConfig(BaseModel):
         scheme = self.url.split(":", 1)[0].split("+", 1)[0].lower()
         scheme = {"postgres": "postgresql"}.get(scheme, scheme)
         if scheme in (DatabaseBackend.SQLITE, DatabaseBackend.POSTGRESQL):
-            self.__dict__["backend"] = DatabaseBackend(scheme)     # not setattr: validate_assignment would recurse
+            self.__dict__["backend"] = DatabaseBackend(scheme)  # not setattr: validate_assignment would recurse
         return self

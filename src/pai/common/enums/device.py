@@ -5,9 +5,12 @@ should come from one of these enums. They are the single source of
 truth for field values — a typo in a `"pause"` string is now a
 compile-time error on both sides.
 """
+
 from __future__ import annotations
 
-from enum import Enum, StrEnum
+from enum import StrEnum
+from typing import Self
+
 
 class DevicePlatform(StrEnum):
     """The `platform` field on a device registration frame."""
@@ -17,7 +20,8 @@ class DevicePlatform(StrEnum):
     LINUX = "linux"
     MACOS = "macos"
     WINDOWS = "windows"
-    WEB = "web"             # a browser signed in to the web pages (no plugins; presence via HTTP heartbeat)
+    WEB = "web"  # a browser signed in to the web pages (no plugins; presence via HTTP heartbeat)
+
 
 class DeviceArchitecture(StrEnum):
     """The `architecture` field on a device registration frame."""
@@ -25,17 +29,23 @@ class DeviceArchitecture(StrEnum):
     ARM64 = "arm64"
     X86_64 = "x86_64"
     X86 = "x86"
-    UNKNOWN = "unknown"     # a browser cannot tell
+    UNKNOWN = "unknown"  # a browser cannot tell
 
     @classmethod
-    def _missing_(cls, value):
+    def _missing_(cls, value: object) -> Self | None:
         """Accept the names other toolchains use (Android ABI names, uname output...)."""
         aliases = {
-            "arm64-v8a": cls.ARM64, "aarch64": cls.ARM64, "armv8": cls.ARM64,
-            "x64": cls.X86_64, "amd64": cls.X86_64, "x86-64": cls.X86_64,
-            "i386": cls.X86, "i686": cls.X86,
+            "arm64-v8a": cls.ARM64,
+            "aarch64": cls.ARM64,
+            "armv8": cls.ARM64,
+            "x64": cls.X86_64,
+            "amd64": cls.X86_64,
+            "x86-64": cls.X86_64,
+            "i386": cls.X86,
+            "i686": cls.X86,
         }
         return aliases.get(str(value).strip().lower())
+
 
 class DeviceType(StrEnum):
     """The `device_type` field on a device registration frame."""
@@ -44,17 +54,22 @@ class DeviceType(StrEnum):
     TABLET = "tablet"
     LAPTOP = "laptop"
     DESKTOP = "desktop"
-    SERVER = "server"       # the backend host itself (server-side plugins, embedded agent)
-    UNKNOWN = "unknown"     # device that did not report a type
+    SERVER = "server"  # the backend host itself (server-side plugins, embedded agent)
+    UNKNOWN = "unknown"  # device that did not report a type
 
     @classmethod
-    def _missing_(cls, value):
+    def _missing_(cls, value: object) -> Self | None:
         """Old rows/manifests used 'mobile' (= phone) and similar loose names."""
         aliases = {
-            "mobile": cls.PHONE, "smartphone": cls.PHONE, "handset": cls.PHONE,
-            "notebook": cls.LAPTOP, "pc": cls.DESKTOP, "workstation": cls.DESKTOP,
+            "mobile": cls.PHONE,
+            "smartphone": cls.PHONE,
+            "handset": cls.PHONE,
+            "notebook": cls.LAPTOP,
+            "pc": cls.DESKTOP,
+            "workstation": cls.DESKTOP,
         }
         return aliases.get(str(value).strip().lower())
+
 
 class DeviceOpStatus(StrEnum):
     """The `status` field on a CONTROL_ACK frame — what the device reports."""
@@ -62,9 +77,12 @@ class DeviceOpStatus(StrEnum):
     SUCCESS = "success"
     FAILURE = "failure"
     RUNNING = "running"
-    UNKNOWN = "unknown"  # Used in CONTROL_ACK frames to indicate that the device does not know the status of the operation.
+    UNKNOWN = (
+        "unknown"  # Used in CONTROL_ACK frames to indicate that the device does not know the status of the operation.
+    )
     NONE = "none"  # Used in CONTROL_ACK frames to indicate that the device does not support the operation.
-    
+
+
 class DeviceMessageType(StrEnum):
     """The `type` field on any frame in either direction."""
 
@@ -84,15 +102,15 @@ class DeviceMessageType(StrEnum):
     SYNC_PLUGINS_RESPONSE = "sync_plugins_response"
 
     # ── Capability invocation ──
-    INVOKE = "invoke"                  # backend → device
-    RESULT = "result"                  # device  → backend
-    CONTROL = "control"                # backend → device (pause/resume/cancel)
-    CONTROL_ACK = "control_ack"        # device  → backend
-    DEVICE_TASKS = "device.tasks"      # device  → backend, after every (re)connect: what it is running / holds unsent
+    INVOKE = "invoke"  # backend → device
+    RESULT = "result"  # device  → backend
+    CONTROL = "control"  # backend → device (pause/resume/cancel)
+    CONTROL_ACK = "control_ack"  # device  → backend
+    DEVICE_TASKS = "device.tasks"  # device  → backend, after every (re)connect: what it is running / holds unsent
 
     # ── Events (device → backend) ──
     EVENT = "event"
-    PLUGIN_PROGRESS = "plugin.progress"   # device → backend: progress of a plugin install/uninstall
+    PLUGIN_PROGRESS = "plugin.progress"  # device → backend: progress of a plugin install/uninstall
 
     # ── Task / plan events (backend → device) ──
     TASK_CREATED = "task.created"
@@ -119,16 +137,18 @@ class DeviceControlOp(StrEnum):
 
 # Convenience sets used by the WS route to dispatch without listing
 # every member inline.
-TASK_EVENT_TYPES: frozenset[str] = frozenset({
-    DeviceMessageType.TASK_CREATED.value,
-    DeviceMessageType.TASK_UPDATED.value,
-    DeviceMessageType.TASK_STARTED.value,
-    DeviceMessageType.TASK_COMPLETED.value,
-    DeviceMessageType.TASK_FAILED.value,
-    DeviceMessageType.TASK_PAUSED.value,
-    DeviceMessageType.TASK_RESUMED.value,
-    DeviceMessageType.TASK_CANCELLED.value,
-    DeviceMessageType.PLAN_CREATED.value,
-    DeviceMessageType.PLAN_COMPLETED.value,
-    DeviceMessageType.PLAN_FAILED.value,
-})
+TASK_EVENT_TYPES: frozenset[str] = frozenset(
+    {
+        DeviceMessageType.TASK_CREATED.value,
+        DeviceMessageType.TASK_UPDATED.value,
+        DeviceMessageType.TASK_STARTED.value,
+        DeviceMessageType.TASK_COMPLETED.value,
+        DeviceMessageType.TASK_FAILED.value,
+        DeviceMessageType.TASK_PAUSED.value,
+        DeviceMessageType.TASK_RESUMED.value,
+        DeviceMessageType.TASK_CANCELLED.value,
+        DeviceMessageType.PLAN_CREATED.value,
+        DeviceMessageType.PLAN_COMPLETED.value,
+        DeviceMessageType.PLAN_FAILED.value,
+    }
+)

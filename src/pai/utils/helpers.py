@@ -1,3 +1,5 @@
+"""Small shared helpers (the current time in the configured timezone)."""
+
 from datetime import datetime
 
 from pai.utils.timezone import now

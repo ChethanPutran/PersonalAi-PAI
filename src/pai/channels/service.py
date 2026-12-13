@@ -6,31 +6,51 @@ buffer: never written to disk, never in a log line, a trace, an audit record or 
 
 Time is injectable (``clock``) and the timers run from ``tick()`` so tests drive them with a fake clock.
 """
+
 from __future__ import annotations
 
 import asyncio
+import builtins
 import time
-from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Protocol
+from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol
 
 from loguru import logger
 from pydantic import ValidationError
 
 from pai.config.models.channels import ChannelsConfig
 
-from .kinds import ItemError, KindRegistry, ParamError, default_registry
-from .models import (CHANNEL_ID_RE, Channel, ChannelClose, ChannelData, ChannelEvent, ChannelKeepalive, ChannelLimits,
-                     ChannelOpen, ChannelState, Closed, CloseReason, DataOut, EventKind, EventOut, Hello,
-                     StateOut, new_channel_id)
+from .kinds import ChannelKind, ItemError, KindRegistry, ParamError, default_registry
+from .models import (
+    CHANNEL_ID_RE,
+    Channel,
+    ChannelClose,
+    ChannelData,
+    ChannelEvent,
+    ChannelKeepalive,
+    ChannelLimits,
+    ChannelOpen,
+    ChannelState,
+    Closed,
+    CloseReason,
+    DataOut,
+    EventKind,
+    EventOut,
+    Hello,
+    StateOut,
+    new_channel_id,
+)
 from .ring import FutureSequence, ItemTooLarge, RingBuffer, replay_frames
 from .state import InvalidTransition, Trigger, is_terminal, transition
 from .tickets import TicketStore
 from .transport import Subscriber
 
-MAX_BATCH_JUMP = 10_000        # a device counts batches one by one: a bigger leap is a bug or an attack, not progress
-CLOSED_KEEP_S = 600.0          # a closed channel stays listed (and a snapshot readable) this long, then is forgotten
+MAX_BATCH_JUMP = 10_000  # a device counts batches one by one: a bigger leap is a bug or an attack, not progress
+MAX_KIND_REF_LEN = 80  # a kind reference is "name/version": a longer string from a device is junk
+CLOSED_KEEP_S = 600.0  # a closed channel stays listed (and a snapshot readable) this long, then is forgotten
 
-CLOSE_MESSAGES: Dict[CloseReason, str] = {
+CLOSE_MESSAGES: dict[CloseReason, str] = {
     CloseReason.NO_SUBSCRIBERS: "nobody was watching, so the device stopped reading the file",
     CloseReason.USER_CLOSED: "you stopped this log",
     CloseReason.EXPIRED: "this log session ran out of time; start it again to continue",
@@ -56,33 +76,44 @@ class ChannelStore(Protocol):
     """Where channel RECORDS live. v1 keeps them in memory (design 7.1, option A); a database store is a drop-in."""
 
     def put(self, channel: Channel) -> None: ...
-    def get(self, channel_id: str) -> Optional[Channel]: ...
+    def get(self, channel_id: str) -> Channel | None: ...
     def delete(self, channel_id: str) -> None: ...
-    def all(self) -> List[Channel]: ...
+    def all(self) -> list[Channel]: ...
 
 
 class InMemoryChannelStore:
     def __init__(self) -> None:
-        self._c: Dict[str, Channel] = {}
+        self._c: dict[str, Channel] = {}
 
     def put(self, channel: Channel) -> None:
         self._c[channel.id] = channel
 
-    def get(self, channel_id: str) -> Optional[Channel]:
+    def get(self, channel_id: str) -> Channel | None:
         return self._c.get(channel_id)
 
     def delete(self, channel_id: str) -> None:
         self._c.pop(channel_id, None)
 
-    def all(self) -> List[Channel]:
+    def all(self) -> list[Channel]:
         return list(self._c.values())
 
 
 class _Runtime:
     """Everything about one channel that is not its record: ring, subscribers, timers, counters."""
 
-    def __init__(self, channel: Channel, ring: RingBuffer, *, follow: bool, limits: ChannelLimits, now: float,
-                 lease_s: int, requested_by: Optional[str], path: Optional[str], kind_ref: str) -> None:
+    def __init__(
+        self,
+        channel: Channel,
+        ring: RingBuffer,
+        *,
+        follow: bool,
+        limits: ChannelLimits,
+        now: float,
+        lease_s: int,
+        requested_by: str | None,
+        path: str | None,
+        kind_ref: str,
+    ) -> None:
         self.channel = channel
         self.ring = ring
         self.follow = follow
@@ -92,28 +123,36 @@ class _Runtime:
         self.path = path
         self.kind_ref = kind_ref
         self.lock = asyncio.Lock()
-        self.subscribers: List[Subscriber] = []
+        self.subscribers: list[Subscriber] = []
         self.last_batch = 0
         self.created = now
-        self.open_deadline: Optional[float] = None
-        self.no_subscribers_since: Optional[float] = None
-        self.source_lost_at: Optional[float] = None
+        self.open_deadline: float | None = None
+        self.no_subscribers_since: float | None = None
+        self.source_lost_at: float | None = None
         self.next_keepalive = now
-        self.closed_at: Optional[float] = None
-        self.device_opened = False                 # a channel.open was sent and not yet answered by a close
-        self.bad_frames = 0                        # counters only: never content
+        self.closed_at: float | None = None
+        self.device_opened = False  # a channel.open was sent and not yet answered by a close
+        self.bad_frames = 0  # counters only: never content
         self.rejected_items = 0
-        self.failure_message: Optional[str] = None  # plain words the device gave for refusing (shown as the close message)
+        self.failure_message: str | None = None  # plain words the device gave for refusing (shown as the close message)
 
 
 Audit = Callable[..., Any]
 
 
 class ChannelService:
-    def __init__(self, *, devices: Any, config: Optional[ChannelsConfig] = None,
-                 registry: Optional[KindRegistry] = None, has_files_plugin: Optional[Callable[[str], Awaitable[bool]]] = None,
-                 audit: Optional[Audit] = None, store: Optional[ChannelStore] = None,
-                 clock: Callable[[], float] = time.monotonic, wall: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
+    def __init__(
+        self,
+        *,
+        devices: Any,
+        config: ChannelsConfig | None = None,
+        registry: KindRegistry | None = None,
+        has_files_plugin: Callable[[str], Awaitable[bool]] | None = None,
+        audit: Audit | None = None,
+        store: ChannelStore | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        wall: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self._devices = devices
         self.cfg = config or ChannelsConfig()
         self.registry = registry or default_registry()
@@ -122,11 +161,11 @@ class ChannelService:
         self._store: ChannelStore = store or InMemoryChannelStore()
         self._clock = clock
         self._wall = wall
-        self._rt: Dict[str, _Runtime] = {}
-        self._device_kinds: Dict[str, List[str]] = {}
+        self._rt: dict[str, _Runtime] = {}
+        self._device_kinds: dict[str, list[str]] = {}
         self._create_lock = asyncio.Lock()
         self.tickets = TicketStore(self.cfg.ticket_ttl_s, clock)
-        self._task: Optional[asyncio.Task] = None
+        self._task: asyncio.Task[None] | None = None
         self._stopping = False
 
     # ================================================================== lifecycle
@@ -141,8 +180,8 @@ class ChannelService:
             self._task.cancel()
             try:
                 await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001 - shutdown must finish; the timer task only needed to stop
+                logger.debug("channel timers: stopped with an error")
             self._task = None
         for rt in list(self._rt.values()):
             await self._trigger(rt, Trigger.SERVER_STOPPING)
@@ -152,14 +191,23 @@ class ChannelService:
             await asyncio.sleep(1.0)
             try:
                 await self.tick()
-            except Exception:                                    # a timer bug must never end the timers
+            except Exception:  # noqa: BLE001 - a timer bug must never end the timers
                 logger.exception("channel timers: tick failed")
 
     # ================================================================== create / read / delete
-    async def create(self, user_id: str, *, device_id: str, kind: str, params: Optional[Mapping[str, Any]] = None,
-                     version: Optional[int] = None, sink_supports: Optional[List[str]] = None,
-                     source_device_id: Optional[str] = None) -> Dict[str, Any]:
+    async def create(
+        self,
+        user_id: str,
+        *,
+        device_id: str,
+        kind: str,
+        params: Mapping[str, Any] | None = None,
+        version: int | None = None,
+        sink_supports: builtins.list[str] | None = None,
+        source_device_id: str | None = None,
+    ) -> dict[str, Any]:
         from pai.security.remote_access import remote_access_denial
+
         if not self.cfg.enabled:
             raise ChannelError("live channels are turned off on this server", 503)
         # 1. the device is the user's (someone else's or unknown = "not found")
@@ -168,8 +216,9 @@ class ChannelService:
             raise ChannelError("device not found", 404)
         name = getattr(device, "name", None) or "that device"
         # 2. remote use (from outside the device) and the device being reachable
-        denial = await remote_access_denial(self._devices, user_id=user_id, target_device_id=device_id,
-                                            source_device_id=source_device_id, kind="invoke")
+        denial = await remote_access_denial(
+            self._devices, user_id=user_id, target_device_id=device_id, source_device_id=source_device_id, kind="invoke"
+        )
         if denial is not None:
             self._denied(user_id, device_id, kind, denial.message)
             raise ChannelError(denial.message, 403)
@@ -189,30 +238,59 @@ class ChannelService:
             raise ChannelError(msg, 409)
         # 5. the Files plugin on the source
         if self._has_files_plugin is not None and not await self._has_files_plugin(device_id):
-            raise ChannelError(f"{name} does not have the Files plugin: reading a file needs it. "
-                               "Install and enable it there first (Plugins > Files).", 409)
+            raise ChannelError(
+                f"{name} does not have the Files plugin: reading a file needs it. "
+                "Install and enable it there first (Plugins > Files).",
+                409,
+            )
         # 6. limits, then insert: atomic, so simultaneous creates respect the per-user limit
         async with self._create_lock:
-            active = sum(1 for r in self._rt.values() if r.channel.user_id == user_id and not is_terminal(r.channel.state))
+            active = sum(
+                1 for r in self._rt.values() if r.channel.user_id == user_id and not is_terminal(r.channel.state)
+            )
             if active >= self.cfg.max_active_per_user:
-                raise ChannelError(f"you already have {self.cfg.max_active_per_user} live logs open; close one first", 409)
+                raise ChannelError(
+                    f"you already have {self.cfg.max_active_per_user} live logs open; close one first", 409
+                )
             now = self._clock()
             wall = self._wall()
-            channel = Channel(id=new_channel_id(), user_id=user_id, device_id=device_id, kind=impl.descriptor.name,
-                              kind_version=impl.descriptor.version, params=clean, created_at=wall, updated_at=wall,
-                              expires_at=wall + timedelta(seconds=self.cfg.max_lifetime_s))
-            limits = ChannelLimits(max_line_bytes=self.cfg.max_line_bytes, max_lines_per_s=self.cfg.max_lines_per_s,
-                                   max_bytes_per_s=self.cfg.max_bytes_per_s, batch_ms=self.cfg.batch_ms)
-            rt = _Runtime(channel, RingBuffer(self.cfg.ring_items, self.cfg.ring_bytes), follow=bool(clean.get("follow", True)),
-                          limits=limits, now=now, lease_s=self.cfg.lease_s, requested_by=source_device_id, path=path,
-                          kind_ref=impl.descriptor.ref)
+            channel = Channel(
+                id=new_channel_id(),
+                user_id=user_id,
+                device_id=device_id,
+                kind=impl.descriptor.name,
+                kind_version=impl.descriptor.version,
+                params=clean,
+                created_at=wall,
+                updated_at=wall,
+                expires_at=wall + timedelta(seconds=self.cfg.max_lifetime_s),
+            )
+            limits = ChannelLimits(
+                max_line_bytes=self.cfg.max_line_bytes,
+                max_lines_per_s=self.cfg.max_lines_per_s,
+                max_bytes_per_s=self.cfg.max_bytes_per_s,
+                batch_ms=self.cfg.batch_ms,
+            )
+            rt = _Runtime(
+                channel,
+                RingBuffer(self.cfg.ring_items, self.cfg.ring_bytes),
+                follow=bool(clean.get("follow", True)),
+                limits=limits,
+                now=now,
+                lease_s=self.cfg.lease_s,
+                requested_by=source_device_id,
+                path=path,
+                kind_ref=impl.descriptor.ref,
+            )
             self._rt[channel.id] = rt
             self._store.put(channel)
         self._record("opened", rt, "live channel requested")
         await self._push_state(rt)
         return self._view(rt)
 
-    def _pick_kind(self, kind: str, version: Optional[int], sink_supports: Optional[List[str]], device_id: str, name: str):
+    def _pick_kind(
+        self, kind: str, version: int | None, sink_supports: builtins.list[str] | None, device_id: str, name: str
+    ) -> ChannelKind:
         """The highest version of ``kind`` that the server, the device and the sink all support."""
         known = [d for d in self.registry.descriptors() if d.name == kind and (version is None or d.version == version)]
         if not known:
@@ -223,15 +301,20 @@ class ChannelService:
                 continue
             if on_device is None or d.ref not in on_device:
                 continue
-            return self.registry.get(d.name, d.version)
+            impl = self.registry.get(d.name, d.version)
+            if impl is None:  # cannot happen: the descriptors come from this registry
+                continue
+            return impl
         if on_device is None or not any(d.ref in on_device for d in known):
             raise ChannelError(f"{name} does not support live {kind} channels yet: update PAI on that device", 409)
         raise ChannelError(f"this app cannot show {kind} channels that {name} can produce: update the app", 409)
 
-    def get(self, user_id: str, channel_id: str) -> Dict[str, Any]:
+    def get(self, user_id: str, channel_id: str) -> dict[str, Any]:
         return self._view(self._owned(user_id, channel_id))
 
-    def list(self, user_id: str, *, device_id: Optional[str] = None, active_only: bool = False) -> List[Dict[str, Any]]:
+    def list(
+        self, user_id: str, *, device_id: str | None = None, active_only: bool = False
+    ) -> builtins.list[dict[str, Any]]:
         out = []
         for rt in self._rt.values():
             c = rt.channel
@@ -243,7 +326,7 @@ class ChannelService:
         out.sort(key=lambda v: v["created_at"], reverse=True)
         return out
 
-    async def delete(self, user_id: str, channel_id: str) -> Dict[str, Any]:
+    async def delete(self, user_id: str, channel_id: str) -> dict[str, Any]:
         rt = self._owned(user_id, channel_id)
         await self._trigger(rt, Trigger.DELETE)
         return self._view(rt)
@@ -251,23 +334,29 @@ class ChannelService:
     def _owned(self, user_id: str, channel_id: str) -> _Runtime:
         rt = self._rt.get(channel_id) if isinstance(channel_id, str) and CHANNEL_ID_RE.match(channel_id) else None
         if rt is None or rt.channel.user_id != user_id:
-            raise ChannelError("channel not found", 404)          # the same answer for "missing" and "not yours"
+            raise ChannelError("channel not found", 404)  # the same answer for "missing" and "not yours"
         return rt
 
-    def _view(self, rt: _Runtime) -> Dict[str, Any]:
+    def _view(self, rt: _Runtime) -> dict[str, Any]:
         v = rt.channel.public()
-        v.update({"params": {k: val for k, val in rt.channel.params.items()}, "follow": rt.follow,
-                  "subscribers": len(rt.subscribers), "latest_seq": rt.ring.latest_seq})
+        v.update(
+            {
+                "params": {k: val for k, val in rt.channel.params.items()},
+                "follow": rt.follow,
+                "subscribers": len(rt.subscribers),
+                "latest_seq": rt.ring.latest_seq,
+            }
+        )
         return v
 
     # ================================================================== tickets and subscribers
-    def ticket(self, user_id: str, channel_id: str) -> Dict[str, Any]:
+    def ticket(self, user_id: str, channel_id: str) -> dict[str, Any]:
         rt = self._owned(user_id, channel_id)
         if is_terminal(rt.channel.state) and not rt.ring.latest_seq:
             raise ChannelError("this log is closed; start it again", 410)
         return {"ticket": self.tickets.issue(user_id, channel_id), "expires_in": int(self.cfg.ticket_ttl_s)}
 
-    def redeem(self, ticket: str, channel_id: str) -> Optional[str]:
+    def redeem(self, ticket: str, channel_id: str) -> str | None:
         return self.tickets.redeem(ticket, channel_id)
 
     async def attach(self, user_id: str, channel_id: str, *, from_seq: int = 0) -> Subscriber:
@@ -275,8 +364,13 @@ class ChannelService:
         ``requested`` channel starts the source, exactly once (under the channel lock)."""
         rt = self._owned(user_id, channel_id)
         async with rt.lock:
-            sub = Subscriber(user_id, capacity=self.cfg.subscriber_queue, overflow_limit=self.cfg.slow_overflows,
-                             window_s=self.cfg.slow_window_s, clock=self._clock)
+            sub = Subscriber(
+                user_id,
+                capacity=self.cfg.subscriber_queue,
+                overflow_limit=self.cfg.slow_overflows,
+                window_s=self.cfg.slow_window_s,
+                clock=self._clock,
+            )
             terminal = is_terminal(rt.channel.state)
             if not terminal and len(rt.subscribers) >= self.cfg.max_subscribers_per_channel:
                 raise ChannelError(f"this log already has {self.cfg.max_subscribers_per_channel} viewers", 409)
@@ -286,14 +380,24 @@ class ChannelService:
                 raise ChannelError("from_seq is ahead of this log", 400) from None
             except ValueError:
                 raise ChannelError("from_seq must be 0 or more", 400) from None
-            sub.push(Hello(channel=rt.channel.public(), kind=self.registry.get(rt.channel.kind, rt.channel.kind_version).descriptor.wire(),
-                           oldest_seq=result.oldest_seq, latest_seq=result.latest_seq))
+            sub.push(
+                Hello(
+                    channel=rt.channel.public(),
+                    kind=self.registry.get(rt.channel.kind, rt.channel.kind_version).descriptor.wire(),
+                    oldest_seq=result.oldest_seq,
+                    latest_seq=result.latest_seq,
+                )
+            )
             for f in replay_frames(result):
                 sub.push(f)
             sub.push(StateOut(state=rt.channel.state, detail=""))
             if terminal:
-                sub.push(Closed(reason=rt.channel.close_reason or CloseReason.SOURCE_ERROR,
-                                message=CLOSE_MESSAGES.get(rt.channel.close_reason or CloseReason.SOURCE_ERROR, "")))
+                sub.push(
+                    Closed(
+                        reason=rt.channel.close_reason or CloseReason.SOURCE_ERROR,
+                        message=CLOSE_MESSAGES.get(rt.channel.close_reason or CloseReason.SOURCE_ERROR, ""),
+                    )
+                )
                 return sub
             rt.subscribers.append(sub)
             rt.no_subscribers_since = None
@@ -316,7 +420,7 @@ class ChannelService:
     def note_device_kinds(self, device_id: str, kinds: Any) -> None:
         """``agent_ready`` carries what the device can produce (``["log.tail/1"]``)."""
         if isinstance(kinds, list):
-            self._device_kinds[device_id] = [k for k in kinds if isinstance(k, str) and len(k) < 80][:50]
+            self._device_kinds[device_id] = [k for k in kinds if isinstance(k, str) and len(k) < MAX_KIND_REF_LEN][:50]
 
     async def device_connected(self, device_id: str) -> None:
         """A device (re)connected: a channel waiting in ``source_lost`` re-opens from the latest line."""
@@ -350,8 +454,13 @@ class ChannelService:
             logger.debug("channels: ignored a frame for an unknown channel from device {}", device_id)
             return
         try:
-            frame = ChannelData.model_validate(dict(message)) if message.get("type") == "channel.data" else \
-                ChannelEvent.model_validate(dict(message)) if message.get("type") == "channel.event" else None
+            frame = (
+                ChannelData.model_validate(dict(message))
+                if message.get("type") == "channel.data"
+                else ChannelEvent.model_validate(dict(message))
+                if message.get("type") == "channel.event"
+                else None
+            )
         except ValidationError:
             frame = None
         if frame is None:
@@ -368,11 +477,11 @@ class ChannelService:
 
     async def _on_event(self, rt: _Runtime, ev: ChannelEvent) -> None:
         if rt.channel.state == ChannelState.OPENING:
-            if ev.kind == EventKind.SOURCE_ERROR:                 # the device refused: say why, in its plain words
+            if ev.kind == EventKind.SOURCE_ERROR:  # the device refused: say why, in its plain words
                 await self._fail_locked(rt, ev.detail or "the device could not open the file")
                 return
             await self._trigger_locked(rt, Trigger.SOURCE_FIRST_FRAME)
-        if ev.kind == EventKind.SOURCE_ERROR:                     # a live channel the device ended itself
+        if ev.kind == EventKind.SOURCE_ERROR:  # a live channel the device ended itself
             self._broadcast(rt, EventOut(kind=ev.kind, detail=ev.detail))
             rt.failure_message = ev.detail or None
             await self._trigger_locked(rt, Trigger.SOURCE_ENDED, detail=ev.detail)
@@ -380,22 +489,22 @@ class ChannelService:
         self._broadcast(rt, EventOut(kind=ev.kind, detail=ev.detail))
 
     async def _on_data(self, rt: _Runtime, frame: ChannelData) -> None:
-        if frame.batch <= rt.last_batch:                          # a repeat or an old batch: never appended twice
+        if frame.batch <= rt.last_batch:  # a repeat or an old batch: never appended twice
             return
-        if frame.batch > rt.last_batch + MAX_BATCH_JUMP:           # would lock out every honest batch after it
+        if frame.batch > rt.last_batch + MAX_BATCH_JUMP:  # would lock out every honest batch after it
             rt.bad_frames += 1
             return
         rt.last_batch = frame.batch
         if rt.channel.state == ChannelState.OPENING:
             await self._trigger_locked(rt, Trigger.SOURCE_FIRST_FRAME)
         impl = self.registry.get(rt.channel.kind, rt.channel.kind_version)
-        good: List[Dict[str, Any]] = []
+        good: list[dict[str, Any]] = []
         bad = 0
         for item in frame.items:
             try:
                 good.append(impl.validate_item(item))
             except ItemError:
-                bad += 1                                          # counted and dropped; the item itself is never logged
+                bad += 1  # counted and dropped; the item itself is never logged
         rt.rejected_items += bad
         dropped = frame.dropped + bad
         try:
@@ -459,17 +568,24 @@ class ChannelService:
             await self._send_device(c.device_id, ChannelClose(channel_id=c.id, reason=reason))
         rt.device_opened = False
         self.tickets.revoke_channel(c.id)
-        if reason != CloseReason.SNAPSHOT_DONE:                    # a finished snapshot stays readable until it is forgotten
+        if reason != CloseReason.SNAPSHOT_DONE:  # a finished snapshot stays readable until it is forgotten
             rt.ring = RingBuffer(1, 1024)
         self._record("closed", rt, reason.value)
         await self._push_state(rt)
 
     async def _open_source(self, rt: _Runtime) -> None:
         c = rt.channel
-        rt.last_batch = 0                          # a new reader on the device counts its batches from 1 again
-        frame = ChannelOpen(channel_id=c.id, kind=c.kind, version=c.kind_version, params=c.params, limits=rt.limits,
-                            lease_s=rt.lease_s, from_seq=rt.ring.latest_seq + 1 if rt.ring.latest_seq else 0,
-                            requested_by_device=rt.requested_by)
+        rt.last_batch = 0  # a new reader on the device counts its batches from 1 again
+        frame = ChannelOpen(
+            channel_id=c.id,
+            kind=c.kind,
+            version=c.kind_version,
+            params=c.params,
+            limits=rt.limits,
+            lease_s=rt.lease_s,
+            from_seq=rt.ring.latest_seq + 1 if rt.ring.latest_seq else 0,
+            requested_by_device=rt.requested_by,
+        )
         if await self._send_device(c.device_id, frame):
             rt.device_opened = True
             rt.next_keepalive = self._clock() + rt.lease_s / 3
@@ -480,7 +596,7 @@ class ChannelService:
         try:
             await self._devices.send(device_id, frame.model_dump(mode="json", exclude_none=True))
             return True
-        except Exception as exc:                                   # an unreachable device is a normal condition
+        except Exception as exc:  # noqa: BLE001 - an unreachable device is a normal condition, logged
             logger.debug("channels: could not reach device {}: {}", device_id, type(exc).__name__)
             return False
 
@@ -505,13 +621,25 @@ class ChannelService:
                     await self._trigger_locked(rt, Trigger.UNATTACHED_TIMEOUT)
                 elif c.state == ChannelState.OPENING and rt.open_deadline is not None and now >= rt.open_deadline:
                     await self._fail_locked(rt, "the device did not answer in time")
-                elif c.state == ChannelState.SOURCE_LOST and rt.source_lost_at is not None \
-                        and now - rt.source_lost_at >= self.cfg.source_grace_s:
+                elif (
+                    c.state == ChannelState.SOURCE_LOST
+                    and rt.source_lost_at is not None
+                    and now - rt.source_lost_at >= self.cfg.source_grace_s
+                ):
                     await self._trigger_locked(rt, Trigger.SOURCE_GRACE_EXPIRED)
-                elif c.state == ChannelState.LIVE and rt.follow and not rt.subscribers and rt.no_subscribers_since is not None \
-                        and now - rt.no_subscribers_since >= self.cfg.subscriber_grace_s:
+                elif (
+                    c.state == ChannelState.LIVE
+                    and rt.follow
+                    and not rt.subscribers
+                    and rt.no_subscribers_since is not None
+                    and now - rt.no_subscribers_since >= self.cfg.subscriber_grace_s
+                ):
                     await self._trigger_locked(rt, Trigger.NO_SUBSCRIBERS_TIMEOUT)
-                elif c.state in (ChannelState.OPENING, ChannelState.LIVE) and rt.device_opened and now >= rt.next_keepalive:
+                elif (
+                    c.state in (ChannelState.OPENING, ChannelState.LIVE)
+                    and rt.device_opened
+                    and now >= rt.next_keepalive
+                ):
                     rt.next_keepalive = now + rt.lease_s / 3
                     await self._send_device(c.device_id, ChannelKeepalive(channel_id=c.id))
 
@@ -531,7 +659,7 @@ class ChannelService:
             for d in await self._devices.list_devices(rt.channel.user_id):
                 if await self._devices.is_connected(d.id):
                     await self._devices.send(d.id, frame)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - best effort, logged
             logger.debug("channel state push failed: {}", type(exc).__name__)
 
     def _record(self, what: str, rt: _Runtime, reason: str) -> None:
@@ -540,10 +668,17 @@ class ChannelService:
             return
         try:
             from pai.security.audit.models import AuditEventType
+
             event = AuditEventType.CHANNEL_OPENED if what == "opened" else AuditEventType.CHANNEL_CLOSED
-            self._audit(event, user_id=rt.channel.user_id, device_id=rt.channel.device_id, allowed=True, reason=reason,
-                        metadata={"channel_id": rt.channel.id, "kind": rt.kind_ref, "path": rt.path})
-        except Exception as exc:
+            self._audit(
+                event,
+                user_id=rt.channel.user_id,
+                device_id=rt.channel.device_id,
+                allowed=True,
+                reason=reason,
+                metadata={"channel_id": rt.channel.id, "kind": rt.kind_ref, "path": rt.path},
+            )
+        except Exception as exc:  # noqa: BLE001 - best effort, logged
             logger.debug("channel audit failed: {}", type(exc).__name__)
 
     def _denied(self, user_id: str, device_id: str, kind_ref: str, reason: str) -> None:
@@ -551,7 +686,14 @@ class ChannelService:
             return
         try:
             from pai.security.audit.models import AuditEventType
-            self._audit(AuditEventType.CHANNEL_DENIED, user_id=user_id, device_id=device_id, allowed=False, reason=reason,
-                        metadata={"kind": kind_ref})
-        except Exception as exc:
+
+            self._audit(
+                AuditEventType.CHANNEL_DENIED,
+                user_id=user_id,
+                device_id=device_id,
+                allowed=False,
+                reason=reason,
+                metadata={"kind": kind_ref},
+            )
+        except Exception as exc:  # noqa: BLE001 - best effort, logged
             logger.debug("channel audit failed: {}", type(exc).__name__)

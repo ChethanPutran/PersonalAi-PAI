@@ -1,8 +1,14 @@
-from sqlalchemy import Column, Integer, String, DateTime
+"""Legacy standalone SQLAlchemy stub for users. NOT the application's schema (that is pai/storage/models.py); only
+scripts/setup_db.py refers to it.
+"""
 
 from datetime import datetime
 
+from sqlalchemy import Column, DateTime, Integer, String
+from sqlalchemy.orm import declarative_base
+
 Base = declarative_base()
+
 
 class User(Base):
     __tablename__ = "users"

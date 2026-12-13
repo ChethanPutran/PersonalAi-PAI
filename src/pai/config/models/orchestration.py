@@ -1,3 +1,7 @@
+"""Settings for the task orchestrator (the ``orchestrator:`` section): memory recall and prompt block sizes, reply
+generation, the fast chat path, capability retrieval, task references and related planner options.
+"""
+
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -5,6 +9,7 @@ from pydantic import BaseModel, Field
 
 class OrchestratorConfig(BaseModel):
     """Orchestrator configuration."""
+
     goal_tokens_trace_size: int = Field(default=200)
     memory_recall_limit: int = Field(default=5)
     memory_block_max_size: int = Field(default=800)
@@ -85,10 +90,12 @@ class OrchestratorConfig(BaseModel):
     #   max_concurrent_tasks -> executor.max_concurrent_tasks, task_timeout_seconds -> the capability's timeoutSeconds
     #   (manifest) or the plan's per-task timeout, retries -> tasks.retry_attempts / tasks.retry_delay.
     max_concurrent_tasks: int = Field(default=5, description="No effect. Use executor.max_concurrent_tasks.")
-    task_timeout_seconds: int = Field(default=300, description="No effect. A task's timeout comes from its capability (timeoutSeconds) or its plan.")
-    enable_task_retry: bool = Field(default=True, description="No effect. Set tasks.retry_attempts to 0 to turn retries off.")
+    task_timeout_seconds: int = Field(
+        default=300, description="No effect. A task's timeout comes from its capability (timeoutSeconds) or its plan."
+    )
+    enable_task_retry: bool = Field(
+        default=True, description="No effect. Set tasks.retry_attempts to 0 to turn retries off."
+    )
     retry_delay_seconds: int = Field(default=10, description="No effect. Use tasks.retry_delay.")
     max_task_retries: int = Field(default=3, description="No effect. Use tasks.retry_attempts.")
     enable_reflection: bool = Field(default=True, description="No effect: nothing reflects on a finished task yet.")
-    
-

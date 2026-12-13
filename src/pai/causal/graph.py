@@ -1,7 +1,9 @@
 """A small directed graph (stdlib only) with the queries root-cause analysis needs."""
+
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional, Set
+from collections.abc import Iterable
+from typing import Any
 
 from pai.causal.models import CausalEdge, CausalNode, EdgeType, NodeStatus
 
@@ -9,9 +11,9 @@ from pai.causal.models import CausalEdge, CausalNode, EdgeType, NodeStatus
 class CausalGraph:
     def __init__(self, trace_id: str = "") -> None:
         self.trace_id = trace_id
-        self._nodes: Dict[str, CausalNode] = {}
-        self._out: Dict[str, List[CausalEdge]] = {}
-        self._in: Dict[str, List[CausalEdge]] = {}
+        self._nodes: dict[str, CausalNode] = {}
+        self._out: dict[str, list[CausalEdge]] = {}
+        self._in: dict[str, list[CausalEdge]] = {}
 
     # ---- building ----
 
@@ -33,43 +35,43 @@ class CausalGraph:
 
     # ---- reading ----
 
-    def node(self, node_id: str) -> Optional[CausalNode]:
+    def node(self, node_id: str) -> CausalNode | None:
         return self._nodes.get(node_id)
 
     @property
-    def nodes(self) -> List[CausalNode]:
+    def nodes(self) -> list[CausalNode]:
         return list(self._nodes.values())
 
     @property
-    def edges(self) -> List[CausalEdge]:
+    def edges(self) -> list[CausalEdge]:
         return [e for out in self._out.values() for e in out]
 
-    def parents(self, node_id: str, types: Optional[Iterable[EdgeType]] = None) -> List[CausalNode]:
+    def parents(self, node_id: str, types: Iterable[EdgeType] | None = None) -> list[CausalNode]:
         wanted = set(types) if types else None
         return [self._nodes[e.source] for e in self._in.get(node_id, []) if wanted is None or e.type in wanted]
 
-    def children(self, node_id: str, types: Optional[Iterable[EdgeType]] = None) -> List[CausalNode]:
+    def children(self, node_id: str, types: Iterable[EdgeType] | None = None) -> list[CausalNode]:
         wanted = set(types) if types else None
         return [self._nodes[e.target] for e in self._out.get(node_id, []) if wanted is None or e.type in wanted]
 
-    def ancestors(self, node_id: str, types: Optional[Iterable[EdgeType]] = None) -> List[CausalNode]:
+    def ancestors(self, node_id: str, types: Iterable[EdgeType] | None = None) -> list[CausalNode]:
         """Every node that can reach `node_id`, nearest first (breadth-first, cycle-safe)."""
         return self._walk(node_id, self.parents, types)
 
-    def descendants(self, node_id: str, types: Optional[Iterable[EdgeType]] = None) -> List[CausalNode]:
+    def descendants(self, node_id: str, types: Iterable[EdgeType] | None = None) -> list[CausalNode]:
         return self._walk(node_id, self.children, types)
 
-    def failures(self) -> List[CausalNode]:
+    def failures(self) -> list[CausalNode]:
         return [n for n in self._nodes.values() if n.status == NodeStatus.FAILED]
 
-    def _walk(self, start: str, step: Any, types: Optional[Iterable[EdgeType]]) -> List[CausalNode]:
+    def _walk(self, start: str, step: Any, types: Iterable[EdgeType] | None) -> list[CausalNode]:
         if start not in self._nodes:
             return []
-        seen: Set[str] = {start}
-        order: List[CausalNode] = []
+        seen: set[str] = {start}
+        order: list[CausalNode] = []
         frontier = [start]
         while frontier:
-            nxt: List[str] = []
+            nxt: list[str] = []
             for nid in frontier:
                 for n in step(nid, types):
                     if n.id not in seen:
@@ -79,6 +81,9 @@ class CausalGraph:
             frontier = nxt
         return order
 
-    def to_dict(self) -> Dict[str, Any]:
-        return {"trace_id": self.trace_id, "nodes": [n.to_dict() for n in self._nodes.values()],
-                "edges": [e.to_dict() for e in self.edges]}
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "trace_id": self.trace_id,
+            "nodes": [n.to_dict() for n in self._nodes.values()],
+            "edges": [e.to_dict() for e in self.edges],
+        }
