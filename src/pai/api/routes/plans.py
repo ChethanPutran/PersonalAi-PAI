@@ -11,6 +11,7 @@ from loguru import logger
 from pai.api.dependencies import get_current_user, get_source_device_id
 from pai.app_context import PAIAppContext, get_app_context
 from pai.plans.resume import PlanResumeError
+from pai.plans.timeline import build_timeline
 
 router = APIRouter(prefix="/plans", tags=["plans"])
 
@@ -31,6 +32,17 @@ async def list_plans(status: Optional[str] = Query(None, max_length=16), goal_id
     plans = await (repo.list_for_goal(goal_id, user_id=user_id) if goal_id
                    else repo.list_recent(user_id, status=status, limit=limit))
     return {"plans": plans, "count": len(plans)}
+
+
+@router.get("/{goal_id}/timeline")
+async def plan_timeline(goal_id: str, user_id: str = Depends(get_current_user),
+                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+    """One request (`goal_id` = request id) as an ordered history: each plan (stage / replacement), its steps and what
+    each did. Read-only; step parameters are not included. 404 when the caller has no plan for it."""
+    plans = await _repo(context).list_for_goal(goal_id, user_id=user_id)
+    if not plans:
+        raise HTTPException(404, "request not found")
+    return {"goal_id": goal_id, **build_timeline(plans)}
 
 
 @router.get("/{plan_id}")

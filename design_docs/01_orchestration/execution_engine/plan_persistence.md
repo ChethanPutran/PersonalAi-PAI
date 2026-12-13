@@ -48,6 +48,14 @@ API (`/plans`, owner only, someone else's = 404): `GET /plans?status=&goal_id=&l
 4. `DAGScheduler.execute(prior_outputs=)` does not run a reused step: it counts as completed (`DagResult.reused`), its dependents read its stored output (`$ref` included), and taint is computed as for a step that ran (an untrusted capability, a step that read a tainted one, or `tainted_inputs` on the spec).
 5. The route answers 202 at once (a risky step may wait for the user) and the orchestrator runs the job in its task tracker (shutdown cancels it and its plan closes as `interrupted`, so it can be resumed again). When it ends, the reply is added to the plan's chat session by the route with its own committing session (the orchestrator's chat repository only reads).
 
+## 4b. Request timeline (ISS-0264)
+
+`GET /plans/{goal_id}/timeline` (`pai/plans/timeline.py`, read-only, owner only, someone else's or unknown = 404) turns the stored plans of one
+request into an ordered history: per plan its stage, kind (`initial` / `stage` / `replan`), a plain title, status and steps (id, name,
+capability, dependencies, status `completed|failed|pending|cancelled|interrupted|superseded|not_run`), plus totals. Step status comes from the
+plan's `outcome` lists; step parameters are left out. It reports what the stored rows say: it does not replay anything and has no per-step
+times yet (the plan has start/end only). Tests: `tests/plans/test_timeline.py`, `tests/server/test_plans_api.py`.
+
 ## 8. Implementation Status
 
 Implemented 2026-12-12.
@@ -73,3 +81,4 @@ Implemented 2026-12-12.
 ## 12. References
 
 [task_lifecycle.md](task_lifecycle.md), [../../ISSUES.md](../../ISSUES.md) (ISS-0003, ISS-0235).
+| 1.2 | 2026-12-13 | `GET /plans/{goal_id}/timeline` (ISS-0264) |
