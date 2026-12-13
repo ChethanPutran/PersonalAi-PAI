@@ -32,6 +32,7 @@ from pai.devices.models import (
     DeviceRegistrationResponse,
     DeviceStatus,
 )
+from pai.devices.resource_summary import DeviceResourcesOut, summarize_resources
 from pai.devices.websocket import WebSocketDeviceConnection
 from pai.observability import frames as frame_trace
 from pai.orchestration.capability_router import CapabilityNotAvailable
@@ -338,6 +339,22 @@ async def get_resource_reporting(
         "name": device.name,
         "allow_resource_reporting": bool(device.allow_resource_reporting),
     }
+
+
+@router.get("/{device_id}/resources/latest", response_model=DeviceResourcesOut)
+async def get_latest_resources(
+    device_id: str,
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: str = Depends(get_current_user),
+) -> DeviceResourcesOut:
+    """The latest CPU / memory / disk / battery / network figures of one of YOUR devices (owner only; someone else's
+    device is 'not found'). Honours the device's resource-reporting switch: off = no figures, and a stale or missing
+    sample is reported as such, never as zeros."""
+    device = await _owned_device(context, device_id, user_id)
+    sharing = bool(device.allow_resource_reporting)
+    service = getattr(context, "device_resources", None)
+    latest = service.latest(device_id) if service is not None and sharing else None
+    return summarize_resources(device_id, sharing, latest)
 
 
 @router.put("/{device_id}/resource-reporting")
