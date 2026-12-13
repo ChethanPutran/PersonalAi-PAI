@@ -6,6 +6,7 @@ import 'package:pai_mobile/models/device.dart';
 import 'package:pai_mobile/plugins/plugin_repository.dart';
 import 'package:pai_mobile/plugins/plugin_service.dart';
 import '../../core/app_version.dart';
+import '../../plugins/capability_outcome.dart';
 import '../../plugins/models/plugin_capability.dart';
 import '../../plugins/models/plugin_info.dart';
 import '../../plugins/models/plugin_update.dart';
@@ -71,6 +72,33 @@ class _SectionHeader extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The heading of one outcome group ("Know", "Control", ...) with its one-line purpose.
+class _OutcomeHeader extends StatelessWidget {
+  const _OutcomeHeader({required this.outcome});
+
+  final CapabilityOutcome outcome;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    key: Key('outcome-${outcome.name}'),
+    padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.md, PaiSpacing.lg, 0),
+    child: Semantics(
+      header: true,
+      label: '${outcome.label}: ${outcome.blurb}',
+      excludeSemantics: true,
+      child: Row(
+        children: [
+          Text(outcome.label.toUpperCase(), style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(width: PaiSpacing.sm),
+          Expanded(
+            child: Text(outcome.blurb, style: TextStyle(color: context.pai.muted), overflow: TextOverflow.ellipsis),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// One plugin as a HUD panel. Same slots as a ListTile (leading / title / subtitle / trailing),
@@ -322,7 +350,7 @@ class _PluginsScreenState extends State<PluginsScreen> {
   Widget build(BuildContext context) {
     return HudScaffold(
       appBar: HudAppBar(
-        title: 'Plugins',
+        title: 'Capabilities',
         automaticallyImplyLeading: false,
         actions: [
           IconButton(
@@ -397,7 +425,10 @@ class _PluginsScreenState extends State<PluginsScreen> {
                           ),
                         )
                       else
-                        ...thisDevicePlugins.map((p) => _buildThisDeviceTile(p)),
+                        for (final (outcome, plugins) in groupByOutcome(thisDevicePlugins)) ...[
+                          _OutcomeHeader(outcome: outcome),
+                          ...plugins.map((p) => _buildThisDeviceTile(p)),
+                        ],
 
                       if (otherGroups.isNotEmpty) ...[
                         const SizedBox(height: 16),
