@@ -103,14 +103,20 @@ path is refused. Not covered by a test found: the `?token=` query path is limite
 
 ## 10. Known Limitations and Future Work
 
-See section 4. Also: no token revocation list; deleting a device does not by itself invalidate its 7-day token (it can still call the allow-list
-paths until expiry; whether those routes check the device still exists was not audited, needs verification).
+See section 4. Also: **device tokens are now revoked on device deletion (ISS-0262, 2026-12-13)**: `DeviceManager.unregister` writes a tombstone
+(`device_revocations`: `device_id`, `revoked_at`, kept 8 days, longer than the 7-day token) and `DeviceTokenGuard`
+(`security/tokens/device_revocation.py`) refuses a device token whose `iat` is at or before it, or whose device row is gone or belongs to another
+user. `AuthMiddleware` and the device WebSocket both ask it (revoked = 401 `device_revoked`; lookup failure = 503, fail closed), including
+`/devices/token/refresh`. `POST /devices/register` alone tolerates a not-yet-registered device (the enrollment bootstrap). A positive answer is
+cached 30 s; deletion forgets it at once. Still open: login tokens after account deletion or password change (F-SEC-A7), a separate signing key
+for device tokens, and re-checking a permission during a long run (ISS-0015 remainder).
 
 ## 11. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-13 | 1.1 | Device-token revocation on device deletion | ISS-0262 |
 
 ## 12. References
 

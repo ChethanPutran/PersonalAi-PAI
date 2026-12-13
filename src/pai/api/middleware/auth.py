@@ -9,7 +9,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 from pai.security.tokens.auth import decode_access_token
-from pai.security.tokens.device_scope import decode_device_token, device_path_allowed
+from pai.security.tokens.device_scope import decode_device_token, device_path_allowed, device_token_issued_at
 from pai.common.constants import API_PREFIX
 
 # ============================================================
@@ -109,6 +109,21 @@ class AuthMiddleware(BaseHTTPMiddleware):
                         {"detail": "This device credential cannot call this route", "code": "device_scope"},
                         status_code=403)
                 user_id, device_scope = scoped
+                # A signed token outlives its device: refuse it once the device is deleted, is someone else's, or the
+                # token predates the deletion. Only the registration call may run for a device that does not exist yet.
+                try:
+                    dm = request.app.state.context.orchestrator.device_manager
+                    current = await dm.token_is_current(
+                        user_id, device_scope, device_token_issued_at(token),
+                        allow_unregistered=(method == "POST" and path == f"{API_PREFIX}/devices/register"))
+                except Exception as exc:                      # the check could not be made: never let the call through
+                    logger.warning("authz: cannot verify device {} for {} {}: {}", device_scope[:8], method, path, exc)
+                    return JSONResponse({"detail": "Device credential could not be verified", "code": "device_check_unavailable"},
+                                        status_code=503)
+                if not current:
+                    logger.warning("authz: device token for {} refused on {} {}: revoked or device gone", device_scope[:8], method, path)
+                    return JSONResponse({"detail": "This device credential is no longer valid", "code": "device_revoked"},
+                                        status_code=401, headers={"WWW-Authenticate": "Bearer"})
         if user_id is None:
             logger.warning(
                 "authz: reject {} {} — invalid or expired token",

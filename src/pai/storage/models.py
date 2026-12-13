@@ -782,6 +782,16 @@ class DeviceEnrollmentModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
+class DeviceRevocationModel(Base):
+    """When a device was last deleted. A device-scoped token issued at or before this time is dead
+    (``security/tokens/device_revocation.py``). Rows older than the longest token lifetime are pruned."""
+
+    __tablename__ = "device_revocations"
+
+    device_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 class ManagedServerModel(Base):
     """The one PAI-managed cloud server of a user (``pai.managed_servers``). ``user_id`` is UNIQUE: the limit of one
     server per user is enforced by the database, not only by the API. The device switches (remote install/invoke,

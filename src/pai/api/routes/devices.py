@@ -815,12 +815,16 @@ async def device_websocket(websocket: WebSocket, device_id: str):
 
     try:
         from pai.security.tokens.auth import decode_access_token
-        from pai.security.tokens.device_scope import decode_device_token
+        from pai.security.tokens.device_scope import decode_device_token, device_token_issued_at
         user_id = decode_access_token(token)
         if user_id is None:
             scoped = decode_device_token(token)          # a managed container: valid for its own device only
             if scoped and scoped[1] == device_id:
                 user_id = scoped[0]
+                dm = websocket.app.state.context.orchestrator.device_manager
+                if not await dm.token_is_current(scoped[0], device_id, device_token_issued_at(token)):
+                    logger.warning("Device WS: token for deleted or revoked device %s refused", device_id)
+                    user_id = None
     except Exception as exc:
         # Log the actual reason + a safe token fingerprint so the next
         # 403 is diagnosable from the server log alone.
