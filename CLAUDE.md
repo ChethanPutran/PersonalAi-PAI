@@ -41,6 +41,34 @@ uv sync
 
 ---
 
+## Coding standards (read `AGENTS.md` first)
+
+`AGENTS.md` (repo root) is the mandatory rule set for every coding agent, Claude Code included; follow it as if it were written
+here. Detail and examples: `docs/developer_guides/coding_standards.md`. Nested `AGENTS.md` files (`device/`, `frontend/`, `tests/`,
+`prompts/`, `plugin_registry/`) add module rules and win where more specific. In short, for new and changed code:
+
+- Pydantic models (not dicts) for data crossing a module/process/network boundary; `StrEnum` for fixed states, kinds and event
+  names (compare members, not literals); named constants or config fields instead of repeated strings and magic numbers.
+- Type annotations on every parameter and return (`X | None`, `list[str]`; no `Optional`/`List`); `Any` only with a reason.
+- Module, class and public-function docstrings; comments explain WHY. loguru (`from loguru import logger`), never `print()`
+  outside CLIs; specific exceptions, `raise ... from err`, no silent `except`.
+- Respect the boundaries below (`device/` never imports `pai`; capability calls only through `execute_action`; memory writes only
+  through `MemoryGuard`).
+- **Existing code is not cleaned up as a side effect.** Violations already in the repo are tolerated by a ratchet
+  (`scripts/lint_baseline/`): new findings fail, fixing never does. Do not suppress a finding (`# noqa`, `# type: ignore`,
+  `--allow-growth`) to get past it.
+
+```bash
+uv sync --group dev && git config core.hooksPath .githooks     # once per clone (ruff, mypy, pre-commit hook)
+.venv/bin/python scripts/lint_ratchet.py ruff                  # lint: no new findings (seconds)
+.venv/bin/python scripts/lint_ratchet.py ruff --files <files>  # only your files
+.venv/bin/python scripts/lint_ratchet.py format-new --base origin/main   # NEW files are `ruff format`-ed
+.venv/bin/python scripts/lint_ratchet.py mypy                  # strict types: no new findings (about 2.5 min)
+.venv/bin/python scripts/lint_ratchet.py ruff --update         # lock in fewer findings after you fixed some
+```
+
+---
+
 ## Architecture
 
 ```
@@ -101,7 +129,7 @@ src/pai/
   session/          — AsyncSession management
   storage/          — SQLAlchemy ORM models, async database, repositories
   tasks/            — TaskManager, state machine, TaskStore
-  utils/            — Logger helpers, error hierarchy, misc utilities
+  utils/            — Timezone, structured-text parsing, sqlite path helpers (no shared error hierarchy: exceptions live in their modules)
 
 device/               — SEPARATE installable package `pai-device` (import name `pai_device`): the device agent
   src/pai_device/   — agent/, sandbox/ (not imported by anything today), transport (HTTP/WS client), plugins, config, cli, _entry. Imports NOTHING from `pai`;

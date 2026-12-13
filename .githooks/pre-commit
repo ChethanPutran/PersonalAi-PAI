@@ -1,0 +1,20 @@
+#!/usr/bin/env sh
+# Lint ratchet on the staged Python files + format check on files ADDED in this commit (see
+# docs/developer_guides/coding_standards.md). Fast: ruff only; mypy runs in CI (`scripts/lint_ratchet.py mypy`).
+# Enable once per clone: git config core.hooksPath .githooks
+root="$(git rev-parse --show-toplevel)"
+cd "$root" || exit 1
+py="$root/.venv/bin/python"
+[ -x "$py" ] || py="python3"
+
+if ! "$py" -m ruff --version >/dev/null 2>&1; then
+    echo "pre-commit: ruff is not installed (uv sync --group dev); skipping lint checks." >&2
+    exit 0
+fi
+
+files=$(git diff --cached --name-only --diff-filter=ACMR -- 'src/*.py' 'device/src/*.py' 'tests/*.py' 'device/tests/*.py' 'scripts/*.py')
+[ -z "$files" ] && exit 0
+
+# shellcheck disable=SC2086  # file names here never contain spaces; word splitting is intended
+"$py" scripts/lint_ratchet.py ruff --files $files || exit 1
+"$py" scripts/lint_ratchet.py format-new --staged || exit 1

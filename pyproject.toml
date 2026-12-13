@@ -216,8 +216,10 @@ explicit = true
 [dependency-groups]
 
 dev = [
-    # Formatting
-    "black==24.4.2",
+    # Lint + format (one tool; replaces black) and static typing. Enforced as a ratchet, see
+    # docs/developer_guides/coding_standards.md and scripts/lint_ratchet.py.
+    "ruff==0.17.7",
+    "mypy==2.4.1",
 
     # Testing
     "pytest==8.3.2",
@@ -231,22 +233,83 @@ dev = [
 
 
 # =============================================================================
-# CODE FORMATTING
+# LINT AND FORMAT (ruff)
 # =============================================================================
+#
+# The code base predates these rules, so they are enforced as a RATCHET (scripts/lint_ratchet.py): the counts per
+# (file, rule) in scripts/lint_baseline/ruff.json may only go down, and a file that is not in the baseline must be
+# clean. Do not add `# noqa` to get around a new finding; fix it, or explain it on the line.
 
-[tool.black]
+[tool.ruff]
 
-line-length = 100
-target-version = ["py312"]
+# 120 is the width the code is actually written in (black's 100 was configured but never applied).
+line-length = 120
+target-version = "py312"
+extend-exclude = ["frontend", "data", "logs"]
+
+[tool.ruff.format]
+
+# Enforced on NEW files only (pre-commit hook and CI); 900+ legacy files are not in this style yet.
+docstring-code-format = true
+
+[tool.ruff.lint]
+
+select = [
+    "E4", "E7", "E9", "F",   # pycodestyle errors and pyflakes: syntax, undefined names, unused imports/variables
+    "B",                     # flake8-bugbear: likely bugs (raise without `from`, mutable defaults, ...)
+    "I",                     # isort: import order
+    "UP",                    # pyupgrade: `X | None`, `list[str]`, `datetime.UTC`
+    "T20",                   # print() in application code: use the logger
+    "BLE",                   # blind `except Exception`: only at a documented boundary
+    "S110", "S112",          # `except: pass` / `except: continue` swallow errors silently
+    "ANN",                   # annotations on every parameter and return value
+    "D100",                  # module docstring
+    "PLR2004",               # magic numbers in comparisons
+    "RUF",                   # ruff-specific correctness checks
+]
+
+ignore = [
+    "B008",     # FastAPI `Depends(...)` / `Query(...)` as a default is the framework's idiom
+    "ANN401",   # `Any`: reported by review instead; AGENTS.md requires a documented reason, not a ban
+    "RUF001", "RUF002", "RUF003",  # the docs and comments use typographic characters on purpose
+]
+
+[tool.ruff.lint.per-file-ignores]
+
+# Tests: fixtures and asserts are not application code.
+"tests/**" = ["ANN", "D100", "PLR2004", "T20", "BLE", "B011", "RUF012", "F811", "E402", "E731"]
+"device/tests/**" = ["ANN", "D100", "PLR2004", "T20", "BLE", "B011", "RUF012"]
+# Command line tools talk to the user through stdout.
+"scripts/**" = ["T20", "PLR2004"]
+"**/cli*.py" = ["T20"]
+"src/pai/config/strict.py" = ["T20"]  # the `pai-validate-config` command: stdout is its output
+"src/pai/channels/schema_gen.py" = ["T20"]  # a command (`python -m pai.channels.schema_gen`): stdout is its output
+"src/pai/plugins/versioning.py" = ["T20"]  # CI/release command line tools: stdout is their output
+"src/pai/plugins/manifest_install.py" = ["T20"]
+"src/pai/plugins/release.py" = ["T20"]
+"src/pai/storage/sqlite_to_postgres.py" = ["T20"]  # `pai-migrate-sqlite-to-postgres`
+"device/src/pai_device/voicecli.py" = ["T20"]
+"device/src/pai_device/chatcli.py" = ["T20"]
+"device/src/pai_device/_entry.py" = ["T20"]
+"device/src/pai_device/updater.py" = ["T20"]
+"device/src/pai_update/**" = ["T20"]
+
+[tool.ruff.lint.isort]
+
+known-first-party = ["pai", "pai_device", "pai_update"]
 
 
 # =============================================================================
 # STATIC TYPE CHECKING
 # =============================================================================
+#
+# `strict` is the target for all code. Existing errors are a baseline (scripts/lint_baseline/mypy.json) that may only
+# shrink; run it with `.venv/bin/python scripts/lint_ratchet.py mypy`.
 
 [tool.mypy]
 
 python_version = "3.12"
+plugins = ["pydantic.mypy"]
 
 # Strict type checking.
 strict = true
@@ -261,7 +324,7 @@ disallow_incomplete_defs = true
 
 # Improve diagnostic output.
 show_error_codes = true
-pretty = true
+pretty = false
 
 
 # =============================================================================
