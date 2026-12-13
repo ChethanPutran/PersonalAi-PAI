@@ -201,3 +201,33 @@ def test_loading_a_manifest_registers_its_declaration():
     manifest = SimpleNamespace(capabilities=[cap(resources=[{"param": "dst", "mode": "write"}]), cap()])
     assert resources.load_manifest(manifest) == 1
     assert keys_of(step("a", "x.y", dst="/o/f"))[0].mode == "write"
+
+
+# ---- the shipped file plugins declare what the fallback table says ---------------------------------------------------
+
+import json
+from pathlib import Path
+
+from pai.plugins.manifest import PluginManifest
+
+_REGISTRY = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins"
+
+
+def _newest(plugin):
+    def ver(p):
+        return tuple(int(x) for x in p.name.split("."))
+    return max((p for p in (_REGISTRY / plugin).iterdir() if p.is_dir()), key=ver) / "linux" / "manifest.json"
+
+
+@pytest.mark.parametrize("plugin", ["files", "files_server"])
+def test_newest_file_plugin_manifests_declare_the_same_resources_as_the_fallback_table(plugin):
+    manifest = PluginManifest.model_validate(json.loads(_newest(plugin).read_text()))
+    checked = 0
+    for c in manifest.capabilities:
+        want = resources.FILE_FALLBACK.get(c.id)
+        if want is None:
+            continue
+        got = tuple(resources.Use(r.param, r.mode, bool(r.recursive), r.recursiveParam) for r in c.resources)
+        assert got == want, c.id
+        checked += 1
+    assert checked >= 14

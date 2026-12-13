@@ -1,2 +1,3 @@
 
 | 2026-12-11 | 1.2 | `files_server` 1.1.5: `files.read_many` `paths` may be every entry of an earlier `files.list` (`/entries/*`) | Owner accepted `/entries/*` for list file parameters |
+| 2026-12-13 | 1.3 | `files_server` 1.1.6 and `files` 1.2.2 declare `resources` (which parameters name a path and whether the capability reads or writes it); no behaviour change. `files` Android (1.1.x) is not changed and relies on the code table | ISS-0267 |
