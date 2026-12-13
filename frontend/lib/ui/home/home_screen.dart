@@ -4,7 +4,9 @@ import '../../home/home_overview.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../../home/plugin_availability.dart';
+import '../../home/saved_prompts_controller.dart';
 import 'home_sections.dart';
+import 'saved_prompts_section.dart';
 import 'starter_gallery.dart';
 
 /// Example requests shown under the input; tapping one fills the input, it is never sent by itself.
@@ -34,6 +36,7 @@ class HomeScreen extends StatefulWidget {
     this.onOpenSession,
     this.availability,
     this.onOpenCapabilities,
+    this.savedPrompts,
   });
 
   /// Called with the trimmed request when the user sends it.
@@ -63,6 +66,9 @@ class HomeScreen extends StatefulWidget {
   /// Opens the Capabilities tab.
   final VoidCallback? onOpenCapabilities;
 
+  /// The user's saved prompts; without it there is no save button and no saved list.
+  final SavedPromptsController? savedPrompts;
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -81,6 +87,15 @@ class _HomeScreenState extends State<HomeScreen> {
     if (text.isEmpty) return;
     _controller.clear();
     widget.onSubmit(text);
+  }
+
+  Future<void> _save() async {
+    final text = _controller.text.trim();
+    final saved = widget.savedPrompts;
+    if (text.isEmpty || saved == null) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final ok = await saved.save(text);
+    messenger?.showSnackBar(SnackBar(content: Text(ok ? 'Saved.' : (saved.error ?? 'Could not save this request.'))));
   }
 
   void _useExample(String text) {
@@ -134,6 +149,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     const SizedBox(width: PaiSpacing.sm),
+                    if (widget.savedPrompts != null) ...[
+                      HudIconButton(
+                        key: const Key('home-save'),
+                        tooltip: 'Save this request',
+                        icon: Icons.bookmark_add_outlined,
+                        onPressed: _save,
+                      ),
+                      const SizedBox(width: PaiSpacing.sm),
+                    ],
                     HudIconButton(
                       key: const Key('home-send'),
                       tooltip: 'Send',
@@ -156,6 +180,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                   ],
                 ),
+                if (widget.savedPrompts != null) ...[
+                  const SizedBox(height: PaiSpacing.lg),
+                  SavedPromptsSection(controller: widget.savedPrompts!, onUse: _useExample),
+                ],
                 if (widget.availability != null) ...[
                   const SizedBox(height: PaiSpacing.lg),
                   StarterGallery(
