@@ -1,17 +1,18 @@
 """JWT authentication middleware."""
+
 from __future__ import annotations
 
 import re
 
 from fastapi import Request
 from loguru import logger
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.responses import JSONResponse, Response
 
-from pai.security.tokens.auth import decode_access_token
-from pai.security.tokens.login_revocation import login_token_is_current
-from pai.security.tokens.device_scope import decode_device_token, device_path_allowed, device_token_issued_at
 from pai.common.constants import API_PREFIX
+from pai.security.tokens.auth import decode_access_token
+from pai.security.tokens.device_scope import decode_device_token, device_path_allowed, device_token_issued_at
+from pai.security.tokens.login_revocation import login_token_is_current
 
 # ============================================================
 # Public paths — exact match after trailing-slash normalization
@@ -23,22 +24,22 @@ _PUBLIC_PATHS: set[str] = {
     "/redoc",
     "/openapi.json",
     "/favicon.ico",
-    "/chat",                                      # the web chat shell (no data; its API calls need a token)
+    "/chat",  # the web chat shell (no data; its API calls need a token)
     "/web-device.js",
     "/voice-prefs.js",
     "/approval-dialog.js",
-    "/site.css",                                  # shared theme of the web pages (no data)                             # static helper script of the web pages (no data)
+    "/site.css",  # shared theme of the web pages (no data)
     f"{API_PREFIX}/health",
     f"{API_PREFIX}/system/health",
-    f"{API_PREFIX}/devices/enroll",                # a managed container trades its single-use secret for a device token
+    f"{API_PREFIX}/devices/enroll",  # a managed container trades its single-use secret for a device token
     f"{API_PREFIX}/auth/register",
     f"{API_PREFIX}/auth/login",
     f"{API_PREFIX}/auth/refresh",
     f"{API_PREFIX}/auth/forgot-password",
     f"{API_PREFIX}/auth/reset-password",
-    "/settings",                                  # alias redirecting to the page below
-    f"{API_PREFIX}/account/settings",             # the Settings page shell (no data; its API calls need a token)
-    f"{API_PREFIX}/account/help",                 # the capabilities help page (static, no data)
+    "/settings",  # alias redirecting to the page below
+    f"{API_PREFIX}/account/settings",  # the Settings page shell (no data; its API calls need a token)
+    f"{API_PREFIX}/account/help",  # the capabilities help page (static, no data)
     f"{API_PREFIX}/system/admin",
     f"{API_PREFIX}/system/admin/legacy",
 }
@@ -58,9 +59,8 @@ def _normalize_path(path: str) -> str:
     return stripped or "/"
 
 
-
 class AuthMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         path = _normalize_path(request.url.path)
         method = request.method
 
@@ -75,7 +75,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         token = None
 
         if auth_header.startswith("Bearer "):
-            token = auth_header[len("Bearer "):].strip()
+            token = auth_header[len("Bearer ") :].strip()
 
         if not token:
             token = request.cookies.get("access_token")
@@ -87,7 +87,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if not token:
             logger.warning(
                 "authz: reject {} {} — missing token",
-                method, path,
+                method,
+                path,
             )
             return JSONResponse(
                 {
@@ -106,14 +107,20 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if context is not None:
                 try:
                     current = await login_token_is_current(context, user_id, token)
-                except Exception:                                 # noqa: BLE001  (never let the call through)
+                except Exception:  # noqa: BLE001  (never let the call through)
                     current = False
                 if not current:
-                    logger.warning("authz: login token for {}… refused on {} {}: password changed or account gone",
-                                   user_id[:8], method, path)
-                    return JSONResponse({"detail": "This session is no longer valid. Please sign in again.",
-                                         "code": "login_revoked"},
-                                        status_code=401, headers={"WWW-Authenticate": "Bearer"})
+                    logger.warning(
+                        "authz: login token for {}… refused on {} {}: password changed or account gone",
+                        user_id[:8],
+                        method,
+                        path,
+                    )
+                    return JSONResponse(
+                        {"detail": "This session is no longer valid. Please sign in again.", "code": "login_revoked"},
+                        status_code=401,
+                        headers={"WWW-Authenticate": "Bearer"},
+                    )
         if user_id is None:
             scoped = decode_device_token(token)
             if scoped is not None:
@@ -122,27 +129,42 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     logger.warning("authz: device token for {} refused on {} {}", scoped[1][:8], method, path)
                     return JSONResponse(
                         {"detail": "This device credential cannot call this route", "code": "device_scope"},
-                        status_code=403)
+                        status_code=403,
+                    )
                 user_id, device_scope = scoped
                 # A signed token outlives its device: refuse it once the device is deleted, is someone else's, or the
                 # token predates the deletion. Only the registration call may run for a device that does not exist yet.
                 try:
                     dm = request.app.state.context.orchestrator.device_manager
                     current = await dm.token_is_current(
-                        user_id, device_scope, device_token_issued_at(token),
-                        allow_unregistered=(method == "POST" and path == f"{API_PREFIX}/devices/register"))
-                except Exception as exc:                      # the check could not be made: never let the call through
+                        user_id,
+                        device_scope,
+                        device_token_issued_at(token),
+                        allow_unregistered=(method == "POST" and path == f"{API_PREFIX}/devices/register"),
+                    )
+                except Exception as exc:  # noqa: BLE001 - the check could not be made: never let the call through
                     logger.warning("authz: cannot verify device {} for {} {}: {}", device_scope[:8], method, path, exc)
-                    return JSONResponse({"detail": "Device credential could not be verified", "code": "device_check_unavailable"},
-                                        status_code=503)
+                    return JSONResponse(
+                        {"detail": "Device credential could not be verified", "code": "device_check_unavailable"},
+                        status_code=503,
+                    )
                 if not current:
-                    logger.warning("authz: device token for {} refused on {} {}: revoked or device gone", device_scope[:8], method, path)
-                    return JSONResponse({"detail": "This device credential is no longer valid", "code": "device_revoked"},
-                                        status_code=401, headers={"WWW-Authenticate": "Bearer"})
+                    logger.warning(
+                        "authz: device token for {} refused on {} {}: revoked or device gone",
+                        device_scope[:8],
+                        method,
+                        path,
+                    )
+                    return JSONResponse(
+                        {"detail": "This device credential is no longer valid", "code": "device_revoked"},
+                        status_code=401,
+                        headers={"WWW-Authenticate": "Bearer"},
+                    )
         if user_id is None:
             logger.warning(
                 "authz: reject {} {} — invalid or expired token",
-                method, path,
+                method,
+                path,
             )
             return JSONResponse(
                 {
@@ -155,7 +177,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         logger.debug(
             "authz: allow {} {} user={}…",
-            method, path, user_id[:8],
+            method,
+            path,
+            user_id[:8],
         )
 
         if "state" not in request.scope:
