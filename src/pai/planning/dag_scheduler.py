@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from collections import deque
 import dataclasses
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any, Callable, Deque, Dict, List, Optional
 
 from loguru import logger
 
@@ -31,6 +32,34 @@ from pai.planning.artifacts import (ALL_ENTRIES, FILE_LIST_REFS_KEY, FILE_REFS_K
                                     listing_entry_handle, listing_entry_handles, LIST_PRODUCERS)
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_untrusted, tainted_inputs
 from pai.planning.references import RefError, find_refs, hide_referenced, ref_denied, resolve_parameters, server_file_to_transfer, EXPECTED_TYPES_KEY
+
+
+class _UserSlot:
+    """One user's step slots, shared by all their runs. An async context manager; it removes itself from the scheduler
+    when nobody holds or waits for it, so the map does not grow with every user that ever ran something."""
+
+    def __init__(self, limit: int, forget: Callable[[], Any]) -> None:
+        self._sem = asyncio.Semaphore(limit)
+        self._forget = forget
+        self._users = 0                    # holding + waiting
+
+    async def __aenter__(self) -> "_UserSlot":
+        self._users += 1
+        try:
+            await self._sem.acquire()
+        except BaseException:              # cancelled while waiting for a turn
+            self._leave()
+            raise
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        self._sem.release()
+        self._leave()
+
+    def _leave(self) -> None:
+        self._users -= 1
+        if self._users == 0:
+            self._forget()
 
 
 @dataclass
@@ -117,10 +146,16 @@ class DAGScheduler(Lifecycle):
         max_concurrency: int = 4,
         history_size: int = 200,
         history_store: Any = None,
+        max_steps_per_user: int = 0,
     ):
         self.task_manager = task_manager
         self._event_bus = event_bus
         self.max_concurrency = max_concurrency
+        # Steps one USER may have running at once across ALL their runs (chat, schedules, agents). 0 = no limit.
+        # ``max_concurrency`` caps one run; several runs of one user could still pile any number of steps onto the
+        # devices and the model. A step over the cap waits its turn, first come first served.
+        self.max_steps_per_user = max(0, int(max_steps_per_user))
+        self._user_slots: Dict[str, "_UserSlot"] = {}
         self._runs: Dict[str, _DagRun] = {}     # request_id -> live run
         # Finished runs for the admin DAG view. Bounded: the oldest are dropped.
         self._history: Deque[DagSnapshot] = deque(maxlen=max(1, history_size))
@@ -252,7 +287,7 @@ class DAGScheduler(Lifecycle):
 
             async def run_one(task_spec: TaskSpec) -> TaskResult | None:
                 task_id = task_spec.id
-                async with semaphore:
+                async with semaphore, self._user_slot(context.user_id):
                     async with tracer.span(
                         f"dag.task:{task_spec.capability}",
                         task_id=task_id,
@@ -775,6 +810,15 @@ class DAGScheduler(Lifecycle):
         finished = [s for s in finished if s.status != DagRunStatus.RUNNING]
         finished.sort(key=lambda s: s.finished_at or s.started_at, reverse=True)
         return live + finished[: max(0, limit)]
+
+    def _user_slot(self, user_id: Optional[str]) -> "_UserSlot | contextlib.AbstractAsyncContextManager":
+        """The per-user step slot (a no-op when no cap is set or the run has no user: system work is never limited)."""
+        if not self.max_steps_per_user or not user_id:
+            return contextlib.nullcontext()
+        slot = self._user_slots.get(user_id)
+        if slot is None:
+            slot = self._user_slots[user_id] = _UserSlot(self.max_steps_per_user, lambda: self._user_slots.pop(user_id, None))
+        return slot
 
     def active_run_count(self) -> int:
         return len(self._runs)

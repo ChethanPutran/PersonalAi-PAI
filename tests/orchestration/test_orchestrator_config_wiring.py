@@ -19,8 +19,9 @@ KNOWN_UNUSED = {
     "enable_reflection",
     "task_reference_file_staging",  # read by app_context (transfer wiring), not by the orchestrator
     "resource_routing",             # read by app_context (DeviceSelector wiring), not by the orchestrator
+    "max_parallel_steps_per_user",  # read by app_context (DAGScheduler wiring), not by the orchestrator
 }
-READ_ELSEWHERE = {"task_reference_file_staging", "resource_routing"}     # in use, just not by orchestrator.py
+READ_ELSEWHERE = {"task_reference_file_staging", "resource_routing", "max_parallel_steps_per_user"}     # in use, just not by orchestrator.py
 
 
 def test_app_context_passes_the_orchestration_config():

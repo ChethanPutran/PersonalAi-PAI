@@ -288,6 +288,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     dag_scheduler = DAGScheduler(
         task_manager=task_manager, event_bus=event_bus,
         history_size=config.admin.dag_history_size, history_store=admin_history,
+        max_steps_per_user=config.orchestration.max_parallel_steps_per_user,
     )
 
     push_service = PushService()
