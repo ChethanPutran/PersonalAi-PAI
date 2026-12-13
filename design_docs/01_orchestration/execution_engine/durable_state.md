@@ -8,9 +8,9 @@
 | Title | What survives a server restart, and what should (event log, artifacts, checkpoints, automatic resume) |
 | Module | [01 Orchestration](../README.md) |
 | Status | Proposed |
-| Implementation status | **Not Started** (design only; current behaviour read from source 2026-12-13) |
+| Implementation status | **Partly implemented**: 5.2 (persisted artifacts) built 2026-12-13; 5.1 (event log reachability) and 5.3 (auto-resume) not started |
 | Created / Updated | 2026-12-13 / 2026-12-13 |
-| Version | 0.1 |
+| Version | 0.2 |
 | Related | [plan_persistence.md](plan_persistence.md) (PAI-ORCH-020), [large_value_spilling.md](large_value_spilling.md) (PAI-ORCH-009), [task_lifecycle.md](task_lifecycle.md), [../dag_planner/staged_planning.md](../dag_planner/staged_planning.md), [../../03_device_management/remote_execution.md](../../03_device_management/remote_execution.md) |
 | Implementation references | `event_bus/task_log.py` (`InMemoryTaskEventLog`, `JetStreamTaskEventLog`, `build_task_event_log`), `config/models/task_events.py`, `server/lifespan.py` (log wiring), `transfer/artifacts.py` (`ArtifactStore.start`), `plans/resume.py`, `orchestration/orchestrator.py` (`prepare_resume`, `run_resume`, `_sweep_interrupted_plans`), `storage/repositories/plan.py` (`mark_live_interrupted`), `tasks/manager.py` (`recover_unfinished`) |
 
@@ -24,7 +24,7 @@ A restart today loses part of a running request and keeps another part, and the 
 | Each step's last completed output | Yes | `task_attempts` (read by `prepare_resume`) |
 | Tasks | Yes; unfinished ones are re-queued, a non-retryable one that reached a device is failed, never re-sent | `tasks` table, `TaskManager.recover_unfinished` |
 | Per-user task event stream (SSE replay) | **No** by default: in-memory ring buffer (`task_events.backend: memory`). `jetstream` exists and is tested but is off (`event_bus.nats_enabled: false`) | `task_log.py` |
-| Artifacts (server-produced and staged files) | **No**: `ArtifactStore.start()` deletes every `art_*` file and the index is a dict (ISS-0002) | `transfer/artifacts.py` |
+| Artifacts (server-produced and staged files) | **Yes since 2026-12-13** (sidecar metadata, TTL unchanged; ISS-0268); before it `start()` deleted every `art_*` file (ISS-0002) | `transfer/artifacts.py` |
 | Values passed between steps over 64 KiB | Never exist: `reference_too_large` (ISS-0001) | `planning/references.py` |
 | What the staged planner saw between stages, approvals, taint | No (approvals deliberately so) | in memory |
 | A resumed request | Only when the user calls `POST /plans/{id}/resume`; nothing resumes one by itself | `plans/resume.py` |
@@ -61,13 +61,15 @@ The code exists. What is missing is a way to turn it on and a statement of what 
 
 ### 5.2 Artifacts that survive a restart (settles ISS-0002, prerequisite for ISS-0001)
 
-Persist an INDEX, keep the files where they are.
-- New table `artifacts` (`id` PK, `user_id`, `name`, `size`, `sha256`, `media_type`, `expires_at`, `origin` JSON, `created_at`). The file stays at `<dir>/art_<id>` (0600). `ArtifactStore.start()` stops deleting: it loads rows whose file exists and whose `expires_at` is in the future, and removes (a) rows with a missing file and (b) files with no row or an expired row. The unit of truth is "row AND file AND not expired".
-- `add` and `create` write the row after the file is in place (file first: a crash between leaves an orphan file, which `start()` removes; the reverse would leave a row pointing at nothing). `sweep` and remove delete the row and the file.
-- The owner check, quota (20 per user), 256 KiB cap for created text and TTL are unchanged. A restart does not extend the TTL.
-- The sha256 is re-checked when a persisted artifact is first read after a start; a mismatch deletes it and answers "not found".
-- Open question: the ArtifactStore is synchronous and used from async code; the index write is a small DB call. Keep the store synchronous and have `start()` take a pre-loaded list, with writes through a thin async repository called by the two server paths that add (transfer staging, `artifact.create`). To be decided when implementing: how much of the sync API can stay.
+**Built 2026-12-13 (ISS-0268), with one change from the first proposal: a sidecar file per artifact instead of a database table.** The store is a synchronous directory of files used from async code; a table would have needed an async repository in front of a synchronous API, and the sidecar gives the same guarantees with no migration. The proposal's open question (how to split sync and async) disappears.
+
+- Each artifact `art_<id>` has a sidecar `art_<id>.json` (0600) with `v`, `id`, `user_id`, `name`, `size`, `sha256`, `media_type`, `expires_at`, `origin`. It is written atomically (temp file + rename) and only AFTER the data file is in place, so a crash between the two leaves an orphan data file (removed at start), never a sidecar pointing at nothing. If the sidecar write fails, the data file is removed and the error is raised.
+- `start()` keeps an artifact only when the sidecar parses and validates (id matches its file name, `v == 1`, user, name, media type, 64-hex checksum, size and expiry have the right types and bounds, at most 16 KiB), the data file exists, is not a symlink and has the recorded size, and `expires_at` is still in the future. Everything else under `art_*` (orphans, bad or expired sidecars, temp files) is deleted. The data path is always derived from the id; a `path` in a tampered sidecar is never used.
+- The owner check, quota (20 per user, restored artifacts count), the 256 KiB cap for created text and the TTL are unchanged. A restart does not extend the TTL (the recorded `expires_at` stands).
+- The checksum is re-verified the first time a restored artifact is read (`get`): a mismatch deletes both files and answers "not available". Artifacts created in this process are not re-hashed.
+- `remove` and `sweep` delete the sidecar with the file.
 - ISS-0001 (spill over 64 KiB) becomes implementable on top of this: a spilled value is an artifact, so it survives a restart exactly as long as the resumable plan can use it. It stays a separate change.
+- Tests: `tests/transfer/test_artifact_persistence.py`.
 
 ### 5.3 Automatic resume of interrupted plans (behind a flag)
 
@@ -99,14 +101,16 @@ Not done by design: resuming plans interrupted by anything but a server stop; re
 | Step | Task | Status |
 |---|---|---|
 | 1 | 5.1: compose profile, config documentation, health reports the active log backend, test | Not Started |
-| 2 | 5.2: `artifacts` table, `start()` reconciliation, write order, sha re-check, tests (restart keeps it, orphan removed, expired removed, owner check, quota) | Not Started |
+| 2 | 5.2: sidecar metadata, `start()` reconciliation, write order, checksum re-check, tests | Done 2026-12-13 |
 | 3 | 5.3: config fields, eligibility function (pure, unit tested), startup pass, notification, audit origin | Not Started |
 | 4 | Integration test: interrupt a plan, restart the app in-process, plan resumes once, an irreversible step keeps it manual | Not Started |
 | 5 | Update `plan_persistence.md` limitation 4, ISS-0002, `PROJECT_STATUS.md` | Not Started |
 
 ## 8. Implementation Status
 
-Design only. Nothing in this document is built.
+- 5.2 Persisted artifacts: **built** 2026-12-13 (`transfer/artifacts.py`, sidecar files, ISS-0268).
+- 5.1 Event log reachability: not started (only matters where NATS is run).
+- 5.3 Auto-resume: not started.
 
 ## 9. Testing and Validation
 
@@ -123,6 +127,7 @@ Per step as listed. The restart tests use the existing in-process app restart pa
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-13 | 0.2 | 5.2 built as sidecar files, not a table | ISS-0268 |
 | 2026-12-13 | 0.1 | Initial proposal | Delivery item 7 |
 
 ## 12. References
