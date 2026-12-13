@@ -38,6 +38,9 @@ def build(llm, source=None, limits=None):
 @pytest.fixture(autouse=True)
 def ws_token_is_the_user(monkeypatch):
     monkeypatch.setattr(agents_routes, "decode_access_token", lambda t: t if t != "bad" else (_ for _ in ()).throw(ValueError("bad")))
+    async def _current(context, user_id, token):                 # the stub app has no users table (F-SEC-A7 is tested elsewhere)
+        return True
+    monkeypatch.setattr(agents_routes, "login_token_is_current", _current)
 
 
 def H(user="alice"):

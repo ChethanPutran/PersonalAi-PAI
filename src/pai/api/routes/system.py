@@ -18,6 +18,7 @@ from pai.app_context import PAIAppContext, get_app_context
 from pai.plugins.manifest_info import PluginInfo
 from pai.security.audit.models import AuditEventType
 from pai.security.tokens.auth import ahash_password
+from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now
 from pai.storage.models import (
     DevicePluginModel,
     UserModel,
@@ -427,11 +428,13 @@ async def admin_update_user(
 
     if payload.password is not None:
         user.hashed_password = await ahash_password(payload.password)
+        revoke_before_now(user)              # an admin reset ends the user's sessions (F-SEC-A7)
 
     if payload.is_admin is not None:
         user.is_admin = payload.is_admin
 
     await session.commit()
+    login_guard_for(context).forget(user_id)
 
     # Invalidate per-user caches (capability map may include admin gates,
     # plugin enables, etc. — safest to always drop after any user write)
@@ -479,6 +482,7 @@ async def admin_delete_user(
     # Finally the user
     await user_repo.delete(user_id)
     await session.commit()
+    login_guard_for(context).forget(user_id)        # its tokens stop working at once (F-SEC-A7)
 
     if context.orchestrator.capability_router is not None:
         context.orchestrator.capability_router.invalidate(user_id)

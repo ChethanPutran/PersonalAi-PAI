@@ -9,6 +9,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 from pai.security.tokens.auth import decode_access_token
+from pai.security.tokens.login_revocation import login_token_is_current
 from pai.security.tokens.device_scope import decode_device_token, device_path_allowed, device_token_issued_at
 from pai.common.constants import API_PREFIX
 
@@ -99,6 +100,20 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         user_id = decode_access_token(token)
         device_scope = None
+        if user_id is not None:
+            # A signed login token outlives a password change and the account itself: refuse it then (F-SEC-A7).
+            context = getattr(request.app.state, "context", None)
+            if context is not None:
+                try:
+                    current = await login_token_is_current(context, user_id, token)
+                except Exception:                                 # noqa: BLE001  (never let the call through)
+                    current = False
+                if not current:
+                    logger.warning("authz: login token for {}… refused on {} {}: password changed or account gone",
+                                   user_id[:8], method, path)
+                    return JSONResponse({"detail": "This session is no longer valid. Please sign in again.",
+                                         "code": "login_revoked"},
+                                        status_code=401, headers={"WWW-Authenticate": "Bearer"})
         if user_id is None:
             scoped = decode_device_token(token)
             if scoped is not None:

@@ -22,6 +22,7 @@ from sqlalchemy import select
 from pai.llm.context_window import ContextFull, PromptTooLarge
 from pai.event_bus.events import Event
 from pai.security.tokens.auth import decode_access_token
+from pai.security.tokens.login_revocation import login_token_is_current
 from pai.storage.models import ChatSessionModel
 from pai.api.dependencies import get_current_user
 from pai.app_context import get_app_context, get_orchestrator, get_db_session
@@ -587,6 +588,8 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
         except Exception as exc:
             logger.debug("chat stream token decode failed: %s", exc)
 
+    if user_id is not None and not await login_token_is_current(websocket.app.state.context, user_id, token):
+        user_id = None                                  # password changed or account deleted since (F-SEC-A7)
     if user_id is None:
         await websocket.close(code=4401)
         return

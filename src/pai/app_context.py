@@ -84,6 +84,7 @@ class PAIAppContext:
     channels: Optional[Any] = None                 # ChannelService: live log channels, started by the user in the app (pai.channels)
     crash_reports: Optional[Any] = None            # CrashReportStore: redacted tracebacks devices upload after a crash
     notes: Optional[Any] = None                    # NoteStore: the user's notes, read-only through GET /notes (pai.notes)
+    login_guard: Optional[Any] = None              # pai.security.tokens.login_revocation.LoginTokenGuard (created on first use)
     device_resources: Optional[Any] = None         # DeviceResourceService: CPU/memory/battery/network figures devices report (pai.devices.resources)
     session_summarizer: Optional[Any] = None       # SessionSummarizer: rolling per-chat summary of older turns (pai.memory.summary)
     watches: Optional[Any] = None                  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)

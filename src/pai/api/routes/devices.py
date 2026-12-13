@@ -817,7 +817,12 @@ async def device_websocket(websocket: WebSocket, device_id: str):
         from pai.security.tokens.auth import decode_access_token
         from pai.security.tokens.device_scope import decode_device_token, device_token_issued_at
         user_id = decode_access_token(token)
-        if user_id is None:
+        if user_id is not None:
+            from pai.security.tokens.login_revocation import login_token_is_current
+            if not await login_token_is_current(websocket.app.state.context, user_id, token):
+                logger.warning("Device WS: login token for device %s refused: password changed or account gone", device_id)
+                user_id = None
+        elif user_id is None:
             scoped = decode_device_token(token)          # a managed container: valid for its own device only
             if scoped and scoped[1] == device_id:
                 user_id = scoped[0]

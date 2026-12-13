@@ -120,6 +120,7 @@ def test_account_profile_password_and_lists(world):
     ok = client.post("/api/v1/account/password", headers=alice,
                      json={"current_password": "correct-horse-1", "new_password": "another-pass-9"})
     assert ok.status_code == 200
+    alice["Authorization"] = "Bearer " + ok.json()["access_token"]      # the old token is dead now (F-SEC-A7): keep the session
     login = client.post("/api/v1/auth/login", json={"email": "alice@example.com", "password": "another-pass-9"})
     assert login.status_code == 200
     assert client.post("/api/v1/auth/login", json={"email": "alice@example.com", "password": "correct-horse-1"}).status_code == 401

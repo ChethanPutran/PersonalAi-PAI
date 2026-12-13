@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -152,6 +153,9 @@ class UserModel(Base):
     usage_limit_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     # The user's own voice choices ({"voice": "<tts voice id>"}); NULL = the server's voice. See pai.voice.user_voice.
     voice_prefs: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    # Login tokens issued before this second (epoch) are dead: set by a password change or an admin reset
+    # (pai.security.tokens.login_revocation). NULL/0 = no revocation yet.
+    tokens_valid_after: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False,
