@@ -69,7 +69,7 @@ Implemented 2026-12-12.
 1. Plans run by `execute_action` (direct actions, agents, schedules) have no `Plan` and are not recorded.
 2. A plan is recorded when it starts executing, not when it is created: a request that fails during planning leaves no row (the chat message and trace record that).
 3. `tasks` is a snapshot of the planned steps; the live state of each step is in the `tasks` table, joined by request id and step id (`<request_id>:<step id>` idempotency key, with a stage infix for stage 2+).
-4. A plan is resumed only on request; nothing resumes one automatically at startup (a step whose outcome is unknown, such as a timeout, must not be re-run unattended). A step that was running when the server died has no completed attempt, so it runs again: for an `irreversible` capability the user is asked first like any other run.
+4. (Automatic resume is designed in [durable_state.md](durable_state.md) section 5.3, behind a flag, not built.) A plan is resumed only on request; nothing resumes one automatically at startup (a step whose outcome is unknown, such as a timeout, must not be re-run unattended). A step that was running when the server died has no completed attempt, so it runs again: for an `irreversible` capability the user is asked first like any other run.
 
 ## 11. Change History
 

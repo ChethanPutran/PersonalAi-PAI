@@ -42,9 +42,11 @@ Authorization lives in security; this module calls it.
 | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) | Plan, run, then plan the rest from the real results (`plan.continue`), tainted when untrusted | Approved | Implemented, off by default |
 | [dag_planner/replan_on_failure.md](dag_planner/replan_on_failure.md) | Replace the failed part of a plan, keep what worked (`replan_on_failure`) | Approved | Implemented, off by default |
 | [dag_planner/cancel_request.md](dag_planner/cancel_request.md) | Cancel a whole running request: pending never start, running stop, nothing further is planned | Approved | Implemented |
+| [dag_planner/resource_locking.md](dag_planner/resource_locking.md) | Order parallel steps that touch the same file (resource keys from the manifest, implicit edges) | Proposed | Not Started |
 | [skills.md](skills.md) | User- and PAI-provided skill files offered to the planner: built-in, forks, lint, selection, no authority | Proposed | Not started |
 | [execution_engine/failure_classification.md](execution_engine/failure_classification.md) | Failure class, recovery action and retry decision (`classify_failure`) | Approved | Implemented |
 | [execution_engine/plan_persistence.md](execution_engine/plan_persistence.md) | The `plans` table, interrupted-plan sweep and `GET /plans` | Approved | Implemented |
+| [execution_engine/durable_state.md](execution_engine/durable_state.md) | What survives a restart: durable event log, persisted artifacts, automatic resume | Proposed | Not Started |
 | [execution_engine/task_verification.md](execution_engine/task_verification.md) | Manifest postconditions, `sideEffects`, result checks after success | Approved | Implemented |
 | [dag_planner/task_references_design.md](dag_planner/task_references_design.md) | Long-form design of references, taint, shapes, files, `foreach`, decision record (moved from `docs/`) | Approved (phases 0-3), `foreach` Proposed | Implemented (flag off) / `foreach` Not Started |
 | [dag_planner/typed_dataflow_proposal.md](dag_planner/typed_dataflow_proposal.md) | The typed-dataflow proposal compared in ADR-0002 (moved from `docs/`) | Partially accepted | Not Started (accepted parts only) |

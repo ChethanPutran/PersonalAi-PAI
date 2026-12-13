@@ -80,3 +80,5 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-12 | 1.5 | `_validate_params` checks all six JSON types; `DAGScheduler.execute` refuses duplicate task ids | ISS-0232 |
 | 2026-12-12 | 1.6 | `DAGScheduler.execute(prior_outputs=)`: steps with a stored output are reused, not run (`DagResult.reused`), taint computed as for a step that ran | ISS-0238 |
 | 2026-12-13 | 1.7 | Per-user step cap (`orchestration.max_parallel_steps_per_user`, default 8 in config.yaml) | ISS-0260 |
+| 2026-12-13 | 1.8 | Ordering of steps that touch the same file is designed in [resource_locking.md](resource_locking.md) (PAI-ORCH-026), not built | Delivery item 8 |
+

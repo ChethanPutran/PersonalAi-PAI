@@ -52,3 +52,5 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 |---|---|---|---|
 | 2026-12-11 | 0.1 | Initial proposal | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
+| 2026-12-13 | 1.2 | The restart question (ISS-0002) is designed in [durable_state.md](durable_state.md) section 5.2: a persisted artifact index; a spill builds on it | PAI-ORCH-025 |
+

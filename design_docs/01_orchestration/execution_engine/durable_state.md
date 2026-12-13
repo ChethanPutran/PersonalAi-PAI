@@ -1,0 +1,130 @@
+# Durable State: Event Log, Artifacts, Checkpoints, Auto-Resume
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-ORCH-025 |
+| Title | What survives a server restart, and what should (event log, artifacts, checkpoints, automatic resume) |
+| Module | [01 Orchestration](../README.md) |
+| Status | Proposed |
+| Implementation status | **Not Started** (design only; current behaviour read from source 2026-12-13) |
+| Created / Updated | 2026-12-13 / 2026-12-13 |
+| Version | 0.1 |
+| Related | [plan_persistence.md](plan_persistence.md) (PAI-ORCH-020), [large_value_spilling.md](large_value_spilling.md) (PAI-ORCH-009), [task_lifecycle.md](task_lifecycle.md), [../dag_planner/staged_planning.md](../dag_planner/staged_planning.md), [../../03_device_management/remote_execution.md](../../03_device_management/remote_execution.md) |
+| Implementation references | `event_bus/task_log.py` (`InMemoryTaskEventLog`, `JetStreamTaskEventLog`, `build_task_event_log`), `config/models/task_events.py`, `server/lifespan.py` (log wiring), `transfer/artifacts.py` (`ArtifactStore.start`), `plans/resume.py`, `orchestration/orchestrator.py` (`prepare_resume`, `run_resume`, `_sweep_interrupted_plans`), `storage/repositories/plan.py` (`mark_live_interrupted`), `tasks/manager.py` (`recover_unfinished`) |
+
+## 2. Problem Statement
+
+A restart today loses part of a running request and keeps another part, and the line between them is accidental:
+
+| State | Survives a restart? | Where |
+|---|---|---|
+| Plans (steps, status, outcome) | Yes; a plan that was running becomes `interrupted` | `plans` table, `mark_live_interrupted` at startup |
+| Each step's last completed output | Yes | `task_attempts` (read by `prepare_resume`) |
+| Tasks | Yes; unfinished ones are re-queued, a non-retryable one that reached a device is failed, never re-sent | `tasks` table, `TaskManager.recover_unfinished` |
+| Per-user task event stream (SSE replay) | **No** by default: in-memory ring buffer (`task_events.backend: memory`). `jetstream` exists and is tested but is off (`event_bus.nats_enabled: false`) | `task_log.py` |
+| Artifacts (server-produced and staged files) | **No**: `ArtifactStore.start()` deletes every `art_*` file and the index is a dict (ISS-0002) | `transfer/artifacts.py` |
+| Values passed between steps over 64 KiB | Never exist: `reference_too_large` (ISS-0001) | `planning/references.py` |
+| What the staged planner saw between stages, approvals, taint | No (approvals deliberately so) | in memory |
+| A resumed request | Only when the user calls `POST /plans/{id}/resume`; nothing resumes one by itself | `plans/resume.py` |
+
+Consequences: a client that reconnects after a restart cannot replay what it missed; a file a step produced is gone although the plan that needs it is resumable; a user must notice an interrupted plan and resume it by hand.
+
+## 3. Goals and Non-Goals
+
+Goals
+1. A reconnecting client can replay missed task events after a restart where the operator runs NATS; where not, the behaviour is unchanged and says so.
+2. An artifact that a resumable plan depends on survives a restart (bounded, owner-checked, still expiring).
+3. An interrupted plan can resume on its own, only where it is safe, behind a flag, and never past a confirmation.
+
+Non-goals: a general workflow engine or checkpoints inside one device action; exactly-once execution (the device-side idempotency key and `StaleTaskWrite` remain the guard); multi-instance backends beyond what JetStream already gives; encrypting artifacts at rest (stays "use disk encryption", as today); resuming across a plugin or manifest change.
+
+## 4. Current Implementation (verified)
+
+- **Event log.** `build_task_event_log` returns `InMemoryTaskEventLog` unless `task_events.backend` is `jetstream`; if JetStream is unreachable it logs a warning and falls back to memory. `JetStreamTaskEventLog` keeps `max_msgs_per_user` (1000) for `max_age_seconds` (24 h) per subject `pai.tasks.<user_id>` and subscribes with `DeliverPolicy.NEW`; replay after a reconnect uses the client's `Last-Event-ID` (or `?after=`) on `GET /tasks/events`. `docker/docker-compose.yml` defines a `nats` service (single node, `nats_data` volume; it runs with `-js`) and `compose.yaml` / `compose.dev.yaml` have none.
+- **Artifacts.** Ids are `art_<16 hex>`, owner checked on every read, TTL 1 h, at most 20 per user, a created text artifact at most 256 KiB, files 0600 in a 0700 directory. `start()` unlinks every `art_*` file because nobody can own them after a restart.
+- **Resume.** `prepare_resume` accepts only an `interrupted` plan, claims it (`superseded`, atomic, so two resumes cannot both run), loads the stored outputs of completed steps (`latest_completed_outputs`), and `run_resume` runs only what is left through the normal path: authorization, confirmation and audit as for a new request. No approval is carried over.
+- **Tasks.** `recover_unfinished` re-queues CREATED, INITIALIZED and in-flight tasks; a paused task comes back behind the confirmation gate; a task that is not retryable and had been dispatched is failed ("Interrupted by a restart (not retryable)").
+
+## 5. Proposed Design
+
+Three independent changes. Each can ship alone; none changes what an action may do.
+
+### 5.1 Event log: make the durable backend reachable (no new code path)
+
+The code exists. What is missing is a way to turn it on and a statement of what changes.
+- Add the `nats -js` service that `docker/docker-compose.yml` already has to `compose.yaml` / `compose.dev.yaml` behind a compose profile (`durable-events`), not started by default. Document the three settings together: `event_bus.nats_enabled: true`, `event_bus.nats.url`, `task_events.backend: jetstream`.
+- `GET /system/health` (admin) reports which backend is actually active (`memory` after a fallback is the case an operator most needs to see). The fallback already logs; surface it.
+- Decide and record: DeliverPolicy `NEW` stays (replay is the client's explicit `Last-Event-ID`, not a server push).
+- Tests: `tests/task_events/test_task_events_jetstream.py` already runs against a real JetStream container and is skipped when Docker or the image is missing; add one that asserts the fallback is reported by the health route.
+
+### 5.2 Artifacts that survive a restart (settles ISS-0002, prerequisite for ISS-0001)
+
+Persist an INDEX, keep the files where they are.
+- New table `artifacts` (`id` PK, `user_id`, `name`, `size`, `sha256`, `media_type`, `expires_at`, `origin` JSON, `created_at`). The file stays at `<dir>/art_<id>` (0600). `ArtifactStore.start()` stops deleting: it loads rows whose file exists and whose `expires_at` is in the future, and removes (a) rows with a missing file and (b) files with no row or an expired row. The unit of truth is "row AND file AND not expired".
+- `add` and `create` write the row after the file is in place (file first: a crash between leaves an orphan file, which `start()` removes; the reverse would leave a row pointing at nothing). `sweep` and remove delete the row and the file.
+- The owner check, quota (20 per user), 256 KiB cap for created text and TTL are unchanged. A restart does not extend the TTL.
+- The sha256 is re-checked when a persisted artifact is first read after a start; a mismatch deletes it and answers "not found".
+- Open question: the ArtifactStore is synchronous and used from async code; the index write is a small DB call. Keep the store synchronous and have `start()` take a pre-loaded list, with writes through a thin async repository called by the two server paths that add (transfer staging, `artifact.create`). To be decided when implementing: how much of the sync API can stay.
+- ISS-0001 (spill over 64 KiB) becomes implementable on top of this: a spilled value is an artifact, so it survives a restart exactly as long as the resumable plan can use it. It stays a separate change.
+
+### 5.3 Automatic resume of interrupted plans (behind a flag)
+
+`orchestrator.auto_resume_interrupted` (default off) with `auto_resume_max_age_minutes` (default 30) and `auto_resume_max_per_start` (default 5).
+
+At startup, after `_sweep_interrupted_plans` marks plans `interrupted`, a background pass considers each interrupted plan newer than the max age and resumes it through the SAME `prepare_resume` / `spawn_resume` path as the route (claim, stored outputs, normal authorization). Eligibility is conservative and decided from stored data only:
+1. The plan has stored steps (`tasks` not empty) and an owner.
+2. No remaining (not completed) step is `irreversible` per its manifest `sideEffects` (`TaskManager.contract_for` reads it), and none was dispatched before the restart without a result (`dispatched_at` set, no stored output): it may already have run, so the user decides. `requires_confirmation` is not a reason to skip: resuming asks the user again through the normal dialog, which is the point.
+3. The request did not come from a voice origin and is not an agent's plan (agents manage their own state).
+4. The plan has been interrupted once: a plan whose resume was itself interrupted is not resumed again automatically (`version >= 3` or a `resumed` mark in `extra`), so a crash loop cannot replay a plan forever.
+5. The user is within their usage limit and the plugins it needs are still enabled; otherwise it stays `interrupted` for a manual resume with the reason in the log.
+
+An automatic resume is announced to the user (a notification through the existing `PushNotifier`: "Resumed your request after a restart: <goal>"), is audit-logged with `origin: auto_resume`, and appears in the plan timeline as a plan of kind `resume`. It never approves anything: every confirmation still waits for the person.
+
+Not done by design: resuming plans interrupted by anything but a server stop; re-sending a step whose outcome is unknown.
+
+## 6. Design Alternatives
+
+| Option | Rejected because |
+|---|---|
+| Persist the event log in PostgreSQL | A second event system next to JetStream; SSE replay needs ordered per-user streaming, which JetStream already provides |
+| Store artifact bytes in the database | Large blobs in the main DB; the file store already has permissions and a size policy |
+| Make artifacts permanent | They are scratch files with a TTL on purpose; a permanent file is a document (`document.*`) |
+| Resume every interrupted plan automatically | A step that may already have run (unknown outcome) must not be re-sent without the user; the flag plus the eligibility rules keep the user in charge |
+| Checkpoint inside a running device action | The device owns that state; the idempotency key already protects a re-send |
+
+## 7. Implementation Plan
+
+| Step | Task | Status |
+|---|---|---|
+| 1 | 5.1: compose profile, config documentation, health reports the active log backend, test | Not Started |
+| 2 | 5.2: `artifacts` table, `start()` reconciliation, write order, sha re-check, tests (restart keeps it, orphan removed, expired removed, owner check, quota) | Not Started |
+| 3 | 5.3: config fields, eligibility function (pure, unit tested), startup pass, notification, audit origin | Not Started |
+| 4 | Integration test: interrupt a plan, restart the app in-process, plan resumes once, an irreversible step keeps it manual | Not Started |
+| 5 | Update `plan_persistence.md` limitation 4, ISS-0002, `PROJECT_STATUS.md` | Not Started |
+
+## 8. Implementation Status
+
+Design only. Nothing in this document is built.
+
+## 9. Testing and Validation
+
+Per step as listed. The restart tests use the existing in-process app restart pattern (`tests/server/test_plans_api.py`, `test_a_restart_marks_plans_that_were_running_as_interrupted`). The parallel test runner is enough; JetStream tests stay skipped without a server.
+
+## 10. Known Limitations and Future Work
+
+- Without NATS the event stream stays in memory (5.1 only makes the durable option reachable).
+- A plan recorded as `tasks_truncated` cannot be resumed (existing rule).
+- Auto-resume handles a server restart only; a device that loses a task is covered by the reconnect and heartbeat reconciliation ([remote_execution.md](../../03_device_management/remote_execution.md) 5.1).
+- Approvals, taint marks and the staged planner's transient data are not persisted; a resumed request asks again and re-derives.
+
+## 11. Change History
+
+| Date | Version | Change | Reason |
+|---|---|---|---|
+| 2026-12-13 | 0.1 | Initial proposal | Delivery item 7 |
+
+## 12. References
+
+[plan_persistence.md](plan_persistence.md), [large_value_spilling.md](large_value_spilling.md), `design_docs/ISSUES.md` ISS-0001, ISS-0002.
