@@ -155,3 +155,23 @@ async def test_a_plan_that_is_not_interrupted_cannot_be_resumed(tmp_path_factory
                 await repo.set_status(p.id, status)
             r = client.post(f"/api/v1/plans/{p.id}/resume", headers=alice)
             assert r.status_code == 409 and r.json()["detail"]["code"] == "not_interrupted", status
+
+
+@pytest.mark.asyncio
+async def test_cancel_a_plan_is_owner_only_and_only_while_it_runs(tmp_path_factory):
+    app = create_application(isolated_config(tmp_path_factory.mktemp("plancancel")))
+    with TestClient(app) as client:
+        alice, bob = signup(client, "alice-c@example.com"), signup(client, "bob-c@example.com")
+        repo = app.state.context.orchestrator.plan_repo
+        live, done = _plan(), _plan("finished")
+        await repo.create(plan_row(live, goal_id="req-live", user_id=_uid(alice), session_id="s"))
+        await repo.create(plan_row(done, goal_id="req-done", user_id=_uid(alice), session_id="s"))
+        await repo.set_status(done.id, "completed", {"completed": ["task_1"], "failed": []})
+
+        assert client.post(f"/api/v1/plans/{live.id}/cancel", headers=bob).status_code == 404        # someone else's
+        assert client.post("/api/v1/plans/nope/cancel", headers=alice).status_code == 404
+        r = client.post(f"/api/v1/plans/{done.id}/cancel", headers=alice)
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "plan_not_running"
+        r = client.post(f"/api/v1/plans/{live.id}/cancel", headers=alice)                           # recorded, but no run here
+        assert r.status_code == 404 and r.json()["detail"]["code"] == "no_live_run"
+        assert client.post("/api/v1/tasks/dag/req-live/cancel", headers=alice).status_code == 404

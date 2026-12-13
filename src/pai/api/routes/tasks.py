@@ -325,6 +325,31 @@ async def cancel_dag_task(
     return DagTaskCancelResponse(request_id=request_id, task_id=spec_id, outcome=outcome)
 
 
+class RequestCancelResponse(BaseModel):
+    request_id: str
+    cancelled_pending: int = 0
+    cancelled_running: int = 0
+    not_cancellable: int = 0
+    already_finished: int = 0
+
+
+@router.post("/dag/{request_id}/cancel", response_model=RequestCancelResponse)
+async def cancel_dag_request(
+    request_id: str,
+    user_id: str = Depends(get_current_user),
+    orchestrator: TaskOrchestrator = Depends(get_orchestrator),
+) -> RequestCancelResponse:
+    """Cancel a WHOLE running request: steps not started never start, running steps are told to stop, nothing further
+    is planned. Steps that cannot be cancelled once started are counted in ``not_cancellable`` and finish."""
+    try:
+        res = await orchestrator.cancel_request(request_id, user_id=user_id)
+    except PermissionError:
+        raise HTTPException(404, "No running plan with that request id")        # someone else's: same answer as unknown
+    if res is None:
+        raise HTTPException(404, "No running plan with that request id")
+    return RequestCancelResponse(**res.model_dump())
+
+
 # ============================================================
 # HIL (Confirm / Cancel) — for tasks that require human approval
 # ============================================================

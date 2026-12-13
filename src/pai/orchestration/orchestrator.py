@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import asyncio
+import collections
 import contextlib
 import dataclasses
 import time
@@ -244,6 +245,9 @@ class TaskOrchestrator(Manager):
         self.plan_lessons = orchestrator_config.plan_lessons
         self.staged_planning = orchestrator_config.staged_planning
         self.session_runs = SessionRuns()
+        # Requests the user asked to cancel as a whole (bounded, oldest forgotten). Staged planning and replanning
+        # read it so a cancelled request is not carried on into a next stage or a replacement plan.
+        self._cancel_requested: "collections.OrderedDict[str, None]" = collections.OrderedDict()
         self.busy_session_policy = orchestrator_config.busy_session_policy
         self.busy_session_wait_seconds = orchestrator_config.busy_session_wait_seconds
         self.staged_max_stages = orchestrator_config.staged_planning_max_stages
@@ -752,8 +756,8 @@ class TaskOrchestrator(Manager):
                     reply_sink=reply_sink,
                 )
                 stage = 1
-                while self.staged_planning and should_continue(
-                        task_specs, result, stage=stage, max_stages=self.staged_max_stages):
+                while self.staged_planning and not self.is_cancel_requested(execution_context.request_id) \
+                        and should_continue(task_specs, result, stage=stage, max_stages=self.staged_max_stages):
                     stage += 1
                     plan, task_specs, result = await self._run_next_stage(
                         goal=planning_goal, planning_context=planning_context, previous=result,
@@ -840,6 +844,29 @@ class TaskOrchestrator(Manager):
     # PLAN EXECUTION
     # =============================================================
 
+    def is_cancel_requested(self, request_id: str) -> bool:
+        # getattr: an orchestrator assembled without __init__ (test doubles) has nothing cancelled.
+        return request_id in getattr(self, "_cancel_requested", ())
+
+    async def cancel_request(self, request_id: str, *, user_id: str):
+        """Cancel a whole running request: every pending step never starts, every running step is told to stop
+        (``DAGScheduler.kill_run``: pending first, so killing a running step cannot let a dependent slip in).
+
+        Returns the ``KillRunResult``, or None when no live run has that request id (finished, or never ran here).
+        Raises ``PermissionError`` for someone else's run. A step whose capability cannot be cancelled once started
+        keeps running (``not_cancellable``); it is reported, never forced. The run then ends as ``cancelled``: no next
+        stage is planned and nothing is replanned."""
+        dag = self.dag_scheduler
+        owner = dag.owner_of(request_id) if dag is not None else None
+        if owner is None:
+            return None
+        if owner != user_id:
+            raise PermissionError("not your plan")
+        self._cancel_requested[request_id] = None
+        while len(self._cancel_requested) > 1000:
+            self._cancel_requested.popitem(last=False)
+        return await dag.kill_run(request_id)
+
     async def _execute_plan(
         self,
         *,
@@ -865,6 +892,10 @@ class TaskOrchestrator(Manager):
         except Exception:
             await self._record_plan_ended(plan, "failed", None)
             raise
+        if self.is_cancel_requested(context.request_id):
+            result = {**result, "cancelled": True}
+            await self._record_plan_ended(plan, "cancelled", result)
+            return result
         await self._record_plan_ended(plan, "completed" if result.get("status") == "completed" else "failed", result)
         return result
 
@@ -1141,7 +1172,7 @@ class TaskOrchestrator(Manager):
         # ---------- Phase 1b: replace the steps that failed because of their own call (replan_on_failure) ----------
         replanned = False
         ran_specs: list[TaskSpec] = list(tool_tasks)
-        if tool_tasks and self.replan_on_failure:
+        if tool_tasks and self.replan_on_failure and not self.is_cancel_requested(context.request_id):
             for attempt in range(1, self.replan_max_attempts + 1):
                 decision = replan_decision({"results": all_results}, replans_used=attempt - 1,
                                            max_replans=self.replan_max_attempts)
