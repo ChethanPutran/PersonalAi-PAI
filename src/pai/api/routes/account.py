@@ -4,11 +4,13 @@ and the web Settings page that edits them.
 Everything here is scoped to the caller (``get_current_user``); the page itself is a static shell
 (no data) and signs in through ``/auth/login`` like any client.
 """
+
 from __future__ import annotations
 
+import contextlib
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -37,6 +39,7 @@ _LOCALE = re.compile(r"^[a-z]{2,3}(-[A-Za-z]{2,4})?$")
 # Settings page (static shell; its API calls need a bearer token)
 # ============================================================
 
+
 @router.get("/help", response_class=HTMLResponse, include_in_schema=False)
 async def help_page() -> HTMLResponse:
     """What PAI can do, with examples. Static, public information (no user data)."""
@@ -56,40 +59,42 @@ async def settings_page() -> HTMLResponse:
 # Profile
 # ============================================================
 
+
 class ProfileOut(BaseModel):
     id: str
     email: str
     is_admin: bool = False
-    display_name: Optional[str] = None
-    timezone: Optional[str] = None
-    locale: Optional[str] = None
-    created_at: Optional[str] = None
+    display_name: str | None = None
+    timezone: str | None = None
+    locale: str | None = None
+    created_at: str | None = None
 
 
 class ProfileUpdate(BaseModel):
     """Send only what changes. An empty string clears an optional field."""
-    display_name: Optional[str] = Field(default=None, max_length=80)
-    timezone: Optional[str] = Field(default=None, max_length=64)
-    locale: Optional[str] = Field(default=None, max_length=16)
+
+    display_name: str | None = Field(default=None, max_length=80)
+    timezone: str | None = Field(default=None, max_length=64)
+    locale: str | None = Field(default=None, max_length=16)
 
     @field_validator("display_name")
     @classmethod
-    def _name(cls, v: Optional[str]) -> Optional[str]:
+    def _name(cls, v: str | None) -> str | None:
         return v.strip() if v is not None else None
 
     @field_validator("timezone")
     @classmethod
-    def _tz(cls, v: Optional[str]) -> Optional[str]:
+    def _tz(cls, v: str | None) -> str | None:
         if v:
             try:
                 ZoneInfo(v)
-            except (ZoneInfoNotFoundError, ValueError, OSError):
-                raise ValueError("Unknown time zone (use a name like 'Asia/Kolkata')")
+            except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+                raise ValueError("Unknown time zone (use a name like 'Asia/Kolkata')") from exc
         return v
 
     @field_validator("locale")
     @classmethod
-    def _locale(cls, v: Optional[str]) -> Optional[str]:
+    def _locale(cls, v: str | None) -> str | None:
         if v and not _LOCALE.match(v):
             raise ValueError("Language must look like 'en' or 'en-IN'")
         return v
@@ -97,9 +102,14 @@ class ProfileUpdate(BaseModel):
 
 def _profile(user: UserModel) -> ProfileOut:
     return ProfileOut(
-        id=user.id, email=user.email, is_admin=bool(user.is_admin),
-        display_name=user.display_name, timezone=user.timezone, locale=user.locale,
-        created_at=user.created_at.isoformat() if user.created_at else None)
+        id=user.id,
+        email=user.email,
+        is_admin=bool(user.is_admin),
+        display_name=user.display_name,
+        timezone=user.timezone,
+        locale=user.locale,
+        created_at=user.created_at.isoformat() if user.created_at else None,
+    )
 
 
 async def _user(session: AsyncSession, user_id: str) -> UserModel:
@@ -110,18 +120,20 @@ async def _user(session: AsyncSession, user_id: str) -> UserModel:
 
 
 @router.get("/profile", response_model=ProfileOut)
-async def get_profile(user_id: str = Depends(get_current_user),
-                      session: AsyncSession = Depends(get_db)) -> ProfileOut:
+async def get_profile(user_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_db)) -> ProfileOut:
     return _profile(await _user(session, user_id))
 
 
 @router.patch("/profile", response_model=ProfileOut)
-async def update_profile(payload: ProfileUpdate, user_id: str = Depends(get_current_user),
-                         session: AsyncSession = Depends(get_db),
-                         context: PAIAppContext = Depends(get_app_context)) -> ProfileOut:
+async def update_profile(
+    payload: ProfileUpdate,
+    user_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    context: PAIAppContext = Depends(get_app_context),
+) -> ProfileOut:
     user = await _user(session, user_id)
     for field in payload.model_fields_set:
-        setattr(user, field, getattr(payload, field) or None)       # "" clears
+        setattr(user, field, getattr(payload, field) or None)  # "" clears
     await session.flush()
     _forget(context, user_id)
     return _profile(user)
@@ -138,16 +150,21 @@ def _forget(context: PAIAppContext, user_id: str) -> None:
 # Personalization (likes, interests, style ...: used to personalise replies)
 # ============================================================
 
+
 @router.get("/personalization", response_model=Personalization)
-async def get_personalization(user_id: str = Depends(get_current_user),
-                              session: AsyncSession = Depends(get_db)) -> Personalization:
+async def get_personalization(
+    user_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_db)
+) -> Personalization:
     return load_personalization((await _user(session, user_id)).personalization)
 
 
 @router.put("/personalization", response_model=Personalization)
-async def put_personalization(payload: Personalization, user_id: str = Depends(get_current_user),
-                              session: AsyncSession = Depends(get_db),
-                              context: PAIAppContext = Depends(get_app_context)) -> Personalization:
+async def put_personalization(
+    payload: Personalization,
+    user_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    context: PAIAppContext = Depends(get_app_context),
+) -> Personalization:
     """Replace the user's personalization. Everything is optional; an empty body clears it. The text is
     sanitised and bounded (see pai.users.profile) because it is sent to the model with every request."""
     user = await _user(session, user_id)
@@ -157,10 +174,12 @@ async def put_personalization(payload: Personalization, user_id: str = Depends(g
     return payload
 
 
-@router.delete("/personalization", status_code=204)
-async def clear_personalization(user_id: str = Depends(get_current_user),
-                                session: AsyncSession = Depends(get_db),
-                                context: PAIAppContext = Depends(get_app_context)):
+@router.delete("/personalization", status_code=204, response_model=None)
+async def clear_personalization(
+    user_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    context: PAIAppContext = Depends(get_app_context),
+) -> None:
     user = await _user(session, user_id)
     user.personalization = None
     await session.flush()
@@ -173,22 +192,23 @@ class PasswordChange(BaseModel):
 
 
 @router.post("/password")
-async def change_password(payload: PasswordChange, user_id: str = Depends(get_current_user),
-                          session: AsyncSession = Depends(get_db),
-                          context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def change_password(
+    payload: PasswordChange,
+    user_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    context: PAIAppContext = Depends(get_app_context),
+) -> dict[str, Any]:
     user = await _user(session, user_id)
     if not await averify_password(payload.current_password, user.hashed_password):
         raise HTTPException(403, "Current password is incorrect")
     if payload.new_password == payload.current_password:
         raise HTTPException(422, "Choose a password different from the current one")
     user.hashed_password = await ahash_password(payload.new_password)
-    revoke_before_now(user)                  # every login token issued before now dies (F-SEC-A7)
-    await session.commit()                   # committed BEFORE the cache is dropped, or a lookup in between re-caches the old value
+    revoke_before_now(user)  # every login token issued before now dies (F-SEC-A7)
+    await session.commit()  # committed BEFORE the cache is dropped, or a lookup in between re-caches the old value
     login_guard_for(context).forget(user_id)
-    try:                                                   # for the admin Events tab; never fails the change
+    with contextlib.suppress(Exception):  # for the admin Events tab; never fails the change
         await context.orchestrator.event_bus.publish("user.password_changed", {"user_id": user_id}, distributed=False)
-    except Exception:
-        pass
     # The caller keeps its session with this fresh token; every other session has to sign in again.
     return {"ok": True, "access_token": create_access_token(user_id)}
 
@@ -197,9 +217,11 @@ async def change_password(payload: PasswordChange, user_id: str = Depends(get_cu
 # Usage (the user's own LLM usage this month and the limit an admin set)
 # ============================================================
 
+
 @router.get("/usage")
-async def my_usage(context: PAIAppContext = Depends(get_app_context),
-                   user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+async def my_usage(
+    context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user)
+) -> dict[str, Any]:
     """This month's LLM usage for the signed-in user, and the monthly limit that applies (``limit_usd`` is null when
     there is none). Only ever the caller's own numbers."""
     guard = getattr(context.orchestrator, "usage_guard", None)
@@ -212,30 +234,38 @@ async def my_usage(context: PAIAppContext = Depends(get_app_context),
 # Devices (with the remote-access switches)
 # ============================================================
 
+
 @router.get("/devices")
-async def my_devices(context: PAIAppContext = Depends(get_app_context),
-                     user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+async def my_devices(
+    context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user)
+) -> dict[str, Any]:
     dm = context.orchestrator.device_manager
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for d in await dm.list_devices(user_id):
-        out.append({
-            "id": d.id, "name": d.name, "platform": str(getattr(d.platform, "value", d.platform)),
-            "device_type": str(getattr(d.device_type, "value", d.device_type)),
-            "architecture": str(getattr(d.architecture, "value", d.architecture)),
-            "os_version": d.os_version, "app_version": d.app_version,
-            "platform_version": d.platform_version, "runtime_version": d.runtime_version,
-            "hostname": d.hostname,
-            "registered_at": d.registered_at.isoformat() if d.registered_at else None,
-            "capability_count": len(d.capabilities or []),
-            # Live socket, or (a browser has none) heartbeats recent enough that the manager still says online.
-            "connected": bool(await dm.is_connected(d.id)) or d.status == DeviceStatus.ONLINE,
-            "last_seen": d.last_seen.isoformat() if d.last_seen else None,
-            "allow_remote_install": bool(d.allow_remote_install),
-            "allow_remote_invoke": bool(d.allow_remote_invoke),
-            "allow_log_streaming": bool(d.allow_log_streaming),
-            "allow_terminal": bool(d.allow_terminal),
-            "allow_resource_reporting": bool(d.allow_resource_reporting),
-        })
+        out.append(
+            {
+                "id": d.id,
+                "name": d.name,
+                "platform": str(getattr(d.platform, "value", d.platform)),
+                "device_type": str(getattr(d.device_type, "value", d.device_type)),
+                "architecture": str(getattr(d.architecture, "value", d.architecture)),
+                "os_version": d.os_version,
+                "app_version": d.app_version,
+                "platform_version": d.platform_version,
+                "runtime_version": d.runtime_version,
+                "hostname": d.hostname,
+                "registered_at": d.registered_at.isoformat() if d.registered_at else None,
+                "capability_count": len(d.capabilities or []),
+                # Live socket, or (a browser has none) heartbeats recent enough that the manager still says online.
+                "connected": bool(await dm.is_connected(d.id)) or d.status == DeviceStatus.ONLINE,
+                "last_seen": d.last_seen.isoformat() if d.last_seen else None,
+                "allow_remote_install": bool(d.allow_remote_install),
+                "allow_remote_invoke": bool(d.allow_remote_invoke),
+                "allow_log_streaming": bool(d.allow_log_streaming),
+                "allow_terminal": bool(d.allow_terminal),
+                "allow_resource_reporting": bool(d.allow_resource_reporting),
+            }
+        )
     out.sort(key=lambda x: (not x["connected"], x["name"].lower()))
     return {"devices": out}
 
@@ -244,20 +274,28 @@ async def my_devices(context: PAIAppContext = Depends(get_app_context),
 # Plugins (which ones the user has switched on)
 # ============================================================
 
+
 @router.get("/plugins")
-async def my_plugins(context: PAIAppContext = Depends(get_app_context),
-                     user_id: str = Depends(get_current_user),
-                     session: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+async def my_plugins(
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
     pm = context.orchestrator.plugin_manager
-    enabled = {r.plugin_id: bool(r.is_enabled)
-               for r in await UserPluginRepository(session).list_for_user(user_id)}
-    plugins = [{
-        "id": p.id, "name": p.name, "description": p.description, "version": p.version,
-        "platforms": sorted(str(getattr(k, "value", k)) for k in p.platforms),
-        "requires_confirmation": bool(p.requiresConfirmation),
-        "builtin": bool(getattr(p, "builtin", False)),
-        "enabled": enabled.get(p.id, False),
-    } for p in pm.get_catalog()]
+    enabled = {r.plugin_id: bool(r.is_enabled) for r in await UserPluginRepository(session).list_for_user(user_id)}
+    plugins = [
+        {
+            "id": p.id,
+            "name": p.name,
+            "description": p.description,
+            "version": p.version,
+            "platforms": sorted(str(getattr(k, "value", k)) for k in p.platforms),
+            "requires_confirmation": bool(p.requiresConfirmation),
+            "builtin": bool(getattr(p, "builtin", False)),
+            "enabled": enabled.get(p.id, False),
+        }
+        for p in pm.get_catalog()
+    ]
     plugins.sort(key=lambda p: (p["name"].lower(), p["id"]))
     return {"plugins": plugins}
 
@@ -266,10 +304,13 @@ async def my_plugins(context: PAIAppContext = Depends(get_app_context),
 # Recent remote plugin activity
 # ============================================================
 
+
 @router.get("/activity")
-async def recent_activity(limit: int = Query(30, ge=1, le=100),
-                          context: PAIAppContext = Depends(get_app_context),
-                          user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+async def recent_activity(
+    limit: int = Query(30, ge=1, le=100),
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     """Recent plugin installs/uninstalls on the user's devices, newest first."""
     ops = context.orchestrator.plugin_manager.operations
     return {"operations": await ops.list(user_id=user_id, limit=limit)}

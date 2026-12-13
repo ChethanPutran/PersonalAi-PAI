@@ -38,72 +38,40 @@
   "arg-type": 1,
   "no-any-return": 1,
   "type-arg": 4,
-  "unused-ignore": 1,
   "var-annotated": 1
- },
- "src/pai/api/admin/static_app.py": {
-  "no-untyped-def": 1
  },
  "src/pai/api/admin/test_capabilities.py": {
   "type-arg": 6
  },
  "src/pai/api/dependencies.py": {
-  "arg-type": 1,
-  "assignment": 1,
-  "attr-defined": 1,
-  "call-arg": 1,
   "no-any-return": 2
- },
- "src/pai/api/middleware/auth.py": {
-  "no-untyped-def": 2
- },
- "src/pai/api/middleware/metrics.py": {
-  "no-untyped-def": 1
  },
  "src/pai/api/routes/account.py": {
   "arg-type": 1,
   "attr-defined": 1,
   "no-any-return": 1,
-  "no-untyped-def": 1,
   "union-attr": 1
  },
  "src/pai/api/routes/admin.py": {
   "arg-type": 3,
   "attr-defined": 1,
-  "no-any-return": 5,
-  "no-untyped-def": 1,
+  "no-any-return": 3,
   "union-attr": 1
  },
  "src/pai/api/routes/agents.py": {
   "arg-type": 2,
-  "no-any-return": 1,
-  "no-untyped-call": 1,
-  "no-untyped-def": 1
+  "no-any-return": 1
  },
  "src/pai/api/routes/audio.py": {
-  "import-not-found": 1,
-  "no-untyped-def": 1
- },
- "src/pai/api/routes/auth.py": {
-  "no-untyped-def": 1
- },
- "src/pai/api/routes/builds.py": {
-  "no-untyped-def": 2
+  "import-not-found": 1
  },
  "src/pai/api/routes/channels.py": {
-  "no-untyped-def": 1,
   "return-value": 1,
   "union-attr": 2
  },
  "src/pai/api/routes/chat.py": {
-  "arg-type": 1,
-  "no-untyped-call": 1,
-  "no-untyped-def": 8,
   "return-value": 1,
   "union-attr": 1
- },
- "src/pai/api/routes/consents.py": {
-  "no-untyped-def": 1
  },
  "src/pai/api/routes/dev_code_review.py": {
   "union-attr": 2
@@ -111,79 +79,53 @@
  "src/pai/api/routes/dev_plugins.py": {
   "import-untyped": 1,
   "no-any-return": 1,
-  "no-untyped-def": 1,
-  "type-arg": 15,
+  "type-arg": 1,
   "union-attr": 1
  },
  "src/pai/api/routes/devices.py": {
-  "attr-defined": 10,
-  "no-untyped-def": 12,
+  "attr-defined": 8,
   "union-attr": 4
  },
  "src/pai/api/routes/documents.py": {
-  "no-any-return": 1,
-  "no-untyped-def": 12
+  "no-any-return": 1
  },
  "src/pai/api/routes/files.py": {
   "attr-defined": 2,
-  "import-untyped": 1,
-  "no-untyped-def": 7
+  "import-untyped": 1
  },
  "src/pai/api/routes/metrics.py": {
-  "import-not-found": 1,
-  "no-untyped-def": 1
+  "import-not-found": 1
  },
  "src/pai/api/routes/notes.py": {
-  "no-any-return": 3,
-  "no-untyped-def": 2
+  "no-any-return": 3
  },
  "src/pai/api/routes/observability.py": {
-  "no-untyped-def": 1,
   "union-attr": 3
  },
  "src/pai/api/routes/plans.py": {
-  "no-any-return": 1,
-  "no-untyped-def": 1
+  "no-any-return": 1
  },
  "src/pai/api/routes/plugins.py": {
   "arg-type": 2,
-  "no-untyped-def": 2,
   "union-attr": 15
  },
- "src/pai/api/routes/push_tokens.py": {
-  "no-untyped-def": 2
- },
  "src/pai/api/routes/schedules.py": {
-  "no-any-return": 1,
-  "no-untyped-def": 9,
-  "type-arg": 1
+  "no-any-return": 1
  },
  "src/pai/api/routes/servers.py": {
-  "no-any-return": 1,
-  "no-untyped-def": 3,
-  "return": 1,
   "union-attr": 4
  },
  "src/pai/api/routes/system.py": {
   "assignment": 1,
   "dict-item": 1,
   "no-any-return": 1,
-  "no-untyped-def": 16,
-  "type-arg": 4,
   "union-attr": 2
- },
- "src/pai/api/routes/tasks.py": {
-  "assignment": 1,
-  "no-untyped-call": 2,
-  "no-untyped-def": 2
  },
  "src/pai/api/routes/terminal.py": {
   "no-any-return": 1,
-  "no-untyped-def": 1,
   "union-attr": 5
  },
  "src/pai/api/routes/transfers.py": {
-  "no-untyped-def": 6,
   "return-value": 1
  },
  "src/pai/api/routes/updates.py": {
@@ -191,17 +133,13 @@
   "no-any-return": 1
  },
  "src/pai/api/routes/voice.py": {
-  "no-any-return": 1,
-  "no-untyped-def": 4,
-  "type-arg": 4,
   "union-attr": 10
  },
  "src/pai/api/routes/watches.py": {
-  "no-any-return": 4,
-  "no-untyped-def": 1
+  "no-any-return": 4
  },
  "src/pai/app_context.py": {
-  "assignment": 3,
+  "assignment": 2,
   "attr-defined": 5,
   "no-any-return": 1
  },
@@ -265,57 +203,20 @@
  "src/pai/devices/resources.py": {
   "index": 2
  },
- "src/pai/documents/ai_tools.py": {
-  "attr-defined": 1,
-  "no-untyped-call": 17,
-  "no-untyped-def": 16
- },
- "src/pai/documents/builtins.py": {
-  "arg-type": 1,
-  "no-untyped-def": 2
- },
  "src/pai/documents/formats.py": {
-  "attr-defined": 3,
-  "import-not-found": 2,
-  "no-untyped-call": 13,
-  "no-untyped-def": 28,
-  "var-annotated": 1
- },
- "src/pai/documents/index.py": {
-  "arg-type": 1,
-  "no-any-return": 2
+  "import-not-found": 2
  },
  "src/pai/documents/ocr.py": {
-  "attr-defined": 2,
-  "import-not-found": 1,
-  "no-untyped-def": 2
- },
- "src/pai/documents/service.py": {
-  "no-any-return": 1
+  "import-not-found": 1
  },
  "src/pai/documents/sheet_write.py": {
-  "import-untyped": 2,
-  "no-untyped-call": 2,
-  "no-untyped-def": 1
- },
- "src/pai/documents/structure.py": {
-  "no-any-return": 1
+  "import-untyped": 2
  },
  "src/pai/documents/tables.py": {
-  "arg-type": 3,
-  "assignment": 1,
-  "call-overload": 1,
-  "import-untyped": 1,
-  "index": 4,
-  "type-arg": 1
- },
- "src/pai/documents/tools.py": {
-  "no-untyped-call": 21,
-  "no-untyped-def": 25
+  "import-untyped": 1
  },
  "src/pai/documents/uploads.py": {
-  "import-not-found": 1,
-  "no-untyped-def": 2
+  "import-not-found": 1
  },
  "src/pai/event_bus/bus.py": {
   "unreachable": 1
@@ -333,37 +234,12 @@
   "no-any-return": 2,
   "override": 1
  },
- "src/pai/llm/breakdown.py": {
-  "type-arg": 1
- },
- "src/pai/llm/cost.py": {
-  "arg-type": 1,
-  "index": 1,
-  "union-attr": 1
- },
- "src/pai/llm/limits.py": {
-  "arg-type": 1,
-  "no-any-return": 1
- },
- "src/pai/llm/provider.py": {
-  "assignment": 4,
-  "no-untyped-call": 8,
-  "no-untyped-def": 6,
-  "return-value": 1,
-  "unreachable": 4,
-  "unused-ignore": 3
- },
  "src/pai/llm/router.py": {
-  "arg-type": 4,
+  "arg-type": 2,
   "assignment": 2,
-  "misc": 1,
   "no-any-return": 1,
-  "no-untyped-call": 2,
-  "no-untyped-def": 10,
-  "type-arg": 3,
   "type-var": 1,
-  "unreachable": 1,
-  "untyped-decorator": 3
+  "unreachable": 1
  },
  "src/pai/managed_servers/service.py": {
   "arg-type": 4,
@@ -376,49 +252,14 @@
   "union-attr": 3,
   "var-annotated": 1
  },
- "src/pai/memory/episodic.py": {
-  "arg-type": 3,
-  "index": 1,
-  "type-arg": 1,
-  "union-attr": 2
- },
  "src/pai/memory/knowledge_graph.py": {
-  "arg-type": 2,
-  "assignment": 1,
-  "attr-defined": 5,
-  "unreachable": 1
- },
- "src/pai/memory/long_term.py": {
-  "arg-type": 4,
-  "index": 1,
-  "type-arg": 2,
-  "union-attr": 5
+  "arg-type": 2
  },
  "src/pai/memory/manager.py": {
-  "arg-type": 2,
-  "assignment": 2,
-  "attr-defined": 1,
-  "unreachable": 1
- },
- "src/pai/memory/recall_models.py": {
-  "type-arg": 1
- },
- "src/pai/memory/safety/guard.py": {
-  "type-arg": 1
- },
- "src/pai/memory/safety/scanner.py": {
-  "type-arg": 1
- },
- "src/pai/memory/summary.py": {
-  "no-any-return": 1
- },
- "src/pai/memory/utils.py": {
-  "arg-type": 1
+  "arg-type": 2
  },
  "src/pai/memory/vector_store.py": {
-  "assignment": 1,
-  "attr-defined": 5,
-  "unreachable": 11
+  "unreachable": 1
  },
  "src/pai/models/event.py": {
   "misc": 1,
@@ -455,71 +296,30 @@
  "src/pai/observability/views.py": {
   "arg-type": 1
  },
- "src/pai/orchestration/builtin_metadata.py": {
-  "type-arg": 2
- },
- "src/pai/orchestration/builtins/assist.py": {
-  "no-any-return": 1,
-  "no-untyped-call": 10,
-  "no-untyped-def": 21
- },
- "src/pai/orchestration/builtins/calc.py": {
-  "dict-item": 1,
-  "operator": 1
- },
- "src/pai/orchestration/builtins/devices.py": {
-  "no-untyped-def": 3
- },
- "src/pai/orchestration/builtins/schedule.py": {
-  "no-untyped-call": 2,
-  "no-untyped-def": 9
- },
- "src/pai/orchestration/builtins/tasks.py": {
-  "no-untyped-def": 5
- },
  "src/pai/orchestration/capability_resolver.py": {
   "arg-type": 1
  },
  "src/pai/orchestration/capability_router.py": {
   "assignment": 1,
   "attr-defined": 1,
-  "no-any-return": 1,
-  "no-untyped-def": 1,
-  "type-arg": 2
- },
- "src/pai/orchestration/commands.py": {
-  "no-untyped-def": 6,
-  "type-arg": 1
- },
- "src/pai/orchestration/device_selector.py": {
-  "no-untyped-def": 1,
-  "unreachable": 1
+  "no-any-return": 1
  },
  "src/pai/orchestration/execution_context.py": {
   "arg-type": 4,
   "assignment": 1,
   "index": 1,
   "no-any-return": 1,
-  "no-untyped-call": 2,
-  "no-untyped-def": 1,
   "override": 1,
   "unreachable": 1
- },
- "src/pai/orchestration/idempotency.py": {
-  "type-arg": 1
  },
  "src/pai/orchestration/orchestrator.py": {
   "assignment": 1,
   "misc": 1,
   "no-any-return": 2,
-  "no-untyped-def": 3,
-  "type-arg": 14,
-  "union-attr": 3,
-  "unreachable": 3
+  "union-attr": 3
  },
  "src/pai/orchestration/resource_scoring.py": {
   "index": 5,
-  "type-arg": 2,
   "union-attr": 5
  },
  "src/pai/orchestration/slash_commands.py": {
@@ -527,52 +327,29 @@
   "assignment": 1,
   "union-attr": 2
  },
- "src/pai/orchestration/status_bridge.py": {
-  "no-untyped-def": 1
- },
- "src/pai/planning/artifacts.py": {
-  "type-arg": 4
- },
  "src/pai/planning/coverage.py": {
   "arg-type": 1,
-  "type-arg": 5,
   "union-attr": 1
  },
  "src/pai/planning/dag_scheduler.py": {
   "arg-type": 4,
   "assignment": 2,
   "attr-defined": 3,
-  "index": 2,
-  "no-any-return": 1,
-  "no-untyped-call": 2,
-  "no-untyped-def": 4,
-  "type-arg": 9
- },
- "src/pai/planning/device_hint.py": {
-  "type-arg": 1
+  "index": 2
  },
  "src/pai/planning/goal_decomposer.py": {
   "arg-type": 4,
   "index": 1,
   "misc": 1,
-  "type-arg": 9,
   "union-attr": 8
  },
  "src/pai/planning/models.py": {
   "attr-defined": 1,
   "unreachable": 1
  },
- "src/pai/planning/output_shapes.py": {
-  "no-untyped-def": 1
- },
  "src/pai/planning/plan_verifier.py": {
   "arg-type": 1,
   "unreachable": 1
- },
- "src/pai/planning/planner.py": {
-  "no-any-return": 1,
-  "no-untyped-def": 3,
-  "type-arg": 1
  },
  "src/pai/planning/stage_refs.py": {
   "unreachable": 1
@@ -580,17 +357,7 @@
  "src/pai/plugins/manager.py": {
   "arg-type": 1,
   "misc": 1,
-  "no-untyped-def": 17,
-  "type-arg": 7,
   "unreachable": 3
- },
- "src/pai/plugins/manifest.py": {
-  "name-defined": 20,
-  "untyped-decorator": 1
- },
- "src/pai/plugins/manifest_info.py": {
-  "name-defined": 1,
-  "type-arg": 1
  },
  "src/pai/plugins/manifest_install.py": {
   "import-untyped": 1
@@ -599,19 +366,11 @@
   "comparison-overlap": 1
  },
  "src/pai/plugins/operations.py": {
-  "misc": 1,
-  "no-any-return": 7,
-  "no-untyped-call": 11,
-  "no-untyped-def": 13,
   "operator": 2,
-  "type-arg": 2,
   "union-attr": 2
  },
  "src/pai/plugins/registry.py": {
   "unreachable": 3
- },
- "src/pai/plugins/release.py": {
-  "type-arg": 2
  },
  "src/pai/plugins/store.py": {
   "attr-defined": 4,
@@ -621,10 +380,6 @@
  "src/pai/plugins/updates.py": {
   "arg-type": 6,
   "union-attr": 3
- },
- "src/pai/plugins/versioning.py": {
-  "type-arg": 1,
-  "type-var": 1
  },
  "src/pai/prompts/registry.py": {
   "import-untyped": 1
@@ -642,151 +397,15 @@
   "import-untyped": 1,
   "unused-ignore": 1
  },
- "src/pai/security/audit/logger.py": {
-  "arg-type": 7,
-  "no-untyped-def": 3,
-  "type-arg": 1
- },
- "src/pai/security/audit/repository.py": {
-  "no-untyped-def": 2,
-  "var-annotated": 1
- },
- "src/pai/security/authorization/evaluator.py": {
-  "no-untyped-def": 2
- },
- "src/pai/security/authorization/manager.py": {
-  "no-any-return": 3,
-  "no-untyped-def": 1
- },
- "src/pai/security/consent/binding.py": {
-  "type-arg": 1
- },
- "src/pai/security/consent/limits.py": {
-  "arg-type": 1
- },
- "src/pai/security/consent/manager.py": {
-  "no-untyped-call": 1,
-  "no-untyped-def": 7
- },
  "src/pai/security/consent/models.py": {
-  "no-untyped-def": 2,
-  "operator": 1,
-  "type-arg": 1,
   "unreachable": 1
- },
- "src/pai/security/consent/repository.py": {
-  "arg-type": 2,
-  "no-untyped-call": 9,
-  "no-untyped-def": 24,
-  "return-value": 3,
-  "type-arg": 1
- },
- "src/pai/security/consent/validator.py": {
-  "no-untyped-def": 1
- },
- "src/pai/security/guards/llm_guard.py": {
-  "no-untyped-def": 9,
-  "type-arg": 4
- },
- "src/pai/security/guards/plugin_guard.py": {
-  "no-untyped-def": 3,
-  "type-arg": 1
  },
  "src/pai/security/manager.py": {
   "arg-type": 3,
-  "no-any-return": 5,
-  "no-untyped-call": 12,
-  "no-untyped-def": 4,
-  "type-arg": 5,
   "unreachable": 4
- },
- "src/pai/security/permissions/grant.py": {
-  "no-untyped-def": 1
- },
- "src/pai/security/permissions/registry.py": {
-  "no-untyped-call": 1,
-  "no-untyped-def": 4
- },
- "src/pai/security/permissions/validator.py": {
-  "no-untyped-def": 2
- },
- "src/pai/security/policies/builtin/approval_policy.py": {
-  "no-untyped-def": 2,
-  "override": 1,
-  "type-arg": 1
- },
- "src/pai/security/policies/builtin/default_deny.py": {
-  "no-untyped-call": 1,
-  "no-untyped-def": 1
- },
- "src/pai/security/policies/builtin/origin_policy.py": {
-  "no-untyped-def": 2
- },
- "src/pai/security/policies/builtin/risk_policy.py": {
-  "no-untyped-def": 2
- },
- "src/pai/security/policies/builtin/role_policy.py": {
-  "no-untyped-def": 1,
-  "override": 1
- },
- "src/pai/security/policies/builtin/system_restrictions.py": {
-  "no-untyped-def": 2,
-  "type-arg": 1
- },
- "src/pai/security/policies/combining.py": {
-  "no-untyped-def": 1
- },
- "src/pai/security/policies/evaluator.py": {
-  "no-untyped-def": 2
- },
- "src/pai/security/policies/models.py": {
-  "no-untyped-def": 1
- },
- "src/pai/security/policies/repository.py": {
-  "no-untyped-call": 5,
-  "no-untyped-def": 4
- },
- "src/pai/security/policies/rules.py": {
-  "no-untyped-call": 1,
-  "no-untyped-def": 2,
-  "override": 1
- },
- "src/pai/security/risk/classifier.py": {
-  "no-untyped-def": 2
- },
- "src/pai/security/risk/registry.py": {
-  "no-untyped-def": 3
- },
- "src/pai/security/scopes/device.py": {
-  "no-untyped-def": 1
- },
- "src/pai/security/scopes/evaluator.py": {
-  "attr-defined": 1,
-  "no-untyped-def": 1,
-  "type-arg": 1
- },
- "src/pai/security/scopes/filesystem.py": {
-  "no-untyped-def": 3,
-  "union-attr": 3
- },
- "src/pai/security/scopes/generic.py": {
-  "no-untyped-def": 1
- },
- "src/pai/security/scopes/network.py": {
-  "no-untyped-def": 1
  },
  "src/pai/security/tokens/auth.py": {
   "unreachable": 1
- },
- "src/pai/security/tokens/device_revocation.py": {
-  "assignment": 1,
-  "unreachable": 2
- },
- "src/pai/security/tokens/issuer.py": {
-  "no-untyped-def": 3
- },
- "src/pai/security/tokens/validator.py": {
-  "no-untyped-def": 2
  },
  "src/pai/server/application.py": {
   "arg-type": 1
@@ -796,52 +415,8 @@
   "attr-defined": 2,
   "union-attr": 16
  },
- "src/pai/storage/database.py": {
-  "attr-defined": 3,
-  "no-untyped-def": 1,
-  "type-arg": 3
- },
- "src/pai/storage/migrations.py": {
-  "misc": 1,
-  "type-arg": 1
- },
- "src/pai/storage/models.py": {
-  "type-arg": 20
- },
- "src/pai/storage/repositories/chat.py": {
-  "no-untyped-call": 3,
-  "no-untyped-def": 3
- },
- "src/pai/storage/repositories/device.py": {
-  "attr-defined": 4,
-  "no-any-return": 1,
-  "type-arg": 1
- },
- "src/pai/storage/repositories/device_plugin.py": {
-  "assignment": 1,
-  "attr-defined": 1,
-  "no-any-return": 1,
-  "type-arg": 4,
-  "unreachable": 1
- },
- "src/pai/storage/repositories/plan.py": {
-  "type-arg": 2
- },
- "src/pai/storage/repositories/plugin.py": {
-  "attr-defined": 1,
-  "no-any-return": 1
- },
  "src/pai/storage/repositories/task.py": {
-  "attr-defined": 3,
-  "no-any-return": 1,
-  "type-arg": 1
- },
- "src/pai/storage/repositories/task_attempt.py": {
-  "type-arg": 1
- },
- "src/pai/storage/sqlite_to_postgres.py": {
-  "no-untyped-def": 2,
-  "type-arg": 2
+  "attr-defined": 1
  },
  "src/pai/tasks/manager.py": {
   "arg-type": 12,

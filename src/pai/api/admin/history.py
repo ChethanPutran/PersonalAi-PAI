@@ -9,25 +9,40 @@ restart - showed nothing. This keeps append-only JSONL files, one per UTC day, u
 Files older than `retention_days` (the task cleanup window) are deleted by `prune()`. Writes never raise
 into the caller: history is a convenience and must not break a run.
 """
+
 from __future__ import annotations
 
 import json
 import threading
 import time
 from collections import deque
-from datetime import datetime, timedelta, timezone
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Deque, Dict, Iterator, List, Optional
+from typing import Any
 
 from loguru import logger
 
 # Fields kept when an event payload is too big to store whole (identify the event, drop the bulk).
-_KEEP = ("id", "request_id", "task_id", "session_id", "user_id", "name", "capability", "status", "kind", "error",
-         "type", "device_id", "executor_id")
+_KEEP = (
+    "id",
+    "request_id",
+    "task_id",
+    "session_id",
+    "user_id",
+    "name",
+    "capability",
+    "status",
+    "kind",
+    "error",
+    "type",
+    "device_id",
+    "executor_id",
+)
 
 
 def _day(ts: float) -> str:
-    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d")
+    return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%d")
 
 
 class AdminHistory:
@@ -40,15 +55,15 @@ class AdminHistory:
 
     # ------------------------------------------------------------------ write
 
-    def append_event(self, event: str, data: Dict[str, Any], ts: Optional[float] = None) -> None:
+    def append_event(self, event: str, data: dict[str, Any], ts: float | None = None) -> None:
         ts = ts if ts is not None else time.time()
         self._append("events", ts, {"ts": ts, "event": str(event), "data": self._bounded(data)})
 
-    def append_dag(self, snapshot: Dict[str, Any], ts: Optional[float] = None) -> None:
+    def append_dag(self, snapshot: dict[str, Any], ts: float | None = None) -> None:
         ts = ts if ts is not None else time.time()
         self._append("dags", ts, snapshot)
 
-    def _bounded(self, data: Dict[str, Any]) -> Dict[str, Any]:
+    def _bounded(self, data: dict[str, Any]) -> dict[str, Any]:
         try:
             if len(json.dumps(data, default=str)) <= self.max_event_bytes:
                 return json.loads(json.dumps(data, default=str))
@@ -58,7 +73,7 @@ class AdminHistory:
         kept["_truncated"] = True
         return kept
 
-    def _append(self, kind: str, ts: float, record: Dict[str, Any]) -> None:
+    def _append(self, kind: str, ts: float, record: dict[str, Any]) -> None:
         if self._failed:
             return
         line = json.dumps(record, default=str, separators=(",", ":"))
@@ -67,25 +82,25 @@ class AdminHistory:
                 self.dir.mkdir(parents=True, exist_ok=True)
                 with (self.dir / f"{kind}-{_day(ts)}.jsonl").open("a", encoding="utf-8") as f:
                     f.write(line + "\n")
-        except OSError as exc:                     # never break a run because history cannot be written
+        except OSError as exc:  # never break a run because history cannot be written
             self._failed = True
             logger.warning("admin history {} is not writable ({}); history will not be kept", self.dir, exc)
 
     # ------------------------------------------------------------------- read
 
-    def cutoff(self, days: Optional[float] = None, *, now: Optional[float] = None) -> float:
+    def cutoff(self, days: float | None = None, *, now: float | None = None) -> float:
         """Oldest timestamp that is still within retention (and within `days`, if smaller)."""
         span = min(float(days), self.retention_days) if days else float(self.retention_days)
         return (now if now is not None else time.time()) - span * 86400
 
-    def _files(self, kind: str, since: float) -> List[Path]:
+    def _files(self, kind: str, since: float) -> list[Path]:
         """Files for `kind` that can hold records >= since, oldest first."""
         if not self.dir.exists():
             return []
         first = _day(since)
-        return sorted(p for p in self.dir.glob(f"{kind}-*.jsonl") if p.stem[len(kind) + 1:] >= first)
+        return sorted(p for p in self.dir.glob(f"{kind}-*.jsonl") if p.stem[len(kind) + 1 :] >= first)
 
-    def _lines(self, kind: str, since: float) -> Iterator[Dict[str, Any]]:
+    def _lines(self, kind: str, since: float) -> Iterator[dict[str, Any]]:
         for path in self._files(kind, since):
             try:
                 with path.open(encoding="utf-8") as f:
@@ -93,16 +108,24 @@ class AdminHistory:
                         try:
                             yield json.loads(raw)
                         except ValueError:
-                            continue                # a half-written last line must not hide the rest
+                            continue  # a half-written last line must not hide the rest
             except OSError:
                 continue
 
-    def read_events(self, *, days: Optional[float] = None, since: Optional[float] = None, until: Optional[float] = None,
-                    text: str = "", limit: int = 500, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    def read_events(
+        self,
+        *,
+        days: float | None = None,
+        since: float | None = None,
+        until: float | None = None,
+        text: str = "",
+        limit: int = 500,
+        now: float | None = None,
+    ) -> list[dict[str, Any]]:
         """The newest `limit` events in the window, oldest first (the order the live log shows them)."""
         lo = max(since or 0.0, self.cutoff(days, now=now))
         needle = text.strip().lower()
-        out: Deque[Dict[str, Any]] = deque(maxlen=max(1, limit))
+        out: deque[dict[str, Any]] = deque(maxlen=max(1, limit))
         for rec in self._lines("events", lo):
             ts = rec.get("ts")
             if not isinstance(ts, (int, float)) or ts < lo or (until is not None and ts > until):
@@ -112,10 +135,12 @@ class AdminHistory:
             out.append(rec)
         return list(out)
 
-    def read_dags(self, *, days: Optional[float] = None, limit: int = 500, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    def read_dags(
+        self, *, days: float | None = None, limit: int = 500, now: float | None = None
+    ) -> list[dict[str, Any]]:
         """Finished DAG runs within the window, newest first; one entry per request_id (the last line wins)."""
         lo = self.cutoff(days, now=now)
-        latest: Dict[str, Dict[str, Any]] = {}
+        latest: dict[str, dict[str, Any]] = {}
         for rec in self._lines("dags", lo):
             rid, finished = rec.get("request_id"), self._finished_ts(rec)
             if rid and finished is not None and finished >= lo:
@@ -123,7 +148,7 @@ class AdminHistory:
         runs = sorted(latest.values(), key=lambda r: self._finished_ts(r) or 0, reverse=True)
         return runs[: max(0, limit)]
 
-    def get_dag(self, request_id: str, *, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    def get_dag(self, request_id: str, *, now: float | None = None) -> dict[str, Any] | None:
         found = None
         for rec in self._lines("dags", self.cutoff(now=now)):
             if rec.get("request_id") == request_id:
@@ -131,7 +156,7 @@ class AdminHistory:
         return found
 
     @staticmethod
-    def _finished_ts(rec: Dict[str, Any]) -> Optional[float]:
+    def _finished_ts(rec: dict[str, Any]) -> float | None:
         raw = rec.get("finished_at") or rec.get("started_at")
         try:
             return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).timestamp()
@@ -140,7 +165,7 @@ class AdminHistory:
 
     # ------------------------------------------------------------ retention
 
-    def prune(self, *, now: Optional[float] = None) -> int:
+    def prune(self, *, now: float | None = None) -> int:
         """Delete day files that are entirely older than the retention window. Returns files removed."""
         if not self.dir.exists():
             return 0
@@ -156,8 +181,13 @@ class AdminHistory:
                     logger.warning("could not remove old admin history {}: {}", path, exc)
         return removed
 
-    def info(self) -> Dict[str, Any]:
+    def info(self) -> dict[str, Any]:
         files = sorted(self.dir.glob("*.jsonl")) if self.dir.exists() else []
         days = sorted({p.stem.split("-", 1)[1] for p in files})
-        return {"retention_days": self.retention_days, "directory": str(self.dir), "days_on_disk": days,
-                "oldest_day": days[0] if days else None, "writable": not self._failed}
+        return {
+            "retention_days": self.retention_days,
+            "directory": str(self.dir),
+            "days_on_disk": days,
+            "oldest_day": days[0] if days else None,
+            "writable": not self._failed,
+        }

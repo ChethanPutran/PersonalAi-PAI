@@ -9,11 +9,14 @@
 Owner only, and only with the device's ``allow_terminal`` switch on and the account password re-entered for each
 session. Not a capability: nothing here is reachable from chat, a schedule or an agent.
 """
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
-from typing import Any, Dict, Optional
+from http import HTTPStatus
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket
 from loguru import logger
@@ -29,6 +32,8 @@ from pai.storage.models import UserModel
 from pai.terminal.service import TerminalError, TerminalService
 
 router = APIRouter(prefix="/terminal", tags=["terminal"])
+
+_DETACH_TASKS: set[asyncio.Future[None]] = set()  # keeps fire-and-forget detaches alive until they finish
 
 
 def _svc(context: PAIAppContext) -> TerminalService:
@@ -46,17 +51,21 @@ class OpenBody(BaseModel):
 
 def _denied(context: PAIAppContext, user_id: str, device_id: str, reason: str) -> None:
     context.orchestrator.security_manager.audit_logger.record(
-        AuditEventType.TERMINAL_DENIED, user_id=user_id, device_id=device_id, allowed=False, reason=reason)
+        AuditEventType.TERMINAL_DENIED, user_id=user_id, device_id=device_id, allowed=False, reason=reason
+    )
 
 
 @router.post("/sessions", status_code=201)
-async def open_session(body: OpenBody, user_id: str = Depends(get_current_user),
-                       context: PAIAppContext = Depends(get_app_context),
-                       session: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+async def open_session(
+    body: OpenBody,
+    user_id: str = Depends(get_current_user),
+    context: PAIAppContext = Depends(get_app_context),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
     svc = _svc(context)
     dm = context.orchestrator.device_manager
     device = await dm.get(body.device_id)
-    if device is None or getattr(device, "user_id", None) != user_id:     # someone else's or unknown: the same answer
+    if device is None or getattr(device, "user_id", None) != user_id:  # someone else's or unknown: the same answer
         raise HTTPException(404, "Device not found")
     if not getattr(device, "allow_terminal", False):
         _denied(context, user_id, body.device_id, "terminal switch is off")
@@ -79,14 +88,18 @@ async def open_session(body: OpenBody, user_id: str = Depends(get_current_user),
 
 
 @router.get("/sessions")
-async def list_sessions(device_id: Optional[str] = None, user_id: str = Depends(get_current_user),
-                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def list_sessions(
+    device_id: str | None = None,
+    user_id: str = Depends(get_current_user),
+    context: PAIAppContext = Depends(get_app_context),
+) -> dict[str, Any]:
     return {"sessions": _svc(context).list(user_id, device_id)}
 
 
 @router.post("/sessions/{session_id}/ticket")
-async def session_ticket(session_id: str, user_id: str = Depends(get_current_user),
-                         context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def session_ticket(
+    session_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     try:
         return _svc(context).new_ticket(user_id, session_id)
     except TerminalError as exc:
@@ -94,8 +107,9 @@ async def session_ticket(session_id: str, user_id: str = Depends(get_current_use
 
 
 @router.delete("/sessions/{session_id}")
-async def close_session(session_id: str, user_id: str = Depends(get_current_user),
-                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def close_session(
+    session_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     svc = _svc(context)
     try:
         svc._owned(user_id, session_id)
@@ -106,23 +120,24 @@ async def close_session(session_id: str, user_id: str = Depends(get_current_user
 
 
 @router.websocket("/{session_id}/stream")
-async def terminal_stream(websocket: WebSocket, session_id: str,
-                          cols: int = Query(80), rows: int = Query(24)):
+async def terminal_stream(websocket: WebSocket, session_id: str, cols: int = Query(80), rows: int = Query(24)) -> None:
     await websocket.accept()
     context: PAIAppContext = websocket.app.state.context
     svc = getattr(context, "terminal", None)
     user_id = svc.redeem(websocket.query_params.get("ticket", ""), session_id) if svc is not None else None
     if user_id is None:
-        await websocket.close(code=4401)                  # nothing to learn about the session
+        await websocket.close(code=4401)  # nothing to learn about the session
         return
     try:
         sess = await svc.attach(user_id, session_id, cols, rows)
     except TerminalError as exc:
-        await websocket.close(code=4404 if exc.status == 404 else 4409, reason=str(exc)[:100])
+        await websocket.close(code=4404 if exc.status == HTTPStatus.NOT_FOUND else 4409, reason=str(exc)[:100])
         return
     except BaseException:
         # The viewer vanished while the device was being told to open: never leave a shell nobody watches.
-        asyncio.ensure_future(svc.detach(session_id))
+        detach = asyncio.ensure_future(svc.detach(session_id))
+        _DETACH_TASKS.add(detach)
+        detach.add_done_callback(_DETACH_TASKS.discard)
         raise
 
     async def writer() -> None:
@@ -148,7 +163,7 @@ async def terminal_stream(websocket: WebSocket, session_id: str,
     tasks = [asyncio.create_task(writer()), asyncio.create_task(reader())]
     try:
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-    except Exception:
+    except Exception:  # noqa: BLE001 - stream error is logged; cleanup follows
         logger.debug("terminal stream ended with an error")
     finally:
         # Started FIRST and shielded: if this handler is being cancelled (the viewer vanished), the cleanup task is
@@ -156,9 +171,7 @@ async def terminal_stream(websocket: WebSocket, session_id: str,
         cleanup = asyncio.ensure_future(svc.detach(session_id))
         for t in tasks:
             t.cancel()
-        try:
+        with contextlib.suppress(BaseException):  # cleanup is best effort, including when cancelled
             await asyncio.shield(cleanup)
             await asyncio.gather(*tasks, return_exceptions=True)
             await websocket.close()
-        except BaseException:
-            pass

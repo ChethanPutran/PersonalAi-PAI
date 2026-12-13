@@ -1,10 +1,12 @@
 """Device routes: register, list, heartbeat, and WebSocket."""
+
 from __future__ import annotations
 
 import asyncio
 import base64
 import logging
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from fastapi import (
     APIRouter,
@@ -15,31 +17,36 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from fastapi.responses import JSONResponse
-from starlette.websockets import WebSocketState
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.websockets import WebSocketState
 
-from uuid import uuid4
-
-from pai.observability import frames as frame_trace
 from pai.api.dependencies import get_current_user, get_db, get_source_device_id, user_is_admin
+from pai.app_context import PAIAppContext, get_app_context
+from pai.common.enums.device import DeviceMessageType
 from pai.common.enums.permission import Origin
+from pai.devices.manager import DeviceManager
+from pai.devices.models import (
+    DeviceFrame,
+    DeviceRegistration,
+    DeviceRegistrationResponse,
+    DeviceStatus,
+)
+from pai.devices.websocket import WebSocketDeviceConnection
+from pai.observability import frames as frame_trace
 from pai.orchestration.capability_router import CapabilityNotAvailable
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.models import TaskSpec
 from pai.security.audit.models import AuditEventType
 from pai.security.consent.models import ConfirmationInfo
 from pai.tasks.models import TaskStatus
-from pai.app_context import get_app_context, PAIAppContext
-from pai.common.enums.device import DeviceArchitecture, DeviceMessageType
-from pai.devices.manager import DeviceManager
-from pai.devices.models import DeviceFrame, DeviceInfo, DevicePlatform, DeviceRegistration, DeviceRegistrationInfo, DeviceRegistrationResponse, DeviceStatus, DeviceType
-from pai.devices.websocket import WebSocketDeviceConnection
-from pydantic import BaseModel
-from fastapi import Body
+
+if TYPE_CHECKING:
+    pass
 
 router = APIRouter(prefix="/devices", tags=["devices"])
+
+_DEVICE_NAME_MAX_CHARS = 80
 logger = logging.getLogger(__name__)
 
 
@@ -47,25 +54,27 @@ logger = logging.getLogger(__name__)
 # Models
 # ============================================================
 
+
 class DevicePlugin(BaseModel):
     id: str
     version: str
     enabled: bool
-    capabilities: List[str]
+    capabilities: list[str]
 
 
 class PluginSyncRequest(BaseModel):
-    plugins: List[DevicePlugin]
+    plugins: list[DevicePlugin]
 
 
 class RegisterRequest(BaseModel):
-    device: Dict[str, Any]
-    device_id: Optional[str] = None     # existing id, when re-registering
+    device: dict[str, Any]
+    device_id: str | None = None  # existing id, when re-registering
 
 
 # ============================================================
 # Enrollment: a PAI-managed container signs in with a single-use secret, never the owner's password
 # ============================================================
+
 
 class EnrollRequest(BaseModel):
     enroll_token: str
@@ -89,7 +98,8 @@ async def enroll_device(payload: EnrollRequest, session: AsyncSession = Depends(
         raise HTTPException(401, "Invalid or expired enrollment token")
     user_id, device_id = redeemed
     return DeviceTokenResponse(
-        access_token=create_device_token(user_id, device_id), user_id=user_id, device_id=device_id)
+        access_token=create_device_token(user_id, device_id), user_id=user_id, device_id=device_id
+    )
 
 
 @router.post("/token/refresh", response_model=DeviceTokenResponse)
@@ -111,18 +121,22 @@ async def refresh_device_token(
     if device is None or getattr(device, "user_id", None) != user_id:
         raise HTTPException(401, "This device no longer exists; enroll it again")
     from sqlalchemy import select
+
     from pai.storage.models import UserModel
+
     async with context.database.session() as s:
         owner = (await s.execute(select(UserModel.id).where(UserModel.id == user_id))).scalar_one_or_none()
     if owner is None:
         raise HTTPException(401, "The owner of this device no longer exists")
     return DeviceTokenResponse(
-        access_token=create_device_token(user_id, device_id), user_id=user_id, device_id=device_id)
+        access_token=create_device_token(user_id, device_id), user_id=user_id, device_id=device_id
+    )
 
 
 # ============================================================
 # Register
 # ============================================================
+
 
 @router.post("/register")
 async def register_device(
@@ -130,7 +144,7 @@ async def register_device(
     payload: DeviceRegistration,
     user_id: str = Depends(get_current_user),
     context: PAIAppContext = Depends(get_app_context),
-)-> DeviceRegistrationResponse:
+) -> DeviceRegistrationResponse:
     """
     Register a device.
 
@@ -147,17 +161,14 @@ async def register_device(
             payload.device.name,
             payload.device_id,
         )
-        
+
         scope = getattr(request.state, "device_scope", None)
         if scope and payload.device_id != scope:
             raise HTTPException(403, "This credential is bound to another device")
 
         device_manager = context.orchestrator.device_manager
 
-        device = await device_manager.register(
-            registration=payload,
-            user_id=user_id
-        )
+        device = await device_manager.register(registration=payload, user_id=user_id)
         return DeviceRegistrationResponse(
             success=True,
             device_id=device.id,
@@ -179,25 +190,25 @@ async def register_device(
 # List devices
 # ============================================================
 
-@router.get("/list/{user_id}")
+
+@router.get("/list/{user_id}", response_model=None)
 async def list_devices(
     user_id: str,
     context: PAIAppContext = Depends(get_app_context),
     current_user: str = Depends(get_current_user),
-):
+) -> Any:
     if user_id != current_user:
         raise HTTPException(403, "You can only list your own devices")
     devices = await context.orchestrator.device_manager.list_devices(user_id)
     return devices
 
 
-
-@router.post("/{device_id}/disconnect")
+@router.post("/{device_id}/disconnect", response_model=None)
 async def disconnect_my_device(
     device_id: str,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
-):
+) -> dict[str, Any]:
     dm = context.orchestrator.device_manager
     device = await dm.get(device_id)
     if device is None:
@@ -213,7 +224,7 @@ async def remove_my_device(
     device_id: str,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
-):
+) -> Response:
     dm = context.orchestrator.device_manager
     device = await dm.get(device_id)
     if device is None:
@@ -230,17 +241,20 @@ async def remove_my_device(
         raise HTTPException(404, "Device not found")
     return Response(status_code=204)
 
+
 # ============================================================
 # Remote access (what other devices may do to this one)
 # ============================================================
 
+
 class RemoteAccessUpdate(BaseModel):
     """Send only what changes (``None`` = leave as is)."""
-    allow_remote_install: Optional[bool] = None
-    allow_remote_invoke: Optional[bool] = None
+
+    allow_remote_install: bool | None = None
+    allow_remote_invoke: bool | None = None
 
 
-def _remote_access_view(device: Any) -> Dict[str, Any]:
+def _remote_access_view(device: Any) -> dict[str, Any]:
     return {
         "device_id": device.id,
         "name": device.name,
@@ -252,6 +266,7 @@ def _remote_access_view(device: Any) -> Dict[str, Any]:
 # ============================================================
 # Live log streaming (Gate B of channels): may lines of files on THIS device leave it?
 # ============================================================
+
 
 class LogStreamingUpdate(BaseModel):
     allow_log_streaming: bool
@@ -266,17 +281,21 @@ async def _owned_device(context: PAIAppContext, device_id: str, user_id: str) ->
 
 @router.get("/{device_id}/log-streaming")
 async def get_log_streaming(
-    device_id: str, context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+    device_id: str,
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     device = await _owned_device(context, device_id, user_id)
     return {"device_id": device.id, "name": device.name, "allow_log_streaming": bool(device.allow_log_streaming)}
 
 
 @router.put("/{device_id}/log-streaming")
 async def set_log_streaming(
-    device_id: str, payload: LogStreamingUpdate,
-    context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+    device_id: str,
+    payload: LogStreamingUpdate,
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     """Turn live log streaming on or off for ONE of your devices (off by default; owner only; audited).
     Turning it off closes that device's open channels right away."""
     dm = context.orchestrator.device_manager
@@ -285,9 +304,13 @@ async def set_log_streaming(
     if updated is None:
         raise HTTPException(404, "Device not found")
     context.orchestrator.security_manager.audit_logger.record(
-        AuditEventType.DEVICE_LOG_STREAMING_CHANGED, user_id=user_id, device_id=device_id, allowed=True,
+        AuditEventType.DEVICE_LOG_STREAMING_CHANGED,
+        user_id=user_id,
+        device_id=device_id,
+        allowed=True,
         reason="log streaming switch changed",
-        metadata={"before": before, "after": bool(updated.allow_log_streaming)})
+        metadata={"before": before, "after": bool(updated.allow_log_streaming)},
+    )
     channels = getattr(context, "channels", None)
     if channels is not None and not updated.allow_log_streaming:
         await channels.streaming_disabled(device_id)
@@ -298,24 +321,32 @@ async def set_log_streaming(
 # Resource reporting: may THIS device tell PAI its CPU / memory / battery / network figures? ON by default.
 # ============================================================
 
+
 class ResourceReportingUpdate(BaseModel):
     allow_resource_reporting: bool
 
 
 @router.get("/{device_id}/resource-reporting")
 async def get_resource_reporting(
-    device_id: str, context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+    device_id: str,
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     device = await _owned_device(context, device_id, user_id)
-    return {"device_id": device.id, "name": device.name,
-            "allow_resource_reporting": bool(device.allow_resource_reporting)}
+    return {
+        "device_id": device.id,
+        "name": device.name,
+        "allow_resource_reporting": bool(device.allow_resource_reporting),
+    }
 
 
 @router.put("/{device_id}/resource-reporting")
 async def set_resource_reporting(
-    device_id: str, payload: ResourceReportingUpdate,
-    context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+    device_id: str,
+    payload: ResourceReportingUpdate,
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     """Turn resource reporting on or off for ONE of your devices (on by default; owner only; audited). Turning it off
     stops the device sending and deletes the figures PAI kept for it."""
     dm = context.orchestrator.device_manager
@@ -324,19 +355,27 @@ async def set_resource_reporting(
     if updated is None:
         raise HTTPException(404, "Device not found")
     context.orchestrator.security_manager.audit_logger.record(
-        AuditEventType.DEVICE_RESOURCE_REPORTING_CHANGED, user_id=user_id, device_id=device_id, allowed=True,
+        AuditEventType.DEVICE_RESOURCE_REPORTING_CHANGED,
+        user_id=user_id,
+        device_id=device_id,
+        allowed=True,
         reason="resource reporting switch changed",
-        metadata={"before": before, "after": bool(updated.allow_resource_reporting)})
+        metadata={"before": before, "after": bool(updated.allow_resource_reporting)},
+    )
     service = getattr(context, "device_resources", None)
     if service is not None and not updated.allow_resource_reporting:
         await service.forget(device_id, delete_stored=True)
-    return {"device_id": updated.id, "name": updated.name,
-            "allow_resource_reporting": bool(updated.allow_resource_reporting)}
+    return {
+        "device_id": updated.id,
+        "name": updated.name,
+        "allow_resource_reporting": bool(updated.allow_resource_reporting),
+    }
 
 
 # ============================================================
 # Live terminal: may the owner open a shell on THIS device? (see pai.terminal)
 # ============================================================
+
 
 class TerminalAccessUpdate(BaseModel):
     allow_terminal: bool
@@ -344,17 +383,21 @@ class TerminalAccessUpdate(BaseModel):
 
 @router.get("/{device_id}/terminal-access")
 async def get_terminal_access(
-    device_id: str, context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+    device_id: str,
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     device = await _owned_device(context, device_id, user_id)
     return {"device_id": device.id, "name": device.name, "allow_terminal": bool(device.allow_terminal)}
 
 
 @router.put("/{device_id}/terminal-access")
 async def set_terminal_access(
-    device_id: str, payload: TerminalAccessUpdate,
-    context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+    device_id: str,
+    payload: TerminalAccessUpdate,
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     """Turn the live terminal on or off for ONE of your devices (off by default; owner only; audited).
     Turning it off ends that device's open terminals right away."""
     dm = context.orchestrator.device_manager
@@ -363,8 +406,13 @@ async def set_terminal_access(
     if updated is None:
         raise HTTPException(404, "Device not found")
     context.orchestrator.security_manager.audit_logger.record(
-        AuditEventType.DEVICE_TERMINAL_CHANGED, user_id=user_id, device_id=device_id, allowed=True,
-        reason="terminal switch changed", metadata={"before": before, "after": bool(updated.allow_terminal)})
+        AuditEventType.DEVICE_TERMINAL_CHANGED,
+        user_id=user_id,
+        device_id=device_id,
+        allowed=True,
+        reason="terminal switch changed",
+        metadata={"before": before, "after": bool(updated.allow_terminal)},
+    )
     terminal = getattr(context, "terminal", None)
     if terminal is not None and not updated.allow_terminal:
         await terminal.switch_disabled(device_id)
@@ -381,11 +429,11 @@ async def rename_device(
     payload: DeviceRename,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Rename one of your devices (1 to 80 characters). The name sticks: the app's automatic default name
     no longer replaces it when the app registers again."""
     name = " ".join((payload.name or "").split())
-    if not 1 <= len(name) <= 80:
+    if not 1 <= len(name) <= _DEVICE_NAME_MAX_CHARS:
         raise HTTPException(422, "The name must be 1 to 80 characters.")
     dm = context.orchestrator.device_manager
     device = await dm.get(device_id)
@@ -402,7 +450,7 @@ async def get_remote_access(
     device_id: str,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     device = await context.orchestrator.device_manager.get(device_id)
     if device is None or getattr(device, "user_id", None) != user_id:
         raise HTTPException(404, "Device not found")
@@ -415,7 +463,7 @@ async def set_remote_access(
     payload: RemoteAccessUpdate,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Turn remote plugin install / remote plugin use on or off for ONE of your devices.
 
     Both are off by default. While off, nothing outside the device (another of your devices, the
@@ -428,21 +476,29 @@ async def set_remote_access(
         raise HTTPException(404, "Device not found")
     before = _remote_access_view(device)
     updated = await dm.set_remote_access(
-        device_id, install=payload.allow_remote_install, invoke=payload.allow_remote_invoke)
+        device_id, install=payload.allow_remote_install, invoke=payload.allow_remote_invoke
+    )
     if updated is None:
         raise HTTPException(404, "Device not found")
     after = _remote_access_view(updated)
     context.orchestrator.security_manager.audit_logger.record(
-        AuditEventType.DEVICE_REMOTE_ACCESS_CHANGED, user_id=user_id, device_id=device_id,
-        allowed=True, reason="remote access settings changed",
-        metadata={"before": {k: before[k] for k in ("allow_remote_install", "allow_remote_invoke")},
-                  "after": {k: after[k] for k in ("allow_remote_install", "allow_remote_invoke")}})
+        AuditEventType.DEVICE_REMOTE_ACCESS_CHANGED,
+        user_id=user_id,
+        device_id=device_id,
+        allowed=True,
+        reason="remote access settings changed",
+        metadata={
+            "before": {k: before[k] for k in ("allow_remote_install", "allow_remote_invoke")},
+            "after": {k: after[k] for k in ("allow_remote_install", "allow_remote_invoke")},
+        },
+    )
     return after
 
 
 # ============================================================
 # Heartbeat (HTTP)
 # ============================================================
+
 
 class CrashReportIn(BaseModel):
     kind: str = "crash"
@@ -454,43 +510,50 @@ class CrashReportIn(BaseModel):
     traceback: str = ""
 
 
-async def _own_device(context: PAIAppContext, user_id: str, device_id: str):
+async def _own_device(context: PAIAppContext, user_id: str, device_id: str) -> Any:
     device = await context.orchestrator.device_manager.get(device_id)
     if device is None or getattr(device, "user_id", None) != user_id:
-        raise HTTPException(status_code=404, detail="device not found")      # someone else's device: not found
+        raise HTTPException(status_code=404, detail="device not found")  # someone else's device: not found
     return device
 
 
-def _crash_store(context: PAIAppContext):
+def _crash_store(context: PAIAppContext) -> Any:
     store = getattr(context, "crash_reports", None)
     if store is None:
         raise HTTPException(503, "Crash reports are not available on this server")
     return store
 
 
-@router.post("/{device_id}/crash-report", status_code=201)
-async def post_crash_report(device_id: str, payload: CrashReportIn, request: Request,
-                            user_id: str = Depends(get_current_user),
-                            context: PAIAppContext = Depends(get_app_context)):
+@router.post("/{device_id}/crash-report", status_code=201, response_model=None)
+async def post_crash_report(
+    device_id: str,
+    payload: CrashReportIn,
+    request: Request,
+    user_id: str = Depends(get_current_user),
+    context: PAIAppContext = Depends(get_app_context),
+) -> Any:
     """A device uploads the redacted traceback of its last crash. Its own credential is enough; it can only
     report about itself (`enforce_device_scope`), and the server redacts and bounds the text again."""
     from pai.security.tokens.device_scope import enforce_device_scope
+
     enforce_device_scope(request, device_id)
     await _own_device(context, user_id, device_id)
     return _crash_store(context).add(user_id, device_id, payload.model_dump())
 
 
-@router.get("/{device_id}/crash-reports")
-async def list_crash_reports(device_id: str, user_id: str = Depends(get_current_user),
-                             context: PAIAppContext = Depends(get_app_context)):
+@router.get("/{device_id}/crash-reports", response_model=None)
+async def list_crash_reports(
+    device_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     """The owner's view: newest first. A device credential cannot call this (it is not on its allowed list)."""
     await _own_device(context, user_id, device_id)
     return {"device_id": device_id, "reports": _crash_store(context).list(user_id, device_id)}
 
 
-@router.delete("/{device_id}/crash-reports")
-async def clear_crash_reports(device_id: str, user_id: str = Depends(get_current_user),
-                              context: PAIAppContext = Depends(get_app_context)):
+@router.delete("/{device_id}/crash-reports", response_model=None)
+async def clear_crash_reports(
+    device_id: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     await _own_device(context, user_id, device_id)
     return {"removed": _crash_store(context).clear(user_id, device_id)}
 
@@ -507,54 +570,55 @@ async def _ingest_resources(context: PAIAppContext, device: Any, payload: Any) -
         return
     try:
         await service.ingest(device.id, payload.get("resources"), payload.get("profile"))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - a bad resource sample is dropped and logged
         logger.debug("resource sample of %s dropped: %s", device.id, exc)
 
 
-@router.post("/{device_id}/heartbeat")
+@router.post("/{device_id}/heartbeat", response_model=None)
 async def device_heartbeat(
     device_id: str,
-    payload: Dict[str, Any],
+    payload: dict[str, Any],
     user_id: str = Depends(get_current_user),
     context: PAIAppContext = Depends(get_app_context),
-):
+) -> dict[str, Any]:
     logger.debug("Heartbeat from device %s", device_id)
     dm = context.orchestrator.device_manager
     device = await dm.get(device_id)
     # Someone else's device is "not found" (also stops a user keeping another user's device online).
     if device is None or getattr(device, "user_id", None) != user_id:
         raise HTTPException(status_code=404, detail="device not found")
-    await dm.registry.heartbeat(device_id)           # refreshes last_seen: presence is judged on it
+    await dm.registry.heartbeat(device_id)  # refreshes last_seen: presence is judged on it
     await dm.update_status(device_id, status=DeviceStatus.ONLINE)
     await _ingest_resources(context, device, payload)
     return {"status": "ok"}
 
 
-
 class InvokeRequest(BaseModel):
     capability: str
-    parameters: Dict[str, Any] = {}
+    parameters: dict[str, Any] = {}
     timeout_seconds: float = 60.0
-    session_id: Optional[str] = None      # default "tester:<user_id>"
-    wait_seconds: float = 15.0            # how long to wait for the result
+    session_id: str | None = None  # default "tester:<user_id>"
+    wait_seconds: float = 15.0  # how long to wait for the result
 
 
 class InvokeResponse(BaseModel):
     """Result of the plugin tester's run. It is a REAL task (visible in Tasks, audited)."""
+
     task_id: str
     status: str
     ok: bool = False
     device_id: str
     capability: str
-    result: Optional[Any] = None
-    error: Optional[str] = None
+    result: Any | None = None
+    error: str | None = None
     awaiting_confirmation: bool = False
-    confirmation: Optional[ConfirmationInfo] = None
+    confirmation: ConfirmationInfo | None = None
 
 
 def _jsonable(value: Any) -> Any:
     """Make an executor result JSON-safe (it may hold pydantic models / frames / bytes)."""
     from fastapi.encoders import jsonable_encoder
+
     try:
         return jsonable_encoder(value, custom_encoder={bytes: lambda b: base64.b64encode(b).decode()})
     except Exception:  # noqa: BLE001 — never 500 on an odd result shape
@@ -568,10 +632,16 @@ def _invoke_response(task: Any, device_id: str, capability: str) -> InvokeRespon
     if res is not None:
         out = _jsonable(res.output if res.output is not None else res.model_dump(mode="json"))
     return InvokeResponse(
-        task_id=task.id, status=task.status.value, device_id=device_id, capability=capability,
+        task_id=task.id,
+        status=task.status.value,
+        device_id=device_id,
+        capability=capability,
         ok=task.status == TaskStatus.COMPLETED and (res is None or bool(res.success)),
-        result=out, error=task.error or (res.error if res is not None else None),
-        awaiting_confirmation=awaiting, confirmation=task.confirmation if awaiting else None)
+        result=out,
+        error=task.error or (res.error if res is not None else None),
+        awaiting_confirmation=awaiting,
+        confirmation=task.confirmation if awaiting else None,
+    )
 
 
 @router.post("/{device_id}/invoke", response_model=InvokeResponse)
@@ -582,8 +652,8 @@ async def invoke_on_device(
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
-    source_device_id: Optional[str] = Depends(get_source_device_id),
-):
+    source_device_id: str | None = Depends(get_source_device_id),
+) -> InvokeResponse:
     """Run a capability on a device THROUGH THE REAL PIPELINE (the plugin tester).
 
     Same path as every other task: resolve -> authorize (policies, risk, audit) -> task record
@@ -606,16 +676,20 @@ async def invoke_on_device(
         user_id=user_id,
         session_id=payload.session_id or f"tester:{user_id}",
         origin=Origin.USER_DIRECT,
-        pre_approved=is_admin,            # set by the server only; never from the request
+        pre_approved=is_admin,  # set by the server only; never from the request
         device_id=device_id,
-        source_device_id=source_device_id,      # the target's "allow remote use" switch applies unless == device_id
+        source_device_id=source_device_id,  # the target's "allow remote use" switch applies unless == device_id
         # Trusted scope: the device was just checked to be this user's own and online.
         metadata={"allowed_devices": [device_id]},
     )
     spec = TaskSpec(
-        id=f"tester_{uuid4().hex[:12]}", name=payload.capability, capability=payload.capability,
-        parameters=dict(payload.parameters), preferred_device=device_id,
-        timeout=payload.timeout_seconds, retry_count=0,
+        id=f"tester_{uuid4().hex[:12]}",
+        name=payload.capability,
+        capability=payload.capability,
+        parameters=dict(payload.parameters),
+        preferred_device=device_id,
+        timeout=payload.timeout_seconds,
+        retry_count=0,
         metadata={"source": "plugin_tester"},
     )
     tm = context.orchestrator.task_manager
@@ -624,10 +698,10 @@ async def invoke_on_device(
     except PermissionError as exc:
         raise HTTPException(403, str(exc)) from exc
     except CapabilityNotAvailable as exc:
-        raise HTTPException(409, detail={"code": "capability_unavailable",
-                                         "message": str(exc.error.reason)}) from exc
+        raise HTTPException(409, detail={"code": "capability_unavailable", "message": str(exc.error.reason)}) from exc
     task = await tm.find_by_idempotency_key(
-        f"{exec_ctx.request_id}:{spec.id}", user_id=user_id, session_id=exec_ctx.session_id)
+        f"{exec_ctx.request_id}:{spec.id}", user_id=user_id, session_id=exec_ctx.session_id
+    )
     if task is None:
         raise HTTPException(500, "Task was not created")
 
@@ -653,7 +727,7 @@ async def trust_device(
     device_id: str,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     dm = context.orchestrator.device_manager
     device = await dm.get(device_id)
     if device is None or getattr(device, "user_id", None) != user_id:
@@ -667,13 +741,15 @@ async def untrust_device(
     device_id: str,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
-):
+) -> Response:
     await context.orchestrator.plugin_guard.untrust_device(user_id, device_id)
     return Response(status_code=204)
+
 
 # ============================================================
 # Device WebSocket
 # ============================================================
+
 
 async def dispatch_device_frame(
     frame: DeviceFrame,
@@ -696,13 +772,16 @@ async def dispatch_device_frame(
         await device_manager.mark_seen(device_id)
         extra = frame.model_extra or {}
         tasks = extra.get("tasks")
-        if isinstance(tasks, dict):                    # the device's lease: what it is running right now
+        if isinstance(tasks, dict):  # the device's lease: what it is running right now
             device_executor = context.orchestrator.executor_manager.get("device_executor")
             running, unsent = tasks.get("running"), tasks.get("unsent")
             if device_executor is not None and isinstance(running, list) and isinstance(unsent, list):
                 device_executor.reconcile_device(
-                    device_id, [str(r) for r in running], [str(r) for r in unsent],
-                    min_age=device_executor.lease_min_age_seconds)
+                    device_id,
+                    [str(r) for r in running],
+                    [str(r) for r in unsent],
+                    min_age=device_executor.lease_min_age_seconds,
+                )
         if "resources" in extra or "profile" in extra:
             await _ingest_resources(context, await device_manager.get(device_id), extra)
         await websocket.send_json({"type": "heartbeat_ack", "device_id": device_id})
@@ -711,7 +790,7 @@ async def dispatch_device_frame(
         logger.info("Result from %s: request_id=%s", device_id, frame.request_id)
         device_executor = context.orchestrator.executor_manager.get("device_executor")
         if device_executor is not None and frame.request_id:
-            if device_executor.late_result_handler is None:     # the executor is registered after the app context is built
+            if device_executor.late_result_handler is None:  # the executor is registered after the app context is built
                 device_executor.late_result_handler = context.orchestrator.task_manager.accept_late_result
             device_executor.deliver_result(frame.request_id, frame, device_id=device_id)
         if frame.request_id:
@@ -724,18 +803,19 @@ async def dispatch_device_frame(
         device_executor = context.orchestrator.executor_manager.get("device_executor")
         if device_executor is not None:
             running, unsent = extra.get("running"), extra.get("unsent")
-            if isinstance(running, list) and isinstance(unsent, list):       # a malformed report changes nothing
-                device_executor.reconcile_device(
-                    device_id, [str(r) for r in running], [str(r) for r in unsent])
+            if isinstance(running, list) and isinstance(unsent, list):  # a malformed report changes nothing
+                device_executor.reconcile_device(device_id, [str(r) for r in running], [str(r) for r in unsent])
 
     elif ftype == DeviceMessageType.CONTROL_ACK.value:
         device_executor = context.orchestrator.executor_manager.get("device_executor")
         if device_executor is None or not device_executor.handle_control_ack(frame):
             logger.debug("Unmatched control_ack from %s: %s", device_id, frame.request_id)
 
-    elif ftype in (DeviceMessageType.STREAM_START.value,
-                   DeviceMessageType.STREAME_FRAME.value,
-                   DeviceMessageType.STREAM_END.value):
+    elif ftype in (
+        DeviceMessageType.STREAM_START.value,
+        DeviceMessageType.STREAME_FRAME.value,
+        DeviceMessageType.STREAM_END.value,
+    ):
         await context.orchestrator.task_manager.on_stream_frame(frame)
         if ftype == DeviceMessageType.STREAM_END.value:
             # End of stream completes the (otherwise open-ended) task.
@@ -751,8 +831,13 @@ async def dispatch_device_frame(
         ops = context.orchestrator.plugin_manager.operations
         if op_id and ops is not None:
             await ops.progress(
-                str(op_id), device_id=device_id, status=str(frame.status or ""),
-                error=frame.error, error_code=extra.get("error_code"), version=extra.get("version"))
+                str(op_id),
+                device_id=device_id,
+                status=str(frame.status or ""),
+                error=frame.error,
+                error_code=extra.get("error_code"),
+                version=extra.get("version"),
+            )
         else:
             logger.debug("plugin.progress without an operation id from %s", device_id)
 
@@ -772,7 +857,7 @@ async def dispatch_device_frame(
             context.channels.note_device_kinds(device_id, extra.get("channels"))
             logger.info("Event from %s: agent_ready", device_id)
         elif extra.get("event") == "watch.report" and getattr(context, "watches", None) is not None:
-            await context.watches.on_report(device_id, extra)        # a watched job's latest state (not logged: frequent)
+            await context.watches.on_report(device_id, extra)  # a watched job's latest state (not logged: frequent)
         else:
             logger.info("Event from %s: %s", device_id, frame.model_dump_json())
 
@@ -781,7 +866,7 @@ async def dispatch_device_frame(
 
 
 @router.websocket("/{device_id}/ws")
-async def device_websocket(websocket: WebSocket, device_id: str):
+async def device_websocket(websocket: WebSocket, device_id: str) -> None:
     """
     Persistent WebSocket for a device.
 
@@ -797,7 +882,7 @@ async def device_websocket(websocket: WebSocket, device_id: str):
     """
     # ---------- 1. Authenticate ----------
     token = websocket.query_params.get("token")
-    user_id: Optional[str] = None
+    user_id: str | None = None
 
     if not token:
         logger.warning("Device WS: no token for device %s", device_id)
@@ -805,66 +890,81 @@ async def device_websocket(websocket: WebSocket, device_id: str):
         # bare 403 upgrade rejection. Without this, dart:io surfaces a
         # generic WebSocketException and the client retries forever.
         await websocket.accept()
-        await websocket.send_json({
-            "type": "error",
-            "code": "missing_token",
-            "message": "Authentication token required",
-        })
+        await websocket.send_json(
+            {
+                "type": "error",
+                "code": "missing_token",
+                "message": "Authentication token required",
+            }
+        )
         await websocket.close(code=4401)
         return
 
     try:
         from pai.security.tokens.auth import decode_access_token
         from pai.security.tokens.device_scope import decode_device_token, device_token_issued_at
+
         user_id = decode_access_token(token)
         if user_id is not None:
             from pai.security.tokens.login_revocation import login_token_is_current
+
             if not await login_token_is_current(websocket.app.state.context, user_id, token):
-                logger.warning("Device WS: login token for device %s refused: password changed or account gone", device_id)
+                logger.warning(
+                    "Device WS: login token for device %s refused: password changed or account gone", device_id
+                )
                 user_id = None
         elif user_id is None:
-            scoped = decode_device_token(token)          # a managed container: valid for its own device only
+            scoped = decode_device_token(token)  # a managed container: valid for its own device only
             if scoped and scoped[1] == device_id:
                 user_id = scoped[0]
                 dm = websocket.app.state.context.orchestrator.device_manager
                 if not await dm.token_is_current(scoped[0], device_id, device_token_issued_at(token)):
                     logger.warning("Device WS: token for deleted or revoked device %s refused", device_id)
                     user_id = None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - token decode failure is logged; the socket is refused
         # Log the actual reason + a safe token fingerprint so the next
         # 403 is diagnosable from the server log alone.
         logger.warning(
-            "WS token decode failed for device %s: %s "
-            "(token_len=%d, head=%r, tail=%r)",
-            device_id, exc, len(token), token[:8], token[-8:],
+            "WS token decode failed for device %s: %s (token_len=%d, head=%r, tail=%r)",
+            device_id,
+            exc,
+            len(token),
+            token[:8],
+            token[-8:],
         )
         user_id = None
 
-
     if user_id is None:
         logger.warning(
-            "Device WS: invalid/expired token for device %s "
-            "(token_len=%d, tail=%r)",
-            device_id, len(token), token[-8:],
+            "Device WS: invalid/expired token for device %s (token_len=%d, tail=%r)",
+            device_id,
+            len(token),
+            token[-8:],
         )
         await websocket.accept()
-        await websocket.send_json({
-            "type": "error",
-            "code": "invalid_token",
-            "message": "Invalid or expired token",
-        })
+        await websocket.send_json(
+            {
+                "type": "error",
+                "code": "invalid_token",
+                "message": "Invalid or expired token",
+            }
+        )
         await websocket.close(code=4401)
         return
 
     logger.info(
-        "Device WS auth OK: device=%s user=%s", device_id, user_id,
+        "Device WS auth OK: device=%s user=%s",
+        device_id,
+        user_id,
     )
 
     context = websocket.app.state.context
     device_manager: DeviceManager = context.orchestrator.device_manager
 
     logger.info(
-        "Device WS connect: device=%s user=%s", device_id, user_id,
+        "Device WS connect: device=%s user=%s",
+        device_id,
+        user_id,
     )
 
     # ---------- 2. Look up the device ----------
@@ -874,14 +974,17 @@ async def device_websocket(websocket: WebSocket, device_id: str):
     if device is None:
         logger.error(
             "Device %s not in registry — auto-registering for user %s",
-            device_id, user_id,
+            device_id,
+            user_id,
         )
         await websocket.accept()
-        await websocket.send_json({
-            "type": "error",
-            "code": "device_register_failed",
-            "message": "Device not found",
-        })
+        await websocket.send_json(
+            {
+                "type": "error",
+                "code": "device_register_failed",
+                "message": "Device not found",
+            }
+        )
         await websocket.close(code=4500)
         return
 
@@ -889,14 +992,18 @@ async def device_websocket(websocket: WebSocket, device_id: str):
     if device.user_id is not None and device.user_id != user_id:
         logger.warning(
             "Device WS ownership mismatch: device=%s owner=%s caller=%s",
-            device_id, device.user_id, user_id,
+            device_id,
+            device.user_id,
+            user_id,
         )
         await websocket.accept()
-        await websocket.send_json({
-            "type": "error",
-            "code": "device_not_owned",
-            "message": "Device belongs to a different user",
-        })
+        await websocket.send_json(
+            {
+                "type": "error",
+                "code": "device_not_owned",
+                "message": "Device belongs to a different user",
+            }
+        )
         await websocket.close(code=4003)
         return
 
@@ -917,25 +1024,27 @@ async def device_websocket(websocket: WebSocket, device_id: str):
         me = await device_manager.get(device_id)
         _device_executor = context.orchestrator.executor_manager.get("device_executor")
         if _device_executor is not None:
-            _device_executor.note_connected(device_id)        # requests sent from now on follow this frame
-        await websocket.send_json({
-            "type": "connected",
-            "device_id": device_id,
-            # What the owner allows others to do to this device (the device enforces it too).
-            "remote_access": {
-                "install": bool(getattr(me, "allow_remote_install", False)),
-                "invoke": bool(getattr(me, "allow_remote_invoke", False)),
-            },
-            # Owner switches the device enforces itself (it fails closed until told).
-            "device_switches": device_manager.device_switches(me),
-        })
+            _device_executor.note_connected(device_id)  # requests sent from now on follow this frame
+        await websocket.send_json(
+            {
+                "type": "connected",
+                "device_id": device_id,
+                # What the owner allows others to do to this device (the device enforces it too).
+                "remote_access": {
+                    "install": bool(getattr(me, "allow_remote_install", False)),
+                    "invoke": bool(getattr(me, "allow_remote_invoke", False)),
+                },
+                # Owner switches the device enforces itself (it fails closed until told).
+                "device_switches": device_manager.device_switches(me),
+            }
+        )
         # Hand the device the watches it should be running (it replaces whatever it had).
         if getattr(context, "watches", None) is not None:
             await context.watches.sync_device(device_id)
         if getattr(context, "channels", None) is not None:
-            await context.channels.device_connected(device_id)       # a channel waiting for this device re-opens
+            await context.channels.device_connected(device_id)  # a channel waiting for this device re-opens
 
-        HEARTBEAT_TIMEOUT_SECONDS = 90.0   # 3× client heartbeat interval
+        HEARTBEAT_TIMEOUT_SECONDS = 90.0  # 3× client heartbeat interval
 
         while True:
             try:
@@ -943,25 +1052,29 @@ async def device_websocket(websocket: WebSocket, device_id: str):
                     websocket.receive_json(),
                     timeout=HEARTBEAT_TIMEOUT_SECONDS,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.warning(
                     "Device %s: no frame in %.0fs — closing stale socket",
-                    device_id, HEARTBEAT_TIMEOUT_SECONDS,
+                    device_id,
+                    HEARTBEAT_TIMEOUT_SECONDS,
                 )
-                break                       # ← exits the OUTER loop → finally runs
+                break  # ← exits the OUTER loop → finally runs
             except WebSocketDisconnect:
                 raise
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - bad frame is logged and skipped
                 logger.warning("Bad frame from %s: %s", device_id, exc)
                 continue
 
             try:
                 frame = DeviceFrame.model_validate(message)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - bad frame is logged and skipped
                 logger.warning("Malformed frame from %s: %s", device_id, exc)
                 continue
             await dispatch_device_frame(
-                frame, device_id=device_id, context=context, websocket=websocket,
+                frame,
+                device_id=device_id,
+                context=context,
+                websocket=websocket,
             )
 
     except WebSocketDisconnect:
@@ -986,7 +1099,9 @@ async def device_websocket(websocket: WebSocket, device_id: str):
             logger.exception("Failed to detach device connection: %s", device_id)
         if getattr(context, "channels", None) is not None:
             try:
-                if not await device_manager.is_connected(device_id):    # not when a newer socket already replaced this one
+                if not await device_manager.is_connected(
+                    device_id
+                ):  # not when a newer socket already replaced this one
                     await context.channels.device_disconnected(device_id)
             except Exception:
                 logger.exception("Failed to tell channels the device left: %s", device_id)

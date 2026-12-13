@@ -1,15 +1,14 @@
+"""FastAPI dependencies shared by the routes: current user, app context and source-device checks."""
+
 from __future__ import annotations
 
-from select import select
-from typing import AsyncIterator, Optional
+from collections.abc import AsyncIterator
 
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
-from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.app_context import PAIAppContext, get_app_context
-from fastapi import Depends, HTTPException, Request
-
 from pai.storage.models import UserModel
 
 
@@ -25,7 +24,6 @@ async def get_db(
         yield session
 
 
-
 async def get_current_user(request: Request) -> str:
     """
     Return the authenticated user_id.
@@ -38,6 +36,7 @@ async def get_current_user(request: Request) -> str:
     if not user_id:
         raise HTTPException(status_code=401, detail="Not authenticated")
     return user_id
+
 
 async def user_is_admin(session: AsyncSession, user_id: str) -> bool:
     """The one admin determination (DB, so revoking is_admin takes effect immediately)."""
@@ -64,7 +63,7 @@ async def get_current_admin(
 SOURCE_DEVICE_HEADER = "X-PAI-Device-Id"
 
 
-async def get_optional_user_id(request: Request) -> Optional[str]:
+async def get_optional_user_id(request: Request) -> str | None:
     """The authenticated user id, or None (never raises)."""
     return getattr(request.state, "user_id", None)
 
@@ -72,8 +71,8 @@ async def get_optional_user_id(request: Request) -> Optional[str]:
 async def get_source_device_id(
     request: Request,
     context: PAIAppContext = Depends(get_app_context),
-    user_id: Optional[str] = Depends(get_optional_user_id),
-) -> Optional[str]:
+    user_id: str | None = Depends(get_optional_user_id),
+) -> str | None:
     """The device this request comes FROM (clients send it on every call), or None (web, scripts).
 
     Only used to tell "a device acting on itself" (local) from "acting on another device"
@@ -82,7 +81,7 @@ async def get_source_device_id(
     so it can never turn the per-device remote-access switches into a no-op.
     """
     scope = getattr(request.state, "device_scope", None)
-    if scope:                       # a device credential names its device itself: the header cannot claim another
+    if scope:  # a device credential names its device itself: the header cannot claim another
         return scope
     claimed = (request.headers.get(SOURCE_DEVICE_HEADER) or "").strip()
     if not claimed:
@@ -90,13 +89,13 @@ async def get_source_device_id(
     return await owned_source_device(context, user_id, claimed)
 
 
-async def owned_source_device(context: PAIAppContext, user_id: Optional[str], claimed: Optional[str]) -> Optional[str]:
+async def owned_source_device(context: PAIAppContext, user_id: str | None, claimed: str | None) -> str | None:
     """``claimed`` if it is a device of ``user_id``, else None (never raises)."""
     if not claimed or not user_id:
         return None
     try:
         device = await context.orchestrator.device_manager.get(claimed)
-    except Exception:
+    except Exception:  # noqa: BLE001 - lookup failure means not owned (never raises)
         return None
     if device is None or getattr(device, "user_id", None) != user_id:
         return None

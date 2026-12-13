@@ -1,4 +1,3 @@
-
 """HTTP request logging middleware."""
 
 from __future__ import annotations
@@ -9,7 +8,6 @@ from urllib.parse import parse_qsl, urlencode
 
 from loguru import logger
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
-
 
 _SENSITIVE_QUERY_PARAMS = {
     "token",
@@ -40,16 +38,14 @@ def _sanitize_query_string(query_string: bytes) -> str:
         sanitized = [
             (
                 key,
-                "[REDACTED]"
-                if key.lower() in _SENSITIVE_QUERY_PARAMS
-                else value,
+                "[REDACTED]" if key.lower() in _SENSITIVE_QUERY_PARAMS else value,
             )
             for key, value in params
         ]
 
         return urlencode(sanitized)
 
-    except Exception:
+    except Exception:  # noqa: BLE001 - any parse failure yields the placeholder
         # Avoid exposing an unsanitized query if parsing fails.
         return "[QUERY_REDACTED]"
 
@@ -74,9 +70,7 @@ class LoggingMiddleware:
         method = scope.get("method", "?")
         path = scope.get("path", "?")
 
-        query = _sanitize_query_string(
-            scope.get("query_string", b"")
-        )
+        query = _sanitize_query_string(scope.get("query_string", b""))
 
         full_path = f"{path}?{query}" if query else path
 
@@ -110,9 +104,7 @@ class LoggingMiddleware:
                 method=method,
                 path=full_path,
                 client=client_host,
-            ).exception(
-                "Unhandled exception while processing HTTP request"
-            )
+            ).exception("Unhandled exception while processing HTTP request")
             raise
 
         finally:
@@ -136,7 +128,7 @@ class LoggingMiddleware:
                     duration_s,
                 )
 
-            except Exception:
+            except Exception as exc:  # noqa: BLE001 - access logging must never fail the request
+                logger.debug("access log failed: {}", exc)
                 # Access logging must not replace an application exception.
                 # The application should still complete its request lifecycle.
-                pass

@@ -1,8 +1,10 @@
 """Admin AI: ask a question about errors and get an investigation (read-only, admin only). See pai/admin_ai/README.md."""
+
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncIterator, Dict, List, Optional
+from collections.abc import AsyncIterator
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -20,6 +22,7 @@ class Turn(BaseModel):
 
 class PageContext(BaseModel):
     """What the admin is looking at: the tab and its visible text (data, never instructions)."""
+
     title: str = Field(default="", max_length=120)
     route: str = Field(default="", max_length=200)
     text: str = Field(default="", max_length=12000)
@@ -27,12 +30,12 @@ class PageContext(BaseModel):
 
 class AskBody(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
-    trace_id: Optional[str] = Field(default=None, max_length=80)      # the request the admin is looking at
-    history: List[Turn] = Field(default_factory=list, max_length=20)
-    page: Optional[PageContext] = None                                 # the tab on screen right now
+    trace_id: str | None = Field(default=None, max_length=80)  # the request the admin is looking at
+    history: list[Turn] = Field(default_factory=list, max_length=20)
+    page: PageContext | None = None  # the tab on screen right now
 
 
-def _sse(event: str, data: Dict[str, Any]) -> str:
+def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
@@ -48,10 +51,15 @@ async def ask(body: AskBody, request: Request, admin_id: str = Depends(get_curre
 
     async def events() -> AsyncIterator[str]:
         yield "retry: 3000\n\n"
-        async for ev in assistant.ask(user_id=admin_id, question=body.question, trace_id=body.trace_id,
-                                      history=[t.model_dump() for t in body.history],
-                                      page=body.page.model_dump() if body.page else None):
+        async for ev in assistant.ask(
+            user_id=admin_id,
+            question=body.question,
+            trace_id=body.trace_id,
+            history=[t.model_dump() for t in body.history],
+            page=body.page.model_dump() if body.page else None,
+        ):
             yield _sse(ev.pop("type"), ev)
 
-    return StreamingResponse(events(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )

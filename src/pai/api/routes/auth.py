@@ -6,20 +6,22 @@ model uses `password_hash` instead, replace the three references in
 this file (`user.hashed_password` reads, `hashed_password=` write)
 before running.
 """
+
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
+from loguru import logger
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from uuid import uuid4
-from loguru import logger
+
 from pai.api.dependencies import get_current_user, get_db
 from pai.observability.tracer import get_tracer
 from pai.security.tokens.auth import (
@@ -29,13 +31,13 @@ from pai.security.tokens.auth import (
 )
 from pai.storage.models import UserModel
 
-
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 # ============================================================
 # Models
 # ============================================================
+
 
 class RegisterRequest(BaseModel):
     email: EmailStr
@@ -59,15 +61,16 @@ class MeResponse(BaseModel):
     id: str
     email: str
     is_admin: bool = False
-    created_at: Optional[str] = None
-    display_name: Optional[str] = None
-    timezone: Optional[str] = None
-    locale: Optional[str] = None
+    created_at: str | None = None
+    display_name: str | None = None
+    timezone: str | None = None
+    locale: str | None = None
 
 
 # ============================================================
 # Admin-promotion rules
 # ============================================================
+
 
 def _admin_emails() -> set[str]:
     """
@@ -99,13 +102,14 @@ def _should_be_admin(email: str, is_first_user: bool) -> bool:
 # Register
 # ============================================================
 
-async def _announce(request: Request, name: str, **data) -> None:
+
+async def _announce(request: Request, name: str, **data: Any) -> None:
     """Put a ``user.*`` event on the bus for the admin Events tab. Ids and e-mail domains only, never a password or a
     full address of an unknown account; best effort, never fails the request."""
     try:
         bus = request.app.state.context.orchestrator.event_bus
         await bus.publish(name, {**data, "client": request.client.host if request.client else None}, distributed=False)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - best-effort event; failure is logged and never fails the request
         logger.debug("user event {} not published: {}", name, exc)
 
 
@@ -124,20 +128,15 @@ async def register(
         # debugging without leaking PII to the trace store.
         email_domain=payload.email.split("@")[-1],
     ) as span:
-
         # 1. Existing-user check
-        existing = await session.execute(
-            select(UserModel.id).where(func.lower(UserModel.email) == email)
-        )
+        existing = await session.execute(select(UserModel.id).where(func.lower(UserModel.email) == email))
         if existing.scalars().first() is not None:
             span.set_attribute("outcome", "duplicate_email")
             raise HTTPException(409, "Email already registered")
 
         # 2. First-user check → drives admin auto-promotion
-        count_result = await session.execute(
-            select(func.count()).select_from(UserModel)
-        )
-        is_first_user = (count_result.scalar_one() == 0)
+        count_result = await session.execute(select(func.count()).select_from(UserModel))
+        is_first_user = count_result.scalar_one() == 0
         span.set_attribute("is_first_user", is_first_user)
 
         # 3. Hash password (async — doesn't block the event loop)
@@ -146,7 +145,7 @@ async def register(
         except ValueError as exc:
             span.set_attribute("outcome", "bad_password")
             span.set_error(str(exc))
-            raise HTTPException(400, str(exc))
+            raise HTTPException(400, str(exc)) from exc
 
         # 4. Create user
         user = UserModel(
@@ -158,15 +157,20 @@ async def register(
         session.add(user)
         try:
             await session.flush()
-        except IntegrityError:
+        except IntegrityError as exc:
             span.set_attribute("outcome", "duplicate_email")
-            raise HTTPException(409, "Email already registered")
+            raise HTTPException(409, "Email already registered") from exc
 
         span.set_attribute("user_id", user.id)
         span.set_attribute("is_admin", user.is_admin)
         span.set_attribute("outcome", "created")
-        await _announce(request, "user.registered", user_id=user.id, is_admin=user.is_admin,
-                        email_domain=payload.email.split("@")[-1])
+        await _announce(
+            request,
+            "user.registered",
+            user_id=user.id,
+            is_admin=user.is_admin,
+            email_domain=payload.email.split("@")[-1],
+        )
 
         # 5. Issue token
         token = create_access_token(user.id)
@@ -181,6 +185,7 @@ async def register(
 # ============================================================
 # Login
 # ============================================================
+
 
 @router.post("/login", response_model=TokenResponse)
 async def login(
@@ -198,11 +203,8 @@ async def login(
         "auth.login",
         email_domain=payload.email.split("@")[-1],
     ) as span:
-
         # 1. Look up user
-        result = await session.execute(
-            select(UserModel).where(func.lower(UserModel.email) == email)
-        )
+        result = await session.execute(select(UserModel).where(func.lower(UserModel.email) == email))
         user = result.scalars().first()
 
         if user is None:
@@ -211,8 +213,9 @@ async def login(
             # same 401 as wrong-password — but DO record it in the
             # trace so operators can debug.
             span.set_attribute("outcome", "user_not_found")
-            await _announce(request, "user.login_failed", reason="unknown account",
-                            email_domain=payload.email.split("@")[-1])
+            await _announce(
+                request, "user.login_failed", reason="unknown account", email_domain=payload.email.split("@")[-1]
+            )
             raise HTTPException(401, "Invalid email or password")
 
         span.set_attribute("user_id", user.id)
@@ -245,39 +248,37 @@ async def login(
             key="access_token",
             value=token,
             httponly=True,
-            secure=True,       # HTTPS only
+            secure=True,  # HTTPS only
             samesite="lax",
-            max_age=60 * 60,   # 1 hour; align with JWT expiration
+            max_age=60 * 60,  # 1 hour; align with JWT expiration
             path="/",
         )
-        
+
         return TokenResponse(
             access_token=token,
             user_id=user.id,
             email=user.email,
             is_admin=user.is_admin,
         )
-    
+
 
 _LOGIN_HTML = Path(__file__).resolve().parent.parent / "user" / "login.html"
-
 
 
 @router.get("/login", response_class=HTMLResponse)
 async def login_panel() -> HTMLResponse:
     if not _LOGIN_HTML.exists():
         return HTMLResponse(
-            f"<h1>Login panel not installed</h1>"
-            f"<p>Expected file: {_LOGIN_HTML}</p>",
+            f"<h1>Login panel not installed</h1><p>Expected file: {_LOGIN_HTML}</p>",
             status_code=500,
         )
     return HTMLResponse(_LOGIN_HTML.read_text(encoding="utf-8"))
 
 
-
 # ============================================================
 # Me
 # ============================================================
+
 
 @router.get("/me", response_model=MeResponse)
 async def me(
@@ -287,9 +288,7 @@ async def me(
     tracer = get_tracer()
 
     async with tracer.span("auth.me", user_id=user_id) as span:
-        result = await session.execute(
-            select(UserModel).where(UserModel.id == user_id)
-        )
+        result = await session.execute(select(UserModel).where(UserModel.id == user_id))
         user = result.scalar_one_or_none()
         if user is None:
             span.set_attribute("outcome", "not_found")

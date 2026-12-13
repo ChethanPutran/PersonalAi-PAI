@@ -3,9 +3,10 @@
 The relay never signs or edits anything: it hands out the bytes the backend itself verified, and every client
 verifies the Ed25519 signature again, so a compromised relay (or network) can at worst withhold updates.
 """
+
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
@@ -27,8 +28,9 @@ def _service(context: PAIAppContext) -> UpdateService:
 
 
 def _fail(exc: UpdateError) -> HTTPException:
-    return HTTPException(502 if exc.code in ("download_failed", "bad_manifest") else 409,
-                         detail={"code": exc.code, "message": str(exc)})
+    return HTTPException(
+        502 if exc.code in ("download_failed", "bad_manifest") else 409, detail={"code": exc.code, "message": str(exc)}
+    )
 
 
 class ComponentRequest(BaseModel):
@@ -36,8 +38,11 @@ class ComponentRequest(BaseModel):
 
 
 @router.get("/manifest")
-async def signed_manifest(channel: Channel = Query(Channel.STABLE), _user: str = Depends(get_current_user),
-                          context: PAIAppContext = Depends(get_app_context)) -> Response:
+async def signed_manifest(
+    channel: Channel = Query(Channel.STABLE),
+    _user: str = Depends(get_current_user),
+    context: PAIAppContext = Depends(get_app_context),
+) -> Response:
     svc = _service(context)
     if not svc.config.relay_manifests:
         raise HTTPException(404, detail={"code": "relay_disabled", "message": "this server does not relay manifests"})
@@ -49,14 +54,16 @@ async def signed_manifest(channel: Channel = Query(Channel.STABLE), _user: str =
 
 
 @router.get("/status")
-async def update_status(_admin: str = Depends(get_current_admin),
-                        context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def update_status(
+    _admin: str = Depends(get_current_admin), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     return await _service(context).status()
 
 
 @router.post("/check")
-async def check_now(admin_id: str = Depends(get_current_admin),
-                    context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def check_now(
+    admin_id: str = Depends(get_current_admin), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
     try:
         return await _service(context).check(admin_id)
     except UpdateError as exc:
@@ -64,8 +71,11 @@ async def check_now(admin_id: str = Depends(get_current_admin),
 
 
 @router.post("/install")
-async def install_now(body: ComponentRequest, admin_id: str = Depends(get_current_admin),
-                      context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def install_now(
+    body: ComponentRequest,
+    admin_id: str = Depends(get_current_admin),
+    context: PAIAppContext = Depends(get_app_context),
+) -> dict[str, Any]:
     try:
         return await _service(context).install(admin_id, body.component)
     except UpdateError as exc:
@@ -73,13 +83,21 @@ async def install_now(body: ComponentRequest, admin_id: str = Depends(get_curren
 
 
 @router.post("/rollback")
-async def rollback_now(body: ComponentRequest, admin_id: str = Depends(get_current_admin),
-                       context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def rollback_now(
+    body: ComponentRequest,
+    admin_id: str = Depends(get_current_admin),
+    context: PAIAppContext = Depends(get_app_context),
+) -> dict[str, Any]:
     try:
         ok = await _service(context).rollback(admin_id, body.component)
     except UpdateError as exc:
         raise _fail(exc) from exc
     if not ok:
-        raise HTTPException(409, detail={"code": "nothing_to_roll_back",
-                                         "message": f"{body.component} has no previous version to return to"})
+        raise HTTPException(
+            409,
+            detail={
+                "code": "nothing_to_roll_back",
+                "message": f"{body.component} has no previous version to return to",
+            },
+        )
     return {"component": body.component, "rolled_back": True}

@@ -1,11 +1,13 @@
 """System status, health, and admin endpoints."""
+
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
+from datetime import UTC
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import HTMLResponse
@@ -29,11 +31,9 @@ from pai.storage.repositories import (
     UserPluginRepository,
     UserRepository,
 )
-from pai.tasks.store import TaskNotFoundError
-from pai.common.task_controls import TaskControls
-from pai.storage.repositories.task import upgrade_legacy_payload
-from pai.tasks.models import Task, TaskControlView, TaskStatus
+from pai.tasks.models import TaskStatus
 from pai.tasks.serialization import serialize_task
+from pai.tasks.store import TaskNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -41,28 +41,33 @@ router = APIRouter(prefix="/system", tags=["system"])
 
 _STARTED_AT = time.time()
 _ADMIN_DIR = Path(__file__).resolve().parent.parent / "admin"
-_ADMIN_HTML = _ADMIN_DIR / "static" / "index.html"      # the HUD admin console (strict CSP, ES modules)
-_ADMIN_LEGACY_HTML = _ADMIN_DIR / "admin_legacy.html"   # the previous single-file page, kept as a safety net
+_ADMIN_HTML = _ADMIN_DIR / "static" / "index.html"  # the HUD admin console (strict CSP, ES modules)
+_ADMIN_LEGACY_HTML = _ADMIN_DIR / "admin_legacy.html"  # the previous single-file page, kept as a safety net
 
 
 # ============================================================
 # Health / status (public)
 # ============================================================
 
-@router.get("/health")
-async def health_check():
+
+@router.get("/health", response_model=None)
+async def health_check() -> dict[str, str]:
     return {"status": "healthy", "system": "Personal AI", "version": "1.0.0"}
 
 
-@router.get("/info")
-async def get_system_info():
+@router.get("/info", response_model=None)
+async def get_system_info() -> dict[str, Any]:
     return {
         "name": "Personal AI (PAI)",
         "version": "1.0.0",
         "description": "Context-Aware Autonomous Personal Agent System",
         "components": [
-            "AI Kernel", "Event Bus", "Plugin Manager",
-            "Agent Manager", "Executor Manager", "Memory Service",
+            "AI Kernel",
+            "Event Bus",
+            "Plugin Manager",
+            "Agent Manager",
+            "Executor Manager",
+            "Memory Service",
             "Device Manager",
         ],
         "documentation": "/docs",
@@ -73,17 +78,17 @@ async def get_system_info():
 @router.get("/status")
 async def get_system_status(
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     kernel = context.orchestrator
     return {
         "status": "operational",
         "uptime_seconds": int(time.time() - _STARTED_AT),
         "components": {
-            "device_manager":   _device_manager_summary(kernel),
-            "plugin_manager":   await _plugin_manager_summary(kernel),   # ← await
-            "agent_manager":    _agent_manager_summary(kernel),
+            "device_manager": _device_manager_summary(kernel),
+            "plugin_manager": await _plugin_manager_summary(kernel),  # ← await
+            "agent_manager": _agent_manager_summary(kernel),
             "executor_manager": _executor_manager_summary(kernel),
-            "memory_service":   _memory_service_summary(kernel),
+            "memory_service": _memory_service_summary(kernel),
         },
         "message": "Personal AI System is operational",
     }
@@ -93,6 +98,7 @@ async def get_system_status(
 # Request models
 # ============================================================
 
+
 class UserCreateRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=72)
@@ -100,9 +106,9 @@ class UserCreateRequest(BaseModel):
 
 
 class UserUpdateRequest(BaseModel):
-    email: Optional[EmailStr] = None
-    password: Optional[str] = Field(default=None, min_length=8, max_length=72)
-    is_admin: Optional[bool] = None
+    email: EmailStr | None = None
+    password: str | None = Field(default=None, min_length=8, max_length=72)
+    is_admin: bool | None = None
 
 
 class PluginToggleRequest(BaseModel):
@@ -112,8 +118,8 @@ class PluginToggleRequest(BaseModel):
 class ActionExecuteRequest(BaseModel):
     user_id: str
     capability: str
-    parameters: Dict[str, Any] = Field(default_factory=dict)
-    device_id: Optional[str] = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    device_id: str | None = None
 
 
 # ============================================================
@@ -123,8 +129,8 @@ class ActionExecuteRequest(BaseModel):
 serialize_task = _serialize_task = serialize_task  # moved to pai.tasks.serialization (kept importable)
 
 
-@router.get("/llm/usage", dependencies=[Depends(get_current_admin)])
-async def llm_usage(recent: int = 20, context: PAIAppContext = Depends(get_app_context)):
+@router.get("/llm/usage", dependencies=[Depends(get_current_admin)], response_model=None)
+async def llm_usage(recent: int = 20, context: PAIAppContext = Depends(get_app_context)) -> Any:
     """Tokens and cost used by LLM calls: totals overall and per provider / model / route (planner,
     chat, agent), plus the latest calls. Cost is null for a call with no known price (set
     `llm_pricing` / `cost_per_million_*` in config); `unpriced_calls` counts those."""
@@ -136,45 +142,49 @@ async def llm_usage(recent: int = 20, context: PAIAppContext = Depends(get_app_c
     return out
 
 
-@router.get("/llm/usage/series", dependencies=[Depends(get_current_admin)])
+@router.get("/llm/usage/series", dependencies=[Depends(get_current_admin)], response_model=None)
 async def llm_usage_series(
     bucket: str = "hour",
-    since: Optional[float] = None,
-    until: Optional[float] = None,
-    route: Optional[str] = None,
-    model: Optional[str] = None,
+    since: float | None = None,
+    until: float | None = None,
+    route: str | None = None,
+    model: str | None = None,
     context: PAIAppContext = Depends(get_app_context),
-):
+) -> Any:
     """Calls, tokens and cost per time bucket (minute | hour | day) for charts. `since`/`until` are epoch
     seconds (default: the last 24 buckets); `route` (planner/chat/agent) and `model` filter."""
     try:
         return _cost_tracker(context).series(bucket=bucket, since=since, until=until, route=route, model=model)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.get("/models", dependencies=[Depends(get_current_admin)])
-async def models_registry(context: PAIAppContext = Depends(get_app_context)):
+@router.get("/models", dependencies=[Depends(get_current_admin)], response_model=None)
+async def models_registry(context: PAIAppContext = Depends(get_app_context)) -> Any:
     """The model registry (config/models.yaml): the models each role uses now, every model that can be chosen with
     its capabilities and prices (cheapest first), and any problems (a model missing from the file, a planner/agent
     model without tool support)."""
     from pai.config.model_registry import ModelRegistry, registry_report
+
     registry = context.model_registry or ModelRegistry(warnings=["no model registry loaded"])
     return registry_report(registry, context.model_roles or {})
 
 
 # ---- settings editor ------------------------------------------------------------------------------------------
 
+
 class SettingsChange(BaseModel):
     """`set`: {"voice.text_to_speech.piper.voice": "en_US-ryan-medium", "llm_routes": {...}}; `reset`: dotted paths to take back to config.yaml."""
-    set: Dict[str, Any] = Field(default_factory=dict, max_length=500)
-    reset: List[str] = Field(default_factory=list, max_length=500)
+
+    set: dict[str, Any] = Field(default_factory=dict, max_length=500)
+    reset: list[str] = Field(default_factory=list, max_length=500)
 
     @field_validator("set", "reset")
     @classmethod
-    def _paths(cls, v):
+    def _paths(cls, v: Any) -> Any:
         import re
-        for p in (v.keys() if isinstance(v, dict) else v):
+
+        for p in v.keys() if isinstance(v, dict) else v:
             if not re.fullmatch(r"[A-Za-z0-9_.\-]{1,200}", str(p)):
                 raise ValueError(f"invalid setting path {p!r}")
         return v
@@ -183,9 +193,10 @@ class SettingsChange(BaseModel):
 _settings_lock = asyncio.Lock()
 
 
-def _settings_state(context: PAIAppContext) -> Dict[str, Any]:
+def _settings_state(context: PAIAppContext) -> dict[str, Any]:
     from pai.config import settings_admin as S
     from pai.config.app import Config
+
     base = S.load_base(context.settings_base_path)
     overrides = S.load_yaml_dict(context.settings_overrides_path)
     out = S.snapshot(Config, context.running_settings, base, overrides)
@@ -193,54 +204,72 @@ def _settings_state(context: PAIAppContext) -> Dict[str, Any]:
     return out
 
 
-@router.get("/settings", dependencies=[Depends(get_current_admin)])
-async def get_settings(context: PAIAppContext = Depends(get_app_context)):
+@router.get("/settings", dependencies=[Depends(get_current_admin)], response_model=None)
+async def get_settings(context: PAIAppContext = Depends(get_app_context)) -> Any:
     """Every setting with its schema, the value the server runs with, what config.yaml says, what the admin panel
     saved on top, and which saved values are waiting for a restart. Secrets are never returned."""
     return _settings_state(context)
 
 
-@router.put("/settings")
-async def update_settings(body: SettingsChange, admin_id: str = Depends(get_current_admin),
-                          context: PAIAppContext = Depends(get_app_context)):
+@router.put("/settings", response_model=None)
+async def update_settings(
+    body: SettingsChange, admin_id: str = Depends(get_current_admin), context: PAIAppContext = Depends(get_app_context)
+) -> Any:
     """Validate (with the real Config model) and save changes to the overrides file. Nothing is written if any value is
     invalid. Changes apply on the next start. Secrets cannot be changed here (they live in .env)."""
     from pai.config import settings_admin as S
     from pai.config.app import Config
+
     async with _settings_lock:
         base = S.load_base(context.settings_base_path)
         old = S.load_yaml_dict(context.settings_overrides_path)
         try:
             new = S.apply_changes(Config, Config.model_json_schema(), base, old, body.set, body.reset)
         except S.SettingsError as exc:
-            raise HTTPException(status_code=exc.status, detail={"message": str(exc), "errors": exc.errors})
+            raise HTTPException(status_code=exc.status, detail={"message": str(exc), "errors": exc.errors}) from exc
         try:
             S.write_overrides(context.settings_overrides_path, new)
         except OSError as exc:
-            raise HTTPException(status_code=500, detail={"message": f"could not save settings: {exc}", "errors": []})
-    changed = [{"path": p, "old": S.get_path(old, p), "new": S.get_path(new, p)}
-               for p in sorted(set(S.flatten(old)) | set(S.flatten(new))) if S.get_path(old, p) != S.get_path(new, p)]
+            raise HTTPException(
+                status_code=500, detail={"message": f"could not save settings: {exc}", "errors": []}
+            ) from exc
+    changed = [
+        {"path": p, "old": S.get_path(old, p), "new": S.get_path(new, p)}
+        for p in sorted(set(S.flatten(old)) | set(S.flatten(new)))
+        if S.get_path(old, p) != S.get_path(new, p)
+    ]
     if context.admin is not None:
-        context.admin.audit(admin_id, "settings_update", set=",".join(sorted(body.set)) or "-",
-                            reset=",".join(sorted(body.reset)) or "-")
+        context.admin.audit(
+            admin_id,
+            "settings_update",
+            set=",".join(sorted(body.set)) or "-",
+            reset=",".join(sorted(body.reset)) or "-",
+        )
     state = _settings_state(context)
     state["changed"] = changed
     return state
 
 
-@router.post("/reload")
-async def reload_system(admin_id: str = Depends(get_current_admin), context: PAIAppContext = Depends(get_app_context)):
+@router.post("/reload", response_model=None)
+async def reload_system(
+    admin_id: str = Depends(get_current_admin), context: PAIAppContext = Depends(get_app_context)
+) -> Any:
     """Apply the saved settings to the running server WITHOUT a restart and without touching this admin session:
     models/routes/prices, voice, credits and history retention swap in live; anything else is listed under
     `restart_required`. A bad saved configuration changes nothing (`ok: false`)."""
     from pai.config.app import Config
     from pai.config.reload import reload_settings
+
     async with _settings_lock:
         report = await reload_settings(context, context.settings_loader or (lambda: Config()))
     if context.admin is not None:
-        context.admin.audit(admin_id, "settings_reload", ok=report["ok"],
-                            applied=",".join(a["group"] for a in report["applied"]) or "-",
-                            restart_required=len(report["restart_required"]))
+        context.admin.audit(
+            admin_id,
+            "settings_reload",
+            ok=report["ok"],
+            applied=",".join(a["group"] for a in report["applied"]) or "-",
+            restart_required=len(report["restart_required"]),
+        )
     report["settings"] = _settings_state(context)
     return report
 
@@ -249,7 +278,7 @@ class CreditsRequest(BaseModel):
     balance_usd: float = Field(ge=0, le=1e9, description="Credits you have right now, in USD")
 
 
-def _cost_tracker(context: PAIAppContext):
+def _cost_tracker(context: PAIAppContext) -> Any:
     tracker = getattr(context.orchestrator.planner.llm, "cost_tracker", None)
     if tracker is None:
         raise HTTPException(status_code=404, detail="LLM cost tracking is disabled (llm_cost.track: false).")
@@ -258,27 +287,43 @@ def _cost_tracker(context: PAIAppContext):
 
 class UsageLimitBody(BaseModel):
     """``limit_usd`` is the account's monthly LLM spend limit in USD; null removes it (the server default applies)."""
-    limit_usd: Optional[float] = Field(default=None, ge=0, le=1_000_000)
+
+    limit_usd: float | None = Field(default=None, ge=0, le=1_000_000)
 
 
 @router.get("/users/usage")
-async def users_usage(context: PAIAppContext = Depends(get_app_context),
-                      session: AsyncSession = Depends(get_db),
-                      admin_id: str = Depends(get_current_admin)) -> Dict[str, Any]:
+async def users_usage(
+    context: PAIAppContext = Depends(get_app_context),
+    session: AsyncSession = Depends(get_db),
+    admin_id: str = Depends(get_current_admin),
+) -> dict[str, Any]:
     """Every account's usage this month and its limit (admin only)."""
     guard = getattr(context.orchestrator, "usage_guard", None)
     if guard is None:
         raise HTTPException(status_code=503, detail="Usage tracking is not available")
     users = (await session.execute(select(UserModel).order_by(UserModel.email))).scalars().all()
-    return {"users": [{"id": u.id, "email": u.email, "display_name": u.display_name, "is_admin": bool(u.is_admin),
-                       **await guard.status(u.id)} for u in users]}
+    return {
+        "users": [
+            {
+                "id": u.id,
+                "email": u.email,
+                "display_name": u.display_name,
+                "is_admin": bool(u.is_admin),
+                **await guard.status(u.id),
+            }
+            for u in users
+        ]
+    }
 
 
 @router.put("/users/{user_id}/usage-limit")
-async def set_user_usage_limit(user_id: str, body: UsageLimitBody,
-                               context: PAIAppContext = Depends(get_app_context),
-                               session: AsyncSession = Depends(get_db),
-                               admin_id: str = Depends(get_current_admin)) -> Dict[str, Any]:
+async def set_user_usage_limit(
+    user_id: str,
+    body: UsageLimitBody,
+    context: PAIAppContext = Depends(get_app_context),
+    session: AsyncSession = Depends(get_db),
+    admin_id: str = Depends(get_current_admin),
+) -> dict[str, Any]:
     """Set (or, with null, clear) an account's monthly LLM limit. Takes effect on the user's next LLM call."""
     guard = getattr(context.orchestrator, "usage_guard", None)
     if guard is None:
@@ -287,34 +332,39 @@ async def set_user_usage_limit(user_id: str, body: UsageLimitBody,
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     before, user.usage_limit_usd = user.usage_limit_usd, body.limit_usd
-    await session.commit()                     # the guard reads through its own session: it must see the new value
+    await session.commit()  # the guard reads through its own session: it must see the new value
     guard.invalidate(user_id)
     context.orchestrator.security_manager.audit_logger.record(
-        AuditEventType.USAGE_LIMIT_CHANGED, user_id=admin_id, capability="usage.limit", allowed=True,
-        reason=f"account {user_id}: {before} -> {body.limit_usd}", metadata={"target_user": user_id})
+        AuditEventType.USAGE_LIMIT_CHANGED,
+        user_id=admin_id,
+        capability="usage.limit",
+        allowed=True,
+        reason=f"account {user_id}: {before} -> {body.limit_usd}",
+        metadata={"target_user": user_id},
+    )
     return {"user_id": user_id, "email": user.email, **await guard.status(user_id)}
 
 
-@router.put("/llm/credits", dependencies=[Depends(get_current_admin)])
-async def set_llm_credits(body: CreditsRequest, context: PAIAppContext = Depends(get_app_context)):
+@router.put("/llm/credits", dependencies=[Depends(get_current_admin)], response_model=None)
+async def set_llm_credits(body: CreditsRequest, context: PAIAppContext = Depends(get_app_context)) -> Any:
     """Set the credits you have right now (USD). Remaining credits = this balance minus the cost of calls
     made from now on. Replaces the configured `llm_cost.initial_credits_usd` until reset."""
     return _cost_tracker(context).set_credits(body.balance_usd)
 
 
-@router.delete("/llm/credits", dependencies=[Depends(get_current_admin)])
-async def reset_llm_credits(context: PAIAppContext = Depends(get_app_context)):
+@router.delete("/llm/credits", dependencies=[Depends(get_current_admin)], response_model=None)
+async def reset_llm_credits(context: PAIAppContext = Depends(get_app_context)) -> Any:
     """Drop the admin-set balance and go back to the configured initial credits (if any)."""
     return _cost_tracker(context).clear_credits()
 
 
 @router.get("/tasks", dependencies=[Depends(get_current_admin)])
 async def admin_list_tasks(
-    status: Optional[str] = None,
-    user_id: Optional[str] = None,
+    status: str | None = None,
+    user_id: str | None = None,
     limit: int = 200,
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     tm = context.orchestrator.task_manager
     try:
         raw = await tm.list(
@@ -322,7 +372,7 @@ async def admin_list_tasks(
         )
     except Exception as exc:
         logger.warning("list_tasks failed: %s", exc)
-        raise HTTPException(500, f"Failed to list tasks: {exc}")
+        raise HTTPException(500, f"Failed to list tasks: {exc}") from exc
 
     items = [_serialize_task(t) for t in (raw or [])]
     if user_id:
@@ -337,7 +387,7 @@ async def admin_list_tasks(
 async def admin_get_task(
     task_id: str,
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     try:
         task = await context.orchestrator.task_manager.get(task_id)
     except TaskNotFoundError:
@@ -351,7 +401,7 @@ async def _task_action(
     task_id: str,
     method: str,
     context: PAIAppContext,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     tm = context.orchestrator.task_manager
     fn = getattr(tm, method, None)
     if fn is None:
@@ -361,24 +411,24 @@ async def _task_action(
         if asyncio.iscoroutine(result):
             result = await result
     except Exception as exc:
-        raise HTTPException(400, f"{method} failed: {exc}")
+        raise HTTPException(400, f"{method} failed: {exc}") from exc
     if not result:
         raise HTTPException(404, "Task not found")
     return _serialize_task(result)
 
 
-@router.post("/tasks/{task_id}/pause", dependencies=[Depends(get_current_admin)])
-async def admin_pause_task(task_id: str, context: PAIAppContext = Depends(get_app_context)):
+@router.post("/tasks/{task_id}/pause", dependencies=[Depends(get_current_admin)], response_model=None)
+async def admin_pause_task(task_id: str, context: PAIAppContext = Depends(get_app_context)) -> Any:
     return await _task_action(task_id, "pause", context)
 
 
-@router.post("/tasks/{task_id}/resume", dependencies=[Depends(get_current_admin)])
-async def admin_resume_task(task_id: str, context: PAIAppContext = Depends(get_app_context)):
+@router.post("/tasks/{task_id}/resume", dependencies=[Depends(get_current_admin)], response_model=None)
+async def admin_resume_task(task_id: str, context: PAIAppContext = Depends(get_app_context)) -> Any:
     return await _task_action(task_id, "resume", context)
 
 
-@router.post("/tasks/{task_id}/cancel", dependencies=[Depends(get_current_admin)])
-async def admin_cancel_task(task_id: str, context: PAIAppContext = Depends(get_app_context)):
+@router.post("/tasks/{task_id}/cancel", dependencies=[Depends(get_current_admin)], response_model=None)
+async def admin_cancel_task(task_id: str, context: PAIAppContext = Depends(get_app_context)) -> Any:
     return await _task_action(task_id, "cancel", context)
 
 
@@ -386,11 +436,12 @@ async def admin_cancel_task(task_id: str, context: PAIAppContext = Depends(get_a
 # User CRUD (admin) — via UserRepository
 # ============================================================
 
+
 @router.post("/users", status_code=201, dependencies=[Depends(get_current_admin)])
 async def admin_create_user(
     payload: UserCreateRequest,
     session: AsyncSession = Depends(get_db),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     repo = UserRepository(session)
 
     if await repo.get_by_email(payload.email) is not None:
@@ -413,7 +464,7 @@ async def admin_update_user(
     payload: UserUpdateRequest,
     session: AsyncSession = Depends(get_db),
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     repo = UserRepository(session)
 
     user = await repo.get(user_id)
@@ -428,7 +479,7 @@ async def admin_update_user(
 
     if payload.password is not None:
         user.hashed_password = await ahash_password(payload.password)
-        revoke_before_now(user)              # an admin reset ends the user's sessions (F-SEC-A7)
+        revoke_before_now(user)  # an admin reset ends the user's sessions (F-SEC-A7)
 
     if payload.is_admin is not None:
         user.is_admin = payload.is_admin
@@ -468,10 +519,11 @@ async def admin_delete_user(
     for device in await DeviceRepository(session).list_for_user(user_id):
         try:
             await dm.unregister(device.id)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - one failing device is logged and skipped
             logger.warning(
                 "admin_delete_user: unregister %s failed: %s",
-                device.id, exc,
+                device.id,
+                exc,
             )
 
     # Cascade 2: delete user_plugins rows (FK owner)
@@ -482,7 +534,7 @@ async def admin_delete_user(
     # Finally the user
     await user_repo.delete(user_id)
     await session.commit()
-    login_guard_for(context).forget(user_id)        # its tokens stop working at once (F-SEC-A7)
+    login_guard_for(context).forget(user_id)  # its tokens stop working at once (F-SEC-A7)
 
     if context.orchestrator.capability_router is not None:
         context.orchestrator.capability_router.invalidate(user_id)
@@ -494,21 +546,21 @@ async def admin_delete_user(
 # Device management (admin) — via DeviceManager
 # ============================================================
 
+
 @router.post("/devices/{device_id}/disconnect", dependencies=[Depends(get_current_admin)])
 async def admin_disconnect_device(
     device_id: str,
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     dm = context.orchestrator.device_manager
     try:
         await dm.disconnect(device_id)
     except Exception as exc:
-        raise HTTPException(400, f"Disconnect failed: {exc}")
+        raise HTTPException(400, f"Disconnect failed: {exc}") from exc
     return {"device_id": device_id, "disconnected": True}
 
 
-@router.delete("/devices/{device_id}", status_code=204,
-               dependencies=[Depends(get_current_admin)])
+@router.delete("/devices/{device_id}", status_code=204, dependencies=[Depends(get_current_admin)])
 async def admin_delete_device(
     device_id: str,
     context: PAIAppContext = Depends(get_app_context),
@@ -524,14 +576,14 @@ async def admin_delete_device(
 # Plugin management (admin) — via PluginManager
 # ============================================================
 
-@router.post("/users/{user_id}/plugins/{plugin_id}/toggle",
-             dependencies=[Depends(get_current_admin)])
+
+@router.post("/users/{user_id}/plugins/{plugin_id}/toggle", dependencies=[Depends(get_current_admin)])
 async def admin_toggle_user_plugin(
     user_id: str,
     plugin_id: str,
     payload: PluginToggleRequest,
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     pm = context.orchestrator.plugin_manager
     try:
         if payload.enabled:
@@ -539,9 +591,9 @@ async def admin_toggle_user_plugin(
         else:
             await pm.disable(user_id=user_id, plugin_id=plugin_id)
     except ValueError as exc:
-        raise HTTPException(404, str(exc))
+        raise HTTPException(404, str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(500, str(exc))
+        raise HTTPException(500, str(exc)) from exc
 
     return {
         "user_id": user_id,
@@ -550,8 +602,7 @@ async def admin_toggle_user_plugin(
     }
 
 
-@router.delete("/users/{user_id}/plugins/{plugin_id}", status_code=204,
-               dependencies=[Depends(get_current_admin)])
+@router.delete("/users/{user_id}/plugins/{plugin_id}", status_code=204, dependencies=[Depends(get_current_admin)])
 async def admin_delete_user_plugin(
     user_id: str,
     plugin_id: str,
@@ -574,11 +625,12 @@ async def admin_delete_user_plugin(
 # Direct action execution (admin)
 # ============================================================
 
+
 @router.post("/actions/execute", dependencies=[Depends(get_current_admin)])
 async def admin_execute_action(
     payload: ActionExecuteRequest,
     context: PAIAppContext = Depends(get_app_context),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     try:
         return await context.orchestrator.execute_action(
             user_id=payload.user_id,
@@ -587,23 +639,24 @@ async def admin_execute_action(
             device_id=payload.device_id,
         )
     except Exception as exc:
-        raise HTTPException(400, f"Action failed: {exc}")
+        raise HTTPException(400, f"Action failed: {exc}") from exc
 
 
 # ============================================================
 # Admin panel HTML (public shell — data is behind /admin/data)
 # ============================================================
 
+
 @router.get("/admin", response_class=HTMLResponse)
 async def admin_panel(context: PAIAppContext = Depends(get_app_context)) -> HTMLResponse:
     from pai.api.admin.static_app import CSP, SECURITY_HEADERS
+
     if context.admin is None:
         # admin.enabled=false: the console's assets/API are not mounted, so serve the self-contained legacy page.
         return await admin_panel_legacy()
     if not _ADMIN_HTML.exists():
         return HTMLResponse(
-            f"<h1>Admin panel not installed</h1>"
-            f"<p>Expected file: {_ADMIN_HTML}</p>",
+            f"<h1>Admin panel not installed</h1><p>Expected file: {_ADMIN_HTML}</p>",
             status_code=500,
         )
     return HTMLResponse(
@@ -624,11 +677,12 @@ async def admin_panel_legacy() -> HTMLResponse:
 # Admin — aggregate
 # ============================================================
 
+
 @router.get("/admin/data", dependencies=[Depends(get_current_admin)])
 async def admin_data(
     context: PAIAppContext = Depends(get_app_context),
     session: AsyncSession = Depends(get_db),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     kernel = context.orchestrator
 
     devices = await _collect_devices(kernel)
@@ -663,10 +717,11 @@ async def admin_data(
 # Admin — granular reads (direct SQL is fine; read-only)
 # ============================================================
 
+
 @router.get("/devices", dependencies=[Depends(get_current_admin)])
 async def list_devices(
     context: PAIAppContext = Depends(get_app_context),
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     return await _collect_devices(context.orchestrator)
 
 
@@ -675,47 +730,73 @@ async def get_device(
     device_id: str,
     context: PAIAppContext = Depends(get_app_context),
     session: AsyncSession = Depends(get_db),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Everything known about one device: live state, owner, platform, switches, installed plugins."""
     live = next((d for d in await _collect_devices(context.orchestrator) if d["id"] == device_id), None)
     row = await DeviceRepository(session).get(device_id)
     if live is None and row is None:
         raise HTTPException(404, f"Device '{device_id}' not found")
-    out: Dict[str, Any] = dict(live or {"id": device_id, "connected": False})
+    out: dict[str, Any] = dict(live or {"id": device_id, "connected": False})
     if row is not None:
         owner = await UserRepository(session).get(row.user_id) if row.user_id else None
-        plugins = (await session.execute(
-            select(DevicePluginModel).where(DevicePluginModel.device_id == device_id))).scalars().all()
+        plugins = (
+            (await session.execute(select(DevicePluginModel).where(DevicePluginModel.device_id == device_id)))
+            .scalars()
+            .all()
+        )
         caps = row.capabilities or []
-        out.update({
-            "name": row.name or out.get("name"),
-            "status": out.get("status") or row.status,
-            "platform_version": row.platform_version, "os_version": row.os_version,
-            "runtime_version": row.runtime_version, "app_version": row.app_version,
-            "hostname": row.hostname, "architecture": row.architecture, "platform": row.platform,
-            "device_type": row.device_type,
-            "created_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
-            "last_seen": _iso(row.last_seen),
-            "owner": {"id": row.user_id,
-                      "email": getattr(owner, "email", None),
-                      "display_name": getattr(owner, "display_name", None)} if row.user_id else None,
-            "capabilities": [c.get("id") or c.get("name") if isinstance(c, dict) else str(c) for c in caps],
-            "switches": {"remote_install": bool(row.allow_remote_install),
-                         "remote_invoke": bool(row.allow_remote_invoke),
-                         "log_streaming": bool(row.allow_log_streaming),
-                         "terminal": bool(row.allow_terminal),
-                         "resource_reporting": bool(row.allow_resource_reporting)},
-            "resource_profile": row.resource_profile,
-            "resources": (getattr(context, "device_resources", None).latest(device_id)
-                          if getattr(context, "device_resources", None) is not None else None),
-            "plugins": [{"id": p.plugin_id, "version": p.version, "installed": bool(p.is_installed),
-                         "enabled": bool(p.enabled_on_device)} for p in plugins],
-        })
+        out.update(
+            {
+                "name": row.name or out.get("name"),
+                "status": out.get("status") or row.status,
+                "platform_version": row.platform_version,
+                "os_version": row.os_version,
+                "runtime_version": row.runtime_version,
+                "app_version": row.app_version,
+                "hostname": row.hostname,
+                "architecture": row.architecture,
+                "platform": row.platform,
+                "device_type": row.device_type,
+                "created_at": _iso(row.created_at),
+                "updated_at": _iso(row.updated_at),
+                "last_seen": _iso(row.last_seen),
+                "owner": {
+                    "id": row.user_id,
+                    "email": getattr(owner, "email", None),
+                    "display_name": getattr(owner, "display_name", None),
+                }
+                if row.user_id
+                else None,
+                "capabilities": [c.get("id") or c.get("name") if isinstance(c, dict) else str(c) for c in caps],
+                "switches": {
+                    "remote_install": bool(row.allow_remote_install),
+                    "remote_invoke": bool(row.allow_remote_invoke),
+                    "log_streaming": bool(row.allow_log_streaming),
+                    "terminal": bool(row.allow_terminal),
+                    "resource_reporting": bool(row.allow_resource_reporting),
+                },
+                "resource_profile": row.resource_profile,
+                "resources": (
+                    getattr(context, "device_resources", None).latest(device_id)
+                    if getattr(context, "device_resources", None) is not None
+                    else None
+                ),
+                "plugins": [
+                    {
+                        "id": p.plugin_id,
+                        "version": p.version,
+                        "installed": bool(p.is_installed),
+                        "enabled": bool(p.enabled_on_device),
+                    }
+                    for p in plugins
+                ],
+            }
+        )
     return out
 
 
 @router.get("/routing/shadow", dependencies=[Depends(get_current_admin)])
-async def get_routing_shadow(context: PAIAppContext = Depends(get_app_context)) -> Dict[str, Any]:
+async def get_routing_shadow(context: PAIAppContext = Depends(get_app_context)) -> dict[str, Any]:
     """Shadow-mode resource scorer (PAI-ORCH-016): how often there was a free choice between devices, how often the
     scorer agrees with the router, how much data it had, and the latest decisions. Routing is never changed by it."""
     selector = getattr(context.orchestrator, "device_selector", None)
@@ -730,10 +811,10 @@ async def get_device_resources(
     range: str = "24h",
     context: PAIAppContext = Depends(get_app_context),
     session: AsyncSession = Depends(get_db),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Resource history of a device: one point per stored bucket (averages and peaks of CPU, memory, GPU, network,
     battery, PAI's own use), oldest first. ``range`` is 1h|24h|7d|10d (kept ``devices.resource_retention_days``)."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     ranges = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "10d": 10 * 86400}
     if range not in ranges:
@@ -742,14 +823,17 @@ async def get_device_resources(
     if row is None:
         raise HTTPException(404, f"Device '{device_id}' not found")
     service = getattr(context, "device_resources", None)
-    until = datetime.now(timezone.utc)
+    until = datetime.now(UTC)
     since = until - timedelta(seconds=ranges[range])
     points = await service.history(device_id, since, until) if service is not None else []
     return {
-        "device_id": device_id, "range": range, "sharing": bool(row.allow_resource_reporting),
+        "device_id": device_id,
+        "range": range,
+        "sharing": bool(row.allow_resource_reporting),
         "bucket_seconds": getattr(service, "bucket_seconds", None),
         "retention_days": getattr(service, "retention_days", None),
-        "since": since.isoformat(), "until": until.isoformat(),
+        "since": since.isoformat(),
+        "until": until.isoformat(),
         "profile": row.resource_profile,
         "latest": service.latest(device_id) if service is not None else None,
         "points": [{**p, "bucket_start": p["bucket_start"].isoformat()} for p in points],
@@ -763,14 +847,15 @@ _HISTORY_RANGES = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400,
 async def get_device_history(
     device_id: str,
     range: str = "24h",
-    bucket: Optional[str] = None,
+    bucket: str | None = None,
     session: AsyncSession = Depends(get_db),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """How a device evolved: every online/offline transition in the window, the intervals between them,
     uptime figures and online time per hour/day (for load analysis). ``range`` is 1h|24h|7d|30d|90d,
     ``bucket`` hour|day (default: hour up to 7d, day beyond)."""
-    from datetime import datetime, timedelta, timezone
-    from pai.devices.presence_history import build_intervals, bucketize, summarize
+    from datetime import datetime, timedelta
+
+    from pai.devices.presence_history import bucketize, build_intervals, summarize
 
     if range not in _HISTORY_RANGES:
         raise HTTPException(422, f"range must be one of {', '.join(_HISTORY_RANGES)}")
@@ -780,20 +865,25 @@ async def get_device_history(
     if await repo.get(device_id) is None:
         raise HTTPException(404, f"Device '{device_id}' not found")
 
-    until = datetime.now(timezone.utc)
+    until = datetime.now(UTC)
     since = until - timedelta(seconds=_HISTORY_RANGES[range])
     events = await repo.presence_events(device_id, since=since, until=until)
     before = await repo.presence_before(device_id, since)
-    pairs = [(e.at if e.at.tzinfo else e.at.replace(tzinfo=timezone.utc), e.status) for e in events]
+    pairs = [(e.at if e.at.tzinfo else e.at.replace(tzinfo=UTC), e.status) for e in events]
     intervals = build_intervals(pairs, before.status if before else None, since, until)
     bucket = bucket or ("hour" if _HISTORY_RANGES[range] <= 7 * 86400 else "day")
     return {
-        "device_id": device_id, "range": range, "bucket": bucket,
-        "since": since.isoformat(), "until": until.isoformat(),
+        "device_id": device_id,
+        "range": range,
+        "bucket": bucket,
+        "since": since.isoformat(),
+        "until": until.isoformat(),
         "summary": summarize(intervals, pairs),
         "events": [{"at": _iso(e.at), "status": e.status, "reason": e.reason} for e in reversed(events)],
-        "intervals": [{"status": i.status, "start": i.start.isoformat(), "end": i.end.isoformat(),
-                       "seconds": round(i.seconds, 1)} for i in intervals],
+        "intervals": [
+            {"status": i.status, "start": i.start.isoformat(), "end": i.end.isoformat(), "seconds": round(i.seconds, 1)}
+            for i in intervals
+        ],
         "buckets": bucketize(intervals, since, until, 3600 if bucket == "hour" else 86400),
     }
 
@@ -801,7 +891,7 @@ async def get_device_history(
 @router.get("/users", dependencies=[Depends(get_current_admin)])
 async def list_users(
     session: AsyncSession = Depends(get_db),
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     users = await UserRepository(session).list_all()
     plugin_rows = await session.execute(select(UserPluginModel))
     user_plugins = list(plugin_rows.scalars().all())
@@ -812,7 +902,7 @@ async def list_users(
 async def user_plugins(
     user_id: str,
     session: AsyncSession = Depends(get_db),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     records = await UserPluginRepository(session).list_for_user(user_id)
     return {
         "user_id": user_id,
@@ -832,7 +922,7 @@ async def user_plugins(
 async def list_plugins_admin(
     context: PAIAppContext = Depends(get_app_context),
     session: AsyncSession = Depends(get_db),
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     install_rows = await session.execute(select(DevicePluginModel))
     installs = list(install_rows.scalars().all())
     return _collect_plugins(context.orchestrator, installs)
@@ -842,10 +932,8 @@ async def list_plugins_admin(
 async def plugin_installations(
     plugin_id: str,
     session: AsyncSession = Depends(get_db),
-) -> Dict[str, Any]:
-    result = await session.execute(
-        select(DevicePluginModel).where(DevicePluginModel.plugin_id == plugin_id)
-    )
+) -> dict[str, Any]:
+    result = await session.execute(select(DevicePluginModel).where(DevicePluginModel.plugin_id == plugin_id))
     records = list(result.scalars().all())
     return {
         "plugin_id": plugin_id,
@@ -867,7 +955,8 @@ async def plugin_installations(
 # Collectors
 # ============================================================
 
-def _device_manager_summary(kernel: Any) -> Dict[str, Any]:
+
+def _device_manager_summary(kernel: Any) -> dict[str, Any]:
     dm = getattr(kernel, "device_manager", None)
     if dm is None:
         return {"available": False}
@@ -875,7 +964,7 @@ def _device_manager_summary(kernel: Any) -> Dict[str, Any]:
     return {"connected": len(connections)}
 
 
-async def _plugin_manager_summary(kernel: Any) -> Dict[str, Any]:
+async def _plugin_manager_summary(kernel: Any) -> dict[str, Any]:
     pm = getattr(kernel, "plugin_manager", None)
     if pm is None:
         return {"available": False}
@@ -887,12 +976,12 @@ async def _plugin_manager_summary(kernel: Any) -> Dict[str, Any]:
             "plugins": status.get("plugins", []),
             "registry_dir": status.get("plugin_registry_dir"),
         }
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - failure is logged and reported as unavailable
         logger.warning("plugin manager status failed: %s", exc)
         return {"available": False}
 
 
-def _agent_manager_summary(kernel: Any) -> Dict[str, Any]:
+def _agent_manager_summary(kernel: Any) -> dict[str, Any]:
     am = getattr(kernel, "agent_manager", None)
     if am is None:
         return {"available": False}
@@ -900,7 +989,7 @@ def _agent_manager_summary(kernel: Any) -> Dict[str, Any]:
     return {"agents": len(agents)}
 
 
-def _executor_manager_summary(kernel: Any) -> Dict[str, Any]:
+def _executor_manager_summary(kernel: Any) -> dict[str, Any]:
     em = getattr(kernel, "executor_scheduler", None)
     if em is None:
         return {"available": False}
@@ -908,14 +997,14 @@ def _executor_manager_summary(kernel: Any) -> Dict[str, Any]:
     return {"executors": len(executors)}
 
 
-def _memory_service_summary(kernel: Any) -> Dict[str, Any]:
+def _memory_service_summary(kernel: Any) -> dict[str, Any]:
     mm = getattr(kernel, "memory_manager", None)
     if mm is None:
         return {"available": False}
     return {"initialized": getattr(mm, "_initialized", False)}
 
 
-async def _collect_devices(kernel: Any) -> List[Dict[str, Any]]:
+async def _collect_devices(kernel: Any) -> list[dict[str, Any]]:
     dm = getattr(kernel, "device_manager", None)
     if dm is None:
         return []
@@ -924,7 +1013,7 @@ async def _collect_devices(kernel: Any) -> List[Dict[str, Any]]:
         all_devices = await dm.registry.all()
     except TypeError:
         all_devices = await dm.registry.all("anonymous")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - failure is logged and an empty list is returned
         logger.warning("device list failed: %s", exc)
         return []
 
@@ -947,20 +1036,20 @@ async def _collect_devices(kernel: Any) -> List[Dict[str, Any]]:
     ]
 
 
-def _collect_plugins(kernel: Any, installs: list) -> List[Dict[str, Any]]:
+def _collect_plugins(kernel: Any, installs: list[Any]) -> list[dict[str, Any]]:
     pm = getattr(kernel, "plugin_manager", None)
-    catalog_info: List[PluginInfo] = []
+    catalog_info: list[PluginInfo] = []
     if pm is not None:
         try:
             catalog_info = pm.get_catalog() or []
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - failure is logged and the catalog is left empty
             logger.warning("plugin catalog access failed: %s", exc)
 
-    per_plugin: Dict[str, list] = {}
+    per_plugin: dict[str, list[Any]] = {}
     for row in installs:
         per_plugin.setdefault(row.plugin_id, []).append(row)
 
-    catalog: Dict[str, Dict[str, Any]] = {}
+    catalog: dict[str, dict[str, Any]] = {}
     for info in catalog_info:
         pid = info.id
         if not pid:
@@ -995,58 +1084,62 @@ def _collect_plugins(kernel: Any, installs: list) -> List[Dict[str, Any]]:
                 "size": 0,
             }
 
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for pid, info in catalog.items():
         rows = per_plugin.get(pid, [])
-        out.append({
-            **info,
-            "installations": sum(1 for r in rows if r.is_installed),
-            "enabled_on_devices": sum(1 for r in rows if r.enabled_on_device),
-            "devices": [
-                {
-                    "device_id": r.device_id,
-                    "version": r.version,
-                    "is_installed": r.is_installed,
-                    "enabled_on_device": r.enabled_on_device,
-                    "last_error": r.last_error,
-                }
-                for r in rows
-            ],
-        })
+        out.append(
+            {
+                **info,
+                "installations": sum(1 for r in rows if r.is_installed),
+                "enabled_on_devices": sum(1 for r in rows if r.enabled_on_device),
+                "devices": [
+                    {
+                        "device_id": r.device_id,
+                        "version": r.version,
+                        "is_installed": r.is_installed,
+                        "enabled_on_device": r.enabled_on_device,
+                        "last_error": r.last_error,
+                    }
+                    for r in rows
+                ],
+            }
+        )
     return out
 
 
-def _collect_users(users: list, plugin_records: list) -> List[Dict[str, Any]]:
-    per_user: Dict[str, list] = {}
+def _collect_users(users: list[Any], plugin_records: list[Any]) -> list[dict[str, Any]]:
+    per_user: dict[str, list[Any]] = {}
     for row in plugin_records:
         per_user.setdefault(row.user_id, []).append(row)
 
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for u in users:
         user_plugins = per_user.get(u.id, [])
-        out.append({
-            "id": u.id,
-            "email": getattr(u, "email", None),
-            "is_admin": getattr(u, "is_admin", False),
-            "created_at": _iso(getattr(u, "created_at", None)),
-            "plugins_total": len(user_plugins),
-            "plugins_enabled": sum(1 for p in user_plugins if p.is_enabled),
-            "plugins": [
-                {
-                    "plugin_id": p.plugin_id,
-                    "is_enabled": p.is_enabled,
-                    "metadata": p.metadata_json or {},
-                }
-                for p in user_plugins
-            ],
-        })
+        out.append(
+            {
+                "id": u.id,
+                "email": getattr(u, "email", None),
+                "is_admin": getattr(u, "is_admin", False),
+                "created_at": _iso(getattr(u, "created_at", None)),
+                "plugins_total": len(user_plugins),
+                "plugins_enabled": sum(1 for p in user_plugins if p.is_enabled),
+                "plugins": [
+                    {
+                        "plugin_id": p.plugin_id,
+                        "is_enabled": p.is_enabled,
+                        "metadata": p.metadata_json or {},
+                    }
+                    for p in user_plugins
+                ],
+            }
+        )
     return out
 
 
-def _iso(dt) -> Optional[str]:
+def _iso(dt: Any) -> str | None:
     if dt is None:
         return None
     try:
         return dt.isoformat()
-    except Exception:
+    except (AttributeError, TypeError, ValueError):
         return str(dt)
