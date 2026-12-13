@@ -947,3 +947,17 @@ class NoteModel(Base):
     links: Mapped[list[Any]] = mapped_column(JSON, default=list)  # ids of related notes (two-way)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class SavedPromptModel(Base):
+    """A request the user saved to run again (``/saved-prompts``). Only the user's own words are stored: running it
+    again sends the text through the normal chat pipeline, so approvals are decided at run time, not saved here."""
+
+    __tablename__ = "saved_prompts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(120), default="")
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
