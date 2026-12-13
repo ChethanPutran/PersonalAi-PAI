@@ -27,7 +27,14 @@ class _Api extends ApiClient {
 void main() {
   test('getProfile reads the account fields', () async {
     final api = _Api()
-      ..reply = {'id': 'u1', 'email': 'a@b.c', 'display_name': 'Chethan', 'timezone': 'Asia/Kolkata', 'locale': 'en-IN', 'created_at': '2026-03-04T10:00:00+00:00'};
+      ..reply = {
+        'id': 'u1',
+        'email': 'a@b.c',
+        'display_name': 'Chethan',
+        'timezone': 'Asia/Kolkata',
+        'locale': 'en-IN',
+        'created_at': '2026-03-04T10:00:00+00:00',
+      };
     final p = await AccountService(api: api).getProfile();
     expect(api.calls, ['GET /account/profile']);
     expect((p.displayName, p.timezone, p.locale), ('Chethan', 'Asia/Kolkata', 'en-IN'));
@@ -42,7 +49,11 @@ void main() {
   });
 
   test('personalization: defaults for missing fields, unknown tone/detail fall back', () async {
-    final api = _Api()..reply = {'likes': ['jazz'], 'tone': 'sarcastic'};
+    final api = _Api()
+      ..reply = {
+        'likes': ['jazz'],
+        'tone': 'sarcastic',
+      };
     final p = await AccountService(api: api).getPersonalization();
     expect(api.calls, ['GET /account/personalization']);
     expect(p.likes, ['jazz']);
@@ -53,19 +64,47 @@ void main() {
   });
 
   test('savePersonalization PUTs the whole shape the server expects', () async {
-    final api = _Api()..reply = {'preferred_name': 'Chet', 'tone': 'concise', 'detail': 'brief', 'hobbies': ['chess']};
-    final saved = await AccountService(api: api).savePersonalization(const Personalization(
-      preferredName: 'Chet', about: 'ML researcher', occupation: 'PhD student', likes: ['jazz'], dislikes: ['noise'],
-      interests: ['space'], hobbies: ['chess'], tone: 'concise', detail: 'brief'));
+    final api = _Api()
+      ..reply = {
+        'preferred_name': 'Chet',
+        'tone': 'concise',
+        'detail': 'brief',
+        'hobbies': ['chess'],
+      };
+    final saved = await AccountService(api: api).savePersonalization(
+      const Personalization(
+        preferredName: 'Chet',
+        about: 'ML researcher',
+        occupation: 'PhD student',
+        likes: ['jazz'],
+        dislikes: ['noise'],
+        interests: ['space'],
+        hobbies: ['chess'],
+        tone: 'concise',
+        detail: 'brief',
+      ),
+    );
     expect(api.calls, ['PUT /account/personalization']);
-    expect(api.bodies.single.keys.toSet(),
-        {'preferred_name', 'about', 'occupation', 'likes', 'dislikes', 'interests', 'hobbies', 'tone', 'detail'});
+    expect(api.bodies.single.keys.toSet(), {
+      'preferred_name',
+      'about',
+      'occupation',
+      'likes',
+      'dislikes',
+      'interests',
+      'hobbies',
+      'tone',
+      'detail',
+    });
     expect(api.bodies.single['tone'], 'concise');
     expect(saved.hobbies, ['chess']);
   });
 
   test('renameDevice PATCHes the name and returns what the server stored (wrapped or not)', () async {
-    final api = _Api()..reply = {'device': {'id': 'd1', 'name': 'Work phone'}};
+    final api = _Api()
+      ..reply = {
+        'device': {'id': 'd1', 'name': 'Work phone'},
+      };
     expect(await AccountService(api: api).renameDevice('d1', '  Work phone '), 'Work phone');
     expect(api.calls, ['PATCH /devices/d1']);
     expect(api.bodies.single, {'name': 'Work phone'});
@@ -80,10 +119,28 @@ void main() {
   });
 
   group('accountErrorMessage', () {
-    test('a plain detail', () => expect(accountErrorMessage(ApiException(422, {'detail': 'Unknown time zone'})), 'Unknown time zone'));
-    test('a detail object with a message', () => expect(accountErrorMessage(ApiException(403, {'detail': {'code': 'x', 'message': 'Not yours.'}})), 'Not yours.'));
+    test(
+      'a plain detail',
+      () => expect(accountErrorMessage(ApiException(422, {'detail': 'Unknown time zone'})), 'Unknown time zone'),
+    );
+    test(
+      'a detail object with a message',
+      () => expect(
+        accountErrorMessage(
+          ApiException(403, {
+            'detail': {'code': 'x', 'message': 'Not yours.'},
+          }),
+        ),
+        'Not yours.',
+      ),
+    );
     test('FastAPI validation errors become sentences', () {
-      final e = ApiException(422, {'detail': [{'msg': 'Value error, Language must look like en'}, {'msg': 'too long'}]});
+      final e = ApiException(422, {
+        'detail': [
+          {'msg': 'Value error, Language must look like en'},
+          {'msg': 'too long'},
+        ],
+      });
       expect(accountErrorMessage(e), 'Language must look like en. too long');
     });
     test('anything else is a plain hint', () {

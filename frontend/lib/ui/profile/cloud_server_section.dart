@@ -12,12 +12,12 @@ String _idleLabel(int minutes) {
 }
 
 HudStatus _hudStatus(CloudServer s) => switch (s.status) {
-      'running' => s.deviceOnline ? HudStatus.online : HudStatus.queued,
-      'creating' || 'starting' => HudStatus.queued,
-      'stopping' || 'destroying' => HudStatus.retrying,
-      'failed' => HudStatus.failed,
-      _ => HudStatus.offline,
-    };
+  'running' => s.deviceOnline ? HudStatus.online : HudStatus.queued,
+  'creating' || 'starting' => HudStatus.queued,
+  'stopping' || 'destroying' => HudStatus.retrying,
+  'failed' => HudStatus.failed,
+  _ => HudStatus.offline,
+};
 
 /// "Cloud server" in Profile → Devices: create the one PAI-run server, see its state, start / stop / remove it, and
 /// change what the owner lets happen on it. Hidden when this PAI does not offer cloud servers.
@@ -61,11 +61,13 @@ class _Empty extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(children: [
-          Icon(Icons.cloud_outlined, color: theme.colorScheme.primary),
-          const SizedBox(width: 10),
-          Text('Cloud server', style: theme.textTheme.titleMedium),
-        ]),
+        Row(
+          children: [
+            Icon(Icons.cloud_outlined, color: theme.colorScheme.primary),
+            const SizedBox(width: 10),
+            Text('Cloud server', style: theme.textTheme.titleMedium),
+          ],
+        ),
         const SizedBox(height: 8),
         Text(
           'Run heavy tasks on a server PAI keeps for you, so they do not depend on this phone or laptop. '
@@ -91,9 +93,13 @@ class _ErrorText extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Text(text, key: const Key('cloud-server-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
-      );
+    padding: const EdgeInsets.only(top: 8),
+    child: Text(
+      text,
+      key: const Key('cloud-server-error'),
+      style: TextStyle(color: Theme.of(context).colorScheme.error),
+    ),
+  );
 }
 
 class _Card extends StatelessWidget {
@@ -106,8 +112,10 @@ class _Card extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Remove cloud server?'),
-        content: Text('"${server.name}" will be deleted together with everything saved on it (files and installed '
-            'plugins) and its device entry. This cannot be undone.'),
+        content: Text(
+          '"${server.name}" will be deleted together with everything saved on it (files and installed '
+          'plugins) and its device entry. This cannot be undone.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(
@@ -132,8 +140,11 @@ class _Card extends StatelessWidget {
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
-            child: SelectableText(text.trim().isEmpty ? 'Nothing printed yet.' : text,
-                key: const Key('cloud-server-logs'), style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+            child: SelectableText(
+              text.trim().isEmpty ? 'Nothing printed yet.' : text,
+              key: const Key('cloud-server-logs'),
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
           ),
         ),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
@@ -150,42 +161,78 @@ class _Card extends StatelessWidget {
       key: const Key('cloud-server-card'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(children: [
-          Icon(Icons.cloud_outlined, color: theme.colorScheme.primary),
-          const SizedBox(width: 10),
-          Expanded(child: Text(server.name, style: theme.textTheme.titleMedium, overflow: TextOverflow.ellipsis)),
-          StatusChip(status: _hudStatus(server), label: server.statusLabel, compact: true),
-        ]),
+        Row(
+          children: [
+            Icon(Icons.cloud_outlined, color: theme.colorScheme.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(server.name, style: theme.textTheme.titleMedium, overflow: TextOverflow.ellipsis),
+            ),
+            StatusChip(status: _hudStatus(server), label: server.statusLabel, compact: true),
+          ],
+        ),
         const SizedBox(height: 6),
         if (server.resources != null) Text(server.resources!.label, style: theme.textTheme.bodySmall),
-        if (server.error != null && server.status != 'running')
-          _ErrorText(server.error!),
+        if (server.error != null && server.status != 'running') _ErrorText(server.error!),
         if (controller.error != null) _ErrorText(controller.error!),
         const SizedBox(height: 10),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          if (server.canStart)
-            GlowButton(key: const Key('cloud-server-start'), label: 'Start', icon: Icons.play_arrow, dense: true,
-                loading: controller.working, onPressed: busy ? null : controller.start),
-          if (server.canStop)
-            GlowButton(key: const Key('cloud-server-stop'), label: 'Stop', icon: Icons.stop, dense: true,
-                variant: GlowVariant.outline, loading: controller.working, onPressed: busy ? null : controller.stop),
-          GlowButton(key: const Key('cloud-server-logs-button'), label: 'Output', icon: Icons.notes, dense: true,
-              variant: GlowVariant.ghost, onPressed: () => _showLogs(context)),
-          GlowButton(key: const Key('cloud-server-remove'), label: 'Remove', icon: Icons.delete_outline, dense: true,
-              variant: GlowVariant.danger, onPressed: server.canRemove && !controller.working ? () => _confirmRemove(context) : null),
-        ]),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (server.canStart)
+              GlowButton(
+                key: const Key('cloud-server-start'),
+                label: 'Start',
+                icon: Icons.play_arrow,
+                dense: true,
+                loading: controller.working,
+                onPressed: busy ? null : controller.start,
+              ),
+            if (server.canStop)
+              GlowButton(
+                key: const Key('cloud-server-stop'),
+                label: 'Stop',
+                icon: Icons.stop,
+                dense: true,
+                variant: GlowVariant.outline,
+                loading: controller.working,
+                onPressed: busy ? null : controller.stop,
+              ),
+            GlowButton(
+              key: const Key('cloud-server-logs-button'),
+              label: 'Output',
+              icon: Icons.notes,
+              dense: true,
+              variant: GlowVariant.ghost,
+              onPressed: () => _showLogs(context),
+            ),
+            GlowButton(
+              key: const Key('cloud-server-remove'),
+              label: 'Remove',
+              icon: Icons.delete_outline,
+              dense: true,
+              variant: GlowVariant.danger,
+              onPressed: server.canRemove && !controller.working ? () => _confirmRemove(context) : null,
+            ),
+          ],
+        ),
         const Divider(height: 28),
-        Row(children: [
-          const Expanded(child: Text('Stop automatically after')),
-          DropdownButton<int>(
-            key: const Key('cloud-server-idle'),
-            value: server.idleTimeoutMinutes,
-            items: [for (final m in idle) DropdownMenuItem(value: m, child: Text(_idleLabel(m)))],
-            onChanged: busy ? null : (m) => m == null ? null : controller.update(idleTimeoutMinutes: m),
-          ),
-        ]),
-        Text('When nothing has run on it for that long. Its files are kept; Start brings it back.',
-            style: theme.textTheme.bodySmall?.copyWith(color: context.pai.muted)),
+        Row(
+          children: [
+            const Expanded(child: Text('Stop automatically after')),
+            DropdownButton<int>(
+              key: const Key('cloud-server-idle'),
+              value: server.idleTimeoutMinutes,
+              items: [for (final m in idle) DropdownMenuItem(value: m, child: Text(_idleLabel(m)))],
+              onChanged: busy ? null : (m) => m == null ? null : controller.update(idleTimeoutMinutes: m),
+            ),
+          ],
+        ),
+        Text(
+          'When nothing has run on it for that long. Its files are kept; Start brings it back.',
+          style: theme.textTheme.bodySmall?.copyWith(color: context.pai.muted),
+        ),
         if (server.limitHours != null) ...[
           const SizedBox(height: 6),
           Text(
@@ -211,23 +258,46 @@ class _Switches extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget tile(String key, String title, String subtitle, bool value, String which) => SwitchListTile(
-          key: Key('cloud-switch-$key'),
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: Text(title),
-          subtitle: Text(subtitle),
-          value: value,
-          onChanged: controller.working ? null : (v) => controller.setSwitch(which, v),
-        );
-    return Column(children: [
-      tile('install', 'Let PAI install plugins on it', 'Remote plugin install from your other devices, schedules and agents.',
-          switches.remoteInstall, 'install'),
-      tile('invoke', 'Let PAI run tasks on it', 'Remote plugin use. Off means nothing runs there.', switches.remoteInvoke, 'invoke'),
-      tile('terminal', 'Allow a live terminal', 'Open a shell on it from the app. Asks for your password every time.',
-          switches.terminal, 'terminal'),
-      tile('logs', 'Allow live log streaming', 'Lets lines of files on the server leave it, to your app.', switches.logStreaming,
-          'logs'),
-    ]);
+      key: Key('cloud-switch-$key'),
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(title),
+      subtitle: Text(subtitle),
+      value: value,
+      onChanged: controller.working ? null : (v) => controller.setSwitch(which, v),
+    );
+    return Column(
+      children: [
+        tile(
+          'install',
+          'Let PAI install plugins on it',
+          'Remote plugin install from your other devices, schedules and agents.',
+          switches.remoteInstall,
+          'install',
+        ),
+        tile(
+          'invoke',
+          'Let PAI run tasks on it',
+          'Remote plugin use. Off means nothing runs there.',
+          switches.remoteInvoke,
+          'invoke',
+        ),
+        tile(
+          'terminal',
+          'Allow a live terminal',
+          'Open a shell on it from the app. Asks for your password every time.',
+          switches.terminal,
+          'terminal',
+        ),
+        tile(
+          'logs',
+          'Allow live log streaming',
+          'Lets lines of files on the server leave it, to your app.',
+          switches.logStreaming,
+          'logs',
+        ),
+      ],
+    );
   }
 }
 
@@ -293,13 +363,13 @@ class _CreateCloudServerSheetState extends State<CreateCloudServerSheet> {
     final theme = Theme.of(context);
     final bottom = MediaQuery.of(context).viewInsets.bottom;
     Widget sw(String key, String title, String sub, bool v, CloudSwitches Function(bool) set) => SwitchListTile(
-          key: Key('new-switch-$key'),
-          contentPadding: EdgeInsets.zero,
-          title: Text(title),
-          subtitle: Text(sub),
-          value: v,
-          onChanged: _busy ? null : (x) => setState(() => _switches = set(x)),
-        );
+      key: Key('new-switch-$key'),
+      contentPadding: EdgeInsets.zero,
+      title: Text(title),
+      subtitle: Text(sub),
+      value: v,
+      onChanged: _busy ? null : (x) => setState(() => _switches = set(x)),
+    );
     return Padding(
       padding: EdgeInsets.fromLTRB(PaiSpacing.lg, 0, PaiSpacing.lg, PaiSpacing.lg + bottom),
       child: SingleChildScrollView(
@@ -318,15 +388,18 @@ class _CreateCloudServerSheetState extends State<CreateCloudServerSheet> {
             const SizedBox(height: 4),
             Text('Size', style: theme.textTheme.labelLarge),
             const SizedBox(height: 6),
-            Wrap(spacing: 8, children: [
-              for (final p in _o.presets.keys)
-                ChoiceChip(
-                  key: Key('cloud-preset-$p'),
-                  label: Text(p[0].toUpperCase() + p.substring(1)),
-                  selected: _preset == p,
-                  onSelected: _busy ? null : (_) => setState(() => _preset = p),
-                ),
-            ]),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final p in _o.presets.keys)
+                  ChoiceChip(
+                    key: Key('cloud-preset-$p'),
+                    label: Text(p[0].toUpperCase() + p.substring(1)),
+                    selected: _preset == p,
+                    onSelected: _busy ? null : (_) => setState(() => _preset = p),
+                  ),
+              ],
+            ),
             const SizedBox(height: 6),
             Text(_o.presets[_preset]!.label, key: const Key('cloud-preset-summary'), style: theme.textTheme.bodySmall),
             const SizedBox(height: 14),
@@ -342,14 +415,34 @@ class _CreateCloudServerSheetState extends State<CreateCloudServerSheet> {
             ),
             const SizedBox(height: 10),
             Text('What PAI may do on it', style: theme.textTheme.labelLarge),
-            sw('install', 'Install plugins', 'From your other devices, schedules and agents.', _switches.remoteInstall,
-                (x) => _switches.copyWith(remoteInstall: x)),
-            sw('invoke', 'Run tasks', 'Without this nothing runs on the server.', _switches.remoteInvoke,
-                (x) => _switches.copyWith(remoteInvoke: x)),
-            sw('terminal', 'Live terminal', 'A shell you open yourself; asks for your password each time.', _switches.terminal,
-                (x) => _switches.copyWith(terminal: x)),
-            sw('logs', 'Live log streaming', 'Lets lines of files on the server reach your app.', _switches.logStreaming,
-                (x) => _switches.copyWith(logStreaming: x)),
+            sw(
+              'install',
+              'Install plugins',
+              'From your other devices, schedules and agents.',
+              _switches.remoteInstall,
+              (x) => _switches.copyWith(remoteInstall: x),
+            ),
+            sw(
+              'invoke',
+              'Run tasks',
+              'Without this nothing runs on the server.',
+              _switches.remoteInvoke,
+              (x) => _switches.copyWith(remoteInvoke: x),
+            ),
+            sw(
+              'terminal',
+              'Live terminal',
+              'A shell you open yourself; asks for your password each time.',
+              _switches.terminal,
+              (x) => _switches.copyWith(terminal: x),
+            ),
+            sw(
+              'logs',
+              'Live log streaming',
+              'Lets lines of files on the server reach your app.',
+              _switches.logStreaming,
+              (x) => _switches.copyWith(logStreaming: x),
+            ),
             Text('You can change these later.', style: theme.textTheme.bodySmall?.copyWith(color: context.pai.muted)),
             if (_error != null) _ErrorText(_error!),
             const SizedBox(height: 14),

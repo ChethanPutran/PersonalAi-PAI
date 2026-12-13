@@ -55,7 +55,7 @@ class _ServerSectionState extends State<ServerSection> {
   ServerAddressResult get _parsed => ServerAddress.parse(_ctrl.text);
 
   String? get _inputError {
-    if (_ctrl.text.trim().isEmpty) return null;                // nothing typed yet: no red text
+    if (_ctrl.text.trim().isEmpty) return null; // nothing typed yet: no red text
     return _parsed.error;
   }
 
@@ -106,10 +106,16 @@ class _ServerSectionState extends State<ServerSection> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Use the default server?'),
-        content: Text('The app goes back to ${widget.defaultUrl}.${widget.signedIn ? ' You will be signed out, because your account belongs to the server you are leaving.' : ''}'),
+        content: Text(
+          'The app goes back to ${widget.defaultUrl}.${widget.signedIn ? ' You will be signed out, because your account belongs to the server you are leaving.' : ''}',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(key: const Key('server-reset-confirm'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Reset')),
+          FilledButton(
+            key: const Key('server-reset-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset'),
+          ),
         ],
       ),
     );
@@ -124,7 +130,8 @@ class _ServerSectionState extends State<ServerSection> {
 
   Future<bool?> _confirm(ServerAddress addr, bool reachable) {
     final lines = <String>[
-      if (!reachable) "The test did not succeed (${_test?.message ?? 'no result'}). You can still save it, for example if the server is not running yet.",
+      if (!reachable)
+        "The test did not succeed (${_test?.message ?? 'no result'}). You can still save it, for example if the server is not running yet.",
       if (addr.warning != null) addr.warning!,
       if (widget.signedIn)
         'You will be signed out. An account belongs to one server, so the sign-in from ${widget.currentUrl} does not work on ${addr.url}. Sign in again afterwards.',
@@ -141,7 +148,11 @@ class _ServerSectionState extends State<ServerSection> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(key: const Key('server-save-confirm'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Switch server')),
+          FilledButton(
+            key: const Key('server-save-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Switch server'),
+          ),
         ],
       ),
     );
@@ -201,12 +212,18 @@ class _ServerSectionState extends State<ServerSection> {
                   key: const Key('server-test-result'),
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(_test!.ok ? Icons.check_circle_outline : Icons.error_outline,
-                        size: 16, color: _test!.ok ? scheme.primary : scheme.error),
+                    Icon(
+                      _test!.ok ? Icons.check_circle_outline : Icons.error_outline,
+                      size: 16,
+                      color: _test!.ok ? scheme.primary : scheme.error,
+                    ),
                     const SizedBox(width: 6),
                     Expanded(
-                        child: Text(_test!.message,
-                            style: text.bodySmall?.copyWith(color: _test!.ok ? scheme.primary : scheme.error))),
+                      child: Text(
+                        _test!.message,
+                        style: text.bodySmall?.copyWith(color: _test!.ok ? scheme.primary : scheme.error),
+                      ),
+                    ),
                   ],
                 ),
               ),

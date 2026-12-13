@@ -42,9 +42,9 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
     try {
       final list = await widget.service.listConsents();
       if (!mounted) return;
-      setState(() => _grants = [
-            for (final g in list) g.withDeviceName(widget.deviceNames[g.deviceId] ?? g.deviceName),
-          ]);
+      setState(
+        () => _grants = [for (final g in list) g.withDeviceName(widget.deviceNames[g.deviceId] ?? g.deviceName)],
+      );
     } catch (e) {
       debugPrint('[PermissionsScreen] load failed: ${e.runtimeType}: $e');
       if (mounted) setState(() => _error = e);
@@ -91,9 +91,9 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
       debugPrint('[PermissionsScreen] revoke ${g.id} failed: ${e.runtimeType}: $e');
       if (!mounted) return;
       setState(() => _grants = before);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not revoke ${g.capability}: ${_message(e)}')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not revoke ${g.capability}: ${_message(e)}')));
     } finally {
       if (mounted) setState(() => _revoking.remove(g.id));
     }
@@ -138,7 +138,8 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
       return const HudEmptyState(
         icon: Icons.verified_user_outlined,
         title: 'No saved permissions',
-        message: 'When you choose “Allow for this session” or “Always allow”, it shows up '
+        message:
+            'When you choose “Allow for this session” or “Always allow”, it shows up '
             'here so you can revoke it at any time.',
       );
     }
@@ -153,9 +154,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.only(bottom: PaiSpacing.xl),
-        children: [
-          for (final plugin in plugins) ..._pluginSection(context, plugin, byPlugin[plugin]!),
-        ],
+        children: [for (final plugin in plugins) ..._pluginSection(context, plugin, byPlugin[plugin]!)],
       ),
     );
   }
@@ -179,11 +178,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
         for (final g in (byCap[cap]!..sort((a, b) => a.deviceLabel.compareTo(b.deviceLabel))))
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg, vertical: PaiSpacing.xs),
-            child: _GrantCard(
-              grant: g,
-              busy: _revoking.contains(g.id),
-              onRevoke: () => _revoke(g),
-            ),
+            child: _GrantCard(grant: g, busy: _revoking.contains(g.id), onRevoke: () => _revoke(g)),
           ),
       ],
     ];
@@ -216,32 +211,42 @@ class _GrantCard extends StatelessWidget {
     return HudPanel(
       key: Key('grant-${grant.id}'),
       padding: const EdgeInsets.all(PaiSpacing.md),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text(grant.deviceLabel, style: text.titleSmall)),
-          ScopeChip(grant.scope),
-        ]),
-        const SizedBox(height: PaiSpacing.xs),
-        Text(grant.bindingSummary,
-            key: Key('binding-${grant.id}'), style: PaiText.mono(size: 12, color: context.pai.strong)),
-        const SizedBox(height: PaiSpacing.xs),
-        Text(_expiry, key: Key('expiry-${grant.id}'), style: muted),
-        Text(_usage, key: Key('usage-${grant.id}'), style: muted),
-        const SizedBox(height: PaiSpacing.sm),
-        Row(children: [
-          RiskBadge(grant.risk),
-          const Spacer(),
-          TextButton.icon(
-            key: Key('revoke-${grant.id}'),
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: busy ? null : onRevoke,
-            icon: busy
-                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                : Icon(Icons.block, size: 18, color: context.pai.red),
-            label: Text('Revoke', style: TextStyle(color: context.pai.red)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(grant.deviceLabel, style: text.titleSmall)),
+              ScopeChip(grant.scope),
+            ],
           ),
-        ]),
-      ]),
+          const SizedBox(height: PaiSpacing.xs),
+          Text(
+            grant.bindingSummary,
+            key: Key('binding-${grant.id}'),
+            style: PaiText.mono(size: 12, color: context.pai.strong),
+          ),
+          const SizedBox(height: PaiSpacing.xs),
+          Text(_expiry, key: Key('expiry-${grant.id}'), style: muted),
+          Text(_usage, key: Key('usage-${grant.id}'), style: muted),
+          const SizedBox(height: PaiSpacing.sm),
+          Row(
+            children: [
+              RiskBadge(grant.risk),
+              const Spacer(),
+              TextButton.icon(
+                key: Key('revoke-${grant.id}'),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: busy ? null : onRevoke,
+                icon: busy
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Icon(Icons.block, size: 18, color: context.pai.red),
+                label: Text('Revoke', style: TextStyle(color: context.pai.red)),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

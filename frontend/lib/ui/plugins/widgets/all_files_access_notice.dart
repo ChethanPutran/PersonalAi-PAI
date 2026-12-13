@@ -71,8 +71,10 @@ class _AllFilesAccessNoticeState extends State<AllFilesAccessNotice> with Widget
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(on ? 'All files access is on' : 'Turn on All files access',
-                    style: Theme.of(context).textTheme.titleSmall),
+                Text(
+                  on ? 'All files access is on' : 'Turn on All files access',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
                 const SizedBox(height: 2),
                 Text(
                   on

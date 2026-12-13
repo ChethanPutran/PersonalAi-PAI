@@ -14,19 +14,17 @@ class ChangelogEntry {
     this.breaking = const [],
   });
 
-  bool get isEmpty =>
-      summary.isEmpty && features.isEmpty && fixes.isEmpty && breaking.isEmpty;
+  bool get isEmpty => summary.isEmpty && features.isEmpty && fixes.isEmpty && breaking.isEmpty;
 
-  static List<String> _list(dynamic v) =>
-      v is List ? v.map((e) => e.toString()).toList(growable: false) : const [];
+  static List<String> _list(dynamic v) => v is List ? v.map((e) => e.toString()).toList(growable: false) : const [];
 
   factory ChangelogEntry.fromJson(Map<String, dynamic> j) => ChangelogEntry(
-        version: j['version']?.toString() ?? '',
-        summary: j['summary']?.toString() ?? '',
-        features: _list(j['features']),
-        fixes: _list(j['fixes']),
-        breaking: _list(j['breaking']),
-      );
+    version: j['version']?.toString() ?? '',
+    summary: j['summary']?.toString() ?? '',
+    features: _list(j['features']),
+    fixes: _list(j['fixes']),
+    breaking: _list(j['breaking']),
+  );
 }
 
 /// A newer version exists but cannot be used here (server or app too old).
@@ -39,11 +37,11 @@ class BlockedUpdate {
   const BlockedUpdate({required this.version, this.code, required this.reason, this.required});
 
   factory BlockedUpdate.fromJson(Map<String, dynamic> j) => BlockedUpdate(
-        version: j['version']?.toString() ?? '',
-        code: j['code']?.toString(),
-        reason: j['reason']?.toString() ?? 'Not compatible',
-        required: j['required']?.toString(),
-      );
+    version: j['version']?.toString() ?? '',
+    code: j['code']?.toString(),
+    reason: j['reason']?.toString() ?? 'Not compatible',
+    required: j['required']?.toString(),
+  );
 }
 
 /// Update status of one installed plugin on one device, as computed by the backend.
@@ -74,7 +72,8 @@ class PluginUpdate {
     this.changedCapabilities = const [],
   });
 
-  bool get hasNotes => changelog.any((c) => !c.isEmpty) ||
+  bool get hasNotes =>
+      changelog.any((c) => !c.isEmpty) ||
       addedCapabilities.isNotEmpty ||
       removedCapabilities.isNotEmpty ||
       changedCapabilities.isNotEmpty;
@@ -83,16 +82,13 @@ class PluginUpdate {
     final caps = j['capabilities'] is Map
         ? Map<String, dynamic>.from(j['capabilities'] as Map)
         : const <String, dynamic>{};
-    List<String> l(dynamic v) =>
-        v is List ? v.map((e) => e.toString()).toList(growable: false) : const [];
+    List<String> l(dynamic v) => v is List ? v.map((e) => e.toString()).toList(growable: false) : const [];
     return PluginUpdate(
       pluginId: j['plugin_id']?.toString() ?? '',
       installedVersion: j['installed_version']?.toString(),
       latestVersion: j['latest_version']?.toString(),
       updateAvailable: j['update_available'] == true,
-      blocked: j['blocked'] is Map
-          ? BlockedUpdate.fromJson(Map<String, dynamic>.from(j['blocked'] as Map))
-          : null,
+      blocked: j['blocked'] is Map ? BlockedUpdate.fromJson(Map<String, dynamic>.from(j['blocked'] as Map)) : null,
       changelog: (j['changelog'] as List? ?? const [])
           .whereType<Map>()
           .map((e) => ChangelogEntry.fromJson(Map<String, dynamic>.from(e)))

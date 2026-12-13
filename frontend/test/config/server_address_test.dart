@@ -30,8 +30,26 @@ void main() {
     });
     test('rejects empty and garbage with a plain message', () {
       for (final bad in [
-        '', '   ', 'http://', 'ftp://host', 'a b', 'http://host/api/v1', 'host/path', 'host?x=1', 'user@host',
-        'host:', 'host:abc', 'host:0', 'host:65536', 'host:99999999', '999.1.1.1', '1.2.3', '-bad.com', 'bad_host', '::1', 'http://[::1',
+        '',
+        '   ',
+        'http://',
+        'ftp://host',
+        'a b',
+        'http://host/api/v1',
+        'host/path',
+        'host?x=1',
+        'user@host',
+        'host:',
+        'host:abc',
+        'host:0',
+        'host:65536',
+        'host:99999999',
+        '999.1.1.1',
+        '1.2.3',
+        '-bad.com',
+        'bad_host',
+        '::1',
+        'http://[::1',
       ]) {
         final r = ServerAddress.parse(bad);
         expect(r.ok, isFalse, reason: bad);
@@ -42,10 +60,21 @@ void main() {
     test('warns about plain http outside the local network only', () {
       expect(ServerAddress.parse('http://pai.example.com').address!.warning, contains('plain http'));
       expect(ServerAddress.parse('8.8.8.8').address!.warning, isNotNull);
-      for (final lan in ['192.168.1.5', '10.0.2.2', '172.16.0.9', '127.0.0.1', 'localhost', 'nas.local', 'myserver', '100.100.1.1', '169.254.1.1', '[::1]']) {
+      for (final lan in [
+        '192.168.1.5',
+        '10.0.2.2',
+        '172.16.0.9',
+        '127.0.0.1',
+        'localhost',
+        'nas.local',
+        'myserver',
+        '100.100.1.1',
+        '169.254.1.1',
+        '[::1]',
+      ]) {
         expect(ServerAddress.parse(lan).address!.warning, isNull, reason: lan);
       }
-      expect(ServerAddress.parse('172.32.0.1').address!.warning, isNotNull);      // outside 172.16/12
+      expect(ServerAddress.parse('172.32.0.1').address!.warning, isNotNull); // outside 172.16/12
       expect(ServerAddress.parse('https://pai.example.com').address!.warning, isNull);
     });
   });
@@ -75,8 +104,11 @@ void main() {
       var t = await testServerConnection('http://h', client: MockClient((_) async => throw Exception('refused')));
       expect(t.ok, isFalse);
       expect(t.message, contains("Couldn't connect"));
-      t = await testServerConnection('http://h',
-          client: MockClient((_) => Completer<http.Response>().future), timeout: const Duration(milliseconds: 20));
+      t = await testServerConnection(
+        'http://h',
+        client: MockClient((_) => Completer<http.Response>().future),
+        timeout: const Duration(milliseconds: 20),
+      );
       expect(t.ok, isFalse);
       expect(t.message, contains('No answer'));
     });

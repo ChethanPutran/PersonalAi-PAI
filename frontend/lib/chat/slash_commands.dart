@@ -1,10 +1,6 @@
 /// One slash command the server answers without calling the model (`GET /chat/commands`).
 class SlashCommand {
-  const SlashCommand({
-    required this.name,
-    required this.usage,
-    required this.summary,
-  });
+  const SlashCommand({required this.name, required this.usage, required this.summary});
   final String name;
   final String usage;
   final String summary;
@@ -24,9 +20,7 @@ class SlashCommand {
 }
 
 /// `/new` is handled by the app itself; the server's list may not include it.
-const kLocalSlashCommands = [
-  SlashCommand(name: 'new', usage: '/new', summary: 'Start a new chat'),
-];
+const kLocalSlashCommands = [SlashCommand(name: 'new', usage: '/new', summary: 'Start a new chat')];
 
 /// The commands to offer for [text]: only while the user is typing the command name itself (`/` then letters),
 /// never once an argument or a space has been typed. Same rule as the website's menu.
@@ -41,5 +35,4 @@ List<SlashCommand> matchSlashCommands(String text, List<SlashCommand> all) {
 }
 
 /// What the input shows after picking [c].
-String slashCompletion(SlashCommand c) =>
-    '/${c.name}${c.takesArguments ? ' ' : ''}';
+String slashCompletion(SlashCommand c) => '/${c.name}${c.takesArguments ? ' ' : ''}';

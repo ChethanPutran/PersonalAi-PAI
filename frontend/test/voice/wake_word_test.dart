@@ -11,14 +11,14 @@ class _FakeService implements WakeWordService {
   ApiClient get api => throw UnimplementedError();
   @override
   Future<WakeWordCatalog> load() async => WakeWordCatalog(
-        enabled: true,
-        words: const [
-          WakeWordInfo(id: 'alexa', label: 'Alexa', phrase: 'alexa'),
-          WakeWordInfo(id: 'hey_jarvis', label: 'Hey Jarvis', phrase: 'hey jarvis'),
-          WakeWordInfo(id: 'hey_nova', label: 'Hey Nova', phrase: 'hey nova', custom: true, formats: ['onnx']),
-        ],
-        requests: [for (final p in requested) WakeWordRequest(id: p, phrase: p, status: 'open')],
-      );
+    enabled: true,
+    words: const [
+      WakeWordInfo(id: 'alexa', label: 'Alexa', phrase: 'alexa'),
+      WakeWordInfo(id: 'hey_jarvis', label: 'Hey Jarvis', phrase: 'hey jarvis'),
+      WakeWordInfo(id: 'hey_nova', label: 'Hey Nova', phrase: 'hey nova', custom: true, formats: ['onnx']),
+    ],
+    requests: [for (final p in requested) WakeWordRequest(id: p, phrase: p, status: 'open')],
+  );
   @override
   Future<WakeWordRequest> request(String phrase) async {
     requested.add(phrase);
@@ -32,7 +32,13 @@ void main() {
       'enabled': true,
       'words': [
         {'id': 'alexa', 'label': 'Alexa', 'phrase': 'alexa', 'kind': 'builtin'},
-        {'id': 'hey_nova', 'label': 'Hey Nova', 'phrase': 'hey nova', 'kind': 'custom', 'formats': ['onnx']},
+        {
+          'id': 'hey_nova',
+          'label': 'Hey Nova',
+          'phrase': 'hey nova',
+          'kind': 'custom',
+          'formats': ['onnx'],
+        },
       ],
       'requests': [
         {'id': 'r1', 'phrase': 'Hey Atlas', 'status': 'done', 'note': 'added'},
@@ -47,7 +53,13 @@ void main() {
   testWidgets('picking a word and switching on are remembered; asking for your own sends the phrase', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final service = _FakeService();
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: WakeWordSection(service: service)))));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: WakeWordSection(service: service)),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('wake-word')));

@@ -7,7 +7,6 @@ import 'package:pai_mobile/models/chat.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../core/api/api_client.dart';
 
-
 /// Watches the backend's `/chat/{session_id}/stream` WS and exposes
 /// the current in-flight status for the chat screen to render.
 ///
@@ -22,9 +21,9 @@ import '../core/api/api_client.dart';
 class ChatStatusService extends ChangeNotifier {
   final ApiClient api;
   final String sessionId;
-  
+
   int _consecutiveFailures = 0;
-static const _maxFailures = 5;
+  static const _maxFailures = 5;
 
   WebSocketChannel? _ws;
   StreamSubscription? _sub;
@@ -94,9 +93,9 @@ static const _maxFailures = 5;
     }
 
     debugPrint('[ChatStatus] opening WS for $sessionId');
-    _isConnected = false;                                   // a new attempt: not confirmed yet
+    _isConnected = false; // a new attempt: not confirmed yet
     if (_connectedSignal.isCompleted) _connectedSignal = Completer<void>();
-    
+
     // Cancel any prior subscription first. On reconnect, the old
     // socket is done (that's why we're reconnecting), but the sub
     // still holds a listener — cancelling first guarantees no
@@ -106,9 +105,7 @@ static const _maxFailures = 5;
     _ws = null;
 
     try {
-      final wsBase = api.baseUrl
-          .replaceFirst('http://', 'ws://')
-          .replaceFirst('https://', 'wss://');
+      final wsBase = api.baseUrl.replaceFirst('http://', 'ws://').replaceFirst('https://', 'wss://');
 
       // URL-encode the token. JWTs are base64url so they're normally
       // URL-safe, but explicit encoding costs nothing and prevents a
@@ -122,14 +119,16 @@ static const _maxFailures = 5;
 
       final ws = WebSocketChannel.connect(url);
       _ws = ws;
-      
+
       // Swallow the .ready future so a rejected upgrade goes through
-    // _handleDisconnect instead of surfacing as an unhandled error.
-    unawaited(ws.ready.catchError((Object e) {
-      // Ignore a late failure from a socket we've already replaced.
-      if (identical(ws, _ws)) _handleDisconnect(error: e);
-    }));
-      
+      // _handleDisconnect instead of surfacing as an unhandled error.
+      unawaited(
+        ws.ready.catchError((Object e) {
+          // Ignore a late failure from a socket we've already replaced.
+          if (identical(ws, _ws)) _handleDisconnect(error: e);
+        }),
+      );
+
       _sub = ws.stream.listen(
         _handleFrame,
         onError: (Object e) => _handleDisconnect(error: e),
@@ -156,13 +155,13 @@ static const _maxFailures = 5;
       final type = data['type']?.toString();
 
       if (type == 'connected') {
-  debugPrint('[ChatStatus] stream connected for $sessionId');
-  _consecutiveFailures = 0;
-  _backoff = const Duration(seconds: 1);
-  _isConnected = true;
-  if (!_connectedSignal.isCompleted) _connectedSignal.complete();
-  return;
-}
+        debugPrint('[ChatStatus] stream connected for $sessionId');
+        _consecutiveFailures = 0;
+        _backoff = const Duration(seconds: 1);
+        _isConnected = true;
+        if (!_connectedSignal.isCompleted) _connectedSignal.complete();
+        return;
+      }
       if (type == 'error') {
         debugPrint('[ChatStatus] server error: ${data['message']}');
         return;
@@ -205,46 +204,44 @@ static const _maxFailures = 5;
   // Disconnect / reconnect
   // -------------------------------------------------------------------
 
-void _handleDisconnect({Object? error}) {
-  if (_disposed) return;
-  // ready.catchError, onError and onDone can all fire for one dead
-  // socket; handle only the first or failures count and retries double up.
-  final ws = _ws;
-  if (ws == null) return;
-  _ws = null;
-  _isConnected = false;
+  void _handleDisconnect({Object? error}) {
+    if (_disposed) return;
+    // ready.catchError, onError and onDone can all fire for one dead
+    // socket; handle only the first or failures count and retries double up.
+    final ws = _ws;
+    if (ws == null) return;
+    _ws = null;
+    _isConnected = false;
 
-  final code = ws.closeCode;
-  if (code == 4401 || code == 4403) {
-    debugPrint('[ChatStatus] auth rejected (code $code); not reconnecting');
-    _current = null;
-    notifyListeners();
-    return;
+    final code = ws.closeCode;
+    if (code == 4401 || code == 4403) {
+      debugPrint('[ChatStatus] auth rejected (code $code); not reconnecting');
+      _current = null;
+      notifyListeners();
+      return;
+    }
+
+    // Pre-upgrade rejections (403/404/…) surface as a WebSocketException
+    // whose message never contains the HTTP status — so we can't
+    // distinguish them from a network blip. Cap the failure count
+    // instead: after N attempts with no successful handshake, give up
+    // and stop hammering the server.
+    _consecutiveFailures++;
+    if (_consecutiveFailures >= _maxFailures) {
+      debugPrint(
+        '[ChatStatus] $_maxFailures consecutive failures for $sessionId '
+        '(last: ${error ?? "closed"}) — will keep retrying with backoff',
+      );
+    }
+
+    _scheduleReconnect();
   }
-
-  // Pre-upgrade rejections (403/404/…) surface as a WebSocketException
-  // whose message never contains the HTTP status — so we can't
-  // distinguish them from a network blip. Cap the failure count
-  // instead: after N attempts with no successful handshake, give up
-  // and stop hammering the server.
-  _consecutiveFailures++;
-  if (_consecutiveFailures >= _maxFailures) {
-    debugPrint(
-      '[ChatStatus] $_maxFailures consecutive failures for $sessionId '
-      '(last: ${error ?? "closed"}) — will keep retrying with backoff',
-    );
-  }
-
-  _scheduleReconnect();
-}
 
   void _scheduleReconnect() {
     if (_disposed) return;
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(_backoff, () {
-      _backoff = Duration(
-        milliseconds: (_backoff.inMilliseconds * 2).clamp(1000, 30000),
-      );
+      _backoff = Duration(milliseconds: (_backoff.inMilliseconds * 2).clamp(1000, 30000));
       connect();
     });
   }

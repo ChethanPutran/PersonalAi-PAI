@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
-
 /// Editor for an object-typed parameter (e.g. `browser.fill_form.fields`).
 ///
 /// Shows each key/value as an editable row, with add/remove controls.
@@ -73,18 +72,16 @@ class _KeyValueEditorState extends State<KeyValueEditor> {
   void _syncFromValue(Map<String, dynamic> v) {
     _rows.clear();
     v.forEach((k, val) {
-      _rows.add(_KVRow(
-        id: _nextId++,
-        keyCtrl: TextEditingController(text: k),
-        valueCtrl: TextEditingController(text: val?.toString() ?? ''),
-      ));
+      _rows.add(
+        _KVRow(
+          id: _nextId++,
+          keyCtrl: TextEditingController(text: k),
+          valueCtrl: TextEditingController(text: val?.toString() ?? ''),
+        ),
+      );
     });
     if (_rows.isEmpty) {
-      _rows.add(_KVRow(
-        id: _nextId++,
-        keyCtrl: TextEditingController(),
-        valueCtrl: TextEditingController(),
-      ));
+      _rows.add(_KVRow(id: _nextId++, keyCtrl: TextEditingController(), valueCtrl: TextEditingController()));
     }
   }
 
@@ -109,11 +106,7 @@ class _KeyValueEditorState extends State<KeyValueEditor> {
 
   void _addRow() {
     setState(() {
-      _rows.add(_KVRow(
-        id: _nextId++,
-        keyCtrl: TextEditingController(),
-        valueCtrl: TextEditingController(),
-      ));
+      _rows.add(_KVRow(id: _nextId++, keyCtrl: TextEditingController(), valueCtrl: TextEditingController()));
     });
   }
 
@@ -137,59 +130,45 @@ class _KeyValueEditorState extends State<KeyValueEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ..._rows.map((r) => Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: TextFormField(
-                      controller: r.keyCtrl,
-                      decoration: InputDecoration(
-                        hintText: widget.keyHint,
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 10,
-                        ),
-                      ),
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                      ),
-                      onChanged: (_) => _emit(),
+        ..._rows.map(
+          (r) => Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextFormField(
+                    controller: r.keyCtrl,
+                    decoration: InputDecoration(
+                      hintText: widget.keyHint,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
                     ),
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    onChanged: (_) => _emit(),
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 3,
-                    child: TextFormField(
-                      controller: r.valueCtrl,
-                      decoration: InputDecoration(
-                        hintText: widget.valueHint,
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 10,
-                        ),
-                      ),
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                      ),
-                      onChanged: (_) => _emit(),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 3,
+                  child: TextFormField(
+                    controller: r.valueCtrl,
+                    decoration: InputDecoration(
+                      hintText: widget.valueHint,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
                     ),
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    onChanged: (_) => _emit(),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    tooltip: 'Remove',
-                    onPressed: () => _removeRow(r),
-                  ),
-                ],
-              ),
-            )),
+                ),
+                IconButton(icon: const Icon(Icons.close, size: 18), tooltip: 'Remove', onPressed: () => _removeRow(r)),
+              ],
+            ),
+          ),
+        ),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
@@ -207,13 +186,8 @@ class _KVRow {
   final int id;
   final TextEditingController keyCtrl;
   final TextEditingController valueCtrl;
-  _KVRow({
-    required this.id,
-    required this.keyCtrl,
-    required this.valueCtrl,
-  });
+  _KVRow({required this.id, required this.keyCtrl, required this.valueCtrl});
 }
-
 
 /// Editor for an array-typed parameter (e.g. `browser.book.steps`).
 ///
@@ -275,12 +249,12 @@ class _JsonArrayEditorState extends State<JsonArrayEditor> {
   void _syncFromValue(List<dynamic> v) {
     _items.clear();
     for (final entry in v) {
-      _items.add(_ArrayItem(
-        id: _nextId++,
-        ctrl: TextEditingController(
-          text: const JsonEncoder.withIndent('  ').convert(entry),
+      _items.add(
+        _ArrayItem(
+          id: _nextId++,
+          ctrl: TextEditingController(text: const JsonEncoder.withIndent('  ').convert(entry)),
         ),
-      ));
+      );
     }
     if (_items.isEmpty) {
       _items.add(_ArrayItem(id: _nextId++, ctrl: TextEditingController()));
@@ -344,13 +318,7 @@ class _JsonArrayEditorState extends State<JsonArrayEditor> {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 12, right: 6),
-                  child: Text(
-                    '${i + 1}.',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
+                  child: Text('${i + 1}.', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                 ),
                 Expanded(
                   child: TextFormField(
@@ -363,10 +331,7 @@ class _JsonArrayEditorState extends State<JsonArrayEditor> {
                       isDense: true,
                       contentPadding: const EdgeInsets.all(8),
                     ),
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                    ),
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                     onChanged: (_) => _emit(),
                   ),
                 ),

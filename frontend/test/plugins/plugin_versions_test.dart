@@ -28,9 +28,19 @@ void main() {
       'update_available': true,
       'blocked': {'version': '3.0.0', 'code': 'runtime_too_old', 'reason': 'x', 'required': '99.0.0'},
       'changelog': [
-        {'version': '2.0.0', 'summary': 's', 'features': ['Live streaming'], 'fixes': [], 'breaking': []}
+        {
+          'version': '2.0.0',
+          'summary': 's',
+          'features': ['Live streaming'],
+          'fixes': [],
+          'breaking': [],
+        },
       ],
-      'capabilities': {'added': ['camera.stream'], 'removed': [], 'changed': []},
+      'capabilities': {
+        'added': ['camera.stream'],
+        'removed': [],
+        'changed': [],
+      },
     });
     expect(u.updateAvailable, isTrue);
     expect(u.addedCapabilities, ['camera.stream']);
@@ -41,12 +51,19 @@ void main() {
 
   test('PluginInfo carries version metadata and compat flags', () {
     final p = PluginInfo.fromJson({
-      'id': 'camera_linux', 'name': 'Camera', 'version': '2.0.0', 'type': 'native',
+      'id': 'camera_linux',
+      'name': 'Camera',
+      'version': '2.0.0',
+      'type': 'native',
       'runtimeKind': 'device',
       'runtimeSpec': {'kind': 'device', 'nativeModule': 'pai.camera', 'minAppVersion': '1.4.0'},
-      'changelog': {'summary': 'streaming', 'features': ['Live streaming']},
+      'changelog': {
+        'summary': 'streaming',
+        'features': ['Live streaming'],
+      },
       'schemaVersion': 2,
-      'compatible': false, 'incompatibleReason': 'Requires PAI app 1.4.0',
+      'compatible': false,
+      'incompatibleReason': 'Requires PAI app 1.4.0',
     });
     expect(p.runtimeSpec.minAppVersion, '1.4.0');
     expect(p.changelog!.version, '2.0.0');

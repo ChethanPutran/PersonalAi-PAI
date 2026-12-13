@@ -61,11 +61,15 @@ class RequestProgress extends ChangeNotifier {
     row.text = st == 'running'
         ? 'Running $cap'
         : ok
-            ? 'Finished $cap'
-            : bad
-                ? '${st == 'skipped' ? 'Skipped' : 'Failed'} $cap${s.error != null ? ' — ${s.error}' : ''}'
-                : '$cap $st';
-    row.state = ok ? ProgressState.ok : bad ? ProgressState.failed : ProgressState.running;
+        ? 'Finished $cap'
+        : bad
+        ? '${st == 'skipped' ? 'Skipped' : 'Failed'} $cap${s.error != null ? ' — ${s.error}' : ''}'
+        : '$cap $st';
+    row.state = ok
+        ? ProgressState.ok
+        : bad
+        ? ProgressState.failed
+        : ProgressState.running;
     if (st == 'running') _title = row.text;
     notifyListeners();
   }

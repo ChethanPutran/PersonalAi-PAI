@@ -14,7 +14,6 @@ import 'live_feed_notice.dart';
 import 'retry_countdown.dart';
 import 'tasks_screen.dart' show AbandonedCancelNote;
 
-
 class TaskDetailScreen extends StatefulWidget {
   final Task initialTask;
   final TaskService service;
@@ -23,17 +22,11 @@ class TaskDetailScreen extends StatefulWidget {
   /// carry the whole task), so the screen updates the instant the server publishes — no polling.
   final TaskLiveFeed? live;
 
-  const TaskDetailScreen({
-    super.key,
-    required this.initialTask,
-    required this.service,
-    this.live,
-  });
+  const TaskDetailScreen({super.key, required this.initialTask, required this.service, this.live});
 
   @override
   State<TaskDetailScreen> createState() => _TaskDetailScreenState();
 }
-
 
 class _TaskDetailScreenState extends State<TaskDetailScreen> {
   late Task _task;
@@ -42,7 +35,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   StreamSubscription<TaskStreamConnection>? _connSub;
   TaskStreamConnection _conn = TaskStreamConnection.connected;
   bool _loading = false;
-  bool _busy = false;   // prevents double-tapping pause/resume/cancel
+  bool _busy = false; // prevents double-tapping pause/resume/cancel
 
   @override
   void initState() {
@@ -52,9 +45,12 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     final live = widget.live;
     if (live != null) {
       _conn = live.state;
-      _eventSub = live.events.listen(_onLiveEvent, onError: (Object e) {
-        debugPrint('[TaskDetail] live feed error: $e');
-      });
+      _eventSub = live.events.listen(
+        _onLiveEvent,
+        onError: (Object e) {
+          debugPrint('[TaskDetail] live feed error: $e');
+        },
+      );
       _connSub = live.connection.listen((c) {
         if (mounted && c != _conn) setState(() => _conn = c);
       });
@@ -69,10 +65,12 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   Future<void> _approveOrResume() async {
     final request = _task.confirmation;
     if (_task.awaitingConfirmation && request != null) {
-      await showConfirmationDialog(context,
-          request: request,
-          onConfirm: (d) => widget.service.confirm(_task.id, d),
-          onDeny: () => widget.service.deny(_task.id));
+      await showConfirmationDialog(
+        context,
+        request: request,
+        onConfirm: (d) => widget.service.confirm(_task.id, d),
+        onDeny: () => widget.service.deny(_task.id),
+      );
       if (mounted) unawaited(_refresh());
       return;
     }
@@ -114,10 +112,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
-  Future<void> _action(
-    String label,
-    Future<void> Function(String id) op,
-  ) async {
+  Future<void> _action(String label, Future<void> Function(String id) op) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
@@ -140,8 +135,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
   void _snack(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(msg)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
@@ -153,22 +147,19 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
     return HudScaffold(
       appBar: HudAppBar(
-        titleWidget: Text(_task.title.toUpperCase(),
-            maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(letterSpacing: 2)),
+        titleWidget: Text(
+          _task.title.toUpperCase(),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(letterSpacing: 2),
+        ),
         actions: [
-          HudIconButton(
-            tooltip: 'Refresh',
-            icon: Icons.refresh,
-            onPressed: _loading ? null : _refresh,
-          ),
+          HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _loading ? null : _refresh),
           if (canPause)
             HudIconButton(
               tooltip: 'Pause',
               icon: Icons.pause,
-              onPressed: _busy
-                  ? null
-                  : () => _action('Pause', widget.service.pause),
+              onPressed: _busy ? null : () => _action('Pause', widget.service.pause),
             ),
           if (canResume)
             HudIconButton(
@@ -182,9 +173,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
               tooltip: 'Cancel',
               icon: Icons.stop,
               color: Theme.of(context).colorScheme.error,
-              onPressed: _busy
-                  ? null
-                  : () => _action('Cancel', widget.service.cancel),
+              onPressed: _busy ? null : () => _action('Cancel', widget.service.cancel),
             ),
           const SizedBox(width: 8),
         ],
@@ -196,75 +185,61 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 860),
             child: ListView(
-          padding: const EdgeInsets.all(PaiSpacing.lg),
-          children: [
-            if (_conn == TaskStreamConnection.offline) ...[
-              const Align(alignment: Alignment.centerLeft, child: LiveFeedNotice()),
-              const SizedBox(height: PaiSpacing.sm),
-            ],
-            _statusHeader(),
-            const SizedBox(height: 20),
-            _section('Overview', [
-              _kv('Task ID', _task.id),
-              _kv('Type', _task.type),
-              _kv('Status', _task.status.name),
-              _kv('Priority', _task.priority.name),
-              _kv('Source', _task.source.name),
-              if ((_task.parentTaskId ?? '').isNotEmpty)
-                _kv('Parent', _task.parentTaskId!),
-              if (_task.childTaskIds.isNotEmpty)
-                _kv('Children', _task.childTaskIds.join(', ')),
-            ]),
-            const SizedBox(height: 16),
-            _section('Execution', [
-              _kv('Capability', _task.capability ?? '—'),
-              _kv('Plugin', _task.plugin ?? '—'),
-              _kv('Device', _task.deviceId ?? '—'),
-              _kv('Executor', _task.executorId ?? '—'),
-              _kv('Retries', '${_task.retryCount} / ${_task.maxRetries}'),
-              _kv('Timeout', '${_task.timeout}s'),
-            ]),
-            const SizedBox(height: 16),
-            _section('Timing', [
-              _kv('Created', _fmt(_task.createdAt)),
-              if (_task.initializedAt != null)
-                _kv('Initialized', _fmt(_task.initializedAt)),
-              if (_task.queuedAt != null)
-                _kv('Queued', _fmt(_task.queuedAt)),
-              if (_task.startedAt != null)
-                _kv('Started', _fmt(_task.startedAt)),
-              if (_task.completedAt != null)
-                _kv('Completed', _fmt(_task.completedAt)),
-              if (_task.startedAt != null && _task.completedAt != null)
-                _kv(
-                  'Duration',
-                  _dur(_task.completedAt!.difference(_task.startedAt!)),
-                ),
-            ]),
-            if (_task.input.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              _section('Input', [
-                _codeBlock(_task.input, mono: false),
-              ]),
-            ],
-            if (_task.parameters.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              _jsonSection('Parameters', _task.parameters),
-            ],
-            if (_task.result != null) ...[
-              const SizedBox(height: 16),
-              _resultSection(_task.result),
-            ],
-            if (_task.status.name == 'failed' || (_task.error ?? '').isNotEmpty) ...[
-              const SizedBox(height: 16),
-              _errorBox(_task),
-            ],
-            if (_task.metadata.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              _jsonSection('Metadata', _task.metadata),
-            ],
-            const SizedBox(height: 32),
-          ],
+              padding: const EdgeInsets.all(PaiSpacing.lg),
+              children: [
+                if (_conn == TaskStreamConnection.offline) ...[
+                  const Align(alignment: Alignment.centerLeft, child: LiveFeedNotice()),
+                  const SizedBox(height: PaiSpacing.sm),
+                ],
+                _statusHeader(),
+                const SizedBox(height: 20),
+                _section('Overview', [
+                  _kv('Task ID', _task.id),
+                  _kv('Type', _task.type),
+                  _kv('Status', _task.status.name),
+                  _kv('Priority', _task.priority.name),
+                  _kv('Source', _task.source.name),
+                  if ((_task.parentTaskId ?? '').isNotEmpty) _kv('Parent', _task.parentTaskId!),
+                  if (_task.childTaskIds.isNotEmpty) _kv('Children', _task.childTaskIds.join(', ')),
+                ]),
+                const SizedBox(height: 16),
+                _section('Execution', [
+                  _kv('Capability', _task.capability ?? '—'),
+                  _kv('Plugin', _task.plugin ?? '—'),
+                  _kv('Device', _task.deviceId ?? '—'),
+                  _kv('Executor', _task.executorId ?? '—'),
+                  _kv('Retries', '${_task.retryCount} / ${_task.maxRetries}'),
+                  _kv('Timeout', '${_task.timeout}s'),
+                ]),
+                const SizedBox(height: 16),
+                _section('Timing', [
+                  _kv('Created', _fmt(_task.createdAt)),
+                  if (_task.initializedAt != null) _kv('Initialized', _fmt(_task.initializedAt)),
+                  if (_task.queuedAt != null) _kv('Queued', _fmt(_task.queuedAt)),
+                  if (_task.startedAt != null) _kv('Started', _fmt(_task.startedAt)),
+                  if (_task.completedAt != null) _kv('Completed', _fmt(_task.completedAt)),
+                  if (_task.startedAt != null && _task.completedAt != null)
+                    _kv('Duration', _dur(_task.completedAt!.difference(_task.startedAt!))),
+                ]),
+                if (_task.input.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _section('Input', [_codeBlock(_task.input, mono: false)]),
+                ],
+                if (_task.parameters.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _jsonSection('Parameters', _task.parameters),
+                ],
+                if (_task.result != null) ...[const SizedBox(height: 16), _resultSection(_task.result)],
+                if (_task.status.name == 'failed' || (_task.error ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _errorBox(_task),
+                ],
+                if (_task.metadata.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _jsonSection('Metadata', _task.metadata),
+                ],
+                const SizedBox(height: 32),
+              ],
             ),
           ),
         ),
@@ -314,11 +289,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                   ],
                 ),
               ),
-              if (_loading)
-                const SizedBox(
-                  width: 20, height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+              if (_loading) const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
             ],
           ),
           const SizedBox(height: PaiSpacing.lg),
@@ -331,10 +302,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
             const SizedBox(height: PaiSpacing.md),
             RetryCountdown(retry: _task.retry!),
           ],
-          if (_task.cancelAbandoned) ...[
-            const SizedBox(height: PaiSpacing.md),
-            const AbandonedCancelNote(),
-          ],
+          if (_task.cancelAbandoned) ...[const SizedBox(height: PaiSpacing.md), const AbandonedCancelNote()],
           if (_task.pauseBlocked && (_task.controlBlockedReason ?? '').isNotEmpty) ...[
             const SizedBox(height: PaiSpacing.md),
             Text(
@@ -345,8 +313,10 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           ],
           if (_task.retryCount > 0) ...[
             const SizedBox(height: PaiSpacing.md),
-            Text('RETRY ${_task.retryCount} OF ${_task.maxRetries}',
-                style: text.labelSmall?.copyWith(color: PaiColors.amber, letterSpacing: 2)),
+            Text(
+              'RETRY ${_task.retryCount} OF ${_task.maxRetries}',
+              style: text.labelSmall?.copyWith(color: PaiColors.amber, letterSpacing: 2),
+            ),
           ],
         ],
       ),
@@ -361,10 +331,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     return HudPanel(
       title: title,
       padding: const EdgeInsets.all(PaiSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
-      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
     );
   }
 
@@ -375,28 +342,15 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 104,
-            child: Text(
-              key.toUpperCase(),
-              style: text.labelSmall?.copyWith(letterSpacing: 1.4),
-            ),
-          ),
-          Expanded(
-            child: SelectableText(
-              value,
-              style: text.bodyMedium,
-            ),
-          ),
+          SizedBox(width: 104, child: Text(key.toUpperCase(), style: text.labelSmall?.copyWith(letterSpacing: 1.4))),
+          Expanded(child: SelectableText(value, style: text.bodyMedium)),
         ],
       ),
     );
   }
 
   Widget _jsonSection(String title, Map<String, dynamic> data) {
-    return _section(title, [
-      _codeBlock(const JsonEncoder.withIndent('  ').convert(data)),
-    ]);
+    return _section(title, [_codeBlock(const JsonEncoder.withIndent('  ').convert(data))]);
   }
 
   Widget _codeBlock(String text, {bool mono = true}) {
@@ -410,9 +364,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       ),
       child: SelectableText(
         text,
-        style: mono
-            ? context.pai.mono(size: 12, strong: true)
-            : Theme.of(context).textTheme.bodyMedium,
+        style: mono ? context.pai.mono(size: 12, strong: true) : Theme.of(context).textTheme.bodyMedium,
       ),
     );
   }
@@ -427,9 +379,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       } else {
         final dynamic r = result;
         final json = r.toJson();
-        data = json is Map
-            ? Map<String, dynamic>.from(json)
-            : {'value': json};
+        data = json is Map ? Map<String, dynamic>.from(json) : {'value': json};
       }
     } catch (_) {
       data = {'raw': result.toString()};
@@ -441,26 +391,17 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     return _section('Result', [
       Row(
         children: [
-          Icon(
-            ok ? Icons.check_circle : Icons.error,
-            color: ok ? PaiColors.green : PaiColors.red,
-            size: 18,
-          ),
+          Icon(ok ? Icons.check_circle : Icons.error, color: ok ? PaiColors.green : PaiColors.red, size: 18),
           const SizedBox(width: 6),
           Text(
             ok ? 'Success' : 'Failed',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: ok ? PaiColors.green : PaiColors.red,
-                ),
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(color: ok ? PaiColors.green : PaiColors.red),
           ),
         ],
       ),
       if (error != null && error.isNotEmpty) ...[
         const SizedBox(height: 8),
-        SelectableText(
-          error,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: PaiColors.red),
-        ),
+        SelectableText(error, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: PaiColors.red)),
       ],
       const SizedBox(height: 8),
       _codeBlock(const JsonEncoder.withIndent('  ').convert(data)),
@@ -505,14 +446,22 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
   IconData _statusIcon(TaskStatus status) {
     switch (status.name) {
-      case 'completed': return Icons.check_circle;
-      case 'failed':    return Icons.error;
-      case 'cancelled': return Icons.cancel;
-      case 'running':   return Icons.play_circle;
-      case 'paused':    return Icons.pause_circle;
-      case 'queued':    return Icons.schedule;
-      case 'retrying':  return Icons.refresh;
-      default:          return Icons.circle_outlined;
+      case 'completed':
+        return Icons.check_circle;
+      case 'failed':
+        return Icons.error;
+      case 'cancelled':
+        return Icons.cancel;
+      case 'running':
+        return Icons.play_circle;
+      case 'paused':
+        return Icons.pause_circle;
+      case 'queued':
+        return Icons.schedule;
+      case 'retrying':
+        return Icons.refresh;
+      default:
+        return Icons.circle_outlined;
     }
   }
 
@@ -524,7 +473,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   String _dur(Duration d) {
     if (d.inHours > 0) {
       return '${d.inHours}h ${d.inMinutes.remainder(60)}m '
-             '${d.inSeconds.remainder(60)}s';
+          '${d.inSeconds.remainder(60)}s';
     }
     if (d.inMinutes > 0) {
       return '${d.inMinutes}m ${d.inSeconds.remainder(60)}s';
@@ -535,7 +484,6 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     return '${d.inMilliseconds}ms';
   }
 }
-
 
 /// Created → Queued → Started → Finished, from the task's timestamps.
 class _Timeline extends StatelessWidget {
@@ -552,9 +500,17 @@ class _Timeline extends StatelessWidget {
       ('Queued', task.queuedAt, PaiColors.azure),
       ('Started', task.startedAt, PaiColors.cyan),
       (
-        failed ? 'Failed' : cancelled ? 'Cancelled' : 'Finished',
+        failed
+            ? 'Failed'
+            : cancelled
+            ? 'Cancelled'
+            : 'Finished',
         end,
-        failed ? PaiColors.red : cancelled ? context.pai.faint : PaiColors.green,
+        failed
+            ? PaiColors.red
+            : cancelled
+            ? context.pai.faint
+            : PaiColors.green,
       ),
     ];
     final text = Theme.of(context).textTheme;
@@ -569,29 +525,37 @@ class _Timeline extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Expanded(child: i == 0 ? const SizedBox() : _line(steps[i].$2 != null, steps[i].$3, context.pai.line)),
+                      Expanded(
+                        child: i == 0 ? const SizedBox() : _line(steps[i].$2 != null, steps[i].$3, context.pai.line),
+                      ),
                       Container(
                         width: 12,
                         height: 12,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: steps[i].$2 != null ? steps[i].$3 : Colors.transparent,
-                          border: Border.all(
-                              color: steps[i].$2 != null ? steps[i].$3 : context.pai.line, width: 1.6),
+                          border: Border.all(color: steps[i].$2 != null ? steps[i].$3 : context.pai.line, width: 1.6),
                           boxShadow: steps[i].$2 != null
                               ? [BoxShadow(color: steps[i].$3.withValues(alpha: 0.5), blurRadius: 8)]
                               : null,
                         ),
                       ),
-                      Expanded(child: i == steps.length - 1 ? const SizedBox() : _line(steps[i + 1].$2 != null, steps[i + 1].$3, context.pai.line)),
+                      Expanded(
+                        child: i == steps.length - 1
+                            ? const SizedBox()
+                            : _line(steps[i + 1].$2 != null, steps[i + 1].$3, context.pai.line),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text(steps[i].$1.toUpperCase(),
-                      textAlign: TextAlign.center,
-                      style: text.labelSmall?.copyWith(
-                          letterSpacing: 1.2,
-                          color: steps[i].$2 != null ? context.pai.strong : context.pai.faint)),
+                  Text(
+                    steps[i].$1.toUpperCase(),
+                    textAlign: TextAlign.center,
+                    style: text.labelSmall?.copyWith(
+                      letterSpacing: 1.2,
+                      color: steps[i].$2 != null ? context.pai.strong : context.pai.faint,
+                    ),
+                  ),
                   if (steps[i].$2 != null)
                     Text(_hm(steps[i].$2!), style: PaiText.mono(size: 10.5, color: context.pai.muted)),
                 ],
@@ -603,10 +567,8 @@ class _Timeline extends StatelessWidget {
     );
   }
 
-  static Widget _line(bool reached, Color color, Color idle) => Container(
-        height: 2,
-        color: reached ? color.withValues(alpha: 0.7) : idle,
-      );
+  static Widget _line(bool reached, Color color, Color idle) =>
+      Container(height: 2, color: reached ? color.withValues(alpha: 0.7) : idle);
 
   static String _hm(DateTime t) {
     final l = t.toLocal();

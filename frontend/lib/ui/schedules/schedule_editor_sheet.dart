@@ -46,8 +46,16 @@ class ScheduleEditorSheet extends StatefulWidget {
 
 class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
   static const _knownFields = {
-    'title', 'body', 'capability', 'target_device_id', 'cron', 'fire_at', 'interval_seconds',
-    'kind', 'timezone', 'catch_up',
+    'title',
+    'body',
+    'capability',
+    'target_device_id',
+    'cron',
+    'fire_at',
+    'interval_seconds',
+    'kind',
+    'timezone',
+    'catch_up',
   };
 
   final _titleCtrl = TextEditingController();
@@ -180,9 +188,17 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
       final s = widget.existing;
       if (s != null && !s.isReminder && _capability == null) {
         final match = caps.where((c) => c.id == s.capability).firstOrNull;
-        _selectCapability(match ?? SchedulableCapability(id: s.capability, schedulable: false,
-            blockedReason: 'This action is no longer available.'),
-            existingParams: s.parameters, keepDevice: true, markDirty: false);
+        _selectCapability(
+          match ??
+              SchedulableCapability(
+                id: s.capability,
+                schedulable: false,
+                blockedReason: 'This action is no longer available.',
+              ),
+          existingParams: s.parameters,
+          keepDevice: true,
+          markDirty: false,
+        );
       }
     } catch (e, st) {
       debugPrint('[ScheduleEditor] loading capabilities failed: $e');
@@ -417,7 +433,10 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
     if (s == null) return;
     final days = await showApproveConsentDialog(
       context,
-      ApprovalRequest.fromSchedule(s, deviceLabel: s.targetDeviceId == null ? 'any online device' : _deviceName(s.targetDeviceId!)),
+      ApprovalRequest.fromSchedule(
+        s,
+        deviceLabel: s.targetDeviceId == null ? 'any online device' : _deviceName(s.targetDeviceId!),
+      ),
     );
     if (days == null || !mounted) return; // cancelled: nothing is approved
     setState(() => _approving = true);
@@ -493,8 +512,8 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
     final heading = saved != null
         ? 'Saved'
         : _editing
-            ? (_kind == ActionKind.plugin ? 'Edit plugin action' : 'Edit reminder')
-            : (_kind == ActionKind.plugin ? 'New plugin action' : 'New reminder');
+        ? (_kind == ActionKind.plugin ? 'Edit plugin action' : 'Edit reminder')
+        : (_kind == ActionKind.plugin ? 'New plugin action' : 'New reminder');
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -531,14 +550,16 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
     return [
       Text('"${saved.title}" is saved.', style: Theme.of(context).textTheme.bodyLarge),
       const SizedBox(height: PaiSpacing.xs),
-      Text('${saved.capability} · ${saved.repeatLabel}',
-          style: PaiText.mono(size: 12, color: context.pai.muted)),
+      Text('${saved.capability} · ${saved.repeatLabel}', style: PaiText.mono(size: 12, color: context.pai.muted)),
       const SizedBox(height: PaiSpacing.md),
       if (_resetNote)
         Padding(
           padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
-          child: Text(kConsentResetMessage, key: const Key('consent-reset-note'),
-              style: TextStyle(color: context.pai.amber)),
+          child: Text(
+            kConsentResetMessage,
+            key: const Key('consent-reset-note'),
+            style: TextStyle(color: context.pai.amber),
+          ),
         ),
       ConsentBanner(
         detail: status == ConsentStatus.expired
@@ -559,16 +580,17 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
   }
 
   Widget _errorText(BuildContext context, String msg) => Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Text(msg, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-      );
+    padding: const EdgeInsets.only(top: 12),
+    child: Text(msg, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+  );
 
   // --- the form --------------------------------------------------------
 
   List<Widget> _formView(BuildContext context) {
     final theme = Theme.of(context);
     final plugin = _kind == ActionKind.plugin;
-    final needsDateTime = _timing.repeat == RepeatChoice.once ||
+    final needsDateTime =
+        _timing.repeat == RepeatChoice.once ||
         (_timing.repeat != RepeatChoice.customCron &&
             _timing.repeat != RepeatChoice.hourly &&
             _timing.repeat != RepeatChoice.keepInterval);
@@ -628,8 +650,9 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
           const DropdownMenuItem(value: RepeatChoice.hourly, child: Text('Every hour')),
           if (_timing.repeat == RepeatChoice.keepInterval)
             DropdownMenuItem(
-                value: RepeatChoice.keepInterval,
-                child: Text('Every ${_timing.intervalSeconds}s (unchanged)')),
+              value: RepeatChoice.keepInterval,
+              child: Text('Every ${_timing.intervalSeconds}s (unchanged)'),
+            ),
           const DropdownMenuItem(value: RepeatChoice.daily, child: Text('Daily')),
           const DropdownMenuItem(value: RepeatChoice.weekly, child: Text('Weekly')),
           const DropdownMenuItem(value: RepeatChoice.monthly, child: Text('Monthly')),
@@ -665,8 +688,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
                     Icon(d.isCurrent ? Icons.smartphone : Icons.devices_other, size: 16),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(d.isCurrent ? '${d.name} (this device)' : d.name,
-                          overflow: TextOverflow.ellipsis),
+                      child: Text(d.isCurrent ? '${d.name} (this device)' : d.name, overflow: TextOverflow.ellipsis),
                     ),
                     if (d.connected) const Icon(Icons.circle, size: 8, color: PaiColors.green),
                   ],
@@ -677,9 +699,9 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
           onChanged: _loadingDevices
               ? null
               : (v) => setState(() {
-                    _reminderDeviceId = v;
-                    _dirty = true;
-                  }),
+                  _reminderDeviceId = v;
+                  _dirty = true;
+                }),
         ),
       ],
       const SizedBox(height: 12),
@@ -756,7 +778,12 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
           DropdownMenuItem(value: 'none', child: Text('Skip it')),
         ],
         onChanged: (v) {
-          if (v != null) setState(() { _catchUp = v; _dirty = true; });
+          if (v != null) {
+            setState(() {
+              _catchUp = v;
+              _dirty = true;
+            });
+          }
         },
       ),
       const SizedBox(height: 12),
@@ -764,11 +791,14 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
         key: ValueKey('grace-$_graceSeconds'),
         initialValue: _graceSeconds,
         decoration: const InputDecoration(
-            labelText: 'Still run if no later than', helperText: 'Older missed runs are skipped'),
-        items: [
-          for (final e in graceItems.entries) DropdownMenuItem<int?>(value: e.key, child: Text(e.value)),
-        ],
-        onChanged: (v) => setState(() { _graceSeconds = v; _dirty = true; }),
+          labelText: 'Still run if no later than',
+          helperText: 'Older missed runs are skipped',
+        ),
+        items: [for (final e in graceItems.entries) DropdownMenuItem<int?>(value: e.key, child: Text(e.value))],
+        onChanged: (v) => setState(() {
+          _graceSeconds = v;
+          _dirty = true;
+        }),
       ),
     ];
   }
@@ -781,69 +811,85 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
     final out = <Widget>[];
 
     if (_capsLoading) {
-      out.add(const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-      ));
+      out.add(
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
+      );
     } else if (_capsError != null) {
-      out.add(HudPanel(
-        accent: context.pai.red,
-        brackets: false,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Could not load the available actions.', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 4),
-          Text(_capsError!, style: theme.textTheme.bodySmall?.copyWith(color: context.pai.muted)),
-          const SizedBox(height: 8),
-          Align(
-              alignment: Alignment.centerRight,
-              child: GlowButton(label: 'Retry', dense: true, onPressed: _loadCapabilities)),
-        ]),
-      ));
+      out.add(
+        HudPanel(
+          accent: context.pai.red,
+          brackets: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Could not load the available actions.', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 4),
+              Text(_capsError!, style: theme.textTheme.bodySmall?.copyWith(color: context.pai.muted)),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: GlowButton(label: 'Retry', dense: true, onPressed: _loadCapabilities),
+              ),
+            ],
+          ),
+        ),
+      );
       out.add(const SizedBox(height: 16));
     } else if (_caps.isEmpty && cap == null) {
-      out.add(Text('No plugin actions can be scheduled yet.',
-          style: theme.textTheme.bodyMedium?.copyWith(color: context.pai.muted)));
+      out.add(
+        Text(
+          'No plugin actions can be scheduled yet.',
+          style: theme.textTheme.bodyMedium?.copyWith(color: context.pai.muted),
+        ),
+      );
       out.add(const SizedBox(height: 16));
     } else {
-      out.add(CapabilityPickerField(
-        capabilities: cap != null && !_caps.any((c) => c.id == cap.id) ? [..._caps, cap] : _caps,
-        selectedId: cap?.id,
-        errorText: _fieldErrors['capability'],
-        onSelected: (c) => _selectCapability(c),
-      ));
+      out.add(
+        CapabilityPickerField(
+          capabilities: cap != null && !_caps.any((c) => c.id == cap.id) ? [..._caps, cap] : _caps,
+          selectedId: cap?.id,
+          errorText: _fieldErrors['capability'],
+          onSelected: (c) => _selectCapability(c),
+        ),
+      );
       out.add(const SizedBox(height: 12));
     }
 
     if (cap != null && !cap.schedulable) {
-      out.add(Text(cap.blockedReason ?? 'This action cannot be scheduled.',
-          style: TextStyle(color: context.pai.amber)));
+      out.add(
+        Text(cap.blockedReason ?? 'This action cannot be scheduled.', style: TextStyle(color: context.pai.amber)),
+      );
       out.add(const SizedBox(height: 12));
     }
 
     if (cap != null) {
       // Device — only those that can run it
       if (cap.deviceIds.isEmpty) {
-        out.add(Text('No device currently provides this action.',
-            style: TextStyle(color: context.pai.amber)));
+        out.add(Text('No device currently provides this action.', style: TextStyle(color: context.pai.amber)));
       } else if (cap.deviceIds.length == 1) {
-        out.add(InputDecorator(
-          decoration: InputDecoration(labelText: 'Run on', errorText: _fieldErrors['target_device_id']),
-          child: Text(_deviceName(cap.deviceIds.single)),
-        ));
+        out.add(
+          InputDecorator(
+            decoration: InputDecoration(labelText: 'Run on', errorText: _fieldErrors['target_device_id']),
+            child: Text(_deviceName(cap.deviceIds.single)),
+          ),
+        );
       } else {
-        out.add(DropdownButtonFormField<String>(
-          key: ValueKey('plugin-device-$_pluginDeviceId-${cap.id}-${_devices.length}'),
-          initialValue: cap.deviceIds.contains(_pluginDeviceId) ? _pluginDeviceId : null,
-          isExpanded: true,
-          decoration: InputDecoration(labelText: 'Run on', errorText: _fieldErrors['target_device_id']),
-          items: [
-            for (final id in cap.deviceIds) DropdownMenuItem(value: id, child: Text(_deviceName(id))),
-          ],
-          onChanged: (v) => setState(() {
-            _pluginDeviceId = v;
-            _dirty = true;
-          }),
-        ));
+        out.add(
+          DropdownButtonFormField<String>(
+            key: ValueKey('plugin-device-$_pluginDeviceId-${cap.id}-${_devices.length}'),
+            initialValue: cap.deviceIds.contains(_pluginDeviceId) ? _pluginDeviceId : null,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: 'Run on', errorText: _fieldErrors['target_device_id']),
+            items: [for (final id in cap.deviceIds) DropdownMenuItem(value: id, child: Text(_deviceName(id)))],
+            onChanged: (v) => setState(() {
+              _pluginDeviceId = v;
+              _dirty = true;
+            }),
+          ),
+        );
       }
       out.add(const SizedBox(height: 16));
 
@@ -879,32 +925,46 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
     final status = s.consentStatus(_now);
     final changed = _actionChangedNow();
 
-    out.add(Row(children: [
-      ConsentChip(status: status, expiresAt: s.consent.expiresAt, compact: false),
-      const Spacer(),
-      if (status == ConsentStatus.approved || status == ConsentStatus.expiringSoon)
-        TextButton.icon(
-          onPressed: _approving ? null : _revoke,
-          icon: const Icon(Icons.block, size: 18),
-          label: const Text('Revoke'),
-        ),
-    ]));
+    out.add(
+      Row(
+        children: [
+          ConsentChip(status: status, expiresAt: s.consent.expiresAt, compact: false),
+          const Spacer(),
+          if (status == ConsentStatus.approved || status == ConsentStatus.expiringSoon)
+            TextButton.icon(
+              onPressed: _approving ? null : _revoke,
+              icon: const Icon(Icons.block, size: 18),
+              label: const Text('Revoke'),
+            ),
+        ],
+      ),
+    );
     out.add(const SizedBox(height: PaiSpacing.sm));
 
     if (status.blocksRunning) {
-      out.add(ConsentBanner(
-        detail: status == ConsentStatus.expired ? 'The previous approval has expired.' : null,
-        onApprove: _approve,
-        approveEnabled: !_dirty && !changed,
-        disabledReason: 'Save your changes first — approval covers the saved action.',
-        busy: _approving,
-      ));
+      out.add(
+        ConsentBanner(
+          detail: status == ConsentStatus.expired ? 'The previous approval has expired.' : null,
+          onApprove: _approve,
+          approveEnabled: !_dirty && !changed,
+          disabledReason: 'Save your changes first — approval covers the saved action.',
+          busy: _approving,
+        ),
+      );
     } else if (changed) {
-      out.add(Text('Saving these changes will reset your approval.',
-          style: theme.textTheme.bodySmall?.copyWith(color: context.pai.amber)));
+      out.add(
+        Text(
+          'Saving these changes will reset your approval.',
+          style: theme.textTheme.bodySmall?.copyWith(color: context.pai.amber),
+        ),
+      );
     } else {
-      out.add(Text('Changing the action, its parameters or the device resets this approval.',
-          style: theme.textTheme.bodySmall?.copyWith(color: context.pai.muted)));
+      out.add(
+        Text(
+          'Changing the action, its parameters or the device resets this approval.',
+          style: theme.textTheme.bodySmall?.copyWith(color: context.pai.muted),
+        ),
+      );
     }
     out.add(const SizedBox(height: 16));
     return out;

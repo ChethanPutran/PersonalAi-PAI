@@ -16,35 +16,41 @@ void main() {
       player: FakePlayer(),
       pingEvery: const Duration(hours: 1),
     );
-    await tester.pumpWidget(MaterialApp(
-      home: Builder(
-        builder: (ctx) => Scaffold(
-          body: TextButton(
-            onPressed: () => Navigator.of(ctx).push(MaterialPageRoute<void>(
-              builder: (_) => VoiceScreen(controller: c, deviceId: 'dev'),
-            )),
-            child: const Text('open'),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(ctx).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => VoiceScreen(controller: c, deviceId: 'dev'),
+                ),
+              ),
+              child: const Text('open'),
+            ),
           ),
         ),
       ),
-    ));
+    );
     await tester.tap(find.text('open'));
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
 
-    c.handleEvent(SessionReady(
-      voiceSessionId: 'v',
-      chatSessionId: 'c',
-      inputSampleRate: 16000,
-      outputSampleRate: 24000,
-      maxUtteranceSeconds: 30,
-      idleTimeoutSeconds: 120,
-      maxSessionSeconds: 3600,
-      stt: 'fake',
-      tts: 'fake',
-      partialTranscripts: true,
-      bargeIn: true,
-    ));
+    c.handleEvent(
+      SessionReady(
+        voiceSessionId: 'v',
+        chatSessionId: 'c',
+        inputSampleRate: 16000,
+        outputSampleRate: 24000,
+        maxUtteranceSeconds: 30,
+        idleTimeoutSeconds: 120,
+        maxSessionSeconds: 3600,
+        stt: 'fake',
+        tts: 'fake',
+        partialTranscripts: true,
+        bargeIn: true,
+      ),
+    );
     c.connection = VoiceConnection.connected;
     c.handleEvent(const TranscriptPartial('t', 'what is the wea'));
     await tester.pump(const Duration(milliseconds: 50));

@@ -6,8 +6,7 @@
 class TextChunker {
   final int maxChars;
   final int overlapChars;
-  const TextChunker({this.maxChars = 1800, this.overlapChars = 200})
-      : assert(maxChars > 0 && overlapChars >= 0);
+  const TextChunker({this.maxChars = 1800, this.overlapChars = 200}) : assert(maxChars > 0 && overlapChars >= 0);
 
   static final _control = RegExp(r'[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]');
   static final _para = RegExp(r'\n\s*\n');

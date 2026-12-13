@@ -8,7 +8,7 @@ import 'extractors.dart';
 
 /// What the Document search section shows.
 class DocumentIndexStatus {
-  final IndexServerStatus? server;          // null: could not reach the server
+  final IndexServerStatus? server; // null: could not reach the server
   final DateTime? lastRun;
   final String lastMessage;
   final bool lastOk;

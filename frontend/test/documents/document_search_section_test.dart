@@ -28,23 +28,29 @@ class FakeController implements DocumentIndexController {
 }
 
 Future<void> pumpSection(WidgetTester t, FakeController c) async {
-  await t.pumpWidget(MaterialApp(
-    home: Scaffold(
-      body: SingleChildScrollView(child: DocumentSearchSection(key: UniqueKey(), controller: c, now: () => DateTime(2026, 1, 1, 12))),
+  await t.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: DocumentSearchSection(key: UniqueKey(), controller: c, now: () => DateTime(2026, 1, 1, 12)),
+        ),
+      ),
     ),
-  ));
+  );
   await t.pump();
   await t.pump(const Duration(milliseconds: 100));
 }
 
 void main() {
   testWidgets('shows counts, last run, access state, PDF note', (t) async {
-    final c = FakeController(DocumentIndexStatus(
-      server: const IndexServerStatus(files: 12, chunks: 340, indexingEnabled: true),
-      lastRun: DateTime(2026, 1, 1, 11, 30),
-      lastMessage: '',
-      allFilesAccess: false,
-    ));
+    final c = FakeController(
+      DocumentIndexStatus(
+        server: const IndexServerStatus(files: 12, chunks: 340, indexingEnabled: true),
+        lastRun: DateTime(2026, 1, 1, 11, 30),
+        lastMessage: '',
+        allFilesAccess: false,
+      ),
+    );
     await pumpSection(t, c);
     final status = (t.widget(find.byKey(const Key('doc-status'))) as Text).data!;
     expect(status, contains('12 files indexed (340 text chunks)'));
@@ -71,7 +77,9 @@ void main() {
   });
 
   testWidgets('clear index asks first; cancel does nothing, confirm clears', (t) async {
-    final c = FakeController(const DocumentIndexStatus(server: IndexServerStatus(files: 1, chunks: 2, indexingEnabled: true)));
+    final c = FakeController(
+      const DocumentIndexStatus(server: IndexServerStatus(files: 1, chunks: 2, indexingEnabled: true)),
+    );
     await pumpSection(t, c);
     await t.tap(find.byKey(const Key('doc-clear')));
     await t.pump();

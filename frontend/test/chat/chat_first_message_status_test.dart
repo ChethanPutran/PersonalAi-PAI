@@ -39,7 +39,13 @@ class _Service extends FakeChatService {
   }) {
     log.add('post');
     return super.sendMessageStream(
-        deviceId: deviceId, message: message, mode: mode, idempotencyKey: idempotencyKey, attachments: attachments, client: client);
+      deviceId: deviceId,
+      message: message,
+      mode: mode,
+      idempotencyKey: idempotencyKey,
+      attachments: attachments,
+      client: client,
+    );
   }
 }
 
@@ -63,7 +69,9 @@ String _frame(String sid, String stage, String message) =>
 void main() {
   setUpAll(loadPaiFonts);
 
-  testWidgets('the first message of a new chat gets live status: socket opened and confirmed BEFORE the post', (t) async {
+  testWidgets('the first message of a new chat gets live status: socket opened and confirmed BEFORE the post', (
+    t,
+  ) async {
     final log = <String>[];
     late _Status status;
     String? sessionOfStatus;
@@ -87,7 +95,7 @@ void main() {
 
     final id = log.first.substring('begin:'.length);
     expect(id, matches(RegExp(r'^[0-9a-f]{32}$')));
-    expect(sessionOfStatus, id);                                     // the socket is for the id the POST will use
+    expect(sessionOfStatus, id); // the socket is for the id the POST will use
     expect(log, ['begin:$id', 'status:$id', 'connect', 'waited', 'post']);
 
     // Nothing from the server yet: say "Working…" rather than showing a blank gap.
@@ -104,6 +112,6 @@ void main() {
     expect(find.text('COMPOSING REPLY…'), findsOneWidget);
     expect(find.text('UNDERSTANDING YOUR REQUEST…'), findsNothing);
 
-    await t.pumpWidget(const SizedBox());                            // dispose the screen
+    await t.pumpWidget(const SizedBox()); // dispose the screen
   });
 }

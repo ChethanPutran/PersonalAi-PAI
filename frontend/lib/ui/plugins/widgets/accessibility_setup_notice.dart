@@ -36,7 +36,7 @@ class _AccessibilitySetupNoticeState extends State<AccessibilitySetupNotice> wit
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();       // back from Android Settings
+    if (state == AppLifecycleState.resumed) _refresh(); // back from Android Settings
   }
 
   Future<void> _refresh() async {
@@ -50,7 +50,7 @@ class _AccessibilitySetupNoticeState extends State<AccessibilitySetupNotice> wit
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded || _status == null) return const SizedBox.shrink();     // not Android, or unknown: say nothing
+    if (!_loaded || _status == null) return const SizedBox.shrink(); // not Android, or unknown: say nothing
     final on = _status!.enabled;
     final scheme = Theme.of(context).colorScheme;
     return Padding(
@@ -71,8 +71,10 @@ class _AccessibilitySetupNoticeState extends State<AccessibilitySetupNotice> wit
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(on ? 'Computer control is on' : 'Turn on computer control',
-                      style: Theme.of(context).textTheme.titleSmall),
+                  Text(
+                    on ? 'Computer control is on' : 'Turn on computer control',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
                   const SizedBox(height: 2),
                   Text(
                     on

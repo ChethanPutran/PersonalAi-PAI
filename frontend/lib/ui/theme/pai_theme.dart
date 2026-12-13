@@ -8,66 +8,62 @@ import 'pai_typography.dart';
 /// (system light mode / high ambient light) with the same accent and shapes.
 abstract final class PaiTheme {
   static ThemeData dark() => _build(
-        brightness: Brightness.dark,
-        scheme: const ColorScheme.dark(
-          primary: PaiColors.cyan,
-          onPrimary: Color(0xFF00222A),
-          primaryContainer: Color(0xFF06323B),
-          onPrimaryContainer: PaiColors.cyan,
-          secondary: PaiColors.azure,
-          onSecondary: Color(0xFF00133A),
-          secondaryContainer: Color(0xFF12254A),
-          onSecondaryContainer: Color(0xFFBBD2FF),
-          tertiary: PaiColors.teal,
-          onTertiary: Color(0xFF00201A),
-          error: PaiColors.red,
-          onError: Color(0xFF2B0008),
-          errorContainer: Color(0xFF3A0F1B),
-          onErrorContainer: Color(0xFFFFB3C0),
-          surface: PaiColors.bg1,
-          onSurface: PaiColors.textHigh,
-          onSurfaceVariant: PaiColors.textMid,
-          surfaceContainerLowest: PaiColors.bg0,
-          surfaceContainerLow: PaiColors.bg1,
-          surfaceContainer: PaiColors.bg2,
-          surfaceContainerHigh: PaiColors.bg3,
-          surfaceContainerHighest: Color(0xFF1C2D4D),
-          outline: Color(0xFF3B6089),
-          outlineVariant: PaiColors.line,
-          scrim: Colors.black,
-        ),
-        scaffoldBg: PaiColors.bg0,
-      );
+    brightness: Brightness.dark,
+    scheme: const ColorScheme.dark(
+      primary: PaiColors.cyan,
+      onPrimary: Color(0xFF00222A),
+      primaryContainer: Color(0xFF06323B),
+      onPrimaryContainer: PaiColors.cyan,
+      secondary: PaiColors.azure,
+      onSecondary: Color(0xFF00133A),
+      secondaryContainer: Color(0xFF12254A),
+      onSecondaryContainer: Color(0xFFBBD2FF),
+      tertiary: PaiColors.teal,
+      onTertiary: Color(0xFF00201A),
+      error: PaiColors.red,
+      onError: Color(0xFF2B0008),
+      errorContainer: Color(0xFF3A0F1B),
+      onErrorContainer: Color(0xFFFFB3C0),
+      surface: PaiColors.bg1,
+      onSurface: PaiColors.textHigh,
+      onSurfaceVariant: PaiColors.textMid,
+      surfaceContainerLowest: PaiColors.bg0,
+      surfaceContainerLow: PaiColors.bg1,
+      surfaceContainer: PaiColors.bg2,
+      surfaceContainerHigh: PaiColors.bg3,
+      surfaceContainerHighest: Color(0xFF1C2D4D),
+      outline: Color(0xFF3B6089),
+      outlineVariant: PaiColors.line,
+      scrim: Colors.black,
+    ),
+    scaffoldBg: PaiColors.bg0,
+  );
 
   static ThemeData light() => _build(
-        brightness: Brightness.light,
-        scheme: const ColorScheme.light(
-          primary: PaiColors.lightPrimary,
-          onPrimary: Colors.white,
-          primaryContainer: Color(0xFFC8F4FA),
-          onPrimaryContainer: Color(0xFF00363D),
-          secondary: Color(0xFF1F5FD6),
-          tertiary: Color(0xFF00796B),
-          error: Color(0xFFB3261E),
-          surface: PaiColors.lightSurface,
-          onSurface: PaiColors.lightText,
-          onSurfaceVariant: Color(0xFF3F5468),
-          surfaceContainerLowest: Colors.white,
-          surfaceContainerLow: Color(0xFFF7FAFC),
-          surfaceContainer: Color(0xFFEDF3F8),
-          surfaceContainerHigh: Color(0xFFE3EBF2),
-          surfaceContainerHighest: Color(0xFFD8E3EC),
-          outline: Color(0xFF6B8299),
-          outlineVariant: Color(0xFFC3D2DF),
-        ),
-        scaffoldBg: PaiColors.lightBg,
-      );
+    brightness: Brightness.light,
+    scheme: const ColorScheme.light(
+      primary: PaiColors.lightPrimary,
+      onPrimary: Colors.white,
+      primaryContainer: Color(0xFFC8F4FA),
+      onPrimaryContainer: Color(0xFF00363D),
+      secondary: Color(0xFF1F5FD6),
+      tertiary: Color(0xFF00796B),
+      error: Color(0xFFB3261E),
+      surface: PaiColors.lightSurface,
+      onSurface: PaiColors.lightText,
+      onSurfaceVariant: Color(0xFF3F5468),
+      surfaceContainerLowest: Colors.white,
+      surfaceContainerLow: Color(0xFFF7FAFC),
+      surfaceContainer: Color(0xFFEDF3F8),
+      surfaceContainerHigh: Color(0xFFE3EBF2),
+      surfaceContainerHighest: Color(0xFFD8E3EC),
+      outline: Color(0xFF6B8299),
+      outlineVariant: Color(0xFFC3D2DF),
+    ),
+    scaffoldBg: PaiColors.lightBg,
+  );
 
-  static ThemeData _build({
-    required Brightness brightness,
-    required ColorScheme scheme,
-    required Color scaffoldBg,
-  }) {
+  static ThemeData _build({required Brightness brightness, required ColorScheme scheme, required Color scaffoldBg}) {
     final dark = brightness == Brightness.dark;
     final text = PaiText.theme(scheme.onSurface, muted: scheme.onSurfaceVariant);
     final lineColor = dark ? PaiColors.border : scheme.outlineVariant;
@@ -99,8 +95,12 @@ abstract final class PaiTheme {
         centerTitle: false,
         foregroundColor: scheme.onSurface,
         titleTextStyle: TextStyle(
-            fontFamily: PaiFonts.display, fontSize: 17, fontWeight: FontWeight.w700,
-            letterSpacing: 3, color: scheme.primary),
+          fontFamily: PaiFonts.display,
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 3,
+          color: scheme.primary,
+        ),
         iconTheme: IconThemeData(color: scheme.onSurface),
         actionsIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
       ),
@@ -129,11 +129,9 @@ abstract final class PaiTheme {
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         border: fieldBorder,
         enabledBorder: fieldBorder,
-        focusedBorder: fieldBorder.copyWith(
-            borderSide: BorderSide(color: scheme.primary, width: 1.6)),
+        focusedBorder: fieldBorder.copyWith(borderSide: BorderSide(color: scheme.primary, width: 1.6)),
         errorBorder: fieldBorder.copyWith(borderSide: BorderSide(color: scheme.error)),
-        focusedErrorBorder: fieldBorder.copyWith(
-            borderSide: BorderSide(color: scheme.error, width: 1.6)),
+        focusedErrorBorder: fieldBorder.copyWith(borderSide: BorderSide(color: scheme.error, width: 1.6)),
         labelStyle: text.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
         hintStyle: text.bodyMedium?.copyWith(color: dark ? PaiColors.textLow : scheme.outline),
         helperStyle: text.bodySmall,
@@ -212,11 +210,17 @@ abstract final class PaiTheme {
         surfaceTintColor: Colors.transparent,
         indicatorColor: scheme.primaryContainer,
         height: 68,
-        iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
+        iconTheme: WidgetStateProperty.resolveWith(
+          (s) => IconThemeData(
             size: 24,
-            color: s.contains(WidgetState.selected) ? scheme.primary : scheme.onSurfaceVariant)),
-        labelTextStyle: WidgetStateProperty.resolveWith((s) => text.labelSmall!.copyWith(
-            color: s.contains(WidgetState.selected) ? scheme.primary : scheme.onSurfaceVariant)),
+            color: s.contains(WidgetState.selected) ? scheme.primary : scheme.onSurfaceVariant,
+          ),
+        ),
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (s) => text.labelSmall!.copyWith(
+            color: s.contains(WidgetState.selected) ? scheme.primary : scheme.onSurfaceVariant,
+          ),
+        ),
       ),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: (dark ? PaiColors.bg1 : scheme.surface).withValues(alpha: 0.94),
@@ -229,17 +233,19 @@ abstract final class PaiTheme {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
-            (s) => s.contains(WidgetState.selected) ? scheme.primary : scheme.outline),
-        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected)
-            ? scheme.primaryContainer
-            : scheme.surfaceContainerHighest),
-        trackOutlineColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected)
-            ? scheme.primary.withValues(alpha: 0.7)
-            : scheme.outlineVariant),
+          (s) => s.contains(WidgetState.selected) ? scheme.primary : scheme.outline,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+        ),
+        trackOutlineColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? scheme.primary.withValues(alpha: 0.7) : scheme.outlineVariant,
+        ),
       ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith(
-            (s) => s.contains(WidgetState.selected) ? scheme.primary : Colors.transparent),
+          (s) => s.contains(WidgetState.selected) ? scheme.primary : Colors.transparent,
+        ),
         checkColor: WidgetStatePropertyAll(scheme.onPrimary),
         side: BorderSide(color: scheme.outline, width: 1.4),
       ),
@@ -274,7 +280,9 @@ abstract final class PaiTheme {
         surfaceTintColor: Colors.transparent,
         textStyle: text.bodyMedium,
         shape: RoundedRectangleBorder(
-          borderRadius: PaiRadii.panel, side: BorderSide(color: lineColor)),
+          borderRadius: PaiRadii.panel,
+          side: BorderSide(color: lineColor),
+        ),
       ),
       dropdownMenuTheme: DropdownMenuThemeData(textStyle: text.bodyMedium),
       tabBarTheme: TabBarThemeData(
@@ -308,9 +316,8 @@ abstract final class PaiTheme {
       side: WidgetStateProperty.resolveWith((st) {
         if (filled) return BorderSide.none;
         return BorderSide(
-            color: st.contains(WidgetState.disabled)
-                ? s.outlineVariant
-                : s.primary.withValues(alpha: 0.65));
+          color: st.contains(WidgetState.disabled) ? s.outlineVariant : s.primary.withValues(alpha: 0.65),
+        );
       }),
       overlayColor: WidgetStatePropertyAll(s.primary.withValues(alpha: 0.12)),
     );

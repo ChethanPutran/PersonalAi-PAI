@@ -11,9 +11,7 @@ import 'update_version.dart';
 /// Opens the screen from a settings entry. [api] is the app's authenticated client (used for the backend relay).
 Future<void> openUpdatesScreen(BuildContext context, ApiClient? api) {
   final service = UpdateService.instance..start(api: api);
-  return Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (_) => UpdatesScreen(service: service)),
-  );
+  return Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => UpdatesScreen(service: service)));
 }
 
 class UpdatesScreen extends StatefulWidget {
@@ -56,10 +54,7 @@ class _UpdatesScreenState extends State<UpdatesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('App updates')),
-      body: ListenableBuilder(
-        listenable: widget.service,
-        builder: (context, _) => _body(context),
-      ),
+      body: ListenableBuilder(listenable: widget.service, builder: (context, _) => _body(context)),
     );
   }
 
@@ -67,15 +62,11 @@ class _UpdatesScreenState extends State<UpdatesScreen> {
     final s = widget.service;
     final theme = Theme.of(context);
     if (!UpdateService.supported) {
-      return const Padding(
-        padding: EdgeInsets.all(16),
-        child: Text('In-app updates are only available on Android.'),
-      );
+      return const Padding(padding: EdgeInsets.all(16), child: Text('In-app updates are only available on Android.'));
     }
     final c = s.candidate;
-    final working = s.phase == UpdatePhase.checking ||
-        s.phase == UpdatePhase.downloading ||
-        s.phase == UpdatePhase.installing;
+    final working =
+        s.phase == UpdatePhase.checking || s.phase == UpdatePhase.downloading || s.phase == UpdatePhase.installing;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -131,8 +122,7 @@ class _UpdatesScreenState extends State<UpdatesScreen> {
             padding: const EdgeInsets.only(top: 12),
             child: Text(s.lastError!, style: TextStyle(color: theme.colorScheme.error)),
           ),
-        if (s.note != null)
-          Padding(padding: const EdgeInsets.only(top: 12), child: Text(s.note!)),
+        if (s.note != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(s.note!)),
         if (c == null && s.skipped.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -156,7 +146,9 @@ class _UpdatesScreenState extends State<UpdatesScreen> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Install when idle'),
-          subtitle: const Text('Start the install when the app goes to the background. Android may still ask you to confirm.'),
+          subtitle: const Text(
+            'Start the install when the app goes to the background. Android may still ask you to confirm.',
+          ),
           value: s.autoInstall,
           onChanged: s.setAutoInstall,
         ),
@@ -191,8 +183,10 @@ class _UpdatesScreenState extends State<UpdatesScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Update available: ${c.version}', style: theme.textTheme.titleMedium),
-            Text('${c.release.channel.wire} channel, ${(c.artifact.size / (1024 * 1024)).toStringAsFixed(1)} MB',
-                style: theme.textTheme.bodySmall),
+            Text(
+              '${c.release.channel.wire} channel, ${(c.artifact.size / (1024 * 1024)).toStringAsFixed(1)} MB',
+              style: theme.textTheme.bodySmall,
+            ),
             if (!log.isEmpty) ...[
               const SizedBox(height: 8),
               if (log.summary.isNotEmpty) Text(log.summary),
@@ -215,15 +209,9 @@ class _UpdatesScreenState extends State<UpdatesScreen> {
                     child: const Text('Download'),
                   ),
                 if (s.phase == UpdatePhase.ready || s.phase == UpdatePhase.error && s.readyFile != null)
-                  FilledButton(
-                    onPressed: s.busy ? null : () => s.installNow(),
-                    child: const Text('Install now'),
-                  ),
+                  FilledButton(onPressed: s.busy ? null : () => s.installNow(), child: const Text('Install now')),
                 if (s.phase == UpdatePhase.awaitingUser)
-                  FilledButton(
-                    onPressed: s.confirmPendingInstall,
-                    child: const Text('Show confirmation'),
-                  ),
+                  FilledButton(onPressed: s.confirmPendingInstall, child: const Text('Show confirmation')),
                 if (!s.canInstall && (s.phase == UpdatePhase.ready || s.phase == UpdatePhase.awaitingUser))
                   OutlinedButton(
                     onPressed: () => s.installer.openInstallSettings(),

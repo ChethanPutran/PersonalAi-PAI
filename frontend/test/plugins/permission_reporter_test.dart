@@ -20,7 +20,10 @@ class FakeApi extends ApiClient {
   Future<dynamic> get(String path, {Map<String, String>? query}) async {
     if (path == '/plugins/catalog') {
       return {
-        'dev-1': [_info('input', ['input']), _info('notes', [])]
+        'dev-1': [
+          _info('input', ['input']),
+          _info('notes', []),
+        ],
       };
     }
     if (path == '/plugins/updates') return {'devices': {}};
@@ -39,27 +42,33 @@ class FakeApi extends ApiClient {
 }
 
 Map<String, dynamic> _info(String id, List<String> perms) => {
-      'id': id,
-      'name': id,
-      'version': '1.0.0',
-      'type': 'native',
-      'runtimeKind': 'device',
-      'runtimeSpec': {'kind': 'device', 'nativeModule': 'pai.$id'},
-      'permissions': perms,
-      'capabilities': ['$id.do'],
-    };
+  'id': id,
+  'name': id,
+  'version': '1.0.0',
+  'type': 'native',
+  'runtimeKind': 'device',
+  'runtimeSpec': {'kind': 'device', 'nativeModule': 'pai.$id'},
+  'permissions': perms,
+  'capabilities': ['$id.do'],
+};
 
 class FakeService implements PluginService {
   final _installed = <String>{};
   @override
-  Future<PluginInfo> install(String id, String version, {PermissionConsentHandler? onPermissionConsent, Map<String, dynamic>? config}) async {
+  Future<PluginInfo> install(
+    String id,
+    String version, {
+    PermissionConsentHandler? onPermissionConsent,
+    Map<String, dynamic>? config,
+  }) async {
     _installed.add(id);
     return PluginInfo.fromJson(_info(id, id == 'input' ? ['input'] : []));
   }
 
   @override
-  Future<List<Map<String, dynamic>>> localSnapshot() async =>
-      [for (final id in _installed) {'id': id, 'version': '1.0.0', 'enabled': true}];
+  Future<List<Map<String, dynamic>>> localSnapshot() async => [
+    for (final id in _installed) {'id': id, 'version': '1.0.0', 'enabled': true},
+  ];
   @override
   Future<bool> enable(String id, {PermissionConsentHandler? onPermissionConsent}) async => true;
   @override
@@ -81,14 +90,20 @@ void main() {
       final api = FakeApi();
       final asked = <String>[];
       final r = PermissionReporter(
-          api: api,
-          deviceId: 'dev-1',
-          status: (module, p) async {
-            asked.add('$module:${p.join(',')}');
-            return {'input': 'denied', 'screen': 'granted', 'camera': 'pending'};
-          });
-      final ok = await r.report({'input': ['input'], 'shot': ['screen', 'camera']},
-          nativeModules: {'input': 'pai.input', 'shot': 'pai.shot'});
+        api: api,
+        deviceId: 'dev-1',
+        status: (module, p) async {
+          asked.add('$module:${p.join(',')}');
+          return {'input': 'denied', 'screen': 'granted', 'camera': 'pending'};
+        },
+      );
+      final ok = await r.report(
+        {
+          'input': ['input'],
+          'shot': ['screen', 'camera'],
+        },
+        nativeModules: {'input': 'pai.input', 'shot': 'pai.shot'},
+      );
       expect(ok, isTrue);
       // One query PER plugin: a decision made for one plugin is never read as another's.
       expect(asked, ['pai.input:input', 'pai.shot:screen,camera']);
@@ -97,34 +112,51 @@ void main() {
         'plugins': {
           'input': {'input': 'denied'},
           'shot': {'screen': 'granted', 'camera': 'pending'},
-        }
+        },
       });
     });
 
     test('a platform that cannot answer reports nothing at all (unknown is not granted/denied)', () async {
       final api = FakeApi();
       final r = PermissionReporter(api: api, deviceId: 'dev-1', status: (_, _) async => null);
-      expect(await r.report({'input': ['input']}), isFalse);
+      expect(
+        await r.report({
+          'input': ['input'],
+        }),
+        isFalse,
+      );
       expect(api.paths, isEmpty);
     });
 
     test('permissions the device did not answer, or answered oddly, are left out', () async {
       final api = FakeApi();
       final r = PermissionReporter(
-          api: api, deviceId: 'dev-1', status: (_, _) async => {'input': 'maybe', 'screen': 'denied'});
-      await r.report({'a': ['input'], 'b': ['screen', 'camera']});
-      expect(api.sent.single, {'plugins': {'b': {'screen': 'denied'}}});
+        api: api,
+        deviceId: 'dev-1',
+        status: (_, _) async => {'input': 'maybe', 'screen': 'denied'},
+      );
+      await r.report({
+        'a': ['input'],
+        'b': ['screen', 'camera'],
+      });
+      expect(api.sent.single, {
+        'plugins': {
+          'b': {'screen': 'denied'},
+        },
+      });
     });
 
     test('unchanged reports are not re-sent; a change, force and reset are', () async {
       final api = FakeApi();
       var state = 'denied';
       final r = PermissionReporter(api: api, deviceId: 'dev-1', status: (_, _) async => {'input': state});
-      final d = {'input': ['input']};
+      final d = {
+        'input': ['input'],
+      };
       expect(await r.report(d), isTrue);
       expect(await r.report(d), isFalse);
       state = 'granted';
-      expect(await r.report(d), isTrue);                        // the user changed their mind
+      expect(await r.report(d), isTrue); // the user changed their mind
       expect(await r.report(d, force: true), isTrue);
       r.reset();
       expect(await r.report(d), isTrue);
@@ -134,33 +166,62 @@ void main() {
     test('a failed send is not remembered as sent (retried next time) and never throws', () async {
       final api = FakeApi()..failPermissions = true;
       final r = PermissionReporter(api: api, deviceId: 'dev-1', status: (_, _) async => {'input': 'denied'});
-      expect(await r.report({'input': ['input']}), isFalse);
+      expect(
+        await r.report({
+          'input': ['input'],
+        }),
+        isFalse,
+      );
       api.failPermissions = false;
-      expect(await r.report({'input': ['input']}), isTrue);
+      expect(
+        await r.report({
+          'input': ['input'],
+        }),
+        isTrue,
+      );
     });
 
     test('the same permission is answered separately for each plugin', () async {
       final api = FakeApi();
       final r = PermissionReporter(
-          api: api,
-          deviceId: 'dev-1',
-          status: (module, p) async => {'filesystem': module == 'pai.camera' ? 'granted' : 'pending'});
-      await r.report({'camera_linux': ['filesystem'], 'files': ['filesystem']},
-          nativeModules: {'camera_linux': 'pai.camera', 'files': 'pai.files'});
+        api: api,
+        deviceId: 'dev-1',
+        status: (module, p) async => {'filesystem': module == 'pai.camera' ? 'granted' : 'pending'},
+      );
+      await r.report(
+        {
+          'camera_linux': ['filesystem'],
+          'files': ['filesystem'],
+        },
+        nativeModules: {'camera_linux': 'pai.camera', 'files': 'pai.files'},
+      );
       expect(api.sent.single, {
         'plugins': {
           'camera_linux': {'filesystem': 'granted'},
-          'files': {'filesystem': 'pending'},       // allowing the camera never allowed the files plugin
-        }
+          'files': {'filesystem': 'pending'}, // allowing the camera never allowed the files plugin
+        },
       });
     });
 
     test('one plugin the platform cannot answer for does not hide the others', () async {
       final api = FakeApi();
       final r = PermissionReporter(
-          api: api, deviceId: 'dev-1', status: (module, _) async => module == 'a' ? null : {'input': 'granted'});
-      await r.report({'x': ['input'], 'y': ['input']}, nativeModules: {'x': 'a', 'y': 'b'});
-      expect(api.sent.single, {'plugins': {'y': {'input': 'granted'}}});
+        api: api,
+        deviceId: 'dev-1',
+        status: (module, _) async => module == 'a' ? null : {'input': 'granted'},
+      );
+      await r.report(
+        {
+          'x': ['input'],
+          'y': ['input'],
+        },
+        nativeModules: {'x': 'a', 'y': 'b'},
+      );
+      expect(api.sent.single, {
+        'plugins': {
+          'y': {'input': 'granted'},
+        },
+      });
     });
 
     test('plugins declaring no permissions cause no call', () async {
@@ -180,8 +241,7 @@ void main() {
         deviceId: 'dev-1',
         dispatcher: FakeDispatcher(),
         permissionReporter: withReporter
-            ? PermissionReporter(
-                api: api, deviceId: 'dev-1', status: (_, _) async => answers ?? {'input': 'denied'})
+            ? PermissionReporter(api: api, deviceId: 'dev-1', status: (_, _) async => answers ?? {'input': 'denied'})
             : null,
       );
       await m.loadCatalog();
@@ -193,10 +253,14 @@ void main() {
       final (m, api) = await make();
       await m.install('input', '1.0.0');
       expect(api.sent.length, 1);
-      expect(api.sent.last, {'plugins': {'input': {'input': 'denied'}}});
+      expect(api.sent.last, {
+        'plugins': {
+          'input': {'input': 'denied'},
+        },
+      });
       await m.disable('input');
       await m.enable('input');
-      expect(api.sent.length, 1);                              // unchanged -> deduped, not spammed
+      expect(api.sent.length, 1); // unchanged -> deduped, not spammed
     });
 
     test('a plugin without declared permissions is never reported; nothing without a reporter', () async {

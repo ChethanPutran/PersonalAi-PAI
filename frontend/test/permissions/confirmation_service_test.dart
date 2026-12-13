@@ -8,13 +8,13 @@ import 'package:pai_mobile/tasks/confirmation_service.dart';
 import 'fakes.dart';
 
 Map<String, dynamic> event({Map<String, dynamic>? confirmation, String key = 'type'}) => {
-      key: 'task.confirmation_requested',
-      'task_id': 't-1',
-      'capability': 'camera.capture',
-      'parameters': {'camera': 'front'},
-      'reason': 'needs approval',
-      'confirmation': ?confirmation,
-    };
+  key: 'task.confirmation_requested',
+  'task_id': 't-1',
+  'capability': 'camera.capture',
+  'parameters': {'camera': 'front'},
+  'reason': 'needs approval',
+  'confirmation': ?confirmation,
+};
 
 ConfirmationService make(FakeApi api) => ConfirmationService(api: api, sessionId: 's1');
 
@@ -26,17 +26,18 @@ void main() {
     svc.handleMessage(jsonEncode({...event(), 'requested_by_device': 'phone'}));
     expect(svc.pending, isNotNull);
     final other = make(api)..handleMessage(jsonEncode(event()));
-    expect(other.pending, isNotNull);                       // no origin known: ask here, as before
+    expect(other.pending, isNotNull); // no origin known: ask here, as before
   });
 
   test('the socket URL is the WebSocket route the backend serves (WS /tasks/{session}/stream)', () {
     final u = confirmationSocketUri(wsBase: 'ws://h:8000', apiPrefix: '/api/v1', sessionId: 's 1', token: 'a+b');
     expect(u.toString(), 'ws://h:8000/api/v1/tasks/s%201/stream?token=a%2Bb');
-    expect(u.path.endsWith('/tasks/stream'), isFalse);      // not a WebSocket route
+    expect(u.path.endsWith('/tasks/stream'), isFalse); // not a WebSocket route
   });
 
   test('an event with a confirmation block yields the server-provided scopes', () {
-    final svc = make(FakeApi())..handleMessage(jsonEncode(event(confirmation: confirmationJson(scopes: const ['once', 'session']))));
+    final svc = make(FakeApi())
+      ..handleMessage(jsonEncode(event(confirmation: confirmationJson(scopes: const ['once', 'session']))));
     final p = svc.pending!;
     expect(p.taskId, 't-1');
     expect(p.request.allowedScopes, [ConfirmationScope.once, ConfirmationScope.session]);

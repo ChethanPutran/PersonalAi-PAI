@@ -82,10 +82,7 @@ ParsedFrame parseTaskStreamFrame(SseEvent frame) {
       return ParsedFrame(latest == null ? null : TaskStreamReady(latest), latest);
     case 'resync':
       final latest = _asInt(data['latest_seq']) ?? 0;
-      return ParsedFrame(
-        TaskStreamResync(reason: data['reason']?.toString() ?? 'gap', latestSeq: latest),
-        latest,
-      );
+      return ParsedFrame(TaskStreamResync(reason: data['reason']?.toString() ?? 'gap', latestSeq: latest), latest);
   }
 
   // Only `task.*` frames carry a task. `dag.*` (and anything unknown) are ignored here.
@@ -93,10 +90,7 @@ ParsedFrame parseTaskStreamFrame(SseEvent frame) {
   final id = data['id']?.toString() ?? '';
   if (id.isEmpty) return ParsedFrame(null, seq);
   try {
-    return ParsedFrame(
-      TaskUpdated(seq: seq, event: frame.event, task: Task.fromJson(data)),
-      seq,
-    );
+    return ParsedFrame(TaskUpdated(seq: seq, event: frame.event, task: Task.fromJson(data)), seq);
   } catch (e, st) {
     debugPrint('[TaskEvents] ignoring unparsable ${frame.event} #$seq: $e');
     debugPrintStack(stackTrace: st, label: '[TaskEvents] parse', maxFrames: 4);

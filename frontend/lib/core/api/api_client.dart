@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import '../../auth/auth_service.dart';
 import '../../config/app_config.dart';
 
-
 /// HTTP client for the PAI backend.
 ///
 /// **Base URL and `/api/v1` prefix are handled here.** Callers pass
@@ -37,12 +36,9 @@ class ApiClient {
 
   String? get authToken => auth?.token;
 
-  ApiClient({
-    String? baseUrl,
-    String? apiPrefix,
-    this.auth,
-  })  : baseUrl = _normalize(baseUrl ?? AppConfig.baseUrl),
-        apiPrefix = _normalizePrefix(apiPrefix ?? AppConfig.apiPrefix);
+  ApiClient({String? baseUrl, String? apiPrefix, this.auth})
+    : baseUrl = _normalize(baseUrl ?? AppConfig.baseUrl),
+      apiPrefix = _normalizePrefix(apiPrefix ?? AppConfig.apiPrefix);
 
   // -----------------------------------------------------------------
   // URL construction
@@ -55,15 +51,16 @@ class ApiClient {
     }
     return s;
   }
+
   Uri resolveUrl(String url) {
-  final uri = Uri.parse(url);
+    final uri = Uri.parse(url);
 
-  if (uri.hasScheme) {
-    return uri;
+    if (uri.hasScheme) {
+      return uri;
+    }
+
+    return Uri.parse(baseUrl).resolveUri(uri);
   }
-
-  return Uri.parse(baseUrl).resolveUri(uri);
-}
 
   static String _normalizePrefix(String p) {
     var s = p.trim();
@@ -92,10 +89,7 @@ class ApiClient {
 
     final uri = Uri.parse('$baseUrl$apiPrefix$p');
     if (query == null || query.isEmpty) return uri;
-    return uri.replace(queryParameters: {
-      ...uri.queryParameters,
-      ...query,
-    });
+    return uri.replace(queryParameters: {...uri.queryParameters, ...query});
   }
 
   // -----------------------------------------------------------------
@@ -106,7 +100,7 @@ class ApiClient {
     final h = <String, String>{
       'Content-Type': 'application/json; charset=utf-8',
       'Accept': 'application/json; charset=utf-8',
-      };
+    };
     final token = auth?.token;
     if (token != null && token.isNotEmpty) {
       h['Authorization'] = 'Bearer $token';
@@ -122,29 +116,14 @@ class ApiClient {
   // Verbs
   // -----------------------------------------------------------------
 
-  Future<dynamic> get(
-    String path, {
-    Map<String, String>? query,
-  }) async {
+  Future<dynamic> get(String path, {Map<String, String>? query}) async {
     final uri = _uri(path, query);
     return _run('GET', uri, () => http.get(uri, headers: _headers));
   }
 
-  Future<dynamic> post(
-    String path,
-    Map<String, dynamic> body, {
-    Map<String, String>? headers,
-  }) async {
+  Future<dynamic> post(String path, Map<String, dynamic> body, {Map<String, String>? headers}) async {
     final uri = _uri(path);
-    return _run(
-      'POST',
-      uri,
-      () => http.post(
-        uri,
-        headers: {..._headers, ...?headers},
-        body: jsonEncode(body),
-      ),
-    );
+    return _run('POST', uri, () => http.post(uri, headers: {..._headers, ...?headers}, body: jsonEncode(body)));
   }
 
   /// Full URL for [path] (after the `/api/v1` prefix) — for callers that stream
@@ -154,48 +133,34 @@ class ApiClient {
   /// Auth + content headers, for streaming callers.
   Map<String, String> get authHeaders => Map.unmodifiable(_headers);
 
-  Future<dynamic> put(
-    String path,
-    Map<String, dynamic> body,
-  ) async {
+  Future<dynamic> put(String path, Map<String, dynamic> body) async {
     final uri = _uri(path);
-    return _run(
-      'PUT',
-      uri,
-      () => http.put(uri, headers: _headers, body: jsonEncode(body)),
-    );
+    return _run('PUT', uri, () => http.put(uri, headers: _headers, body: jsonEncode(body)));
   }
 
   Future<http.Response> send(http.BaseRequest request) async {
-  request.headers.addAll(_headers);
+    request.headers.addAll(_headers);
 
-  final client = http.Client();
+    final client = http.Client();
 
-  try {
-    final streamedResponse = await client.send(request);
-    final bodyBytes = await streamedResponse.stream.toBytes();
+    try {
+      final streamedResponse = await client.send(request);
+      final bodyBytes = await streamedResponse.stream.toBytes();
 
-    return http.Response.bytes(
-      bodyBytes,
-      streamedResponse.statusCode,
-      headers: streamedResponse.headers,
-      request: request,
-    );
-  } finally {
-    client.close();
+      return http.Response.bytes(
+        bodyBytes,
+        streamedResponse.statusCode,
+        headers: streamedResponse.headers,
+        request: request,
+      );
+    } finally {
+      client.close();
+    }
   }
-}
 
-  Future<dynamic> patch(
-    String path,
-    Map<String, dynamic> body,
-  ) async {
+  Future<dynamic> patch(String path, Map<String, dynamic> body) async {
     final uri = _uri(path);
-    return _run(
-      'PATCH',
-      uri,
-      () => http.patch(uri, headers: _headers, body: jsonEncode(body)),
-    );
+    return _run('PATCH', uri, () => http.patch(uri, headers: _headers, body: jsonEncode(body)));
   }
 
   Future<dynamic> delete(String path) async {
@@ -212,25 +177,17 @@ class ApiClient {
   /// A failure logs the status, the response body and the stack trace, so a screen that
   /// shows "Failed to load tasks" always leaves the real reason in the console. The
   /// Authorization header and the token are never logged.
-  Future<dynamic> _run(
-    String method,
-    Uri uri,
-    Future<http.Response> Function() send,
-  ) async {
+  Future<dynamic> _run(String method, Uri uri, Future<http.Response> Function() send) async {
     final where = '$method ${uri.path}${uri.hasQuery ? '?${uri.query}' : ''}';
     final sw = Stopwatch()..start();
     try {
       final response = await send();
-      debugPrint(
-        '[ApiClient] $where -> ${response.statusCode} (${sw.elapsedMilliseconds} ms)',
-      );
+      debugPrint('[ApiClient] $where -> ${response.statusCode} (${sw.elapsedMilliseconds} ms)');
       try {
         return _handle(response);
       } catch (e, st) {
         debugPrint('[ApiClient] $where FAILED: $e');
-        debugPrint(
-          '[ApiClient] response body: ${_clip(utf8.decode(response.bodyBytes, allowMalformed: true))}',
-        );
+        debugPrint('[ApiClient] response body: ${_clip(utf8.decode(response.bodyBytes, allowMalformed: true))}');
         debugPrintStack(stackTrace: st, label: '[ApiClient] $where', maxFrames: 8);
         rethrow;
       }
@@ -255,41 +212,37 @@ class ApiClient {
   // -----------------------------------------------------------------
 
   dynamic _handle(http.Response response) {
-  // Never touch response.body — it decodes bodyBytes with the server's
-  // charset (or Latin-1 if absent). Use bodyBytes directly and decode
-  // as UTF-8, which is what FastAPI emits.
-  dynamic data;
-  if (response.bodyBytes.isNotEmpty) {
-    try {
-      final text = utf8.decode(response.bodyBytes, allowMalformed: true);
-      data = jsonDecode(text);
-    } on FormatException catch (e) {
-      // Body wasn't valid JSON — very common for gateway errors
-      // (nginx HTML, Cloudflare challenge pages). Preserve the raw text
-      // in `data` so the caller can see what the server actually sent.
-      data = {
-        '_parse_error': e.message,
-        '_raw': utf8.decode(response.bodyBytes, allowMalformed: true),
-      };
+    // Never touch response.body — it decodes bodyBytes with the server's
+    // charset (or Latin-1 if absent). Use bodyBytes directly and decode
+    // as UTF-8, which is what FastAPI emits.
+    dynamic data;
+    if (response.bodyBytes.isNotEmpty) {
+      try {
+        final text = utf8.decode(response.bodyBytes, allowMalformed: true);
+        data = jsonDecode(text);
+      } on FormatException catch (e) {
+        // Body wasn't valid JSON — very common for gateway errors
+        // (nginx HTML, Cloudflare challenge pages). Preserve the raw text
+        // in `data` so the caller can see what the server actually sent.
+        data = {'_parse_error': e.message, '_raw': utf8.decode(response.bodyBytes, allowMalformed: true)};
+      }
     }
-  }
 
-  // Auth check runs first — but extract the server's `detail` message
-  // so callers see "Token expired" instead of just "Unauthorized".
-  if (response.statusCode == 401) {
-    auth?.handleUnauthorized();
-    final msg = data is Map ? data['detail']?.toString() : null;
-    throw UnauthorizedException(msg);
-  }
+    // Auth check runs first — but extract the server's `detail` message
+    // so callers see "Token expired" instead of just "Unauthorized".
+    if (response.statusCode == 401) {
+      auth?.handleUnauthorized();
+      final msg = data is Map ? data['detail']?.toString() : null;
+      throw UnauthorizedException(msg);
+    }
 
-  if (response.statusCode >= 200 && response.statusCode < 300) {
-    return data;
-  }
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return data;
+    }
 
-  throw ApiException(response.statusCode, data);
+    throw ApiException(response.statusCode, data);
+  }
 }
-}
-
 
 class UnauthorizedException implements Exception {
   final String? message;
@@ -298,7 +251,6 @@ class UnauthorizedException implements Exception {
   @override
   String toString() => message ?? 'Unauthorized';
 }
-
 
 class ApiException implements Exception {
   final int statusCode;

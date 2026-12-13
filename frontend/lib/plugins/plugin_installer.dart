@@ -111,15 +111,17 @@ class PluginInstaller {
     if (!force && running != null) return running.then((m) => List<PluginManifest>.of(m));
     final version = _storeVersion;
     late final Future<List<PluginManifest>> scan;
-    scan = _scanStore().then((found) {
-      if (version == _storeVersion) {
-        _discovered = found;
-        _discoveredAt = DateTime.now();
-      }
-      return found;
-    }).whenComplete(() {
-      if (identical(_scanning, scan)) _scanning = null;
-    });
+    scan = _scanStore()
+        .then((found) {
+          if (version == _storeVersion) {
+            _discovered = found;
+            _discoveredAt = DateTime.now();
+          }
+          return found;
+        })
+        .whenComplete(() {
+          if (identical(_scanning, scan)) _scanning = null;
+        });
     _scanning = scan;
     return scan.then((m) => List<PluginManifest>.of(m));
   }
@@ -158,9 +160,7 @@ class PluginInstaller {
             throw const FormatException('Manifest root must be a JSON object');
           }
 
-          final manifest = PluginManifest.fromJson(
-            Map<String, dynamic>.from(decoded),
-          );
+          final manifest = PluginManifest.fromJson(Map<String, dynamic>.from(decoded));
 
           if (manifest.id != id || manifest.version != version) {
             debugPrint(
@@ -192,7 +192,8 @@ class PluginInstaller {
   // Install
   // ---------------------------------------------------------------
 
-  Future<PluginInfo> install(String id, String version, {String? abi}) => _changesStore(() => _install(id, version, abi: abi));
+  Future<PluginInfo> install(String id, String version, {String? abi}) =>
+      _changesStore(() => _install(id, version, abi: abi));
 
   Future<PluginInfo> _install(String id, String version, {String? abi}) async {
     // 1. Download package.tar.gz
@@ -258,9 +259,7 @@ class PluginInstaller {
 
     final finalDir = Directory('${pluginDirectory.path}/$version');
 
-    final backupDir = Directory(
-      '${pluginDirectory.path}/.$version.$suffix.backup',
-    );
+    final backupDir = Directory('${pluginDirectory.path}/.$version.$suffix.backup');
 
     var previousInstallationBackedUp = false;
     var installationPromoted = false;
@@ -284,11 +283,7 @@ class PluginInstaller {
       debugPrint('$_tag Downloading artifact to ${artifactFile.path}');
       _stage('downloading');
 
-      await repository.downloadArtifact(
-        url: packageUrl,
-        expectedSha256: checksum,
-        dest: artifactFile,
-      );
+      await repository.downloadArtifact(url: packageUrl, expectedSha256: checksum, dest: artifactFile);
 
       if (!await artifactFile.exists()) {
         throw PluginRepositoryException('Downloaded artifact does not exist');
@@ -325,10 +320,7 @@ class PluginInstaller {
 
       final contentsDirectory = Directory('${tempDir.path}/contents');
 
-      await _extractPackage(
-        archiveFile: artifactFile,
-        destination: contentsDirectory,
-      );
+      await _extractPackage(archiveFile: artifactFile, destination: contentsDirectory);
 
       debugPrint('$_tag Package extracted to ${contentsDirectory.path}');
 
@@ -447,14 +439,10 @@ class PluginInstaller {
       throw const FormatException('Manifest root must be a JSON object');
     }
 
-    final manifest = PluginManifest.fromJson(
-      Map<String, dynamic>.from(decoded),
-    );
+    final manifest = PluginManifest.fromJson(Map<String, dynamic>.from(decoded));
 
     if (manifest.id != id || manifest.version != version) {
-      throw PluginRepositoryException(
-        'Installed manifest identity mismatch for $id@$version',
-      );
+      throw PluginRepositoryException('Installed manifest identity mismatch for $id@$version');
     }
 
     return manifest;
@@ -500,10 +488,7 @@ class PluginInstaller {
   Future<void> restoreInstalledEntry(String id, Map<String, dynamic>? previousEntry) =>
       _changesStore(() => _restoreInstalledEntry(id, previousEntry));
 
-  Future<void> _restoreInstalledEntry(
-    String id,
-    Map<String, dynamic>? previousEntry,
-  ) async {
+  Future<void> _restoreInstalledEntry(String id, Map<String, dynamic>? previousEntry) async {
     final installed = await readInstalled();
 
     if (previousEntry == null) {
@@ -570,9 +555,7 @@ class PluginInstaller {
 
     // 3. Resolve extracted package directory.
     final pluginDirectory = await pluginDir(id, version);
-    final contentsDirectory = Directory(
-      p.join(pluginDirectory.path, 'contents'),
-    );
+    final contentsDirectory = Directory(p.join(pluginDirectory.path, 'contents'));
 
     if (!await contentsDirectory.exists()) {
       throw StateError(
@@ -582,14 +565,10 @@ class PluginInstaller {
     }
 
     // 4. Resolve platform and ABI placeholders.
-    final relativeArtifact = artifact
-        .replaceAll('{platform}', platform)
-        .replaceAll('{abi}', abi)
-        .replaceAll('\\', '/');
+    final relativeArtifact = artifact.replaceAll('{platform}', platform).replaceAll('{abi}', abi).replaceAll('\\', '/');
 
     // Reject absolute paths and path traversal.
-    if (p.isAbsolute(relativeArtifact) ||
-        RegExp(r'^[a-zA-Z]:').hasMatch(relativeArtifact)) {
+    if (p.isAbsolute(relativeArtifact) || RegExp(r'^[a-zA-Z]:').hasMatch(relativeArtifact)) {
       throw StateError('Artifact path must be relative: $relativeArtifact');
     }
 
@@ -634,10 +613,7 @@ class PluginInstaller {
     return File(resolvedArtifactPath);
   }
 
-  Future<void> _extractPackage({
-    required File archiveFile,
-    required Directory destination,
-  }) async {
+  Future<void> _extractPackage({required File archiveFile, required Directory destination}) async {
     debugPrint('$_tag Extracting ${archiveFile.path}');
 
     await destination.create(recursive: true);
@@ -660,39 +636,26 @@ class PluginInstaller {
 
       final segments = name.split('/');
 
-      if (segments.any(
-        (segment) => segment == '..' || segment == '.' || segment.isEmpty,
-      )) {
+      if (segments.any((segment) => segment == '..' || segment == '.' || segment.isEmpty)) {
         // Allow a trailing slash for directory entries.
-        final normalized = name.endsWith('/')
-            ? name.substring(0, name.length - 1)
-            : name;
+        final normalized = name.endsWith('/') ? name.substring(0, name.length - 1) : name;
 
-        if (normalized
-            .split('/')
-            .any((segment) => segment == '..' || segment == '.')) {
-          throw PluginRepositoryException(
-            'Path traversal detected in archive: $name',
-          );
+        if (normalized.split('/').any((segment) => segment == '..' || segment == '.')) {
+          throw PluginRepositoryException('Path traversal detected in archive: $name');
         }
       }
 
       final outputPath = p.normalize(p.join(destinationPath, name));
 
-      if (!p.isWithin(destinationPath, outputPath) &&
-          outputPath != destinationPath) {
-        throw PluginRepositoryException(
-          'Archive entry escapes extraction directory: $name',
-        );
+      if (!p.isWithin(destinationPath, outputPath) && outputPath != destinationPath) {
+        throw PluginRepositoryException('Archive entry escapes extraction directory: $name');
       }
 
-      if (entry.isSymbolicLink ||
-          entry.isFile == false && entry.isDirectory == false) {
+      if (entry.isSymbolicLink || entry.isFile == false && entry.isDirectory == false) {
         throw FormatException('Unsupported archive entry: ${entry.name}');
       }
 
-      if (entry.isSymbolicLink ||
-          entry.isFile == false && entry.isDirectory == false) {
+      if (entry.isSymbolicLink || entry.isFile == false && entry.isDirectory == false) {
         throw PluginRepositoryException('Unsupported archive entry: $name');
       }
 
@@ -758,9 +721,7 @@ class PluginInstaller {
       final decoded = jsonDecode(await file.readAsString());
 
       if (decoded is! Map<String, dynamic>) {
-        throw const FormatException(
-          'installed.json must contain a JSON object',
-        );
+        throw const FormatException('installed.json must contain a JSON object');
       }
 
       return decoded;
@@ -771,11 +732,7 @@ class PluginInstaller {
     }
   }
 
-  Future<void> _markInstalled(
-    String id,
-    String version, {
-    required bool enabled,
-  }) async {
+  Future<void> _markInstalled(String id, String version, {required bool enabled}) async {
     final installed = await readInstalled();
 
     installed[id] = {'version': version, 'enabled': enabled};
@@ -855,11 +812,7 @@ class PluginInstaller {
     }
   }
 
-  void _validateManifest(
-    Map<String, dynamic> manifest, {
-    required String id,
-    required String version,
-  }) {
+  void _validateManifest(Map<String, dynamic> manifest, {required String id, required String version}) {
     if (manifest['id'] != id) {
       throw PluginRepositoryException(
         'Manifest plugin ID mismatch. '

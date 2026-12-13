@@ -40,10 +40,10 @@ class TaskEventStream with WidgetsBindingObserver implements TaskLiveFeed {
     Random? random,
     Future<void> Function(Duration)? delay,
     DateTime Function()? now,
-  })  : _client = client ?? SseClient(),
-        _random = random ?? Random(),
-        _delay = delay ?? Future<void>.delayed,
-        _now = now ?? DateTime.now;
+  }) : _client = client ?? SseClient(),
+       _random = random ?? Random(),
+       _delay = delay ?? Future<void>.delayed,
+       _now = now ?? DateTime.now;
 
   /// `.../api/v1/tasks/events`
   final Uri url;
@@ -222,8 +222,10 @@ class TaskEventStream with WidgetsBindingObserver implements TaskLiveFeed {
       _failures++;
       final wait = backoffFor(_failures);
       _set(_failures >= 2 ? TaskStreamConnection.offline : TaskStreamConnection.reconnecting);
-      debugPrint('$_tag disconnected ($reason) after ${upFor.inSeconds}s; '
-          'retry #$_failures in ${wait.inMilliseconds} ms');
+      debugPrint(
+        '$_tag disconnected ($reason) after ${upFor.inSeconds}s; '
+        'retry #$_failures in ${wait.inMilliseconds} ms',
+      );
 
       await _delay(wait);
     }

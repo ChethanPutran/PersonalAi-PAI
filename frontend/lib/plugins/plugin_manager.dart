@@ -1,6 +1,5 @@
 import 'dart:async';
 
-
 import 'package:flutter/foundation.dart';
 import 'package:pai_mobile/plugins/capability_dispatcher.dart';
 import 'package:pai_mobile/plugins/models/permission_consent_handler.dart';
@@ -21,12 +20,7 @@ import 'plugin_settings.dart';
 // Remote operation tracking
 // ---------------------------------------------------------------------------
 
-enum RemotePhase {
-  idle,
-  installing,
-  failed,
-  succeeded,
-}
+enum RemotePhase { idle, installing, failed, succeeded }
 
 /// Tracks the state of a remote plugin operation (what the UI shows).
 class RemoteOp {
@@ -69,10 +63,7 @@ class DevicePluginState {
   final bool installed;
   final bool enabled;
 
-  const DevicePluginState({
-    required this.installed,
-    required this.enabled,
-  });
+  const DevicePluginState({required this.installed, required this.enabled});
 }
 
 // ---------------------------------------------------------------------------
@@ -200,11 +191,9 @@ class PluginManager extends ChangeNotifier {
   /// Flat union of this-device and other-device catalog plugins.
   List<PluginInfo> get plugins => List.unmodifiable(_plugins.values);
 
-  List<PluginInfo> get thisDevicePlugins =>
-      List.unmodifiable(_thisDevicePlugins);
+  List<PluginInfo> get thisDevicePlugins => List.unmodifiable(_thisDevicePlugins);
 
-  List<OtherDeviceGroup> get otherDeviceGroups =>
-      List.unmodifiable(_otherDeviceGroups);
+  List<OtherDeviceGroup> get otherDeviceGroups => List.unmodifiable(_otherDeviceGroups);
 
   bool get isLoading => _loading;
 
@@ -258,8 +247,7 @@ class PluginManager extends ChangeNotifier {
   }
 
   /// Update status of an installed plugin (this device unless [deviceId] is given).
-  PluginUpdate? updateFor(String pluginId, {String? deviceId}) =>
-      _updates[deviceId ?? this.deviceId]?[pluginId];
+  PluginUpdate? updateFor(String pluginId, {String? deviceId}) => _updates[deviceId ?? this.deviceId]?[pluginId];
 
   /// True only when a newer, *runnable* version exists. A newer version that is blocked by an
   /// old app/server does not count (see [PluginUpdate.blocked]).
@@ -267,8 +255,7 @@ class PluginManager extends ChangeNotifier {
       updateFor(pluginId, deviceId: deviceId)?.updateAvailable ?? false;
 
   /// Number of plugins with an update on this device.
-  int get updateCount =>
-      (_updates[deviceId]?.values ?? const <PluginUpdate>[]).where((u) => u.updateAvailable).length;
+  int get updateCount => (_updates[deviceId]?.values ?? const <PluginUpdate>[]).where((u) => u.updateAvailable).length;
 
   /// Fetches update status for all of the user's devices. Never throws: updates are a
   /// convenience and must not break the plugin screen if the backend is older/unreachable.
@@ -282,8 +269,7 @@ class PluginManager extends ChangeNotifier {
         final plugins = (v is Map ? v['plugins'] : null) as List? ?? const [];
         _updates[did.toString()] = {
           for (final p in plugins.whereType<Map>())
-            (p['plugin_id']?.toString() ?? ''):
-                PluginUpdate.fromJson(Map<String, dynamic>.from(p)),
+            (p['plugin_id']?.toString() ?? ''): PluginUpdate.fromJson(Map<String, dynamic>.from(p)),
         };
       });
       notifyListeners();
@@ -317,10 +303,7 @@ class PluginManager extends ChangeNotifier {
     return stateFor(pluginId) == PluginState.enabled;
   }
 
-  bool isInstalledOnDevice(
-    String pluginId,
-    String targetDeviceId,
-  ) {
+  bool isInstalledOnDevice(String pluginId, String targetDeviceId) {
     if (targetDeviceId == deviceId) {
       return isInstalled(pluginId);
     }
@@ -328,10 +311,7 @@ class PluginManager extends ChangeNotifier {
     return _devicePluginStates[targetDeviceId]?[pluginId]?.installed ?? false;
   }
 
-  bool isEnabledOnDevice(
-    String pluginId,
-    String targetDeviceId,
-  ) {
+  bool isEnabledOnDevice(String pluginId, String targetDeviceId) {
     if (targetDeviceId == deviceId) {
       return isEnabled(pluginId);
     }
@@ -339,12 +319,8 @@ class PluginManager extends ChangeNotifier {
     return _devicePluginStates[targetDeviceId]?[pluginId]?.enabled ?? false;
   }
 
-  RemoteOp remoteStateFor(
-    String targetDeviceId,
-    String pluginId,
-  ) {
-    return _remoteOps[_remoteKey(targetDeviceId, pluginId)] ??
-        const RemoteOp();
+  RemoteOp remoteStateFor(String targetDeviceId, String pluginId) {
+    return _remoteOps[_remoteKey(targetDeviceId, pluginId)] ?? const RemoteOp();
   }
 
   String _remoteKey(String targetDeviceId, String pluginId) {
@@ -375,10 +351,7 @@ class PluginManager extends ChangeNotifier {
     try {
       final response = await api.get('/plugins/catalog');
 
-      final catalog = CatalogResponse.fromJson(
-        Map<String, dynamic>.from(response),
-        deviceId,
-      );
+      final catalog = CatalogResponse.fromJson(Map<String, dynamic>.from(response), deviceId);
 
       _thisDevicePlugins = catalog.thisDevicePlugins;
       _otherDeviceGroups = catalog.otherDeviceGroups;
@@ -391,10 +364,7 @@ class PluginManager extends ChangeNotifier {
         _plugins[plugin.id] = plugin;
         _thisDeviceIds.add(plugin.id);
 
-        _pluginStates.putIfAbsent(
-          plugin.id,
-          () => PluginState.available,
-        );
+        _pluginStates.putIfAbsent(plugin.id, () => PluginState.available);
       }
 
       // Add plugins available on other devices without overwriting
@@ -409,9 +379,7 @@ class PluginManager extends ChangeNotifier {
       await _refreshLocalPluginStates();
       await loadUpdates();
       // Other devices' installed state comes from the backend too (they may never answer a sync).
-      await Future.wait([
-        for (final group in _otherDeviceGroups) refreshDevicePlugins(group.deviceId),
-      ]);
+      await Future.wait([for (final group in _otherDeviceGroups) refreshDevicePlugins(group.deviceId)]);
 
       debugPrint(
         '[PluginManager] Catalog loaded: '
@@ -447,8 +415,7 @@ class PluginManager extends ChangeNotifier {
 
       final enabled = item['enabled'] == true;
 
-      _pluginStates[id] =
-          enabled ? PluginState.enabled : PluginState.disabled;
+      _pluginStates[id] = enabled ? PluginState.enabled : PluginState.disabled;
 
       _pluginErrors[id] = null;
     }
@@ -485,9 +452,7 @@ class PluginManager extends ChangeNotifier {
     final info = _requireForThisDevice(pluginId);
 
     // Client-side gate (the server checks too): never install what this app can't run.
-    final blocked = info.compatible
-        ? appIncompatibility(info.runtimeSpec.minAppVersion)
-        : info.incompatibleReason;
+    final blocked = info.compatible ? appIncompatibility(info.runtimeSpec.minAppVersion) : info.incompatibleReason;
     if (blocked != null) throw StateError(blocked);
 
     // Settings chosen in the install dialog: saved on the server first (it validates them and enforces them
@@ -503,12 +468,7 @@ class PluginManager extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await service.install(
-        pluginId,
-        version,
-        onPermissionConsent: onPermissionConsent,
-        config: effectiveConfig,
-      );
+      await service.install(pluginId, version, onPermissionConsent: onPermissionConsent, config: effectiveConfig);
 
       // PluginService enables the plugin when installation succeeds.
       _localInstalledIds.add(pluginId);
@@ -524,15 +484,12 @@ class PluginManager extends ChangeNotifier {
           'success': true,
         });
       } catch (e) {
-        debugPrint(
-          '[PluginManager] report-install failed: $e',
-        );
+        debugPrint('[PluginManager] report-install failed: $e');
       }
 
       // The app now shows the plugin as enabled, so the server must agree (see _enableOnBackend).
       if (!await _enableOnBackend(pluginId, deviceId)) {
-        _pluginErrors[pluginId] =
-            'Installed, but the server could not enable it. Turn "Enable" off and on to retry.';
+        _pluginErrors[pluginId] = 'Installed, but the server could not enable it. Turn "Enable" off and on to retry.';
       }
     } on PluginPermissionPendingException catch (e) {
       // The package was installed successfully, but activation is pending.
@@ -551,9 +508,7 @@ class PluginManager extends ChangeNotifier {
           'error': e.toString(),
         });
       } catch (reportError) {
-        debugPrint(
-          '[PluginManager] pending install report failed: $reportError',
-        );
+        debugPrint('[PluginManager] pending install report failed: $reportError');
       }
 
       rethrow;
@@ -573,9 +528,7 @@ class PluginManager extends ChangeNotifier {
           'error': e.toString(),
         });
       } catch (reportError) {
-        debugPrint(
-          '[PluginManager] denied install report failed: $reportError',
-        );
+        debugPrint('[PluginManager] denied install report failed: $reportError');
       }
 
       rethrow;
@@ -615,14 +568,9 @@ class PluginManager extends ChangeNotifier {
       _capConfigCache.remove(pluginId);
 
       try {
-        await api.post('/plugins/$pluginId/report-uninstall', {
-          'device_id': deviceId,
-          'success': true,
-        });
+        await api.post('/plugins/$pluginId/report-uninstall', {'device_id': deviceId, 'success': true});
       } catch (e) {
-        debugPrint(
-          '[PluginManager] report-uninstall failed: $e',
-        );
+        debugPrint('[PluginManager] report-uninstall failed: $e');
       }
     } catch (e) {
       _pluginStates[pluginId] = PluginState.error;
@@ -643,21 +591,14 @@ class PluginManager extends ChangeNotifier {
     _requireForThisDevice(pluginId);
 
     if (!isInstalled(pluginId)) {
-      throw StateError(
-        'Plugin $pluginId is not installed on this device.',
-      );
+      throw StateError('Plugin $pluginId is not installed on this device.');
     }
 
     try {
-      final success = await service.enable(
-        pluginId,
-        onPermissionConsent: onPermissionConsent,
-      );
+      final success = await service.enable(pluginId, onPermissionConsent: onPermissionConsent);
 
       if (!success) {
-        throw StateError(
-          'Native load failed for plugin $pluginId.',
-        );
+        throw StateError('Native load failed for plugin $pluginId.');
       }
 
       _pluginStates[pluginId] = PluginState.enabled;
@@ -703,9 +644,7 @@ class PluginManager extends ChangeNotifier {
     _requireForThisDevice(pluginId);
 
     if (!isInstalled(pluginId)) {
-      throw StateError(
-        'Plugin $pluginId is not installed on this device.',
-      );
+      throw StateError('Plugin $pluginId is not installed on this device.');
     }
 
     try {
@@ -715,13 +654,9 @@ class PluginManager extends ChangeNotifier {
       _pluginErrors[pluginId] = null;
 
       try {
-        await api.post('/plugins/$pluginId/disable', {
-          'device_id': deviceId,
-        });
+        await api.post('/plugins/$pluginId/disable', {'device_id': deviceId});
       } catch (e) {
-        debugPrint(
-          '[PluginManager] backend disable failed: $e',
-        );
+        debugPrint('[PluginManager] backend disable failed: $e');
       }
     } catch (e) {
       _pluginStates[pluginId] = PluginState.error;
@@ -749,12 +684,9 @@ class PluginManager extends ChangeNotifier {
     Map<String, dynamic>? config,
   }) async {
     final key = _remoteKey(targetDeviceId, pluginId);
-    if (config != null) _remoteConfigs[key] = config;           // a Retry sends the same choices
+    if (config != null) _remoteConfigs[key] = config; // a Retry sends the same choices
 
-    _remoteOps[key] = const RemoteOp(
-      phase: RemotePhase.installing,
-      stage: 'requested',
-    );
+    _remoteOps[key] = const RemoteOp(phase: RemotePhase.installing, stage: 'requested');
 
     notifyListeners();
 
@@ -828,7 +760,7 @@ class PluginManager extends ChangeNotifier {
   /// Moves the remote-install state for (device, plugin) to what the backend reports.
   /// Only installs on OTHER devices are tracked here; a finished operation never goes back.
   void handleOperation(PluginOperation op) {
-    if (op.deviceId == deviceId) return;      // this device's own installs are tracked by the local flow
+    if (op.deviceId == deviceId) return; // this device's own installs are tracked by the local flow
     final key = _remoteKey(op.deviceId, op.pluginId);
     if (stageHold == Duration.zero) {
       _applyOperation(op);
@@ -881,12 +813,18 @@ class PluginManager extends ChangeNotifier {
         phase: RemotePhase.failed,
         operationId: op.id,
         kind: op.kind,
-        error: op.errorMessage ?? (op.kind == 'uninstall' ? "The device couldn't remove the plugin." : "The device couldn't finish the installation."),
+        error:
+            op.errorMessage ??
+            (op.kind == 'uninstall'
+                ? "The device couldn't remove the plugin."
+                : "The device couldn't finish the installation."),
         hint: op.errorHint,
       );
     } else if (op.succeeded) {
       _remoteOps[key] = RemoteOp(phase: RemotePhase.succeeded, operationId: op.id, kind: op.kind);
-      if (_settledOps.add(op.id)) unawaited(op.kind == 'uninstall' ? _afterRemoteUninstall(op) : _afterRemoteInstall(op));
+      if (_settledOps.add(op.id)) {
+        unawaited(op.kind == 'uninstall' ? _afterRemoteUninstall(op) : _afterRemoteInstall(op));
+      }
     } else {
       _remoteOps[key] = RemoteOp(phase: RemotePhase.installing, stage: op.status, operationId: op.id, kind: op.kind);
     }
@@ -945,7 +883,8 @@ class PluginManager extends ChangeNotifier {
   Future<void> _settleMissedOperations(Set<String> active) async {
     final stale = <String>{
       for (final r in _remoteOps.values)
-        if (r.phase == RemotePhase.installing && r.operationId != null && !active.contains(r.operationId)) r.operationId!,
+        if (r.phase == RemotePhase.installing && r.operationId != null && !active.contains(r.operationId))
+          r.operationId!,
     };
     for (final id in stale) {
       try {
@@ -1010,9 +949,7 @@ class PluginManager extends ChangeNotifier {
     String targetDeviceId, {
     Map<String, dynamic>? config,
   }) async {
-    _remoteOps.remove(
-      _remoteKey(targetDeviceId, pluginId),
-    );
+    _remoteOps.remove(_remoteKey(targetDeviceId, pluginId));
 
     notifyListeners();
 
@@ -1029,27 +966,15 @@ class PluginManager extends ChangeNotifier {
   // -------------------------------------------------------------------------
 
   /// Requests that a plugin be enabled on another device.
-  Future<void> enableOnDevice(
-    String pluginId,
-    String targetDeviceId,
-  ) async {
-    await api.post(
-      '/plugins/$pluginId/enable',
-      {'device_id': targetDeviceId},
-    );
+  Future<void> enableOnDevice(String pluginId, String targetDeviceId) async {
+    await api.post('/plugins/$pluginId/enable', {'device_id': targetDeviceId});
 
     await loadCatalog();
   }
 
   /// Requests that a plugin be disabled on another device.
-  Future<void> disableOnDevice(
-    String pluginId,
-    String targetDeviceId,
-  ) async {
-    await api.post(
-      '/plugins/$pluginId/disable',
-      {'device_id': targetDeviceId},
-    );
+  Future<void> disableOnDevice(String pluginId, String targetDeviceId) async {
+    await api.post('/plugins/$pluginId/disable', {'device_id': targetDeviceId});
 
     await loadCatalog();
   }
@@ -1060,7 +985,8 @@ class PluginManager extends ChangeNotifier {
 
   /// Whether a plugin on a device has settings, as far as we have asked the server: null = not asked yet.
   final Map<String, bool> _settingsKnown = {};
-  bool? hasSettingsKnown(String targetDeviceId, String pluginId) => _settingsKnown[_remoteKey(targetDeviceId, pluginId)];
+  bool? hasSettingsKnown(String targetDeviceId, String pluginId) =>
+      _settingsKnown[_remoteKey(targetDeviceId, pluginId)];
 
   /// The schema, saved values, defaults and effective values of [pluginId] on [targetDeviceId]
   /// (this device or another one the user owns). Throws [PluginSettingsException].
@@ -1145,15 +1071,10 @@ class PluginManager extends ChangeNotifier {
 
       debugPrint(
         '[PluginManager] Local snapshot: '
-        '${snapshot.map(
-          (p) => "${p['id']}@${p['version']} enabled=${p['enabled']}",
-        ).join(", ")}',
+        '${snapshot.map((p) => "${p['id']}@${p['version']} enabled=${p['enabled']}").join(", ")}',
       );
 
-      final response = await api.post(
-        '/plugins/device/$deviceId/reconcile',
-        {'plugins': snapshot},
-      );
+      final response = await api.post('/plugins/device/$deviceId/reconcile', {'plugins': snapshot});
 
       debugPrint(
         '[PluginManager] Reconcile response: '
@@ -1163,10 +1084,11 @@ class PluginManager extends ChangeNotifier {
       );
 
       bool nonEmpty(Object? v) => v is Iterable && v.isNotEmpty;
-      lastReconcileChangedBackend = nonEmpty(response['added']) || nonEmpty(response['updated']) || nonEmpty(response['removed']);
+      lastReconcileChangedBackend =
+          nonEmpty(response['added']) || nonEmpty(response['updated']) || nonEmpty(response['removed']);
       await _refreshLocalPluginStates();
       notifyListeners();
-      await reportPermissions(force: true);   // a reconcile may follow a server restart
+      await reportPermissions(force: true); // a reconcile may follow a server restart
       return true;
     } catch (e, st) {
       debugPrint('[PluginManager] reconcile failed: $e');
@@ -1180,9 +1102,7 @@ class PluginManager extends ChangeNotifier {
   // -------------------------------------------------------------------------
 
   /// Loads capability configuration from cache or backend.
-  Future<Map<String, Map<String, dynamic>>> loadCapabilityConfig(
-    String pluginId,
-  ) async {
+  Future<Map<String, Map<String, dynamic>>> loadCapabilityConfig(String pluginId) async {
     final cached = _capConfigCache[pluginId];
 
     if (cached != null) {
@@ -1190,9 +1110,7 @@ class PluginManager extends ChangeNotifier {
     }
 
     try {
-      final response = await api.get(
-        '/plugins/$pluginId/config',
-      );
+      final response = await api.get('/plugins/$pluginId/config');
 
       final config = response['config'];
       final capabilities = <String, Map<String, dynamic>>{};
@@ -1200,8 +1118,7 @@ class PluginManager extends ChangeNotifier {
       if (config is Map && config['capabilities'] is Map) {
         (config['capabilities'] as Map).forEach((key, value) {
           if (value is Map) {
-            capabilities[key.toString()] =
-                Map<String, dynamic>.from(value);
+            capabilities[key.toString()] = Map<String, dynamic>.from(value);
           }
         });
       }
@@ -1210,9 +1127,7 @@ class PluginManager extends ChangeNotifier {
 
       return capabilities;
     } catch (e) {
-      debugPrint(
-        '[PluginManager] loadCapabilityConfig($pluginId) failed: $e',
-      );
+      debugPrint('[PluginManager] loadCapabilityConfig($pluginId) failed: $e');
 
       _capConfigCache[pluginId] = {};
 
@@ -1221,45 +1136,28 @@ class PluginManager extends ChangeNotifier {
   }
 
   /// Merges and saves capability configuration to the backend.
-  Future<void> saveCapabilityConfig(
-    String pluginId,
-    Map<String, Map<String, dynamic>> capabilities,
-  ) async {
+  Future<void> saveCapabilityConfig(String pluginId, Map<String, Map<String, dynamic>> capabilities) async {
     final existing = await _loadRawConfig(pluginId);
 
-    final merged = {
-      ...existing,
-      'capabilities': capabilities,
-    };
+    final merged = {...existing, 'capabilities': capabilities};
 
-    await api.post(
-      '/plugins/$pluginId/config',
-      {'config': merged},
-    );
+    await api.post('/plugins/$pluginId/config', {'config': merged});
 
     _capConfigCache[pluginId] = capabilities;
 
-    debugPrint(
-      '[PluginManager] Saved capability config for $pluginId',
-    );
+    debugPrint('[PluginManager] Saved capability config for $pluginId');
 
     notifyListeners();
   }
 
   /// Reads the complete raw configuration object from the backend.
-  Future<Map<String, dynamic>> _loadRawConfig(
-    String pluginId,
-  ) async {
+  Future<Map<String, dynamic>> _loadRawConfig(String pluginId) async {
     try {
-      final response = await api.get(
-        '/plugins/$pluginId/config',
-      );
+      final response = await api.get('/plugins/$pluginId/config');
 
       final config = response['config'];
 
-      return config is Map
-          ? Map<String, dynamic>.from(config)
-          : {};
+      return config is Map ? Map<String, dynamic>.from(config) : {};
     } catch (_) {
       return {};
     }
@@ -1285,8 +1183,7 @@ class PluginManager extends ChangeNotifier {
 
     final targetDeviceId = result['device_id']?.toString();
 
-    if (targetDeviceId != null &&
-        targetDeviceId != deviceId) {
+    if (targetDeviceId != null && targetDeviceId != deviceId) {
       return;
     }
 
@@ -1294,9 +1191,7 @@ class PluginManager extends ChangeNotifier {
 
     if (!success) {
       _pluginStates[pluginId] = PluginState.error;
-      _pluginErrors[pluginId] =
-          message['error']?.toString() ??
-          'Plugin operation failed';
+      _pluginErrors[pluginId] = message['error']?.toString() ?? 'Plugin operation failed';
 
       notifyListeners();
       return;
@@ -1337,22 +1232,18 @@ class PluginManager extends ChangeNotifier {
 
     final pluginId = result['plugin_id']?.toString();
 
-    if (pluginId == null ||
-        !_plugins.containsKey(pluginId)) {
+    if (pluginId == null || !_plugins.containsKey(pluginId)) {
       return;
     }
 
     final targetDeviceId = result['device_id']?.toString();
 
-    if (targetDeviceId != null &&
-        targetDeviceId != deviceId) {
+    if (targetDeviceId != null && targetDeviceId != deviceId) {
       return;
     }
 
     _pluginStates[pluginId] = PluginState.error;
-    _pluginErrors[pluginId] =
-        message['error']?.toString() ??
-        'Plugin operation failed';
+    _pluginErrors[pluginId] = message['error']?.toString() ?? 'Plugin operation failed';
 
     notifyListeners();
   }
@@ -1365,34 +1256,23 @@ class PluginManager extends ChangeNotifier {
   ///
   /// Accepts either `id` or `plugin_id` as the plugin identifier.
   /// Accepts either `is_installed` or `installed` as the installation flag.
-  void updateDevicePluginStates(
-    String targetDeviceId,
-    List<dynamic> plugins,
-  ) {
+  void updateDevicePluginStates(String targetDeviceId, List<dynamic> plugins) {
     final states = <String, DevicePluginState>{};
 
     for (final item in plugins) {
       if (item is! Map) continue;
 
-      final pluginId =
-          item['id']?.toString() ??
-          item['plugin_id']?.toString();
+      final pluginId = item['id']?.toString() ?? item['plugin_id']?.toString();
 
       if (pluginId == null || pluginId.isEmpty) {
         continue;
       }
 
-      final installed =
-          item['is_installed'] == true ||
-          item['installed'] == true;
+      final installed = item['is_installed'] == true || item['installed'] == true;
 
-      final enabled =
-          installed && (item['enabled'] == true || item['enabled_on_device'] == true);
+      final enabled = installed && (item['enabled'] == true || item['enabled_on_device'] == true);
 
-      states[pluginId] = DevicePluginState(
-        installed: installed,
-        enabled: enabled,
-      );
+      states[pluginId] = DevicePluginState(installed: installed, enabled: enabled);
     }
 
     _devicePluginStates[targetDeviceId] = states;

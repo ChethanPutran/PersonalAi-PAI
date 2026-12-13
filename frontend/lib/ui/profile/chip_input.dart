@@ -88,11 +88,7 @@ class _ChipInputState extends State<ChipInput> {
           decoration: InputDecoration(
             isDense: true,
             hintText: widget.hint,
-            suffixIcon: IconButton(
-              tooltip: 'Add',
-              icon: const Icon(Icons.add),
-              onPressed: () => _commit(_text.text),
-            ),
+            suffixIcon: IconButton(tooltip: 'Add', icon: const Icon(Icons.add), onPressed: () => _commit(_text.text)),
           ),
           onSubmitted: _commit,
           onChanged: (v) {

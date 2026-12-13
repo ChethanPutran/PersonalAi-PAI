@@ -4,20 +4,17 @@ import '../device/remote_access.dart';
 
 typedef FrameSender = Future<void> Function(Map<String, dynamic> frame);
 
-typedef ReportInstall = Future<void> Function({
-  required String pluginId,
-  required String? version,
-  String? operationId,
-  required bool success,
-  String? error,
-});
+typedef ReportInstall =
+    Future<void> Function({
+      required String pluginId,
+      required String? version,
+      String? operationId,
+      required bool success,
+      String? error,
+    });
 
-typedef ReportUninstall = Future<void> Function({
-  required String pluginId,
-  String? operationId,
-  required bool success,
-  String? error,
-});
+typedef ReportUninstall =
+    Future<void> Function({required String pluginId, String? operationId, required bool success, String? error});
 
 /// The device's side of a plugin install/uninstall the backend asked for.
 ///
@@ -124,7 +121,12 @@ class RemoteLifecycle {
       await reportUninstall(pluginId: plugin, operationId: op, success: success, error: error);
     } else {
       await reportInstall(
-          pluginId: plugin, version: versionOf(message), operationId: op, success: success, error: error);
+        pluginId: plugin,
+        version: versionOf(message),
+        operationId: op,
+        success: success,
+        error: error,
+      );
     }
   }
 }

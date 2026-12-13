@@ -11,7 +11,15 @@ class _Fake implements DocumentUploadsApi {
   int _n = 0;
 
   UploadedDoc _set(String id, String status, {String? error, int chunks = 0, double? percent}) =>
-      docs[id] = UploadedDoc(id: id, filename: docs[id]!.filename, size: docs[id]!.size, status: status, error: error, chunks: chunks, percent: percent);
+      docs[id] = UploadedDoc(
+        id: id,
+        filename: docs[id]!.filename,
+        size: docs[id]!.size,
+        status: status,
+        error: error,
+        chunks: chunks,
+        percent: percent,
+      );
 
   void seed(String id, String name, String status, {int chunks = 0, double? percent}) =>
       docs[id] = UploadedDoc(id: id, filename: name, size: 2048, status: status, chunks: chunks, percent: percent);
@@ -71,14 +79,12 @@ Future<void> _settle(WidgetTester t) async {
 }
 
 Future<void> _open(WidgetTester t, _Fake api, {Future<PickedUpload?> Function()? pick}) async {
-  await t.pumpWidget(MaterialApp(
-    theme: ThemeData.dark(),
-    home: DocumentsScreen(
-      api: api,
-      pollEvery: const Duration(hours: 1),
-      pickFile: pick ?? () async => null,
+  await t.pumpWidget(
+    MaterialApp(
+      theme: ThemeData.dark(),
+      home: DocumentsScreen(api: api, pollEvery: const Duration(hours: 1), pickFile: pick ?? () async => null),
     ),
-  ));
+  );
   await _settle(t);
 }
 
@@ -112,14 +118,14 @@ void main() {
       ..seed('a', 'a.txt', 'uploaded')
       ..seed('b', 'b.txt', 'indexing', percent: 40);
     await _open(t, api);
-    expect(find.byKey(const Key('stop-a')), findsNothing);               // not running: no Stop / Cancel
+    expect(find.byKey(const Key('stop-a')), findsNothing); // not running: no Stop / Cancel
     expect(find.byKey(const Key('stop-b')), findsOneWidget);
-    expect(find.byKey(const Key('start-b')), findsNothing);              // running: no Index
+    expect(find.byKey(const Key('start-b')), findsNothing); // running: no Index
 
     await t.tap(find.byKey(const Key('stop-b')));
     await _settle(t);
     expect(find.text('Stopped, partly indexed'), findsOneWidget);
-    expect(find.byKey(const Key('unindex-b')), findsOneWidget);          // partial index can be removed
+    expect(find.byKey(const Key('unindex-b')), findsOneWidget); // partial index can be removed
     expect(find.byKey(const Key('start-b')), findsOneWidget);
 
     await t.tap(find.byKey(const Key('start-a')));
@@ -141,7 +147,7 @@ void main() {
 
     await t.tap(find.byKey(const Key('delete-a')));
     await _settle(t);
-    await t.tap(find.text('Keep'));                                      // declining deletes nothing
+    await t.tap(find.text('Keep')); // declining deletes nothing
     await _settle(t);
     expect(api.docs.containsKey('a'), isTrue);
 
@@ -156,7 +162,13 @@ void main() {
 
   testWidgets('a refused upload shows the server reason, a failed file shows why', (t) async {
     final api = _Fake()..seed('f', 'scan.pdf', 'failed');
-    api.docs['f'] = UploadedDoc(id: 'f', filename: 'scan.pdf', size: 1, status: 'failed', error: 'no readable text was found');
+    api.docs['f'] = UploadedDoc(
+      id: 'f',
+      filename: 'scan.pdf',
+      size: 1,
+      status: 'failed',
+      error: 'no readable text was found',
+    );
     api.failNext = ApiException(415, {'detail': "'.exe' files are not supported"});
     await _open(t, api, pick: () async => const PickedUpload('x.exe', [1]));
     expect(find.text('no readable text was found'), findsOneWidget);

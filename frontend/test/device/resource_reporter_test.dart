@@ -33,18 +33,20 @@ void main() {
 
   group('ResourceReporter', () {
     test('builds the contract sample, drops nulls, adds rtt', () async {
-      mock((c) async => c.method == 'sample'
-          ? {
-              'v': 1,
-              'cpu': {'percent': null, 'load1': null, 'cores': 8},
-              'memory': {'total': 100, 'available': 40},
-              'disk': null,
-              'network': {'kind': 'wifi', 'metered': false, 'rx_bps': null, 'tx_bps': 5.0},
-              'battery': {'percent': 80.0, 'charging': true, 'power_save': false},
-              'thermal': 'light',
-              'pai': {'cpu_percent': 1.5, 'rss': 1000},
-            }
-          : null);
+      mock(
+        (c) async => c.method == 'sample'
+            ? {
+                'v': 1,
+                'cpu': {'percent': null, 'load1': null, 'cores': 8},
+                'memory': {'total': 100, 'available': 40},
+                'disk': null,
+                'network': {'kind': 'wifi', 'metered': false, 'rx_bps': null, 'tx_bps': 5.0},
+                'battery': {'percent': 80.0, 'charging': true, 'power_save': false},
+                'thermal': 'light',
+                'pai': {'cpu_percent': 1.5, 'rss': 1000},
+              }
+            : null,
+      );
       final r = ResourceReporter(clock: () => fixedNow)..lastRttMs = 12.5;
       final s = (await r.readSample())!;
       expect(s['v'], 1);
@@ -70,9 +72,13 @@ void main() {
     });
 
     test('heartbeat fields follow the switch; profile on first beat and every Nth', () async {
-      mock((c) async => c.method == 'sample'
-          ? {'memory': {'total': 1, 'available': 1}}
-          : {'cpu_model': 'x', 'cores': 4, 'ram_total': 9, 'has_battery': true, 'os': 'Android 14 (API 34)'});
+      mock(
+        (c) async => c.method == 'sample'
+            ? {
+                'memory': {'total': 1, 'available': 1},
+              }
+            : {'cpu_model': 'x', 'cores': 4, 'ram_total': 9, 'has_battery': true, 'os': 'Android 14 (API 34)'},
+      );
       final r = ResourceReporter(profileEvery: 3);
       final first = await r.heartbeatFields();
       expect(first.keys, containsAll(['resources', 'profile']));

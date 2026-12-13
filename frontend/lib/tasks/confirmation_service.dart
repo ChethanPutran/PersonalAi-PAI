@@ -27,12 +27,7 @@ class PendingConfirmation {
     required this.parameters,
     required this.reason,
     ConfirmationRequest? request,
-  }) : request = request ??
-            ConfirmationRequest.legacy(
-              capability: capability,
-              parameters: parameters,
-              reason: reason,
-            );
+  }) : request = request ?? ConfirmationRequest.legacy(capability: capability, parameters: parameters, reason: reason);
 }
 
 /// The WebSocket that carries `task.*` events (incl. `task.confirmation_requested`) for one chat session:
@@ -44,9 +39,10 @@ Uri confirmationSocketUri({
   required String apiPrefix,
   required String sessionId,
   required String token,
-}) =>
-    Uri.parse('$wsBase$apiPrefix/tasks/${Uri.encodeComponent(sessionId)}/stream'
-        '?token=${Uri.encodeComponent(token)}');
+}) => Uri.parse(
+  '$wsBase$apiPrefix/tasks/${Uri.encodeComponent(sessionId)}/stream'
+  '?token=${Uri.encodeComponent(token)}',
+);
 
 class ConfirmationService extends ChangeNotifier {
   final ApiClient api;
@@ -58,10 +54,7 @@ class ConfirmationService extends ChangeNotifier {
   PendingConfirmation? _pending;
   PendingConfirmation? get pending => _pending;
 
-  ConfirmationService({
-    required this.api, 
-    required this.sessionId
-  });
+  ConfirmationService({required this.api, required this.sessionId});
 
   /// Helper to convert http/https base URL to ws/wss WebSocket URL
   String _wsBase(String baseUrl) {
@@ -85,9 +78,13 @@ class ConfirmationService extends ChangeNotifier {
       final base = _wsBase(api.baseUrl);
       // Remove trailing slash if present to avoid double slashes
       final cleanBase = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
-      
+
       final url = confirmationSocketUri(
-          wsBase: cleanBase, apiPrefix: api.apiPrefix, sessionId: sessionId, token: token);
+        wsBase: cleanBase,
+        apiPrefix: api.apiPrefix,
+        sessionId: sessionId,
+        token: token,
+      );
 
       debugPrint('[ConfirmationService] Connecting to WebSocket: ${redactUrl(url)}');
       _ws = WebSocketChannel.connect(url);
@@ -101,10 +98,9 @@ class ConfirmationService extends ChangeNotifier {
           debugPrint('[ConfirmationService] WebSocket connection closed.');
         },
       );
-       } catch (e) {
+    } catch (e) {
       debugPrint('[ConfirmationService] Failed to connect WebSocket: $e');
     }
-  
   }
 
   /// Parses one frame of the confirmation stream. Public so tests can feed it directly.
@@ -112,7 +108,8 @@ class ConfirmationService extends ChangeNotifier {
   void handleMessage(dynamic raw) {
     try {
       final data = raw is String ? jsonDecode(raw) : raw;
-      if (data is Map && (data['type'] == 'task.confirmation_requested' || data['event'] == 'task.confirmation_requested')) {
+      if (data is Map &&
+          (data['type'] == 'task.confirmation_requested' || data['event'] == 'task.confirmation_requested')) {
         final capability = data['capability'] as String? ?? 'Unknown Capability';
         final parameters = Map<String, dynamic>.from(data['parameters'] ?? {});
         final reason = data['reason'] as String? ?? '';

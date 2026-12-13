@@ -40,7 +40,7 @@ class _DocumentSearchSectionState extends State<DocumentSearchSection> with Widg
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();       // "All files access" may have changed in Settings
+    if (state == AppLifecycleState.resumed) _refresh(); // "All files access" may have changed in Settings
   }
 
   Future<void> _refresh() async {
@@ -94,11 +94,16 @@ class _DocumentSearchSectionState extends State<DocumentSearchSection> with Widg
       builder: (ctx) => AlertDialog(
         title: const Text('Clear the document index?'),
         content: const Text(
-            'PAI forgets the text it read from the files on this phone. Your files are not touched. '
-            'You can index again any time.'),
+          'PAI forgets the text it read from the files on this phone. Your files are not touched. '
+          'You can index again any time.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(key: const Key('doc-clear-confirm'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear index')),
+          TextButton(
+            key: const Key('doc-clear-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Clear index'),
+          ),
         ],
       ),
     );
@@ -113,7 +118,10 @@ class _DocumentSearchSectionState extends State<DocumentSearchSection> with Widg
       setState(() => _message = 'Index cleared.');
     } catch (_) {
       if (!mounted) return;
-      setState(() => _message = "Couldn't reach the server to clear the index. It will be cleared when the phone is connected.");
+      setState(
+        () =>
+            _message = "Couldn't reach the server to clear the index. It will be cleared when the phone is connected.",
+      );
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -146,13 +154,17 @@ class _DocumentSearchSectionState extends State<DocumentSearchSection> with Widg
       lines.add('$f file${f == 1 ? '' : 's'} indexed ($c text chunks).');
     }
     if (s?.lastRun != null) {
-      lines.add('Last run ${ago(s!.lastRun!, (widget.now ?? DateTime.now)())}${s.lastMessage.isEmpty ? '' : ': ${s.lastMessage}'}');
+      lines.add(
+        'Last run ${ago(s!.lastRun!, (widget.now ?? DateTime.now)())}${s.lastMessage.isEmpty ? '' : ': ${s.lastMessage}'}',
+      );
     }
     final access = s?.allFilesAccess;
     if (access != null) {
-      lines.add(access
-          ? 'All files access is on: shared folders can be read.'
-          : 'All files access is off: only PAI\'s own folder is read. Turn it on above to include Pictures, Download and so on.');
+      lines.add(
+        access
+            ? 'All files access is on: shared folders can be read.'
+            : 'All files access is off: only PAI\'s own folder is read. Turn it on above to include Pictures, Download and so on.',
+      );
     }
     final canIndex = !_busy && enabled != false;
     return Container(
@@ -165,17 +177,19 @@ class _DocumentSearchSectionState extends State<DocumentSearchSection> with Widg
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            const Icon(Icons.manage_search, size: 20),
-            const SizedBox(width: PaiSpacing.sm),
-            Expanded(child: Text('Document search', style: text.titleSmall)),
-            IconButton(
-              key: const Key('doc-refresh'),
-              icon: const Icon(Icons.refresh, size: 20),
-              tooltip: 'Refresh status',
-              onPressed: _busy ? null : _refresh,
-            ),
-          ]),
+          Row(
+            children: [
+              const Icon(Icons.manage_search, size: 20),
+              const SizedBox(width: PaiSpacing.sm),
+              Expanded(child: Text('Document search', style: text.titleSmall)),
+              IconButton(
+                key: const Key('doc-refresh'),
+                icon: const Icon(Icons.refresh, size: 20),
+                tooltip: 'Refresh status',
+                onPressed: _busy ? null : _refresh,
+              ),
+            ],
+          ),
           const SizedBox(height: 4),
           Semantics(
             liveRegion: true,
@@ -190,25 +204,33 @@ class _DocumentSearchSectionState extends State<DocumentSearchSection> with Widg
           ),
           if (_message != null) ...[
             const SizedBox(height: PaiSpacing.sm),
-            Text(_message!, key: const Key('doc-message'), style: text.bodyMedium?.copyWith(color: scheme.primary)),
+            Text(
+              _message!,
+              key: const Key('doc-message'),
+              style: text.bodyMedium?.copyWith(color: scheme.primary),
+            ),
           ],
           const SizedBox(height: PaiSpacing.md),
-          Wrap(spacing: PaiSpacing.sm, runSpacing: PaiSpacing.sm, children: [
-            GlowButton(
-              key: const Key('doc-index-now'),
-              label: _busy ? 'Working…' : 'Index now',
-              icon: Icons.sync,
-              loading: _busy,
-              onPressed: canIndex ? _indexNow : null,
-            ),
-            GlowButton(
-              key: const Key('doc-clear'),
-              label: 'Clear index',
-              icon: Icons.delete_outline,
-              variant: GlowVariant.danger,
-              onPressed: _busy ? null : _clear,
-            ),
-          ]),
+          Wrap(
+            spacing: PaiSpacing.sm,
+            runSpacing: PaiSpacing.sm,
+            children: [
+              GlowButton(
+                key: const Key('doc-index-now'),
+                label: _busy ? 'Working…' : 'Index now',
+                icon: Icons.sync,
+                loading: _busy,
+                onPressed: canIndex ? _indexNow : null,
+              ),
+              GlowButton(
+                key: const Key('doc-clear'),
+                label: 'Clear index',
+                icon: Icons.delete_outline,
+                variant: GlowVariant.danger,
+                onPressed: _busy ? null : _clear,
+              ),
+            ],
+          ),
         ],
       ),
     );

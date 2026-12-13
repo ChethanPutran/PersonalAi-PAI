@@ -75,7 +75,8 @@ void main() {
   });
 
   test('every prefix of a rich message renders without throwing and never leaves a fence open', () {
-    const msg = '# Title\n\nSome **bold**, *italic*, ~~strike~~ and `code`.\n\n'
+    const msg =
+        '# Title\n\nSome **bold**, *italic*, ~~strike~~ and `code`.\n\n'
         '- item one\n- item two with [link](https://example.com/a_b)\n\n'
         '| a | b |\n|---|---|\n| 1 | 2 |\n\n```python\nprint("hi")\n```\n\n> quote\n\nDone.';
     for (var i = 0; i <= msg.length; i++) {
@@ -90,7 +91,8 @@ void main() {
     const alphabet = '*_`~[]()!|>#-\n <a1.:/';
     for (var n = 0; n < 800; n++) {
       final s = String.fromCharCodes(
-          List.generate(r.nextInt(60), (_) => alphabet.codeUnitAt(r.nextInt(alphabet.length))));
+        List.generate(r.nextInt(60), (_) => alphabet.codeUnitAt(r.nextInt(alphabet.length))),
+      );
       final out = close(s);
       expect(out.length, lessThan(s.length + 16), reason: s);
     }

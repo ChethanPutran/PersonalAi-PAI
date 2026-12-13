@@ -31,12 +31,7 @@ Future<bool> showConfirmationDialog(
 }
 
 class ConfirmationDialog extends StatefulWidget {
-  const ConfirmationDialog({
-    super.key,
-    required this.request,
-    required this.onConfirm,
-    required this.onDeny,
-  });
+  const ConfirmationDialog({super.key, required this.request, required this.onConfirm, required this.onDeny});
 
   final ConfirmationRequest request;
   final ConfirmCallback onConfirm;
@@ -70,36 +65,37 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
 
   bool get _showBinding => _scope != ConfirmationScope.once && _r.canBindParams;
   bool get _hasParams => _r.parametersSummary.isNotEmpty;
-  bool get _pinned => _r.requiredBindingKeys.isNotEmpty;       // e.g. shell: the command is always pinned
+  bool get _pinned => _r.requiredBindingKeys.isNotEmpty; // e.g. shell: the command is always pinned
 
   ParamBinding get _binding => switch (_bindingMode) {
-        BindingMode.any => ParamBinding.any,
-        BindingMode.exact => ParamBinding.exact,
-        BindingMode.keys => ParamBinding(
-            mode: BindingMode.keys,
-            // keep the parameter order the server showed
-            keys: [for (final n in _r.parameterNames) if (_keys.contains(n)) n],
-          ),
-      };
+    BindingMode.any => ParamBinding.any,
+    BindingMode.exact => ParamBinding.exact,
+    BindingMode.keys => ParamBinding(
+      mode: BindingMode.keys,
+      // keep the parameter order the server showed
+      keys: [
+        for (final n in _r.parameterNames)
+          if (_keys.contains(n)) n,
+      ],
+    ),
+  };
 
   bool get _valid => !(_showBinding && _bindingMode == BindingMode.keys && _keys.isEmpty);
 
   ConfirmationDecision get _decision => switch (_scope) {
-        ConfirmationScope.once => const ConfirmationDecision.once(),
-        ConfirmationScope.session =>
-          ConfirmationDecision.session(
-            binding: _r.canBindParams ? _binding : null, agentTools: _agentTools && _r.agentTools.isNotEmpty),
-        ConfirmationScope.always => ConfirmationDecision.always(
-            binding: _r.canBindParams ? _binding : null,
-            days: _days,
-          ),
-      };
+    ConfirmationScope.once => const ConfirmationDecision.once(),
+    ConfirmationScope.session => ConfirmationDecision.session(
+      binding: _r.canBindParams ? _binding : null,
+      agentTools: _agentTools && _r.agentTools.isNotEmpty,
+    ),
+    ConfirmationScope.always => ConfirmationDecision.always(binding: _r.canBindParams ? _binding : null, days: _days),
+  };
 
   String get _allowLabel => switch (_scope) {
-        ConfirmationScope.once => 'Allow once',
-        ConfirmationScope.session => 'Allow for this session',
-        ConfirmationScope.always => 'Always allow',
-      };
+    ConfirmationScope.once => 'Allow once',
+    ConfirmationScope.session => 'Allow for this session',
+    ConfirmationScope.always => 'Always allow',
+  };
 
   Future<void> _confirm() async {
     setState(() {
@@ -141,16 +137,18 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
   // ------------------------------------------------------------------ pieces
 
   Widget _row(String label, Widget value) => Padding(
-        padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(
-            width: 84,
-            child: Text(label,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.muted)),
-          ),
-          Expanded(child: value),
-        ]),
-      );
+    padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 84,
+          child: Text(label, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.muted)),
+        ),
+        Expanded(child: value),
+      ],
+    ),
+  );
 
   Widget _paramList() {
     if (!_hasParams) {
@@ -162,10 +160,20 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
         for (final p in _r.parametersSummary)
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
-            child: SelectableText.rich(TextSpan(children: [
-              TextSpan(text: '${p.name}: ', style: PaiText.mono(size: 12, color: context.pai.muted)),
-              TextSpan(text: p.valuePreview, style: PaiText.mono(size: 12, color: context.pai.strong)),
-            ])),
+            child: SelectableText.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: '${p.name}: ',
+                    style: PaiText.mono(size: 12, color: context.pai.muted),
+                  ),
+                  TextSpan(
+                    text: p.valuePreview,
+                    style: PaiText.mono(size: 12, color: context.pai.strong),
+                  ),
+                ],
+              ),
+            ),
           ),
       ],
     );
@@ -194,14 +202,19 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
         border: Border.all(color: c.withValues(alpha: 0.45)),
         borderRadius: BorderRadius.circular(PaiRadii.md),
       ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(elevated ? Icons.warning_amber_rounded : Icons.info_outline, size: 18, color: c),
-        const SizedBox(width: PaiSpacing.sm),
-        Expanded(
-          child: Text(text.toString().trim(),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.strong)),
-        ),
-      ]),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(elevated ? Icons.warning_amber_rounded : Icons.info_outline, size: 18, color: c),
+          const SizedBox(width: PaiSpacing.sm),
+          Expanded(
+            child: Text(
+              text.toString().trim(),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.strong),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -242,9 +255,12 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
       contentPadding: EdgeInsets.zero,
       controlAffinity: ListTileControlAffinity.leading,
       title: const Text('Also allow the agent\'s other tools for this session'),
-      subtitle: Text(_r.agentTools.join(', '),
-          maxLines: 3, overflow: TextOverflow.ellipsis,
-          style: PaiText.mono(size: 11, color: context.pai.muted)),
+      subtitle: Text(
+        _r.agentTools.join(', '),
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: PaiText.mono(size: 11, color: context.pai.muted),
+      ),
       value: _agentTools,
       onChanged: _busy ? null : (v) => setState(() => _agentTools = v == true),
     );
@@ -276,37 +292,41 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
         if (_bindingMode == BindingMode.keys && _hasParams)
           Padding(
             padding: const EdgeInsets.only(left: PaiSpacing.xl),
-            child: Column(children: [
-              for (final name in _r.parameterNames)
-                CheckboxListTile(
-                  key: Key('key-$name'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(name, style: PaiText.mono(size: 12, color: context.pai.strong)),
-                  value: _keys.contains(name),
-                  onChanged: _busy || _r.requiredBindingKeys.contains(name)
-                      ? null
-                      : (v) => setState(() => v == true ? _keys.add(name) : _keys.remove(name)),
-                ),
-              if (_keys.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: PaiSpacing.xs),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text('Pick at least one parameter.',
-                        style: text.bodySmall?.copyWith(color: context.pai.amber)),
+            child: Column(
+              children: [
+                for (final name in _r.parameterNames)
+                  CheckboxListTile(
+                    key: Key('key-$name'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(name, style: PaiText.mono(size: 12, color: context.pai.strong)),
+                    value: _keys.contains(name),
+                    onChanged: _busy || _r.requiredBindingKeys.contains(name)
+                        ? null
+                        : (v) => setState(() => v == true ? _keys.add(name) : _keys.remove(name)),
                   ),
-                ),
-            ]),
+                if (_keys.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: PaiSpacing.xs),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Pick at least one parameter.',
+                        style: text.bodySmall?.copyWith(color: context.pai.amber),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         if (!_pinned)
-        _ChoiceTile(
-          key: const Key('binding-any'),
-          selected: _bindingMode == BindingMode.any,
-          title: 'Any parameters',
-          onTap: _busy ? null : () => setState(() => _bindingMode = BindingMode.any),
-        ),
+          _ChoiceTile(
+            key: const Key('binding-any'),
+            selected: _bindingMode == BindingMode.any,
+            title: 'Any parameters',
+            onTap: _busy ? null : () => setState(() => _bindingMode = BindingMode.any),
+          ),
         if (!_pinned && _bindingMode == BindingMode.any)
           Padding(
             key: const Key('binding-any-warning'),
@@ -338,7 +358,8 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
             padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)),
           ),
           segments: [
-            for (final d in kAlwaysAllowDays) ButtonSegment<int>(value: d, label: Text('$d days', maxLines: 1, softWrap: false)),
+            for (final d in kAlwaysAllowDays)
+              ButtonSegment<int>(value: d, label: Text('$d days', maxLines: 1, softWrap: false)),
           ],
           selected: {_days},
           onSelectionChanged: _busy ? null : (s) => setState(() => _days = s.first),
@@ -416,13 +437,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
 
 /// One radio-style row: at least 48 dp tall, announced as a mutually exclusive choice.
 class _ChoiceTile extends StatelessWidget {
-  const _ChoiceTile({
-    super.key,
-    required this.selected,
-    required this.title,
-    this.subtitle,
-    required this.onTap,
-  });
+  const _ChoiceTile({super.key, required this.selected, required this.title, this.subtitle, required this.onTap});
 
   final bool selected;
   final String title;
@@ -448,21 +463,32 @@ class _ChoiceTile extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: PaiSpacing.xs, horizontal: PaiSpacing.xs),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-              Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                  size: 20, color: selected ? accent : context.pai.muted),
-              const SizedBox(width: PaiSpacing.sm),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title,
-                      style: text.bodyMedium?.copyWith(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(
+                  selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                  size: 20,
+                  color: selected ? accent : context.pai.muted,
+                ),
+                const SizedBox(width: PaiSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: text.bodyMedium?.copyWith(
                           color: context.pai.strong,
-                          fontWeight: selected ? FontWeight.w600 : FontWeight.w400)),
-                  if (subtitle != null)
-                    Text(subtitle!, style: text.bodySmall?.copyWith(color: context.pai.muted)),
-                ]),
-              ),
-            ]),
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                        ),
+                      ),
+                      if (subtitle != null) Text(subtitle!, style: text.bodySmall?.copyWith(color: context.pai.muted)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

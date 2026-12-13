@@ -44,9 +44,7 @@ class _UpdateSheet extends StatelessWidget {
             Text(plugin.name, style: text.titleLarge),
             const SizedBox(height: 2),
             Text(
-              hasUpdate
-                  ? 'v${update.installedVersion} → v${update.latestVersion}'
-                  : 'v${update.installedVersion}',
+              hasUpdate ? 'v${update.installedVersion} → v${update.latestVersion}' : 'v${update.installedVersion}',
               style: context.pai.mono(size: 13),
             ),
             if (update.addedCapabilities.isNotEmpty ||
@@ -64,8 +62,7 @@ class _UpdateSheet extends StatelessWidget {
             for (final entry in update.changelog.reversed) ...[
               const SizedBox(height: PaiSpacing.md),
               Text('v${entry.version}', style: text.titleSmall),
-              if (entry.isEmpty)
-                Text('No release notes.', style: TextStyle(color: context.pai.muted)),
+              if (entry.isEmpty) Text('No release notes.', style: TextStyle(color: context.pai.muted)),
               if (entry.summary.isNotEmpty) Text(entry.summary),
               for (final f in entry.features) _line(context, Icons.auto_awesome_outlined, f, null),
               for (final f in entry.fixes) _line(context, Icons.build_circle_outlined, f, null),
@@ -85,10 +82,7 @@ class _UpdateSheet extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: const Text('Close'),
-                ),
+                TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Close')),
                 if (hasUpdate && canUpdate) ...[
                   const SizedBox(width: PaiSpacing.sm),
                   FilledButton(
@@ -105,14 +99,16 @@ class _UpdateSheet extends StatelessWidget {
   }
 
   Widget _line(BuildContext context, IconData icon, String label, Color? color) => Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 16, color: color),
-            const SizedBox(width: 8),
-            Expanded(child: Text(label, style: color == null ? null : TextStyle(color: color))),
-          ],
+    padding: const EdgeInsets.only(top: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(label, style: color == null ? null : TextStyle(color: color)),
         ),
-      );
+      ],
+    ),
+  );
 }

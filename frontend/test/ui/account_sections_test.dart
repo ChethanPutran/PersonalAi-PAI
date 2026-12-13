@@ -13,10 +13,23 @@ import 'golden_harness.dart';
 class _Api extends ApiClient {
   _Api() : super(baseUrl: 'http://test', apiPrefix: '/api/v1');
 
-  Map<String, dynamic> profile = {'id': 'u1', 'email': 'chethan@example.com', 'display_name': '', 'timezone': '', 'locale': ''};
+  Map<String, dynamic> profile = {
+    'id': 'u1',
+    'email': 'chethan@example.com',
+    'display_name': '',
+    'timezone': '',
+    'locale': '',
+  };
   Map<String, dynamic> pers = {
-    'preferred_name': '', 'about': '', 'occupation': '', 'likes': <String>[], 'dislikes': <String>[],
-    'interests': <String>[], 'hobbies': <String>[], 'tone': 'friendly', 'detail': 'balanced',
+    'preferred_name': '',
+    'about': '',
+    'occupation': '',
+    'likes': <String>[],
+    'dislikes': <String>[],
+    'interests': <String>[],
+    'hobbies': <String>[],
+    'tone': 'friendly',
+    'detail': 'balanced',
   };
   final calls = <String>[];
   final bodies = <String, List<Map<String, dynamic>>>{};
@@ -96,7 +109,11 @@ void main() {
 
     await pumpHud(
       t,
-      ProfileScreen(service: FakeProfileService(), settings: SettingsService(initial: const {}), onLogout: () async {}),
+      ProfileScreen(
+        service: FakeProfileService(),
+        settings: SettingsService(initial: const {}),
+        onLogout: () async {},
+      ),
       size: const Size(400, 1800),
     );
     await _settle(t);
@@ -170,18 +187,21 @@ void main() {
   group('personalization', () {
     testWidgets('chips: add with enter, ignore duplicates, split commas, remove with the x', (t) async {
       await pump(t);
-      Finder likes() => find.descendant(of: find.ancestor(of: find.text('Likes'), matching: find.byType(Column)).first, matching: find.byType(TextField));
+      Finder likes() => find.descendant(
+        of: find.ancestor(of: find.text('Likes'), matching: find.byType(Column)).first,
+        matching: find.byType(TextField),
+      );
       await t.enterText(likes(), 'jazz');
       await t.testTextInput.receiveAction(TextInputAction.done);
       await t.pump();
       expect(find.byKey(const ValueKey('chip-Likes-jazz')), findsOneWidget);
 
-      await t.enterText(likes(), 'JAZZ');                       // duplicate (case-insensitive)
+      await t.enterText(likes(), 'JAZZ'); // duplicate (case-insensitive)
       await t.testTextInput.receiveAction(TextInputAction.done);
       await t.pump();
       expect(find.byType(InputChip), findsOneWidget);
 
-      await t.enterText(likes(), 'tea, chess ,');               // pasted list
+      await t.enterText(likes(), 'tea, chess ,'); // pasted list
       await t.testTextInput.receiveAction(TextInputAction.done);
       await t.pump();
       expect(find.byKey(const ValueKey('chip-Likes-tea')), findsOneWidget);
@@ -217,11 +237,21 @@ void main() {
 
     testWidgets('existing values load, and "Clear everything" empties them (saved only on Save)', (t) async {
       final api = _Api();
-      api.pers = {...api.pers, 'preferred_name': 'Chet', 'likes': ['jazz'], 'tone': 'formal'};
+      api.pers = {
+        ...api.pers,
+        'preferred_name': 'Chet',
+        'likes': ['jazz'],
+        'tone': 'formal',
+      };
       await pumpHud(
         t,
-        ProfileScreen(service: FakeProfileService(), settings: SettingsService(initial: const {}), currentDeviceId: 'pixel-8',
-            account: AccountService(api: api), onLogout: () async {}),
+        ProfileScreen(
+          service: FakeProfileService(),
+          settings: SettingsService(initial: const {}),
+          currentDeviceId: 'pixel-8',
+          account: AccountService(api: api),
+          onLogout: () async {},
+        ),
         size: const Size(400, 3600),
       );
       await _settle(t);
@@ -249,8 +279,13 @@ void main() {
     testWidgets('the forms do not overflow on a $name', (t) async {
       await pumpHud(
         t,
-        ProfileScreen(service: FakeProfileService(), settings: SettingsService(initial: const {}), currentDeviceId: 'pixel-8',
-            account: AccountService(api: _Api()), onLogout: () async {}),
+        ProfileScreen(
+          service: FakeProfileService(),
+          settings: SettingsService(initial: const {}),
+          currentDeviceId: 'pixel-8',
+          account: AccountService(api: _Api()),
+          onLogout: () async {},
+        ),
         size: size,
         textScale: scale,
       );

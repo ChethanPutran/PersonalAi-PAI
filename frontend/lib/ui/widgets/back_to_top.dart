@@ -49,11 +49,8 @@ class _BackToTopState extends State<BackToTop> {
               child: FloatingActionButton.small(
                 key: const Key('back-to-top'),
                 tooltip: 'Back to top',
-                onPressed: () => _position?.animateTo(
-                  0,
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeOut,
-                ),
+                onPressed: () =>
+                    _position?.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut),
                 child: const Icon(Icons.keyboard_arrow_up),
               ),
             ),

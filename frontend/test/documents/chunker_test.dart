@@ -24,7 +24,10 @@ void main() {
   });
 
   test('paragraphs stay together when they fit', () {
-    final chunks = const TextChunker(maxChars: 60, overlapChars: 0).chunk('First paragraph here.\n\nSecond one.\n\nThird is longer than the rest of them.');
+    final chunks = const TextChunker(
+      maxChars: 60,
+      overlapChars: 0,
+    ).chunk('First paragraph here.\n\nSecond one.\n\nThird is longer than the rest of them.');
     expect(chunks.first, contains('First paragraph here.'));
     expect(chunks.join('|'), contains('Third is longer'));
   });

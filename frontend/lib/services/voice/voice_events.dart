@@ -7,20 +7,20 @@ import 'dart:convert';
 enum VoiceState { idle, listening, thinking, speaking }
 
 VoiceState _stateFrom(String? s) => switch (s) {
-      'listening' => VoiceState.listening,
-      'thinking' => VoiceState.thinking,
-      'speaking' => VoiceState.speaking,
-      _ => VoiceState.idle,
-    };
+  'listening' => VoiceState.listening,
+  'thinking' => VoiceState.thinking,
+  'speaking' => VoiceState.speaking,
+  _ => VoiceState.idle,
+};
 
 enum InterruptReason { bargeIn, cancel, newInput, unknown }
 
 InterruptReason _reasonFrom(String? s) => switch (s) {
-      'barge_in' => InterruptReason.bargeIn,
-      'cancel' => InterruptReason.cancel,
-      'new_input' => InterruptReason.newInput,
-      _ => InterruptReason.unknown,
-    };
+  'barge_in' => InterruptReason.bargeIn,
+  'cancel' => InterruptReason.cancel,
+  'new_input' => InterruptReason.newInput,
+  _ => InterruptReason.unknown,
+};
 
 // ---------------------------------------------------------------------------
 // server -> client
@@ -56,12 +56,9 @@ sealed class VoiceServerEvent {
           chatSessionId: s('chat_session_id'),
           inputSampleRate: (j['input_sample_rate'] as num?)?.toInt() ?? 16000,
           outputSampleRate: (j['output_sample_rate'] as num?)?.toInt() ?? 24000,
-          maxUtteranceSeconds:
-              (limits['max_utterance_seconds'] as num?)?.toDouble() ?? 30,
-          idleTimeoutSeconds:
-              (limits['idle_timeout_seconds'] as num?)?.toDouble() ?? 120,
-          maxSessionSeconds:
-              (limits['max_session_seconds'] as num?)?.toDouble() ?? 3600,
+          maxUtteranceSeconds: (limits['max_utterance_seconds'] as num?)?.toDouble() ?? 30,
+          idleTimeoutSeconds: (limits['idle_timeout_seconds'] as num?)?.toDouble() ?? 120,
+          maxSessionSeconds: (limits['max_session_seconds'] as num?)?.toDouble() ?? 3600,
           stt: caps['stt']?.toString() ?? '',
           tts: caps['tts']?.toString() ?? '',
           partialTranscripts: caps['partial_transcripts'] == true,
@@ -84,10 +81,7 @@ sealed class VoiceServerEvent {
       case 'assistant.text.done':
         return AssistantTextDone(s('turn_id'), s('response_id'), s('text'));
       case 'assistant.audio.start':
-        return AssistantAudioStart(
-          s('response_id'),
-          (j['sample_rate'] as num?)?.toInt() ?? 24000,
-        );
+        return AssistantAudioStart(s('response_id'), (j['sample_rate'] as num?)?.toInt() ?? 24000);
       case 'assistant.audio.end':
         return AssistantAudioEnd(s('response_id'));
       case 'assistant.interrupted':
@@ -97,11 +91,7 @@ sealed class VoiceServerEvent {
           spokenText: s('spoken_text'),
         );
       case 'error':
-        return VoiceError(
-          code: s('code'),
-          message: s('message'),
-          fatal: j['fatal'] == true,
-        );
+        return VoiceError(code: s('code'), message: s('message'), fatal: j['fatal'] == true);
       case 'pong':
         return Pong(sn('id'));
       case 'session.ended':
@@ -203,22 +193,14 @@ class AssistantInterrupted extends VoiceServerEvent {
   final String? responseId;
   final InterruptReason reason;
   final String spokenText;
-  const AssistantInterrupted({
-    this.responseId,
-    required this.reason,
-    this.spokenText = '',
-  });
+  const AssistantInterrupted({this.responseId, required this.reason, this.spokenText = ''});
 }
 
 class VoiceError extends VoiceServerEvent {
   final String code;
   final String message;
   final bool fatal;
-  const VoiceError({
-    required this.code,
-    required this.message,
-    this.fatal = false,
-  });
+  const VoiceError({required this.code, required this.message, this.fatal = false});
 }
 
 class Pong extends VoiceServerEvent {
@@ -269,29 +251,29 @@ class SessionStartMsg extends VoiceClientMessage {
   });
 
   SessionStartMsg copyWith({String? sessionId, String? vadSensitivity, String? vadPause}) => SessionStartMsg(
-        sessionId: sessionId ?? this.sessionId,
-        deviceId: deviceId,
-        language: language,
-        voice: voice,
-        inputSampleRate: inputSampleRate,
-        vadSensitivity: vadSensitivity ?? this.vadSensitivity,
-        vadPause: vadPause ?? this.vadPause,
-        clientName: clientName,
-        clientVersion: clientVersion,
-      );
+    sessionId: sessionId ?? this.sessionId,
+    deviceId: deviceId,
+    language: language,
+    voice: voice,
+    inputSampleRate: inputSampleRate,
+    vadSensitivity: vadSensitivity ?? this.vadSensitivity,
+    vadPause: vadPause ?? this.vadPause,
+    clientName: clientName,
+    clientVersion: clientVersion,
+  );
 
   @override
   Map<String, Object?> toJson() => {
-        'type': 'session.start',
-        if (sessionId != null) 'session_id': sessionId,
-        if (deviceId != null) 'device_id': deviceId,
-        if (language != null) 'language': language,
-        if (voice != null) 'voice': voice,
-        if (inputSampleRate != null) 'input_sample_rate': inputSampleRate,
-        if (vadSensitivity != null) 'vad_sensitivity': vadSensitivity,
-        if (vadPause != null) 'vad_pause': vadPause,
-        'client': {'name': clientName, 'version': clientVersion},
-      };
+    'type': 'session.start',
+    if (sessionId != null) 'session_id': sessionId,
+    if (deviceId != null) 'device_id': deviceId,
+    if (language != null) 'language': language,
+    if (voice != null) 'voice': voice,
+    if (inputSampleRate != null) 'input_sample_rate': inputSampleRate,
+    if (vadSensitivity != null) 'vad_sensitivity': vadSensitivity,
+    if (vadPause != null) 'vad_pause': vadPause,
+    'client': {'name': clientName, 'version': clientVersion},
+  };
 }
 
 class SessionUpdateMsg extends VoiceClientMessage {
@@ -302,12 +284,12 @@ class SessionUpdateMsg extends VoiceClientMessage {
   const SessionUpdateMsg({this.language, this.voice, this.vadSensitivity, this.vadPause});
   @override
   Map<String, Object?> toJson() => {
-        'type': 'session.update',
-        if (language != null) 'language': language,
-        if (voice != null) 'voice': voice,
-        if (vadSensitivity != null) 'vad_sensitivity': vadSensitivity,
-        if (vadPause != null) 'vad_pause': vadPause,
-      };
+    'type': 'session.update',
+    if (language != null) 'language': language,
+    if (voice != null) 'voice': voice,
+    if (vadSensitivity != null) 'vad_sensitivity': vadSensitivity,
+    if (vadPause != null) 'vad_pause': vadPause,
+  };
 }
 
 class InputTextMsg extends VoiceClientMessage {

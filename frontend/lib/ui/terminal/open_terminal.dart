@@ -22,7 +22,13 @@ Future<void> openTerminal(
 }
 
 class OpenTerminalDialog extends StatefulWidget {
-  const OpenTerminalDialog({super.key, required this.api, required this.devices, this.thisDeviceId, this.connect = connectTerminalSocket});
+  const OpenTerminalDialog({
+    super.key,
+    required this.api,
+    required this.devices,
+    this.thisDeviceId,
+    this.connect = connectTerminalSocket,
+  });
   final TerminalApi api;
   final List<DeviceInfo> Function() devices;
   final String? thisDeviceId;
@@ -45,7 +51,9 @@ class _OpenTerminalDialogState extends State<OpenTerminalDialog> {
   void initState() {
     super.initState();
     final ds = _connected;
-    _deviceId = ds.any((d) => d.id != widget.thisDeviceId) ? ds.firstWhere((d) => d.id != widget.thisDeviceId).id : (ds.isEmpty ? null : ds.first.id);
+    _deviceId = ds.any((d) => d.id != widget.thisDeviceId)
+        ? ds.firstWhere((d) => d.id != widget.thisDeviceId).id
+        : (ds.isEmpty ? null : ds.first.id);
   }
 
   @override
@@ -73,7 +81,11 @@ class _OpenTerminalDialogState extends State<OpenTerminalDialog> {
       final nav = Navigator.of(context);
       final session = TerminalSession(api: widget.api, opened: opened, connect: widget.connect);
       nav.pop();
-      await nav.push(MaterialPageRoute<void>(builder: (_) => TerminalScreen(session: session, deviceName: name)));
+      await nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => TerminalScreen(session: session, deviceName: name),
+        ),
+      );
     } on ChannelRefusal catch (r) {
       if (mounted) {
         setState(() {
@@ -111,41 +123,59 @@ class _OpenTerminalDialogState extends State<OpenTerminalDialog> {
     return AlertDialog(
       title: const Text('Open a terminal'),
       content: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('This opens a shell on the device you pick, as the user its PAI agent runs as. '
-              'Everything you type goes to that device.'),
-          const SizedBox(height: 12),
-          if (ds.isEmpty)
-            const Text('None of your devices is connected right now.', key: ValueKey('terminal-no-devices'))
-          else
-            DropdownButtonFormField<String>(
-              key: const ValueKey('terminal-device'),
-              initialValue: _deviceId,
-              decoration: const InputDecoration(labelText: 'Device'),
-              items: [for (final d in ds) DropdownMenuItem(value: d.id, child: Text(d.name))],
-              onChanged: _busy ? null : (v) => setState(() => _deviceId = v),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'This opens a shell on the device you pick, as the user its PAI agent runs as. '
+              'Everything you type goes to that device.',
             ),
-          const SizedBox(height: 8),
-          TextField(
-            key: const ValueKey('terminal-password'),
-            controller: _password,
-            obscureText: true,
-            enabled: !_busy,
-            decoration: const InputDecoration(labelText: 'Your password'),
-            onSubmitted: (_) => _open(),
-          ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(_error!, key: const ValueKey('terminal-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            const SizedBox(height: 12),
+            if (ds.isEmpty)
+              const Text('None of your devices is connected right now.', key: ValueKey('terminal-no-devices'))
+            else
+              DropdownButtonFormField<String>(
+                key: const ValueKey('terminal-device'),
+                initialValue: _deviceId,
+                decoration: const InputDecoration(labelText: 'Device'),
+                items: [for (final d in ds) DropdownMenuItem(value: d.id, child: Text(d.name))],
+                onChanged: _busy ? null : (v) => setState(() => _deviceId = v),
+              ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('terminal-password'),
+              controller: _password,
+              obscureText: true,
+              enabled: !_busy,
+              decoration: const InputDecoration(labelText: 'Your password'),
+              onSubmitted: (_) => _open(),
             ),
-          if (_offerSwitch)
-            TextButton(key: const ValueKey('terminal-turn-on'), onPressed: _busy ? null : _turnOn, child: const Text('Turn terminal on for this device')),
-        ]),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _error!,
+                  key: const ValueKey('terminal-error'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (_offerSwitch)
+              TextButton(
+                key: const ValueKey('terminal-turn-on'),
+                onPressed: _busy ? null : _turnOn,
+                child: const Text('Turn terminal on for this device'),
+              ),
+          ],
+        ),
       ),
       actions: [
         TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(key: const ValueKey('terminal-open'), onPressed: _busy || ds.isEmpty ? null : _open, child: const Text('Open')),
+        FilledButton(
+          key: const ValueKey('terminal-open'),
+          onPressed: _busy || ds.isEmpty ? null : _open,
+          child: const Text('Open'),
+        ),
       ],
     );
   }

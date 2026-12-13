@@ -20,12 +20,12 @@ class WakeWordInfo {
   });
 
   factory WakeWordInfo.fromJson(Map<String, dynamic> j) => WakeWordInfo(
-        id: j['id'] as String,
-        label: (j['label'] ?? j['id']) as String,
-        phrase: (j['phrase'] ?? j['label'] ?? j['id']) as String,
-        custom: j['kind'] == 'custom',
-        formats: [for (final f in (j['formats'] as List? ?? const [])) f as String],
-      );
+    id: j['id'] as String,
+    label: (j['label'] ?? j['id']) as String,
+    phrase: (j['phrase'] ?? j['label'] ?? j['id']) as String,
+    custom: j['kind'] == 'custom',
+    formats: [for (final f in (j['formats'] as List? ?? const [])) f as String],
+  );
 }
 
 /// A user's request for a phrase of their own. status: open | done | rejected.
@@ -37,11 +37,11 @@ class WakeWordRequest {
   const WakeWordRequest({required this.id, required this.phrase, required this.status, this.note = ''});
 
   factory WakeWordRequest.fromJson(Map<String, dynamic> j) => WakeWordRequest(
-        id: j['id'] as String,
-        phrase: j['phrase'] as String,
-        status: (j['status'] ?? 'open') as String,
-        note: (j['note'] ?? '') as String,
-      );
+    id: j['id'] as String,
+    phrase: j['phrase'] as String,
+    status: (j['status'] ?? 'open') as String,
+    note: (j['note'] ?? '') as String,
+  );
 }
 
 class WakeWordCatalog {
@@ -51,12 +51,12 @@ class WakeWordCatalog {
   const WakeWordCatalog({this.enabled = false, this.words = const [], this.requests = const []});
 
   factory WakeWordCatalog.fromJson(Map<String, dynamic> j) => WakeWordCatalog(
-        enabled: j['enabled'] == true,
-        words: [for (final w in (j['words'] as List? ?? const [])) WakeWordInfo.fromJson(w as Map<String, dynamic>)],
-        requests: [
-          for (final r in (j['requests'] as List? ?? const [])) WakeWordRequest.fromJson(r as Map<String, dynamic>)
-        ],
-      );
+    enabled: j['enabled'] == true,
+    words: [for (final w in (j['words'] as List? ?? const [])) WakeWordInfo.fromJson(w as Map<String, dynamic>)],
+    requests: [
+      for (final r in (j['requests'] as List? ?? const [])) WakeWordRequest.fromJson(r as Map<String, dynamic>),
+    ],
+  );
 }
 
 /// The words offered by the server, and requests for a custom one.
@@ -69,7 +69,8 @@ class WakeWordService {
 
   /// Throws [ApiException] (422) with the server's reason when the phrase is not acceptable.
   Future<WakeWordRequest> request(String phrase) async => WakeWordRequest.fromJson(
-      await api.post('/voice/wake-words/requests', {'phrase': phrase}) as Map<String, dynamic>);
+    await api.post('/voice/wake-words/requests', {'phrase': phrase}) as Map<String, dynamic>,
+  );
 }
 
 /// This device's choice. Detection is per device (it needs this device's microphone), so it is kept here.

@@ -25,11 +25,7 @@ const Map<String, PermissionLabel> _labels = {
     'Take screenshots of your desktop, which can show anything that is open.',
     sensitive: true,
   ),
-  'shell': PermissionLabel(
-    'Run commands',
-    'Run commands on this computer.',
-    sensitive: true,
-  ),
+  'shell': PermissionLabel('Run commands', 'Run commands on this computer.', sensitive: true),
   'process': PermissionLabel('Start programs', 'Start and manage programs on this computer.', sensitive: true),
   'camera': PermissionLabel('Use the camera', 'Take photos and record video.', sensitive: true),
   'microphone': PermissionLabel('Use the microphone', 'Record audio.', sensitive: true),

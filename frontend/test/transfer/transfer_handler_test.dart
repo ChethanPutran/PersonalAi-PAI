@@ -68,12 +68,25 @@ class FakeApi implements TransferApi {
 
 late Directory home;
 
-TransferHandler makeHandler(FakeApi api, {Map<String, dynamic>? config, int maxBytes = kTransferMaxBytes, bool android = false, List<String>? appRoots, bool filesInstalled = true}) {
+TransferHandler makeHandler(
+  FakeApi api, {
+  Map<String, dynamic>? config,
+  int maxBytes = kTransferMaxBytes,
+  bool android = false,
+  List<String>? appRoots,
+  bool filesInstalled = true,
+}) {
   return TransferHandler(
     api: api,
     policy: TransferPolicy(
       // A device with the Files plugin and the home folder allowed (transfers have no default-folder fallback).
-      config: () async => config ?? (android ? null : {'allowedPaths': [home.path]}),
+      config: () async =>
+          config ??
+          (android
+              ? null
+              : {
+                  'allowedPaths': [home.path],
+                }),
       filesInstalled: () => filesInstalled,
       isAndroid: android,
       home: home.path,
@@ -88,14 +101,14 @@ TransferHandler makeHandler(FakeApi api, {Map<String, dynamic>? config, int maxB
 }
 
 Map<String, dynamic> recv({String? dest, int? size, String? sha256v, Object? max}) => {
-      'type': 'transfer.download',
-      'transfer_id': tid,
-      'filename': 'model.bin',
-      'size': size ?? data.length,
-      'sha256': sha256v ?? sha,
-      'dest_path': dest,
-      'max_bytes': max,
-    };
+  'type': 'transfer.download',
+  'transfer_id': tid,
+  'filename': 'model.bin',
+  'size': size ?? data.length,
+  'sha256': sha256v ?? sha,
+  'dest_path': dest,
+  'max_bytes': max,
+};
 
 Map<String, dynamic> send(String path) => {'type': 'transfer.upload', 'transfer_id': tid, 'path': path};
 
@@ -158,7 +171,11 @@ void main() {
 
     test('the Files plugin rules apply: allowed folders, and read-only means nothing is written', () async {
       final ok = Directory('${home.path}/inbox')..createSync();
-      final cfg = {'allowedPaths': [ok.path], 'deniedPaths': <String>[], 'readOnly': false};
+      final cfg = {
+        'allowedPaths': [ok.path],
+        'deniedPaths': <String>[],
+        'readOnly': false,
+      };
       final a = FakeApi();
       await makeHandler(a, config: cfg).handle(recv(dest: '${home.path}/elsewhere/'));
       expect(a.completed, isNull);
@@ -172,26 +189,29 @@ void main() {
       expect(c.failed, contains('read-only'));
     });
 
-    test('the Files plugin defaults are written with ~: allowed and denied folders are expanded against home', () async {
-      Directory('${home.path}/Documents').createSync();
-      Directory('${home.path}/.config').createSync();
-      final cfg = {
-        'allowedPaths': ['~/Documents', '~/.config'],
-        'deniedPaths': ['~/.config'],
-        'readOnly': false,
-      };
-      final a = FakeApi();
-      await makeHandler(a, config: cfg).handle(recv(dest: '${home.path}/Documents/'));
-      expect(a.completed, isNotNull, reason: a.failed);
-      expect(File('${home.path}/Documents/model.bin').existsSync(), isTrue);
-      // a denied "~" folder still shuts a path out, and a folder that is not listed stays refused
-      for (final bad in ['${home.path}/.config/', '${home.path}/Downloads/']) {
-        final b = FakeApi();
-        await makeHandler(b, config: cfg).handle(recv(dest: bad));
-        expect(b.completed, isNull, reason: bad);
-        expect(b.failed, isNotNull, reason: bad);
-      }
-    });
+    test(
+      'the Files plugin defaults are written with ~: allowed and denied folders are expanded against home',
+      () async {
+        Directory('${home.path}/Documents').createSync();
+        Directory('${home.path}/.config').createSync();
+        final cfg = {
+          'allowedPaths': ['~/Documents', '~/.config'],
+          'deniedPaths': ['~/.config'],
+          'readOnly': false,
+        };
+        final a = FakeApi();
+        await makeHandler(a, config: cfg).handle(recv(dest: '${home.path}/Documents/'));
+        expect(a.completed, isNotNull, reason: a.failed);
+        expect(File('${home.path}/Documents/model.bin').existsSync(), isTrue);
+        // a denied "~" folder still shuts a path out, and a folder that is not listed stays refused
+        for (final bad in ['${home.path}/.config/', '${home.path}/Downloads/']) {
+          final b = FakeApi();
+          await makeHandler(b, config: cfg).handle(recv(dest: bad));
+          expect(b.completed, isNull, reason: bad);
+          expect(b.failed, isNotNull, reason: bad);
+        }
+      },
+    );
 
     test('too big or invalid transfers are refused before anything is written', () async {
       final a = FakeApi();
@@ -205,18 +225,28 @@ void main() {
 
     test('a phone only receives into the PAI app folders unless more were allowed', () async {
       final api = FakeApi();
-      await makeHandler(api, android: true, appRoots: ['${home.path}/appfiles']).handle(recv(dest: '${home.path}/Download/'));
+      await makeHandler(
+        api,
+        android: true,
+        appRoots: ['${home.path}/appfiles'],
+      ).handle(recv(dest: '${home.path}/Download/'));
       expect(api.failed, contains('no folder is allowed'));
       final ok = FakeApi();
       Directory('${home.path}/appfiles').createSync();
-      await makeHandler(ok, android: true, appRoots: ['${home.path}/appfiles']).handle(recv(dest: '${home.path}/appfiles/PAI/'));
+      await makeHandler(
+        ok,
+        android: true,
+        appRoots: ['${home.path}/appfiles'],
+      ).handle(recv(dest: '${home.path}/appfiles/PAI/'));
       expect(ok.completed, isNotNull);
     });
   });
 
   group('sending', () {
     test('a file is announced with its checksum and sent whole', () async {
-      final f = File('${home.path}/runs/model.bin')..createSync(recursive: true)..writeAsBytesSync(data);
+      final f = File('${home.path}/runs/model.bin')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(data);
       final api = FakeApi();
       await makeHandler(api).handle(send(f.path));
       expect(api.begun, [data.length, sha, 'model.bin']);

@@ -4,9 +4,7 @@ import '../../../plugins/permissions/permission_models.dart';
 import '../../theme/theme.dart';
 import '../../widgets/hud/hud.dart';
 
-const List<String> _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
+const List<String> _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /// "Dec 20" (same year as the app clock) or "Dec 20, 2027".
 String shortDate(DateTime d) {
@@ -57,13 +55,21 @@ class RiskBadge extends StatelessWidget {
           borderRadius: BorderRadius.circular(PaiRadii.pill),
           border: Border.all(color: c.withValues(alpha: 0.55)),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(risk == ConfirmationRisk.critical ? Icons.warning_amber_rounded : Icons.shield_outlined,
-              size: compact ? 12 : 14, color: c),
-          const SizedBox(width: 5),
-          Text(label,
-              style: TextStyle(color: c, fontSize: compact ? 11 : 12, fontWeight: FontWeight.w600)),
-        ]),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              risk == ConfirmationRisk.critical ? Icons.warning_amber_rounded : Icons.shield_outlined,
+              size: compact ? 12 : 14,
+              color: c,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(color: c, fontSize: compact ? 11 : 12, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
       ),
     );
   }

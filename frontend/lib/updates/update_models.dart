@@ -58,8 +58,7 @@ int _reqInt(Map<String, dynamic> m, String key) {
   return _asInt(m[key], key);
 }
 
-int _optInt(Map<String, dynamic> m, String key, int fallback) =>
-    m[key] == null ? fallback : _asInt(m[key], key);
+int _optInt(Map<String, dynamic> m, String key, int fallback) => m[key] == null ? fallback : _asInt(m[key], key);
 
 int? _nullableInt(Map<String, dynamic> m, String key) => m[key] == null ? null : _asInt(m[key], key);
 
@@ -119,9 +118,7 @@ class Envelope {
     return Envelope(
       format: _reqStr(m, 'format'),
       payload: _reqStr(m, 'payload'),
-      signatures: [
-        for (final s in (sigs as List<dynamic>? ?? const <dynamic>[])) EnvelopeSignature.fromJson(s),
-      ],
+      signatures: [for (final s in (sigs as List<dynamic>? ?? const <dynamic>[])) EnvelopeSignature.fromJson(s)],
     );
   }
 }
@@ -289,14 +286,11 @@ class ComponentRelease {
       rollout: Rollout.fromJson(m['rollout']),
       restart: restart,
       changelog: Changelog.fromJson(m['changelog']),
-      artifacts: [
-        for (final a in (rawArtifacts as List<dynamic>? ?? const <dynamic>[])) Artifact.fromJson(a),
-      ],
+      artifacts: [for (final a in (rawArtifacts as List<dynamic>? ?? const <dynamic>[])) Artifact.fromJson(a)],
     );
     final derived = releaseChannel(version);
     if (derived != channel) {
-      throw FormatException(
-          '$id $version is labelled ${channel.wire} but its version says ${derived.wire}');
+      throw FormatException('$id $version is labelled ${channel.wire} but its version says ${derived.wire}');
     }
     return release;
   }
@@ -362,7 +356,10 @@ class UpdateManifest {
 
   /// Releases of [componentId], newest version first.
   List<ComponentRelease> releasesFor(String componentId) {
-    final list = [for (final c in components) if (c.id == componentId) c];
+    final list = [
+      for (final c in components)
+        if (c.id == componentId) c,
+    ];
     list.sort((a, b) => b.parsedVersion.compareTo(a.parsedVersion));
     return list;
   }

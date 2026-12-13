@@ -17,15 +17,15 @@ enum AgentRunState {
   unknown;
 
   static AgentRunState fromWire(Object? v) => switch (v?.toString()) {
-        'pending' => pending,
-        'running' => running,
-        'waiting_user' => waitingUser,
-        'paused' => paused,
-        'completed' => completed,
-        'failed' => failed,
-        'cancelled' => cancelled,
-        _ => unknown,
-      };
+    'pending' => pending,
+    'running' => running,
+    'waiting_user' => waitingUser,
+    'paused' => paused,
+    'completed' => completed,
+    'failed' => failed,
+    'cancelled' => cancelled,
+    _ => unknown,
+  };
 
   /// Still working or waiting: something the user may want to continue or stop.
   bool get isActive => this == pending || this == running || this == waitingUser || this == paused;
@@ -66,19 +66,19 @@ class AgentRunInfo {
   bool get pausedByDeviceLoss => state == AgentRunState.paused && pauseReason == 'device_offline';
 
   factory AgentRunInfo.fromJson(Map<String, dynamic> j) => AgentRunInfo(
-        id: (j['id'] ?? '').toString(),
-        name: (j['name'] ?? j['goal'] ?? 'Agent').toString(),
-        goal: (j['goal'] ?? '').toString(),
-        state: AgentRunState.fromWire(j['state']),
-        steps: (j['steps'] is int) ? j['steps'] as int : 0,
-        pendingQuestion: j['pending_question']?.toString(),
-        pauseReason: j['pause_reason']?.toString(),
-        deviceId: j['device_id']?.toString(),
-        error: j['error']?.toString(),
-        result: j['result']?.toString(),
-        tools: [for (final t in (j['tools'] is List ? j['tools'] as List : const [])) t.toString()],
-        lastSeq: (j['last_seq'] is int) ? j['last_seq'] as int : 0,
-      );
+    id: (j['id'] ?? '').toString(),
+    name: (j['name'] ?? j['goal'] ?? 'Agent').toString(),
+    goal: (j['goal'] ?? '').toString(),
+    state: AgentRunState.fromWire(j['state']),
+    steps: (j['steps'] is int) ? j['steps'] as int : 0,
+    pendingQuestion: j['pending_question']?.toString(),
+    pauseReason: j['pause_reason']?.toString(),
+    deviceId: j['device_id']?.toString(),
+    error: j['error']?.toString(),
+    result: j['result']?.toString(),
+    tools: [for (final t in (j['tools'] is List ? j['tools'] as List : const [])) t.toString()],
+    lastSeq: (j['last_seq'] is int) ? j['last_seq'] as int : 0,
+  );
 }
 
 /// One line of an agent's log (what it thought, did, saw, said or asked).
@@ -90,10 +90,13 @@ class AgentLogEvent {
   final Map<String, dynamic> data;
 
   factory AgentLogEvent.fromJson(Map<String, dynamic> j) => AgentLogEvent(
-        seq: (j['seq'] is int) ? j['seq'] as int : 0,
-        kind: (j['kind'] ?? '').toString(),
-        data: {for (final e in j.entries) if (e.key != 'seq' && e.key != 'kind' && e.key != 'ts') e.key: e.value},
-      );
+    seq: (j['seq'] is int) ? j['seq'] as int : 0,
+    kind: (j['kind'] ?? '').toString(),
+    data: {
+      for (final e in j.entries)
+        if (e.key != 'seq' && e.key != 'kind' && e.key != 'ts') e.key: e.value,
+    },
+  );
 
   /// A short human line for the feed, or null for events not worth showing.
   String? get summary {
@@ -172,7 +175,7 @@ class AgentService {
     final items = raw is Map && raw['tools'] is List ? raw['tools'] as List : const [];
     return [
       for (final t in items)
-        if (t is Map) AgentToolInfo(t['id'].toString(), (t['description'] ?? '').toString())
+        if (t is Map) AgentToolInfo(t['id'].toString(), (t['description'] ?? '').toString()),
     ];
   }
 
@@ -188,7 +191,7 @@ class AgentService {
     final map = raw is Map ? raw : const {};
     final events = [
       for (final e in (map['events'] is List ? map['events'] as List : const []))
-        if (e is Map) AgentLogEvent.fromJson(Map<String, dynamic>.from(e))
+        if (e is Map) AgentLogEvent.fromJson(Map<String, dynamic>.from(e)),
     ];
     return (events: events, lastSeq: (map['last_seq'] is int) ? map['last_seq'] as int : after);
   }

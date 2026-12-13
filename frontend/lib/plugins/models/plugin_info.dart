@@ -1,4 +1,3 @@
-
 import 'plugin_update.dart';
 
 enum PluginLanguage { native, kotlin, swift, python, javascript, unknown }
@@ -6,17 +5,11 @@ enum PluginLanguage { native, kotlin, swift, python, javascript, unknown }
 enum RuntimeKind { server, device, unknown }
 
 PluginLanguage pluginLanguageFromString(String? value) {
-  return PluginLanguage.values.firstWhere(
-    (e) => e.name == value,
-    orElse: () => PluginLanguage.unknown,
-  );
+  return PluginLanguage.values.firstWhere((e) => e.name == value, orElse: () => PluginLanguage.unknown);
 }
 
 RuntimeKind runtimeKindFromString(String? value) {
-  return RuntimeKind.values.firstWhere(
-    (e) => e.name == value,
-    orElse: () => RuntimeKind.unknown,
-  );
+  return RuntimeKind.values.firstWhere((e) => e.name == value, orElse: () => RuntimeKind.unknown);
 }
 
 class PluginRuntimeSpec {
@@ -43,23 +36,18 @@ class PluginRuntimeSpec {
     return PluginRuntimeSpec(
       kind: runtimeKindFromString(json['kind']?.toString()),
       language: pluginLanguageFromString(json['language']?.toString()),
-      nativeModule:
-          json['native_module']?.toString() ??
-          json['nativeModule']?.toString() ??
-          '',
-      minPaiVersion: (json['min_pai_version'] ?? json['minPaiVersion'])
-          ?.toString(),
-      minAppVersion: (json['min_app_version'] ?? json['minAppVersion'])
-          ?.toString(),
+      nativeModule: json['native_module']?.toString() ?? json['nativeModule']?.toString() ?? '',
+      minPaiVersion: (json['min_pai_version'] ?? json['minPaiVersion'])?.toString(),
+      minAppVersion: (json['min_app_version'] ?? json['minAppVersion'])?.toString(),
     );
   }
 
-Map<String, dynamic> toJson() => {
-  'kind': kind.name,
-  'nativeModule': nativeModule,
-  'minPaiVersion': minPaiVersion,
-  'minAppVersion': minAppVersion,
-};
+  Map<String, dynamic> toJson() => {
+    'kind': kind.name,
+    'nativeModule': nativeModule,
+    'minPaiVersion': minPaiVersion,
+    'minAppVersion': minAppVersion,
+  };
 }
 
 class PlatformSpec {
@@ -73,12 +61,7 @@ class PlatformSpec {
 
   final Map<String, dynamic> extra;
 
-  const PlatformSpec({
-    required this.platform,
-    required this.artifact,
-    required this.entrypoint,
-    this.extra = const {},
-  });
+  const PlatformSpec({required this.platform, required this.artifact, required this.entrypoint, this.extra = const {}});
 
   factory PlatformSpec.fromJson(Map<String, dynamic> json) {
     final platform = json['platform']?.toString();
@@ -86,9 +69,7 @@ class PlatformSpec {
     final entrypoint = json['entrypoint']?.toString();
 
     if (platform == null || platform.isEmpty) {
-      throw const FormatException(
-        'PlatformSpec requires a platform identifier.',
-      );
+      throw const FormatException('PlatformSpec requires a platform identifier.');
     }
 
     if (artifact == null || artifact.isEmpty) {
@@ -99,9 +80,7 @@ class PlatformSpec {
       platform: platform,
       artifact: artifact,
       entrypoint: entrypoint ?? '',
-      extra: json['extra'] is Map
-          ? Map<String, dynamic>.from(json['extra'] as Map)
-          : const {},
+      extra: json['extra'] is Map ? Map<String, dynamic>.from(json['extra'] as Map) : const {},
     );
   }
 
@@ -182,27 +161,18 @@ class PluginInfo {
   bool get isDevice => runtimeKind == RuntimeKind.device;
 
   factory PluginInfo.fromJson(Map<String, dynamic> json) {
-    final runtimeJson =
-    json['runtimeSpec'] ??
-    json['runtime_spec'] ??
-    json['runtime'];
+    final runtimeJson = json['runtimeSpec'] ?? json['runtime_spec'] ?? json['runtime'];
 
     final runtime = runtimeJson is Map
         ? PluginRuntimeSpec.fromJson(Map<String, dynamic>.from(runtimeJson))
-        : const PluginRuntimeSpec(
-            kind: RuntimeKind.unknown,
-            language: PluginLanguage.unknown,
-            nativeModule: '',
-          );                                         
+        : const PluginRuntimeSpec(kind: RuntimeKind.unknown, language: PluginLanguage.unknown, nativeModule: '');
 
-    final rawRuntimeKind = (json['runtimeKind'] ?? json['runtime_kind'])
-        ?.toString();
+    final rawRuntimeKind = (json['runtimeKind'] ?? json['runtime_kind'])?.toString();
 
     final parsedRuntimeKind = runtimeKindFromString(rawRuntimeKind);
 
     final rawType = json['type']?.toString();
     final parsedType = pluginLanguageFromString(rawType);
-
 
     final id = json['id']?.toString() ?? '';
     final name = json['name']?.toString() ?? '';
@@ -221,13 +191,9 @@ class PluginInfo {
       type: parsedType,
 
       // Prefer explicit runtimeKind, then runtimeSpec.kind.
-      runtimeKind: parsedRuntimeKind == RuntimeKind.unknown
-          ? runtime.kind
-          : parsedRuntimeKind,
+      runtimeKind: parsedRuntimeKind == RuntimeKind.unknown ? runtime.kind : parsedRuntimeKind,
 
-      platformSpecs: _platformSpecList(
-        json['platformSpecs'] ?? json['platform_specs'] ?? json['platforms'],
-      ),
+      platformSpecs: _platformSpecList(json['platformSpecs'] ?? json['platform_specs'] ?? json['platforms']),
       architectures: _stringList(json['architectures']),
       deviceTypes: _stringList(json['deviceTypes'] ?? json['device_types']),
       permissions: _stringList(json['permissions']),
@@ -235,19 +201,14 @@ class PluginInfo {
       runtimeSpec: runtime,
       capabilities: _stringList(json['capabilities']),
 
-      requiresConfirmation:
-          json['requiresConfirmation'] == true ||
-          json['requires_confirmation'] == true,
+      requiresConfirmation: json['requiresConfirmation'] == true || json['requires_confirmation'] == true,
 
       packageUrl: (json['packageUrl'] ?? json['package_url'])?.toString(),
       checksum: json['checksum']?.toString(),
       size: (json['size'] as num?)?.toInt() ?? 0,
       schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 1,
       changelog: json['changelog'] is Map
-          ? ChangelogEntry.fromJson({
-              ...Map<String, dynamic>.from(json['changelog'] as Map),
-              'version': version,
-            })
+          ? ChangelogEntry.fromJson({...Map<String, dynamic>.from(json['changelog'] as Map), 'version': version})
           : null,
       compatible: json['compatible'] != false,
       incompatibleReason: json['incompatibleReason']?.toString(),
@@ -273,14 +234,10 @@ class PluginInfo {
     'size': size,
   };
 
-
   static List<String> _stringList(dynamic value) {
     if (value is! List) return const [];
 
-    return value
-        .where((item) => item != null)
-        .map((item) => item.toString())
-        .toList(growable: false);
+    return value.where((item) => item != null).map((item) => item.toString()).toList(growable: false);
   }
 
   static List<PlatformSpec> _platformSpecList(dynamic value) {
@@ -307,8 +264,7 @@ class PluginInfo {
     return const [];
   }
 
-  List<String> get supportedPlatforms =>
-    platformSpecs.map((spec) => spec.platform).toList();
+  List<String> get supportedPlatforms => platformSpecs.map((spec) => spec.platform).toList();
 
   @override
   String toString() {

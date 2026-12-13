@@ -175,7 +175,10 @@ class _PluginSettingsScreenState extends State<PluginSettingsScreen> {
                 _fieldErrors = {};
               }),
             ),
-            if (widget.footer != null) ...[KeyedSubtree(key: ValueKey('footer-$_formGeneration'), child: widget.footer!), const SizedBox(height: PaiSpacing.lg)],
+            if (widget.footer != null) ...[
+              KeyedSubtree(key: ValueKey('footer-$_formGeneration'), child: widget.footer!),
+              const SizedBox(height: PaiSpacing.lg),
+            ],
             if (_message != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: PaiSpacing.md),
@@ -183,14 +186,20 @@ class _PluginSettingsScreenState extends State<PluginSettingsScreen> {
                   key: const Key('settings-message'),
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(_messageIsError ? Icons.error_outline : Icons.check_circle_outline,
-                        size: 18, color: _messageIsError ? scheme.error : scheme.primary),
+                    Icon(
+                      _messageIsError ? Icons.error_outline : Icons.check_circle_outline,
+                      size: 18,
+                      color: _messageIsError ? scheme.error : scheme.primary,
+                    ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(_message!, style: text.bodyMedium?.copyWith(color: _messageIsError ? scheme.error : scheme.primary)),
+                          Text(
+                            _message!,
+                            style: text.bodyMedium?.copyWith(color: _messageIsError ? scheme.error : scheme.primary),
+                          ),
                           if (_remoteOff)
                             Text(
                               'Open Profile on ${widget.deviceName} and turn on "Allow remote plugin install", then try again.',

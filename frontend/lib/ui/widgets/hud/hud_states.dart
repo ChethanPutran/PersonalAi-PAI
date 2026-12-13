@@ -30,15 +30,25 @@ class HudEmptyState extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(color: scheme.primary.withValues(alpha: 0.4)),
-                  boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.18), blurRadius: 24, spreadRadius: -4)],
+                  boxShadow: [
+                    BoxShadow(color: scheme.primary.withValues(alpha: 0.18), blurRadius: 24, spreadRadius: -4),
+                  ],
                 ),
                 child: Icon(icon, size: 30, color: scheme.primary),
               ),
               const SizedBox(height: PaiSpacing.lg),
-              Text(title.toUpperCase(), textAlign: TextAlign.center, style: text.titleMedium?.copyWith(letterSpacing: 2)),
+              Text(
+                title.toUpperCase(),
+                textAlign: TextAlign.center,
+                style: text.titleMedium?.copyWith(letterSpacing: 2),
+              ),
               if (message != null) ...[
                 const SizedBox(height: PaiSpacing.sm),
-                Text(message!, textAlign: TextAlign.center, style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
+                Text(
+                  message!,
+                  textAlign: TextAlign.center,
+                  style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                ),
               ],
               if (action != null) ...[const SizedBox(height: PaiSpacing.lg), action!],
             ],
@@ -51,7 +61,14 @@ class HudEmptyState extends StatelessWidget {
 
 /// Failure state with a Retry action and the technical reason (selectable) underneath.
 class HudErrorState extends StatelessWidget {
-  const HudErrorState({super.key, required this.title, this.message, this.details, this.onRetry, this.retryLabel = 'Retry'});
+  const HudErrorState({
+    super.key,
+    required this.title,
+    this.message,
+    this.details,
+    this.onRetry,
+    this.retryLabel = 'Retry',
+  });
   final String title;
   final String? message;
   final String? details;
@@ -75,15 +92,19 @@ class HudErrorState extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [
-                  Icon(Icons.warning_amber_rounded, color: scheme.error, size: 26),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(title.toUpperCase(), style: text.titleMedium?.copyWith(color: scheme.error, letterSpacing: 1.6))),
-                ]),
-                if (message != null) ...[
-                  const SizedBox(height: PaiSpacing.md),
-                  Text(message!, style: text.bodyMedium),
-                ],
+                Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded, color: scheme.error, size: 26),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        title.toUpperCase(),
+                        style: text.titleMedium?.copyWith(color: scheme.error, letterSpacing: 1.6),
+                      ),
+                    ),
+                  ],
+                ),
+                if (message != null) ...[const SizedBox(height: PaiSpacing.md), Text(message!, style: text.bodyMedium)],
                 if (details != null) ...[
                   const SizedBox(height: PaiSpacing.md),
                   Container(
@@ -97,10 +118,7 @@ class HudErrorState extends StatelessWidget {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxHeight: 132),
                       child: SingleChildScrollView(
-                        child: SelectableText(
-                          details!,
-                          style: PaiText.mono(size: 12, color: scheme.onSurfaceVariant),
-                        ),
+                        child: SelectableText(details!, style: PaiText.mono(size: 12, color: scheme.onSurfaceVariant)),
                       ),
                     ),
                   ),
@@ -109,7 +127,12 @@ class HudErrorState extends StatelessWidget {
                   const SizedBox(height: PaiSpacing.lg),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: GlowButton(label: retryLabel, icon: Icons.refresh, onPressed: onRetry, variant: GlowVariant.outline),
+                    child: GlowButton(
+                      label: retryLabel,
+                      icon: Icons.refresh,
+                      onPressed: onRetry,
+                      variant: GlowVariant.outline,
+                    ),
                   ),
                 ],
               ],
@@ -133,8 +156,7 @@ class HudSkeleton extends StatefulWidget {
 }
 
 class _HudSkeletonState extends State<HudSkeleton> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
 
   @override
   void didChangeDependencies() {

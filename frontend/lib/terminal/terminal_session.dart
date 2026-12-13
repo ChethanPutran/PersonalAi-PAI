@@ -50,12 +50,8 @@ class _TerminalSink implements Sink<String> {
 }
 
 class TerminalSession extends ChangeNotifier {
-  TerminalSession({
-    required this.api,
-    required this.opened,
-    this.connect = connectTerminalSocket,
-    int maxLines = 5000,
-  }) : terminal = Terminal(maxLines: maxLines);
+  TerminalSession({required this.api, required this.opened, this.connect = connectTerminalSocket, int maxLines = 5000})
+    : terminal = Terminal(maxLines: maxLines);
 
   final TerminalApi api;
   final TerminalOpened opened;
@@ -66,7 +62,9 @@ class TerminalSession extends ChangeNotifier {
   String? _endReason;
   TerminalSocket? _socket;
   StreamSubscription<dynamic>? _sub;
-  late final ByteConversionSink _decoder = const Utf8Decoder(allowMalformed: true).startChunkedConversion(_TerminalSink(terminal));
+  late final ByteConversionSink _decoder = const Utf8Decoder(
+    allowMalformed: true,
+  ).startChunkedConversion(_TerminalSink(terminal));
   bool _disposed = false;
 
   TerminalPhase get phase => _phase;
@@ -84,7 +82,11 @@ class TerminalSession extends ChangeNotifier {
     terminal.onResize = (cols, rows, _, _) {
       if (_phase != TerminalPhase.ended) socket.send(jsonEncode({'type': 'resize', 'cols': cols, 'rows': rows}));
     };
-    _sub = socket.stream.listen(_onFrame, onError: (_) => _end('The connection was lost.'), onDone: () => _end('The connection closed.'));
+    _sub = socket.stream.listen(
+      _onFrame,
+      onError: (_) => _end('The connection was lost.'),
+      onDone: () => _end('The connection closed.'),
+    );
   }
 
   void _onFrame(dynamic raw) {
@@ -137,7 +139,7 @@ class TerminalSession extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     unawaited(_sub?.cancel());
-    unawaited(_socket?.close());          // the backend closes the shell when the viewer's socket goes
+    unawaited(_socket?.close()); // the backend closes the shell when the viewer's socket goes
     super.dispose();
   }
 }

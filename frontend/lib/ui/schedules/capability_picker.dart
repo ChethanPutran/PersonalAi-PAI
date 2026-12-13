@@ -22,8 +22,7 @@ class CapabilityPickerField extends StatelessWidget {
   final String? errorText;
   final bool enabled;
 
-  SchedulableCapability? get _selected =>
-      capabilities.where((c) => c.id == selectedId).firstOrNull;
+  SchedulableCapability? get _selected => capabilities.where((c) => c.id == selectedId).firstOrNull;
 
   @override
   Widget build(BuildContext context) {
@@ -36,8 +35,7 @@ class CapabilityPickerField extends StatelessWidget {
         onTap: !enabled
             ? null
             : () async {
-                final picked = await showCapabilityPicker(
-                    context, capabilities: capabilities, selectedId: selectedId);
+                final picked = await showCapabilityPicker(context, capabilities: capabilities, selectedId: selectedId);
                 if (picked != null) onSelected(picked);
               },
         child: InputDecorator(
@@ -50,20 +48,27 @@ class CapabilityPickerField extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 28),
             child: sel == null
                 ? Text('Choose an action…', style: TextStyle(color: context.pai.muted))
-                : Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(sel.id, style: PaiText.mono(size: 13, color: context.pai.strong)),
-                        if (sel.description.isNotEmpty)
-                          Text(sel.description,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.muted)),
-                      ]),
-                    ),
-                    const SizedBox(width: PaiSpacing.sm),
-                    RiskChip(sel.risk),
-                  ]),
+                : Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(sel.id, style: PaiText.mono(size: 13, color: context.pai.strong)),
+                            if (sel.description.isNotEmpty)
+                              Text(
+                                sel.description,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.muted),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: PaiSpacing.sm),
+                      RiskChip(sel.risk),
+                    ],
+                  ),
           ),
         ),
       ),
@@ -105,10 +110,12 @@ class _CapabilityPickerSheetState extends State<CapabilityPickerSheet> {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return widget.capabilities;
     return widget.capabilities
-        .where((c) =>
-            c.id.toLowerCase().contains(q) ||
-            c.description.toLowerCase().contains(q) ||
-            c.group.toLowerCase().contains(q))
+        .where(
+          (c) =>
+              c.id.toLowerCase().contains(q) ||
+              c.description.toLowerCase().contains(q) ||
+              c.group.toLowerCase().contains(q),
+        )
         .toList();
   }
 
@@ -120,38 +127,45 @@ class _CapabilityPickerSheetState extends State<CapabilityPickerSheet> {
       groups.putIfAbsent(c.group, () => []).add(c);
     }
     final text = Theme.of(context).textTheme;
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, 0, PaiSpacing.lg, PaiSpacing.sm),
-        child: HudTextField(
-          label: 'Search actions',
-          icon: Icons.search,
-          autofocus: false,
-          onChanged: (v) => setState(() => _query = v),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, 0, PaiSpacing.lg, PaiSpacing.sm),
+          child: HudTextField(
+            label: 'Search actions',
+            icon: Icons.search,
+            autofocus: false,
+            onChanged: (v) => setState(() => _query = v),
+          ),
         ),
-      ),
-      Expanded(
-        child: items.isEmpty
-            ? const HudEmptyState(
-                icon: Icons.search_off, title: 'No matching actions', message: 'Try a different search.')
-            : ListView(
-                padding: const EdgeInsets.only(bottom: PaiSpacing.xl),
-                children: [
-                  for (final g in groups.entries) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.md, PaiSpacing.lg, 4),
-                      child: Semantics(
-                        header: true,
-                        child: Text(g.key.toUpperCase(),
-                            style: text.labelSmall?.copyWith(color: context.pai.muted, letterSpacing: 1.2)),
+        Expanded(
+          child: items.isEmpty
+              ? const HudEmptyState(
+                  icon: Icons.search_off,
+                  title: 'No matching actions',
+                  message: 'Try a different search.',
+                )
+              : ListView(
+                  padding: const EdgeInsets.only(bottom: PaiSpacing.xl),
+                  children: [
+                    for (final g in groups.entries) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.md, PaiSpacing.lg, 4),
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            g.key.toUpperCase(),
+                            style: text.labelSmall?.copyWith(color: context.pai.muted, letterSpacing: 1.2),
+                          ),
+                        ),
                       ),
-                    ),
-                    for (final c in g.value) _tile(context, c),
+                      for (final c in g.value) _tile(context, c),
+                    ],
                   ],
-                ],
-              ),
-      ),
-    ]);
+                ),
+        ),
+      ],
+    );
   }
 
   Widget _tile(BuildContext context, SchedulableCapability c) {
@@ -163,7 +177,8 @@ class _CapabilityPickerSheetState extends State<CapabilityPickerSheet> {
       button: true,
       enabled: enabled,
       selected: selected,
-      label: '${c.id}. ${c.description}. ${c.risk.label} risk.'
+      label:
+          '${c.id}. ${c.description}. ${c.risk.label} risk.'
           '${enabled ? '' : ' Unavailable: ${c.blockedReason ?? 'cannot be scheduled'}.'}',
       excludeSemantics: true,
       child: InkWell(
@@ -174,28 +189,39 @@ class _CapabilityPickerSheetState extends State<CapabilityPickerSheet> {
             constraints: const BoxConstraints(minHeight: 56),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg, vertical: PaiSpacing.sm),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 2, right: PaiSpacing.md),
-                  child: Icon(enabled ? (selected ? Icons.check_circle : Icons.bolt_outlined) : Icons.lock_outline,
-                      size: 20, color: selected ? context.pai.cyan : muted),
-                ),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(c.id, style: PaiText.mono(size: 13, color: context.pai.strong)),
-                    if (c.description.isNotEmpty)
-                      Text(c.description, style: text.bodySmall?.copyWith(color: muted)),
-                    if (!enabled)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(c.blockedReason ?? 'Cannot be scheduled',
-                            style: text.bodySmall?.copyWith(color: context.pai.amber)),
-                      ),
-                  ]),
-                ),
-                const SizedBox(width: PaiSpacing.sm),
-                RiskChip(c.risk),
-              ]),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, right: PaiSpacing.md),
+                    child: Icon(
+                      enabled ? (selected ? Icons.check_circle : Icons.bolt_outlined) : Icons.lock_outline,
+                      size: 20,
+                      color: selected ? context.pai.cyan : muted,
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(c.id, style: PaiText.mono(size: 13, color: context.pai.strong)),
+                        if (c.description.isNotEmpty)
+                          Text(c.description, style: text.bodySmall?.copyWith(color: muted)),
+                        if (!enabled)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              c.blockedReason ?? 'Cannot be scheduled',
+                              style: text.bodySmall?.copyWith(color: context.pai.amber),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: PaiSpacing.sm),
+                  RiskChip(c.risk),
+                ],
+              ),
             ),
           ),
         ),

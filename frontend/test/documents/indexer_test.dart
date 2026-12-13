@@ -258,12 +258,21 @@ void main() {
     expect(r.outcome, IndexOutcome.noFolders);
     expect(api.server, isEmpty);
     final lonely = DocumentIndexer(
-        api: api, store: indexer.store, deviceId: () => null, allFilesAccess: () async => true, appStorageRoots: () async => []);
+      api: api,
+      store: indexer.store,
+      deviceId: () => null,
+      allFilesAccess: () async => true,
+      appStorageRoots: () async => [],
+    );
     expect((await lonely.run(settings())).outcome, IndexOutcome.offline);
   });
 
   test('IndexSettings reads the plugin config with safe defaults', () {
-    final s = IndexSettings.fromConfig({'indexDocuments': true, 'allowedPaths': ['/a'], 'indexMaxFileMb': 5});
+    final s = IndexSettings.fromConfig({
+      'indexDocuments': true,
+      'allowedPaths': ['/a'],
+      'indexMaxFileMb': 5,
+    });
     expect(s.enabled, isTrue);
     expect(s.allowed, ['/a']);
     expect(s.maxFileMb, 5);

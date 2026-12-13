@@ -36,15 +36,15 @@ class UploadedDoc {
   bool get canStart => status == 'uploaded' || status == 'stopped' || status == 'failed';
 
   factory UploadedDoc.fromJson(Map<String, dynamic> j) => UploadedDoc(
-        id: j['id'].toString(),
-        filename: j['filename']?.toString() ?? 'file',
-        size: (j['size'] as num?)?.toInt() ?? 0,
-        status: j['status']?.toString() ?? 'uploaded',
-        error: j['error']?.toString(),
-        chunks: (j['chunks'] as num?)?.toInt() ?? 0,
-        chunksTotal: (j['chunks_total'] as num?)?.toInt() ?? 0,
-        percent: (j['percent'] as num?)?.toDouble(),
-      );
+    id: j['id'].toString(),
+    filename: j['filename']?.toString() ?? 'file',
+    size: (j['size'] as num?)?.toInt() ?? 0,
+    status: j['status']?.toString() ?? 'uploaded',
+    error: j['error']?.toString(),
+    chunks: (j['chunks'] as num?)?.toInt() ?? 0,
+    chunksTotal: (j['chunks_total'] as num?)?.toInt() ?? 0,
+    percent: (j['percent'] as num?)?.toDouble(),
+  );
 }
 
 /// What the Documents screen needs from the backend (a fake in tests).
@@ -68,14 +68,19 @@ class HttpDocumentUploadsApi implements DocumentUploadsApi {
   Future<List<UploadedDoc>> list() async {
     final raw = _map(await api.get('/documents/uploads'));
     final files = raw['files'];
-    return files is List ? [for (final f in files) if (f is Map) UploadedDoc.fromJson(Map<String, dynamic>.from(f))] : const [];
+    return files is List
+        ? [
+            for (final f in files)
+              if (f is Map) UploadedDoc.fromJson(Map<String, dynamic>.from(f)),
+          ]
+        : const [];
   }
 
   @override
   Future<UploadedDoc> upload(String filename, List<int> bytes) async {
     final req = http.Request('POST', api.urlFor('/documents/uploads').replace(queryParameters: {'filename': filename}))
       ..bodyBytes = bytes;
-    final r = await api.send(req);                       // adds the token and this device's id
+    final r = await api.send(req); // adds the token and this device's id
     if (r.statusCode == 401) {
       api.auth?.handleUnauthorized();
       throw UnauthorizedException();

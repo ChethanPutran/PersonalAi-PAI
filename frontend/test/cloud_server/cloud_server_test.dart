@@ -55,8 +55,14 @@ void main() {
     });
 
     test('error messages use the backend sentence, else something plain', () {
-      expect(cloudServerErrorMessage(ApiException(409, {'detail': {'code': 'server_limit_reached', 'message': 'You already have a cloud server.'}})),
-          'You already have a cloud server.');
+      expect(
+        cloudServerErrorMessage(
+          ApiException(409, {
+            'detail': {'code': 'server_limit_reached', 'message': 'You already have a cloud server.'},
+          }),
+        ),
+        'You already have a cloud server.',
+      );
       expect(cloudServerErrorMessage(ApiException(500, {'detail': 'boom'})), 'boom');
       expect(cloudServerErrorMessage(ApiException(500, null)), 'The server refused (500).');
       expect(cloudServerErrorMessage(StateError('x')), 'Could not reach the server.');
@@ -75,12 +81,16 @@ void main() {
     });
 
     test('refresh loads the server, the form options and the device switches', () async {
-      final api = FakeCloudApi(server: serverJson())..device = {'install': false, 'invoke': true, 'terminal': true, 'logs': false};
+      final api = FakeCloudApi(server: serverJson())
+        ..device = {'install': false, 'invoke': true, 'terminal': true, 'logs': false};
       final c = CloudServerController(api: api);
       await c.refresh();
       expect(c.server!.name, 'Heavy jobs');
       expect(c.options!.defaultPreset, 'medium');
-      expect(c.switches, const CloudSwitches(remoteInstall: false, remoteInvoke: true, terminal: true, logStreaming: false));
+      expect(
+        c.switches,
+        const CloudSwitches(remoteInstall: false, remoteInvoke: true, terminal: true, logStreaming: false),
+      );
       c.dispose();
     });
 
@@ -96,8 +106,13 @@ void main() {
       );
       expect(ok, isTrue);
       expect(api.bodies['POST /servers'], {
-        'name': 'Box', 'preset': 'large', 'idle_timeout_minutes': 60,
-        'allow_remote_install': false, 'allow_remote_invoke': true, 'allow_terminal': true, 'allow_log_streaming': false,
+        'name': 'Box',
+        'preset': 'large',
+        'idle_timeout_minutes': 60,
+        'allow_remote_install': false,
+        'allow_remote_invoke': true,
+        'allow_terminal': true,
+        'allow_log_streaming': false,
       });
       expect(c.server!.status, 'creating');
       expect(c.switches!.terminal, isTrue);
@@ -108,8 +123,13 @@ void main() {
       final api = FakeCloudApi()..failNext = null;
       final c = CloudServerController(api: api);
       await c.refresh();
-      api.failNext = ApiException(409, {'detail': {'code': 'server_limit_reached', 'message': 'You already have a cloud server.'}});
-      expect(await c.create(name: 'b', preset: 'small', idleTimeoutMinutes: 30, switches: const CloudSwitches()), isFalse);
+      api.failNext = ApiException(409, {
+        'detail': {'code': 'server_limit_reached', 'message': 'You already have a cloud server.'},
+      });
+      expect(
+        await c.create(name: 'b', preset: 'small', idleTimeoutMinutes: 30, switches: const CloudSwitches()),
+        isFalse,
+      );
       expect(c.error, 'You already have a cloud server.');
       expect(c.server, isNull);
       c.dispose();
@@ -199,7 +219,9 @@ void main() {
       final c = CloudServerController(api: api);
       await c.refresh();
       expect(await c.logs(), 'hello from the server');
-      api.failNext = ApiException(502, {'detail': {'code': 'provider_error', 'message': 'The provisioner is not reachable.'}});
+      api.failNext = ApiException(502, {
+        'detail': {'code': 'provider_error', 'message': 'The provisioner is not reachable.'},
+      });
       expect(await c.logs(), isNull);
       expect(c.error, 'The provisioner is not reachable.');
       c.dispose();

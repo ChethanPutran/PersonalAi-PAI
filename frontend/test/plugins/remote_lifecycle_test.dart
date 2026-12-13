@@ -8,8 +8,9 @@ class _Rig {
       thisDeviceId: () => deviceId,
       access: () => _access,
       send: (f) async => frames.add(f),
-      reportInstall: ({required pluginId, required version, operationId, required success, error}) async =>
-          reports.add({'kind': 'install', 'plugin': pluginId, 'version': version, 'op': operationId, 'ok': success, 'error': error}),
+      reportInstall: ({required pluginId, required version, operationId, required success, error}) async => reports.add(
+        {'kind': 'install', 'plugin': pluginId, 'version': version, 'op': operationId, 'ok': success, 'error': error},
+      ),
       reportUninstall: ({required pluginId, operationId, required success, error}) async =>
           reports.add({'kind': 'uninstall', 'plugin': pluginId, 'op': operationId, 'ok': success, 'error': error}),
       bindStages: (l) => stageListener = l,
@@ -25,12 +26,12 @@ class _Rig {
 }
 
 Map<String, dynamic> _install({String? by = 'A', String op = 'op1'}) => {
-      'type': 'plugin.install',
-      'plugin_id': 'camera',
-      'version': '1.0.0',
-      'operation_id': op,
-      'requested_by_device': by,
-    };
+  'type': 'plugin.install',
+  'plugin_id': 'camera',
+  'version': '1.0.0',
+  'operation_id': op,
+  'requested_by_device': by,
+};
 
 void main() {
   test('a remote install is refused while the switch is off, and the requester is told why', () async {
@@ -106,7 +107,14 @@ void main() {
     final r = _Rig(access: const RemoteAccess(install: true));
     await r.life.succeeded(_install());
     await r.life.failed(_install(op: 'op3'), 'Permission needed: camera');
-    expect(r.reports[0], {'kind': 'install', 'plugin': 'camera', 'version': '1.0.0', 'op': 'op1', 'ok': true, 'error': null});
+    expect(r.reports[0], {
+      'kind': 'install',
+      'plugin': 'camera',
+      'version': '1.0.0',
+      'op': 'op1',
+      'ok': true,
+      'error': null,
+    });
     expect(r.reports[1]['ok'], isFalse);
     expect(r.reports[1]['op'], 'op3');
     expect(r.reports[1]['error'], 'Permission needed: camera');

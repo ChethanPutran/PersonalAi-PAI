@@ -92,15 +92,21 @@ class _TransfersScreenState extends State<TransfersScreen> {
   }
 
   Widget _heading(BuildContext context, String title) => Padding(
-        padding: const EdgeInsets.fromLTRB(0, PaiSpacing.sm, 0, PaiSpacing.xs),
-        child: Text(title, style: Theme.of(context).textTheme.titleSmall),
-      );
+    padding: const EdgeInsets.fromLTRB(0, PaiSpacing.sm, 0, PaiSpacing.xs),
+    child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+  );
 
   @override
   Widget build(BuildContext context) {
     final all = widget.tracker.transfers;
-    final active = [for (final t in all) if (kActiveTransferStatuses.contains(t['status'])) t];
-    final past = [for (final t in all) if (!kActiveTransferStatuses.contains(t['status'])) t];
+    final active = [
+      for (final t in all)
+        if (kActiveTransferStatuses.contains(t['status'])) t,
+    ];
+    final past = [
+      for (final t in all)
+        if (!kActiveTransferStatuses.contains(t['status'])) t,
+    ];
     final shown = [
       for (final t in past)
         if (switch (_filter) {
@@ -109,79 +115,106 @@ class _TransfersScreenState extends State<TransfersScreen> {
           HistoryFilter.received => transferDirection(t, widget.thisDeviceId) == 'Received',
           HistoryFilter.failed => _failedLike(t['status']?.toString() ?? ''),
         })
-          t
+          t,
     ];
     return HudScaffold(
-      appBar: HudAppBar(title: 'Transfers', actions: [
-        HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: widget.tracker.refresh),
-      ]),
+      appBar: HudAppBar(
+        title: 'Transfers',
+        actions: [HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: widget.tracker.refresh)],
+      ),
       // Lazy: the history can be long, so its cards are built only as they scroll into view.
-      body: CustomScrollView(slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(PaiSpacing.md, PaiSpacing.md, PaiSpacing.md, 0),
-          sliver: SliverList(delegate: SliverChildListDelegate([
-          if (widget.devices != null)
-            SendFileCard(
-              api: widget.tracker.api,
-              devices: widget.devices!,
-              thisDeviceId: widget.thisDeviceId,
-              pickFile: widget.pickFile ??
-                  (widget.policy != null ? () => showAccessibleFilePicker(context, policy: widget.policy!) : browseForFile),
-              policy: widget.policy,
-              onStarted: widget.tracker.refresh,
-            ),
-          if (all.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(PaiSpacing.lg),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.swap_horiz, size: 48, color: context.pai.muted),
-                const SizedBox(height: PaiSpacing.md),
-                Text('No transfers yet', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: PaiSpacing.xs),
-                Text('Send a file above, or ask PAI, e.g. “send model.bin from my server to my phone”.',
-                    textAlign: TextAlign.center, style: TextStyle(color: context.pai.muted)),
+      body: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(PaiSpacing.md, PaiSpacing.md, PaiSpacing.md, 0),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                if (widget.devices != null)
+                  SendFileCard(
+                    api: widget.tracker.api,
+                    devices: widget.devices!,
+                    thisDeviceId: widget.thisDeviceId,
+                    pickFile:
+                        widget.pickFile ??
+                        (widget.policy != null
+                            ? () => showAccessibleFilePicker(context, policy: widget.policy!)
+                            : browseForFile),
+                    policy: widget.policy,
+                    onStarted: widget.tracker.refresh,
+                  ),
+                if (all.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(PaiSpacing.lg),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.swap_horiz, size: 48, color: context.pai.muted),
+                        const SizedBox(height: PaiSpacing.md),
+                        Text('No transfers yet', style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: PaiSpacing.xs),
+                        Text(
+                          'Send a file above, or ask PAI, e.g. “send model.bin from my server to my phone”.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: context.pai.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (active.isNotEmpty) ...[
+                  _heading(context, 'In progress (${active.length})'),
+                  for (final t in active)
+                    TransferCard(
+                      transfer: t,
+                      direction: transferDirection(t, widget.thisDeviceId),
+                      onCancel: () => _cancel(t['id'].toString()),
+                    ),
+                ],
+                if (past.isNotEmpty) ...[
+                  _heading(context, 'History (${past.length})'),
+                  Wrap(
+                    spacing: PaiSpacing.xs,
+                    children: [
+                      for (final f in HistoryFilter.values)
+                        ChoiceChip(
+                          key: Key('history-filter-${f.name}'),
+                          label: Text(switch (f) {
+                            HistoryFilter.all => 'All',
+                            HistoryFilter.sent => 'Sent',
+                            HistoryFilter.received => 'Received',
+                            HistoryFilter.failed => 'Failed',
+                          }),
+                          selected: _filter == f,
+                          onSelected: (_) => setState(() => _filter = f),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: PaiSpacing.sm),
+                  if (shown.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(PaiSpacing.md),
+                      child: Text(
+                        'Nothing matches this filter.',
+                        key: const Key('history-empty'),
+                        style: TextStyle(color: context.pai.muted),
+                      ),
+                    ),
+                ],
               ]),
             ),
-          if (active.isNotEmpty) ...[
-            _heading(context, 'In progress (${active.length})'),
-            for (final t in active)
-              TransferCard(
-                  transfer: t, direction: transferDirection(t, widget.thisDeviceId), onCancel: () => _cancel(t['id'].toString())),
-          ],
-          if (past.isNotEmpty) ...[
-            _heading(context, 'History (${past.length})'),
-            Wrap(spacing: PaiSpacing.xs, children: [
-              for (final f in HistoryFilter.values)
-                ChoiceChip(
-                  key: Key('history-filter-${f.name}'),
-                  label: Text(switch (f) {
-                    HistoryFilter.all => 'All',
-                    HistoryFilter.sent => 'Sent',
-                    HistoryFilter.received => 'Received',
-                    HistoryFilter.failed => 'Failed',
-                  }),
-                  selected: _filter == f,
-                  onSelected: (_) => setState(() => _filter = f),
-                ),
-            ]),
-            const SizedBox(height: PaiSpacing.sm),
-            if (shown.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(PaiSpacing.md),
-                child: Text('Nothing matches this filter.', key: const Key('history-empty'), style: TextStyle(color: context.pai.muted)),
-              ),
-          ],
-        ])),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(PaiSpacing.md, 0, PaiSpacing.md, PaiSpacing.md),
-          sliver: SliverList.builder(
-            itemCount: shown.length,
-            itemBuilder: (_, i) =>
-                TransferCard(transfer: shown[i], direction: transferDirection(shown[i], widget.thisDeviceId), onCancel: () {}),
           ),
-        ),
-      ]),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(PaiSpacing.md, 0, PaiSpacing.md, PaiSpacing.md),
+            sliver: SliverList.builder(
+              itemCount: shown.length,
+              itemBuilder: (_, i) => TransferCard(
+                transfer: shown[i],
+                direction: transferDirection(shown[i], widget.thisDeviceId),
+                onCancel: () {},
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -245,7 +278,9 @@ const String _kOtherFolder = '\u0000other';
 String? destinationProblem(String path) {
   final p = path.trim();
   if (p.isEmpty) return 'Type a folder on the other device.';
-  if (!p.startsWith('/') && p != '~' && !p.startsWith('~/')) return 'Use a full path, like /home/me/Documents or ~/Documents.';
+  if (!p.startsWith('/') && p != '~' && !p.startsWith('~/')) {
+    return 'Use a full path, like /home/me/Documents or ~/Documents.';
+  }
   if (p.split('/').contains('..')) return "The path must not contain '..'.";
   return null;
 }
@@ -266,7 +301,11 @@ Future<FolderAccess> fetchFolderAccess(ApiClient api, DeviceInfo device) async {
     final eff = r is Map ? r['effective'] : null;
     if (eff is! Map) return FolderAccess.unknown;
     List<String> list(Object? v) => v is List ? [for (final e in v) e.toString()] : const [];
-    return FolderAccess(allowed: list(eff['allowedPaths']), denied: list(eff['deniedPaths']), readOnly: eff['readOnly'] == true);
+    return FolderAccess(
+      allowed: list(eff['allowedPaths']),
+      denied: list(eff['deniedPaths']),
+      readOnly: eff['readOnly'] == true,
+    );
   } catch (_) {
     return FolderAccess.unknown;
   }
@@ -285,7 +324,10 @@ class _SendFileCardState extends State<SendFileCard> {
   bool _pull = false;
   final _remoteCtl = TextEditingController();
 
-  DeviceInfo? get _thisDevice => [for (final d in widget.devices()) if (d.id == widget.thisDeviceId) d].firstOrNull;
+  DeviceInfo? get _thisDevice => [
+    for (final d in widget.devices())
+      if (d.id == widget.thisDeviceId) d,
+  ].firstOrNull;
 
   Future<void> _setPull(bool pull) async {
     setState(() {
@@ -328,7 +370,10 @@ class _SendFileCardState extends State<SendFileCard> {
       setState(() => _target = id);
       return;
     }
-    final device = [for (final d in widget.devices()) if (d.id == id) d].firstOrNull;
+    final device = [
+      for (final d in widget.devices())
+        if (d.id == id) d,
+    ].firstOrNull;
     setState(() {
       _target = id;
       _folder = _kDefaultFolder;
@@ -342,10 +387,10 @@ class _SendFileCardState extends State<SendFileCard> {
 
   /// The `dest_path` to send, or null for the destination's default folder.
   String? get _destPath => switch (_folder) {
-        _kDefaultFolder => null,
-        _kOtherFolder => _otherCtl.text.trim(),
-        final f => f,
-      };
+    _kDefaultFolder => null,
+    _kOtherFolder => _otherCtl.text.trim(),
+    final f => f,
+  };
 
   String? get _destProblem => _folder == _kOtherFolder ? destinationProblem(_otherCtl.text) : null;
 
@@ -406,14 +451,21 @@ class _SendFileCardState extends State<SendFileCard> {
       final dest = _destPath;
       final policy = widget.policy;
       if (dest != null && policy != null) {
-        final why = await policy.refusal(dest.startsWith('~') ? '${policy.home}${dest.substring(1)}' : dest, write: true);
+        final why = await policy.refusal(
+          dest.startsWith('~') ? '${policy.home}${dest.substring(1)}' : dest,
+          write: true,
+        );
         if (why != null) {
           if (mounted) setState(() => _error = 'This device cannot save there: $why.');
           return;
         }
       }
-      await widget.api.post('/transfers',
-          {'from_device': source, 'to_device': me, 'path': _remoteCtl.text.trim(), 'dest_path': ?dest});
+      await widget.api.post('/transfers', {
+        'from_device': source,
+        'to_device': me,
+        'path': _remoteCtl.text.trim(),
+        'dest_path': ?dest,
+      });
       if (!mounted) return;
       setState(() {
         _remoteCtl.clear();
@@ -436,11 +488,19 @@ class _SendFileCardState extends State<SendFileCard> {
   /// "Save in" choices: the folders the device allows are selectable; denied ones (and everything, when the Files
   /// plugin there is read-only) are listed locked, with the reason, so it is clear why they cannot be chosen.
   List<DropdownMenuItem<String>> _folderItems() {
-    Widget locked(String text, String why) => Row(children: [
-          Icon(Icons.lock_outline, size: 16, color: context.pai.muted),
-          const SizedBox(width: 8),
-          Expanded(child: Text('$text ($why)', overflow: TextOverflow.ellipsis, style: TextStyle(color: context.pai.muted))),
-        ]);
+    Widget locked(String text, String why) => Row(
+      children: [
+        Icon(Icons.lock_outline, size: 16, color: context.pai.muted),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            '$text ($why)',
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: context.pai.muted),
+          ),
+        ),
+      ],
+    );
     final a = _access;
     return [
       const DropdownMenuItem(value: _kDefaultFolder, child: Text('Default folder (PAI Transfers)')),
@@ -450,135 +510,158 @@ class _SendFileCardState extends State<SendFileCard> {
             : DropdownMenuItem(value: f, child: Text(f)),
       for (final f in a.denied) DropdownMenuItem(value: '\u0000denied:$f', enabled: false, child: locked(f, 'denied')),
       if (a.allowed.isEmpty && !a.readOnly)
-        DropdownMenuItem(value: '\u0000none', enabled: false, child: locked('No folder allowed yet', 'Files plugin settings')),
+        DropdownMenuItem(
+          value: '\u0000none',
+          enabled: false,
+          child: locked('No folder allowed yet', 'Files plugin settings'),
+        ),
       if (!a.readOnly) const DropdownMenuItem(value: _kOtherFolder, child: Text('Another location...')),
     ];
   }
 
   IconData _icon(DeviceInfo d) => switch (d.platform) {
-        'android' || 'ios' => Icons.smartphone,
-        'linux' || 'windows' || 'macos' => Icons.computer,
-        _ => Icons.devices_other,
-      };
+    'android' || 'ios' => Icons.smartphone,
+    'linux' || 'windows' || 'macos' => Icons.computer,
+    _ => Icons.devices_other,
+  };
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final muted = TextStyle(color: context.pai.muted);
-    final others = [for (final d in widget.devices()) if (d.id != widget.thisDeviceId) d];
+    final others = [
+      for (final d in widget.devices())
+        if (d.id != widget.thisDeviceId) d,
+    ];
     final ready = _pull
-        ? _target != null && _remoteCtl.text.trim().isNotEmpty && _remoteProblem == null && !_sending && _destProblem == null
+        ? _target != null &&
+              _remoteCtl.text.trim().isNotEmpty &&
+              _remoteProblem == null &&
+              !_sending &&
+              _destProblem == null
         : _file != null && _target != null && !_sending && _destProblem == null;
     return Card(
       margin: const EdgeInsets.only(bottom: PaiSpacing.md),
       child: Padding(
         padding: const EdgeInsets.all(PaiSpacing.md),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(_pull ? 'Get a file' : 'Send a file', style: text.titleSmall),
-          const SizedBox(height: PaiSpacing.xs),
-          SegmentedButton<bool>(
-            key: const Key('transfer-direction'),
-            segments: const [
-              ButtonSegment(value: false, label: Text('Send'), icon: Icon(Icons.upload_file)),
-              ButtonSegment(value: true, label: Text('Get'), icon: Icon(Icons.download)),
-            ],
-            selected: {_pull},
-            onSelectionChanged: _sending ? null : (v) => _setPull(v.first),
-          ),
-          const SizedBox(height: PaiSpacing.xs),
-          if (_pull)
-            TextField(
-              key: const Key('get-remote-path'),
-              controller: _remoteCtl,
-              enabled: !_sending,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: 'File on the other device',
-                hintText: '/home/me/model.bin or ~/model.bin',
-                helperText: 'The full path of one file. That device refuses places it may not read.',
-                helperMaxLines: 2,
-                errorText: _remoteCtl.text.isEmpty ? null : _remoteProblem,
-              ),
-            )
-          else
-          ListTile(
-            key: const Key('send-browse'),
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.folder_open),
-            title: Text(_file?.name ?? 'Browse for a file'),
-            subtitle: Text(_file == null ? 'From this device' : formatBytes(_file!.size), style: muted),
-            onTap: _sending ? null : _browse,
-          ),
-          const Divider(height: 1),
-          const SizedBox(height: PaiSpacing.xs),
-          Text(_pull ? 'Get it from' : 'Send to', style: text.bodySmall?.copyWith(color: context.pai.muted)),
-          if (others.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: PaiSpacing.sm),
-              child: Text('No other devices yet. Sign in to PAI on another device first.', style: muted),
-            )
-          else
-            RadioGroup<String>(
-              groupValue: _target,
-              onChanged: (v) {
-                if (v != null) _chooseTarget(v);
-              },
-              child: Column(children: [
-                for (final d in others)
-                  RadioListTile<String>(
-                    key: Key('send-to-${d.id}'),
-                    contentPadding: EdgeInsets.zero,
-                    value: d.id,
-                    enabled: d.connected && !_sending,
-                    title: Text(d.name),
-                    subtitle: Text(d.connected ? 'Online' : 'Offline: both devices must be online', style: muted),
-                    secondary: Icon(_icon(d)),
-                  ),
-              ]),
-            ),
-          if (_target != null) ...[
-            const Divider(height: 1),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_pull ? 'Get a file' : 'Send a file', style: text.titleSmall),
             const SizedBox(height: PaiSpacing.xs),
-            Text(_pull ? 'Save in (on this device)' : 'Save in', style: text.bodySmall?.copyWith(color: context.pai.muted)),
-            DropdownButton<String>(
-              key: const Key('send-folder'),
-              isExpanded: true,
-              value: _folder,
-              onChanged: _sending ? null : (v) => setState(() => _folder = v ?? _kDefaultFolder),
-              items: _folderItems(),
+            SegmentedButton<bool>(
+              key: const Key('transfer-direction'),
+              segments: const [
+                ButtonSegment(value: false, label: Text('Send'), icon: Icon(Icons.upload_file)),
+                ButtonSegment(value: true, label: Text('Get'), icon: Icon(Icons.download)),
+              ],
+              selected: {_pull},
+              onSelectionChanged: _sending ? null : (v) => _setPull(v.first),
             ),
-            if (_folder == _kOtherFolder)
+            const SizedBox(height: PaiSpacing.xs),
+            if (_pull)
               TextField(
-                key: const Key('send-folder-other'),
-                controller: _otherCtl,
+                key: const Key('get-remote-path'),
+                controller: _remoteCtl,
                 enabled: !_sending,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  hintText: '/home/me/Documents or ~/Documents',
-                  helperText: 'A folder, or a full file path, on the other device. It refuses places it may not use.',
+                  labelText: 'File on the other device',
+                  hintText: '/home/me/model.bin or ~/model.bin',
+                  helperText: 'The full path of one file. That device refuses places it may not read.',
                   helperMaxLines: 2,
-                  errorText: _otherCtl.text.isEmpty ? null : _destProblem,
+                  errorText: _remoteCtl.text.isEmpty ? null : _remoteProblem,
+                ),
+              )
+            else
+              ListTile(
+                key: const Key('send-browse'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.folder_open),
+                title: Text(_file?.name ?? 'Browse for a file'),
+                subtitle: Text(_file == null ? 'From this device' : formatBytes(_file!.size), style: muted),
+                onTap: _sending ? null : _browse,
+              ),
+            const Divider(height: 1),
+            const SizedBox(height: PaiSpacing.xs),
+            Text(_pull ? 'Get it from' : 'Send to', style: text.bodySmall?.copyWith(color: context.pai.muted)),
+            if (others.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: PaiSpacing.sm),
+                child: Text('No other devices yet. Sign in to PAI on another device first.', style: muted),
+              )
+            else
+              RadioGroup<String>(
+                groupValue: _target,
+                onChanged: (v) {
+                  if (v != null) _chooseTarget(v);
+                },
+                child: Column(
+                  children: [
+                    for (final d in others)
+                      RadioListTile<String>(
+                        key: Key('send-to-${d.id}'),
+                        contentPadding: EdgeInsets.zero,
+                        value: d.id,
+                        enabled: d.connected && !_sending,
+                        title: Text(d.name),
+                        subtitle: Text(d.connected ? 'Online' : 'Offline: both devices must be online', style: muted),
+                        secondary: Icon(_icon(d)),
+                      ),
+                  ],
                 ),
               ),
+            if (_target != null) ...[
+              const Divider(height: 1),
+              const SizedBox(height: PaiSpacing.xs),
+              Text(
+                _pull ? 'Save in (on this device)' : 'Save in',
+                style: text.bodySmall?.copyWith(color: context.pai.muted),
+              ),
+              DropdownButton<String>(
+                key: const Key('send-folder'),
+                isExpanded: true,
+                value: _folder,
+                onChanged: _sending ? null : (v) => setState(() => _folder = v ?? _kDefaultFolder),
+                items: _folderItems(),
+              ),
+              if (_folder == _kOtherFolder)
+                TextField(
+                  key: const Key('send-folder-other'),
+                  controller: _otherCtl,
+                  enabled: !_sending,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: '/home/me/Documents or ~/Documents',
+                    helperText: 'A folder, or a full file path, on the other device. It refuses places it may not use.',
+                    helperMaxLines: 2,
+                    errorText: _otherCtl.text.isEmpty ? null : _destProblem,
+                  ),
+                ),
+            ],
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: PaiSpacing.xs),
+                child: Text(
+                  _error!,
+                  key: const Key('send-error'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            const SizedBox(height: PaiSpacing.sm),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                key: const Key('send-go'),
+                onPressed: ready ? _send : null,
+                icon: _sending
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Icon(_pull ? Icons.download : Icons.send),
+                label: Text(_sending ? 'Starting...' : (_pull ? 'Get' : 'Send')),
+              ),
+            ),
           ],
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: PaiSpacing.xs),
-              child: Text(_error!, key: const Key('send-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ),
-          const SizedBox(height: PaiSpacing.sm),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              key: const Key('send-go'),
-              onPressed: ready ? _send : null,
-              icon: _sending
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Icon(_pull ? Icons.download : Icons.send),
-              label: Text(_sending ? 'Starting...' : (_pull ? 'Get' : 'Send')),
-            ),
-          ),
-        ]),
+        ),
       ),
     );
   }
@@ -631,38 +714,52 @@ class TransferCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: PaiSpacing.sm),
       child: Padding(
         padding: const EdgeInsets.all(PaiSpacing.md),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(
-              child: Text(t['filename']?.toString() ?? 'file',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    t['filename']?.toString() ?? 'file',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleSmall,
+                  ),
+                ),
+                if (size != null) Text(formatBytes(size), style: text.bodySmall?.copyWith(color: context.pai.muted)),
+              ],
             ),
-            if (size != null) Text(formatBytes(size), style: text.bodySmall?.copyWith(color: context.pai.muted)),
-          ]),
-          const SizedBox(height: 2),
-          Text('${direction == null ? '' : '$direction · '}${t['from_name']} → ${t['to_name']}',
-              style: text.bodySmall?.copyWith(color: context.pai.muted)),
-          const SizedBox(height: PaiSpacing.sm),
-          if (active)
-            LinearProgressIndicator(
-              key: const Key('transfer-progress'),
-              value: percent == null ? null : percent / 100,
-              minHeight: 6,
+            const SizedBox(height: 2),
+            Text(
+              '${direction == null ? '' : '$direction · '}${t['from_name']} → ${t['to_name']}',
+              style: text.bodySmall?.copyWith(color: context.pai.muted),
             ),
-          const SizedBox(height: PaiSpacing.xs),
-          Row(children: [
-            Icon(Icons.circle, size: 10, color: color),
-            const SizedBox(width: 6),
-            Text(label, style: text.bodySmall?.copyWith(color: color)),
-            const Spacer(),
-            if (active) TextButton(onPressed: onCancel, child: const Text('Cancel')),
-          ]),
-          if (details.isNotEmpty) Text(details.join(' · '), key: const Key('transfer-details'), style: text.bodySmall),
-          if (status == 'done' && t['saved_as'] != null)
-            Text('Saved as ${t['saved_as']}', style: text.bodySmall?.copyWith(color: context.pai.muted)),
-          if (status == 'failed' && t['error'] != null)
-            Text(t['error'].toString(), style: text.bodySmall?.copyWith(color: scheme.error)),
-        ]),
+            const SizedBox(height: PaiSpacing.sm),
+            if (active)
+              LinearProgressIndicator(
+                key: const Key('transfer-progress'),
+                value: percent == null ? null : percent / 100,
+                minHeight: 6,
+              ),
+            const SizedBox(height: PaiSpacing.xs),
+            Row(
+              children: [
+                Icon(Icons.circle, size: 10, color: color),
+                const SizedBox(width: 6),
+                Text(label, style: text.bodySmall?.copyWith(color: color)),
+                const Spacer(),
+                if (active) TextButton(onPressed: onCancel, child: const Text('Cancel')),
+              ],
+            ),
+            if (details.isNotEmpty)
+              Text(details.join(' · '), key: const Key('transfer-details'), style: text.bodySmall),
+            if (status == 'done' && t['saved_as'] != null)
+              Text('Saved as ${t['saved_as']}', style: text.bodySmall?.copyWith(color: context.pai.muted)),
+            if (status == 'failed' && t['error'] != null)
+              Text(t['error'].toString(), style: text.bodySmall?.copyWith(color: scheme.error)),
+          ],
+        ),
       ),
     );
   }

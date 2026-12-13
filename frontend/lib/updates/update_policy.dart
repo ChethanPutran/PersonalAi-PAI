@@ -111,7 +111,9 @@ UpdateSelection selectUpdate({
   final rejections = <UpdateRejection>[];
   final current = parseVersion(installedVersion);
   if (current == null) {
-    rejections.add(UpdateRejection(installedVersion, 'installed_unknown', 'the installed version is not a valid version'));
+    rejections.add(
+      UpdateRejection(installedVersion, 'installed_unknown', 'the installed version is not a valid version'),
+    );
     return UpdateSelection(null, rejections);
   }
   final knownAll = <String, String?>{...known, component: installedVersion};
@@ -163,8 +165,10 @@ UpdateSelection selectUpdate({
       continue;
     }
     if (code <= installedVersionCode) {
-      reject('version_code_not_higher',
-          'versionCode $code is not greater than the installed $installedVersionCode (Android refuses downgrades)');
+      reject(
+        'version_code_not_higher',
+        'versionCode $code is not greater than the installed $installedVersionCode (Android refuses downgrades)',
+      );
       continue;
     }
     if (release.rollout.percent < 100 &&

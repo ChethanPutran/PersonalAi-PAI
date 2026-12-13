@@ -39,10 +39,10 @@ class BackgroundVoiceSession {
   String _lastHeard = '';
 
   static String phaseOf(VoiceState s) => switch (s) {
-        VoiceState.thinking => 'thinking',
-        VoiceState.speaking => 'speaking',
-        _ => 'listening',
-      };
+    VoiceState.thinking => 'thinking',
+    VoiceState.speaking => 'speaking',
+    _ => 'listening',
+  };
 
   /// Runs until the conversation is over.
   Future<void> run() async {

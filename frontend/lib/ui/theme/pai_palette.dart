@@ -26,11 +26,16 @@ class PaiPalette {
   Color get red => dark ? PaiColors.red : const Color(0xFFB3261E);
 
   /// Monospace style (ids, timestamps, logs) in the muted, faint or strong text colour.
-  TextStyle mono({double size = 12, bool faint = false, bool strong = false, Color? color}) =>
-      PaiText.mono(
-        size: size,
-        color: color ?? (strong ? this.strong : faint ? this.faint : muted),
-      );
+  TextStyle mono({double size = 12, bool faint = false, bool strong = false, Color? color}) => PaiText.mono(
+    size: size,
+    color:
+        color ??
+        (strong
+            ? this.strong
+            : faint
+            ? this.faint
+            : muted),
+  );
 }
 
 extension PaiContext on BuildContext {

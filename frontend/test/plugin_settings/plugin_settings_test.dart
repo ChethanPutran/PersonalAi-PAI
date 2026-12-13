@@ -12,47 +12,48 @@ const _own = '/storage/emulated/0/Android/data/com.example.pai_mobile/files';
 
 /// Shaped like GET /plugins/device/{device}/{plugin}/config for the Android files plugin.
 Map<String, dynamic> filesPayload({Map<String, dynamic>? effective}) => {
-      'schema': {
-        'type': 'object',
-        'properties': {
-          'allowedPaths': {
-            'type': 'array',
-            'title': 'Folders PAI may use',
-            'description': 'PAI can list, read and (unless read-only) change files only inside these folders.',
-            'items': {'type': 'string'},
-            'default': [_own],
-            'maxItems': 3,
-            'x-pai': {
-              'widget': 'paths',
-              'suggestions': [
-                {'label': 'Pictures', 'path': '/storage/emulated/0/Pictures'},
-                {'label': 'Download', 'path': '/storage/emulated/0/Download'},
-              ],
-            },
-          },
-          'deniedPaths': {
-            'type': 'array',
-            'title': 'Folders PAI must never touch',
-            'items': {'type': 'string'},
-            'default': ['/storage/emulated/0/Android/data'],
-            'x-pai': {'widget': 'paths'},
-          },
-          'readOnly': {'type': 'boolean', 'title': 'Read-only', 'description': 'No writing.', 'default': false},
+  'schema': {
+    'type': 'object',
+    'properties': {
+      'allowedPaths': {
+        'type': 'array',
+        'title': 'Folders PAI may use',
+        'description': 'PAI can list, read and (unless read-only) change files only inside these folders.',
+        'items': {'type': 'string'},
+        'default': [_own],
+        'maxItems': 3,
+        'x-pai': {
+          'widget': 'paths',
+          'suggestions': [
+            {'label': 'Pictures', 'path': '/storage/emulated/0/Pictures'},
+            {'label': 'Download', 'path': '/storage/emulated/0/Download'},
+          ],
         },
       },
-      'values': <String, dynamic>{},
-      'defaults': {
+      'deniedPaths': {
+        'type': 'array',
+        'title': 'Folders PAI must never touch',
+        'items': {'type': 'string'},
+        'default': ['/storage/emulated/0/Android/data'],
+        'x-pai': {'widget': 'paths'},
+      },
+      'readOnly': {'type': 'boolean', 'title': 'Read-only', 'description': 'No writing.', 'default': false},
+    },
+  },
+  'values': <String, dynamic>{},
+  'defaults': {
+    'allowedPaths': [_own],
+    'deniedPaths': ['/storage/emulated/0/Android/data'],
+    'readOnly': false,
+  },
+  'effective':
+      effective ??
+      {
         'allowedPaths': [_own],
         'deniedPaths': ['/storage/emulated/0/Android/data'],
         'readOnly': false,
       },
-      'effective': effective ??
-          {
-            'allowedPaths': [_own],
-            'deniedPaths': ['/storage/emulated/0/Android/data'],
-            'readOnly': false,
-          },
-    };
+};
 
 /// The HUD background animates forever, so pumpAndSettle would time out: pump a little instead.
 Future<void> settle(WidgetTester t) async {
@@ -68,7 +69,9 @@ Future<void> tapKey(WidgetTester t, String key) async {
   await t.tap(f);
 }
 
-Widget wrap(Widget child) => MaterialApp(home: Scaffold(body: SingleChildScrollView(child: child)));
+Widget wrap(Widget child) => MaterialApp(
+  home: Scaffold(body: SingleChildScrollView(child: child)),
+);
 
 void main() {
   group('PluginSettings.fromJson', () {
@@ -95,14 +98,23 @@ void main() {
 
   group('server errors', () {
     test('422 gives per-field errors', () {
-      final e = PluginSettingsException.fromApi(ApiException(422, {
-        'detail': {'code': 'invalid_plugin_config', 'errors': {'allowedPaths': 'must be an absolute path'}}
-      }));
+      final e = PluginSettingsException.fromApi(
+        ApiException(422, {
+          'detail': {
+            'code': 'invalid_plugin_config',
+            'errors': {'allowedPaths': 'must be an absolute path'},
+          },
+        }),
+      );
       expect(e.fieldErrors['allowedPaths'], contains('absolute'));
       expect(e.remoteOff, isFalse);
     });
     test('403 says remote install is off', () {
-      final e = PluginSettingsException.fromApi(ApiException(403, {'detail': {'code': 'remote_install_disabled', 'message': 'Remote install is off.'}}));
+      final e = PluginSettingsException.fromApi(
+        ApiException(403, {
+          'detail': {'code': 'remote_install_disabled', 'message': 'Remote install is off.'},
+        }),
+      );
       expect(e.remoteOff, isTrue);
       expect(e.message, 'Remote install is off.');
       expect(PluginSettingsException.fromApi(ApiException(403, {})).message, contains('remote plugin install'));
@@ -133,20 +145,28 @@ void main() {
   });
 
   group('PluginSettingsForm', () {
-    Future<Map<String, dynamic>> pump(WidgetTester t, {Map<String, String> errors = const {}, bool enabled = true}) async {
+    Future<Map<String, dynamic>> pump(
+      WidgetTester t, {
+      Map<String, String> errors = const {},
+      bool enabled = true,
+    }) async {
       final s = PluginSettings.fromJson(filesPayload());
       final latest = <String, dynamic>{};
-      await t.pumpWidget(wrap(PluginSettingsForm(
-        settings: s,
-        initial: s.effective,
-        errors: errors,
-        enabled: enabled,
-        onChanged: (v) {
-          latest
-            ..clear()
-            ..addAll(v);
-        },
-      )));
+      await t.pumpWidget(
+        wrap(
+          PluginSettingsForm(
+            settings: s,
+            initial: s.effective,
+            errors: errors,
+            enabled: enabled,
+            onChanged: (v) {
+              latest
+                ..clear()
+                ..addAll(v);
+            },
+          ),
+        ),
+      );
       return latest;
     }
 
@@ -197,7 +217,7 @@ void main() {
       await t.tap(find.byKey(const Key('paths-add-btn-allowedPaths')));
       await t.pump();
       expect(find.textContaining('starts with /'), findsOneWidget);
-      expect(latest['allowedPaths'], isNull);                       // nothing emitted for a rejected entry
+      expect(latest['allowedPaths'], isNull); // nothing emitted for a rejected entry
 
       await t.enterText(field, '  /storage/emulated/0/Music/  ');
       await t.tap(find.byKey(const Key('paths-add-btn-allowedPaths')));
@@ -242,24 +262,35 @@ void main() {
       required Future<PluginSettings> Function() load,
       required Future<PluginSettings> Function(Map<String, dynamic>) save,
       bool isThis = true,
-    }) =>
-        MaterialApp(
-          home: PluginSettingsScreen(pluginName: 'Files', deviceName: 'Desktop', isThisDevice: isThis, load: load, save: save),
-        );
+    }) => MaterialApp(
+      home: PluginSettingsScreen(
+        pluginName: 'Files',
+        deviceName: 'Desktop',
+        isThisDevice: isThis,
+        load: load,
+        save: save,
+      ),
+    );
 
     testWidgets('loads, saves only the changes and confirms', (t) async {
       Map<String, dynamic>? sent;
-      await t.pumpWidget(screen(
-        load: () async => PluginSettings.fromJson(filesPayload()),
-        save: (c) async {
-          sent = c;
-          return PluginSettings.fromJson(filesPayload(effective: {
-            'allowedPaths': [_own],
-            'deniedPaths': ['/storage/emulated/0/Android/data'],
-            'readOnly': true
-          }));
-        },
-      ));
+      await t.pumpWidget(
+        screen(
+          load: () async => PluginSettings.fromJson(filesPayload()),
+          save: (c) async {
+            sent = c;
+            return PluginSettings.fromJson(
+              filesPayload(
+                effective: {
+                  'allowedPaths': [_own],
+                  'deniedPaths': ['/storage/emulated/0/Android/data'],
+                  'readOnly': true,
+                },
+              ),
+            );
+          },
+        ),
+      );
       await settle(t);
       await tapKey(t, 'setting-switch-readOnly');
       await t.pump();
@@ -271,10 +302,15 @@ void main() {
     });
 
     testWidgets('422 puts the error under the field and keeps the edit', (t) async {
-      await t.pumpWidget(screen(
-        load: () async => PluginSettings.fromJson(filesPayload()),
-        save: (c) async => throw const PluginSettingsException('Some settings need fixing.', fieldErrors: {'allowedPaths': 'is not allowed'}),
-      ));
+      await t.pumpWidget(
+        screen(
+          load: () async => PluginSettings.fromJson(filesPayload()),
+          save: (c) async => throw const PluginSettingsException(
+            'Some settings need fixing.',
+            fieldErrors: {'allowedPaths': 'is not allowed'},
+          ),
+        ),
+      );
       await settle(t);
       await tapKey(t, 'setting-switch-readOnly');
       await t.pump();
@@ -285,11 +321,13 @@ void main() {
     });
 
     testWidgets('403 on another device explains how to turn remote install on', (t) async {
-      await t.pumpWidget(screen(
-        isThis: false,
-        load: () async => PluginSettings.fromJson(filesPayload()),
-        save: (c) async => throw const PluginSettingsException('Remote install is off.', remoteOff: true),
-      ));
+      await t.pumpWidget(
+        screen(
+          isThis: false,
+          load: () async => PluginSettings.fromJson(filesPayload()),
+          save: (c) async => throw const PluginSettingsException('Remote install is off.', remoteOff: true),
+        ),
+      );
       await settle(t);
       expect(find.text('On Desktop'), findsOneWidget);
       await tapKey(t, 'setting-switch-readOnly');
@@ -309,14 +347,16 @@ void main() {
 
     testWidgets('a load failure is shown with a retry', (t) async {
       var calls = 0;
-      await t.pumpWidget(screen(
-        load: () async {
-          calls++;
-          if (calls == 1) throw const PluginSettingsException("Couldn't reach the server.");
-          return PluginSettings.fromJson(filesPayload());
-        },
-        save: (c) async => const PluginSettings(),
-      ));
+      await t.pumpWidget(
+        screen(
+          load: () async {
+            calls++;
+            if (calls == 1) throw const PluginSettingsException("Couldn't reach the server.");
+            return PluginSettings.fromJson(filesPayload());
+          },
+          save: (c) async => const PluginSettings(),
+        ),
+      );
       await settle(t);
       expect(find.textContaining("Couldn't reach"), findsWidgets);
     });
@@ -325,7 +365,9 @@ void main() {
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = const Size(800, 2400);
       addTearDown(t.view.reset);
-      await t.pumpWidget(screen(load: () async => PluginSettings.fromJson(filesPayload()), save: (c) async => const PluginSettings()));
+      await t.pumpWidget(
+        screen(load: () async => PluginSettings.fromJson(filesPayload()), save: (c) async => const PluginSettings()),
+      );
       await settle(t);
       final save = find.byKey(const Key('settings-save'));
       expect(t.widget<GlowButton>(save).onPressed, isNull);
@@ -338,19 +380,27 @@ void main() {
   group('install dialog', () {
     Future<void> open(WidgetTester t, Future<void> Function(Map<String, dynamic>) onInstall) async {
       final s = PluginSettings.fromJson(filesPayload());
-      await t.pumpWidget(MaterialApp(
-        home: Builder(
-          builder: (ctx) => Scaffold(
-            body: Center(
-              child: ElevatedButton(
-                onPressed: () => showPluginInstallDialog(ctx,
-                    pluginName: 'Files', targetName: 'Phone', isThisDevice: false, settings: s, onInstall: onInstall),
-                child: const Text('go'),
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => showPluginInstallDialog(
+                    ctx,
+                    pluginName: 'Files',
+                    targetName: 'Phone',
+                    isThisDevice: false,
+                    settings: s,
+                    onInstall: onInstall,
+                  ),
+                  child: const Text('go'),
+                ),
               ),
             ),
           ),
         ),
-      ));
+      );
       await t.tap(find.text('go'));
       await t.pumpAndSettle();
     }
@@ -371,7 +421,9 @@ void main() {
       Map<String, dynamic>? sent;
       await open(t, (c) async {
         attempts++;
-        if (attempts == 1) throw const PluginSettingsException('Some settings need fixing.', fieldErrors: {'readOnly': 'nope'});
+        if (attempts == 1) {
+          throw const PluginSettingsException('Some settings need fixing.', fieldErrors: {'readOnly': 'nope'});
+        }
         sent = c;
       });
       await tapKey(t, 'setting-switch-readOnly');
@@ -397,20 +449,36 @@ void main() {
   group('AllFilesAccessNotice', () {
     testWidgets('off: explains where to switch it on and opens Android settings', (t) async {
       var opened = false;
-      await t.pumpWidget(MaterialApp(
-        home: Scaffold(body: AllFilesAccessNotice(statusProbe: () async => false, openSettings: () async => opened = true)),
-      ));
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AllFilesAccessNotice(statusProbe: () async => false, openSettings: () async => opened = true),
+          ),
+        ),
+      );
       await t.pumpAndSettle();
       expect(find.textContaining('Special app access > All files access > PAI'), findsOneWidget);
       await t.tap(find.byKey(const Key('open-all-files-access')));
       expect(opened, isTrue);
     });
     testWidgets('on: says so, no button; unknown platform: hidden', (t) async {
-      await t.pumpWidget(MaterialApp(home: Scaffold(body: AllFilesAccessNotice(key: const ValueKey('a'), statusProbe: () async => true))));
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AllFilesAccessNotice(key: const ValueKey('a'), statusProbe: () async => true),
+          ),
+        ),
+      );
       await t.pumpAndSettle();
       expect(find.text('All files access is on'), findsOneWidget);
       expect(find.byKey(const Key('open-all-files-access')), findsNothing);
-      await t.pumpWidget(MaterialApp(home: Scaffold(body: AllFilesAccessNotice(key: const ValueKey('b'), statusProbe: () async => null))));
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AllFilesAccessNotice(key: const ValueKey('b'), statusProbe: () async => null),
+          ),
+        ),
+      );
       await t.pumpAndSettle();
       expect(find.byKey(const Key('all-files-access-notice')), findsNothing);
     });

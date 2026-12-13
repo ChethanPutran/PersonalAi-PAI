@@ -33,10 +33,14 @@ class GlowButton extends StatelessWidget {
     final filled = variant == GlowVariant.primary;
     final fg = !enabled
         ? scheme.onSurfaceVariant.withValues(alpha: 0.6)
-        : filled ? scheme.onPrimary : base;
+        : filled
+        ? scheme.onPrimary
+        : base;
     final bg = !enabled
         ? scheme.surfaceContainerHighest
-        : filled ? base : (variant == GlowVariant.danger ? base.withValues(alpha: 0.08) : Colors.transparent);
+        : filled
+        ? base
+        : (variant == GlowVariant.danger ? base.withValues(alpha: 0.08) : Colors.transparent);
 
     final content = Row(
       mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
@@ -135,7 +139,9 @@ class HudIconButton extends StatelessWidget {
           child: Center(
             child: Material(
               color: filled ? c.withValues(alpha: 0.16) : (active ? c.withValues(alpha: 0.10) : Colors.transparent),
-              shape: CircleBorder(side: BorderSide(color: c.withValues(alpha: enabled ? (active || filled ? 0.8 : 0.35) : 0.15))),
+              shape: CircleBorder(
+                side: BorderSide(color: c.withValues(alpha: enabled ? (active || filled ? 0.8 : 0.35) : 0.15)),
+              ),
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: onPressed,

@@ -64,6 +64,7 @@ class CloudServer {
   final bool deviceOnline;
   final DateTime? lastActiveAt;
   final DateTime? createdAt;
+
   /// Hours the server ran this month, and the monthly limit (null = no limit).
   final double usedHours;
   final double? limitHours;
@@ -78,15 +79,15 @@ class CloudServer {
 
   /// One plain sentence for the card.
   String get statusLabel => switch (status) {
-        'creating' => 'Creating…',
-        'starting' => 'Starting…',
-        'running' => deviceOnline ? 'Running' : 'Running, connecting…',
-        'stopping' => 'Stopping…',
-        'stopped' => statusReason == 'idle' ? 'Stopped (it was idle)' : 'Stopped',
-        'failed' => 'Failed',
-        'destroying' => 'Removing…',
-        _ => status,
-      };
+    'creating' => 'Creating…',
+    'starting' => 'Starting…',
+    'running' => deviceOnline ? 'Running' : 'Running, connecting…',
+    'stopping' => 'Stopping…',
+    'stopped' => statusReason == 'idle' ? 'Stopped (it was idle)' : 'Stopped',
+    'failed' => 'Failed',
+    'destroying' => 'Removing…',
+    _ => status,
+  };
 
   /// Null when [raw] is not a usable server (no id / device): dropped, never guessed at.
   static CloudServer? tryParse(Object? raw) {
@@ -106,8 +107,12 @@ class CloudServer {
       deviceOnline: raw['device_online'] == true,
       lastActiveAt: raw['last_active_at'] is String ? DateTime.tryParse(raw['last_active_at'] as String) : null,
       createdAt: raw['created_at'] is String ? DateTime.tryParse(raw['created_at'] as String) : null,
-      usedHours: raw['usage'] is Map && (raw['usage'] as Map)['used_hours'] is num ? ((raw['usage'] as Map)['used_hours'] as num).toDouble() : 0,
-      limitHours: raw['usage'] is Map && (raw['usage'] as Map)['limit_hours'] is num ? ((raw['usage'] as Map)['limit_hours'] as num).toDouble() : null,
+      usedHours: raw['usage'] is Map && (raw['usage'] as Map)['used_hours'] is num
+          ? ((raw['usage'] as Map)['used_hours'] as num).toDouble()
+          : 0,
+      limitHours: raw['usage'] is Map && (raw['usage'] as Map)['limit_hours'] is num
+          ? ((raw['usage'] as Map)['limit_hours'] as num).toDouble()
+          : null,
     );
   }
 }
@@ -155,7 +160,10 @@ class CloudServerOptions {
 
   /// Auto-stop choices within the server's range (the default always included).
   List<int> get idleChoices {
-    final all = {...const [15, 30, 60, 120, 240, 480, 1440], idleDefault}.where((m) => m >= idleMin && m <= idleMax).toList()..sort();
+    final all = {
+      ...const [15, 30, 60, 120, 240, 480, 1440],
+      idleDefault,
+    }.where((m) => m >= idleMin && m <= idleMax).toList()..sort();
     return all.isEmpty ? [idleDefault] : all;
   }
 }
@@ -182,7 +190,8 @@ class CloudSwitches {
     );
   }
 
-  CloudSwitches copyWith({bool? remoteInstall, bool? remoteInvoke, bool? terminal, bool? logStreaming}) => CloudSwitches(
+  CloudSwitches copyWith({bool? remoteInstall, bool? remoteInvoke, bool? terminal, bool? logStreaming}) =>
+      CloudSwitches(
         remoteInstall: remoteInstall ?? this.remoteInstall,
         remoteInvoke: remoteInvoke ?? this.remoteInvoke,
         terminal: terminal ?? this.terminal,
@@ -190,11 +199,11 @@ class CloudSwitches {
       );
 
   Map<String, bool> toBody() => {
-        'allow_remote_install': remoteInstall,
-        'allow_remote_invoke': remoteInvoke,
-        'allow_terminal': terminal,
-        'allow_log_streaming': logStreaming,
-      };
+    'allow_remote_install': remoteInstall,
+    'allow_remote_invoke': remoteInvoke,
+    'allow_terminal': terminal,
+    'allow_log_streaming': logStreaming,
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -315,28 +324,24 @@ class CloudServerController extends ChangeNotifier {
     required String preset,
     required int idleTimeoutMinutes,
     required CloudSwitches switches,
-  }) =>
-      _act(() async {
-        final r = await api.post('/servers', {
-          'name': name.trim(),
-          'preset': preset,
-          'idle_timeout_minutes': idleTimeoutMinutes,
-          ...switches.toBody(),
-        });
-        _server = CloudServer.tryParse(r is Map ? r['server'] : null) ?? _server;
-        _switches = switches;
-      });
+  }) => _act(() async {
+    final r = await api.post('/servers', {
+      'name': name.trim(),
+      'preset': preset,
+      'idle_timeout_minutes': idleTimeoutMinutes,
+      ...switches.toBody(),
+    });
+    _server = CloudServer.tryParse(r is Map ? r['server'] : null) ?? _server;
+    _switches = switches;
+  });
 
   Future<bool> start() => _act(() async => _take(await api.post('/servers/me/start', {})));
   Future<bool> stop() => _act(() async => _take(await api.post('/servers/me/stop', {})));
   Future<bool> remove() => _act(() async => api.delete('/servers/me'));
 
   Future<bool> update({String? name, int? idleTimeoutMinutes}) => _act(() async {
-        _take(await api.patch('/servers/me', {
-          'name': ?name,
-          'idle_timeout_minutes': ?idleTimeoutMinutes,
-        }));
-      });
+    _take(await api.patch('/servers/me', {'name': ?name, 'idle_timeout_minutes': ?idleTimeoutMinutes}));
+  });
 
   Future<String?> logs({int tail = 100}) async {
     try {

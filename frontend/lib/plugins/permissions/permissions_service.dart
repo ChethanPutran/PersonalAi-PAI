@@ -35,10 +35,10 @@ class PermissionsService {
     DateTime Function()? clock,
     Future<void> Function(Duration)? delay,
     Duration Function(int attempt)? backoff,
-  })  : sessionId = sessionId ?? _newSessionId(),
-        _clock = clock ?? DateTime.now,
-        _delay = delay ?? Future<void>.delayed,
-        _backoff = backoff ?? _defaultBackoff;
+  }) : sessionId = sessionId ?? _newSessionId(),
+       _clock = clock ?? DateTime.now,
+       _delay = delay ?? Future<void>.delayed,
+       _backoff = backoff ?? _defaultBackoff;
 
   static const _tag = '[PermissionsService]';
 
@@ -163,8 +163,10 @@ class PermissionsService {
       return InvokeOutcome.fromJson(data, fallbackCapability: capability);
     } on ApiException catch (e) {
       debugPrint('$_tag invoke($deviceId, $capability) failed: ${e.statusCode} ${e.body}');
-      throw PermissionsException(_detailMessage(e.body) ?? 'The server refused this request.',
-          statusCode: e.statusCode);
+      throw PermissionsException(
+        _detailMessage(e.body) ?? 'The server refused this request.',
+        statusCode: e.statusCode,
+      );
     }
   }
 
@@ -188,7 +190,8 @@ class PermissionsService {
     } on ApiException catch (e) {
       debugPrint('$_tag preflight failed: ${e.statusCode} ${e.body}');
       throw PreflightUnavailable(
-          _detailMessage(e.body) ?? 'The server could not check permissions (HTTP ${e.statusCode}).');
+        _detailMessage(e.body) ?? 'The server could not check permissions (HTTP ${e.statusCode}).',
+      );
     } catch (e) {
       debugPrint('$_tag preflight unreachable: ${e.runtimeType}: $e');
       throw const PreflightUnavailable('The server could not be reached.');

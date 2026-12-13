@@ -29,7 +29,11 @@ void main() {
   });
 
   test('files already read and found empty are not retried until they change', () {
-    final plan = planSync(current: {'/e': a, '/f': const FileMeta(5, 1)}, server: {}, empties: {'/e': a, '/f': const FileMeta(4, 1)});
+    final plan = planSync(
+      current: {'/e': a, '/f': const FileMeta(5, 1)},
+      server: {},
+      empties: {'/e': a, '/f': const FileMeta(4, 1)},
+    );
     expect(plan.toSend, ['/f']);
   });
 }

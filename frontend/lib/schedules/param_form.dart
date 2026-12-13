@@ -11,12 +11,7 @@ sealed class ParamField {
   final String label;
   final String? description;
   final bool required;
-  const ParamField({
-    required this.name,
-    required this.label,
-    this.description,
-    this.required = false,
-  });
+  const ParamField({required this.name, required this.label, this.description, this.required = false});
 
   /// Initial text shown for this field ('' when none).
   String get initialText;
@@ -50,9 +45,12 @@ class TextParam extends ParamField {
   @override
   String? get hint {
     final parts = <String>[
-      if (minLength != null && maxLength != null) '$minLength–$maxLength characters'
-      else if (minLength != null) 'at least $minLength characters'
-      else if (maxLength != null) 'up to $maxLength characters',
+      if (minLength != null && maxLength != null)
+        '$minLength–$maxLength characters'
+      else if (minLength != null)
+        'at least $minLength characters'
+      else if (maxLength != null)
+        'up to $maxLength characters',
       if (pattern != null) 'format: $pattern',
     ];
     return parts.isEmpty ? null : parts.join(' · ');
@@ -229,29 +227,26 @@ class ParamFormSpec {
     if (props == null || (props as Map).isEmpty) {
       // `{"type": "object"}` with free-form keys: nothing to render, but parameters may
       // still be wanted -> raw JSON; an explicit empty `properties` means "takes none".
-      return schema.containsKey('properties')
-          ? const ParamFormSpec([])
-          : ParamFormSpec.wholeObject(schema);
+      return schema.containsKey('properties') ? const ParamFormSpec([]) : ParamFormSpec.wholeObject(schema);
     }
     final requiredNames = (schema['required'] is List)
         ? (schema['required'] as List).map((e) => e.toString()).toSet()
         : <String>{};
     final fields = <ParamField>[
-      for (final e in props.entries)
-        _fieldFor(e.key.toString(), e.value, requiredNames.contains(e.key.toString())),
+      for (final e in props.entries) _fieldFor(e.key.toString(), e.value, requiredNames.contains(e.key.toString())),
     ];
     return ParamFormSpec(fields);
   }
 
   factory ParamFormSpec.wholeObject(Map<String, dynamic> schema) => ParamFormSpec([
-        JsonParam(
-          name: wholeObjectKey,
-          label: 'Parameters',
-          description: schema['description']?.toString(),
-          expectedType: 'object',
-          defaultValue: const <String, Object?>{},
-        ),
-      ], wholeObjectFallback: true);
+    JsonParam(
+      name: wholeObjectKey,
+      label: 'Parameters',
+      description: schema['description']?.toString(),
+      expectedType: 'object',
+      defaultValue: const <String, Object?>{},
+    ),
+  ], wholeObjectFallback: true);
 
   static ParamField _fieldFor(String name, Object? raw, bool required) {
     final label = _humanize(name);
@@ -269,48 +264,81 @@ class ParamFormSpec {
     int? intOf(String k) => p[k] is num ? (p[k] as num).toInt() : null;
 
     if (_complexKeywords.any(p.containsKey) || type is List) {
-      return JsonParam(name: name, label: shownLabel, description: description,
-          required: required, defaultValue: def);
+      return JsonParam(name: name, label: shownLabel, description: description, required: required, defaultValue: def);
     }
     if (p['enum'] is List && (p['enum'] as List).isNotEmpty) {
       final options = (p['enum'] as List).whereType<Object>().toList();
       if (options.every((o) => o is String || o is num)) {
-        return EnumParam(name: name, label: shownLabel, description: description,
-            required: required, options: options, defaultValue: def);
+        return EnumParam(
+          name: name,
+          label: shownLabel,
+          description: description,
+          required: required,
+          options: options,
+          defaultValue: def,
+        );
       }
-      return JsonParam(name: name, label: shownLabel, description: description,
-          required: required, defaultValue: def);
+      return JsonParam(name: name, label: shownLabel, description: description, required: required, defaultValue: def);
     }
     switch (type) {
       case 'string':
         return TextParam(
-          name: name, label: shownLabel, description: description, required: required,
-          minLength: intOf('minLength'), maxLength: intOf('maxLength'),
+          name: name,
+          label: shownLabel,
+          description: description,
+          required: required,
+          minLength: intOf('minLength'),
+          maxLength: intOf('maxLength'),
           pattern: p['pattern']?.toString(),
           defaultValue: def?.toString(),
         );
       case 'integer':
         return NumberParam(
-          name: name, label: shownLabel, description: description, required: required,
-          integer: true, minimum: numOf('minimum'), maximum: numOf('maximum'),
+          name: name,
+          label: shownLabel,
+          description: description,
+          required: required,
+          integer: true,
+          minimum: numOf('minimum'),
+          maximum: numOf('maximum'),
           defaultValue: def is num ? def : null,
         );
       case 'number':
         return NumberParam(
-          name: name, label: shownLabel, description: description, required: required,
-          minimum: numOf('minimum'), maximum: numOf('maximum'),
+          name: name,
+          label: shownLabel,
+          description: description,
+          required: required,
+          minimum: numOf('minimum'),
+          maximum: numOf('maximum'),
           defaultValue: def is num ? def : null,
         );
       case 'boolean':
-        return BoolParam(name: name, label: shownLabel, description: description,
-            required: required, defaultValue: def == true);
+        return BoolParam(
+          name: name,
+          label: shownLabel,
+          description: description,
+          required: required,
+          defaultValue: def == true,
+        );
       case 'array':
       case 'object':
-        return JsonParam(name: name, label: shownLabel, description: description,
-            required: required, defaultValue: def, expectedType: type as String);
+        return JsonParam(
+          name: name,
+          label: shownLabel,
+          description: description,
+          required: required,
+          defaultValue: def,
+          expectedType: type as String,
+        );
       default:
-        return JsonParam(name: name, label: shownLabel, description: description,
-            required: required, defaultValue: def);
+        return JsonParam(
+          name: name,
+          label: shownLabel,
+          description: description,
+          required: required,
+          defaultValue: def,
+        );
     }
   }
 

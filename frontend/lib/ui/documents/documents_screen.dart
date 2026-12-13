@@ -139,7 +139,11 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         content: Text('"${d.filename}" and everything indexed from it will be removed from the server.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep')),
-          FilledButton(key: const Key('confirm-delete'), onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+          FilledButton(
+            key: const Key('confirm-delete'),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
@@ -147,96 +151,121 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   }
 
   String _label(UploadedDoc d) => switch (d.status) {
-        'uploaded' => 'Not indexed',
-        'queued' => 'Waiting to index',
-        'indexing' => 'Indexing',
-        'indexed' => 'Indexed',
-        'stopped' => 'Stopped, partly indexed',
-        'failed' => 'Failed',
-        _ => d.status,
-      };
+    'uploaded' => 'Not indexed',
+    'queued' => 'Waiting to index',
+    'indexing' => 'Indexing',
+    'indexed' => 'Indexed',
+    'stopped' => 'Stopped, partly indexed',
+    'failed' => 'Failed',
+    _ => d.status,
+  };
 
   Color _color(UploadedDoc d, ColorScheme s) => switch (d.status) {
-        'indexed' => Colors.green,
-        'failed' => s.error,
-        'stopped' => Colors.orange,
-        'uploaded' => s.outline,
-        _ => s.primary,
-      };
+    'indexed' => Colors.green,
+    'failed' => s.error,
+    'stopped' => Colors.orange,
+    'uploaded' => s.outline,
+    _ => s.primary,
+  };
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final muted = TextStyle(color: context.pai.muted);
     return HudScaffold(
-      appBar: HudAppBar(title: 'Documents', actions: [
-        HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load),
-      ]),
+      appBar: HudAppBar(
+        title: 'Documents',
+        actions: [HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load)],
+      ),
       // Lazy: only the cards on screen are built, so a few thousand documents scroll as smoothly as ten.
-      body: BackToTop(child: CustomScrollView(slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(PaiSpacing.md, PaiSpacing.md, PaiSpacing.md, 0),
-          sliver: SliverList(delegate: SliverChildListDelegate([
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(PaiSpacing.md),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Upload a file', style: text.titleSmall),
-              const SizedBox(height: 2),
-              Text('PDF, Word (.docx), Excel (.xlsx), text, Markdown, CSV, JSON. Up to 25 MB. PAI searches indexed files when you ask about them.',
-                  style: text.bodySmall?.copyWith(color: context.pai.muted)),
-              CheckboxListTile(
-                key: const Key('index-after-upload'),
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: _indexAfter,
-                onChanged: _uploading ? null : (v) => setState(() => _indexAfter = v ?? true),
-                title: const Text('Start indexing after upload'),
+      body: BackToTop(
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(PaiSpacing.md, PaiSpacing.md, PaiSpacing.md, 0),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate([
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(PaiSpacing.md),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Upload a file', style: text.titleSmall),
+                          const SizedBox(height: 2),
+                          Text(
+                            'PDF, Word (.docx), Excel (.xlsx), text, Markdown, CSV, JSON. Up to 25 MB. PAI searches indexed files when you ask about them.',
+                            style: text.bodySmall?.copyWith(color: context.pai.muted),
+                          ),
+                          CheckboxListTile(
+                            key: const Key('index-after-upload'),
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            value: _indexAfter,
+                            onChanged: _uploading ? null : (v) => setState(() => _indexAfter = v ?? true),
+                            title: const Text('Start indexing after upload'),
+                          ),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: FilledButton.icon(
+                              key: const Key('upload-file'),
+                              onPressed: _uploading ? null : _upload,
+                              icon: _uploading
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.upload_file),
+                              label: Text(_uploading ? 'Uploading...' : 'Choose file'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
+                      child: Text(
+                        _error!,
+                        key: const Key('docs-error'),
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    ),
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.all(PaiSpacing.lg),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_docs.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(PaiSpacing.lg),
+                      child: Column(
+                        children: [
+                          Icon(Icons.description_outlined, size: 48, color: context.pai.muted),
+                          const SizedBox(height: PaiSpacing.md),
+                          Text('No documents yet', style: text.titleMedium),
+                          const SizedBox(height: PaiSpacing.xs),
+                          Text('Upload a file above to make it searchable.', textAlign: TextAlign.center, style: muted),
+                        ],
+                      ),
+                    ),
+                ]),
               ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.icon(
-                  key: const Key('upload-file'),
-                  onPressed: _uploading ? null : _upload,
-                  icon: _uploading
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.upload_file),
-                  label: Text(_uploading ? 'Uploading...' : 'Choose file'),
+            ),
+            if (!_loading && _docs.isNotEmpty)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(PaiSpacing.md, 0, PaiSpacing.md, PaiSpacing.md),
+                sliver: SliverList.builder(
+                  itemCount: _docs.length,
+                  itemBuilder: (_, i) => _card(_docs[i], text, muted),
                 ),
               ),
-            ]),
-          ),
+          ],
         ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
-            child: Text(_error!, key: const Key('docs-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          ),
-        if (_loading)
-          const Padding(padding: EdgeInsets.all(PaiSpacing.lg), child: Center(child: CircularProgressIndicator()))
-        else if (_docs.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(PaiSpacing.lg),
-            child: Column(children: [
-              Icon(Icons.description_outlined, size: 48, color: context.pai.muted),
-              const SizedBox(height: PaiSpacing.md),
-              Text('No documents yet', style: text.titleMedium),
-              const SizedBox(height: PaiSpacing.xs),
-              Text('Upload a file above to make it searchable.', textAlign: TextAlign.center, style: muted),
-            ]),
-          )
-      ])),
-        ),
-        if (!_loading && _docs.isNotEmpty)
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(PaiSpacing.md, 0, PaiSpacing.md, PaiSpacing.md),
-            sliver: SliverList.builder(
-              itemCount: _docs.length,
-              itemBuilder: (_, i) => _card(_docs[i], text, muted),
-            ),
-          ),
-      ])),
+      ),
     );
   }
 
@@ -254,72 +283,88 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       margin: const EdgeInsets.only(bottom: PaiSpacing.sm),
       child: Padding(
         padding: const EdgeInsets.all(PaiSpacing.md),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Icon(Icons.description_outlined, size: 20),
-            const SizedBox(width: PaiSpacing.sm),
-            Expanded(child: Text(d.filename, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall)),
-          ]),
-          const SizedBox(height: 2),
-          Row(children: [
-            Icon(Icons.circle, size: 10, color: color),
-            const SizedBox(width: 6),
-            Text(_label(d), style: text.bodySmall?.copyWith(color: color)),
-            const SizedBox(width: PaiSpacing.sm),
-            Expanded(child: Text(detail, style: text.bodySmall?.copyWith(color: context.pai.muted))),
-          ]),
-          if (d.active) ...[
-            const SizedBox(height: PaiSpacing.sm),
-            LinearProgressIndicator(
-              key: Key('progress-${d.id}'),
-              value: d.percent == null || d.percent == 0 ? null : d.percent! / 100,
-              minHeight: 6,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.description_outlined, size: 20),
+                const SizedBox(width: PaiSpacing.sm),
+                Expanded(
+                  child: Text(d.filename, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall),
+                ),
+              ],
             ),
-          ],
-          if (d.error != null && d.status != 'indexed')
-            Padding(
-              padding: const EdgeInsets.only(top: PaiSpacing.xs),
-              child: Text(d.error!, style: text.bodySmall?.copyWith(color: scheme.error)),
+            const SizedBox(height: 2),
+            Row(
+              children: [
+                Icon(Icons.circle, size: 10, color: color),
+                const SizedBox(width: 6),
+                Text(_label(d), style: text.bodySmall?.copyWith(color: color)),
+                const SizedBox(width: PaiSpacing.sm),
+                Expanded(
+                  child: Text(detail, style: text.bodySmall?.copyWith(color: context.pai.muted)),
+                ),
+              ],
             ),
-          const SizedBox(height: PaiSpacing.xs),
-          Wrap(spacing: PaiSpacing.xs, children: [
-            if (d.canStart)
-              TextButton.icon(
-                key: Key('start-${d.id}'),
-                onPressed: busy ? null : () => _run(d, () => widget.api.start(d.id), 'Could not start indexing'),
-                icon: const Icon(Icons.play_arrow, size: 18),
-                label: Text(d.status == 'uploaded' ? 'Index' : 'Index again'),
-              ),
             if (d.active) ...[
-              TextButton.icon(
-                key: Key('stop-${d.id}'),
-                onPressed: busy ? null : () => _run(d, () => widget.api.stop(d.id), 'Could not stop indexing'),
-                icon: const Icon(Icons.stop, size: 18),
-                label: const Text('Stop'),
-              ),
-              TextButton.icon(
-                key: Key('cancel-${d.id}'),
-                onPressed: busy ? null : () => _run(d, () => widget.api.cancel(d.id), 'Could not cancel indexing'),
-                icon: const Icon(Icons.close, size: 18),
-                label: const Text('Cancel'),
+              const SizedBox(height: PaiSpacing.sm),
+              LinearProgressIndicator(
+                key: Key('progress-${d.id}'),
+                value: d.percent == null || d.percent == 0 ? null : d.percent! / 100,
+                minHeight: 6,
               ),
             ],
-            if (d.hasIndex)
-              TextButton.icon(
-                key: Key('unindex-${d.id}'),
-                onPressed: busy ? null : () => _run(d, () => widget.api.unindex(d.id), 'Could not remove it from the index'),
-                icon: const Icon(Icons.layers_clear_outlined, size: 18),
-                label: const Text('Remove from index'),
+            if (d.error != null && d.status != 'indexed')
+              Padding(
+                padding: const EdgeInsets.only(top: PaiSpacing.xs),
+                child: Text(d.error!, style: text.bodySmall?.copyWith(color: scheme.error)),
               ),
-            TextButton.icon(
-              key: Key('delete-${d.id}'),
-              onPressed: busy ? null : () => _delete(d),
-              style: TextButton.styleFrom(foregroundColor: scheme.error),
-              icon: const Icon(Icons.delete_outline, size: 18),
-              label: const Text('Delete'),
+            const SizedBox(height: PaiSpacing.xs),
+            Wrap(
+              spacing: PaiSpacing.xs,
+              children: [
+                if (d.canStart)
+                  TextButton.icon(
+                    key: Key('start-${d.id}'),
+                    onPressed: busy ? null : () => _run(d, () => widget.api.start(d.id), 'Could not start indexing'),
+                    icon: const Icon(Icons.play_arrow, size: 18),
+                    label: Text(d.status == 'uploaded' ? 'Index' : 'Index again'),
+                  ),
+                if (d.active) ...[
+                  TextButton.icon(
+                    key: Key('stop-${d.id}'),
+                    onPressed: busy ? null : () => _run(d, () => widget.api.stop(d.id), 'Could not stop indexing'),
+                    icon: const Icon(Icons.stop, size: 18),
+                    label: const Text('Stop'),
+                  ),
+                  TextButton.icon(
+                    key: Key('cancel-${d.id}'),
+                    onPressed: busy ? null : () => _run(d, () => widget.api.cancel(d.id), 'Could not cancel indexing'),
+                    icon: const Icon(Icons.close, size: 18),
+                    label: const Text('Cancel'),
+                  ),
+                ],
+                if (d.hasIndex)
+                  TextButton.icon(
+                    key: Key('unindex-${d.id}'),
+                    onPressed: busy
+                        ? null
+                        : () => _run(d, () => widget.api.unindex(d.id), 'Could not remove it from the index'),
+                    icon: const Icon(Icons.layers_clear_outlined, size: 18),
+                    label: const Text('Remove from index'),
+                  ),
+                TextButton.icon(
+                  key: Key('delete-${d.id}'),
+                  onPressed: busy ? null : () => _delete(d),
+                  style: TextButton.styleFrom(foregroundColor: scheme.error),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Delete'),
+                ),
+              ],
             ),
-          ]),
-        ]),
+          ],
+        ),
       ),
     );
   }

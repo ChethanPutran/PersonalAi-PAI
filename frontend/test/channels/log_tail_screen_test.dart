@@ -23,8 +23,13 @@ class Env {
     return s;
   }
 
-  ChannelSession session([String id = 'chn_0000000000000001']) =>
-      ChannelSession(api: api, channelId: id, connect: connect, notifyEvery: Duration.zero, backoff: const [Duration(milliseconds: 1)]);
+  ChannelSession session([String id = 'chn_0000000000000001']) => ChannelSession(
+    api: api,
+    channelId: id,
+    connect: connect,
+    notifyEvery: Duration.zero,
+    backoff: const [Duration(milliseconds: 1)],
+  );
 }
 
 Future<void> settle(WidgetTester t) async {
@@ -33,16 +38,40 @@ Future<void> settle(WidgetTester t) async {
   }
 }
 
-Future<void> open(WidgetTester t, Env env, {ChannelSession? session, Future<ChannelSession> Function()? restart}) async {
-  await t.pumpWidget(MaterialApp(
+Future<void> open(
+  WidgetTester t,
+  Env env, {
+  ChannelSession? session,
+  Future<ChannelSession> Function()? restart,
+}) async {
+  await t.pumpWidget(
+    MaterialApp(
       theme: ThemeData.dark(),
-      home: LogTailScreen(api: env.api, session: session ?? env.session(), title: 'train.log', restart: restart, connect: env.connect)));
+      home: LogTailScreen(
+        api: env.api,
+        session: session ?? env.session(),
+        title: 'train.log',
+        restart: restart,
+        connect: env.connect,
+      ),
+    ),
+  );
   await settle(t);
 }
 
 DeviceInfo dev(String id, String name) => DeviceInfo(
-    id: id, name: name, appVersion: '1', runtimeVersion: '1', platform: 'linux', osVersion: '1', architecture: 'x86_64',
-    deviceType: 'server', status: 'online', capabilities: const [], metadata: const {});
+  id: id,
+  name: name,
+  appVersion: '1',
+  runtimeVersion: '1',
+  platform: 'linux',
+  osVersion: '1',
+  architecture: 'x86_64',
+  deviceType: 'server',
+  status: 'online',
+  capabilities: const [],
+  metadata: const {},
+);
 
 void main() {
   testWidgets('shows the live indicator, the lines, and the masking note', (tester) async {
@@ -67,7 +96,7 @@ void main() {
     env.sock.send({'type': 'gap', 'from_seq': 5, 'to_seq': 7});
     await settle(tester);
     expect(find.byKey(const Key('banner-dropped')), findsOneWidget);
-    expect(find.textContaining('10 lines were skipped'), findsOneWidget);       // 7 by the device + 3 in the gap
+    expect(find.textContaining('10 lines were skipped'), findsOneWidget); // 7 by the device + 3 in the gap
     expect(find.byKey(const Key('banner-rotated')), findsOneWidget);
   });
 
@@ -109,40 +138,59 @@ void main() {
     expect(env.api.stopped, ['chn_0000000000000001']);
     expect(find.text('ENDED'), findsOneWidget);
     expect(find.byKey(const Key('banner-ended')), findsOneWidget);
-    expect(find.byKey(const Key('start-again')), findsNothing);               // you stopped it: nothing to start again
+    expect(find.byKey(const Key('start-again')), findsNothing); // you stopped it: nothing to start again
   });
 
-  testWidgets('when the server restarted the stream ends with Start again, which re-creates it and shows the new lines', (tester) async {
-    final env = Env();
-    var made = 0;
-    await open(tester, env, restart: () async {
-      made++;
-      return env.session('chn_0000000000000002');
-    });
-    env.sock.send(hello());
-    env.sock.send(data(1, ['old line']));
-    env.sock.send({'type': 'closed', 'reason': 'server_restarted', 'message': 'the server restarted; start the log again'});
-    await settle(tester);
-    expect(find.text('ENDED'), findsOneWidget);
-    expect(find.textContaining('the server restarted; start the log again'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('start-again')));
-    await settle(tester);
-    expect(made, 1);
-    expect(env.sockets.length, 2);
-    expect(env.sock.uri.path, endsWith('/channels/chn_0000000000000002/stream'));
-    env.sock.send(hello());
-    env.sock.send(data(1, ['new line']));
-    await settle(tester);
-    expect(find.text('LIVE'), findsOneWidget);
-    expect(find.text('new line'), findsOneWidget);
-    expect(find.text('old line'), findsNothing);
-  });
+  testWidgets(
+    'when the server restarted the stream ends with Start again, which re-creates it and shows the new lines',
+    (tester) async {
+      final env = Env();
+      var made = 0;
+      await open(
+        tester,
+        env,
+        restart: () async {
+          made++;
+          return env.session('chn_0000000000000002');
+        },
+      );
+      env.sock.send(hello());
+      env.sock.send(data(1, ['old line']));
+      env.sock.send({
+        'type': 'closed',
+        'reason': 'server_restarted',
+        'message': 'the server restarted; start the log again',
+      });
+      await settle(tester);
+      expect(find.text('ENDED'), findsOneWidget);
+      expect(find.textContaining('the server restarted; start the log again'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('start-again')));
+      await settle(tester);
+      expect(made, 1);
+      expect(env.sockets.length, 2);
+      expect(env.sock.uri.path, endsWith('/channels/chn_0000000000000002/stream'));
+      env.sock.send(hello());
+      env.sock.send(data(1, ['new line']));
+      await settle(tester);
+      expect(find.text('LIVE'), findsOneWidget);
+      expect(find.text('new line'), findsOneWidget);
+      expect(find.text('old line'), findsNothing);
+    },
+  );
 
   testWidgets('Start again that is refused shows the plain reason and stays ended', (tester) async {
     final env = Env();
-    await open(tester, env, restart: () async => throw ChannelRefusal('Work laptop is offline: a live log needs the device to be online'));
+    await open(
+      tester,
+      env,
+      restart: () async => throw ChannelRefusal('Work laptop is offline: a live log needs the device to be online'),
+    );
     env.sock.send(hello());
-    env.sock.send({'type': 'closed', 'reason': 'expired', 'message': 'this log session ran out of time; start it again to continue'});
+    env.sock.send({
+      'type': 'closed',
+      'reason': 'expired',
+      'message': 'this log session ran out of time; start it again to continue',
+    });
     await settle(tester);
     await tester.tap(find.byKey(const Key('start-again')));
     await settle(tester);
@@ -203,7 +251,7 @@ void main() {
     expect(env.sock.closed, isFalse);
     final built = find.byType(Text).evaluate().length;
     expect(built, lessThan(120));
-    expect(find.text('row 2999'), findsOneWidget);                              // following: the newest line is in view
+    expect(find.text('row 2999'), findsOneWidget); // following: the newest line is in view
   });
 
   testWidgets('wrap can be turned off: long lines become one ellipsised row', (tester) async {
@@ -233,13 +281,20 @@ void main() {
   // ------------------------------------------------------------ the start dialog
   Future<void> openDialog(WidgetTester t, Env env, {List<DeviceInfo>? devices}) async {
     final ds = devices ?? [dev('srv', 'GPU server'), dev('me', 'Laptop')];
-    await t.pumpWidget(MaterialApp(
+    await t.pumpWidget(
+      MaterialApp(
         theme: ThemeData.dark(),
         home: Scaffold(
-            body: Builder(
-                builder: (c) => TextButton(
-                    onPressed: () => openLiveLog(c, api: env.api, devices: () => ds, thisDeviceId: 'me', connect: env.connect),
-                    child: const Text('open'))))));
+          body: Builder(
+            builder: (c) => TextButton(
+              onPressed: () =>
+                  openLiveLog(c, api: env.api, devices: () => ds, thisDeviceId: 'me', connect: env.connect),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
     await t.tap(find.text('open'));
     await settle(t);
   }
@@ -265,25 +320,28 @@ void main() {
     expect(env.api.created, isEmpty);
   });
 
-  testWidgets('Start creates the channel with the chosen device, file, mode and extra patterns, then opens the viewer', (tester) async {
-    final env = Env();
-    await openDialog(tester, env);
-    await tester.enterText(find.byKey(const Key('log-path')), '/home/me/runs/train.log');
-    await tester.enterText(find.byKey(const Key('log-lines')), '50');
-    await tester.enterText(find.byKey(const Key('log-extra')), 'customer=\\w+\n\n  token-\\d+  \n');
-    await tester.tap(find.byKey(const Key('log-start')));
-    await settle(tester);
-    expect(env.api.created.single.deviceId, 'me');
-    expect(env.api.created.single.params, {
-      'path': '/home/me/runs/train.log',
-      'follow': true,
-      'backlog_lines': 50,
-      'redact_extra': ['customer=\\w+', 'token-\\d+'],
-    });
-    expect(find.byType(LogTailScreen), findsOneWidget);
-    expect(find.text('TRAIN.LOG'), findsOneWidget);                              // the app bar upper-cases titles
-    expect(env.sock.uri.queryParameters['ticket'], 'ticket-1');
-  });
+  testWidgets(
+    'Start creates the channel with the chosen device, file, mode and extra patterns, then opens the viewer',
+    (tester) async {
+      final env = Env();
+      await openDialog(tester, env);
+      await tester.enterText(find.byKey(const Key('log-path')), '/home/me/runs/train.log');
+      await tester.enterText(find.byKey(const Key('log-lines')), '50');
+      await tester.enterText(find.byKey(const Key('log-extra')), 'customer=\\w+\n\n  token-\\d+  \n');
+      await tester.tap(find.byKey(const Key('log-start')));
+      await settle(tester);
+      expect(env.api.created.single.deviceId, 'me');
+      expect(env.api.created.single.params, {
+        'path': '/home/me/runs/train.log',
+        'follow': true,
+        'backlog_lines': 50,
+        'redact_extra': ['customer=\\w+', 'token-\\d+'],
+      });
+      expect(find.byType(LogTailScreen), findsOneWidget);
+      expect(find.text('TRAIN.LOG'), findsOneWidget); // the app bar upper-cases titles
+      expect(env.sock.uri.queryParameters['ticket'], 'ticket-1');
+    },
+  );
 
   testWidgets('the Last lines mode asks for a snapshot (follow: false)', (tester) async {
     final env = Env();
@@ -299,7 +357,10 @@ void main() {
 
   testWidgets('a refusal is shown in the server\'s plain words and no viewer opens', (tester) async {
     final env = Env();
-    env.api.createError = ApiException(409, {'detail': 'GPU server does not have the Files plugin: reading a file needs it. Install and enable it there first (Plugins > Files).'});
+    env.api.createError = ApiException(409, {
+      'detail':
+          'GPU server does not have the Files plugin: reading a file needs it. Install and enable it there first (Plugins > Files).',
+    });
     await openDialog(tester, env);
     await tester.enterText(find.byKey(const Key('log-path')), '/home/me/train.log');
     await tester.tap(find.byKey(const Key('log-start')));
@@ -312,7 +373,9 @@ void main() {
 
   testWidgets('"log streaming is turned off" offers to turn it on, then starts', (tester) async {
     final env = Env();
-    env.api.createError = ApiException(409, {'detail': "log streaming is turned off on Laptop; turn it on in that device's settings"});
+    env.api.createError = ApiException(409, {
+      'detail': "log streaming is turned off on Laptop; turn it on in that device's settings",
+    });
     await openDialog(tester, env);
     await tester.enterText(find.byKey(const Key('log-path')), '/home/me/train.log');
     await tester.tap(find.byKey(const Key('log-start')));
@@ -366,7 +429,10 @@ void main() {
     expect(u.path, '/api/v1/channels/chn_0123456789abcdef/stream');
     expect(u.queryParameters, {'ticket': 'TICKET', 'from_seq': '7'});
     expect(describeStreamUri(u).contains('TICKET'), isFalse);
-    expect(HttpChannelApi(ApiClient(baseUrl: 'http://10.0.0.5:8000', apiPrefix: '/api/v1')).streamUri('c', 't', 0).scheme, 'ws');
+    expect(
+      HttpChannelApi(ApiClient(baseUrl: 'http://10.0.0.5:8000', apiPrefix: '/api/v1')).streamUri('c', 't', 0).scheme,
+      'ws',
+    );
   });
 
   test('create sends sink_supports so the server can refuse a kind the app cannot show', () async {
@@ -382,7 +448,9 @@ void main() {
       final env = Env();
       await open(tester, env);
       env.sock.send(hello());
-      env.sock.send(data(1, ['INFO starting', 'step 1 loss=2.1', 'WARNING slow disk', 'step 2 loss=1.9', 'ERROR boom']));
+      env.sock.send(
+        data(1, ['INFO starting', 'step 1 loss=2.1', 'WARNING slow disk', 'step 2 loss=1.9', 'ERROR boom']),
+      );
       await settle(tester);
       return env;
     }
@@ -496,5 +564,4 @@ class _Recorder extends ApiClient {
     posts.add(body);
     return {'id': 'chn_0000000000000009'};
   }
-
 }

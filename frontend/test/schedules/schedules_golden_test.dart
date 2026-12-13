@@ -25,18 +25,18 @@ void main() {
   tearDown(() => HudBackground.debugFlat = false);
 
   Widget editor(FakeSchedulesApi api, {Schedule? existing}) => Scaffold(
-        body: SafeArea(
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ScheduleEditorSheet(
-              service: api,
-              profileService: FakeProfileService(),
-              currentDeviceId: 'pixel-8',
-              existing: existing,
-            ),
-          ),
+    body: SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ScheduleEditorSheet(
+          service: api,
+          profileService: FakeProfileService(),
+          currentDeviceId: 'pixel-8',
+          existing: existing,
         ),
-      );
+      ),
+    ),
+  );
 
   testWidgets('editor: plugin action with generated form and the approval notice', (t) async {
     final api = FakeSchedulesApi();
@@ -94,24 +94,44 @@ void main() {
   testWidgets('list: reminders and plugin actions in every approval state', (t) async {
     final items = [
       makeSchedule(
-        id: 'a', title: 'Call Mom', capability: kReminderCapability, requiresConsent: false,
-        risk: ScheduleRisk.low, device: null, kind: 'one_shot', cron: null,
-        fireAt: DateTime(2026, 11, 24, 18, 30), nextFireAt: DateTime(2026, 11, 24, 18, 30),
+        id: 'a',
+        title: 'Call Mom',
+        capability: kReminderCapability,
+        requiresConsent: false,
+        risk: ScheduleRisk.low,
+        device: null,
+        kind: 'one_shot',
+        cron: null,
+        fireAt: DateTime(2026, 11, 24, 18, 30),
+        nextFireAt: DateTime(2026, 11, 24, 18, 30),
         parameters: const {},
       ),
       makeSchedule(
-        id: 'b', title: 'Morning photo', consent: approvedUntil(DateTime(2026, 12, 20)),
-        lastRunStatus: LastRunStatus.ok, lastRunAt: DateTime(2026, 11, 23, 9),
+        id: 'b',
+        title: 'Morning photo',
+        consent: approvedUntil(DateTime(2026, 12, 20)),
+        lastRunStatus: LastRunStatus.ok,
+        lastRunAt: DateTime(2026, 11, 23, 9),
       ),
       makeSchedule(
-        id: 'c', title: 'Read server log', capability: 'files.read', device: 'desk-linux',
-        risk: ScheduleRisk.high, parameters: const {'path': '/var/log/syslog'},
-        lastRunStatus: LastRunStatus.skippedNoConsent, lastRunAt: DateTime(2026, 11, 23, 9),
+        id: 'c',
+        title: 'Read server log',
+        capability: 'files.read',
+        device: 'desk-linux',
+        risk: ScheduleRisk.high,
+        parameters: const {'path': '/var/log/syslog'},
+        lastRunStatus: LastRunStatus.skippedNoConsent,
+        lastRunAt: DateTime(2026, 11, 23, 9),
       ),
       makeSchedule(
-        id: 'd', title: 'Hourly snapshot', kind: 'interval', cron: null, interval: 3600,
+        id: 'd',
+        title: 'Hourly snapshot',
+        kind: 'interval',
+        cron: null,
+        interval: 3600,
         consent: approvedUntil(DateTime(2026, 11, 25)),
-        lastRunStatus: LastRunStatus.failed, lastRunAt: DateTime(2026, 11, 23, 11),
+        lastRunStatus: LastRunStatus.failed,
+        lastRunAt: DateTime(2026, 11, 23, 11),
         lastRunError: 'Device pixel-8 did not respond in 60s',
       ),
     ];

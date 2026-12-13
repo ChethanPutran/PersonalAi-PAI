@@ -90,23 +90,14 @@ class FakePlayer implements AudioOutput {
 }
 
 Map<String, Object?> readyEvent({String chat = 'chat-1'}) => {
-      'type': 'session.ready',
-      'voice_session_id': 'v1',
-      'chat_session_id': chat,
-      'input_sample_rate': 16000,
-      'output_sample_rate': 24000,
-      'output_format': 'pcm_s16le',
-      'limits': {
-        'max_utterance_seconds': 30.0,
-        'idle_timeout_seconds': 120.0,
-        'max_session_seconds': 3600.0,
-      },
-      'capabilities': {
-        'stt': 'fake',
-        'tts': 'fake',
-        'partial_transcripts': true,
-        'barge_in': true,
-      },
-    };
+  'type': 'session.ready',
+  'voice_session_id': 'v1',
+  'chat_session_id': chat,
+  'input_sample_rate': 16000,
+  'output_sample_rate': 24000,
+  'output_format': 'pcm_s16le',
+  'limits': {'max_utterance_seconds': 30.0, 'idle_timeout_seconds': 120.0, 'max_session_seconds': 3600.0},
+  'capabilities': {'stt': 'fake', 'tts': 'fake', 'partial_transcripts': true, 'barge_in': true},
+};
 
 Future<void> pump([int ms = 20]) => Future<void>.delayed(Duration(milliseconds: ms));

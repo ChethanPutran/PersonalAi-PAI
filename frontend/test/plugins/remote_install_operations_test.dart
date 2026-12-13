@@ -42,14 +42,14 @@ class _Api extends ApiClient {
 }
 
 Map<String, dynamic> _info() => {
-      'id': 'camera',
-      'name': 'Camera',
-      'version': '1.0.0',
-      'type': 'native',
-      'runtimeKind': 'device',
-      'runtimeSpec': {'kind': 'device', 'nativeModule': 'pai.camera'},
-      'capabilities': ['camera.capture'],
-    };
+  'id': 'camera',
+  'name': 'Camera',
+  'version': '1.0.0',
+  'type': 'native',
+  'runtimeKind': 'device',
+  'runtimeSpec': {'kind': 'device', 'nativeModule': 'pai.camera'},
+  'capabilities': ['camera.capture'],
+};
 
 class _Service implements PluginService {
   @override
@@ -64,20 +64,27 @@ class _Dispatcher implements CapabilityDispatcher {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Map<String, dynamic> _op(String status, {String id = 'op1', Map<String, dynamic>? error, String device = _other, String kind = 'install'}) => {
-      'id': id,
-      'plugin_id': 'camera',
-      'device_id': device,
-      'version': '1.0.0',
-      'kind': kind,
-      'status': status,
-      'terminal': status == 'succeeded' || status == 'failed',
-      'error': error,
-    };
+Map<String, dynamic> _op(
+  String status, {
+  String id = 'op1',
+  Map<String, dynamic>? error,
+  String device = _other,
+  String kind = 'install',
+}) => {
+  'id': id,
+  'plugin_id': 'camera',
+  'device_id': device,
+  'version': '1.0.0',
+  'kind': kind,
+  'status': status,
+  'terminal': status == 'succeeded' || status == 'failed',
+  'error': error,
+};
 
 Future<(PluginManager, _Api)> _manager() async {
   final api = _Api();
-  final m = PluginManager(service: _Service(), api: api, deviceId: _me, dispatcher: _Dispatcher())..stageHold = Duration.zero;
+  final m = PluginManager(service: _Service(), api: api, deviceId: _me, dispatcher: _Dispatcher())
+    ..stageHold = Duration.zero;
   await m.loadCatalog();
   api.posts.clear();
   api.gets.clear();
@@ -163,11 +170,14 @@ void main() {
     final (m, _) = await _manager();
     m.handleOperationFrame({
       'type': 'plugin.operation',
-      'operation': _op('failed', error: {
-        'code': 'sha_mismatch',
-        'message': "The downloaded plugin package didn't match its checksum, so it was not installed.",
-        'hint': 'Try again.',
-      }),
+      'operation': _op(
+        'failed',
+        error: {
+          'code': 'sha_mismatch',
+          'message': "The downloaded plugin package didn't match its checksum, so it was not installed.",
+          'hint': 'Try again.',
+        },
+      ),
     });
     final s = m.remoteStateFor(_other, 'camera');
     expect(s.phase, RemotePhase.failed);
@@ -181,7 +191,7 @@ void main() {
   test('"remote install is off on that device" is explained, with what to do', () async {
     final (m, api) = await _manager();
     api.installError = ApiException(403, {
-      'detail': {'code': 'remote_install_disabled', 'message': "Remote plugin installation is turned off on 'Pixel'."}
+      'detail': {'code': 'remote_install_disabled', 'message': "Remote plugin installation is turned off on 'Pixel'."},
     });
     await expectLater(m.installOnDevice('camera', '1.0.0', _other), throwsA(isA<ApiException>()));
     final s = m.remoteStateFor(_other, 'camera');
@@ -202,7 +212,7 @@ void main() {
   test('reconnect: operations still running are picked up from the backend', () async {
     final (m, api) = await _manager();
     api.operationsReply = {
-      'operations': [_op('downloading')]
+      'operations': [_op('downloading')],
     };
     await m.loadActiveOperations();
     expect(m.remoteStateFor(_other, 'camera').stage, 'downloading');
@@ -225,7 +235,10 @@ void main() {
     final (m, api) = await _manager();
     await m.reportCommandInstall(pluginId: 'camera', version: '1.0.0', operationId: 'op9', success: true);
     expect(api.bodies['/plugins/camera/report-install'], {
-      'device_id': _me, 'operation_id': 'op9', 'version': '1.0.0', 'success': true,
+      'device_id': _me,
+      'operation_id': 'op9',
+      'version': '1.0.0',
+      'success': true,
     });
     await m.reportCommandUninstall(pluginId: 'camera', operationId: 'op10', success: false, error: 'x');
     expect(api.bodies['/plugins/camera/report-uninstall']!['operation_id'], 'op10');

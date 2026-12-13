@@ -6,8 +6,10 @@
 import 'channel_frames.dart';
 
 const int kMaxPatternLength = 200;
-const int kMaxMatchedLineChars = 2000;                       // a longer line is only searched up to here
-const Duration kFilterBudget = Duration(milliseconds: 150);  // one pass over the buffer; over it the pass stops, with a message
+const int kMaxMatchedLineChars = 2000; // a longer line is only searched up to here
+const Duration kFilterBudget = Duration(
+  milliseconds: 150,
+); // one pass over the buffer; over it the pass stops, with a message
 
 // A repeated group inside a repeat, such as (a+)+ or (.*)*: some regex engines take exponential time on these.
 // Same rule as the backend and the device (pai.watch.models).
@@ -15,7 +17,10 @@ final RegExp _nestedQuantifier = RegExp(r'\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*
 
 enum LogLevel { debug, info, warn, error }
 
-final RegExp _error = RegExp(r'\b(?:ERROR|FATAL|CRITICAL|Traceback|Exception|panic)\b|\bE\d{4}\b', caseSensitive: false);
+final RegExp _error = RegExp(
+  r'\b(?:ERROR|FATAL|CRITICAL|Traceback|Exception|panic)\b|\bE\d{4}\b',
+  caseSensitive: false,
+);
 final RegExp _warn = RegExp(r'\b(?:WARN|WARNING)\b', caseSensitive: false);
 final RegExp _info = RegExp(r'\bINFO\b', caseSensitive: false);
 final RegExp _debug = RegExp(r'\b(?:DEBUG|TRACE)\b', caseSensitive: false);
@@ -59,15 +64,19 @@ class LogFilter {
   bool get isEmpty => query.isEmpty && minLevel == null;
 
   LogFilter copyWith({String? query, bool? regex, bool? caseSensitive, Object? minLevel = _keep}) => LogFilter(
-        query: query ?? this.query,
-        regex: regex ?? this.regex,
-        caseSensitive: caseSensitive ?? this.caseSensitive,
-        minLevel: identical(minLevel, _keep) ? this.minLevel : minLevel as LogLevel?,
-      );
+    query: query ?? this.query,
+    regex: regex ?? this.regex,
+    caseSensitive: caseSensitive ?? this.caseSensitive,
+    minLevel: identical(minLevel, _keep) ? this.minLevel : minLevel as LogLevel?,
+  );
 
   @override
   bool operator ==(Object other) =>
-      other is LogFilter && other.query == query && other.regex == regex && other.caseSensitive == caseSensitive && other.minLevel == minLevel;
+      other is LogFilter &&
+      other.query == query &&
+      other.regex == regex &&
+      other.caseSensitive == caseSensitive &&
+      other.minLevel == minLevel;
 
   @override
   int get hashCode => Object.hash(query, regex, caseSensitive, minLevel);
@@ -93,7 +102,7 @@ const Object _keep = Object();
 class FilterResult {
   const FilterResult(this.lines, {this.stoppedEarly = false, this.total = 0});
   final List<LogLine> lines;
-  final bool stoppedEarly;     // the time budget ran out: [lines] is what was found so far, from the newest side
+  final bool stoppedEarly; // the time budget ran out: [lines] is what was found so far, from the newest side
   final int total;
 }
 
@@ -127,7 +136,7 @@ class CompiledLogFilter {
     final s = text.length > kMaxMatchedLineChars ? text.substring(0, kMaxMatchedLineChars) : text;
     final out = <({int start, int end})>[];
     for (final m in re.allMatches(s)) {
-      if (m.end == m.start) continue;               // an empty match highlights nothing
+      if (m.end == m.start) continue; // an empty match highlights nothing
       out.add((start: m.start, end: m.end));
       if (out.length >= max) break;
     }

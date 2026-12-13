@@ -23,7 +23,10 @@ void main() {
     api = FakeApi();
     charging = false;
     clock = DateTime(2026, 1, 1, 8);
-    config = {'indexDocuments': true, 'allowedPaths': ['$root/docs']};
+    config = {
+      'indexDocuments': true,
+      'allowedPaths': ['$root/docs'],
+    };
     final indexer = DocumentIndexer(
       api: api,
       store: IndexStateStore(File('$root/s.json')),

@@ -15,8 +15,8 @@ import '../widgets/hud/hud.dart';
 class SchedulesScreen extends StatefulWidget {
   final ScheduleService service;
   final TaskService taskService;
-  final ProfileService? profileService;     
-  final String? currentDeviceId;            
+  final ProfileService? profileService;
+  final String? currentDeviceId;
 
   /// Optional live feed of `schedule.*` events from the WS.
   final Stream<Map<String, dynamic>>? events;
@@ -59,9 +59,9 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
       final profile = await ps.getProfile();
       final list = await ps.getDevices(userId: profile.id, currentDeviceId: widget.currentDeviceId);
       if (!mounted) return;
-      setState(() => _deviceNames = {
-            for (final DeviceInfo d in list) d.id: d.isCurrent ? '${d.name} (this device)' : d.name,
-          });
+      setState(
+        () => _deviceNames = {for (final DeviceInfo d in list) d.id: d.isCurrent ? '${d.name} (this device)' : d.name},
+      );
     } catch (e, st) {
       debugPrint('[SchedulesScreen] loading device names failed: $e');
       debugPrintStack(stackTrace: st, label: '[SchedulesScreen] device names', maxFrames: 5);
@@ -98,35 +98,33 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   }
 
   Future<void> _openEditor({Schedule? existing}) async {
-  await showDialog<bool>(
-    context: context,
-    barrierDismissible: true,
-    builder: (_) => Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
-        child: IntrinsicHeight(   // ← shrink-wraps on mobile, capped at 760
-    child: ScheduleEditorSheet(
-      service: widget.service,
-      profileService: widget.profileService,
-      currentDeviceId: widget.currentDeviceId,
-      existing: existing,
-    ),
-  ),
+    await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
+          child: IntrinsicHeight(
+            // ← shrink-wraps on mobile, capped at 760
+            child: ScheduleEditorSheet(
+              service: widget.service,
+              profileService: widget.profileService,
+              currentDeviceId: widget.currentDeviceId,
+              existing: existing,
+            ),
+          ),
+        ),
       ),
-    ),
-  );
-  // The editor may have saved, approved or revoked even if it was dismissed by tapping
-  // outside, so always refresh.
-  if (mounted) await _load();
-}
+    );
+    // The editor may have saved, approved or revoked even if it was dismissed by tapping
+    // outside, so always refresh.
+    if (mounted) await _load();
+  }
 
   Future<void> _approve(Schedule s) async {
-    final days = await showApproveConsentDialog(
-      context,
-      ApprovalRequest.fromSchedule(s, deviceLabel: _deviceLabel(s)),
-    );
+    final days = await showApproveConsentDialog(context, ApprovalRequest.fromSchedule(s, deviceLabel: _deviceLabel(s)));
     if (days == null || !mounted) return; // cancelled: nothing is approved
     try {
       await widget.service.approve(s.id, days: days);
@@ -135,8 +133,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
       debugPrint('[SchedulesScreen] approve failed: ${e.runtimeType}: $e');
       debugPrintStack(stackTrace: st, label: '[SchedulesScreen] approve', maxFrames: 6);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Approval failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Approval failed: $e')));
     }
   }
 
@@ -145,14 +142,12 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
       await widget.service.revoke(s.id);
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Approval revoked')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Approval revoked')));
     } catch (e, st) {
       debugPrint('[SchedulesScreen] revoke failed: ${e.runtimeType}: $e');
       debugPrintStack(stackTrace: st, label: '[SchedulesScreen] revoke', maxFrames: 6);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Revoke failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Revoke failed: $e')));
     }
   }
 
@@ -164,8 +159,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
       debugPrint('[SchedulesScreen] toggle failed: ${e.runtimeType}: $e');
       debugPrintStack(stackTrace: st, label: '[SchedulesScreen] toggle', maxFrames: 6);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Update failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Update failed: $e')));
     }
   }
 
@@ -176,14 +170,9 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
         title: Text(s.isReminder ? 'Delete reminder?' : 'Delete scheduled action?'),
         content: Text('"${s.title}" will be permanently removed.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Delete'),
           ),
@@ -198,20 +187,18 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
       debugPrint('[SchedulesScreen] delete failed: ${e.runtimeType}: $e');
       debugPrintStack(stackTrace: st, label: '[SchedulesScreen] delete', maxFrames: 6);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Delete failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Delete failed: $e')));
     }
   }
 
-void _openHistory(Schedule s) {
-  Navigator.of(context).push(MaterialPageRoute(
-    builder: (_) => ScheduleHistoryScreen(
-      schedule: s,
-      scheduleService: widget.service,
-      taskService: widget.taskService,
-    ),
-  ));
-}
+  void _openHistory(Schedule s) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            ScheduleHistoryScreen(schedule: s, scheduleService: widget.service, taskService: widget.taskService),
+      ),
+    );
+  }
   // ------------------------------------------------------------------
 
   @override
@@ -221,11 +208,7 @@ void _openHistory(Schedule s) {
         title: 'Reminders',
         automaticallyImplyLeading: false,
         actions: [
-          HudIconButton(
-            icon: Icons.refresh,
-            tooltip: 'Refresh',
-            onPressed: _loading ? null : _load,
-          ),
+          HudIconButton(icon: Icons.refresh, tooltip: 'Refresh', onPressed: _loading ? null : _load),
           const SizedBox(width: 8),
         ],
       ),
@@ -234,10 +217,7 @@ void _openHistory(Schedule s) {
         icon: const Icon(Icons.add_alarm),
         label: const Text('New'),
       ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: _buildBody(),
-      ),
+      body: RefreshIndicator(onRefresh: _load, child: _buildBody()),
     );
   }
 
@@ -251,11 +231,7 @@ void _openHistory(Schedule s) {
           children: [
             SizedBox(
               height: box.maxHeight,
-              child: HudErrorState(
-                title: 'Failed to load reminders',
-                details: _error,
-                onRetry: _load,
-              ),
+              child: HudErrorState(title: 'Failed to load reminders', details: _error, onRetry: _load),
             ),
           ],
         ),

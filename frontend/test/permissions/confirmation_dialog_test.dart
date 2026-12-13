@@ -174,8 +174,9 @@ void main() {
       });
     });
 
-    testWidgets('no binding choices (and no binding in the body) when the server says params cannot be bound',
-        (t) async {
+    testWidgets('no binding choices (and no binding in the body) when the server says params cannot be bound', (
+      t,
+    ) async {
       final h = await open(t, sampleRequest(canBind: false));
       await tapKey(t, 'scope-session');
       expect(find.byKey(const Key('binding-section')), findsNothing);
@@ -196,7 +197,10 @@ void main() {
       expect(t.widget<FilledButton>(find.byKey(const Key('confirm-allow'))).onPressed, isNotNull);
       await tapKey(t, 'confirm-allow');
       await t.pumpAndSettle();
-      expect(h.decisions.single.toBody()['binding'], {'mode': 'keys', 'keys': ['camera', 'flash']});
+      expect(h.decisions.single.toBody()['binding'], {
+        'mode': 'keys',
+        'keys': ['camera', 'flash'],
+      });
     });
 
     testWidgets('"Any parameters" shows a calm warning and sends mode any', (t) async {
@@ -221,18 +225,21 @@ void main() {
 
   group('shell: the command is always pinned', () {
     ConfirmationRequest shell() => ConfirmationRequest.fromJson({
-          ...confirmationJson(
-            capability: 'shell.exec',
-            risk: 'high',
-            scopes: const ['once', 'session'],
-            params: const [
-              {'name': 'command', 'value_preview': 'hostname -I'},
-              {'name': 'timeoutSec', 'value_preview': '30'},
-            ],
-          ),
-          'default_binding': {'mode': 'keys', 'keys': ['command']},
-          'required_binding_keys': ['command'],
-        }).withDeviceName('Laptop');
+      ...confirmationJson(
+        capability: 'shell.exec',
+        risk: 'high',
+        scopes: const ['once', 'session'],
+        params: const [
+          {'name': 'command', 'value_preview': 'hostname -I'},
+          {'name': 'timeoutSec', 'value_preview': '30'},
+        ],
+      ),
+      'default_binding': {
+        'mode': 'keys',
+        'keys': ['command'],
+      },
+      'required_binding_keys': ['command'],
+    }).withDeviceName('Laptop');
 
     test('parses required_binding_keys (and keeps them when the request is copied)', () {
       expect(shell().requiredBindingKeys, ['command']);
@@ -248,7 +255,10 @@ void main() {
       expect(t.widget<CheckboxListTile>(find.byKey(const Key('key-command'))).onChanged, isNull);
       await tapKey(t, 'confirm-allow');
       await t.pumpAndSettle();
-      expect(h.decisions.single.toBody()['binding'], {'mode': 'keys', 'keys': ['command']});
+      expect(h.decisions.single.toBody()['binding'], {
+        'mode': 'keys',
+        'keys': ['command'],
+      });
     });
   });
 
@@ -305,15 +315,18 @@ void main() {
       expect(find.byKey(const Key('confirm-title')), findsNothing);
     });
 
-    testWidgets('a server 409/422 is shown inline, the dialog stays open, and the user can retry or deny',
-        (t) async {
+    testWidgets('a server 409/422 is shown inline, the dialog stays open, and the user can retry or deny', (t) async {
       var attempts = 0;
-      final h = await open(t, sampleRequest(), onConfirm: (d) async {
-        attempts++;
-        if (attempts == 1) {
-          throw const ConfirmationException('This action cannot be remembered.', code: 'control_not_supported');
-        }
-      });
+      final h = await open(
+        t,
+        sampleRequest(),
+        onConfirm: (d) async {
+          attempts++;
+          if (attempts == 1) {
+            throw const ConfirmationException('This action cannot be remembered.', code: 'control_not_supported');
+          }
+        },
+      );
       await tapKey(t, 'scope-always');
       await tapKey(t, 'confirm-allow');
       await t.pump(const Duration(milliseconds: 100));
@@ -367,8 +380,16 @@ void main() {
     testWidgets('every control is at least 48dp tall', (t) async {
       await open(t, sampleRequest());
       await tapKey(t, 'scope-always');
-      for (final k in ['confirm-deny', 'confirm-allow', 'scope-once', 'scope-session', 'scope-always',
-        'binding-exact', 'binding-keys', 'binding-any']) {
+      for (final k in [
+        'confirm-deny',
+        'confirm-allow',
+        'scope-once',
+        'scope-session',
+        'scope-always',
+        'binding-exact',
+        'binding-keys',
+        'binding-any',
+      ]) {
         await t.ensureVisible(find.byKey(Key(k)));
         final size = t.getSize(find.byKey(Key(k)));
         expect(size.height, greaterThanOrEqualTo(48), reason: '$k is ${size.height}dp tall');

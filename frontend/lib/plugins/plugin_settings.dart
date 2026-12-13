@@ -111,13 +111,20 @@ class PluginSettings {
   factory PluginSettings.fromJson(Object? json) {
     if (json is! Map) return const PluginSettings();
     final schema = json['schema'];
-    final props = schema is Map && schema['properties'] is Map ? Map<String, dynamic>.from(schema['properties'] as Map) : const <String, dynamic>{};
+    final props = schema is Map && schema['properties'] is Map
+        ? Map<String, dynamic>.from(schema['properties'] as Map)
+        : const <String, dynamic>{};
     final fields = <SettingField>[
       for (final e in props.entries)
         if (e.value is Map) SettingField.fromJson(e.key, Map<String, dynamic>.from(e.value as Map)),
     ];
     Map<String, dynamic> m(Object? v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
-    return PluginSettings(fields: fields, values: m(json['values']), defaults: m(json['defaults']), effective: m(json['effective']));
+    return PluginSettings(
+      fields: fields,
+      values: m(json['values']),
+      defaults: m(json['defaults']),
+      effective: m(json['effective']),
+    );
   }
 }
 
@@ -147,9 +154,7 @@ class PluginSettingsException implements Exception {
         return PluginSettingsException('Some settings need fixing.', fieldErrors: errs);
       }
       if (error.statusCode == 403) {
-        final text = detail is Map
-            ? detail['message']?.toString()
-            : (detail is String ? detail : null);
+        final text = detail is Map ? detail['message']?.toString() : (detail is String ? detail : null);
         return PluginSettingsException(
           text ?? 'That device has remote plugin install switched off, so its settings cannot be changed from here.',
           remoteOff: true,

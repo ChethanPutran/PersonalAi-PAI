@@ -16,11 +16,11 @@ class _Hud implements VoiceHud {
 }
 
 VoiceController _controller(FakeTransport t) => VoiceController(
-      socket: VoiceSocket(factory: () async => t),
-      mic: FakeMic(),
-      player: FakePlayer(),
-      pingEvery: const Duration(hours: 1),
-    );
+  socket: VoiceSocket(factory: () async => t),
+  mic: FakeMic(),
+  player: FakePlayer(),
+  pingEvery: const Duration(hours: 1),
+);
 
 void main() {
   test('phases map onto what the panel shows', () {

@@ -48,12 +48,19 @@ class _SaveRow extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(isError ? Icons.error_outline : Icons.check_circle_outline,
-                    size: 16, color: isError ? scheme.error : scheme.primary),
+                Icon(
+                  isError ? Icons.error_outline : Icons.check_circle_outline,
+                  size: 16,
+                  color: isError ? scheme.error : scheme.primary,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text(message!,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: isError ? scheme.error : scheme.primary)),
+                  child: Text(
+                    message!,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: isError ? scheme.error : scheme.primary),
+                  ),
                 ),
               ],
             ),
@@ -64,9 +71,9 @@ class _SaveRow extends StatelessWidget {
 }
 
 Widget _panel(Widget child) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
-      child: HudPanel(brackets: false, padding: const EdgeInsets.all(PaiSpacing.md), child: child),
-    );
+  padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
+  child: HudPanel(brackets: false, padding: const EdgeInsets.all(PaiSpacing.md), child: child),
+);
 
 // ---------------------------------------------------------------------------------------------
 // This device's name
@@ -158,8 +165,10 @@ class _DeviceNameSectionState extends State<DeviceNameSection> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('How this device appears in your device list and when PAI asks which device to use.',
-              style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            'How this device appears in your device list and when PAI asks which device to use.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           const SizedBox(height: PaiSpacing.sm),
           HudTextField(
             key: const Key('device-name-field'),
@@ -192,24 +201,87 @@ class _DeviceNameSectionState extends State<DeviceNameSection> {
 // ---------------------------------------------------------------------------------------------
 
 const _commonZones = [
-  'UTC', 'Africa/Cairo', 'Africa/Johannesburg', 'Africa/Lagos', 'Africa/Nairobi', 'America/Anchorage',
-  'America/Argentina/Buenos_Aires', 'America/Bogota', 'America/Chicago', 'America/Denver', 'America/Halifax',
-  'America/Los_Angeles', 'America/Mexico_City', 'America/New_York', 'America/Phoenix', 'America/Santiago',
-  'America/Sao_Paulo', 'America/Toronto', 'America/Vancouver', 'Asia/Bangkok', 'Asia/Colombo', 'Asia/Dhaka',
-  'Asia/Dubai', 'Asia/Hong_Kong', 'Asia/Jakarta', 'Asia/Jerusalem', 'Asia/Karachi', 'Asia/Kathmandu',
-  'Asia/Kolkata', 'Asia/Kuala_Lumpur', 'Asia/Manila', 'Asia/Riyadh', 'Asia/Seoul', 'Asia/Shanghai',
-  'Asia/Singapore', 'Asia/Taipei', 'Asia/Tehran', 'Asia/Tokyo', 'Atlantic/Reykjavik', 'Australia/Adelaide',
-  'Australia/Brisbane', 'Australia/Melbourne', 'Australia/Perth', 'Australia/Sydney', 'Europe/Amsterdam',
-  'Europe/Athens', 'Europe/Berlin', 'Europe/Brussels', 'Europe/Dublin', 'Europe/Helsinki', 'Europe/Istanbul',
-  'Europe/Lisbon', 'Europe/London', 'Europe/Madrid', 'Europe/Moscow', 'Europe/Oslo', 'Europe/Paris',
-  'Europe/Prague', 'Europe/Rome', 'Europe/Stockholm', 'Europe/Vienna', 'Europe/Warsaw', 'Europe/Zurich',
-  'Pacific/Auckland', 'Pacific/Honolulu',
+  'UTC',
+  'Africa/Cairo',
+  'Africa/Johannesburg',
+  'Africa/Lagos',
+  'Africa/Nairobi',
+  'America/Anchorage',
+  'America/Argentina/Buenos_Aires',
+  'America/Bogota',
+  'America/Chicago',
+  'America/Denver',
+  'America/Halifax',
+  'America/Los_Angeles',
+  'America/Mexico_City',
+  'America/New_York',
+  'America/Phoenix',
+  'America/Santiago',
+  'America/Sao_Paulo',
+  'America/Toronto',
+  'America/Vancouver',
+  'Asia/Bangkok',
+  'Asia/Colombo',
+  'Asia/Dhaka',
+  'Asia/Dubai',
+  'Asia/Hong_Kong',
+  'Asia/Jakarta',
+  'Asia/Jerusalem',
+  'Asia/Karachi',
+  'Asia/Kathmandu',
+  'Asia/Kolkata',
+  'Asia/Kuala_Lumpur',
+  'Asia/Manila',
+  'Asia/Riyadh',
+  'Asia/Seoul',
+  'Asia/Shanghai',
+  'Asia/Singapore',
+  'Asia/Taipei',
+  'Asia/Tehran',
+  'Asia/Tokyo',
+  'Atlantic/Reykjavik',
+  'Australia/Adelaide',
+  'Australia/Brisbane',
+  'Australia/Melbourne',
+  'Australia/Perth',
+  'Australia/Sydney',
+  'Europe/Amsterdam',
+  'Europe/Athens',
+  'Europe/Berlin',
+  'Europe/Brussels',
+  'Europe/Dublin',
+  'Europe/Helsinki',
+  'Europe/Istanbul',
+  'Europe/Lisbon',
+  'Europe/London',
+  'Europe/Madrid',
+  'Europe/Moscow',
+  'Europe/Oslo',
+  'Europe/Paris',
+  'Europe/Prague',
+  'Europe/Rome',
+  'Europe/Stockholm',
+  'Europe/Vienna',
+  'Europe/Warsaw',
+  'Europe/Zurich',
+  'Pacific/Auckland',
+  'Pacific/Honolulu',
 ];
 
 const _locales = <(String, String)>[
-  ('', 'Default'), ('en', 'English'), ('en-IN', 'English (India)'), ('hi', 'हिन्दी'), ('kn', 'ಕನ್ನಡ'),
-  ('ta', 'தமிழ்'), ('te', 'తెలుగు'), ('es', 'Español'), ('fr', 'Français'), ('de', 'Deutsch'),
-  ('pt', 'Português'), ('ja', '日本語'), ('zh', '中文'),
+  ('', 'Default'),
+  ('en', 'English'),
+  ('en-IN', 'English (India)'),
+  ('hi', 'हिन्दी'),
+  ('kn', 'ಕನ್ನಡ'),
+  ('ta', 'தமிழ்'),
+  ('te', 'తెలుగు'),
+  ('es', 'Español'),
+  ('fr', 'Français'),
+  ('de', 'Deutsch'),
+  ('pt', 'Português'),
+  ('ja', '日本語'),
+  ('zh', '中文'),
 ];
 
 class AboutYouSection extends StatefulWidget {
@@ -251,8 +323,8 @@ class _AboutYouSectionState extends State<AboutYouSection> {
 
   void _recompute() {
     final s = _saved;
-    _dirty.value = s != null &&
-        (_name.text.trim() != s.displayName || _tz.text.trim() != s.timezone || _locale != s.locale);
+    _dirty.value =
+        s != null && (_name.text.trim() != s.displayName || _tz.text.trim() != s.timezone || _locale != s.locale);
   }
 
   Future<void> _load() async {
@@ -313,10 +385,26 @@ class _AboutYouSectionState extends State<AboutYouSection> {
   Widget build(BuildContext context) {
     if (_loading) return const Padding(padding: EdgeInsets.all(PaiSpacing.lg), child: LinearProgressIndicator());
     if (_saved == null) {
-      return _panel(Row(children: [
-        Expanded(child: Text(_message ?? 'Could not load your profile.', style: TextStyle(color: Theme.of(context).colorScheme.error))),
-        TextButton(onPressed: () => setState(() { _loading = true; _message = null; _load(); }), child: const Text('Retry')),
-      ]));
+      return _panel(
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _message ?? 'Could not load your profile.',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+            TextButton(
+              onPressed: () => setState(() {
+                _loading = true;
+                _message = null;
+                _load();
+              }),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      );
     }
     final now = DateTime.now();
     final offset = now.timeZoneOffset;
@@ -339,8 +427,10 @@ class _AboutYouSectionState extends State<AboutYouSection> {
           _TimeZoneField(controller: _tz, focusNode: _tzFocus),
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text('This device: ${now.timeZoneName} (UTC$sign$hh:$mm). Used for reminders and schedules.',
-                style: Theme.of(context).textTheme.bodySmall),
+            child: Text(
+              'This device: ${now.timeZoneName} (UTC$sign$hh:$mm). Used for reminders and schedules.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
           const SizedBox(height: PaiSpacing.md),
           DropdownButtonFormField<String>(
@@ -406,10 +496,7 @@ class _TimeZoneField extends StatelessWidget {
             child: ListView(
               padding: EdgeInsets.zero,
               shrinkWrap: true,
-              children: [
-                for (final o in options)
-                  ListTile(dense: true, title: Text(o), onTap: () => onSelected(o)),
-              ],
+              children: [for (final o in options) ListTile(dense: true, title: Text(o), onTap: () => onSelected(o))],
             ),
           ),
         ),
@@ -464,10 +551,10 @@ class _PersonalizationSectionState extends State<PersonalizationSection> {
   }
 
   Personalization get _current => _draft.copyWith(
-        preferredName: _preferred.text.trim(),
-        occupation: _occupation.text.trim(),
-        about: _about.text.trim(),
-      );
+    preferredName: _preferred.text.trim(),
+    occupation: _occupation.text.trim(),
+    about: _about.text.trim(),
+  );
 
   void _recompute() => _dirty.value = !_loading && _current != _saved;
 
@@ -543,10 +630,16 @@ class _PersonalizationSectionState extends State<PersonalizationSection> {
   Widget build(BuildContext context) {
     if (_loading) return const Padding(padding: EdgeInsets.all(PaiSpacing.lg), child: LinearProgressIndicator());
     if (_loadFailed) {
-      return _panel(Row(children: [
-        Expanded(child: Text(_message ?? 'Could not load.', style: TextStyle(color: Theme.of(context).colorScheme.error))),
-        TextButton(onPressed: _load, child: const Text('Retry')),
-      ]));
+      return _panel(
+        Row(
+          children: [
+            Expanded(
+              child: Text(_message ?? 'Could not load.', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ),
+            TextButton(onPressed: _load, child: const Text('Retry')),
+          ],
+        ),
+      );
     }
     final text = Theme.of(context).textTheme;
     final d = _draft;
@@ -584,13 +677,33 @@ class _PersonalizationSectionState extends State<PersonalizationSection> {
             inputFormatters: [LengthLimitingTextInputFormatter(AccountLimits.about)],
           ),
           const SizedBox(height: PaiSpacing.lg),
-          ChipInput(label: 'Likes', values: d.likes, onChanged: (v) => _update((d) => d.copyWith(likes: v)), hint: 'e.g. jazz, spicy food'),
+          ChipInput(
+            label: 'Likes',
+            values: d.likes,
+            onChanged: (v) => _update((d) => d.copyWith(likes: v)),
+            hint: 'e.g. jazz, spicy food',
+          ),
           const SizedBox(height: PaiSpacing.md),
-          ChipInput(label: 'Dislikes', values: d.dislikes, onChanged: (v) => _update((d) => d.copyWith(dislikes: v)), hint: 'e.g. small talk, loud music'),
+          ChipInput(
+            label: 'Dislikes',
+            values: d.dislikes,
+            onChanged: (v) => _update((d) => d.copyWith(dislikes: v)),
+            hint: 'e.g. small talk, loud music',
+          ),
           const SizedBox(height: PaiSpacing.md),
-          ChipInput(label: 'Interests', values: d.interests, onChanged: (v) => _update((d) => d.copyWith(interests: v)), hint: 'e.g. space, machine learning'),
+          ChipInput(
+            label: 'Interests',
+            values: d.interests,
+            onChanged: (v) => _update((d) => d.copyWith(interests: v)),
+            hint: 'e.g. space, machine learning',
+          ),
           const SizedBox(height: PaiSpacing.md),
-          ChipInput(label: 'Hobbies', values: d.hobbies, onChanged: (v) => _update((d) => d.copyWith(hobbies: v)), hint: 'e.g. chess, hiking'),
+          ChipInput(
+            label: 'Hobbies',
+            values: d.hobbies,
+            onChanged: (v) => _update((d) => d.copyWith(hobbies: v)),
+            hint: 'e.g. chess, hiking',
+          ),
           const SizedBox(height: PaiSpacing.lg),
           _Choice(
             label: 'Tone',
@@ -641,7 +754,13 @@ class _Choice extends StatelessWidget {
   final String value;
   final String keyPrefix;
   final ValueChanged<String> onChanged;
-  const _Choice({required this.label, required this.options, required this.value, required this.keyPrefix, required this.onChanged});
+  const _Choice({
+    required this.label,
+    required this.options,
+    required this.value,
+    required this.keyPrefix,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {

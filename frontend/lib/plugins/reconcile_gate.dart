@@ -7,7 +7,7 @@
 /// not count, so the next connect retries. [force] bypasses the interval (never an in-flight run).
 class ReconcileGate {
   ReconcileGate({this.minInterval = const Duration(seconds: 60), DateTime Function()? now})
-      : _now = now ?? DateTime.now;
+    : _now = now ?? DateTime.now;
 
   final Duration minInterval;
   final DateTime Function() _now;

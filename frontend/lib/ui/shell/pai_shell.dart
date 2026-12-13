@@ -30,10 +30,16 @@ class PaiBrandMark extends StatelessWidget {
             child: const ArcReactorOrb(state: OrbState.idle, size: 32, animate: false),
           ),
           const SizedBox(width: 10),
-          Text('PAI',
-              style: TextStyle(
-                  fontFamily: PaiFonts.display, fontSize: compact ? 16 : 19, fontWeight: FontWeight.w800,
-                  letterSpacing: 4, color: scheme.primary)),
+          Text(
+            'PAI',
+            style: TextStyle(
+              fontFamily: PaiFonts.display,
+              fontSize: compact ? 16 : 19,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 4,
+              color: scheme.primary,
+            ),
+          ),
         ],
       ),
     );
@@ -78,7 +84,9 @@ class PaiShell extends StatelessWidget {
             backgroundColor: Colors.transparent,
             body: SafeArea(bottom: false, child: body),
             bottomNavigationBar: DecoratedBox(
-              decoration: BoxDecoration(border: Border(top: BorderSide(color: PaiColors.border))),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: PaiColors.border)),
+              ),
               child: NavigationBar(
                 selectedIndex: index,
                 onDestinationSelected: onSelect,
@@ -103,7 +111,9 @@ class PaiShell extends StatelessWidget {
             child: Row(
               children: [
                 DecoratedBox(
-                  decoration: BoxDecoration(border: Border(right: BorderSide(color: PaiColors.border))),
+                  decoration: BoxDecoration(
+                    border: Border(right: BorderSide(color: PaiColors.border)),
+                  ),
                   child: NavigationRail(
                     selectedIndex: index,
                     onDestinationSelected: onSelect,
@@ -111,7 +121,11 @@ class PaiShell extends StatelessWidget {
                     extended: extended,
                     leading: const Padding(
                       padding: EdgeInsets.fromLTRB(0, 16, 0, 24),
-                      child: SizedBox(width: 56, height: 56, child: ArcReactorOrb(state: OrbState.idle, size: 56, animate: false)),
+                      child: SizedBox(
+                        width: 56,
+                        height: 56,
+                        child: ArcReactorOrb(state: OrbState.idle, size: 56, animate: false),
+                      ),
                     ),
                     trailing: Expanded(
                       child: Align(

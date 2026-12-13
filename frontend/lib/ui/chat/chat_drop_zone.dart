@@ -30,25 +30,30 @@ class _ChatDropZoneState extends State<ChatDropZone> {
         setState(() => _over = false);
         if (d.files.isNotEmpty) widget.onFiles(d.files);
       },
-      child: Stack(children: [
-        widget.child,
-        if (_over)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: Container(
-                key: const Key('drop-hint'),
-                margin: const EdgeInsets.all(PaiSpacing.sm),
-                decoration: BoxDecoration(
-                  color: scheme.primary.withValues(alpha: 0.12),
-                  border: Border.all(color: scheme.primary, width: 2),
-                  borderRadius: BorderRadius.circular(PaiRadii.md),
+      child: Stack(
+        children: [
+          widget.child,
+          if (_over)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  key: const Key('drop-hint'),
+                  margin: const EdgeInsets.all(PaiSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: 0.12),
+                    border: Border.all(color: scheme.primary, width: 2),
+                    borderRadius: BorderRadius.circular(PaiRadii.md),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    'Drop files to attach',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(color: scheme.primary),
+                  ),
                 ),
-                alignment: Alignment.center,
-                child: Text('Drop files to attach', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: scheme.primary)),
               ),
             ),
-          ),
-      ]),
+        ],
+      ),
     );
   }
 }

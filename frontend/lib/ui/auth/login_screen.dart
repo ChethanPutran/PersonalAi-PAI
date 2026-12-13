@@ -14,13 +14,7 @@ class LoginScreen extends StatefulWidget {
   /// The "PAI server" editor, shown under the form so a wrong address can be fixed before signing in.
   final Widget? serverSection;
 
-  const LoginScreen({
-    super.key,
-    required this.auth,
-    required this.onAuthenticated,
-    this.notice,
-    this.serverSection,
-  });
+  const LoginScreen({super.key, required this.auth, required this.onAuthenticated, this.notice, this.serverSection});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -85,12 +79,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(
-                    child: ArcReactorOrb(
-                      state: _busy ? OrbState.thinking : OrbState.idle,
-                      size: 148,
-                    ),
-                  ),
+                  Center(child: ArcReactorOrb(state: _busy ? OrbState.thinking : OrbState.idle, size: 148)),
                   const SizedBox(height: PaiSpacing.lg),
                   Text(
                     'PERSONAL AI',
@@ -160,8 +149,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   Icon(Icons.error_outline, size: 18, color: scheme.error),
                                   const SizedBox(width: 8),
                                   Expanded(
-                                    child: Text(_error!,
-                                        style: text.bodySmall?.copyWith(color: scheme.onSurface)),
+                                    child: Text(_error!, style: text.bodySmall?.copyWith(color: scheme.onSurface)),
                                   ),
                                 ],
                               ),
@@ -181,13 +169,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: PaiSpacing.md),
                   TextButton(
-                    onPressed: _busy
-                        ? null
-                        : () => setState(() => _isRegistering = !_isRegistering),
+                    onPressed: _busy ? null : () => setState(() => _isRegistering = !_isRegistering),
                     child: Text(
-                      _isRegistering
-                          ? 'Already have an account? Sign in'
-                          : "Don't have an account? Register",
+                      _isRegistering ? 'Already have an account? Sign in' : "Don't have an account? Register",
                       textAlign: TextAlign.center,
                     ),
                   ),

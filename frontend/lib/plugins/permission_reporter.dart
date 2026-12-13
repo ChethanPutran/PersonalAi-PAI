@@ -64,9 +64,11 @@ class PermissionReporter {
 
   static String _canonical(Map<String, Map<String, String>> m) {
     final ids = m.keys.toList()..sort();
-    return ids.map((i) {
-      final ps = m[i]!.keys.toList()..sort();
-      return '$i:${ps.map((p) => '$p=${m[i]![p]}').join(',')}';
-    }).join(';');
+    return ids
+        .map((i) {
+          final ps = m[i]!.keys.toList()..sort();
+          return '$i:${ps.map((p) => '$p=${m[i]![p]}').join(',')}';
+        })
+        .join(';');
   }
 }

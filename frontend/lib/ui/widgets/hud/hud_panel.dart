@@ -91,11 +91,7 @@ class HudPanel extends StatelessWidget {
     if (onTap != null) {
       panel = Material(
         type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: PaiRadii.panel,
-          onTap: onTap,
-          child: panel,
-        ),
+        child: InkWell(borderRadius: PaiRadii.panel, onTap: onTap, child: panel),
       );
     }
     return Semantics(container: true, label: semanticLabel, child: panel);
@@ -120,9 +116,15 @@ class _TitleStrip extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (icon != null) ...[Icon(icon, size: 16, color: color), const SizedBox(width: 8)]
-          else ...[
-            Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          if (icon != null) ...[
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 8),
+          ] else ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
             const SizedBox(width: 8),
           ],
           Expanded(

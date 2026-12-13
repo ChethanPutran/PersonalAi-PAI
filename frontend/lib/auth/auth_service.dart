@@ -6,7 +6,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
 import '../core/api/api_client.dart';
 
-
 /// Authentication service.
 ///
 /// Uses an internal [ApiClient] for every `/auth/*` call, so URL
@@ -129,16 +128,9 @@ class AuthService extends ChangeNotifier {
     try {
       debugPrint('$_tag register email=$email');
 
-      final body = await _api.post('/auth/register', {
-        'email': email,
-        'password': password,
-      }) as Map<String, dynamic>;
+      final body = await _api.post('/auth/register', {'email': email, 'password': password}) as Map<String, dynamic>;
 
-      await _persist(
-        body['access_token'] as String,
-        body['user_id'] as String,
-        body['email'] as String,
-      );
+      await _persist(body['access_token'] as String, body['user_id'] as String, body['email'] as String);
       debugPrint('$_tag register ok: user=$_userId');
     } on UnauthorizedException catch (e) {
       throw AuthException(e.message ?? 'Registration failed');
@@ -163,16 +155,9 @@ class AuthService extends ChangeNotifier {
     try {
       debugPrint('$_tag login email=$email');
 
-      final body = await _api.post('/auth/login', {
-        'email': email,
-        'password': password,
-      }) as Map<String, dynamic>;
+      final body = await _api.post('/auth/login', {'email': email, 'password': password}) as Map<String, dynamic>;
 
-      await _persist(
-        body['access_token'] as String,
-        body['user_id'] as String,
-        body['email'] as String,
-      );
+      await _persist(body['access_token'] as String, body['user_id'] as String, body['email'] as String);
       debugPrint('$_tag login ok: user=$_userId');
     } on UnauthorizedException catch (e) {
       // Backend returns 401 for both "user not found" and "wrong password".

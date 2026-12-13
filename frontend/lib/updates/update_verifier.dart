@@ -53,7 +53,7 @@ String keyIdOf(List<int> publicRaw) => _hex(crypto.sha256.convert(publicRaw).byt
 /// Public keys a client trusts. [keys] maps key id -> base64 raw 32-byte Ed25519 public key.
 class TrustStore {
   TrustStore(Map<String, String> keys, {Iterable<String> revoked = const [], this.threshold = 1})
-      : revoked = Set<String>.unmodifiable(revoked) {
+    : revoked = Set<String>.unmodifiable(revoked) {
     if (threshold < 1) throw ArgumentError('threshold must be at least 1');
     keys.forEach((kid, b64) {
       final Uint8List raw;
@@ -74,7 +74,10 @@ class TrustStore {
   final Set<String> revoked;
   final Map<String, Uint8List> _keys = {};
 
-  List<String> get keyIds => ([for (final k in _keys.keys) if (!revoked.contains(k)) k])..sort();
+  List<String> get keyIds => ([
+    for (final k in _keys.keys)
+      if (!revoked.contains(k)) k,
+  ])..sort();
 
   bool get isEmpty => keyIds.isEmpty;
 
@@ -82,7 +85,9 @@ class TrustStore {
   Uint8List verify(Envelope envelope) {
     if (isEmpty) {
       throw const UpdateException(
-          UpdateException.noTrustedKeys, 'no trusted update key is configured; refusing to install anything');
+        UpdateException.noTrustedKeys,
+        'no trusted update key is configured; refusing to install anything',
+      );
     }
     if (envelope.format != kEnvelopeFormat) {
       throw UpdateException(UpdateException.badManifest, 'unsupported envelope format "${envelope.format}"');
@@ -109,8 +114,10 @@ class TrustStore {
       if (ok) good.add(sig.keyid);
     }
     if (good.length < threshold) {
-      throw UpdateException(UpdateException.badSignature,
-          'manifest is signed by ${good.length} trusted key(s); $threshold required');
+      throw UpdateException(
+        UpdateException.badSignature,
+        'manifest is signed by ${good.length} trusted key(s); $threshold required',
+      );
     }
     return payload;
   }
@@ -149,9 +156,10 @@ UpdateManifest verifyManifest(
   final schema = head['schema_version'] as int;
   if (schema > kSchemaVersion) {
     throw UpdateException(
-        UpdateException.badManifest,
-        'manifest schema $schema is newer than this updater understands ($kSchemaVersion); '
-        'update the updater first');
+      UpdateException.badManifest,
+      'manifest schema $schema is newer than this updater understands ($kSchemaVersion); '
+      'update the updater first',
+    );
   }
 
   final UpdateManifest manifest;
@@ -163,16 +171,23 @@ UpdateManifest verifyManifest(
 
   if (manifest.channel != expectedChannel) {
     // channel confusion
-    throw UpdateException(UpdateException.badManifest,
-        'this is the ${manifest.channel.wire} manifest, expected ${expectedChannel.wire}');
+    throw UpdateException(
+      UpdateException.badManifest,
+      'this is the ${manifest.channel.wire} manifest, expected ${expectedChannel.wire}',
+    );
   }
   final at = (now ?? DateTime.now()).toUtc();
   if (manifest.expiresAt.isBefore(at)) {
-    throw UpdateException(UpdateException.manifestExpired, 'manifest expired at ${manifest.expiresAt.toIso8601String()}');
+    throw UpdateException(
+      UpdateException.manifestExpired,
+      'manifest expired at ${manifest.expiresAt.toIso8601String()}',
+    );
   }
   if (manifest.sequence < lastSequence) {
-    throw UpdateException(UpdateException.manifestReplay,
-        'manifest sequence ${manifest.sequence} is older than the last one seen ($lastSequence)');
+    throw UpdateException(
+      UpdateException.manifestReplay,
+      'manifest sequence ${manifest.sequence} is older than the last one seen ($lastSequence)',
+    );
   }
   return manifest;
 }

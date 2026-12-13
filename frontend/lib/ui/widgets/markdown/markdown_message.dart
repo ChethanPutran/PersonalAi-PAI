@@ -123,11 +123,7 @@ class _MarkdownMessageState extends State<MarkdownMessage> {
   // ---------------------------------------------------------------- links
 
   _LinkGesture _newLinkGesture(Uri uri) {
-    final g = _LinkGesture(
-      uri: uri,
-      onOpen: _confirmAndOpen,
-      onPreview: _previewLink,
-    );
+    final g = _LinkGesture(uri: uri, onOpen: _confirmAndOpen, onPreview: _previewLink);
     _linkGestures.add(g);
     return g;
   }
@@ -135,10 +131,12 @@ class _MarkdownMessageState extends State<MarkdownMessage> {
   void _previewLink(Uri uri) {
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(uri.toString(), maxLines: 3, overflow: TextOverflow.ellipsis),
-        duration: const Duration(seconds: 4),
-      ));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(uri.toString(), maxLines: 3, overflow: TextOverflow.ellipsis),
+          duration: const Duration(seconds: 4),
+        ),
+      );
   }
 
   Future<void> _confirmAndOpen(Uri uri) async {
@@ -182,15 +180,9 @@ class _MarkdownMessageState extends State<MarkdownMessage> {
       softLineBreak: true,
       shrinkWrap: true,
       styleSheet: _styleSheet(theme, pai),
-      builders: <String, MarkdownElementBuilder>{
-        'pre': _CodeBlockBuilder(),
-        'a': _LinkBuilder(this),
-      },
-      imageBuilder: (uri, title, alt) => RemoteImagePlaceholder(
-        uri: uri,
-        alt: alt ?? title,
-        imageProviderFactory: widget.imageProviderFactory,
-      ),
+      builders: <String, MarkdownElementBuilder>{'pre': _CodeBlockBuilder(), 'a': _LinkBuilder(this)},
+      imageBuilder: (uri, title, alt) =>
+          RemoteImagePlaceholder(uri: uri, alt: alt ?? title, imageProviderFactory: widget.imageProviderFactory),
       checkboxBuilder: (checked) => Padding(
         padding: const EdgeInsets.only(right: 6),
         child: Icon(
@@ -524,7 +516,14 @@ class _RemoteImagePlaceholderState extends State<RemoteImagePlaceholder> {
           children: [
             Icon(icon, size: 18, color: pai.muted),
             const SizedBox(width: 8),
-            Flexible(child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: pai.strong))),
+            Flexible(
+              child: Text(
+                text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: pai.strong),
+              ),
+            ),
           ],
         ),
       );

@@ -84,8 +84,8 @@ class _RetryCountdownState extends State<RetryCountdown> {
     final head = r == null
         ? 'Retrying soon'
         : r > Duration.zero
-            ? 'Next attempt in ${RetryCountdown.formatRemaining(r)}'
-            : 'Retrying now…';
+        ? 'Next attempt in ${RetryCountdown.formatRemaining(r)}'
+        : 'Retrying now…';
     final line = (err != null && err.isNotEmpty && !_expanded) ? '$head · $err' : head;
     final canExpand = err != null && err.isNotEmpty;
 
@@ -113,8 +113,7 @@ class _RetryCountdownState extends State<RetryCountdown> {
                       style: text.bodySmall?.copyWith(color: amber),
                     ),
                   ),
-                  if (canExpand)
-                    Icon(_expanded ? Icons.expand_less : Icons.expand_more, size: 16, color: amber),
+                  if (canExpand) Icon(_expanded ? Icons.expand_less : Icons.expand_more, size: 16, color: amber),
                 ],
               ),
               if (_expanded && canExpand)

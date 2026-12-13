@@ -47,9 +47,7 @@ class SchedulableCapability {
       id: rawId.toString(),
       description: j['description']?.toString() ?? '',
       pluginId: j['plugin_id']?.toString() ?? '',
-      deviceIds: (j['device_ids'] is List)
-          ? (j['device_ids'] as List).map((e) => e.toString()).toList()
-          : const [],
+      deviceIds: (j['device_ids'] is List) ? (j['device_ids'] as List).map((e) => e.toString()).toList() : const [],
       parametersSchema: schema is Map ? schema.cast<String, dynamic>() : const {},
       requiresConsent: j['requires_consent'] == true,
       risk: ScheduleRisk.fromWire(j['risk']),
@@ -60,10 +58,7 @@ class SchedulableCapability {
 
   /// Parses the `{"capabilities": [...]}` body, skipping malformed entries
   /// (reported through [onSkip]) instead of failing the whole list.
-  static List<SchedulableCapability> listFromJson(
-    Object? body, {
-    void Function(Object? item, Object error)? onSkip,
-  }) {
+  static List<SchedulableCapability> listFromJson(Object? body, {void Function(Object? item, Object error)? onSkip}) {
     final raw = body is Map ? body['capabilities'] : body;
     if (raw is! List) return const [];
     final out = <SchedulableCapability>[];

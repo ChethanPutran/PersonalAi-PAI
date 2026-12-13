@@ -60,8 +60,7 @@ class PathJail {
   }
 
   /// A denied folder sits somewhere below [dir] and is shut out: [dir] as a whole reaches into it.
-  bool hasDeniedInside(String dir) =>
-      denied.any((d) => d != dir && contains(dir, d) && !insideCanonical(d));
+  bool hasDeniedInside(String dir) => denied.any((d) => d != dir && contains(dir, d) && !insideCanonical(d));
 
   /// Canonical form: symlinks resolved as far as the path exists, the (non-existing) rest normalized.
   static String canonicalPath(String path) {

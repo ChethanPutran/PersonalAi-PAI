@@ -18,13 +18,13 @@ void main() {
   test('stale only after the timeout passes with no frames', () {
     live.touch();
     t = t.add(const Duration(seconds: 90));
-    expect(live.isStale, isFalse);                       // exactly at the limit: still fine
+    expect(live.isStale, isFalse); // exactly at the limit: still fine
     t = t.add(const Duration(seconds: 1));
     expect(live.isStale, isTrue);
   });
 
   test('regression: a healthy socket (frames keep arriving) never goes stale', () {
-    live.touch();                                        // connect
+    live.touch(); // connect
     // 10 minutes of traffic every 30s (heartbeat acks): the old code declared death at ~90s.
     for (var i = 0; i < 20; i++) {
       t = t.add(const Duration(seconds: 30));
@@ -37,7 +37,7 @@ void main() {
     live.touch();
     t = t.add(const Duration(minutes: 30));
     live.touch();
-    t = t.add(const Duration(seconds: 120));             // then nothing
+    t = t.add(const Duration(seconds: 120)); // then nothing
     expect(live.isStale, isTrue);
     expect(live.silence, const Duration(seconds: 120));
   });

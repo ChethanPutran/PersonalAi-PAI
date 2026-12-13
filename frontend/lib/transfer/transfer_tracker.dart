@@ -36,8 +36,9 @@ class TransferTracker extends ChangeNotifier {
   final Map<String, Map<String, dynamic>> _byId = {};
 
   /// Newest first.
-  List<Map<String, dynamic>> get transfers => _byId.values.toList()
-    ..sort((a, b) => (b['created_at']?.toString() ?? '').compareTo(a['created_at']?.toString() ?? ''));
+  List<Map<String, dynamic>> get transfers =>
+      _byId.values.toList()
+        ..sort((a, b) => (b['created_at']?.toString() ?? '').compareTo(a['created_at']?.toString() ?? ''));
 
   bool get anyActive => _byId.values.any((t) => kActiveTransferStatuses.contains(t['status']));
   int get activeCount => _byId.values.where((t) => kActiveTransferStatuses.contains(t['status'])).length;

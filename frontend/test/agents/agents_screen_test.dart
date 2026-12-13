@@ -4,8 +4,16 @@ import 'package:pai_mobile/agents/agent_service.dart';
 import 'package:pai_mobile/ui/agents/agent_detail_screen.dart';
 import 'package:pai_mobile/ui/agents/agents_screen.dart';
 
-AgentRunInfo _a(String id, AgentRunState s, {String goal = 'open settings', String? reason, String? q}) =>
-    AgentRunInfo(id: id, name: id, goal: goal, state: s, steps: 3, pauseReason: reason, pendingQuestion: q, tools: const ['computer.click']);
+AgentRunInfo _a(String id, AgentRunState s, {String goal = 'open settings', String? reason, String? q}) => AgentRunInfo(
+  id: id,
+  name: id,
+  goal: goal,
+  state: s,
+  steps: 3,
+  pauseReason: reason,
+  pendingQuestion: q,
+  tools: const ['computer.click'],
+);
 
 class _Svc implements AgentService {
   _Svc(this.agents);
@@ -28,20 +36,30 @@ class _Svc implements AgentService {
   @override
   Future<void> message(String id, String t) async => calls.add('say:$id:$t');
   @override
-  Future<List<AgentToolInfo>> availableTools() async =>
-      const [AgentToolInfo('files.read', 'Read a file'), AgentToolInfo('files.list', 'List'), AgentToolInfo('shell.exec', 'Run')];
+  Future<List<AgentToolInfo>> availableTools() async => const [
+    AgentToolInfo('files.read', 'Read a file'),
+    AgentToolInfo('files.list', 'List'),
+    AgentToolInfo('shell.exec', 'Run'),
+  ];
   @override
   Future<List<String>> suggestTools(String goal) async => ['computer.click', 'computer.observe'];
   @override
   Future<({List<AgentLogEvent> events, int lastSeq})> log(String id, {int after = 0}) async => (
-        events: after == 0
-            ? [
-                const AgentLogEvent(seq: 1, kind: 'thought', data: {'text': 'I should open settings'}),
-                const AgentLogEvent(seq: 2, kind: 'action', data: {'tool': 'computer.click', 'args': {'element_id': '7'}}),
-              ]
-            : <AgentLogEvent>[],
-        lastSeq: 2
-      );
+    events: after == 0
+        ? [
+            const AgentLogEvent(seq: 1, kind: 'thought', data: {'text': 'I should open settings'}),
+            const AgentLogEvent(
+              seq: 2,
+              kind: 'action',
+              data: {
+                'tool': 'computer.click',
+                'args': {'element_id': '7'},
+              },
+            ),
+          ]
+        : <AgentLogEvent>[],
+    lastSeq: 2,
+  );
   @override
   Future<AgentRunInfo> start({required String goal, List<String> tools = const [], String? deviceId}) async {
     startedGoal = goal;
@@ -120,7 +138,9 @@ void main() {
 
   testWidgets('detail shows the feed, the pending question, and sends a message', (tester) async {
     final svc = _Svc([_a('q', AgentRunState.waitingUser, q: 'Which account?')]);
-    await tester.pumpWidget(_wrap(AgentDetailScreen(service: svc, initial: svc.agents.first, pollEvery: const Duration(hours: 1))));
+    await tester.pumpWidget(
+      _wrap(AgentDetailScreen(service: svc, initial: svc.agents.first, pollEvery: const Duration(hours: 1))),
+    );
     await _settle(tester);
     expect(find.text('I should open settings'), findsOneWidget);
     expect(find.textContaining('computer.click'), findsWidgets);

@@ -13,7 +13,8 @@ class BuiltinCapabilitiesSection extends StatelessWidget {
   const BuiltinCapabilitiesSection({super.key, required this.controller});
 
   /// What the user is told for the agent (the server's own description is longer and technical).
-  static const agentExplanation = 'Lets PAI work step by step on your devices, including controlling the screen. '
+  static const agentExplanation =
+      'Lets PAI work step by step on your devices, including controlling the screen. '
       'Asks before anything sensitive.';
 
   @override
@@ -28,7 +29,11 @@ class BuiltinCapabilitiesSection extends StatelessWidget {
           children: [
             const HudSectionHeader('Built-in capabilities'),
             for (final p in controller.plugins)
-              _BuiltinRow(plugin: p, busy: controller.busy.contains(p.id), onChanged: (v) => controller.setEnabled(p.id, v)),
+              _BuiltinRow(
+                plugin: p,
+                busy: controller.busy.contains(p.id),
+                onChanged: (v) => controller.setEnabled(p.id, v),
+              ),
             if (controller.error != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, 0, PaiSpacing.lg, PaiSpacing.sm),
@@ -38,9 +43,13 @@ class BuiltinCapabilitiesSection extends StatelessWidget {
                     Icon(Icons.error_outline, size: 16, color: Theme.of(context).colorScheme.error),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text(controller.error!,
-                          key: const Key('builtin-error'),
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
+                      child: Text(
+                        controller.error!,
+                        key: const Key('builtin-error'),
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error),
+                      ),
                     ),
                   ],
                 ),

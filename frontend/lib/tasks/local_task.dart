@@ -1,11 +1,4 @@
-enum LocalTaskStatus {
-  pending,
-  running,
-  paused,
-  completed,
-  failed,
-  cancelled,
-}
+enum LocalTaskStatus { pending, running, paused, completed, failed, cancelled }
 
 class LocalTask {
   final String id;
@@ -32,7 +25,5 @@ class LocalTask {
   });
 
   bool get isFinished =>
-      status == LocalTaskStatus.completed ||
-      status == LocalTaskStatus.failed ||
-      status == LocalTaskStatus.cancelled;
+      status == LocalTaskStatus.completed || status == LocalTaskStatus.failed || status == LocalTaskStatus.cancelled;
 }

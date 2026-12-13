@@ -83,9 +83,9 @@ String _plainRejection(UpdateRejection r) {
 
 class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   UpdateService({UpdateInstallerChannel? installer, UpdateHttp? downloader, TrustStore? trust})
-      : _installerOverride = installer,
-        _httpOverride = downloader,
-        _trust = trust;
+    : _installerOverride = installer,
+      _httpOverride = downloader,
+      _trust = trust;
 
   /// The one instance the app uses (created on first use).
   static final UpdateService instance = UpdateService();
@@ -201,7 +201,9 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
       autoInstall = p.getBool('update.auto_install') ?? true;
       final ms = p.getInt('update.last_check');
       lastCheck = ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
-    } catch (_) {/* defaults */}
+    } catch (_) {
+      /* defaults */
+    }
   }
 
   Future<void> loadSettings() async {
@@ -311,7 +313,9 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
         final uri = api.urlFor('/updates/manifest').replace(queryParameters: {'channel': ch.wire});
         final resp = await api.send(http.Request('GET', uri)).timeout(const Duration(seconds: 20));
         if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) return resp.bodyBytes;
-      } catch (_) {/* no backend, 404, offline: fall back to the public copy */}
+      } catch (_) {
+        /* no backend, 404, offline: fall back to the public copy */
+      }
     }
     final bytes = await _http.fetchBytes('$kManifestFallbackBase/${ch.wire}.json');
     if (bytes == null) {
@@ -483,9 +487,8 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _announceReady(UpdateCandidate c) async {
     final state = WidgetsBinding.instance.lifecycleState;
-    final inBackground = state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached;
+    final inBackground =
+        state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.detached;
     if (autoInstall && inBackground) {
       await installNow(auto: true);
       if (phase != UpdatePhase.ready) return; // installing / waiting for the user: that is the notice
@@ -514,7 +517,9 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
     _busy = true;
     try {
       try {
-        if (!await f.exists()) throw const UpdateException(UpdateException.integrityFailed, 'the downloaded file is gone');
+        if (!await f.exists()) {
+          throw const UpdateException(UpdateException.integrityFailed, 'the downloaded file is gone');
+        }
         await verifyFileIntegrity(f, sha256: c.artifact.sha256, size: c.artifact.size);
       } on UpdateException catch (e) {
         try {

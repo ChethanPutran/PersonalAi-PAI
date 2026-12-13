@@ -42,7 +42,12 @@ void main() {
       expect(ConfirmationRequest.fromJson('nope').capability, 'unknown action');
       final r = ConfirmationRequest.fromJson({
         'capability': 5,
-        'parameters_summary': ['plain', 3, {'name': 'a'}, {'value': 'v'}],
+        'parameters_summary': [
+          'plain',
+          3,
+          {'name': 'a'},
+          {'value': 'v'},
+        ],
         'default_binding': 'bad',
         'allowed_scopes': 'once',
       });
@@ -78,31 +83,39 @@ void main() {
     test('once', () => expect(j(const ConfirmationDecision.once()), '{"scope":"once"}'));
 
     test('session, exact params (default)', () {
-      expect(j(const ConfirmationDecision.session()),
-          '{"scope":"session","binding":{"mode":"exact","keys":[]}}');
+      expect(j(const ConfirmationDecision.session()), '{"scope":"session","binding":{"mode":"exact","keys":[]}}');
     });
 
     test('session, only some keys', () {
       expect(
-        j(const ConfirmationDecision.session(
-            binding: ParamBinding(mode: BindingMode.keys, keys: ['path', 'name']))),
+        j(
+          const ConfirmationDecision.session(
+            binding: ParamBinding(mode: BindingMode.keys, keys: ['path', 'name']),
+          ),
+        ),
         '{"scope":"session","binding":{"mode":"keys","keys":["path","name"]}}',
       );
     });
 
     test('session, any params', () {
-      expect(j(const ConfirmationDecision.session(binding: ParamBinding.any)),
-          '{"scope":"session","binding":{"mode":"any","keys":[]}}');
+      expect(
+        j(const ConfirmationDecision.session(binding: ParamBinding.any)),
+        '{"scope":"session","binding":{"mode":"any","keys":[]}}',
+      );
     });
 
     test('always defaults to exact params and 90 days', () {
-      expect(j(const ConfirmationDecision.always()),
-          '{"scope":"always","binding":{"mode":"exact","keys":[]},"days":90}');
+      expect(
+        j(const ConfirmationDecision.always()),
+        '{"scope":"always","binding":{"mode":"exact","keys":[]},"days":90}',
+      );
     });
 
     test('always, any params, one year', () {
-      expect(j(const ConfirmationDecision.always(binding: ParamBinding.any, days: 365)),
-          '{"scope":"always","binding":{"mode":"any","keys":[]},"days":365}');
+      expect(
+        j(const ConfirmationDecision.always(binding: ParamBinding.any, days: 365)),
+        '{"scope":"always","binding":{"mode":"any","keys":[]},"days":365}',
+      );
     });
 
     test('when parameters cannot be bound the binding is omitted', () {
@@ -117,13 +130,21 @@ void main() {
 
   group('ConfirmationException.fromBody', () {
     test('structured detail', () {
-      final e = ConfirmationException.fromBody(
-          409, {'detail': {'code': 'control_not_supported', 'message': 'Not allowed to remember this.'}});
+      final e = ConfirmationException.fromBody(409, {
+        'detail': {'code': 'control_not_supported', 'message': 'Not allowed to remember this.'},
+      });
       expect((e.code, e.message, e.statusCode), ('control_not_supported', 'Not allowed to remember this.', 409));
     });
-    test('plain string detail', () => expect(ConfirmationException.fromBody(422, {'detail': 'bad scope'}).message, 'bad scope'));
+    test(
+      'plain string detail',
+      () => expect(ConfirmationException.fromBody(422, {'detail': 'bad scope'}).message, 'bad scope'),
+    );
     test('FastAPI validation list', () {
-      final e = ConfirmationException.fromBody(422, {'detail': [{'msg': 'value is not a valid enumeration member'}]});
+      final e = ConfirmationException.fromBody(422, {
+        'detail': [
+          {'msg': 'value is not a valid enumeration member'},
+        ],
+      });
       expect(e.message, contains('valid enumeration'));
     });
     test('unreadable body still gives a message', () {
@@ -134,11 +155,19 @@ void main() {
 
   group('ConsentGrant', () {
     final full = {
-      'id': 'c1', 'scope': 'always', 'plugin_id': 'camera', 'capability': 'camera.capture',
-      'device_id': 'pixel-8', 'device_name': 'Pixel 8',
-      'binding': {'mode': 'exact', 'keys': []}, 'params_preview': 'camera=front',
-      'created_at': '2026-11-01T10:00:00Z', 'expires_at': '2026-12-20T10:00:00Z',
-      'last_used_at': '2026-11-23T11:55:00Z', 'use_count': 4, 'risk': 'medium',
+      'id': 'c1',
+      'scope': 'always',
+      'plugin_id': 'camera',
+      'capability': 'camera.capture',
+      'device_id': 'pixel-8',
+      'device_name': 'Pixel 8',
+      'binding': {'mode': 'exact', 'keys': []},
+      'params_preview': 'camera=front',
+      'created_at': '2026-11-01T10:00:00Z',
+      'expires_at': '2026-12-20T10:00:00Z',
+      'last_used_at': '2026-11-23T11:55:00Z',
+      'use_count': 4,
+      'risk': 'medium',
     };
 
     test('parses the contract', () {
@@ -155,7 +184,13 @@ void main() {
       ConsentGrant with_(Map<String, dynamic> b, {String? preview}) =>
           ConsentGrant.tryParse({...full, 'binding': b, 'params_preview': preview})!;
       expect(with_({'mode': 'any'}).bindingSummary, 'any params');
-      expect(with_({'mode': 'keys', 'keys': ['path', 'name']}).bindingSummary, 'keys: path, name');
+      expect(
+        with_({
+          'mode': 'keys',
+          'keys': ['path', 'name'],
+        }).bindingSummary,
+        'keys: path, name',
+      );
       expect(with_({'mode': 'exact'}).bindingSummary, 'exact params');
     });
 
@@ -185,26 +220,41 @@ void main() {
 
     test('invoke outcome', () {
       final o = InvokeOutcome.fromJson({
-        'task_id': 't1', 'status': 'awaiting_confirmation', 'awaiting_confirmation': true,
+        'task_id': 't1',
+        'status': 'awaiting_confirmation',
+        'awaiting_confirmation': true,
         'confirmation': confirmationJson(),
       });
       expect(o.awaitingConfirmation, isTrue);
       expect(o.finished, isFalse);
       expect(o.confirmation!.allowedScopes.length, 3);
-      final done = InvokeOutcome.fromJson({'task_id': 't2', 'status': 'completed', 'result': {'ok': 1}});
+      final done = InvokeOutcome.fromJson({
+        'task_id': 't2',
+        'status': 'completed',
+        'result': {'ok': 1},
+      });
       expect(done.finished, isTrue);
       expect(InvokeOutcome.fromJson('junk').taskId, isNull);
     });
 
     test('task run state: nested task or flat; result.output; failures', () {
       final ok = TaskRunState.fromJson({
-        'task': {'status': 'completed', 'result': {'success': true, 'output': {'path': '/x.jpg'}}},
+        'task': {
+          'status': 'completed',
+          'result': {
+            'success': true,
+            'output': {'path': '/x.jpg'},
+          },
+        },
       });
       expect(ok.succeeded, isTrue);
       expect(ok.output, {'path': '/x.jpg'});
       final failed = TaskRunState.fromJson({'status': 'failed', 'error': 'camera busy'});
       expect((failed.terminal, failed.succeeded, failed.error), (true, false, 'camera busy'));
-      final inner = TaskRunState.fromJson({'status': 'completed', 'result': {'success': false, 'error': 'nope'}});
+      final inner = TaskRunState.fromJson({
+        'status': 'completed',
+        'result': {'success': false, 'error': 'nope'},
+      });
       expect(inner.succeeded, isFalse);
       expect(inner.error, 'nope');
       expect(TaskRunState.fromJson(null).status, 'unknown');

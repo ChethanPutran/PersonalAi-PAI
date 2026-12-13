@@ -5,8 +5,9 @@ import 'package:pai_mobile/chat/sse_client.dart';
 
 void main() {
   test('step events parse', () {
-    final e = ChatStreamEvent.fromSse(const SseEvent(
-        event: 'step', data: '{"task_id":"t1","capability":"web.search","state":"running","error":null}'));
+    final e = ChatStreamEvent.fromSse(
+      const SseEvent(event: 'step', data: '{"task_id":"t1","capability":"web.search","state":"running","error":null}'),
+    );
     expect(e, isA<ChatStreamStep>());
     expect((e as ChatStreamStep).capability, 'web.search');
     expect(e.error, isNull);
@@ -21,10 +22,13 @@ void main() {
     p.step(const ChatStreamStep(taskId: 't1', capability: 'web.search', state: 'completed'));
     p.step(const ChatStreamStep(taskId: 't2', capability: 'files.read', state: 'failed', error: 'denied'));
     p.finish();
-    expect(p.entries.map((e) => e.text),
-        ['Understanding your request…', 'Running tools…', 'Finished web.search', 'Failed files.read — denied']);
-    expect(p.entries.map((e) => e.state),
-        [ProgressState.ok, ProgressState.ok, ProgressState.ok, ProgressState.failed]);
+    expect(p.entries.map((e) => e.text), [
+      'Understanding your request…',
+      'Running tools…',
+      'Finished web.search',
+      'Failed files.read — denied',
+    ]);
+    expect(p.entries.map((e) => e.state), [ProgressState.ok, ProgressState.ok, ProgressState.ok, ProgressState.failed]);
     expect(p.title, 'Done · 2 steps');
     expect(p.finished, isTrue);
   });

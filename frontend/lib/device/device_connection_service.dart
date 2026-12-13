@@ -8,38 +8,24 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../protocol/device_enums.dart';
 
-enum DeviceConnectionState {
-  disconnected,
-  connecting,
-  connected,
-  reconnecting,
-}
+enum DeviceConnectionState { disconnected, connecting, connected, reconnecting }
 
 /// Handler invoked when the backend sends an `invoke` frame.
 /// Must return the payload to put into `result`.
-typedef CapabilityInvokeHandler = Future<Map<String, dynamic>> Function({
-  required String capability,
-  required Map<String, dynamic> parameters,
-});
+typedef CapabilityInvokeHandler =
+    Future<Map<String, dynamic>> Function({required String capability, required Map<String, dynamic> parameters});
 
 /// Handler invoked when the backend sends `sync_plugins_request`.
 /// Return the list of installed plugins (IDs/versions) as the backend expects.
 typedef PluginSyncHandler = Future<List<Map<String, dynamic>>> Function();
 
-
 /// Handler invoked when the backend sends a `control` frame
 /// (pause / resume / cancel). Returning `false` signals "this
 /// capability doesn't support that operation" so the backend can
 /// fall back to its wrapper-level checkpoints.
-typedef DeviceControlHandler = Future<bool> Function({
-  required DeviceControlOp op,
-  required String requestId,
-});
+typedef DeviceControlHandler = Future<bool> Function({required DeviceControlOp op, required String requestId});
 
-typedef DeviceMessageHandler = Future<void> Function(
-  Map<String, dynamic> message,
-);
-
+typedef DeviceMessageHandler = Future<void> Function(Map<String, dynamic> message);
 
 class DeviceConnectionService {
   final String baseUrl;
@@ -48,7 +34,7 @@ class DeviceConnectionService {
   /// Silence for 3 × the heartbeat interval (90s) marks the socket dead: one lost beat is fine,
   /// two in a row is not. Refreshed by EVERY received frame, not just heartbeat acks.
   final ConnectionLiveness _liveness = ConnectionLiveness();
-Timer? _heartbeatWatchdog;
+  Timer? _heartbeatWatchdog;
 
   // Log a warning after this many consecutive failures, but keep retrying.
   static const _maxConsecutiveFailures = 5;
@@ -75,16 +61,13 @@ Timer? _heartbeatWatchdog;
   PluginSyncHandler? _pluginSyncHandler;
   DeviceControlHandler? _controlHandler;
 
-
   /// Requests the backend has asked us to cancel. `_handleInvoke` checks
   /// this before sending a result — the backend already cancelled its
   /// future, so sending one back would just log "no pending future".
   final _cancelledRequests = <String>{};
 
-
   // Broadcast so multiple screens can listen.
-  final _taskEventController =
-      StreamController<Map<String, dynamic>>.broadcast();
+  final _taskEventController = StreamController<Map<String, dynamic>>.broadcast();
 
   /// What the owner allows other devices to do to this one. Enforced here on every invoke
   /// (fail closed until the backend has said what is allowed).
@@ -102,8 +85,8 @@ Timer? _heartbeatWatchdog;
     this.token,
     RemoteAccessController? remoteAccess,
     ResourceReporter? resources,
-  })  : remoteAccess = remoteAccess ?? RemoteAccessController(),
-        resources = resources ?? ResourceReporter();
+  }) : remoteAccess = remoteAccess ?? RemoteAccessController(),
+       resources = resources ?? ResourceReporter();
 
   DeviceConnectionState get state => _state;
   bool get isConnected => _state == DeviceConnectionState.connected;
@@ -120,7 +103,6 @@ Timer? _heartbeatWatchdog;
     _invokeHandler = handler;
   }
 
-  
   /// Optional — respond to the backend's plugin reconciliation query.
   void setPluginSyncHandler(PluginSyncHandler handler) {
     _pluginSyncHandler = handler;
@@ -147,7 +129,7 @@ Timer? _heartbeatWatchdog;
     if (token != null && token!.isNotEmpty) {
       params['token'] = token!;
     }
-    
+
     // baseUrl is the bare host (e.g. http://10.217.53.74:8000).
     // The backend mounts devices under /api/v1, so the WS path must
     // include that prefix. Previously the WS URL omitted it and the
@@ -163,8 +145,6 @@ Timer? _heartbeatWatchdog;
     ).toString();
   }
 
-
-
   // -----------------------------------------------------------------
   // Connect / disconnect
   // -----------------------------------------------------------------
@@ -173,8 +153,9 @@ Timer? _heartbeatWatchdog;
     final qp = Map<String, String>.from(uri.queryParameters);
     final t = qp['token'];
     if (t != null && t.length > 16) {
-      qp['token'] = '${t.substring(0, 6)}…${t.substring(t.length - 4)} '
-                     '(${t.length} chars)';
+      qp['token'] =
+          '${t.substring(0, 6)}…${t.substring(t.length - 4)} '
+          '(${t.length} chars)';
     }
     return uri.replace(queryParameters: qp).toString();
   }
@@ -189,8 +170,7 @@ Timer? _heartbeatWatchdog;
       return;
     }
 
-    if (_state == DeviceConnectionState.connected ||
-        _state == DeviceConnectionState.connecting) {
+    if (_state == DeviceConnectionState.connected || _state == DeviceConnectionState.connecting) {
       return;
     }
 
@@ -219,7 +199,7 @@ Timer? _heartbeatWatchdog;
       }
 
       _setState(DeviceConnectionState.connected);
-      _consecutiveFailures = 0;   // ← successful handshake resets the budget
+      _consecutiveFailures = 0; // ← successful handshake resets the budget
       debugPrint('[DeviceConnection] Connected device=$deviceId');
 
       _startHeartbeat();
@@ -228,7 +208,7 @@ Timer? _heartbeatWatchdog;
         _handleMessage,
         onError: _handleError,
         onDone: _handleDisconnected,
-        cancelOnError: true,      // ← was false
+        cancelOnError: true, // ← was false
       );
     } catch (e) {
       debugPrint('[DeviceConnection] Connection failed: $e');
@@ -256,7 +236,7 @@ Timer? _heartbeatWatchdog;
     _reconnectTimer = null;
 
     _heartbeatWatchdog?.cancel();
-_heartbeatWatchdog = null;
+    _heartbeatWatchdog = null;
 
     final channel = _channel;
     _channel = null;
@@ -282,10 +262,7 @@ _heartbeatWatchdog = null;
     _channel!.sink.add(payload);
   }
 
-  Future<void> sendEvent({
-    required String event,
-    Map<String, dynamic>? data,
-  }) async {
+  Future<void> sendEvent({required String event, Map<String, dynamic>? data}) async {
     await send({
       'type': DeviceMessageType.event.wire,
       'event': event,
@@ -295,12 +272,7 @@ _heartbeatWatchdog = null;
     });
   }
 
-  Future<void> sendResult({
-    required String requestId,
-    required bool success,
-    dynamic result,
-    String? error,
-  }) async {
+  Future<void> sendResult({required String requestId, required bool success, dynamic result, String? error}) async {
     await send({
       'type': DeviceMessageType.result.wire,
       'request_id': requestId,
@@ -317,7 +289,7 @@ _heartbeatWatchdog = null;
   // -----------------------------------------------------------------
 
   Future<void> _handleMessage(dynamic rawMessage) async {
-    _liveness.touch();          // any frame at all proves the socket is alive
+    _liveness.touch(); // any frame at all proves the socket is alive
     try {
       debugPrint('[DeviceConnection] Received: $rawMessage');
 
@@ -335,8 +307,10 @@ _heartbeatWatchdog = null;
         if (decoded is! Map) return;
         message = Map<String, dynamic>.from(decoded);
       } else {
-        debugPrint('[DeviceConnection] Unsupported message type: '
-            '${rawMessage.runtimeType}');
+        debugPrint(
+          '[DeviceConnection] Unsupported message type: '
+          '${rawMessage.runtimeType}',
+        );
         return;
       }
 
@@ -395,8 +369,7 @@ _heartbeatWatchdog = null;
           debugPrint('[DeviceConnection] Heartbeat ack: $message');
           final sentAt = _heartbeatSentAt;
           if (sentAt != null) {
-            resources.lastRttMs =
-                DateTime.now().difference(sentAt).inMicroseconds / 1000.0;
+            resources.lastRttMs = DateTime.now().difference(sentAt).inMicroseconds / 1000.0;
             _heartbeatSentAt = null;
           }
           break;
@@ -445,7 +418,6 @@ _heartbeatWatchdog = null;
           await _handleEvent(message);
           break;
 
-
         // ---- Task / plan events → stream consumers ----
         case DeviceMessageType.taskCreated:
         case DeviceMessageType.taskUpdated:
@@ -464,7 +436,6 @@ _heartbeatWatchdog = null;
             await _messageHandler!(message);
           }
           break;
-
 
         default:
           debugPrint('[DeviceConnection] Unknown message type: $type');
@@ -486,13 +457,13 @@ _heartbeatWatchdog = null;
     });
   }
 
-Future<void> _handleHeartbeat(Map<String, dynamic> message) async {
-  await send({
-    'type': DeviceMessageType.heartbeatAck.wire,   
-    'device_id': deviceId,
-    'timestamp': DateTime.now().toUtc().toIso8601String(),
-  });
-}
+  Future<void> _handleHeartbeat(Map<String, dynamic> message) async {
+    await send({
+      'type': DeviceMessageType.heartbeatAck.wire,
+      'device_id': deviceId,
+      'timestamp': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
 
   Future<void> _handleCommand(Map<String, dynamic> message) async {
     if (_messageHandler != null) {
@@ -511,8 +482,7 @@ Future<void> _handleHeartbeat(Map<String, dynamic> message) async {
   Future<void> _handleInvoke(Map<String, dynamic> message) async {
     final requestId = message['request_id']?.toString() ?? '';
     final capability = message['capability']?.toString() ?? '';
-    final parameters =
-        (message['parameters'] as Map?)?.cast<String, dynamic>() ?? {};
+    final parameters = (message['parameters'] as Map?)?.cast<String, dynamic>() ?? {};
 
     if (requestId.isEmpty || capability.isEmpty) {
       debugPrint('[DeviceConnection] invoke: missing request_id or capability');
@@ -535,33 +505,18 @@ Future<void> _handleHeartbeat(Map<String, dynamic> message) async {
     final handler = _invokeHandler;
     if (handler == null) {
       debugPrint('[DeviceConnection] invoke: no CapabilityInvokeHandler installed');
-      await sendResult(
-        requestId: requestId,
-        success: false,
-        error: 'Device has no capability handler installed',
-      );
+      await sendResult(requestId: requestId, success: false, error: 'Device has no capability handler installed');
       return;
     }
 
     try {
       debugPrint('[DeviceConnection] invoke: $capability (req=$requestId)');
-      final result = await handler(
-        capability: capability,
-        parameters: parameters,
-      );
-      await sendResult(
-        requestId: requestId,
-        success: true,
-        result: result,
-      );
+      final result = await handler(capability: capability, parameters: parameters);
+      await sendResult(requestId: requestId, success: true, result: result);
       debugPrint('[DeviceConnection] → result for $requestId');
     } catch (e, st) {
       debugPrint('[DeviceConnection] invoke failed: $e\n$st');
-      await sendResult(
-        requestId: requestId,
-        success: false,
-        error: e.toString(),
-      );
+      await sendResult(requestId: requestId, success: false, error: e.toString());
     }
   }
 
@@ -572,8 +527,10 @@ Future<void> _handleHeartbeat(Map<String, dynamic> message) async {
     final op = DeviceControlOp.fromWire(opName);
 
     if (requestId.isEmpty || op == null) {
-      debugPrint('[DeviceConnection] control: missing request_id or unknown op '
-          '(req=$requestId, op=$opName)');
+      debugPrint(
+        '[DeviceConnection] control: missing request_id or unknown op '
+        '(req=$requestId, op=$opName)',
+      );
       return;
     }
 
@@ -633,7 +590,6 @@ Future<void> _handleHeartbeat(Map<String, dynamic> message) async {
       'timestamp': DateTime.now().toUtc().toIso8601String(),
     });
   }
-
 
   Future<void> _handleResult(Map<String, dynamic> message) async {
     if (_messageHandler != null) {
@@ -704,16 +660,13 @@ Future<void> _handleHeartbeat(Map<String, dynamic> message) async {
     _scheduleReconnect();
   }
 
+  void _startHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatWatchdog?.cancel();
 
-void _startHeartbeat() {
-  _heartbeatTimer?.cancel();
-  _heartbeatWatchdog?.cancel();
+    _liveness.touch();
 
-  _liveness.touch();
-
-  _heartbeatTimer = Timer.periodic(
-    const Duration(seconds: 30),
-    (_) async {
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
       if (!isConnected) return;
       try {
         final extra = await resources.heartbeatFields(); // empty when sharing is off / not measurable
@@ -728,14 +681,11 @@ void _startHeartbeat() {
         debugPrint('[DeviceConnection] Heartbeat failed: $e');
         _handleDeadSocket('heartbeat_send_failed: $e');
       }
-    },
-  );
+    });
 
-  // Every 30s check whether the last ack is still fresh. Runs on a
-  // separate timer so a slow send can't starve the check.
-  _heartbeatWatchdog = Timer.periodic(
-    const Duration(seconds: 30),
-    (_) {
+    // Every 30s check whether the last ack is still fresh. Runs on a
+    // separate timer so a slow send can't starve the check.
+    _heartbeatWatchdog = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!isConnected) return;
       if (_liveness.isStale) {
         debugPrint(
@@ -744,36 +694,37 @@ void _startHeartbeat() {
         );
         _handleDeadSocket('heartbeat_ack_timeout');
       }
-    },
-  );
-}
-
-void _handleDeadSocket(String reason) {
-  if (_disposed || _manualDisconnect) return;
-
-  _heartbeatTimer?.cancel();
-  _heartbeatTimer = null;
-
-  _heartbeatWatchdog?.cancel();
-  _heartbeatWatchdog = null;
-
-  _streamSub?.cancel();
-  _streamSub = null;
-  try { _channel?.sink.close(); } catch (_) {}
-  _channel = null;
-
-  _setState(DeviceConnectionState.disconnected);
-  debugPrint('[DeviceConnection] socket marked dead ($reason)');
-
-  _consecutiveFailures++;
-  if (_consecutiveFailures >= _maxConsecutiveFailures) {
-    debugPrint(
-      '[DeviceConnection] $_maxConsecutiveFailures consecutive failures '
-      '— will keep retrying with backoff',
-    );
+    });
   }
-  _scheduleReconnect();
-}
+
+  void _handleDeadSocket(String reason) {
+    if (_disposed || _manualDisconnect) return;
+
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+
+    _heartbeatWatchdog?.cancel();
+    _heartbeatWatchdog = null;
+
+    _streamSub?.cancel();
+    _streamSub = null;
+    try {
+      _channel?.sink.close();
+    } catch (_) {}
+    _channel = null;
+
+    _setState(DeviceConnectionState.disconnected);
+    debugPrint('[DeviceConnection] socket marked dead ($reason)');
+
+    _consecutiveFailures++;
+    if (_consecutiveFailures >= _maxConsecutiveFailures) {
+      debugPrint(
+        '[DeviceConnection] $_maxConsecutiveFailures consecutive failures '
+        '— will keep retrying with backoff',
+      );
+    }
+    _scheduleReconnect();
+  }
 
   void _scheduleReconnect() {
     if (_disposed || _manualDisconnect || _reconnectTimer != null) {
@@ -803,14 +754,14 @@ void _handleDeadSocket(String reason) {
 
     _heartbeatTimer?.cancel();
     _reconnectTimer?.cancel();
-_heartbeatWatchdog?.cancel();
-_heartbeatWatchdog = null;
+    _heartbeatWatchdog?.cancel();
+    _heartbeatWatchdog = null;
 
     _heartbeatTimer = null;
     _reconnectTimer = null;
 
-    _streamSub?.cancel();          
-    _streamSub = null;   
+    _streamSub?.cancel();
+    _streamSub = null;
 
     try {
       _channel?.sink.close();

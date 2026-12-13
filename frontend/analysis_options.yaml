@@ -35,3 +35,7 @@ linter:
 
 # Additional information about this file can be found at
 # https://dart.dev/guides/language/analysis-options
+
+# Formatter: the code base is written at 120 columns (the Dart default of 80 would rewrite almost every file).
+formatter:
+  page_width: 120

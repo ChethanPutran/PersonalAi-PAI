@@ -30,8 +30,7 @@ class NotesScreen extends StatefulWidget {
 class _NotesScreenState extends State<NotesScreen> {
   final _search = TextEditingController();
   List<NoteView> _notes = const [];
-  Set<String> _allTags =
-      {}; // from the unfiltered list, so the chips stay put while one is selected
+  Set<String> _allTags = {}; // from the unfiltered list, so the chips stay put while one is selected
   String _tag = '';
   bool _loaded = false;
   String? _error;
@@ -59,8 +58,9 @@ class _NotesScreenState extends State<NotesScreen> {
       if (!mounted || seq != _seq) return;
       setState(() {
         _notes = rows;
-        if (query.trim().isEmpty && tag.isEmpty)
+        if (query.trim().isEmpty && tag.isEmpty) {
           _allTags = {for (final n in rows) ...n.tags};
+        }
         _loaded = true;
         _error = null;
       });
@@ -69,8 +69,7 @@ class _NotesScreenState extends State<NotesScreen> {
       if (_isPluginOff(e)) widget.onPluginOff?.call();
       setState(() {
         _loaded = true;
-        _error =
-            "Couldn't load your notes. Check your connection and try again.";
+        _error = "Couldn't load your notes. Check your connection and try again.";
       });
     }
   }
@@ -100,13 +99,10 @@ class _NotesScreenState extends State<NotesScreen> {
 
   List<String> _parseTags(String raw) => {
     for (final t in raw.split(RegExp(r'[,\s]+')))
-      if (t.replaceAll('#', '').trim().isNotEmpty)
-        t.replaceAll('#', '').trim().toLowerCase(),
+      if (t.replaceAll('#', '').trim().isNotEmpty) t.replaceAll('#', '').trim().toLowerCase(),
   }.toList();
 
-  void _snack(String m) => ScaffoldMessenger.maybeOf(
-    context,
-  )?.showSnackBar(SnackBar(content: Text(m)));
+  void _snack(String m) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(m)));
 
   /// The create / edit form. [note] null = a new note.
   Future<void> _edit([NoteView? note]) async {
@@ -128,10 +124,7 @@ class _NotesScreenState extends State<NotesScreen> {
         title: const Text('Delete this note?'),
         content: Text('"${n.title}" will be deleted for good.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(
             key: const Key('delete-confirm'),
             onPressed: () => Navigator.pop(c, true),
@@ -160,10 +153,7 @@ class _NotesScreenState extends State<NotesScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SelectableText(
-              n.body.isEmpty ? '(empty note)' : n.body,
-              key: const Key('note-body'),
-            ),
+            SelectableText(n.body.isEmpty ? '(empty note)' : n.body, key: const Key('note-body')),
             if (n.tags.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: PaiSpacing.md),
@@ -175,10 +165,7 @@ class _NotesScreenState extends State<NotesScreen> {
             if (n.updatedAt != null)
               Padding(
                 padding: const EdgeInsets.only(top: PaiSpacing.sm),
-                child: Text(
-                  'Updated ${_when(n.updatedAt)}',
-                  style: TextStyle(fontSize: 12, color: context.pai.muted),
-                ),
+                child: Text('Updated ${_when(n.updatedAt)}', style: TextStyle(fontSize: 12, color: context.pai.muted)),
               ),
           ],
         ),
@@ -190,10 +177,7 @@ class _NotesScreenState extends State<NotesScreen> {
             Navigator.pop(c);
             unawaited(_delete(n));
           },
-          child: Text(
-            'Delete',
-            style: TextStyle(color: Theme.of(c).colorScheme.error),
-          ),
+          child: Text('Delete', style: TextStyle(color: Theme.of(c).colorScheme.error)),
         ),
         TextButton(
           key: const Key('note-edit'),
@@ -203,10 +187,7 @@ class _NotesScreenState extends State<NotesScreen> {
           },
           child: const Text('Edit'),
         ),
-        TextButton(
-          onPressed: () => Navigator.pop(c),
-          child: const Text('Close'),
-        ),
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close')),
       ],
     ),
   );
@@ -219,17 +200,8 @@ class _NotesScreenState extends State<NotesScreen> {
       appBar: HudAppBar(
         title: 'Notes',
         actions: [
-          HudIconButton(
-            key: const Key('notes-add'),
-            tooltip: 'New note',
-            icon: Icons.add,
-            onPressed: _edit,
-          ),
-          HudIconButton(
-            tooltip: 'Refresh',
-            icon: Icons.refresh,
-            onPressed: _load,
-          ),
+          HudIconButton(key: const Key('notes-add'), tooltip: 'New note', icon: Icons.add, onPressed: _edit),
+          HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load),
         ],
       ),
       body: ListView(
@@ -239,10 +211,7 @@ class _NotesScreenState extends State<NotesScreen> {
             key: const Key('notes-search'),
             controller: _search,
             onChanged: _onSearch,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Search your notes',
-            ),
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search your notes'),
           ),
           if (tags.isNotEmpty)
             Padding(
@@ -252,12 +221,7 @@ class _NotesScreenState extends State<NotesScreen> {
                 runSpacing: PaiSpacing.xs,
                 children: [
                   for (final t in tags)
-                    FilterChip(
-                      key: Key('tag-$t'),
-                      label: Text(t),
-                      selected: _tag == t,
-                      onSelected: (_) => _pickTag(t),
-                    ),
+                    FilterChip(key: Key('tag-$t'), label: Text(t), selected: _tag == t, onSelected: (_) => _pickTag(t)),
                 ],
               ),
             ),
@@ -275,16 +239,9 @@ class _NotesScreenState extends State<NotesScreen> {
               padding: const EdgeInsets.all(PaiSpacing.lg),
               child: Column(
                 children: [
-                  Icon(
-                    Icons.sticky_note_2_outlined,
-                    size: 48,
-                    color: context.pai.muted,
-                  ),
+                  Icon(Icons.sticky_note_2_outlined, size: 48, color: context.pai.muted),
                   const SizedBox(height: PaiSpacing.md),
-                  Text(
-                    filtering ? 'No notes match' : 'No notes yet',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
+                  Text(filtering ? 'No notes match' : 'No notes yet', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: PaiSpacing.xs),
                   Text(
                     filtering
@@ -307,10 +264,7 @@ class _NotesScreenState extends State<NotesScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      n.title,
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
+                    Text(n.title, style: Theme.of(context).textTheme.titleSmall),
                     if (n.body.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: PaiSpacing.xs),
@@ -325,14 +279,10 @@ class _NotesScreenState extends State<NotesScreen> {
                       padding: const EdgeInsets.only(top: PaiSpacing.xs),
                       child: Text(
                         [
-                          if (n.tags.isNotEmpty)
-                            n.tags.map((t) => '#$t').join(' '),
+                          if (n.tags.isNotEmpty) n.tags.map((t) => '#$t').join(' '),
                           _when(n.updatedAt),
                         ].where((s) => s.isNotEmpty).join('  ·  '),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: context.pai.muted,
-                        ),
+                        style: TextStyle(fontSize: 12, color: context.pai.muted),
                       ),
                     ),
                   ],
@@ -400,29 +350,50 @@ class _NoteEditorState extends State<_NoteEditor> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: Text(widget.note == null ? 'New note' : 'Edit note'),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(key: const Key('edit-title'), controller: _title, maxLength: 200, decoration: const InputDecoration(labelText: 'Title')),
-            TextField(
-                key: const Key('edit-body'),
-                controller: _body,
-                minLines: 4,
-                maxLines: 12,
-                decoration: const InputDecoration(labelText: 'Text', alignLabelWithHint: true)),
-            TextField(key: const Key('edit-tags'), controller: _tags, decoration: const InputDecoration(labelText: 'Tags (comma separated)')),
-            if (_problem != null)
-              Padding(
-                padding: const EdgeInsets.only(top: PaiSpacing.sm),
-                child: Text(_problem!, key: const Key('edit-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+    title: Text(widget.note == null ? 'New note' : 'Edit note'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const Key('edit-title'),
+            controller: _title,
+            maxLength: 200,
+            decoration: const InputDecoration(labelText: 'Title'),
+          ),
+          TextField(
+            key: const Key('edit-body'),
+            controller: _body,
+            minLines: 4,
+            maxLines: 12,
+            decoration: const InputDecoration(labelText: 'Text', alignLabelWithHint: true),
+          ),
+          TextField(
+            key: const Key('edit-tags'),
+            controller: _tags,
+            decoration: const InputDecoration(labelText: 'Tags (comma separated)'),
+          ),
+          if (_problem != null)
+            Padding(
+              padding: const EdgeInsets.only(top: PaiSpacing.sm),
+              child: Text(
+                _problem!,
+                key: const Key('edit-error'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: _saving ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(key: const Key('edit-save'), onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save')),
+            ),
         ],
-      );
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: _saving ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
+      FilledButton(
+        key: const Key('edit-save'),
+        onPressed: _saving ? null : _save,
+        child: Text(_saving ? 'Saving…' : 'Save'),
+      ),
+    ],
+  );
 }
 
 /// The Notes tab: the notes screen while the user's Notes plugin is on, otherwise a plain "turned off" page with a
@@ -447,19 +418,24 @@ class _NotesTabState extends State<NotesTab> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: widget.plugins,
-        builder: (context, _) {
-          final c = widget.plugins;
-          if (!c.loaded) {
-            // Still loading: wait. A failed load falls through to the screen, where the server has the final word.
-            if (c.loading) return const HudScaffold(appBar: HudAppBar(title: 'Notes'), body: Center(child: CircularProgressIndicator()));
-            return NotesScreen(api: widget.api, onPluginOff: () => unawaited(c.load()));
-          }
-          final on = c.plugins.any((p) => p.id == NotesTab.pluginId && p.enabled);
-          if (!on) return _off(context, c);
-          return NotesScreen(key: const ValueKey('notes-on'), api: widget.api, onPluginOff: () => unawaited(c.load()));
-        },
-      );
+    listenable: widget.plugins,
+    builder: (context, _) {
+      final c = widget.plugins;
+      if (!c.loaded) {
+        // Still loading: wait. A failed load falls through to the screen, where the server has the final word.
+        if (c.loading) {
+          return const HudScaffold(
+            appBar: HudAppBar(title: 'Notes'),
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        return NotesScreen(api: widget.api, onPluginOff: () => unawaited(c.load()));
+      }
+      final on = c.plugins.any((p) => p.id == NotesTab.pluginId && p.enabled);
+      if (!on) return _off(context, c);
+      return NotesScreen(key: const ValueKey('notes-on'), api: widget.api, onPluginOff: () => unawaited(c.load()));
+    },
+  );
 
   Widget _off(BuildContext context, BuiltinPluginsController c) {
     final busy = c.busy.contains(NotesTab.pluginId);
@@ -469,28 +445,38 @@ class _NotesTabState extends State<NotesTab> {
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(PaiSpacing.lg),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.sticky_note_2_outlined, size: 48, color: context.pai.muted),
-            const SizedBox(height: PaiSpacing.md),
-            Text('Notes is turned off', key: const Key('notes-off'), style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: PaiSpacing.xs),
-            Text('Turn on the Notes plugin to write, find and edit your notes here, or ask PAI to do it for you.',
-                textAlign: TextAlign.center, style: TextStyle(color: context.pai.muted)),
-            if (c.error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: PaiSpacing.sm),
-                child: Text(c.error!, key: const Key('notes-off-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.sticky_note_2_outlined, size: 48, color: context.pai.muted),
+              const SizedBox(height: PaiSpacing.md),
+              Text('Notes is turned off', key: const Key('notes-off'), style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: PaiSpacing.xs),
+              Text(
+                'Turn on the Notes plugin to write, find and edit your notes here, or ask PAI to do it for you.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: context.pai.muted),
               ),
-            const SizedBox(height: PaiSpacing.md),
-            if (known)
-              FilledButton(
-                key: const Key('notes-enable'),
-                onPressed: busy ? null : () => unawaited(c.setEnabled(NotesTab.pluginId, true)),
-                child: Text(busy ? 'Turning on…' : 'Turn on Notes'),
-              )
-            else
-              Text('This server does not offer Notes.', style: TextStyle(color: context.pai.muted)),
-          ]),
+              if (c.error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: PaiSpacing.sm),
+                  child: Text(
+                    c.error!,
+                    key: const Key('notes-off-error'),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
+              const SizedBox(height: PaiSpacing.md),
+              if (known)
+                FilledButton(
+                  key: const Key('notes-enable'),
+                  onPressed: busy ? null : () => unawaited(c.setEnabled(NotesTab.pluginId, true)),
+                  child: Text(busy ? 'Turning on…' : 'Turn on Notes'),
+                )
+              else
+                Text('This server does not offer Notes.', style: TextStyle(color: context.pai.muted)),
+            ],
+          ),
         ),
       ),
     );

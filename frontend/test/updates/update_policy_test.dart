@@ -15,19 +15,18 @@ UpdateSelection select(
   String? pin,
   String? maxVersion,
   String device = 'd1',
-}) =>
-    selectUpdate(
-      manifest: parsedManifest(manifestJson(channel: channel.wire, components: releases)),
-      channel: channel,
-      installedVersion: installed,
-      installedVersionCode: installedCode,
-      arch: arch,
-      deviceId: device,
-      known: known,
-      isBad: isBad,
-      pin: pin,
-      maxVersion: maxVersion,
-    );
+}) => selectUpdate(
+  manifest: parsedManifest(manifestJson(channel: channel.wire, components: releases)),
+  channel: channel,
+  installedVersion: installed,
+  installedVersionCode: installedCode,
+  arch: arch,
+  deviceId: device,
+  known: known,
+  isBad: isBad,
+  pin: pin,
+  maxVersion: maxVersion,
+);
 
 void main() {
   test('picks the newest newer release', () {
@@ -103,7 +102,9 @@ void main() {
   group('artifact choice', () {
     test('no android artifact', () {
       final s = select([
-        releaseJson(artifacts: [artifactJson(platform: 'linux', format: 'tar.gz')])
+        releaseJson(
+          artifacts: [artifactJson(platform: 'linux', format: 'tar.gz')],
+        ),
       ]);
       expect(s.rejections.single.code, 'no_artifact');
     });
@@ -115,10 +116,12 @@ void main() {
     });
 
     test('the exact arch beats an arch-independent artifact', () {
-      final rel = releaseJson(artifacts: [
-        artifactJson(arch: 'any', url: 'https://github.com/o/r/a.apk'),
-        artifactJson(arch: 'arm64', url: 'https://github.com/o/r/b.apk'),
-      ]);
+      final rel = releaseJson(
+        artifacts: [
+          artifactJson(arch: 'any', url: 'https://github.com/o/r/a.apk'),
+          artifactJson(arch: 'arm64', url: 'https://github.com/o/r/b.apk'),
+        ],
+      );
       expect(select([rel], arch: 'arm64').candidate?.artifact.url, 'https://github.com/o/r/b.apk');
     });
 

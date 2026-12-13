@@ -19,14 +19,30 @@ void main() {
     addTearDown(feed.close);
     final svc = CountingTaskService([
       mk('a', title: 'Play music', ageMin: 1, canPause: true, canCancel: true),
-      mk('b', title: 'Capture photo', ageMin: 3, canPause: false, canCancel: true,
-          blockedReason: 'Atomic call'),
-      mk('c', title: 'Record voice memo', status: TaskStatus.paused, ageMin: 8,
-          canPause: false, canResume: true, canCancel: true),
-      mk('d', title: 'Open image viewer', status: TaskStatus.cancelled, ageMin: 20, canCancel: false,
-          cancelOutcome: TaskCancelOutcome.abandoned),
+      mk('b', title: 'Capture photo', ageMin: 3, canPause: false, canCancel: true, blockedReason: 'Atomic call'),
+      mk(
+        'c',
+        title: 'Record voice memo',
+        status: TaskStatus.paused,
+        ageMin: 8,
+        canPause: false,
+        canResume: true,
+        canCancel: true,
+      ),
+      mk(
+        'd',
+        title: 'Open image viewer',
+        status: TaskStatus.cancelled,
+        ageMin: 20,
+        canCancel: false,
+        cancelOutcome: TaskCancelOutcome.abandoned,
+      ),
     ]);
-    await pumpHud(t, TasksScreen(service: svc, live: feed), size: const Size(360, 920));
+    await pumpHud(
+      t,
+      TasksScreen(service: svc, live: feed),
+      size: const Size(360, 920),
+    );
     for (var i = 0; i < 6; i++) {
       await t.pump(const Duration(milliseconds: 60));
     }
@@ -37,17 +53,27 @@ void main() {
     final feed = FakeLiveFeed();
     addTearDown(feed.close);
     final svc = CountingTaskService([
-      mk('a', title: 'Play music', status: TaskStatus.retrying, ageMin: 1, canCancel: true,
-          retry: TaskRetry(
-            attempt: 2,
-            maxAttempts: 3,
-            nextRetryAt: t0.add(const Duration(seconds: 12)),
-            delaySeconds: 12,
-            lastError: 'Device did not respond in 60s',
-          )),
+      mk(
+        'a',
+        title: 'Play music',
+        status: TaskStatus.retrying,
+        ageMin: 1,
+        canCancel: true,
+        retry: TaskRetry(
+          attempt: 2,
+          maxAttempts: 3,
+          nextRetryAt: t0.add(const Duration(seconds: 12)),
+          delaySeconds: 12,
+          lastError: 'Device did not respond in 60s',
+        ),
+      ),
       mk('b', title: 'Capture photo', ageMin: 3, canPause: true, canCancel: true),
     ]);
-    await pumpHud(t, TasksScreen(service: svc, live: feed), size: const Size(360, 420));
+    await pumpHud(
+      t,
+      TasksScreen(service: svc, live: feed),
+      size: const Size(360, 420),
+    );
     for (var i = 0; i < 6; i++) {
       await t.pump(const Duration(milliseconds: 60));
     }

@@ -45,22 +45,34 @@ void main() {
         ConsentStatus.expired: 'Approval expired',
       };
       for (final e in cases.entries) {
-        await pumpHud(t, Scaffold(body: Center(child: ConsentChip(status: e.key, expiresAt: exp))));
+        await pumpHud(
+          t,
+          Scaffold(
+            body: Center(
+              child: ConsentChip(status: e.key, expiresAt: exp),
+            ),
+          ),
+        );
         expect(chip(e.value), findsOneWidget, reason: e.key.name);
       }
-      await pumpHud(t, const Scaffold(body: Center(child: ConsentChip(status: ConsentStatus.notRequired))));
+      await pumpHud(
+        t,
+        const Scaffold(
+          body: Center(child: ConsentChip(status: ConsentStatus.notRequired)),
+        ),
+      );
       expect(find.byType(StatusChip), findsNothing);
     });
   });
 
   group('approve dialog', () {
     ApprovalRequest request() => const ApprovalRequest(
-          capability: 'camera.capture',
-          deviceLabel: 'Pixel 8',
-          parameters: {'name': 'sunrise', 'flash': true},
-          scheduleLabel: 'Cron: 0 9 * * *',
-          risk: ScheduleRisk.medium,
-        );
+      capability: 'camera.capture',
+      deviceLabel: 'Pixel 8',
+      parameters: {'name': 'sunrise', 'flash': true},
+      scheduleLabel: 'Cron: 0 9 * * *',
+      risk: ScheduleRisk.medium,
+    );
 
     Future<Result<int>> open(WidgetTester t) async {
       final res = Result<int>();
@@ -129,8 +141,13 @@ void main() {
   // ------------------------------------------------------------ list card
 
   group('schedule card', () {
-    Future<List<ScheduleMenuAction>> pumpCard(WidgetTester t, Schedule s,
-        {VoidCallback? onApprove, double scale = 1.0, String deviceLabel = 'Pixel 8'}) async {
+    Future<List<ScheduleMenuAction>> pumpCard(
+      WidgetTester t,
+      Schedule s, {
+      VoidCallback? onApprove,
+      double scale = 1.0,
+      String deviceLabel = 'Pixel 8',
+    }) async {
       final actions = <ScheduleMenuAction>[];
       await pumpHud(
         t,
@@ -154,11 +171,17 @@ void main() {
 
     testWidgets('a plain reminder shows no approval UI', (t) async {
       await pumpCard(
-          t,
-          makeSchedule(
-              capability: kReminderCapability, requiresConsent: false, risk: ScheduleRisk.low,
-              title: 'Call Mom', device: null, parameters: const {}),
-          deviceLabel: 'any online device');
+        t,
+        makeSchedule(
+          capability: kReminderCapability,
+          requiresConsent: false,
+          risk: ScheduleRisk.low,
+          title: 'Call Mom',
+          device: null,
+          parameters: const {},
+        ),
+        deviceLabel: 'any online device',
+      );
       expect(find.text('Call Mom'), findsOneWidget);
       expect(find.text('Reminder'), findsOneWidget);
       expect(find.text('on any online device'), findsOneWidget);
@@ -262,18 +285,22 @@ void main() {
     testWidgets('text scale 1.3 does not overflow, and tap targets are big enough', (t) async {
       await pumpCard(
         t,
-        makeSchedule(
-          lastRunStatus: LastRunStatus.failed,
-          lastRunError: 'x' * 80,
-          lastRunAt: DateTime(2026, 11, 23, 9),
-        ),
+        makeSchedule(lastRunStatus: LastRunStatus.failed, lastRunError: 'x' * 80, lastRunAt: DateTime(2026, 11, 23, 9)),
         onApprove: () {},
         scale: 1.3,
       );
       expect(t.takeException(), isNull);
       expect(t.getSize(find.byType(PopupMenuButton<ScheduleMenuAction>)).shortestSide, greaterThanOrEqualTo(40));
-      expect(t.getSize(find.text('Details').first.evaluate().isEmpty ? find.byType(GlowButton) : find.ancestor(
-          of: find.text('Details'), matching: find.byType(InkWell)).first).height, greaterThanOrEqualTo(48));
+      expect(
+        t
+            .getSize(
+              find.text('Details').first.evaluate().isEmpty
+                  ? find.byType(GlowButton)
+                  : find.ancestor(of: find.text('Details'), matching: find.byType(InkWell)).first,
+            )
+            .height,
+        greaterThanOrEqualTo(48),
+      );
       expect(t.getSize(find.byType(GlowButton)).height, greaterThanOrEqualTo(40));
     });
   });
@@ -446,8 +473,10 @@ void main() {
       await t.enterText(field('Name *'), 'sunrise');
       await settle(t);
       expect(find.byKey(const Key('editor-summary')), findsOneWidget);
-      expect(t.widget<Text>(find.byKey(const Key('editor-summary'))).data,
-          'Runs camera.capture on Pixel 8 (this device) once on Nov 23, 13:00.');
+      expect(
+        t.widget<Text>(find.byKey(const Key('editor-summary'))).data,
+        'Runs camera.capture on Pixel 8 (this device) once on Nov 23, 13:00.',
+      );
     });
 
     testWidgets('invalid parameters are flagged inline and nothing is sent', (t) async {
@@ -565,7 +594,8 @@ void main() {
 
     testWidgets('an action that needs no approval just saves and closes', (t) async {
       final api = FakeSchedulesApi()
-        ..onCreate = (p) => makeSchedule(id: 'n', capability: 'audio.play', requiresConsent: false, device: 'desk-linux');
+        ..onCreate = (p) =>
+            makeSchedule(id: 'n', capability: 'audio.play', requiresConsent: false, device: 'desk-linux');
       final res = await openEditor(t, api);
       await choosePlugin(t);
       await t.enterText(find.byType(TextField).first, 'Chime');
@@ -592,15 +622,17 @@ void main() {
     // ------------------------------------------------------------- edit mode
 
     Schedule approved() => makeSchedule(
-          id: 's9', consent: approvedUntil(DateTime(2026, 12, 20)), parameters: const {'name': 'sunrise', 'flash': false});
+      id: 's9',
+      consent: approvedUntil(DateTime(2026, 12, 20)),
+      parameters: const {'name': 'sunrise', 'flash': false},
+    );
 
     testWidgets('edit: shows the approval state and can revoke it', (t) async {
       final api = FakeSchedulesApi(items: [approved()]);
       await openEditor(t, api, existing: approved());
       expect(find.text('Edit plugin action'), findsOneWidget);
       expect(chip('Approved until Dec 20, 2026'), findsOneWidget);
-      expect(find.text('Changing the action, its parameters or the device resets this approval.'),
-          findsOneWidget);
+      expect(find.text('Changing the action, its parameters or the device resets this approval.'), findsOneWidget);
       // existing values are prefilled
       expect(t.widget<TextField>(field('Name *')).controller!.text, 'sunrise');
 
@@ -613,7 +645,8 @@ void main() {
 
     testWidgets('edit: changing the action warns first, then reports that approval was reset', (t) async {
       final api = FakeSchedulesApi(items: [approved()])
-        ..onUpdate = (id, p) => makeSchedule(id: id, parameters: p['parameters'] as Map<String, dynamic>); // consent gone
+        ..onUpdate = (id, p) =>
+            makeSchedule(id: id, parameters: p['parameters'] as Map<String, dynamic>); // consent gone
       await openEditor(t, api, existing: approved());
       await t.enterText(field('Name *'), 'sunset');
       await settle(t);

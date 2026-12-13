@@ -7,10 +7,17 @@ Widget host(Widget child) => MaterialApp(home: Scaffold(body: child));
 void main() {
   testWidgets('off: explains the switch and opens Android settings', (tester) async {
     var opened = 0;
-    await tester.pumpWidget(host(AccessibilitySetupNotice(
-      statusProbe: () async => (enabled: false, connected: false),
-      openSettings: () async { opened++; return true; },
-    )));
+    await tester.pumpWidget(
+      host(
+        AccessibilitySetupNotice(
+          statusProbe: () async => (enabled: false, connected: false),
+          openSettings: () async {
+            opened++;
+            return true;
+          },
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Turn on computer control'), findsOneWidget);
     expect(find.textContaining('Settings > Accessibility'), findsOneWidget);

@@ -57,14 +57,13 @@ void main() {
   });
 
   group('ChatStreamEvent.fromSse', () {
-    ChatStreamEvent? ev(String name, String data) =>
-        ChatStreamEvent.fromSse(SseEvent(event: name, data: data));
+    ChatStreamEvent? ev(String name, String data) => ChatStreamEvent.fromSse(SseEvent(event: name, data: data));
 
     test('status / delta / done / error', () {
       expect(ev('status', '{"stage":"planning","message":"Thinking"}'), isA<ChatStreamStatus>());
       expect((ev('delta', '{"delta":"Hi"}') as ChatStreamDelta).delta, 'Hi');
-      final done = ev('done', '{"message":"Hi there","status":"completed","session_id":"s1","tasks":[]}')
-          as ChatStreamDone;
+      final done =
+          ev('done', '{"message":"Hi there","status":"completed","session_id":"s1","tasks":[]}') as ChatStreamDone;
       expect(done.response.message, 'Hi there');
       expect(done.response.sessionId, 's1');
       expect((ev('error', '{"message":"boom"}') as ChatStreamError).message, 'boom');
@@ -78,23 +77,27 @@ void main() {
 
   group('SseClient', () {
     test('streams events and surfaces HTTP errors', () async {
-      final ok = SseClient(clientFactory: () => MockClient.streaming((req, _) async {
-            expect(req.headers['Accept'], 'text/event-stream');
-            expect(req.headers['Idempotency-Key'], 'k1');
-            final body = Stream<List<int>>.fromIterable([
-              utf8.encode('event: delta\ndata: {"delta":"A"}\n\n'),
-              utf8.encode('event: done\ndata: {"message":"A","status":"completed","session_id":"s"}\n\n'),
-            ]);
-            return http.StreamedResponse(body, 200);
-          }));
+      final ok = SseClient(
+        clientFactory: () => MockClient.streaming((req, _) async {
+          expect(req.headers['Accept'], 'text/event-stream');
+          expect(req.headers['Idempotency-Key'], 'k1');
+          final body = Stream<List<int>>.fromIterable([
+            utf8.encode('event: delta\ndata: {"delta":"A"}\n\n'),
+            utf8.encode('event: done\ndata: {"message":"A","status":"completed","session_id":"s"}\n\n'),
+          ]);
+          return http.StreamedResponse(body, 200);
+        }),
+      );
       final events = await ok
           .post(Uri.parse('http://x/chat/stream'), headers: {'Idempotency-Key': 'k1'}, body: {'message': 'hi'})
           .toList();
       expect(events.map((e) => e.event), ['delta', 'done']);
 
-      final bad = SseClient(clientFactory: () => MockClient.streaming((req, _) async {
-            return http.StreamedResponse(Stream.value(utf8.encode('nope')), 503);
-          }));
+      final bad = SseClient(
+        clientFactory: () => MockClient.streaming((req, _) async {
+          return http.StreamedResponse(Stream.value(utf8.encode('nope')), 503);
+        }),
+      );
       await expectLater(
         bad.post(Uri.parse('http://x/chat/stream'), headers: {}, body: {}).toList(),
         throwsA(isA<SseHttpException>().having((e) => e.statusCode, 'status', 503)),

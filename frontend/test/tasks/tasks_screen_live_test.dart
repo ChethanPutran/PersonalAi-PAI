@@ -37,7 +37,11 @@ void main() {
     double textScale = 1.0,
   }) async {
     final svc = CountingTaskService(items);
-    await pumpHud(t, TasksScreen(service: svc, live: noFeed ? null : (live ?? feed)), textScale: textScale);
+    await pumpHud(
+      t,
+      TasksScreen(service: svc, live: noFeed ? null : (live ?? feed)),
+      textScale: textScale,
+    );
     await settle(t);
     return svc;
   }
@@ -56,7 +60,13 @@ void main() {
       final svc = await pumpList(t, []);
       expect(find.text('Play music'), findsNothing);
 
-      feed.emit(updated(mk('new', title: 'Play music', status: TaskStatus.running), seq: 1, event: 'task.created'));
+      feed.emit(
+        updated(
+          mk('new', title: 'Play music', status: TaskStatus.running),
+          seq: 1,
+          event: 'task.created',
+        ),
+      );
       await t.pump(const Duration(milliseconds: 50));
 
       expect(find.text('Play music'), findsOneWidget);
@@ -68,7 +78,13 @@ void main() {
       final svc = await pumpList(t, [mk('a', title: 'Reminder', status: TaskStatus.running)]);
       expect(find.text('RUNNING'), findsOneWidget);
 
-      feed.emit(updated(mk('a', title: 'Reminder', status: TaskStatus.completed), seq: 2, event: 'task.completed'));
+      feed.emit(
+        updated(
+          mk('a', title: 'Reminder', status: TaskStatus.completed),
+          seq: 2,
+          event: 'task.completed',
+        ),
+      );
       await t.pump(const Duration(milliseconds: 50));
 
       expect(find.text('COMPLETED'), findsOneWidget);
@@ -174,9 +190,33 @@ void main() {
         mk('a', title: 'Can pause', canPause: true, canResume: false, canCancel: true, ageMin: 1),
         mk('b', title: 'Atomic call', canPause: false, canResume: false, canCancel: true, ageMin: 2),
         mk('c', title: 'Not cancellable', canPause: false, canResume: false, canCancel: false, ageMin: 3),
-        mk('d', title: 'Is paused', status: TaskStatus.paused, canPause: false, canResume: true, canCancel: true, ageMin: 4),
-        mk('e', title: 'Queued one', status: TaskStatus.queued, canPause: false, canResume: false, canCancel: true, ageMin: 5),
-        mk('f', title: 'Finished', status: TaskStatus.completed, canPause: false, canResume: false, canCancel: false, ageMin: 6),
+        mk(
+          'd',
+          title: 'Is paused',
+          status: TaskStatus.paused,
+          canPause: false,
+          canResume: true,
+          canCancel: true,
+          ageMin: 4,
+        ),
+        mk(
+          'e',
+          title: 'Queued one',
+          status: TaskStatus.queued,
+          canPause: false,
+          canResume: false,
+          canCancel: true,
+          ageMin: 5,
+        ),
+        mk(
+          'f',
+          title: 'Finished',
+          status: TaskStatus.completed,
+          canPause: false,
+          canResume: false,
+          canCancel: false,
+          ageMin: 6,
+        ),
       ]);
       expect(find.byTooltip('Pause'), findsOneWidget); // only 'Can pause'
       expect(find.byTooltip('Resume'), findsOneWidget); // only 'Is paused'
@@ -216,7 +256,9 @@ void main() {
       expect(svc.listCalls, 1);
       expect(find.text('RUNNING'), findsOneWidget, reason: 'not optimistic: waits for the event');
 
-      feed.emit(updated(mk('a', status: TaskStatus.paused, canResume: true, canCancel: true), seq: 4, event: 'task.paused'));
+      feed.emit(
+        updated(mk('a', status: TaskStatus.paused, canResume: true, canCancel: true), seq: 4, event: 'task.paused'),
+      );
       await t.pump(const Duration(milliseconds: 50));
       expect(find.text('PAUSED'), findsOneWidget);
       expect(find.byTooltip('Resume'), findsOneWidget);
@@ -232,10 +274,22 @@ void main() {
 
     testWidgets('an abandoned cancel is explained; an acknowledged one is not', (t) async {
       await pumpList(t, [
-        mk('a', title: 'Abandoned', status: TaskStatus.cancelled, canCancel: false,
-            cancelOutcome: TaskCancelOutcome.abandoned, ageMin: 1),
-        mk('b', title: 'Acked', status: TaskStatus.cancelled, canCancel: false,
-            cancelOutcome: TaskCancelOutcome.acked, ageMin: 2),
+        mk(
+          'a',
+          title: 'Abandoned',
+          status: TaskStatus.cancelled,
+          canCancel: false,
+          cancelOutcome: TaskCancelOutcome.abandoned,
+          ageMin: 1,
+        ),
+        mk(
+          'b',
+          title: 'Acked',
+          status: TaskStatus.cancelled,
+          canCancel: false,
+          cancelOutcome: TaskCancelOutcome.acked,
+          ageMin: 2,
+        ),
       ]);
       expect(find.text('Stopped waiting — the device may have finished it'), findsOneWidget);
     });
@@ -252,8 +306,14 @@ void main() {
       feed.setState(TaskStreamConnection.offline);
       await pumpList(t, [
         mk('a', canPause: true, canCancel: true, ageMin: 1),
-        mk('b', title: 'Abandoned', status: TaskStatus.cancelled, canCancel: false,
-            cancelOutcome: TaskCancelOutcome.abandoned, ageMin: 2),
+        mk(
+          'b',
+          title: 'Abandoned',
+          status: TaskStatus.cancelled,
+          canCancel: false,
+          cancelOutcome: TaskCancelOutcome.abandoned,
+          ageMin: 2,
+        ),
       ], textScale: 1.3);
       expect(t.takeException(), isNull);
     });
@@ -284,7 +344,13 @@ void main() {
       await t.pump(const Duration(milliseconds: 50));
       expect(find.text('FAILED'), findsNothing);
 
-      feed.emit(updated(mk('a', title: 'Mine', status: TaskStatus.completed), seq: 2, event: 'task.completed'));
+      feed.emit(
+        updated(
+          mk('a', title: 'Mine', status: TaskStatus.completed),
+          seq: 2,
+          event: 'task.completed',
+        ),
+      );
       await t.pump(const Duration(milliseconds: 50));
       expect(find.text('COMPLETED'), findsWidgets);
       expect(svc.getCalls, 1);
@@ -316,8 +382,10 @@ void main() {
 
     testWidgets('the abandoned-cancel note and the offline notice show on the detail screen', (t) async {
       feed.setState(TaskStreamConnection.offline);
-      await pumpDetail(t, mk('a', status: TaskStatus.cancelled, canCancel: false,
-          cancelOutcome: TaskCancelOutcome.abandoned));
+      await pumpDetail(
+        t,
+        mk('a', status: TaskStatus.cancelled, canCancel: false, cancelOutcome: TaskCancelOutcome.abandoned),
+      );
       expect(find.text('Stopped waiting — the device may have finished it'), findsOneWidget);
       expect(find.byType(LiveFeedNotice), findsOneWidget);
     });

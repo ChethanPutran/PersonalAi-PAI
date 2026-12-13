@@ -117,12 +117,19 @@ class _PluginRow extends StatelessWidget {
             if (box.maxWidth >= 600) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
-                children: [Expanded(child: head), const SizedBox(width: PaiSpacing.md), trailing!],
+                children: [
+                  Expanded(child: head),
+                  const SizedBox(width: PaiSpacing.md),
+                  trailing!,
+                ],
               );
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [head, Align(alignment: Alignment.centerRight, child: trailing!)],
+              children: [
+                head,
+                Align(alignment: Alignment.centerRight, child: trailing!),
+              ],
             );
           },
         ),
@@ -144,7 +151,9 @@ class _PluginsScreenState extends State<PluginsScreen> {
   Future<void> _refreshDevices() async {
     try {
       await widget.onRefreshDevices?.call();
-    } catch (_) {/* keep the last known list */}
+    } catch (_) {
+      /* keep the last known list */
+    }
   }
 
   Future<void> _refresh() async {
@@ -162,81 +171,76 @@ class _PluginsScreenState extends State<PluginsScreen> {
   // ---------------------------------------------------------------------------
   // Install — with permission-consent flow
   // ---------------------------------------------------------------------------
-Future<void> _handleInstall(String pluginId, String version) async {
-  final plugin = widget.manager.get(pluginId);
-  if (plugin == null) return;
+  Future<void> _handleInstall(String pluginId, String version) async {
+    final plugin = widget.manager.get(pluginId);
+    if (plugin == null) return;
 
-  // A plugin with settings asks for them first (the install dialog); without settings it installs at once.
-  final deviceId = widget.manager.deviceId;
-  PluginSettings? settings;
-  try {
-    settings = await widget.manager.loadSettings(deviceId, pluginId);
-  } catch (_) {
-    settings = null;                 // the server could not say: install with defaults, settings stay editable later
+    // A plugin with settings asks for them first (the install dialog); without settings it installs at once.
+    final deviceId = widget.manager.deviceId;
+    PluginSettings? settings;
+    try {
+      settings = await widget.manager.loadSettings(deviceId, pluginId);
+    } catch (_) {
+      settings = null; // the server could not say: install with defaults, settings stay editable later
+    }
+    if (!mounted) return;
+    if (settings != null && settings.hasSettings) {
+      final done = await showPluginInstallDialog(
+        context,
+        pluginName: plugin.name,
+        targetName: widget.thisDevice?.name ?? 'this device',
+        isThisDevice: true,
+        settings: settings,
+        footer: pluginId == _filesAndroidId
+            ? const Padding(padding: EdgeInsets.only(top: 8), child: AllFilesAccessNotice())
+            : null,
+        onInstall: (config) => _installLocal(plugin, version, config),
+      );
+      if (done != true) return; // cancelled (or installed: _installLocal already told the user)
+      return;
+    }
+    await _installLocal(plugin, version, null);
   }
-  if (!mounted) return;
-  if (settings != null && settings.hasSettings) {
-    final done = await showPluginInstallDialog(
-      context,
-      pluginName: plugin.name,
-      targetName: widget.thisDevice?.name ?? 'this device',
-      isThisDevice: true,
-      settings: settings,
-      footer: pluginId == _filesAndroidId ? const Padding(padding: EdgeInsets.only(top: 8), child: AllFilesAccessNotice()) : null,
-      onInstall: (config) => _installLocal(plugin, version, config),
-    );
-    if (done != true) return;                 // cancelled (or installed: _installLocal already told the user)
-    return;
+
+  static const _filesAndroidId = 'files_android';
+
+  /// Runs the local install and tells the user how it went. Settings problems are rethrown for the dialog.
+  Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynamic>? config) async {
+    final pluginId = plugin.id;
+    setState(() => _installing.add(pluginId));
+    try {
+      await widget.manager.install(pluginId, version, config: config);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Plugin installed')));
+    } on PluginSettingsException {
+      rethrow;
+    } on PluginPermissionDeniedException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${plugin.name}: permission denied '
+            '(${e.denied.join(", ")}). Tap Enable to retry.',
+          ),
+        ),
+      );
+    } on PluginPermissionPendingException catch (e) {
+      // Only reachable if consent is wired but the runtime still reports
+      // pending after grant — e.g. flaky OS handler.
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('${plugin.name}: consent pending for ${e.pending.join(", ")}')));
+    } on PluginRepositoryException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Install failed: $e')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Install failed: $e')));
+    } finally {
+      if (mounted) setState(() => _installing.remove(pluginId));
+    }
   }
-  await _installLocal(plugin, version, null);
-}
-
-static const _filesAndroidId = 'files_android';
-
-/// Runs the local install and tells the user how it went. Settings problems are rethrown for the dialog.
-Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynamic>? config) async {
-  final pluginId = plugin.id;
-  setState(() => _installing.add(pluginId));
-  try {
-    await widget.manager.install(pluginId, version, config: config);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Plugin installed')),
-    );
-  } on PluginSettingsException {
-    rethrow;
-  } on PluginPermissionDeniedException catch (e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(
-        '${plugin.name}: permission denied '
-        '(${e.denied.join(", ")}). Tap Enable to retry.',
-      ),
-    ));
-  } on PluginPermissionPendingException catch (e) {
-    // Only reachable if consent is wired but the runtime still reports
-    // pending after grant — e.g. flaky OS handler.
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(
-        '${plugin.name}: consent pending for ${e.pending.join(", ")}',
-      ),
-    ));
-  } on PluginRepositoryException catch (e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Install failed: $e')),
-    );
-  } catch (e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Install failed: $e')),
-    );
-  } finally {
-    if (mounted) setState(() => _installing.remove(pluginId));
-  }
-}
-
 
   // ---------------------------------------------------------------------------
   // Update
@@ -269,9 +273,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
   /// "v1.0.0" or "v1.0.0 → v2.0.0" plus a tappable hint when a newer version is blocked.
   Widget _versionLine(PluginInfo plugin, PluginUpdate? update, String? installed, List<String> caps) {
     final shown = installed ?? plugin.version;
-    final label = (update?.updateAvailable ?? false)
-        ? 'v$shown → v${update!.latestVersion}'
-        : 'v$shown';
+    final label = (update?.updateAvailable ?? false) ? 'v$shown → v${update!.latestVersion}' : 'v$shown';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -305,9 +307,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
     try {
       await widget.manager.uninstall(id);
       if (!mounted) return;
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Plugin uninstalled')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('Plugin uninstalled')));
     } catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(SnackBar(content: Text('Uninstall failed: $e')));
@@ -333,9 +333,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
               MaterialPageRoute<void>(
                 builder: (_) => PermissionsScreen(
                   service: PermissionsService.of(widget.manager.api),
-                  deviceNames: {
-                    if (widget.thisDevice != null) widget.thisDevice!.id: widget.thisDevice!.name,
-                  },
+                  deviceNames: {if (widget.thisDevice != null) widget.thisDevice!.id: widget.thisDevice!.name},
                 ),
               ),
             ),
@@ -374,90 +372,80 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
             );
           }
 
-          return BackToTop(child: RefreshIndicator(
-            onRefresh: _refresh,
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 860),
-                child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: [
-                _builtinSection(),
-                _SectionHeader(
-                  title: 'This device',
-                  subtitle:
-                      '${widget.thisDevice?.name} · ${widget.thisDevice?.platform}/${widget.thisDevice?.architecture}',
-                ),
-                if (thisDevicePlugins.isEmpty)
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Text(
-                      'No plugins available for this device.',
-                      style: TextStyle(color: context.pai.muted),
-                    ),
-                  )
-                else
-                  ...thisDevicePlugins.map((p) => _buildThisDeviceTile(p)),
+          return BackToTop(
+            child: RefreshIndicator(
+              onRefresh: _refresh,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 860),
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      _builtinSection(),
+                      _SectionHeader(
+                        title: 'This device',
+                        subtitle:
+                            '${widget.thisDevice?.name} · ${widget.thisDevice?.platform}/${widget.thisDevice?.architecture}',
+                      ),
+                      if (thisDevicePlugins.isEmpty)
+                        Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          child: Text(
+                            'No plugins available for this device.',
+                            style: TextStyle(color: context.pai.muted),
+                          ),
+                        )
+                      else
+                        ...thisDevicePlugins.map((p) => _buildThisDeviceTile(p)),
 
-                if (otherGroups.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  const _SectionHeader(title: 'Your other devices'),
-                  for (final group in otherGroups) ...[
-                    Builder(
-                      builder: (context) {
-                        final device = widget.deviceRepository.getDevice(
-                          group.deviceId,
-                        );
+                      if (otherGroups.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        const _SectionHeader(title: 'Your other devices'),
+                        for (final group in otherGroups) ...[
+                          Builder(
+                            builder: (context) {
+                              final device = widget.deviceRepository.getDevice(group.deviceId);
 
-                        if (device == null) return const SizedBox.shrink();
+                              if (device == null) return const SizedBox.shrink();
 
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                              child: Row(
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    child: Text(
-                                      device.name,
-                                      style: Theme.of(context).textTheme.titleMedium,
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(device.name, style: Theme.of(context).textTheme.titleMedium),
+                                        ),
+                                        StatusChip(
+                                          status: device.connected ? HudStatus.online : HudStatus.offline,
+                                          compact: true,
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  StatusChip(
-                                    status: device.connected ? HudStatus.online : HudStatus.offline,
-                                    compact: true,
+
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                                    child: Text(device.subtitleParts, style: context.pai.mono(size: 12)),
                                   ),
+
+                                  ...group.plugins.map((plugin) => _buildOtherDeviceTile(plugin, device)),
                                 ],
-                              ),
-                            ),
-
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              child: Text(
-                                device.subtitleParts,
-                                style: context.pai.mono(size: 12),
-                              ),
-                            ),
-
-                            ...group.plugins.map(
-                              (plugin) => _buildOtherDeviceTile(plugin, device),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ],
-                ],
-                const SizedBox(height: 24),
-              ],
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                      const SizedBox(height: 24),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ));
+          );
         },
       ),
     );
@@ -476,15 +464,10 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
 
     final row = _PluginRow(
       title: Text(plugin.name),
-      subtitle: _versionLine(
-        plugin, update, installed ? widget.manager.installedVersion(plugin.id) : null, caps),
+      subtitle: _versionLine(plugin, update, installed ? widget.manager.installedVersion(plugin.id) : null, caps),
       isThreeLine: true,
       trailing: installing
-          ? const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(),
-            )
+          ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator())
           : installed
           ? Wrap(
               // Wrap, not Row: with the Update button the actions no longer fit one line on a
@@ -506,8 +489,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
                   IconButton(
                     icon: const Icon(Icons.info_outline),
                     tooltip: "Why can't I update?",
-                    onPressed: () => showPluginUpdateSheet(
-                      context, plugin: plugin, update: update!, canUpdate: false),
+                    onPressed: () => showPluginUpdateSheet(context, plugin: plugin, update: update!, canUpdate: false),
                   ),
                 Switch(
                   value: enabled,
@@ -520,9 +502,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
                       }
                     } catch (e) {
                       if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Operation failed: $e')),
-                      );
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Operation failed: $e')));
                     }
                   },
                 ),
@@ -538,8 +518,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
                           plugin: plugin,
                           device: widget.thisDevice!,
                           thisDeviceId: widget.thisDevice!.id,
-                        )
-                        ,
+                        ),
                       ),
                     );
                   },
@@ -549,10 +528,12 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
                     key: Key('plugin-settings-${plugin.id}'),
                     icon: const Icon(Icons.tune),
                     tooltip: 'Plugin settings',
-                    onPressed: () => _openSettings(plugin,
-                        targetId: widget.manager.deviceId,
-                        targetName: widget.thisDevice?.name ?? 'this device',
-                        isThisDevice: true),
+                    onPressed: () => _openSettings(
+                      plugin,
+                      targetId: widget.manager.deviceId,
+                      targetName: widget.thisDevice?.name ?? 'this device',
+                      isThisDevice: true,
+                    ),
                   ),
                 IconButton(
                   icon: const Icon(Icons.settings),
@@ -560,17 +541,12 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
                   onPressed: () async {
                     final changed = await Navigator.of(context).push<bool>(
                       MaterialPageRoute(
-                        builder: (_) => CapabilityConfigScreen(
-                          manager: widget.manager,
-                          plugin: plugin,
-                        ),
+                        builder: (_) => CapabilityConfigScreen(manager: widget.manager, plugin: plugin),
                       ),
                     );
 
                     if (changed == true) {
-                      debugPrint(
-                        '[PluginsScreen] config changed for ${plugin.id}',
-                      );
+                      debugPrint('[PluginsScreen] config changed for ${plugin.id}');
                     }
                   },
                 ),
@@ -593,14 +569,9 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
 
   /// Install, unless no version of the plugin can run on this device/app.
   Widget _installButton(PluginInfo plugin) {
-    final why = !plugin.compatible
-        ? plugin.incompatibleReason
-        : appIncompatibility(plugin.runtimeSpec.minAppVersion);
+    final why = !plugin.compatible ? plugin.incompatibleReason : appIncompatibility(plugin.runtimeSpec.minAppVersion);
     if (why == null) {
-      return FilledButton(
-        onPressed: () => _handleInstall(plugin.id, plugin.version),
-        child: const Text('Install'),
-      );
+      return FilledButton(onPressed: () => _handleInstall(plugin.id, plugin.version), child: const Text('Install'));
     }
     return Tooltip(
       message: why,
@@ -623,11 +594,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
           key: const ValueKey('remote-stage'),
           style: TextStyle(fontSize: 12, color: context.pai.muted),
         ),
-        trailing: const SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+        trailing: const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
       );
     }
 
@@ -659,27 +626,19 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
         trailing: FilledButton(
           onPressed: device.connected
               ? () => remote.kind == 'uninstall'
-                  ? _uninstallOnRemote(plugin, device)
-                  : _retryInstallOnRemote(plugin, device.id)
+                    ? _uninstallOnRemote(plugin, device)
+                    : _retryInstallOnRemote(plugin, device.id)
               : null,
           child: const Text('Retry'),
         ),
       );
     }
 
-    final remoteInstalled = widget.manager.isInstalledOnDevice(
-      plugin.id,
-      device.id,
-    );
+    final remoteInstalled = widget.manager.isInstalledOnDevice(plugin.id, device.id);
 
-    final remoteEnabled = widget.manager.isEnabledOnDevice(
-      plugin.id,
-      device.id,
-    );
+    final remoteEnabled = widget.manager.isEnabledOnDevice(plugin.id, device.id);
 
-    final remoteUpdate = remoteInstalled
-        ? widget.manager.updateFor(plugin.id, deviceId: device.id)
-        : null;
+    final remoteUpdate = remoteInstalled ? widget.manager.updateFor(plugin.id, deviceId: device.id) : null;
 
     if (remoteInstalled) {
       final version = 'v${remoteUpdate?.installedVersion ?? plugin.version}';
@@ -698,9 +657,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
             trailing: Wrap(
               alignment: WrapAlignment.end,
               crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const StatusChip(status: HudStatus.offline, compact: true),
-              ],
+              children: [const StatusChip(status: HudStatus.offline, compact: true)],
             ),
           ),
         );
@@ -734,9 +691,7 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
                   }
                 } catch (e) {
                   if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Toggle failed: $e')),
-                  );
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Toggle failed: $e')));
                 }
               },
             ),
@@ -756,7 +711,8 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
                 key: Key('plugin-settings-${device.id}-${plugin.id}'),
                 icon: const Icon(Icons.tune),
                 tooltip: 'Plugin settings on ${device.name}',
-                onPressed: () => _openSettings(plugin, targetId: device.id, targetName: device.name, isThisDevice: false),
+                onPressed: () =>
+                    _openSettings(plugin, targetId: device.id, targetName: device.name, isThisDevice: false),
               ),
           ],
         ),
@@ -766,14 +722,9 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
     return _PluginRow(
       leading: const Icon(Icons.devices_other_outlined),
       title: Text(plugin.name),
-      subtitle: Text(
-        'Available · ${plugin.version}',
-        style: TextStyle(fontSize: 12, color: context.pai.muted),
-      ),
+      subtitle: Text('Available · ${plugin.version}', style: TextStyle(fontSize: 12, color: context.pai.muted)),
       trailing: FilledButton(
-        onPressed: device.connected
-            ? () => _installOnRemote(plugin, device)
-            : null,
+        onPressed: device.connected ? () => _installOnRemote(plugin, device) : null,
         child: Text(device.connected ? 'Install' : 'Offline'),
       ),
     );
@@ -807,25 +758,18 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
 
   Future<void> _requestRemoteInstall(PluginInfo plugin, DeviceInfo device, Map<String, dynamic>? config) async {
     try {
-      await widget.manager.installOnDevice(
-        plugin.id,
-        plugin.version,
-        device.id,
-        config: config,
-      );
+      await widget.manager.installOnDevice(plugin.id, plugin.version, device.id, config: config);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Install requested on ${device.name}')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Install requested on ${device.name}')));
     } on PluginSettingsException {
       rethrow;
     } catch (_) {
       // The manager already recorded a plain-language reason; the tile shows it with a Retry.
       if (!mounted) return;
       final op = widget.manager.remoteStateFor(device.id, plugin.id);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(op.error ?? "Couldn't start the install on ${device.name}.")),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(op.error ?? "Couldn't start the install on ${device.name}.")));
     }
   }
 
@@ -850,21 +794,20 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
 
   Future<void> _retryInstallOnRemote(PluginInfo plugin, String deviceId) async {
     try {
-      await widget.manager.retryInstallOnDevice(
-        plugin.id,
-        plugin.version,
-        deviceId,
-      );
+      await widget.manager.retryInstallOnDevice(plugin.id, plugin.version, deviceId);
     } catch (_) {
       if (!mounted) return;
       final op = widget.manager.remoteStateFor(deviceId, plugin.id);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(op.error ?? "Couldn't retry the install.")));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(op.error ?? "Couldn't retry the install.")));
     }
   }
 
-  Future<void> _openSettings(PluginInfo plugin, {required String targetId, required String targetName, required bool isThisDevice}) async {
+  Future<void> _openSettings(
+    PluginInfo plugin, {
+    required String targetId,
+    required String targetName,
+    required bool isThisDevice,
+  }) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => PluginSettingsScreen(
@@ -899,9 +842,9 @@ Future<void> _installLocal(PluginInfo plugin, String version, Map<String, dynami
       capabilities = await widget.manager.remoteCapabilities(device.id, plugin.id);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load ${plugin.name} capabilities from the backend: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not load ${plugin.name} capabilities from the backend: $e')));
       return;
     }
     if (!mounted) return;

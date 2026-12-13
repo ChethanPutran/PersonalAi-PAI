@@ -60,7 +60,10 @@ Future<String> sha256OfFile(String path) async {
 
 String cleanName(String name) {
   var base = p.posix.basename(name.replaceAll('\\', '/')).trim();
-  base = base.runes.where((r) => r >= 0x20 && r != 0x7f && !'<>:"|?*'.contains(String.fromCharCode(r))).map(String.fromCharCode).join();
+  base = base.runes
+      .where((r) => r >= 0x20 && r != 0x7f && !'<>:"|?*'.contains(String.fromCharCode(r)))
+      .map(String.fromCharCode)
+      .join();
   if (base.length > 200) base = base.substring(0, 200);
   base = base.replaceAll(RegExp(r'^[. ]+|[. ]+$'), '');
   return base.isEmpty ? 'file' : base;
@@ -146,7 +149,8 @@ class TransferHandler {
     }
   }
 
-  int _limit(Object? serverMax) => serverMax is int && serverMax > 0 ? (serverMax < maxBytes ? serverMax : maxBytes) : maxBytes;
+  int _limit(Object? serverMax) =>
+      serverMax is int && serverMax > 0 ? (serverMax < maxBytes ? serverMax : maxBytes) : maxBytes;
 
   String _plainFs(FileSystemException e) {
     final code = e.osError?.errorCode;
@@ -275,7 +279,7 @@ class TransferHandler {
         File(part).deleteSync();
         offset = 0;
       }
-      var hash = await rehash();                       // a partial copy from before: re-hash it, then continue
+      var hash = await rehash(); // a partial copy from before: re-hash it, then continue
       var failures = 0;
       var lastTenth = 0;
       while (offset < size) {
@@ -302,10 +306,10 @@ class TransferHandler {
         }
         if (offset < size && failures > 0) {
           await _sleep(Duration(seconds: (1 << failures).clamp(1, 20)));
-          offset = File(part).lengthSync();            // keep what was written; the hash must match it
+          offset = File(part).lengthSync(); // keep what was written; the hash must match it
           hash = await rehash();
         } else if (offset < size && failures == 0) {
-          break;                                       // the stream ended early without an error
+          break; // the stream ended early without an error
         }
       }
       if (offset != size || hash.hex() != sha) {
@@ -327,7 +331,7 @@ class TransferHandler {
     } finally {
       try {
         final f = File(part);
-        if (f.existsSync()) f.deleteSync();            // the partial copy never outlives this call
+        if (f.existsSync()) f.deleteSync(); // the partial copy never outlives this call
       } catch (_) {}
     }
   }

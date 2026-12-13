@@ -81,13 +81,13 @@ class IndexState {
   });
 
   Map<String, dynamic> toJson() => {
-        'empties': {for (final e in empties.entries) e.key: e.value.toJson()},
-        'last_run': lastRun?.toIso8601String(),
-        'last_message': lastMessage,
-        'last_ok': lastOk,
-        'pending_clear': pendingClear,
-        'was_enabled': wasEnabled,
-      };
+    'empties': {for (final e in empties.entries) e.key: e.value.toJson()},
+    'last_run': lastRun?.toIso8601String(),
+    'last_message': lastMessage,
+    'last_ok': lastOk,
+    'pending_clear': pendingClear,
+    'was_enabled': wasEnabled,
+  };
 
   factory IndexState.fromJson(Object? j) {
     if (j is! Map) return IndexState();
@@ -126,7 +126,9 @@ class IndexStateStore {
     try {
       await file.parent.create(recursive: true);
       await file.writeAsString(jsonEncode(s.toJson()));
-    } catch (_) {/* bookkeeping only: the server stays the source of truth */}
+    } catch (_) {
+      /* bookkeeping only: the server stays the source of truth */
+    }
   }
 
   Future<void> delete() async {
@@ -196,7 +198,7 @@ Future<WalkResult> walkAllowed(
           if (!extensions.contains(extensionOf(name))) continue;
           var real = path;
           if (type == FileSystemEntityType.link) {
-            real = PathJail.canonicalPath(path);           // a link out of the boundary is refused
+            real = PathJail.canonicalPath(path); // a link out of the boundary is refused
             if (FileSystemEntity.typeSync(real, followLinks: false) != FileSystemEntityType.file) continue;
           }
           if (!jail.insideCanonical(real)) continue;
@@ -256,9 +258,9 @@ class DocumentIndexer {
     ChunkExtractor? extractor,
     Future<void> Function(Duration)? sleep,
     String Function(String)? canonicalize,
-  })  : extractor = extractor ?? ((p, n) => extractChunksInIsolate(p, maxChunks: n)),
-        sleep = sleep ?? Future.delayed,
-        canonicalize = canonicalize ?? PathJail.canonicalPath;
+  }) : extractor = extractor ?? ((p, n) => extractChunksInIsolate(p, maxChunks: n)),
+       sleep = sleep ?? Future.delayed,
+       canonicalize = canonicalize ?? PathJail.canonicalPath;
 
   /// Reconciles the server's index with the files now ([indexNew] false: only removes what is gone, which
   /// is cheap and needs no charger). [shouldStop] is polled between files (charger unplugged, app closing).
@@ -279,8 +281,13 @@ class DocumentIndexer {
       final jail = PathJail(allowed: s.allowed, denied: s.denied, canonicalize: canonicalize);
       if (jail.roots.isEmpty) {
         await _removeAll(device, state);
-        return await _finish(state, const IndexRunResult(IndexOutcome.noFolders,
-            message: 'No folder is allowed yet. Add one in the Files settings.'));
+        return await _finish(
+          state,
+          const IndexRunResult(
+            IndexOutcome.noFolders,
+            message: 'No folder is allowed yet. Add one in the Files settings.',
+          ),
+        );
       }
 
       final access = await allFilesAccess() == true;
@@ -305,7 +312,10 @@ class DocumentIndexer {
         await _retry(() => api.remove(device, paths: part));
         removed += part.length;
       }
-      state.empties = {for (final e in state.empties.entries) if (walk.files.containsKey(e.key)) e.key: e.value};
+      state.empties = {
+        for (final e in state.empties.entries)
+          if (walk.files.containsKey(e.key)) e.key: e.value,
+      };
 
       var filesSent = 0, chunksSent = 0, noText = 0;
       var stopped = false;
@@ -326,7 +336,7 @@ class DocumentIndexer {
             stopped = true;
             break;
           }
-          if (!jail.allows(path)) continue;                         // changed under us: re-check the boundary
+          if (!jail.allows(path)) continue; // changed under us: re-check the boundary
           final meta = walk.files[path]!;
           final chunks = await extractor(path, maxChunksPerFile);
           if (chunks == null || chunks.isEmpty) {
@@ -369,7 +379,6 @@ class DocumentIndexer {
       return _finish(state, IndexRunResult(IndexOutcome.failed, message: "Indexing stopped: $e"), ok: false);
     }
   }
-
 
   /// Deletes everything this phone has in the index and the local bookkeeping.
   Future<void> clear() async {
@@ -421,7 +430,7 @@ class DocumentIndexer {
   /// 3 attempts with growing waits on 429/5xx/offline; anything else is not retried.
   Future<T> _retry<T>(Future<T> Function() op) async {
     var wait = const Duration(seconds: 2);
-    for (var attempt = 1;; attempt++) {
+    for (var attempt = 1; ; attempt++) {
       try {
         return await op();
       } on IndexTransientException {
