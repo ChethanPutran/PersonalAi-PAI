@@ -90,6 +90,7 @@ import 'ui/profile/profile_screen.dart';
 import 'documents/document_api.dart';
 import 'documents/document_indexer.dart';
 import 'documents/document_index_service.dart';
+import 'ui/devices/devices_screen.dart';
 import 'ui/home/home_screen.dart';
 import 'ui/shell/pai_shell.dart';
 import 'ui/shell/pai_tab.dart';
@@ -1486,8 +1487,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
           setState(() => page = PaiTab.chat.index);
         },
         onOpenTasks: () => setState(() => page = PaiTab.tasks.index),
-        onOpenDevices: () =>
-            setState(() => page = PaiTab.profile.index), // devices live in Settings until their own tab
+        onOpenDevices: () => setState(() => page = PaiTab.devices.index),
         onOpenSchedules: () => setState(() => page = PaiTab.reminders.index),
       ),
       PaiTab.chat: ChatScreen(
@@ -1508,6 +1508,11 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         onOpenWatches: _openWatches,
       ),
       PaiTab.notes: NotesTab(api: HttpNotesApi(api), plugins: _builtinPlugins),
+      PaiTab.devices: DevicesScreen(
+        repository: _deviceRepository!,
+        overview: homeOverview,
+        onManage: () => setState(() => page = PaiTab.profile.index),
+      ),
       PaiTab.plugins: PluginsScreen(
         manager: _pluginManager!,
         deviceRepository: _deviceRepository!,

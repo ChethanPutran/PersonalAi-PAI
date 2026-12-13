@@ -9,6 +9,7 @@ void main() {
       'tasks',
       'agents',
       'notes',
+      'devices',
       'plugins',
       'reminders',
       'profile',
@@ -21,8 +22,8 @@ void main() {
     expect(PaiTab.visible.take(PaiTab.values.length - 1), PaiTab.values.take(PaiTab.values.length - 1));
   });
 
-  test('a notification tap lands on the Automations tab (index 6 now that Home is first)', () {
-    expect(PaiTab.reminders.index, 6);
+  test('a notification tap lands on the Automations tab (index 7 now that Home is first)', () {
+    expect(PaiTab.reminders.index, 7);
     expect(PaiTab.visible[PaiTab.reminders.index], PaiTab.reminders);
   });
 

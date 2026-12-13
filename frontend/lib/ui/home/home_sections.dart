@@ -4,6 +4,7 @@ import '../../home/home_overview.dart';
 import '../../models/device.dart';
 import '../../tasks/task.dart';
 import '../theme/theme.dart';
+import '../devices/device_state_chip.dart';
 import '../widgets/hud/hud.dart';
 
 /// The status pill for a task that is still going; finished tasks are not listed on Home.
@@ -169,7 +170,7 @@ class _DeviceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = device.connected ? HudStatus.online : HudStatus.offline;
-    return StatusChip(status: status, label: '${device.name} · ${status.label}', compact: true);
+    final state = device.state;
+    return DeviceStateChip(state: state, label: '${device.name} · ${state.label}', compact: true);
   }
 }

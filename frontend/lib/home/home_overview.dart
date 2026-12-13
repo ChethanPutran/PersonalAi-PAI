@@ -62,6 +62,18 @@ class HomeOverview extends ChangeNotifier {
       if (task.status.isActive) task,
   ];
 
+  /// Every task the backend placed on device [deviceId], newest first.
+  List<Task> tasksOn(String deviceId) => [
+    for (final task in _tasks)
+      if (task.deviceId == deviceId) task,
+  ];
+
+  /// The tasks on [deviceId] that are still going.
+  List<Task> activeTasksOn(String deviceId) => [
+    for (final task in tasksOn(deviceId))
+      if (task.status.isActive) task,
+  ];
+
   /// The latest conversations, most recent first.
   List<ChatSessionSummary> get recentSessions {
     final sorted = List<ChatSessionSummary>.of(_sessions)
@@ -138,7 +150,11 @@ class HomeOverview extends ChangeNotifier {
         notifyListeners();
       case TaskStreamResync():
         unawaited(
-          _load<List<Task>>(loadTasks, (v) => _tasks = sortTasks(v), (e) => _tasksError = e).whenComplete(notifyListeners),
+          _load<List<Task>>(
+            loadTasks,
+            (v) => _tasks = sortTasks(v),
+            (e) => _tasksError = e,
+          ).whenComplete(notifyListeners),
         );
       case TaskStreamReady():
         break;
