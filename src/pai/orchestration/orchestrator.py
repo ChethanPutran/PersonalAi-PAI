@@ -26,6 +26,7 @@ from pai.llm.context_window import PromptTooLarge
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.notifications.push_service import PushService
 from pai.planning.models import Plan, TaskSpec
+from pai.plans.auto_resume import ineligible_reason
 from pai.plans.record import plan_row, spec_from_record
 from pai.plans.resume import PlanResumeError, ResumeJob, request_ids_of
 from pai.plugins.store import PluginArtifactStore
@@ -254,6 +255,9 @@ class TaskOrchestrator(Manager):
         self.staged_max_stages = orchestrator_config.staged_planning_max_stages
         self.replan_on_failure = orchestrator_config.replan_on_failure
         self.replan_max_attempts = orchestrator_config.replan_max_attempts
+        self.auto_resume_interrupted = orchestrator_config.auto_resume_interrupted
+        self.auto_resume_max_age_minutes = orchestrator_config.auto_resume_max_age_minutes
+        self.auto_resume_max_per_start = orchestrator_config.auto_resume_max_per_start
         self.scheduler_service = scheduler_service
         self.prompt_guard = prompt_guard
         self._tracker = TaskTracker()
@@ -304,7 +308,9 @@ class TaskOrchestrator(Manager):
                 )
                 raise
 
-        await self._sweep_interrupted_plans()
+        interrupted = await self._sweep_interrupted_plans()
+        if self.auto_resume_interrupted and interrupted:
+            await self._auto_resume_pass(interrupted)
         self._initialized = True
         logger.info(
             "TaskOrchestrator initialized ({} components ready)",
@@ -901,7 +907,7 @@ class TaskOrchestrator(Manager):
         return result
 
     async def prepare_resume(self, *, plan_id: str, user_id: str,
-                             source_device_id: Optional[str] = None) -> ResumeJob:
+                             source_device_id: Optional[str] = None, auto: bool = False) -> ResumeJob:
         """Validate a resume and claim the plan. Raises ``PlanResumeError`` (stable code + HTTP status) when it cannot.
 
         Only a plan that is ``interrupted`` (the server stopped while it ran) can be resumed. The claim moves it to
@@ -934,7 +940,8 @@ class TaskOrchestrator(Manager):
         if not await repo.set_status(plan_id, "superseded", {"resumed": True}):
             raise PlanResumeError("already_taken", "This plan was just resumed or changed by another request.")
         plan = Plan(goal=row["goal"], tasks=specs, metadata={
-            "goal_id": row["goal_id"], "parent_plan_id": row["id"], "kind": "resume", "version": row["version"] + 1})
+            "goal_id": row["goal_id"], "parent_plan_id": row["id"], "kind": "resume", "version": row["version"] + 1,
+            **({"auto_resume": True} if auto else {})})
         context = ExecutionContext(user_id=user_id, session_id=row["session_id"], origin=Origin.USER_DIRECT,
                                    source_device_id=source_device_id, goal=row["goal"], adopted_tasks=dict(adopted))
         return ResumeJob(row=row, plan=plan, specs=specs, prior=prior, context=context, adopted=adopted)
@@ -974,7 +981,8 @@ class TaskOrchestrator(Manager):
                 plan, goal_id=meta.get("goal_id") or context.request_id, user_id=context.user_id,
                 session_id=context.session_id, stage=stage, parent_plan_id=meta.get("parent_plan_id"),
                 version=int(meta.get("version") or 1),
-                kind=meta.get("kind") or ("initial" if stage <= 1 else "stage"), request_id=context.request_id))
+                kind=meta.get("kind") or ("initial" if stage <= 1 else "stage"), request_id=context.request_id,
+                origin=getattr(context.origin, "value", context.origin)))
         except Exception as exc:                  # bookkeeping must never fail the request
             logger.warning("Could not record plan {}: {}", self._get_id(plan), exc)
 
@@ -988,16 +996,117 @@ class TaskOrchestrator(Manager):
         except Exception as exc:
             logger.warning("Could not close the record of plan {}: {}", self._get_id(plan), exc)
 
-    async def _sweep_interrupted_plans(self) -> None:
-        """At startup a plan still marked running belongs to a process that no longer exists."""
+    async def _sweep_interrupted_plans(self) -> List[str]:
+        """At startup a plan still marked running belongs to a process that no longer exists. Returns their ids."""
         if self.plan_repo is None:
-            return
+            return []
         try:
-            n = await self.plan_repo.mark_live_interrupted()
-            if n:
-                logger.warning("{} plan(s) were running when the server stopped: marked interrupted", n)
+            ids = await self.plan_repo.interrupt_live()
+            if ids:
+                logger.warning("{} plan(s) were running when the server stopped: marked interrupted", len(ids))
+            return ids
         except Exception as exc:
             logger.warning("Could not sweep interrupted plans: {}", exc)
+            return []
+
+    def _irreversible_capabilities(self) -> set:
+        """Capability ids any known manifest declares ``sideEffects: irreversible`` (a send, a delete, a purchase)."""
+        out: set = set()
+        pm = self.plugin_manager
+        for info in (pm.get_catalog() if pm is not None else []):
+            try:
+                manifest = pm.get_manifest(info.id)
+                for cap in (getattr(manifest, "capabilities", None) or []):
+                    if getattr(cap, "sideEffects", None) == "irreversible":
+                        out.add(cap.id)
+            except Exception as exc:                                    # noqa: BLE001
+                logger.debug("auto-resume: manifest of {} unreadable: {}", getattr(info, "id", "?"), exc)
+        return out
+
+    async def _auto_resume_pass(self, plan_ids: List[str]) -> int:
+        """Resume the plans THIS restart interrupted that are safe to resume (``pai.plans.auto_resume``), through the
+        same ``prepare_resume`` / ``spawn_resume`` path as the route: a step recovery still owns is joined, nothing
+        approved before the restart carries over, every step asks as for a new request. Never raises; returns how many
+        plans were resumed. A plan that is not eligible stays ``interrupted`` for the user's manual resume."""
+        repo = self.plan_repo
+        attempts = getattr(self.task_manager, "attempt_repo", None)
+        if repo is None or attempts is None:
+            return 0
+        resumed = 0
+        try:
+            irreversible = self._irreversible_capabilities()
+        except Exception as exc:                                        # noqa: BLE001
+            logger.warning("auto-resume skipped: cannot tell which steps are irreversible: {}", exc)
+            return 0
+        now = datetime.now(timezone.utc)
+        for plan_id in plan_ids:
+            if resumed >= self.auto_resume_max_per_start:
+                logger.info("auto-resume: limit of {} plans per start reached", self.auto_resume_max_per_start)
+                break
+            try:
+                row = await repo.get(plan_id)
+                if row is None:
+                    continue
+                rows = await repo.list_for_goal(row["goal_id"], user_id=row["user_id"])
+                done = await attempts.latest_completed_outputs(
+                    request_ids_of(rows, row["goal_id"]), user_id=row["user_id"], stage=row["stage"])
+                reason = ineligible_reason(row, now=now, max_age_minutes=self.auto_resume_max_age_minutes,
+                                           completed=done.keys(), irreversible=irreversible)
+                if reason is None and self.usage_guard is not None:
+                    try:
+                        await self.usage_guard.check(row["user_id"])
+                    except Exception:                                   # noqa: BLE001  (limit reached)
+                        reason = "usage_limit"
+                if reason is not None:
+                    logger.info("auto-resume: plan {} stays interrupted ({})", plan_id, reason)
+                    continue
+                job = await self.prepare_resume(plan_id=plan_id, user_id=row["user_id"], auto=True)
+                logger.info("auto-resume: resuming plan {} (origin=auto_resume, request {})", plan_id, job.context.request_id)
+                self.spawn_resume(job, self._auto_resume_done)
+                resumed += 1
+                await self._notify_auto_resume(row)
+            except PlanResumeError as exc:
+                logger.info("auto-resume: plan {} not resumed ({})", plan_id, exc.code)
+            except Exception as exc:                                    # noqa: BLE001
+                logger.warning("auto-resume of plan {} failed: {}", plan_id, exc)
+        return resumed
+
+    async def _notify_auto_resume(self, row: Dict[str, Any]) -> None:
+        """Tell the owner (push) that their request was picked up again. Best effort."""
+        push = getattr(self, "push_service", None)
+        if push is None or not getattr(push, "enabled", False) or self.plan_repo is None:
+            return
+        try:
+            from pai.notifications.push_service import PushTokenRepository
+            async with self.plan_repo.session_factory() as db:
+                tokens = await PushTokenRepository(db).get_for_user(row["user_id"])
+            if tokens:
+                await push.send(tokens=tokens, title="Resumed after a restart", body=(row["goal"] or "")[:120],
+                                data={"type": "plan_auto_resumed", "plan_id": row["id"]})
+        except Exception as exc:                                        # noqa: BLE001
+            logger.debug("auto-resume notification not sent: {}", exc)
+
+    async def _auto_resume_done(self, job: ResumeJob, outcome: Any) -> None:
+        """Put the outcome of an automatic resume in the plan's chat session (what the resume route does)."""
+        if self.plan_repo is None or not job.row.get("session_id"):
+            return
+        try:
+            from pai.api.routes.chat import _format_chat_message
+            from pai.storage.repositories.chat import ChatRepository
+            if isinstance(outcome, BaseException):
+                status, message = "failed", f"Resuming the plan after the restart failed: {outcome}"
+            else:
+                status = outcome.get("status", "unknown")
+                message = _format_chat_message(goal=job.row["goal"], status=status,
+                                               results=list(outcome.get("results") or []),
+                                               failed=list(outcome.get("failed") or []))
+            async with self.plan_repo.session_factory() as db:
+                await ChatRepository(db).append_message(
+                    job.row["session_id"], "assistant", message, plan_id=job.plan.id, status=status,
+                    metadata={"resumed_from": job.row["id"], "reused": sorted(job.prior), "origin": "auto_resume"})
+                await db.commit()
+        except Exception as exc:                                        # noqa: BLE001
+            logger.warning("Could not store the reply of auto-resumed plan {}: {}", job.plan.id, exc)
 
     async def _replan_failed_steps(
         self, *, plan: Any, ran_specs: list[TaskSpec], failed: list[Dict[str, Any]], context: ExecutionContext,

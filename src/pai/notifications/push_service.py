@@ -185,6 +185,11 @@ class PushTokenRepository:
         )
         return [r[0] for r in result.all()]
 
+    async def get_for_user(self, user_id: str) -> list[str]:
+        result = await self.session.execute(
+            select(PushTokenModel.token).where(PushTokenModel.user_id == user_id))
+        return [r[0] for r in result.all()]
+
     async def delete_token(self, token: str) -> bool:
         result = await self.session.execute(
             delete(PushTokenModel).where(PushTokenModel.token == token)

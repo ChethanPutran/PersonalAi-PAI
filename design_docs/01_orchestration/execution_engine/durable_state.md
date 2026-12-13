@@ -8,7 +8,7 @@
 | Title | What survives a server restart, and what should (event log, artifacts, checkpoints, automatic resume) |
 | Module | [01 Orchestration](../README.md) |
 | Status | Proposed |
-| Implementation status | **Partly implemented**: 5.2 (persisted artifacts) built 2026-12-13; 5.1 (event log reachability) and 5.3 (auto-resume) not started |
+| Implementation status | **Partly implemented**: 5.2 (persisted artifacts) built 2026-12-13; 5.1 (event log reachability) and 5.3 (auto-resume) built 2026-12-13 behind `orchestrator.auto_resume_interrupted` (off); 5.1 (event log reachability) not started |
 | Created / Updated | 2026-12-13 / 2026-12-13 |
 | Version | 0.2 |
 | Related | [plan_persistence.md](plan_persistence.md) (PAI-ORCH-020), [large_value_spilling.md](large_value_spilling.md) (PAI-ORCH-009), [task_lifecycle.md](task_lifecycle.md), [../dag_planner/staged_planning.md](../dag_planner/staged_planning.md), [../../03_device_management/remote_execution.md](../../03_device_management/remote_execution.md) |
@@ -103,6 +103,14 @@ At startup, after `_sweep_interrupted_plans` marks plans `interrupted`, a backgr
 
 An automatic resume is announced to the user (a notification through the existing `PushNotifier`: "Resumed your request after a restart: <goal>"), is audit-logged with `origin: auto_resume`, and appears in the plan timeline as a plan of kind `resume`. It never approves anything: every confirmation still waits for the person.
 
+**As built (2026-12-13).** `plan_row` now records the request's `origin` in the plan's `extra`; `PlanRepository.interrupt_live()` returns the ids the startup sweep moved, and only those plans are considered. The pass runs after task recovery and the sweep, and relies on adoption (`plan_persistence.md` 4a step 6): a step recovery still owns is joined, one it refused to re-send (not retryable and already on a device) fails with its reason instead of being sent again, so there is no separate "dispatched without a result" check. Differences and limits:
+- Rule 2 is decided from manifests: a remaining step whose capability ANY known manifest declares `sideEffects: irreversible` keeps the plan manual. Built-in capabilities have no such declaration and are not covered.
+- Rule 3: only `origin == user_direct` is resumed (`RESUMABLE_ORIGINS`); voice, agents, schedules, plugins and plans recorded before origins existed stay manual.
+- Rule 4: a plan of kind `resume` (or marked `auto_resume`) is never resumed again.
+- Age is measured from the plan's creation, not from the interruption (the sweep's own timestamp is "now"), so a plan that had been running for longer than `auto_resume_max_age_minutes` is left manual.
+- Rule 5: the usage limit is checked (`UsageGuard.check`); whether a plugin is still enabled is NOT checked: such a step fails through the normal path and the reply says so.
+- Notification: a push to the owner's tokens when push is configured, and the outcome is appended to the plan's chat session with `origin: auto_resume`. There is no audit-log event; the origin is the log line and the `auto_resume` mark on the new plan.
+
 Not done by design: resuming plans interrupted by anything but a server stop; re-sending a step whose outcome is unknown.
 
 ## 6. Design Alternatives
@@ -121,15 +129,15 @@ Not done by design: resuming plans interrupted by anything but a server stop; re
 |---|---|---|
 | 1 | 5.1: compose profile, config documentation, health reports the active log backend, test | Not Started |
 | 2 | 5.2: sidecar metadata, `start()` reconciliation, write order, checksum re-check, tests | Done 2026-12-13 |
-| 3 | 5.3: config fields, eligibility function (pure, unit tested), startup pass, notification, audit origin | Not Started |
-| 4 | Integration test: interrupt a plan, restart the app in-process, plan resumes once, an irreversible step keeps it manual | Not Started |
+| 3 | 5.3: config fields, eligibility function (pure, unit tested), startup pass, notification, audit origin | Done 2026-12-13 (audit origin is the log line and the plan's `auto_resume` mark, no audit event) |
+| 4 | Integration test: interrupt a plan, plan resumes once, an irreversible step keeps it manual | Done 2026-12-13 (`tests/integration/test_auto_resume_pass.py`; the pass is called directly, not through a full app restart) |
 | 5 | Update `plan_persistence.md` limitation 4, ISS-0002, `PROJECT_STATUS.md` | Not Started |
 
 ## 8. Implementation Status
 
 - 5.2 Persisted artifacts: **built** 2026-12-13 (`transfer/artifacts.py`, sidecar files, ISS-0268).
 - 5.1 Event log reachability: not started (only matters where NATS is run).
-- 5.3 Auto-resume: not started.
+- 5.3 Auto-resume: **built** 2026-12-13, flag off (`pai/plans/auto_resume.py`, `TaskOrchestrator._auto_resume_pass`, ISS-0270). Differences from the text above: see 5.3 "As built".
 
 ## 9. Testing and Validation
 

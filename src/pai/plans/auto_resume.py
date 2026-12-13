@@ -1,0 +1,46 @@
+"""Which interrupted plans may be resumed automatically after a restart (PAI-ORCH-025 5.3).
+
+Pure functions: the decision is made from what the plan row stores plus two facts the caller looks up (which steps
+already completed, which capabilities are declared ``irreversible``). Conservative on purpose: anything doubtful
+returns a reason and the plan stays ``interrupted`` for the user's manual resume. Nothing here runs a step.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Iterable, Optional
+
+# Origins an automatic resume may serve: the user typed or tapped it. Voice (can be spoofed), agents (own their state),
+# schedules and plugins are never resumed on their own; a plan from before origins were recorded has none: not resumed.
+RESUMABLE_ORIGINS = frozenset({"user_direct"})
+
+
+def _aware(dt: Any) -> Optional[datetime]:
+    if not isinstance(dt, datetime):
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def ineligible_reason(row: Dict[str, Any], *, now: datetime, max_age_minutes: int,
+                      completed: Iterable[str], irreversible: Iterable[str]) -> Optional[str]:
+    """None when the plan may be resumed automatically, else a short stable reason code (logged)."""
+    extra = row.get("extra") or {}
+    if row.get("status") != "interrupted":
+        return "not_interrupted"
+    if not row.get("user_id"):
+        return "no_owner"
+    if not row.get("tasks"):
+        return "no_steps"
+    if extra.get("origin") not in RESUMABLE_ORIGINS:
+        return "origin_not_resumable"
+    # A resume that was itself interrupted is not replayed again: a crash loop must not run a plan forever.
+    if row.get("kind") == "resume" or extra.get("resumed") or extra.get("auto_resume"):
+        return "already_resumed_once"
+    created = _aware(row.get("created_at"))
+    if created is None or now - created > timedelta(minutes=max_age_minutes):
+        return "too_old"
+    done = set(completed)
+    risky = set(irreversible)
+    for step in row["tasks"]:
+        if step.get("id") not in done and step.get("capability") in risky:
+            return "irreversible_step_left"
+    return None
