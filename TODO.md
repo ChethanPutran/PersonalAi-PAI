@@ -15,6 +15,11 @@ Not started. Items are grouped by area; nothing here is a known regression.
 - [ ] Try real PDF extraction on Linux (`pypdf` is not installed in this environment, so it is untested).
 - [ ] Check real search relevance with the embedding model on real documents.
 
+## App: first run
+- [ ] **First-run server setup** ([PAI-FE-010](design_docs/13_frontend/first_run_server_setup.md)). A fresh install points at `127.0.0.1:8000` (Android: `10.0.2.2`, emulator only), so a new user on a real phone cannot sign in and is not told why. Ask for the server first (reuse `ServerSection`, add a first-run gate and a "use the default" button for developers), check that it is a PAI server (`/api/v1/system/health`), and show "Cannot reach <url>" with a Change server button when sign-in fails on the network.
+  - [ ] S1 `AppConfig.setupDone` / `markSetupDone`  - [ ] S2 "is this PAI" check in the connection test  - [ ] S3 `ServerSetupScreen` and the gate  - [ ] S4 typed unreachable error on the login screen  - [ ] S5 design record status, and fix the stale `.env` paragraph in `docs/getting_started/local-development.md` (line 89)
+  - [ ] Later: QR code or `pai://connect?server=<url>` link from the admin panel and web chat page (needs an Android intent filter, a Linux handler, a scanner).
+
 ## Plugin settings and devices
 - [ ] On reconnect the device applies the backend's saved settings even if a live `plugin.config` frame was refused; decide whether that is right.
 - [x] Linux device: a corrupt local settings file is set aside as `<plugin>.json.corrupt`, reported at ERROR level (once), and replaced by the server's settings after connecting; if the server is unreachable the device says the plugin runs on defaults. Open: the app does not show it (the device has no channel for a notice yet).

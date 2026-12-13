@@ -95,6 +95,8 @@ android {
             // cannot update an installed release build.
             signingConfig = if (keyProps.isNotEmpty()) signingConfigs.getByName("release")
                             else signingConfigs.getByName("debug")
+            // R8 would rename/strip the classes downloaded plugins are compiled against: keep them (see the file).
+            proguardFiles("proguard-rules.pro")
         }
     }
 }
