@@ -117,6 +117,8 @@ jobs:
         run: |
           # gradle.properties pins org.gradle.java.home to a path on the developer's machine; the runner's JDK is JAVA_HOME
           sed -i '/^org.gradle.java.home=/d' android/gradle.properties
+          # .env is gitignored but pubspec.yaml lists it as an asset; nothing reads a key from it, so an empty file is right
+          touch .env
           flutter pub get
           flutter build apk --release --build-number "$(git rev-list --count HEAD)"
       - name: Stage
@@ -144,6 +146,8 @@ jobs:
       - name: Build the Linux bundle
         working-directory: frontend
         run: |
+          # .env is gitignored but pubspec.yaml lists it as an asset; nothing reads a key from it, so an empty file is right
+          touch .env
           flutter pub get
           flutter build linux --release
       - name: "Pack (deterministic - sorted, fixed owner and mtime)"
