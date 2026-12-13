@@ -80,7 +80,7 @@ yet, so applying it would sign users out every 30 minutes. `refresh_token_expira
 | `PAI_EMBED_AGENT` | unset | `true` runs a device agent inside the backend process; also starts if `PAI_BACKEND_URL`, `PAI_EMAIL` and `PAI_PASSWORD` are all set |
 | `OPENAI_API_KEY` | unset | fallback key for OpenAI voice engines |
 | `AIROUTER_API_KEY` | unset | fallback key for the AIRouter voice engine |
-| `FIREBASE_CREDENTIALS` | unset | path to the Firebase service-account file for push notifications |
+| `FIREBASE_CREDENTIALS` | unset | path to the Firebase service-account key for push notifications (the server's credential: never commit it or upload it to GitHub; it is not the app's `google-services.json`, see [update-setup](update-setup.md#firebase-files-two-different-files-two-different-places)) |
 
 ## Device agent and updates
 
