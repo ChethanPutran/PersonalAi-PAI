@@ -91,3 +91,122 @@ def test_xdist_workers_can_be_added_for_a_directory(rtp, tmp_path):
     logs = tmp_path / "logs"; logs.mkdir()
     r = rtp.run_one(str(proj), logs, rtp.child_env(), ["-n", "2"])
     assert r.ok and r.counts["passed"] == 6          # xdist accepted the flag and every test still ran once
+
+
+# ---- which side runs (backend / frontend) -------------------------------------------------------------------------
+
+def test_path_rules_pick_the_sides_like_the_ci_changes_job(rtp):
+    s = rtp.sides_for
+    assert s(["frontend/lib/app.dart"]) == {"backend": False, "frontend": True}
+    assert s(["src/pai/api/routes/chat.py"]) == {"backend": True, "frontend": False}
+    assert s(["tests/chat/test_x.py", "frontend/lib/a.dart"]) == {"backend": True, "frontend": True}
+    for f in ("device/x.py", "prompts/a.j2", "config/config.yaml", "scripts/x.py", "pyproject.toml", "uv.lock", "pytest.ini"):
+        assert s([f]) == {"backend": True, "frontend": False}, f
+    assert s([".github/workflows/tests.yml"]) == {"backend": True, "frontend": True}
+
+
+def test_docs_and_the_commit_message_checker_need_no_tests(rtp):
+    assert rtp.sides_for(["README.md", "frontend/README.md", "src/pai/agent/README.md", "design_docs/x.md"]) == \
+        {"backend": False, "frontend": False}
+    assert rtp.sides_for(["scripts/check_commit_msg.py"]) == {"backend": False, "frontend": False}
+    assert rtp.sides_for([]) == {"backend": False, "frontend": False}
+
+
+def test_the_rules_agree_with_the_workflow_file(rtp):
+    wf = (Path(rtp.REPO) / ".github" / "workflows" / "tests.yml").read_text()
+    for token in [*rtp.BACKEND_PREFIXES, *rtp.BACKEND_FILES, "frontend/", "*.md", rtp.WORKFLOW,
+                  "scripts/check_commit_msg.py"]:
+        assert token.rstrip("/") in wf, f"{token} is in the runner's rules but not in tests.yml (keep them in step)"
+
+
+def test_plan_flags_win_and_unknown_diff_means_both(rtp):
+    both = {"backend": True, "frontend": True}
+    assert rtp.plan_run(None, True, ["README.md"])[0] == both
+    assert rtp.plan_run("frontend", False, ["src/a.py"])[0] == {"backend": False, "frontend": True}
+    assert rtp.plan_run("backend", False, None)[0] == {"backend": True, "frontend": False}
+    assert rtp.plan_run(None, False, None)[0] == both                      # git could not say: fail safe, like CI
+    assert rtp.plan_run(None, False, ["frontend/lib/a.dart"])[0] == {"backend": False, "frontend": True}
+    sides, why = rtp.plan_run(None, False, ["a.md"])
+    assert not any(sides.values()) and "none needs tests" in why
+
+
+def test_touched_directories_go_first_and_none_is_dropped(rtp):
+    dirs = ["tests/a", "tests/maps", "tests/planning", "device/tests"]
+    out = rtp.touched_first(dirs, ["src/pai/planning/x.py", "tests/maps/test_m.py"])
+    assert out[:2] == ["tests/maps", "tests/planning"] and sorted(out) == sorted(dirs)
+    assert rtp.touched_first(dirs, None) == dirs and rtp.touched_first(dirs, []) == dirs
+
+
+def test_changed_files_reads_a_real_git_repo(rtp, tmp_path):
+    import subprocess
+    def git(*a):
+        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=tmp_path, check=True,
+                       capture_output=True)
+    git("init", "-q", "-b", "main")
+    (tmp_path / "a.txt").write_text("1")
+    git("add", "."); git("commit", "-qm", "base")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("switch", "-qc", "work")
+    (tmp_path / "a.txt").write_text("2")                       # uncommitted edit
+    (tmp_path / "frontend").mkdir(); (tmp_path / "frontend" / "n.dart").write_text("x")      # untracked
+    assert rtp.changed_files(tmp_path) == ["a.txt", "frontend/n.dart"]
+    assert rtp.changed_files(tmp_path / "nowhere") is None      # not a repo: the caller runs both
+
+
+# ---- the flutter job ----------------------------------------------------------------------------------------------
+
+def test_flutter_progress_and_failures_are_parsed(rtp):
+    ok = "00:01 +5: a: t\n02:23 +1164: All tests passed!\n"
+    assert rtp.parse_flutter(ok) == {"passed": 1164}
+    bad = "00:24 +118 ~2 -15: Some tests failed.\n\nFailing tests:\n  a_test.dart: one\n  b_test.dart: two\n\nmore\n"
+    assert rtp.parse_flutter(bad) == {"passed": 118, "skipped": 2, "failed": 15}
+    assert rtp.flutter_failures(bad) == ["a_test.dart: one", "b_test.dart: two"]
+    assert rtp.parse_flutter("") == {} and rtp.flutter_failures("fine") == []
+
+
+def _fake_flutter(tmp_path, body):
+    exe = tmp_path / "flutter"
+    exe.write_text("#!/bin/sh\n" + body)
+    exe.chmod(0o755)
+    return str(exe)
+
+
+def test_frontend_job_skips_goldens_restores_the_lockfile_and_reports(rtp, tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "frontend").mkdir(parents=True)
+    lock = repo / "frontend" / "pubspec.lock"
+    lock.write_text("original")
+    fl = _fake_flutter(tmp_path, 'echo "skip=$PAI_SKIP_GOLDENS args=$*"; echo new > pubspec.lock; echo "00:02 +7: All tests passed!"\n')
+    logs = tmp_path / "logs"; logs.mkdir()
+    r = rtp.run_frontend(logs, {"PATH": "/usr/bin:/bin"}, fl, jobs=4, repo=repo)
+    assert r.ok and r.counts == {"passed": 7} and r.path == "frontend"
+    text = r.log.read_text()
+    assert "skip=1" in text and "-j 4" in text and "-r expanded" in text
+    assert lock.read_text() == "original"                         # flutter's `pub get` rewrite is undone
+    r2 = rtp.run_frontend(logs, {"PATH": "/usr/bin:/bin"}, fl, goldens=True, repo=repo)
+    assert "skip=" in r2.log.read_text() and "skip=1" not in r2.log.read_text()
+
+
+def test_a_failing_or_missing_flutter_is_a_failure_not_a_pass(rtp, tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "frontend").mkdir(parents=True)
+    logs = tmp_path / "logs"; logs.mkdir()
+    bad = _fake_flutter(tmp_path, 'echo "00:03 +1 -1: Some tests failed."; echo; echo "Failing tests:"; echo "  x_test.dart: boom"; exit 1\n')
+    r = rtp.run_frontend(logs, {}, bad, repo=repo)
+    assert not r.ok and r.counts == {"passed": 1, "failed": 1} and r.failures == ["x_test.dart: boom"]
+    gone = rtp.run_frontend(logs, {}, str(tmp_path / "no-such-flutter"), repo=repo)
+    assert not gone.ok and gone.exit_code == 127
+
+
+def test_main_lists_the_plan_without_running_anything(rtp, capsys):
+    assert rtp.main(["--only", "frontend", "--list"]) == 0
+    out = capsys.readouterr().out
+    assert "frontend: run" in out and "backend:  skip" in out
+    assert rtp.main(["--all", "--list"]) == 0
+    assert "tests/planning" in capsys.readouterr().out
+
+
+def test_main_stops_when_the_frontend_is_needed_and_flutter_is_missing(rtp, monkeypatch, capsys):
+    monkeypatch.setattr(rtp, "find_flutter", lambda explicit=None: None)
+    assert rtp.main(["--only", "frontend"]) == 1
+    assert "no flutter binary" in capsys.readouterr().err

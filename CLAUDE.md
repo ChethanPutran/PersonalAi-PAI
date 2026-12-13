@@ -24,8 +24,10 @@ uv sync
 # Run all tests (use the venv python)
 .venv/bin/python -m pytest tests/ -q
 
-# Run all tests FASTER: one pytest process per test directory, several at a time (tests/leaks last and alone).
-# Prefer this for a full check; add -j N, --skip-leaks, or list directories to run only those.
+# Run the tests of the side(s) you changed, FASTER: backend = one pytest process per test directory, several at a time
+# (tests/leaks last and alone); frontend = one `flutter test` (goldens skipped as in CI). Auto-detects from your diff against
+# origin/main (same rules as the CI `changes` job; docs only = nothing). --all = both sides (use it before merging API-shape
+# changes), --only backend|frontend, --list = say what would run, add -j N, --skip-leaks, --frontend-jobs N, or list directories.
 .venv/bin/python scripts/run_tests_parallel.py
 
 # Run specific test directories
@@ -325,7 +327,7 @@ Things that bit before, so they do not come back:
 - Goldens (`test/goldens`) are regenerated on purpose: `flutter test test/ui --update-goldens --plain-name "<name>"`, then look at the images. `test/ui/failures/` holds committed failure images; leave them.
 - A test double that `implements PluginManager` (test/ui/fakes.dart) needs every member the screens read (`deviceId`, `hasSettingsKnown`...).
 
-**Parallel runner** (`scripts/run_tests_parallel.py`, standard library only; no pytest-xdist): runs every `tests/<area>` and `device/tests` as its own pytest process (`-j`, default half the cores, at most 8), biggest directories first, `tests/leaks` last and alone because it measures memory. Each directory's output goes to its own log (path printed at the end) and a failing directory shows its `FAILED` lines at once; exit status is 0 only if every directory passed. It sets a throwaway `SECURITY__JWT_SECRET` / `SECURITY__ENCRYPTION_KEY` for the children when your environment has none (a few tests in `tests/security` and `tests/task_events` need one and only passed before because another test file set it first); a real value is never replaced. `pytest-xdist` is installed too (dev dependency): `--xdist N` splits each directory over N workers on top (never `tests/leaks`), and `.venv/bin/python -m pytest <one dir> -n auto -q` works for a single directory. If a directory fails only here, rerun it alone (`.venv/bin/python -m pytest <dir> -q`) before believing it. The one-process command above stays the reference for CI. Tests: `tests/utils/test_run_tests_parallel.py`.
+**Parallel runner** (`scripts/run_tests_parallel.py`, standard library only; no pytest-xdist): picks the side(s) from the git diff (`--all`, `--only backend|frontend`, `--list`; the path rules mirror `.github/workflows/tests.yml` and a test keeps them in step; git unreadable = both; directories you touched run first) and starts ONE `flutter test` for the frontend (`FLUTTER_BIN`/`--flutter`/PATH; `PAI_SKIP_GOLDENS=1` unless `--goldens`; `frontend/pubspec.lock` is restored if `pub get` rewrote it; it finishes before `tests/leaks`). For the backend it runs every `tests/<area>` and `device/tests` as its own pytest process (`-j`, default half the cores, at most 8), biggest directories first, `tests/leaks` last and alone because it measures memory. Each directory's output goes to its own log (path printed at the end) and a failing directory shows its `FAILED` lines at once; exit status is 0 only if every directory passed. It sets a throwaway `SECURITY__JWT_SECRET` / `SECURITY__ENCRYPTION_KEY` for the children when your environment has none (a few tests in `tests/security` and `tests/task_events` need one and only passed before because another test file set it first); a real value is never replaced. `pytest-xdist` is installed too (dev dependency): `--xdist N` splits each directory over N workers on top (never `tests/leaks`), and `.venv/bin/python -m pytest <one dir> -n auto -q` works for a single directory. If a directory fails only here, rerun it alone (`.venv/bin/python -m pytest <dir> -q`) before believing it. The one-process command above stays the reference for CI. Tests: `tests/utils/test_run_tests_parallel.py`.
 
 **Always-runnable subset** (no broken imports, no external services):
 ```bash
