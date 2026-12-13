@@ -1521,6 +1521,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         repository: _deviceRepository!,
         overview: homeOverview,
         onManage: () => setState(() => page = PaiTab.profile.index),
+        loadCapabilities: _pluginManager!.capabilitiesOnDevice,
       ),
       PaiTab.plugins: PluginsScreen(
         manager: _pluginManager!,
