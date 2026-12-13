@@ -36,6 +36,7 @@ from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.prompts.shrink import cuts_summary, reply_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.scheduler.scheduler_service import SchedulerService
+from pai.security.audit.models import AuditEventType
 from pai.security.guards.llm_guard import PromptGuard
 from pai.security.guards.plugin_guard import PluginGuard
 from pai.storage.repositories.chat import ChatRepository
@@ -1023,6 +1024,40 @@ class TaskOrchestrator(Manager):
                 logger.debug("auto-resume: manifest of {} unreadable: {}", getattr(info, "id", "?"), exc)
         return out
 
+    def _builtin_manual_capabilities(self) -> set:
+        """Built-in capabilities that ask the user first (`requires_confirmation`: they reach an outside service, move a
+        file, spend money). A built-in declares no `sideEffects`, so these are treated like irreversible ones."""
+        reg = getattr(self, "builtin_registry", None) or getattr(getattr(self, "capability_router", None), "builtin_registry", None)
+        try:
+            return {c.id for c in reg.list_all() if c.requires_confirmation} if reg is not None else set()
+        except Exception:                                               # noqa: BLE001
+            return set()
+
+    async def _unavailable_capabilities(self, user_id: str, capabilities: List[str]) -> set:
+        """Capabilities of a plan that can no longer be offered to this user: known to nothing (the plugin was removed)
+        or a built-in plugin the user switched off. A DEVICE having the plugin enabled is not checked here (devices
+        are still reconnecting at startup): such a step fails through the normal path."""
+        router = getattr(self, "capability_router", None)
+        reg = getattr(router, "builtin_registry", None)
+        gone: set = set()
+        try:
+            builtin = reg.describe_with_schema() if reg is not None else {}
+            enabled = await router._user_enabled_plugin_ids(user_id) if router is not None else set()
+            in_manifests = {c.id for info in self.plugin_manager.get_catalog()
+                            for c in (getattr(self.plugin_manager.get_manifest(info.id), "capabilities", None) or [])}
+            for cap in capabilities:
+                entry = builtin.get(cap)
+                if entry is not None:
+                    if entry.get("requires_user_enable") and not any(
+                            t.get("plugin_id") in enabled for t in entry.get("targets", [])):
+                        gone.add(cap)
+                elif cap not in in_manifests:
+                    gone.add(cap)
+        except Exception as exc:                                        # noqa: BLE001
+            logger.debug("auto-resume: capability check failed ({}), treating the plan as manual", exc)
+            return set(capabilities)
+        return gone
+
     async def _auto_resume_pass(self, plan_ids: List[str]) -> int:
         """Resume the plans THIS restart interrupted that are safe to resume (``pai.plans.auto_resume``), through the
         same ``prepare_resume`` / ``spawn_resume`` path as the route: a step recovery still owns is joined, nothing
@@ -1034,7 +1069,7 @@ class TaskOrchestrator(Manager):
             return 0
         resumed = 0
         try:
-            irreversible = self._irreversible_capabilities()
+            irreversible = self._irreversible_capabilities() | self._builtin_manual_capabilities()
         except Exception as exc:                                        # noqa: BLE001
             logger.warning("auto-resume skipped: cannot tell which steps are irreversible: {}", exc)
             return 0
@@ -1050,8 +1085,15 @@ class TaskOrchestrator(Manager):
                 rows = await repo.list_for_goal(row["goal_id"], user_id=row["user_id"])
                 done = await attempts.latest_completed_outputs(
                     request_ids_of(rows, row["goal_id"]), user_id=row["user_id"], stage=row["stage"])
+                last = None
+                for rid in request_ids_of(rows, row["goal_id"]):
+                    for att in await attempts.for_request(rid, user_id=row["user_id"]):
+                        last = max(filter(None, [last, att.get("ended_at")]), default=last)
+                gone = await self._unavailable_capabilities(
+                    row["user_id"], [t.get("capability") for t in row["tasks"] if t.get("capability")])
                 reason = ineligible_reason(row, now=now, max_age_minutes=self.auto_resume_max_age_minutes,
-                                           completed=done.keys(), irreversible=irreversible)
+                                           completed=done.keys(), irreversible=irreversible,
+                                           unavailable=gone, last_activity=last)
                 if reason is None and self.usage_guard is not None:
                     try:
                         await self.usage_guard.check(row["user_id"])
@@ -1064,6 +1106,14 @@ class TaskOrchestrator(Manager):
                 logger.info("auto-resume: resuming plan {} (origin=auto_resume, request {})", plan_id, job.context.request_id)
                 self.spawn_resume(job, self._auto_resume_done)
                 resumed += 1
+                try:
+                    self.security_manager.audit_logger.record(
+                        AuditEventType.PLAN_AUTO_RESUMED, user_id=row["user_id"], allowed=True,
+                        reason="plan resumed automatically after a restart",
+                        metadata={"origin": "auto_resume", "plan_id": plan_id, "new_plan_id": job.plan.id,
+                                  "request_id": job.context.request_id})
+                except Exception as exc:                                # noqa: BLE001
+                    logger.debug("auto-resume audit not written: {}", exc)
                 await self._notify_auto_resume(row)
             except PlanResumeError as exc:
                 logger.info("auto-resume: plan {} not resumed ({})", plan_id, exc.code)

@@ -21,7 +21,8 @@ def _aware(dt: Any) -> Optional[datetime]:
 
 
 def ineligible_reason(row: Dict[str, Any], *, now: datetime, max_age_minutes: int,
-                      completed: Iterable[str], irreversible: Iterable[str]) -> Optional[str]:
+                      completed: Iterable[str], irreversible: Iterable[str],
+                      unavailable: Iterable[str] = (), last_activity: Any = None) -> Optional[str]:
     """None when the plan may be resumed automatically, else a short stable reason code (logged)."""
     extra = row.get("extra") or {}
     if row.get("status") != "interrupted":
@@ -35,12 +36,18 @@ def ineligible_reason(row: Dict[str, Any], *, now: datetime, max_age_minutes: in
     # A resume that was itself interrupted is not replayed again: a crash loop must not run a plan forever.
     if row.get("kind") == "resume" or extra.get("resumed") or extra.get("auto_resume"):
         return "already_resumed_once"
-    created = _aware(row.get("created_at"))
-    if created is None or now - created > timedelta(minutes=max_age_minutes):
+    # Age counts from the newest sign of life (a finished step), else from the plan's creation: the startup sweep
+    # stamps every interrupted plan with "now", so its own timestamp cannot say when the plan stopped.
+    stamp = max([d for d in (_aware(row.get("created_at")), _aware(last_activity)) if d is not None], default=None)
+    if stamp is None or now - stamp > timedelta(minutes=max_age_minutes):
         return "too_old"
     done = set(completed)
-    risky = set(irreversible)
+    risky, gone = set(irreversible), set(unavailable)
     for step in row["tasks"]:
-        if step.get("id") not in done and step.get("capability") in risky:
+        if step.get("id") in done:
+            continue
+        if step.get("capability") in risky:
             return "irreversible_step_left"
+        if step.get("capability") in gone:
+            return "capability_unavailable"
     return None

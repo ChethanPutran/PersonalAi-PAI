@@ -51,3 +51,16 @@ def test_an_irreversible_step_that_already_completed_does_not_block():
 
 def test_a_naive_timestamp_from_sqlite_is_read_as_utc():
     assert why(row(created_at=(NOW - timedelta(minutes=5)).replace(tzinfo=None))) is None
+
+
+def test_a_step_whose_capability_is_gone_keeps_the_plan_manual():
+    assert why(row(), ) is None
+    assert ineligible_reason(row(), now=NOW, max_age_minutes=30, completed=[], irreversible=[],
+                             unavailable={"files.read"}) == "capability_unavailable"
+
+
+def test_recent_step_activity_keeps_an_old_plan_eligible():
+    old = row(created_at=NOW - timedelta(hours=3))
+    assert why(old) == "too_old"
+    assert ineligible_reason(old, now=NOW, max_age_minutes=30, completed=[], irreversible=[],
+                             last_activity=NOW - timedelta(minutes=2)) is None

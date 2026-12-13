@@ -104,12 +104,12 @@ At startup, after `_sweep_interrupted_plans` marks plans `interrupted`, a backgr
 An automatic resume is announced to the user (a notification through the existing `PushNotifier`: "Resumed your request after a restart: <goal>"), is audit-logged with `origin: auto_resume`, and appears in the plan timeline as a plan of kind `resume`. It never approves anything: every confirmation still waits for the person.
 
 **As built (2026-12-13).** `plan_row` now records the request's `origin` in the plan's `extra`; `PlanRepository.interrupt_live()` returns the ids the startup sweep moved, and only those plans are considered. The pass runs after task recovery and the sweep, and relies on adoption (`plan_persistence.md` 4a step 6): a step recovery still owns is joined, one it refused to re-send (not retryable and already on a device) fails with its reason instead of being sent again, so there is no separate "dispatched without a result" check. Differences and limits:
-- Rule 2 is decided from manifests: a remaining step whose capability ANY known manifest declares `sideEffects: irreversible` keeps the plan manual. Built-in capabilities have no such declaration and are not covered.
+- Rule 2 is decided from manifests: a remaining step whose capability ANY known manifest declares `sideEffects: irreversible` keeps the plan manual. A built-in declares no `sideEffects`, so a built-in that asks first (`requires_confirmation`: outside services, transfers, money) is treated the same way (ISS-0271).
 - Rule 3: only `origin == user_direct` is resumed (`RESUMABLE_ORIGINS`); voice, agents, schedules, plugins and plans recorded before origins existed stay manual.
 - Rule 4: a plan of kind `resume` (or marked `auto_resume`) is never resumed again.
-- Age is measured from the plan's creation, not from the interruption (the sweep's own timestamp is "now"), so a plan that had been running for longer than `auto_resume_max_age_minutes` is left manual.
-- Rule 5: the usage limit is checked (`UsageGuard.check`); whether a plugin is still enabled is NOT checked: such a step fails through the normal path and the reply says so.
-- Notification: a push to the owner's tokens when push is configured, and the outcome is appended to the plan's chat session with `origin: auto_resume`. There is no audit-log event; the origin is the log line and the `auto_resume` mark on the new plan.
+- Age is measured from the newest sign of life, a finished step attempt, else the plan's creation (the sweep's own timestamp is "now"), so a plan with no activity for longer than `auto_resume_max_age_minutes` is left manual (ISS-0271).
+- Rule 5: the usage limit is checked (`UsageGuard.check`); a step whose capability no manifest or built-in knows any more, or whose built-in plugin the user switched off, keeps the plan manual (`capability_unavailable`). Whether a DEVICE still has the plugin enabled is NOT checked (devices are still reconnecting at startup): such a step fails through the normal path and the reply says so.
+- Notification: a push to the owner's tokens when push is configured, and the outcome is appended to the plan's chat session with `origin: auto_resume`. An audit event `plan_auto_resumed` (metadata `origin: auto_resume`, old and new plan id, request id) is written, besides the log line and the `auto_resume` mark on the new plan.
 
 Not done by design: resuming plans interrupted by anything but a server stop; re-sending a step whose outcome is unknown.
 
@@ -129,8 +129,8 @@ Not done by design: resuming plans interrupted by anything but a server stop; re
 |---|---|---|
 | 1 | 5.1: compose profile, config documentation, health reports the active log backend, test | Not Started |
 | 2 | 5.2: sidecar metadata, `start()` reconciliation, write order, checksum re-check, tests | Done 2026-12-13 |
-| 3 | 5.3: config fields, eligibility function (pure, unit tested), startup pass, notification, audit origin | Done 2026-12-13 (audit origin is the log line and the plan's `auto_resume` mark, no audit event) |
-| 4 | Integration test: interrupt a plan, plan resumes once, an irreversible step keeps it manual | Done 2026-12-13 (`tests/integration/test_auto_resume_pass.py`; the pass is called directly, not through a full app restart) |
+| 3 | 5.3: config fields, eligibility function (pure, unit tested), startup pass, notification, audit origin | Done 2026-12-13 (audit event added in ISS-0271) |
+| 4 | Integration test: interrupt a plan, plan resumes once, an irreversible step keeps it manual | Done 2026-12-13 (`tests/integration/test_auto_resume_pass.py`, including `initialize()` with the flag off and on) |
 | 5 | Update `plan_persistence.md` limitation 4, ISS-0002, `PROJECT_STATUS.md` | Not Started |
 
 ## 8. Implementation Status

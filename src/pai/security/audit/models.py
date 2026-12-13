@@ -30,6 +30,7 @@ class AuditEventType(StrEnum):
     USAGE_LIMIT_CHANGED = "usage_limit_changed"          # an admin set or cleared an account's monthly LLM limit
     REMOTE_INSTALL_REQUESTED = "remote_install_requested"
     REMOTE_INSTALL_DENIED = "remote_install_denied"
+    PLAN_AUTO_RESUMED = "plan_auto_resumed"              # the server resumed an interrupted plan by itself after a restart
 
     AUTHENTICATION_SUCCESS = "authentication_success"
     AUTHENTICATION_FAILURE = "authentication_failure"
