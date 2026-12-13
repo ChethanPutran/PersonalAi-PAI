@@ -1,7 +1,8 @@
 """Tell the user: a push to every device of theirs that has a token."""
+
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 from loguru import logger
 
@@ -14,7 +15,7 @@ class PushNotifier:
         self._sf = session_factory
         self._devices = devices
 
-    async def notify(self, user_id: str, title: str, body: str, data: Dict[str, Any]) -> None:
+    async def notify(self, user_id: str, title: str, body: str, data: dict[str, Any]) -> None:
         if not self._push or not self._push.enabled:
             logger.info("notification (push is not configured): {} - {}", title, body)
             return

@@ -1,17 +1,20 @@
 """
 Task scheduler for executors.
 """
+
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 from loguru import logger
 
+from pai.executors.base import BaseExecutor
 from pai.executors.device import DeviceExecutor
 from pai.executors.manager import ExecutorManager
 from pai.executors.server import ServerExecutor
-from pai.tasks.models import Task, TaskResult
 from pai.observability.tracer import get_tracer
+from pai.tasks.models import Task, TaskResult
+
 
 class SchedulerError(Exception):
     """The scheduler could not hand a task to an executor. ``retryable`` is False for wiring errors (no executor id,
@@ -21,13 +24,14 @@ class SchedulerError(Exception):
         super().__init__(message)
         self.retryable = retryable
 
+
 class ExecutorScheduler:
     """
-        Routes tasks to registered executors.
-    
-        The scheduler does not know how an executor performs a task.
-        It only selects the executor and invokes its common interface.
-        """
+    Routes tasks to registered executors.
+
+    The scheduler does not know how an executor performs a task.
+    It only selects the executor and invokes its common interface.
+    """
 
     def __init__(
         self,
@@ -64,15 +68,14 @@ class ExecutorScheduler:
         device.max_in_flight_per_device = 1 if getattr(cfg, "allow_parallel_execution", True) is False else max(cap, 0)
 
     def _register_default_executors(self) -> None:
-        self._safe_register(ServerExecutor(self.device_manager,llm_service=self.llm_service))
+        self._safe_register(ServerExecutor(self.device_manager, llm_service=self.llm_service))
         self._safe_register(DeviceExecutor(device_manager=self.device_manager))
 
-    def _safe_register(self, executor) -> None:
+    def _safe_register(self, executor: BaseExecutor) -> None:
         if executor.name in self.manager:
             return
         self.manager.register(executor)
 
-   
     async def unregister_executor(self, executor_id: str) -> None:
         tracer = get_tracer()
         async with tracer.span(
@@ -121,7 +124,7 @@ class ExecutorScheduler:
 
     async def schedule_task(
         self,
-        task: Task,                             
+        task: Task,
         executor_id: str,
     ) -> TaskResult:
         tracer = get_tracer()
@@ -138,7 +141,6 @@ class ExecutorScheduler:
             capability=capability,
             executor_id=executor_id,
         ) as span:
-
             if not self._running:
                 span.set_error("scheduler_not_running")
                 raise RuntimeError("ExecutorScheduler is not running")
@@ -150,9 +152,7 @@ class ExecutorScheduler:
             executor = self.manager.get(executor_id)
             if executor is None:
                 span.set_error(f"executor_not_found:{executor_id}")
-                raise SchedulerError(
-                    f"Executor not found: {executor_id}"
-                )
+                raise SchedulerError(f"Executor not found: {executor_id}")
 
             if not executor.running:
                 span.set_error(f"executor_not_running:{executor_id}")
@@ -162,9 +162,11 @@ class ExecutorScheduler:
                 raise RuntimeError(f"Executor is busy: {executor_id}")
 
             logger.info(
-                        "Scheduling task {} ({}) -> {}",
-                        task_id, task_type, executor_id,
-                        )
+                "Scheduling task {} ({}) -> {}",
+                task_id,
+                task_type,
+                executor_id,
+            )
 
             # This awaits the actual execution, not just dispatch.
             result = await executor.execute_task(task)
@@ -190,11 +192,10 @@ class ExecutorScheduler:
             device_id=task.device_id,
         )
 
-           
-    def get_executor(self, executor_name: str):
+    def get_executor(self, executor_name: str) -> BaseExecutor | None:
         return self.manager.get(executor_name)
 
-    def list_executors(self):
+    def list_executors(self) -> list[dict[str, Any]]:
         return [
             {
                 "name": executor.name,

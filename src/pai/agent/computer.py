@@ -6,22 +6,25 @@ of boilerplate (and megabytes of base64) per step, slow and expensive, and it pu
 ``format_observation`` keeps what the agent needs to choose the next action: the app, the screen size and a
 reading-order list of the elements with their ids, roles, labels, states and positions, within a fixed budget.
 """
+
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Iterator, List, Optional
+from collections.abc import Iterator
+from typing import Any
 
 OBSERVE_CAPABILITY = "computer.observe"
 #: Characters of rendered UI that fit the agent's observation limit (4000 by default) with headroom for the framing.
 DEFAULT_BUDGET = 3300
 _TEXT_MAX = 70
+BOUNDS_LENGTH = 4  # x, y, width, height
 _BOILERPLATE_ROLES = {"other", "window", "scroll", "list", "image"}
 
 
 _STRUCTURED_FIELDS = ("app", "screen", "tree", "screenshot", "target", "missing", "features", "apps")
 
 
-def _decode(obs: Dict[str, Any]) -> Dict[str, Any]:
+def _decode(obs: dict[str, Any]) -> dict[str, Any]:
     """Native (C++) plugins return flat string maps: structured fields arrive as JSON text. Decode them."""
     out = dict(obs)
     for key in _STRUCTURED_FIELDS:
@@ -37,7 +40,7 @@ def _decode(obs: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def find_observation(result: Any) -> Optional[Dict[str, Any]]:
+def find_observation(result: Any) -> dict[str, Any] | None:
     """The observe payload inside whatever the capability call wrapped around it ({status, result: {...}})."""
     node = result
     for _ in range(4):
@@ -49,7 +52,7 @@ def find_observation(result: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _walk(nodes: Any) -> Iterator[Dict[str, Any]]:
+def _walk(nodes: Any) -> Iterator[dict[str, Any]]:
     if isinstance(nodes, dict):
         nodes = [nodes]
     for n in nodes or []:
@@ -59,12 +62,12 @@ def _walk(nodes: Any) -> Iterator[Dict[str, Any]]:
         yield from _walk(n.get("children"))
 
 
-def _label(n: Dict[str, Any]) -> str:
+def _label(n: dict[str, Any]) -> str:
     text = str(n.get("name") or n.get("text") or "").replace("\n", " ").strip()
-    return text if len(text) <= _TEXT_MAX else text[:_TEXT_MAX - 1] + "…"
+    return text if len(text) <= _TEXT_MAX else text[: _TEXT_MAX - 1] + "…"
 
 
-def _useful(n: Dict[str, Any]) -> bool:
+def _useful(n: dict[str, Any]) -> bool:
     """Worth a line: something to act on, or something readable."""
     if n.get("clickable") or n.get("editable") or n.get("scrollable") or n.get("checked") is not None:
         return True
@@ -73,8 +76,8 @@ def _useful(n: Dict[str, Any]) -> bool:
     return n.get("role") not in _BOILERPLATE_ROLES
 
 
-def _row(n: Dict[str, Any]) -> str:
-    flags: List[str] = []
+def _row(n: dict[str, Any]) -> str:
+    flags: list[str] = []
     if n.get("checked") is True:
         flags.append("on")
     elif n.get("checked") is False:
@@ -87,10 +90,12 @@ def _row(n: Dict[str, Any]) -> str:
     if n.get("clickable") and "editable" not in flags:
         flags.append("clickable")
     b = n.get("bounds") or []
-    where = f" @{b[0]},{b[1]} {b[2]}x{b[3]}" if len(b) == 4 else ""
+    where = f" @{b[0]},{b[1]} {b[2]}x{b[3]}" if len(b) == BOUNDS_LENGTH else ""
     label = _label(n)
-    return f"[{n.get('id', '?')}] {n.get('role', 'other')}{f' {label!r}' if label else ''}" \
-           f"{' (' + ', '.join(flags) + ')' if flags else ''}{where}"
+    return (
+        f"[{n.get('id', '?')}] {n.get('role', 'other')}{f' {label!r}' if label else ''}"
+        f"{' (' + ', '.join(flags) + ')' if flags else ''}{where}"
+    )
 
 
 def format_observation(result: Any, *, budget: int = DEFAULT_BUDGET) -> Any:
@@ -100,10 +105,12 @@ def format_observation(result: Any, *, budget: int = DEFAULT_BUDGET) -> Any:
         return result
     app = obs.get("app") or {}
     screen = obs.get("screen") or {}
-    head = [f"APP {app.get('name') or app.get('id') or '?'}"
-            + (f" - {app['title']}" if app.get("title") else "")
-            + f" | screen {screen.get('width', '?')}x{screen.get('height', '?')}"
-            + f" | observation {obs.get('observation_id', '?')}"]
+    head = [
+        f"APP {app.get('name') or app.get('id') or '?'}"
+        + (f" - {app['title']}" if app.get("title") else "")
+        + f" | screen {screen.get('width', '?')}x{screen.get('height', '?')}"
+        + f" | observation {obs.get('observation_id', '?')}"
+    ]
     if obs.get("screenshot"):
         head.append("(a screenshot was captured; it is not shown here, rely on the element list)")
     rows = [_row(n) for n in _walk(obs.get("tree")) if _useful(n)]

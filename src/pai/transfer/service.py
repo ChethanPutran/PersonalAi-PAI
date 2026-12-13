@@ -1,7 +1,9 @@
 """The transfer broker: one record per transfer, a private blob file while it is in flight."""
+
 from __future__ import annotations
 
 import asyncio
+import builtins
 import functools
 import hashlib
 import inspect
@@ -9,22 +11,22 @@ import os
 import re
 import shutil
 import uuid
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol, Tuple
+from typing import Any, Protocol, TypeVar, cast
 
 from loguru import logger
 
 from pai.observability.tracer import get_tracer, lifecycle_trace_id
 
-MAX_BYTES = 1024 ** 3                        # 1 GiB per file
-MAX_CHUNK = 16 * 1024 * 1024                 # one PUT
+MAX_BYTES = 1024**3  # 1 GiB per file
+MAX_CHUNK = 16 * 1024 * 1024  # one PUT
 MAX_ACTIVE_PER_USER = 5
-SERVER = "server"                           # destination of a transfer that ends in the ArtifactStore
+SERVER = "server"  # destination of a transfer that ends in the ArtifactStore
 KEEP_FINISHED_PER_USER = 50
-READY_TTL = timedelta(minutes=30)            # uploaded but not picked up
-IDLE_TTL = timedelta(minutes=15)             # no progress while uploading / downloading
+READY_TTL = timedelta(minutes=30)  # uploaded but not picked up
+IDLE_TTL = timedelta(minutes=15)  # no progress while uploading / downloading
 ID_RE = re.compile(r"^xfer_[0-9a-f]{16}$")
 
 ACTIVE = ("requested", "uploading", "ready", "downloading")
@@ -32,7 +34,7 @@ DONE = ("done", "failed", "cancelled", "expired")
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class TransferError(Exception):
@@ -44,7 +46,7 @@ class TransferError(Exception):
 
 
 class Notifier(Protocol):
-    async def notify(self, user_id: str, title: str, body: str, data: Dict[str, Any]) -> None: ...
+    async def notify(self, user_id: str, title: str, body: str, data: dict[str, Any]) -> None: ...
 
 
 def clean_filename(name: str) -> str:
@@ -53,11 +55,20 @@ def clean_filename(name: str) -> str:
     return base or "file"
 
 
-def human_size(n: int) -> str:
+BYTES_PER_UNIT = 1024
+SHORT_DURATION_SECONDS = 90  # below this a duration is shown in seconds
+LONG_DURATION_SECONDS = 5400  # at or above this a duration is shown in hours
+MINUTES_ONLY_SECONDS = 600  # between the two, minutes are shown with seconds below this
+MIN_RATE_WINDOW_SECONDS = 0.5  # shortest window used for a first speed estimate
+
+_TracedFn = TypeVar("_TracedFn", bound=Callable[..., Awaitable[Any]])
+
+
+def human_size(n: float) -> str:
     for unit in ("B", "KB", "MB", "GB"):
-        if n < 1024 or unit == "GB":
+        if n < BYTES_PER_UNIT or unit == "GB":
             return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
-        n /= 1024
+        n /= BYTES_PER_UNIT
     return f"{n} B"
 
 
@@ -67,14 +78,14 @@ def human_rate(bps: float) -> str:
 
 def human_duration(seconds: float) -> str:
     s = int(max(seconds, 0))
-    if s < 90:
+    if s < SHORT_DURATION_SECONDS:
         return f"{s} s"
-    if s < 5400:
-        return f"{s // 60} min {s % 60:02d} s" if s < 600 else f"{s // 60} min"
+    if s < LONG_DURATION_SECONDS:
+        return f"{s // 60} min {s % 60:02d} s" if s < MINUTES_ONLY_SECONDS else f"{s // 60} min"
     return f"{s // 3600} h {(s % 3600) // 60} min"
 
 
-PUSH_EVERY_SECONDS = 1.0         # live progress frames per transfer, at most
+PUSH_EVERY_SECONDS = 1.0  # live progress frames per transfer, at most
 RATE_WINDOW_SECONDS = 2.0
 
 
@@ -86,13 +97,14 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def _traced(name: str):
+def _traced(name: str) -> Callable[[_TracedFn], _TracedFn]:
     """Run a transfer command as a span of that transfer's own trace (no-op when the transfer is unknown)."""
-    def deco(fn):
+
+    def deco(fn: _TracedFn) -> _TracedFn:
         sig = inspect.signature(fn)
 
         @functools.wraps(fn)
-        async def wrapper(self, *args, **kwargs):
+        async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             rec = self._t.get(sig.bind(self, *args, **kwargs).arguments.get("tid"))
             if rec is None:
                 return await fn(self, *args, **kwargs)
@@ -110,7 +122,9 @@ def _traced(name: str):
             finally:
                 rec.pop("_in_span", None)
                 self._close_trace(rec)
-        return wrapper
+
+        return cast(_TracedFn, wrapper)
+
     return deco
 
 
@@ -120,26 +134,33 @@ class TransferService:
         """The ArtifactStore (files the server holds for tasks), or None."""
         return self._artifacts
 
-    def __init__(self, *, directory: Path, devices: Any, notifier: Optional[Notifier] = None,
-                 clock: Callable[[], datetime] = utcnow, max_bytes: int = MAX_BYTES,
-                 has_files_plugin: Optional[Callable[[str], Awaitable[bool]]] = None,
-                 artifacts: Any = None) -> None:
+    def __init__(
+        self,
+        *,
+        directory: Path,
+        devices: Any,
+        notifier: Notifier | None = None,
+        clock: Callable[[], datetime] = utcnow,
+        max_bytes: int = MAX_BYTES,
+        has_files_plugin: Callable[[str], Awaitable[bool]] | None = None,
+        artifacts: Any = None,
+    ) -> None:
         self._dir = Path(directory)
-        self._artifacts = artifacts        # ArtifactStore: where a transfer TO THE SERVER ends (create_to_server)
+        self._artifacts = artifacts  # ArtifactStore: where a transfer TO THE SERVER ends (create_to_server)
         # device id -> is the Files plugin installed there? None = not checked here (the devices still check).
         self._has_files_plugin = has_files_plugin
-        self._devices = devices            # DeviceManager: get, is_connected, send, list_devices
+        self._devices = devices  # DeviceManager: get, is_connected, send, list_devices
         self._notifier = notifier
         self._clock = clock
         self._max = max_bytes
-        self._t: Dict[str, Dict[str, Any]] = {}
+        self._t: dict[str, dict[str, Any]] = {}
         self._lock = asyncio.Lock()
-        self._loop_task: Optional[asyncio.Task] = None
+        self._loop_task: asyncio.Task[None] | None = None
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> None:
         self._dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        for f in self._dir.glob("xfer_*.part"):          # left over from before a restart: nobody can resume these
+        for f in self._dir.glob("xfer_*.part"):  # left over from before a restart: nobody can resume these
             f.unlink(missing_ok=True)
         self._loop_task = asyncio.create_task(self._sweep_loop(), name="transfer.sweep")
 
@@ -155,7 +176,7 @@ class TransferService:
                 await self.sweep()
             except asyncio.CancelledError:
                 raise
-            except Exception:
+            except Exception:  # noqa: BLE001 - boundary: logged/reported, defined fallback
                 logger.exception("transfer sweep failed")
 
     # ------------------------------------------------------------------ views
@@ -164,34 +185,53 @@ class TransferService:
             raise TransferError("transfer not found", 404)
         return self._dir / f"{tid}.part"
 
-    def timing(self, rec: Dict[str, Any]) -> Dict[str, Any]:
+    def timing(self, rec: dict[str, Any]) -> dict[str, Any]:
         """Live numbers: how far, how fast, how long so far, how long to go."""
         now = self._clock()
         size, received, down = rec.get("size"), rec["received"], rec["down_sent"]
         status, speed = rec["status"], rec.get("speed")
         end = rec.get("finished_at") or now
         elapsed = max((end - rec["started_at"]).total_seconds(), 0.0)
-        percent: Optional[float] = None
+        percent: float | None = None
         if status == "done":
             percent = 100.0
         elif size:
-            percent = round(min(99.9, (received + down) * 100 / (2 * size)), 1)      # half the work is each leg
-        eta: Optional[float] = None
+            percent = round(min(99.9, (received + down) * 100 / (2 * size)), 1)  # half the work is each leg
+        eta: float | None = None
         if status in ("uploading", "downloading") and size and speed and speed > 0:
             remaining = (size - received) + size if status == "uploading" else size - down
             eta = round(max(remaining, 0) / speed)
-        return {"percent": percent, "speed_bps": round(speed) if speed and status in ("uploading", "downloading") else None,
-                "eta_seconds": eta, "elapsed_seconds": round(elapsed, 1), "uploaded": received, "downloaded": down,
-                "started_at": rec["started_at"].isoformat(),
-                "finished_at": rec["finished_at"].isoformat() if rec.get("finished_at") else None}
+        return {
+            "percent": percent,
+            "speed_bps": round(speed) if speed and status in ("uploading", "downloading") else None,
+            "eta_seconds": eta,
+            "elapsed_seconds": round(elapsed, 1),
+            "uploaded": received,
+            "downloaded": down,
+            "started_at": rec["started_at"].isoformat(),
+            "finished_at": rec["finished_at"].isoformat() if rec.get("finished_at") else None,
+        }
 
-    def view(self, rec: Dict[str, Any]) -> Dict[str, Any]:
-        return {k: rec[k] for k in ("id", "status", "from_device", "to_device", "from_name", "to_name", "path",
-                                    "filename", "size", "received", "saved_as", "error")} | {
-            "created_at": rec["created_at"].isoformat(), **self.timing(rec),
-            "summary": self.summary(rec)}
+    def view(self, rec: dict[str, Any]) -> dict[str, Any]:
+        return {
+            k: rec[k]
+            for k in (
+                "id",
+                "status",
+                "from_device",
+                "to_device",
+                "from_name",
+                "to_name",
+                "path",
+                "filename",
+                "size",
+                "received",
+                "saved_as",
+                "error",
+            )
+        } | {"created_at": rec["created_at"].isoformat(), **self.timing(rec), "summary": self.summary(rec)}
 
-    def summary(self, rec: Dict[str, Any]) -> str:
+    def summary(self, rec: dict[str, Any]) -> str:
         name, size = rec.get("filename") or os.path.basename(rec["path"]), rec.get("size")
         route = f"{rec['from_name']} → {rec['to_name']}"
         s = rec["status"]
@@ -215,13 +255,14 @@ class TransferService:
         if s == "done":
             took = t["elapsed_seconds"]
             avg = f", {human_rate((size or 0) / took)} on average" if took >= 1 and size else ""
-            return (f"{name} ({human_size(size or 0)}) arrived on {rec['to_name']} in {human_duration(took)}{avg}"
-                    + (f" as {rec['saved_as']}" if rec.get("saved_as") else ""))
+            return f"{name} ({human_size(size or 0)}) arrived on {rec['to_name']} in {human_duration(took)}{avg}" + (
+                f" as {rec['saved_as']}" if rec.get("saved_as") else ""
+            )
         if s == "failed":
             return f"{name}: failed ({rec.get('error') or 'unknown reason'})"
         return f"{name}: {s}"
 
-    def _tick(self, rec: Dict[str, Any], phase: str, done: int) -> None:
+    def _tick(self, rec: dict[str, Any], phase: str, done: int) -> None:
         """Keep a rolling transfer speed (bytes/s over the last couple of seconds of THIS leg)."""
         now = self._clock()
         w = rec.get("_win")
@@ -230,12 +271,12 @@ class TransferService:
             return
         _, t0, b0 = w
         dt = (now - t0).total_seconds()
-        if dt >= RATE_WINDOW_SECONDS or (rec.get("speed") is None and dt >= 0.5 and done > b0):
+        if dt >= RATE_WINDOW_SECONDS or (rec.get("speed") is None and dt >= MIN_RATE_WINDOW_SECONDS and done > b0):
             rec["speed"] = max(done - b0, 0) / dt
             if dt >= RATE_WINDOW_SECONDS:
                 rec["_win"] = (phase, now, done)
 
-    async def _push(self, rec: Dict[str, Any], *, force: bool = False) -> None:
+    async def _push(self, rec: dict[str, Any], *, force: bool = False) -> None:
         """Live status to the owner's connected devices: ``{"type": "transfer.progress", "transfer": {...}}``.
         At most one a second per transfer unless the status changed."""
         now = self._clock()
@@ -248,7 +289,7 @@ class TransferService:
             for d in await self._devices.list_devices(rec["user_id"]):
                 if await self._devices.is_connected(d.id):
                     await self._devices.send(d.id, frame)
-        except Exception as exc:                          # one dead socket must not stop the transfer
+        except Exception as exc:  # one dead socket must not stop the transfer  # noqa: BLE001 - boundary, handled below
             logger.debug("transfer progress push failed: {}", exc)
 
     async def note_download(self, tid: str, sent: int) -> None:
@@ -261,49 +302,76 @@ class TransferService:
         self._tick(rec, "down", sent)
         await self._push(rec)
 
-    def _open_trace(self, rec: Dict[str, Any], route: str) -> None:
+    def _open_trace(self, rec: dict[str, Any], route: str) -> None:
         """One trace per transfer, across every request the two devices and the app make about it."""
         rec["_trace_at"] = get_tracer().open_lifecycle(
-            lifecycle_trace_id("transfer", rec["id"]), "transfer.run",
-            {"user_id": rec["user_id"], "transfer_id": rec["id"], "from_device_id": rec["from_device"],
-             "to_device_id": rec["to_device"], "route": route})
+            lifecycle_trace_id("transfer", rec["id"]),
+            "transfer.run",
+            {
+                "user_id": rec["user_id"],
+                "transfer_id": rec["id"],
+                "from_device_id": rec["from_device"],
+                "to_device_id": rec["to_device"],
+                "route": route,
+            },
+        )
 
-    def _close_trace(self, rec: Dict[str, Any]) -> None:
+    def _close_trace(self, rec: dict[str, Any]) -> None:
         closing = rec.pop("_closing", None)
         if closing is None:
             return
         get_tracer().close_lifecycle(
-            lifecycle_trace_id("transfer", rec["id"]), "transfer.run", started_at=rec.get("_trace_at"),
-            error=closing["error"], status=closing["status"],
-            attributes={"transfer_status": closing["transfer_status"], "size_bytes": rec.get("size"),
-                        "received_bytes": rec.get("received"), "chunk_count": rec.get("_chunks", 0)})
+            lifecycle_trace_id("transfer", rec["id"]),
+            "transfer.run",
+            started_at=rec.get("_trace_at"),
+            error=closing["error"],
+            status=closing["status"],
+            attributes={
+                "transfer_status": closing["transfer_status"],
+                "size_bytes": rec.get("size"),
+                "received_bytes": rec.get("received"),
+                "chunk_count": rec.get("_chunks", 0),
+            },
+        )
 
-    def _own(self, user_id: str, tid: str) -> Dict[str, Any]:
+    def _own(self, user_id: str, tid: str) -> dict[str, Any]:
         rec = self._t.get(tid)
         if rec is None or rec["user_id"] != user_id:
-            raise TransferError("transfer not found", 404)               # same answer for "missing" and "not yours"
+            raise TransferError("transfer not found", 404)  # same answer for "missing" and "not yours"
         return rec
 
-    def list(self, user_id: str) -> List[Dict[str, Any]]:
-        rows = sorted((r for r in self._t.values() if r["user_id"] == user_id), key=lambda r: r["created_at"], reverse=True)
+    def list(self, user_id: str) -> builtins.list[dict[str, Any]]:
+        rows = sorted(
+            (r for r in self._t.values() if r["user_id"] == user_id), key=lambda r: r["created_at"], reverse=True
+        )
         return [self.view(r) for r in rows]
 
-    def get(self, user_id: str, tid: str) -> Dict[str, Any]:
+    def get(self, user_id: str, tid: str) -> dict[str, Any]:
         return self.view(self._own(user_id, tid))
 
     # ------------------------------------------------------------------ commands
-    async def _device(self, user_id: str, device_id: str, what: str):
+    async def _device(self, user_id: str, device_id: str, what: str) -> Any:
         d = await self._devices.get(device_id)
         if d is None or getattr(d, "user_id", None) != user_id:
             raise TransferError(f"{what} device not found", 404)
         return d
 
-    async def create(self, user_id: str, *, from_device: str, to_device: str, path: str,
-                     dest_path: Optional[str] = None, source_device_id: Optional[str] = None) -> Dict[str, Any]:
+    async def create(
+        self,
+        user_id: str,
+        *,
+        from_device: str,
+        to_device: str,
+        path: str,
+        dest_path: str | None = None,
+        source_device_id: str | None = None,
+    ) -> dict[str, Any]:
         from pai.security.remote_access import remote_access_denial
+
         if from_device == SERVER:
-            return await self._create_from_server(user_id, art_id=path, to_device=to_device, dest_path=dest_path,
-                                                  source_device_id=source_device_id)
+            return await self._create_from_server(
+                user_id, art_id=path, to_device=to_device, dest_path=dest_path, source_device_id=source_device_id
+            )
         to_server = to_device == SERVER
         if to_server and (self._artifacts is None or dest_path):
             raise TransferError("this server cannot hold files for tasks", 409)
@@ -317,45 +385,81 @@ class TransferService:
         dst = None if to_server else await self._device(user_id, to_device, "destination")
         # Reading on one device and writing on another is acting on both: each needs its own owner's opt-in
         # unless the request comes from that very device.
-        for dev_id in ((from_device,) if to_server else (from_device, to_device)):
-            denial = await remote_access_denial(self._devices, user_id=user_id, target_device_id=dev_id,
-                                                source_device_id=source_device_id, kind="invoke")
+        for dev_id in (from_device,) if to_server else (from_device, to_device):
+            denial = await remote_access_denial(
+                self._devices,
+                user_id=user_id,
+                target_device_id=dev_id,
+                source_device_id=source_device_id,
+                kind="invoke",
+            )
             if denial is not None:
                 raise TransferError(denial.message, 403)
         for dev, role in ((src, "source"),) if to_server else ((src, "source"), (dst, "destination")):
             if not await self._devices.is_connected(dev.id):
-                raise TransferError(f"{getattr(dev, 'name', role)} is offline: both devices must be online to transfer", 409)
+                raise TransferError(
+                    f"{getattr(dev, 'name', role)} is offline: both devices must be online to transfer", 409
+                )
         if self._has_files_plugin is not None:
             for dev, role in ((src, "source"),) if to_server else ((src, "source"), (dst, "destination")):
                 if not await self._has_files_plugin(dev.id):
                     raise TransferError(
                         f"{getattr(dev, 'name', role)} does not have the Files plugin: file sharing needs it on both "
-                        "devices. Install and enable it there first (Plugins > Files).", 409)
+                        "devices. Install and enable it there first (Plugins > Files).",
+                        409,
+                    )
         async with self._lock:
-            if sum(1 for r in self._t.values() if r["user_id"] == user_id and r["status"] in ACTIVE) >= MAX_ACTIVE_PER_USER:
-                raise TransferError(f"you already have {MAX_ACTIVE_PER_USER} transfers in progress; wait for one to finish")
+            if (
+                sum(1 for r in self._t.values() if r["user_id"] == user_id and r["status"] in ACTIVE)
+                >= MAX_ACTIVE_PER_USER
+            ):
+                raise TransferError(
+                    f"you already have {MAX_ACTIVE_PER_USER} transfers in progress; wait for one to finish"
+                )
             now = self._clock()
-            rec = {"id": f"xfer_{uuid.uuid4().hex[:16]}", "user_id": user_id, "from_device": from_device,
-                   "to_device": to_device, "from_name": getattr(src, "name", "source"), "to_name": "the server" if to_server else getattr(dst, "name", "destination"),
-                   "path": path, "dest_path": dest_path, "status": "requested", "filename": None, "size": None,
-                   "sha256": None, "received": 0, "saved_as": None, "error": None,
-                   "created_at": now, "updated_at": now, "started_at": now, "finished_at": None,
-                   "down_sent": 0, "speed": None, "_win": None, "_pushed_at": None}
+            rec = {
+                "id": f"xfer_{uuid.uuid4().hex[:16]}",
+                "user_id": user_id,
+                "from_device": from_device,
+                "to_device": to_device,
+                "from_name": getattr(src, "name", "source"),
+                "to_name": "the server" if to_server else getattr(dst, "name", "destination"),
+                "path": path,
+                "dest_path": dest_path,
+                "status": "requested",
+                "filename": None,
+                "size": None,
+                "sha256": None,
+                "received": 0,
+                "saved_as": None,
+                "error": None,
+                "created_at": now,
+                "updated_at": now,
+                "started_at": now,
+                "finished_at": None,
+                "down_sent": 0,
+                "speed": None,
+                "_win": None,
+                "_pushed_at": None,
+            }
             self._t[rec["id"]] = rec
             self._open_trace(rec, "device_to_server" if to_server else "device_to_device")
         try:
-            await self._devices.send(from_device, {"type": "transfer.upload", "transfer_id": rec["id"], "path": path,
-                                                   "max_bytes": self._max})
+            await self._devices.send(
+                from_device, {"type": "transfer.upload", "transfer_id": rec["id"], "path": path, "max_bytes": self._max}
+            )
         except Exception as exc:
             await self._finish(rec, "failed", f"could not reach {rec['from_name']}: {exc}", notify=False)
             raise TransferError(f"could not reach {rec['from_name']}", 409) from exc
         return self.view(rec)
 
-    async def _create_from_server(self, user_id: str, *, art_id: str, to_device: str, dest_path: Optional[str],
-                                  source_device_id: Optional[str]) -> Dict[str, Any]:
+    async def _create_from_server(
+        self, user_id: str, *, art_id: str, to_device: str, dest_path: str | None, source_device_id: str | None
+    ) -> dict[str, Any]:
         """A file the server holds (an ArtifactStore entry) goes to one of the user's devices: only the download leg."""
         from pai.security.remote_access import remote_access_denial
         from pai.transfer.artifacts import ArtifactError
+
         if self._artifacts is None:
             raise TransferError("this server cannot hold files for tasks", 409)
         if to_device == SERVER:
@@ -363,37 +467,76 @@ class TransferService:
         if dest_path and ("\x00" in dest_path or ".." in dest_path.replace("\\", "/").split("/")):
             raise TransferError("the destination path must not contain '..'")
         try:
-            art = self._artifacts.get(user_id, art_id)               # owner checked: someone else's id is "not found"
+            art = self._artifacts.get(user_id, art_id)  # owner checked: someone else's id is "not found"
         except ArtifactError as exc:
             raise TransferError(str(exc), 404) from exc
         dst = await self._device(user_id, to_device, "destination")
-        denial = await remote_access_denial(self._devices, user_id=user_id, target_device_id=to_device,
-                                            source_device_id=source_device_id, kind="invoke")
+        denial = await remote_access_denial(
+            self._devices, user_id=user_id, target_device_id=to_device, source_device_id=source_device_id, kind="invoke"
+        )
         if denial is not None:
             raise TransferError(denial.message, 403)
         if not await self._devices.is_connected(dst.id):
-            raise TransferError(f"{getattr(dst, 'name', 'destination')} is offline: it must be online to receive a file", 409)
+            raise TransferError(
+                f"{getattr(dst, 'name', 'destination')} is offline: it must be online to receive a file", 409
+            )
         if self._has_files_plugin is not None and not await self._has_files_plugin(dst.id):
             raise TransferError(
                 f"{getattr(dst, 'name', 'destination')} does not have the Files plugin: receiving a file needs it. "
-                "Install and enable it there first (Plugins > Files).", 409)
+                "Install and enable it there first (Plugins > Files).",
+                409,
+            )
         async with self._lock:
-            if sum(1 for r in self._t.values() if r["user_id"] == user_id and r["status"] in ACTIVE) >= MAX_ACTIVE_PER_USER:
-                raise TransferError(f"you already have {MAX_ACTIVE_PER_USER} transfers in progress; wait for one to finish")
+            if (
+                sum(1 for r in self._t.values() if r["user_id"] == user_id and r["status"] in ACTIVE)
+                >= MAX_ACTIVE_PER_USER
+            ):
+                raise TransferError(
+                    f"you already have {MAX_ACTIVE_PER_USER} transfers in progress; wait for one to finish"
+                )
             now = self._clock()
-            rec = {"id": f"xfer_{uuid.uuid4().hex[:16]}", "user_id": user_id, "from_device": SERVER, "to_device": to_device,
-                   "from_name": "the server", "to_name": getattr(dst, "name", "destination"), "path": art.name,
-                   "dest_path": dest_path, "status": "ready", "filename": art.name, "size": art.size, "sha256": art.sha256,
-                   "received": art.size, "saved_as": None, "error": None, "created_at": now, "updated_at": now,
-                   "started_at": now, "finished_at": None, "down_sent": 0, "speed": None, "_win": None, "_pushed_at": None}
+            rec = {
+                "id": f"xfer_{uuid.uuid4().hex[:16]}",
+                "user_id": user_id,
+                "from_device": SERVER,
+                "to_device": to_device,
+                "from_name": "the server",
+                "to_name": getattr(dst, "name", "destination"),
+                "path": art.name,
+                "dest_path": dest_path,
+                "status": "ready",
+                "filename": art.name,
+                "size": art.size,
+                "sha256": art.sha256,
+                "received": art.size,
+                "saved_as": None,
+                "error": None,
+                "created_at": now,
+                "updated_at": now,
+                "started_at": now,
+                "finished_at": None,
+                "down_sent": 0,
+                "speed": None,
+                "_win": None,
+                "_pushed_at": None,
+            }
             self._t[rec["id"]] = rec
             self._open_trace(rec, "server_to_device")
         try:
-            await asyncio.to_thread(shutil.copyfile, art.path, self._blob(rec["id"]))   # the artifact stays for its TTL
+            await asyncio.to_thread(shutil.copyfile, art.path, self._blob(rec["id"]))  # the artifact stays for its TTL
             os.chmod(self._blob(rec["id"]), 0o600)
-            await self._devices.send(to_device, {
-                "type": "transfer.download", "transfer_id": rec["id"], "filename": art.name, "size": art.size,
-                "sha256": art.sha256, "dest_path": dest_path, "max_bytes": self._max})
+            await self._devices.send(
+                to_device,
+                {
+                    "type": "transfer.download",
+                    "transfer_id": rec["id"],
+                    "filename": art.name,
+                    "size": art.size,
+                    "sha256": art.sha256,
+                    "dest_path": dest_path,
+                    "max_bytes": self._max,
+                },
+            )
         except Exception as exc:
             await self._finish(rec, "failed", f"could not reach {rec['to_name']}: {exc}", notify=False)
             raise TransferError(f"could not reach {rec['to_name']}", 409) from exc
@@ -401,13 +544,15 @@ class TransferService:
         return self.view(rec)
 
     # ---- source device
-    def _role(self, rec: Dict[str, Any], device_id: Optional[str], role: str) -> None:
+    def _role(self, rec: dict[str, Any], device_id: str | None, role: str) -> None:
         want = rec["from_device"] if role == "source" else rec["to_device"]
         if device_id != want:
             raise TransferError("this transfer is not for this device", 403)
 
     @_traced("transfer.begin")
-    async def begin(self, user_id: str, device_id: Optional[str], tid: str, *, size: int, sha256: str, filename: str) -> Dict[str, Any]:
+    async def begin(
+        self, user_id: str, device_id: str | None, tid: str, *, size: int, sha256: str, filename: str
+    ) -> dict[str, Any]:
         rec = self._own(user_id, tid)
         self._role(rec, device_id, "source")
         if rec["status"] not in ("requested", "uploading"):
@@ -419,7 +564,9 @@ class TransferService:
             raise TransferError("bad sha256")
         if rec["status"] == "uploading" and (rec["size"], rec["sha256"]) != (size, sha256):
             raise TransferError("the file changed while it was being sent", 409)
-        rec.update(size=size, sha256=sha256, filename=clean_filename(filename), status="uploading", updated_at=self._clock())
+        rec.update(
+            size=size, sha256=sha256, filename=clean_filename(filename), status="uploading", updated_at=self._clock()
+        )
         blob = self._blob(tid)
         if not blob.exists():
             fd = os.open(blob, os.O_CREAT | os.O_WRONLY, 0o600)
@@ -429,7 +576,7 @@ class TransferService:
         await self._push(rec, force=True)
         return self.view(rec)
 
-    async def put_chunk(self, user_id: str, device_id: Optional[str], tid: str, offset: int, data: bytes) -> int:
+    async def put_chunk(self, user_id: str, device_id: str | None, tid: str, offset: int, data: bytes) -> int:
         rec = self._own(user_id, tid)
         self._role(rec, device_id, "source")
         if rec["status"] != "uploading":
@@ -439,20 +586,20 @@ class TransferService:
         blob = self._blob(tid)
         have = blob.stat().st_size if blob.exists() else 0
         if offset != have:
-            raise TransferError(f"expected offset {have}", 409)          # the device asks GET /transfers/{id} and resumes
+            raise TransferError(f"expected offset {have}", 409)  # the device asks GET /transfers/{id} and resumes
         if have + len(data) > rec["size"]:
             raise TransferError("more data than the declared size", 413)
         with open(blob, "ab") as f:
             f.write(data)
         rec["received"] = have + len(data)
-        rec["_chunks"] = rec.get("_chunks", 0) + 1            # counted, not traced one by one (thousands per file)
+        rec["_chunks"] = rec.get("_chunks", 0) + 1  # counted, not traced one by one (thousands per file)
         rec["updated_at"] = self._clock()
         self._tick(rec, "up", rec["received"])
         await self._push(rec)
-        return rec["received"]
+        return int(rec["received"])
 
     @_traced("transfer.finish_upload")
-    async def finish_upload(self, user_id: str, device_id: Optional[str], tid: str) -> Dict[str, Any]:
+    async def finish_upload(self, user_id: str, device_id: str | None, tid: str) -> dict[str, Any]:
         rec = self._own(user_id, tid)
         self._role(rec, device_id, "source")
         if rec["status"] != "uploading":
@@ -467,9 +614,20 @@ class TransferService:
         if rec["to_device"] == SERVER:
             # The relay copy becomes a server-held file for tasks; there is no second leg.
             from pai.transfer.artifacts import ArtifactError
+
             try:
-                art = self._artifacts.add(user_id, blob, name=rec["filename"], sha256=rec["sha256"], size=rec["size"],
-                                       origin={"capability": "transfer.stage", "from_device": rec.get("from_device"), "transfer_id": rec.get("id")})
+                art = self._artifacts.add(
+                    user_id,
+                    blob,
+                    name=rec["filename"],
+                    sha256=rec["sha256"],
+                    size=rec["size"],
+                    origin={
+                        "capability": "transfer.stage",
+                        "from_device": rec.get("from_device"),
+                        "transfer_id": rec.get("id"),
+                    },
+                )
             except ArtifactError as exc:
                 await self._finish(rec, "failed", str(exc), notify=False)
                 raise TransferError(str(exc), 409) from exc
@@ -479,16 +637,25 @@ class TransferService:
         rec.update(status="ready", updated_at=self._clock(), speed=None, _win=None)
         await self._push(rec, force=True)
         try:
-            await self._devices.send(rec["to_device"], {
-                "type": "transfer.download", "transfer_id": tid, "filename": rec["filename"], "size": rec["size"],
-                "sha256": rec["sha256"], "dest_path": rec["dest_path"], "max_bytes": self._max})
+            await self._devices.send(
+                rec["to_device"],
+                {
+                    "type": "transfer.download",
+                    "transfer_id": tid,
+                    "filename": rec["filename"],
+                    "size": rec["size"],
+                    "sha256": rec["sha256"],
+                    "dest_path": rec["dest_path"],
+                    "max_bytes": self._max,
+                },
+            )
         except Exception as exc:
             await self._finish(rec, "failed", f"could not reach {rec['to_name']}: {exc}")
             raise TransferError(f"could not reach {rec['to_name']}", 409) from exc
         return self.view(rec)
 
     # ---- destination device
-    def open_download(self, user_id: str, device_id: Optional[str], tid: str) -> Tuple[Path, int]:
+    def open_download(self, user_id: str, device_id: str | None, tid: str) -> tuple[Path, int]:
         rec = self._own(user_id, tid)
         self._role(rec, device_id, "destination")
         if rec["status"] not in ("ready", "downloading"):
@@ -503,7 +670,7 @@ class TransferService:
         return blob, rec["size"]
 
     @_traced("transfer.complete")
-    async def complete(self, user_id: str, device_id: Optional[str], tid: str, saved_as: Optional[str]) -> Dict[str, Any]:
+    async def complete(self, user_id: str, device_id: str | None, tid: str, saved_as: str | None) -> dict[str, Any]:
         rec = self._own(user_id, tid)
         self._role(rec, device_id, "destination")
         if rec["status"] not in ("ready", "downloading"):
@@ -513,7 +680,7 @@ class TransferService:
         return self.view(rec)
 
     @_traced("transfer.fail")
-    async def fail(self, user_id: str, device_id: Optional[str], tid: str, reason: str) -> Dict[str, Any]:
+    async def fail(self, user_id: str, device_id: str | None, tid: str, reason: str) -> dict[str, Any]:
         rec = self._own(user_id, tid)
         if device_id not in (rec["from_device"], rec["to_device"]):
             raise TransferError("this transfer is not for this device", 403)
@@ -523,37 +690,50 @@ class TransferService:
         return self.view(rec)
 
     @_traced("transfer.cancel")
-    async def cancel(self, user_id: str, tid: str) -> Dict[str, Any]:
+    async def cancel(self, user_id: str, tid: str) -> dict[str, Any]:
         rec = self._own(user_id, tid)
         if rec["status"] in ACTIVE:
             await self._finish(rec, "cancelled", None, notify=False)
         return self.view(rec)
 
     # ------------------------------------------------------------------ housekeeping
-    async def _finish(self, rec: Dict[str, Any], status: str, error: Optional[str], *, notify: bool = True) -> None:
+    async def _finish(self, rec: dict[str, Any], status: str, error: str | None, *, notify: bool = True) -> None:
         rec.update(status=status, error=error, updated_at=self._clock(), finished_at=self._clock())
-        rec["_closing"] = {"error": error, "status": {"done": "completed", "cancelled": "cancelled"}.get(status, "failed"),
-                           "transfer_status": status}
-        if not rec.get("_in_span"):                    # inside a command's span the trace is closed after the span ends
+        rec["_closing"] = {
+            "error": error,
+            "status": {"done": "completed", "cancelled": "cancelled"}.get(status, "failed"),
+            "transfer_status": status,
+        }
+        if not rec.get("_in_span"):  # inside a command's span the trace is closed after the span ends
             self._close_trace(rec)
         await self._push(rec, force=True)
         try:
-            self._blob(rec["id"]).unlink(missing_ok=True)                # the relay copy never outlives the transfer
+            self._blob(rec["id"]).unlink(missing_ok=True)  # the relay copy never outlives the transfer
         except OSError as exc:
             logger.warning("transfer {}: could not delete its blob: {}", rec["id"], exc)
         if notify and self._notifier is not None and status in ("done", "failed", "expired"):
-            title = {"done": f"📁 {rec.get('filename')} arrived", "failed": f"⚠️ {rec.get('filename') or 'file'} was not sent",
-                     "expired": "File transfer expired"}[status]
+            title = {
+                "done": f"📁 {rec.get('filename')} arrived",
+                "failed": f"⚠️ {rec.get('filename') or 'file'} was not sent",
+                "expired": "File transfer expired",
+            }[status]
             try:
-                await self._notifier.notify(rec["user_id"], title, self.summary(rec),
-                                            {"type": "transfer", "transfer_id": rec["id"], "status": status})
-            except Exception as exc:
+                await self._notifier.notify(
+                    rec["user_id"],
+                    title,
+                    self.summary(rec),
+                    {"type": "transfer", "transfer_id": rec["id"], "status": status},
+                )
+            except Exception as exc:  # noqa: BLE001 - boundary: logged/reported, defined fallback
                 logger.warning("transfer notification failed: {}", exc)
         self._trim(rec["user_id"])
 
     def _trim(self, user_id: str) -> None:
-        done = sorted((r for r in self._t.values() if r["user_id"] == user_id and r["status"] in DONE),
-                      key=lambda r: r["updated_at"], reverse=True)
+        done = sorted(
+            (r for r in self._t.values() if r["user_id"] == user_id and r["status"] in DONE),
+            key=lambda r: r["updated_at"],
+            reverse=True,
+        )
         for r in done[KEEP_FINISHED_PER_USER:]:
             self._t.pop(r["id"], None)
 

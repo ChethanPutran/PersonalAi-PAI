@@ -1,20 +1,21 @@
+"""Task, schedule and result models shared by the task manager, storage and API."""
+
 from __future__ import annotations
+
 import asyncio
 import random
-from enum import Enum, StrEnum
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from typing import Any, Literal
+from uuid import uuid4
 
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from pai.common.enums.permission import Origin
 from pai.common.task_controls import CancelMode, CancelOutcomeKind, TaskControls
 from pai.security.authorization.context import ScopeContext
 from pai.security.consent.models import ConfirmationInfo
-from uuid import uuid4
-
-from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pai.storage.models import ScheduleModel
-
 
 ScheduleKind = Literal["one_shot", "cron", "interval"]
 CatchUp = Literal["none", "once", "all"]
@@ -22,9 +23,10 @@ LastRunStatus = Literal["ok", "skipped_no_consent", "denied", "failed", "device_
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
-def _json_safe(value):
+
+def _json_safe(value: Any) -> Any:
     """Recursively convert datetimes (and other non-JSON types) to strings."""
     if isinstance(value, datetime):
         return value.isoformat()
@@ -35,36 +37,37 @@ def _json_safe(value):
     return value
 
 
-
 # ---------------------------------------------------------------------
 # Pydantic
 # ---------------------------------------------------------------------
 
+
 class ScheduleBase(BaseModel):
     title: str = Field(min_length=1, max_length=255)
-    body: Optional[str] = None
+    body: str | None = None
     kind: ScheduleKind
-    fire_at: Optional[datetime] = None
-    cron: Optional[str] = None
-    interval_seconds: Optional[int] = Field(default=None, ge=10)
+    fire_at: datetime | None = None
+    cron: str | None = None
+    interval_seconds: int | None = Field(default=None, ge=10)
     timezone: str = "UTC"
     capability: str = "system.notifications.show"
-    parameters: Dict[str, Any] = Field(default_factory=dict)
+    parameters: dict[str, Any] = Field(default_factory=dict)
     catch_up: CatchUp = "once"
-    misfire_grace_seconds: Optional[int] = Field(default=None, ge=0)   # None = a missed fire never expires
-    target_device_id: Optional[str] = None
+    misfire_grace_seconds: int | None = Field(default=None, ge=0)  # None = a missed fire never expires
+    target_device_id: str | None = None
 
     @field_validator("timezone")
     @classmethod
     def _tz_valid(cls, v: str) -> str:
         from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
         try:
             ZoneInfo(v)
         except ZoneInfoNotFoundError as exc:
             raise ValueError(f"Unknown timezone: {v}") from exc
         return v
 
-    def model_post_init(self, __context) -> None:
+    def model_post_init(self, __context: Any) -> None:
         if self.kind == "one_shot" and self.fire_at is None:
             raise ValueError("one_shot requires fire_at")
         if self.kind == "cron" and not self.cron:
@@ -78,65 +81,66 @@ class ScheduleCreate(ScheduleBase):
 
 
 class ScheduleUpdate(BaseModel):
-    title: Optional[str] = Field(default=None, min_length=1, max_length=255)
-    body: Optional[str] = None
-    kind: Optional[ScheduleKind] = None
-    fire_at: Optional[datetime] = None
-    cron: Optional[str] = None
-    interval_seconds: Optional[int] = Field(default=None, ge=10)
-    timezone: Optional[str] = None
-    capability: Optional[str] = None
-    parameters: Optional[Dict[str, Any]] = None
-    catch_up: Optional[CatchUp] = None
-    misfire_grace_seconds: Optional[int] = Field(default=None, ge=0)
-    target_device_id: Optional[str] = None
-    enabled: Optional[bool] = None
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    body: str | None = None
+    kind: ScheduleKind | None = None
+    fire_at: datetime | None = None
+    cron: str | None = None
+    interval_seconds: int | None = Field(default=None, ge=10)
+    timezone: str | None = None
+    capability: str | None = None
+    parameters: dict[str, Any] | None = None
+    catch_up: CatchUp | None = None
+    misfire_grace_seconds: int | None = Field(default=None, ge=0)
+    target_device_id: str | None = None
+    enabled: bool | None = None
 
 
 class ConsentRequest(BaseModel):
     """Body of POST /schedules/{id}/consent."""
+
     days: int = Field(default=30, ge=1, le=90)
 
 
 class ConsentOut(BaseModel):
     active: bool = False
-    granted_at: Optional[str] = None
-    expires_at: Optional[str] = None
+    granted_at: str | None = None
+    expires_at: str | None = None
 
 
 class ScheduleOut(BaseModel):
     id: str
     user_id: str
-    target_device_id: Optional[str]
+    target_device_id: str | None
     title: str
-    body: Optional[str]
+    body: str | None
     kind: str
-    fire_at: Optional[str]
-    cron: Optional[str]
-    interval_seconds: Optional[int]
+    fire_at: str | None
+    cron: str | None
+    interval_seconds: int | None
     timezone: str
     capability: str
-    parameters: Dict[str, Any]
+    parameters: dict[str, Any]
     catch_up: str
-    misfire_grace_seconds: Optional[int] = None
+    misfire_grace_seconds: int | None = None
     enabled: bool
-    last_fired_at: Optional[str]
-    next_fire_at: Optional[str]
+    last_fired_at: str | None
+    next_fire_at: str | None
     created_at: str
     updated_at: str
     # --- scheduled plugin calls ---
     requires_consent: bool = False
     consent: ConsentOut = Field(default_factory=ConsentOut)
-    last_run_at: Optional[str] = None
-    last_run_status: Optional[LastRunStatus] = None
-    last_run_error: Optional[str] = None
-    last_task_id: Optional[str] = None      # lets the UI link a run to the Tasks screen
+    last_run_at: str | None = None
+    last_run_status: LastRunStatus | None = None
+    last_run_error: str | None = None
+    last_task_id: str | None = None  # lets the UI link a run to the Tasks screen
     risk: str = "low"
-    executor: Optional[str] = None
+    executor: str | None = None
 
     @classmethod
-    def from_row(cls, row: ScheduleModel) -> "ScheduleOut":
-        def iso(v):
+    def from_row(cls, row: ScheduleModel) -> ScheduleOut:
+        def iso(v: datetime | None) -> str | None:
             if v is None:
                 return None
             # SQLAlchemy `DateTime(timezone=True)` gives back tz-aware
@@ -145,10 +149,11 @@ class ScheduleOut(BaseModel):
             # wrote it — and re-attach the tzinfo so isoformat() includes
             # the offset.
             if v.tzinfo is None:
-                v = v.replace(tzinfo=timezone.utc)
+                v = v.replace(tzinfo=UTC)
             return v.isoformat()
 
-        from pai.scheduler.consent import evaluate     # lazy: keeps the import graph acyclic
+        from pai.scheduler.consent import evaluate  # lazy: keeps the import graph acyclic
+
         state = evaluate(row)
         return cls(
             id=row.id,
@@ -180,7 +185,7 @@ class ScheduleOut(BaseModel):
             executor=row.executor,
         )
 
-    
+
 class TaskStatus(StrEnum):
     CREATED = "created"
     INITIALIZED = "initialized"
@@ -195,7 +200,7 @@ class TaskStatus(StrEnum):
 
 
 # Defined in pai.common.enums.task (shared with the manifest models); re-exported here.
-from pai.common.enums.task import TaskType  # noqa: E402,F401
+from pai.common.enums.task import TaskType  # noqa: E402
 
 
 class TaskPriority(StrEnum):
@@ -220,27 +225,29 @@ class TaskResult(BaseModel):
     Executors operate devices/resources.
     TaskResult stores the normalized outcome of that execution.
     """
+
     task_id: str
 
     model_config = ConfigDict(extra="allow")
 
     success: bool = False
     output: Any = None
-    error: Optional[str] = None
+    error: str | None = None
     # False for failures that can never succeed on a retry (e.g. the capability does not
     # exist). The task manager then fails the task at once instead of backing off and retrying.
     retryable: bool = True
 
-    executor_id: Optional[str] = None
-    device_id: Optional[str] = None
+    executor_id: str | None = None
+    device_id: str | None = None
 
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
 
-    metadata: Dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return self.model_dump(mode="json")
+
 
 def get_task_timeout(task: Task) -> float:
     """
@@ -253,9 +260,11 @@ def get_task_timeout(task: Task) -> float:
     else:
         return task.timeout  # Use the specified timeout for one-shot tasks
 
+
 class TaskRetryPolicy(BaseModel):
     """How failed tasks are retried (exponential backoff, capped)."""
-    default_max_retries: int = 3        # applied when the plan doesn't say
+
+    default_max_retries: int = 3  # applied when the plan doesn't say
     base_delay_seconds: float = 2.0
     max_delay_seconds: float = 60.0
     # Spread of the wait (+/- this fraction): many tasks failing together (a service blip, a rate limit) must not
@@ -269,71 +278,77 @@ class TaskRetryPolicy(BaseModel):
         delay = min(cap, self.base_delay_seconds * (2 ** max(0, attempt - 1)) * max(factor, 0.0))
         if self.jitter > 0:
             delay *= 1 + random.uniform(-self.jitter, self.jitter)
-        return min(max(delay, 0.0), cap)                 # jitter never pushes a wait past the cap
+        return min(max(delay, 0.0), cap)  # jitter never pushes a wait past the cap
 
 
 class RetryInfo(BaseModel):
     """The ``retry`` field of a serialized task: set while it waits for its next attempt."""
-    attempt: int                          # the attempt about to start (1 = first retry)
-    max_attempts: int                     # retry budget
-    next_retry_at: Optional[datetime] = None   # UTC; null while paused (the attempt is held)
+
+    attempt: int  # the attempt about to start (1 = first retry)
+    max_attempts: int  # retry budget
+    next_retry_at: datetime | None = None  # UTC; null while paused (the attempt is held)
     delay_seconds: float = 0.0
-    last_error: Optional[str] = None
+    last_error: str | None = None
 
 
 class TaskRetryingEvent(BaseModel):
     """Realtime payload: a failed attempt is being retried (not a final failure)."""
+
     task_id: str
-    user_id: Optional[str] = None
-    session_id: Optional[str] = None
+    user_id: str | None = None
+    session_id: str | None = None
     attempt: int
     max_attempts: int
     delay_seconds: float = 0.0
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class TaskStreamEvent(BaseModel):
     """Realtime payload for a streaming task's start / frame / end."""
+
     task_id: str
-    user_id: Optional[str] = None
-    session_id: Optional[str] = None
+    user_id: str | None = None
+    session_id: str | None = None
     kind: Literal["start", "frame", "end"]
-    sequence: Optional[int] = None
+    sequence: int | None = None
     data: Any = None
 
 
 class TaskAuthorization(BaseModel):
     """Everything needed to (re-)authorize a task and prove it was authorized."""
-    required: bool = False   # executor must be handed valid tokens
+
+    required: bool = False  # executor must be handed valid tokens
     # Trusted-server-only: a valid standing consent already approved this run (scheduled
     # actions). Excluded from persistence so a task recovered after a restart is re-checked.
     pre_approved: bool = Field(default=False, exclude=True)
-    pending: bool = False    # authorize() returned APPROVAL_REQUIRED
-    tokens: List[str] = Field(default_factory=list, exclude=True)
+    pending: bool = False  # authorize() returned APPROVAL_REQUIRED
+    tokens: list[str] = Field(default_factory=list, exclude=True)
     # The standing grant (session / always) that approved this run, if any (counted once).
-    grant_id: Optional[str] = None
+    grant_id: str | None = None
 
     # Trusted facts replayed on re-authorization.
-    agent_id: Optional[str] = None
+    agent_id: str | None = None
     origin: Origin = Origin.AGENT_AUTONOMOUS
-    source_device_id: Optional[str] = None
+    source_device_id: str | None = None
     scope: ScopeContext = Field(default_factory=ScopeContext)
 
 
 class TaskPhase(StrEnum):
     """Where a task is relative to the device/plugin call — what decides which controls are real."""
-    PENDING = "pending"          # created / initialized / queued: nothing has started
-    STARTING = "starting"        # running its pre-flight (authorization, confirmation): not dispatched
-    BACKOFF = "backoff"          # waiting to retry: the previous attempt is over
-    DISPATCHED = "dispatched"    # handed to the executor/device: the call is in flight
-    FINISHED = "finished"        # completed / failed for good / cancelled
+
+    PENDING = "pending"  # created / initialized / queued: nothing has started
+    STARTING = "starting"  # running its pre-flight (authorization, confirmation): not dispatched
+    BACKOFF = "backoff"  # waiting to retry: the previous attempt is over
+    DISPATCHED = "dispatched"  # handed to the executor/device: the call is in flight
+    FINISHED = "finished"  # completed / failed for good / cancelled
 
 
 class ControlDecision(BaseModel):
     """Whether a control (pause / resume / cancel) is available, and if not, why."""
+
     allowed: bool
-    code: Optional[str] = None      # "control_not_supported" | "invalid_state"
-    reason: Optional[str] = None
+    code: str | None = None  # "control_not_supported" | "invalid_state"
+    reason: str | None = None
 
 
 _ALLOW = ControlDecision(allowed=True)
@@ -345,12 +360,13 @@ def _deny(code: str, reason: str) -> ControlDecision:
 
 class TaskControlView(BaseModel):
     """The control fields every API/SSE task payload carries (computed in ONE place: Task)."""
+
     controls: TaskControls
     can_pause: bool
     can_resume: bool
     can_cancel: bool
-    cancel_outcome: Optional[CancelOutcomeKind] = None
-    control_blocked_reason: Optional[str] = None
+    cancel_outcome: CancelOutcomeKind | None = None
+    control_blocked_reason: str | None = None
 
 
 class Task(BaseModel):
@@ -379,21 +395,21 @@ class Task(BaseModel):
     name: str
 
     # Human-level information
-    user_id: Optional[str] = None
-    session_id: Optional[str] = None
+    user_id: str | None = None
+    session_id: str | None = None
 
     source: TaskSource = TaskSource.USER
 
     # Normalized task representation
     type: TaskType = Field(default=TaskType.ONE_SHOT)
-    action: Optional[str] = None
-    parameters: Dict[str, Any] = Field(default_factory=dict)
+    action: str | None = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
 
     # Execution routing
-    plugin: Optional[str] = None
-    capability: Optional[str] = None
-    device_id: Optional[str] = None
-    executor_id: Optional[str] = None
+    plugin: str | None = None
+    capability: str | None = None
+    device_id: str | None = None
+    executor_id: str | None = None
 
     # Lifecycle
     status: TaskStatus = TaskStatus.CREATED
@@ -406,23 +422,23 @@ class Task(BaseModel):
 
     # Timestamps
     created_at: datetime = Field(default_factory=utc_now)
-    initialized_at: Optional[datetime] = None
-    queued_at: Optional[datetime] = None
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
+    initialized_at: datetime | None = None
+    queued_at: datetime | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
 
     # Result/error
-    result: Optional[TaskResult] = None
-    error: Optional[str] = None
+    result: TaskResult | None = None
+    error: str | None = None
 
     requires_confirmation: bool = False  # Whether the task requires user confirmation before execution
     confirmation_reason: str = ""  # The reason for requiring confirmation
     # Set while the task waits for the user: what they are asked to approve and which scopes
     # (once / session / always) the SERVER allows. Cleared when the wait ends.
-    confirmation: Optional[ConfirmationInfo] = None
+    confirmation: ConfirmationInfo | None = None
 
     # Authorization state (typed; tokens are runtime-only and never serialized).
-    authorization: "TaskAuthorization" = Field(default_factory=lambda: TaskAuthorization())
+    authorization: TaskAuthorization = Field(default_factory=lambda: TaskAuthorization())
 
     # Times this task was re-queued because the server stopped under it (not the task's fault,
     # so it does not consume the retry budget).
@@ -434,45 +450,44 @@ class Task(BaseModel):
     # From the capability's manifest (never from the plan or the LLM): deterministic checks on the result, run after the
     # executor reports success (pai.tasks.verification), and what running it again does (pai.tasks.failure uses it:
     # an "irreversible" action whose outcome is unknown is not re-sent automatically).
-    postconditions: List[Dict[str, Any]] = Field(default_factory=list)
-    side_effects: Optional[str] = None
+    postconditions: list[dict[str, Any]] = Field(default_factory=list)
+    side_effects: str | None = None
 
     # Set when the call is handed to the executor/device. Before it, pause/cancel are always real
     # (nothing ran yet); after it, they depend on `controls` and on the device acknowledging.
-    dispatched_at: Optional[datetime] = None
+    dispatched_at: datetime | None = None
 
     # What a cancel achieved: not_started | acked | abandoned (device may have completed it).
-    cancel_outcome: Optional[CancelOutcomeKind] = None
+    cancel_outcome: CancelOutcomeKind | None = None
 
     # Status to return to on resume (RUNNING, QUEUED or RETRYING).
-    paused_from: Optional[TaskStatus] = None
+    paused_from: TaskStatus | None = None
 
     # Error of the last failed attempt (the `error` field is cleared while retrying).
-    last_error: Optional[str] = None
+    last_error: str | None = None
     # FailureClass (pai.tasks.failure) of the latest failed attempt; what the retry / recovery decision was based on.
-    failure_class: Optional[str] = None
+    failure_class: str | None = None
 
     # While waiting to retry: when the next attempt starts and how long the backoff is.
-    next_retry_at: Optional[datetime] = None
-    retry_delay_seconds: Optional[float] = None
+    next_retry_at: datetime | None = None
+    retry_delay_seconds: float | None = None
 
     # From the capability manifest. False: never auto-retried, never auto-re-sent after an
     # interruption (the action may already have happened); manual retry still works.
     retryable: bool = True
 
     # The planner's id for this task (what DAG depends_on refers to).
-    spec_id: Optional[str] = None
+    spec_id: str | None = None
 
     # Stable across retries/recovery so a device can de-duplicate re-sent work.
-    idempotency_key: Optional[str] = None
+    idempotency_key: str | None = None
 
     # Arbitrary metadata
-    metadata: Dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
     # Planning relationship
-    parent_task_id: Optional[str] = None
-    child_task_ids: List[str] = Field(default_factory=list)
-
+    parent_task_id: str | None = None
+    child_task_ids: list[str] = Field(default_factory=list)
 
     @property
     def terminal(self) -> bool:
@@ -483,7 +498,7 @@ class Task(BaseModel):
         }
 
     @property
-    def retry_info(self) -> Optional[RetryInfo]:
+    def retry_info(self) -> RetryInfo | None:
         """Set only while the task waits for its next attempt (RETRYING, or paused during that
         wait); None otherwise — so ``retry`` and ``status`` can never disagree."""
         waiting = self.status == TaskStatus.RETRYING
@@ -491,9 +506,11 @@ class Task(BaseModel):
         if not (waiting or held):
             return None
         return RetryInfo(
-            attempt=self.retry_count, max_attempts=self.max_retries,
+            attempt=self.retry_count,
+            max_attempts=self.max_retries,
             next_retry_at=None if held else self.next_retry_at,
-            delay_seconds=self.retry_delay_seconds or 0.0, last_error=self.last_error,
+            delay_seconds=self.retry_delay_seconds or 0.0,
+            last_error=self.last_error,
         )
 
     def schedule_retry(self, delay_seconds: float) -> None:
@@ -501,17 +518,15 @@ class Task(BaseModel):
         self.retry_delay_seconds = delay_seconds
         self.next_retry_at = utc_now() + timedelta(seconds=delay_seconds)
 
-    def retrying_payload(self) -> Dict[str, Any]:
+    def retrying_payload(self) -> dict[str, Any]:
         """Bus payload of ``task.retrying``: the FULL task plus ``retry``."""
         info = self.retry_info
         return {**self.to_dict(), "retry": info.model_dump(mode="json") if info else None}
 
     @property
     def can_retry(self) -> bool:
-        return (
-            self.status == TaskStatus.FAILED
-            and self.retry_count < self.max_retries
-        )
+        return self.status == TaskStatus.FAILED and self.retry_count < self.max_retries
+
     # ------------------------------------------------------------------
     # Controls — the ONE place that decides what the user may do (API, UI and admin all use it)
     # ------------------------------------------------------------------
@@ -540,8 +555,7 @@ class Task(BaseModel):
         if s in (TaskStatus.CREATED, TaskStatus.INITIALIZED):
             return _deny("invalid_state", "The task has not started yet.")
         if ph == TaskPhase.DISPATCHED and not self.controls.pause:
-            return _deny("control_not_supported",
-                         "This action can't be paused once it has started.")
+            return _deny("control_not_supported", "This action can't be paused once it has started.")
         return _ALLOW
 
     def resume_decision(self) -> ControlDecision:
@@ -554,14 +568,16 @@ class Task(BaseModel):
         if ph == TaskPhase.FINISHED:
             return _deny("invalid_state", "The task has already finished.")
         if ph == TaskPhase.DISPATCHED and self.controls.cancel == CancelMode.NONE:
-            return _deny("control_not_supported",
-                         "This action can't be cancelled once it has started.")
+            return _deny("control_not_supported", "This action can't be cancelled once it has started.")
         return _ALLOW
 
     def control_view(self) -> TaskControlView:
         return TaskControlView(
-            controls=self.controls, can_pause=self.can_pause, can_resume=self.can_resume,
-            can_cancel=self.can_cancel, cancel_outcome=self.cancel_outcome,
+            controls=self.controls,
+            can_pause=self.can_pause,
+            can_resume=self.can_resume,
+            can_cancel=self.can_cancel,
+            cancel_outcome=self.cancel_outcome,
             control_blocked_reason=self.control_blocked_reason,
         )
 
@@ -578,11 +594,11 @@ class Task(BaseModel):
         return self.cancel_decision().allowed
 
     @property
-    def control_blocked_reason(self) -> Optional[str]:
+    def control_blocked_reason(self) -> str | None:
         """Why pause/cancel is unavailable, in words a user can read (None if both are)."""
-        reasons: List[str] = []
+        reasons: list[str] = []
         if self.phase == TaskPhase.FINISHED:
-            return None                      # nothing to control: not "blocked", just done
+            return None  # nothing to control: not "blocked", just done
         for d in (self.pause_decision(), self.cancel_decision()):
             if not d.allowed and d.reason and d.reason not in reasons:
                 reasons.append(d.reason)
@@ -593,9 +609,9 @@ class Task(BaseModel):
     def mark_initialized(
         self,
         *,
-        capability: Optional[str] = None,
-        device_id: Optional[str] = None,
-        executor_id: Optional[str] = None,
+        capability: str | None = None,
+        device_id: str | None = None,
+        executor_id: str | None = None,
     ) -> None:
         self.status = TaskStatus.INITIALIZED
         self.initialized_at = utc_now()
@@ -616,12 +632,12 @@ class Task(BaseModel):
     def mark_running(self) -> None:
         self.status = TaskStatus.RUNNING
         self.started_at = utc_now()
-        self.next_retry_at = None            # the attempt started: no longer waiting
+        self.next_retry_at = None  # the attempt started: no longer waiting
         self.retry_delay_seconds = None
 
     def mark_completed(
         self,
-        result: Optional[TaskResult] = None,
+        result: TaskResult | None = None,
     ) -> None:
         self.status = TaskStatus.COMPLETED
         self.completed_at = utc_now()
@@ -637,7 +653,7 @@ class Task(BaseModel):
     def mark_failed(
         self,
         error: str,
-        result: Optional[TaskResult] = None,
+        result: TaskResult | None = None,
     ) -> None:
         self.status = TaskStatus.FAILED
         self.completed_at = utc_now()
@@ -649,7 +665,7 @@ class Task(BaseModel):
         if result is not None:
             self.result = result
 
-    def mark_cancelled(self, reason: Optional[str] = None) -> None:
+    def mark_cancelled(self, reason: str | None = None) -> None:
         self.status = TaskStatus.CANCELLED
         self.completed_at = utc_now()
         self.error = reason
@@ -663,7 +679,7 @@ class Task(BaseModel):
         self.result = None
         self.started_at = None
         self.completed_at = None
-        self.dispatched_at = None        # the next attempt has not reached the device yet
+        self.dispatched_at = None  # the next attempt has not reached the device yet
         self.paused_from = None
 
     def mark_interrupted(self) -> None:
@@ -693,10 +709,10 @@ class Task(BaseModel):
         self.started_at = None
         self.completed_at = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return self.model_dump(mode="json")
 
-    async def wait_for_completion(self, timeout: Optional[float] = None) -> TaskResult:
+    async def wait_for_completion(self, timeout: float | None = None) -> TaskResult:
         """
         Wait for the task to reach a terminal state (COMPLETED, FAILED, or CANCELLED).
         If the task is already in a terminal state, return immediately.

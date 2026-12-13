@@ -3,7 +3,7 @@
 from pai.devices.capabilities import (
     CapabilityRegistry,
     device_has_all_capabilities,
-    device_has_any_capability,
+    device_has_any_capability,  # noqa: F401 - re-export
     device_has_capability,
     missing_capabilities,
 )

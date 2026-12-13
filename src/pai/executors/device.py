@@ -1,4 +1,5 @@
 """Executor that routes device-plugin invocations over WebSocket."""
+
 from __future__ import annotations
 
 import asyncio
@@ -7,28 +8,29 @@ import sys
 import time
 import uuid
 from collections import OrderedDict
-from typing import Any, Awaitable, Callable, Dict, Iterable, Optional
+from collections.abc import Awaitable, Callable, Iterable
+from typing import Any
 
 from loguru import logger
 
+from pai.common.enums.device import DeviceControlOp, DeviceMessageType, DeviceOpStatus
+from pai.common.enums.task import TaskType
 from pai.devices.manager import DeviceManager
 from pai.devices.models import DeviceFrame, DeviceMessage
 from pai.executors.base import BaseExecutor
 from pai.observability import frames as frame_trace
+from pai.observability.frames import mask_frame
+from pai.observability.sensitive import mask_parameters
 from pai.observability.tracer import get_tracer
 from pai.observability.views import error_view, task_result_view
-from pai.observability.sensitive import mask_parameters, mask_result
-from pai.observability.frames import mask_frame
-from pai.common.enums.device import DeviceMessageType, DeviceControlOp, DeviceOpStatus
-from pai.tasks.models import Task, TaskResult, TaskType, get_task_timeout
+from pai.tasks.models import Task, TaskResult, get_task_timeout
 
 
-
-def device_timing(frame: DeviceFrame, round_trip_ms: float) -> Dict[str, Any]:
+def device_timing(frame: DeviceFrame, round_trip_ms: float) -> dict[str, Any]:
     """Where the time went: the invoke's round trip as the backend saw it, what the device says it spent
     (``device_timing`` in the result frame: ``handle_ms`` from receipt to reply, ``run_ms`` in the plugin) and, from
     those, the network + queueing share. An older device sends no timing: only the round trip is known."""
-    out: Dict[str, Any] = {"round_trip_ms": round(round_trip_ms, 1)}
+    out: dict[str, Any] = {"round_trip_ms": round(round_trip_ms, 1)}
     dt = (frame.model_extra or {}).get("device_timing")
     if isinstance(dt, dict):
         handle, run = dt.get("handle_ms"), dt.get("run_ms")
@@ -41,18 +43,38 @@ def device_timing(frame: DeviceFrame, round_trip_ms: float) -> Dict[str, Any]:
 
 
 # Plugin error codes that depend on the request or the screen, not on luck.
-NON_RETRYABLE_DEVICE_ERRORS = frozenset({
-    "stale_element", "not_editable", "no_text_field", "password_field",
-    "invalid_parameter", "unsupported", "accessibility_not_enabled", "permission_denied",
-    # Files: the path, the folder rules or the file itself decide; the same call fails the same way (and every retry
-    # would ask the user to approve again).
-    "file_not_found", "not_a_file", "not_a_directory", "is_a_directory", "already_exists", "exists",
-    "path_outside_allowed_roots", "path_denied", "bad_parameter", "missing_required_param", "binary_file",
-    "file_too_large", "content_too_large", "cannot_delete_root", "unknown_capability",
-})
+NON_RETRYABLE_DEVICE_ERRORS = frozenset(
+    {
+        "stale_element",
+        "not_editable",
+        "no_text_field",
+        "password_field",
+        "invalid_parameter",
+        "unsupported",
+        "accessibility_not_enabled",
+        "permission_denied",
+        # Files: the path, the folder rules or the file itself decide; the same call fails the same way (and every retry
+        # would ask the user to approve again).
+        "file_not_found",
+        "not_a_file",
+        "not_a_directory",
+        "is_a_directory",
+        "already_exists",
+        "exists",
+        "path_outside_allowed_roots",
+        "path_denied",
+        "bad_parameter",
+        "missing_required_param",
+        "binary_file",
+        "file_too_large",
+        "content_too_large",
+        "cannot_delete_root",
+        "unknown_capability",
+    }
+)
 
 
-def plugin_failure(result: Any) -> Optional[dict]:
+def plugin_failure(result: Any) -> dict[str, Any] | None:
     """The plugin's own ``{"ok": false, ...}`` answer, or None when the action worked.
 
     Android and the other native apps put it at the top of the reply. ``pai-device`` wraps every plugin result in an
@@ -69,7 +91,7 @@ def plugin_failure(result: Any) -> Optional[dict]:
     return None
 
 
-def device_result_retryable(result: dict) -> Optional[bool]:
+def device_result_retryable(result: dict[str, Any]) -> bool | None:
     """What a failed plugin result says about trying again: the plugin's own ``retryable`` flag, else False for an
     error that depends on the request (see NON_RETRYABLE_DEVICE_ERRORS), else None (nothing known: transient, retry)."""
     if "retryable" in result and result["retryable"] is not None:
@@ -109,47 +131,47 @@ class DeviceExecutor(BaseExecutor):
         self.device_manager = device_manager
 
         # request_id → asyncio.Future[Dict]
-        self._pending: Dict[str, asyncio.Future] = {}
+        self._pending: dict[str, asyncio.Future[Any]] = {}
 
         # task_id → (request_id, device_id)
-        self._in_flight: Dict[str, tuple[str, str]] = {}
+        self._in_flight: dict[str, tuple[str, str]] = {}
 
         # Requests this executor GAVE UP on (timeout, lost device) while the device may still finish and answer:
         # request_id -> (task_id, device_id). Bounded; a late `result` frame for one of them goes to
         # ``late_result_handler(task_id, TaskResult)`` (TaskManager.accept_late_result) instead of being dropped.
-        self._abandoned: "OrderedDict[str, tuple[str, str]]" = OrderedDict()
+        self._abandoned: OrderedDict[str, tuple[str, str]] = OrderedDict()
         # request_id → when it was sent (monotonic) and device_id → when its current connection was accepted. A request
         # sent BEFORE the device's current connection travelled on an older one: a device that reports its tasks after
         # reconnecting and does not list it never got it, or lost it in a restart (see ``reconcile_device``).
-        self._sent_at: Dict[str, float] = {}
-        self._connected_at: Dict[str, float] = {}
+        self._sent_at: dict[str, float] = {}
+        self._connected_at: dict[str, float] = {}
         # A heartbeat report only counts for requests older than this (the report was built before the device could
         # have seen anything newer; a heartbeat is built at most one network trip before it arrives).
         self.lease_min_age_seconds: float = 15.0
         self.max_abandoned: int = 500
-        self.late_result_handler: Optional[Callable[[str, TaskResult], Awaitable[Any]]] = None
+        self.late_result_handler: Callable[[str, TaskResult], Awaitable[Any]] | None = None
         # (request_id, operation) → Future[DeviceFrame] for control acks
-        self._pending_acks: Dict[tuple[str, str], asyncio.Future] = {}
+        self._pending_acks: dict[tuple[str, str], asyncio.Future[Any]] = {}
         self.control_ack_timeout: float = 5.0
         self.cancel_ack_timeout: float = 3.0
         # A dropped socket often comes back within seconds (and a long-running task has no deadline at all, so
         # without this it would wait forever): tasks still waiting on a device that has not reconnected by then fail.
         self.disconnect_grace_seconds: float = 30.0
-        self._grace_watchers: Dict[str, asyncio.Task] = {}
+        self._grace_watchers: dict[str, asyncio.Task[Any]] = {}
         # How many ONE-SHOT calls one device may hold at once (0 = no limit). More wait their turn, first come first
         # served, instead of piling onto a phone. Streams and long-running tasks are not counted: they hold a device for
         # as long as they run and would starve everything else.
         self.max_in_flight_per_device: int = 0
-        self._slots: Dict[str, asyncio.Semaphore] = {}
+        self._slots: dict[str, asyncio.Semaphore] = {}
         on_disconnect = getattr(device_manager, "on_disconnect", None)
         if callable(on_disconnect):
             on_disconnect(self._device_disconnected)
         # task_id -> the device the request came from (None = web / schedule / agent): who may be cut off when the owner
         # turns "remote plugin use" off while the task runs. Pruned against `_in_flight` on every insert.
-        self._sources: Dict[str, Optional[str]] = {}
-        self._revoke_tasks: set = set()
+        self._sources: dict[str, str | None] = {}
+        self._revoke_tasks: set[asyncio.Task[Any]] = set()
         # task_id -> (user, plugin, capability) of what is running: who a plugin switch-off or a revoked permission hits
-        self._running_what: Dict[str, tuple] = {}
+        self._running_what: dict[str, tuple[Any, ...]] = {}
         on_plugin_revoked = getattr(device_manager, "on_plugin_access_revoked", None)
         if callable(on_plugin_revoked):
             on_plugin_revoked(self._plugin_access_revoked)
@@ -160,21 +182,37 @@ class DeviceExecutor(BaseExecutor):
     async def _send_cancel_frame(self, device_id: str, request_id: str, task_id: str) -> None:
         """Tell the device to stop one request without waiting for its ack (the caller was already failed)."""
         try:
-            await self.device_manager.send(device_id, DeviceMessage(
-                type=DeviceMessageType.CONTROL, operation=DeviceControlOp.CANCEL,
-                request_id=request_id, task_id=task_id, status=DeviceOpStatus.RUNNING))
-        except Exception as exc:                                      # noqa: BLE001
+            await self.device_manager.send(
+                device_id,
+                DeviceMessage(
+                    type=DeviceMessageType.CONTROL,
+                    operation=DeviceControlOp.CANCEL,
+                    request_id=request_id,
+                    task_id=task_id,
+                    status=DeviceOpStatus.RUNNING,
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001
             logger.warning("DeviceExecutor: cancel frame for task={} failed: {}", task_id, exc)
 
     def _remote_invoke_revoked(self, device_id: str) -> None:
         """The owner turned remote use OFF on ``device_id``: stop every task running there that did not come from the
         device itself (ISS-0266). Fire and forget; the device re-checks on its own side too."""
-        victims = [t for t, (_, dev) in list(self._in_flight.items())
-                   if dev == device_id and self._sources.get(t) != device_id]
-        self._stop_running(victims, "Remote plugin use was turned off on this device while the task was running, so it was stopped.")
+        victims = [
+            t for t, (_, dev) in list(self._in_flight.items()) if dev == device_id and self._sources.get(t) != device_id
+        ]
+        self._stop_running(
+            victims, "Remote plugin use was turned off on this device while the task was running, so it was stopped."
+        )
 
-    def _plugin_access_revoked(self, *, user_id: Optional[str] = None, plugin_id: str, device_id: Optional[str] = None,
-                               capabilities: Optional[list] = None) -> None:
+    def _plugin_access_revoked(
+        self,
+        *,
+        user_id: str | None = None,
+        plugin_id: str,
+        device_id: str | None = None,
+        capabilities: list[Any] | None = None,
+    ) -> None:
         """A plugin was disabled (for a user, or on one device) or a permission it needs was taken back: stop the tasks
         of that plugin already running (ISS-0273). ``None`` = any user / device / capability. Tasks of other plugins,
         other users and other devices are untouched."""
@@ -187,18 +225,22 @@ class DeviceExecutor(BaseExecutor):
             if wanted is not None and capability not in wanted:
                 continue
             victims.append(task_id)
-        self._stop_running(victims, "The plugin was turned off, or a permission it needs was taken back, while the task was running, so it was stopped.")
+        self._stop_running(
+            victims,
+            "The plugin was turned off, or a permission it needs was taken back, while the task was running, so it was stopped.",
+        )
 
-    def _stop_running(self, victims: list, message: str) -> None:
+    def _stop_running(self, victims: list[Any], message: str) -> None:
         """Fail the waiting call with ``message`` and tell the device to stop each task (fire and forget)."""
         for task_id in victims:
             request_id, device_id = self._in_flight[task_id]
             logger.warning("DeviceExecutor: stopping running task {} on {}: {}", task_id, device_id, message)
             fut = self._pending.get(request_id)
-            if fut is not None and not fut.done():                   # the waiting call fails with a plain reason
+            if fut is not None and not fut.done():  # the waiting call fails with a plain reason
                 fut.set_exception(RemoteUseRevokedError(message))
-            t = asyncio.get_running_loop().create_task(                       # and the device is told to stop
-                self._send_cancel_frame(device_id, request_id, task_id))
+            t = asyncio.get_running_loop().create_task(  # and the device is told to stop
+                self._send_cancel_frame(device_id, request_id, task_id)
+            )
             self._revoke_tasks.add(t)
             t.add_done_callback(self._revoke_tasks.discard)
 
@@ -210,8 +252,9 @@ class DeviceExecutor(BaseExecutor):
         """The device's connection was just accepted (call before the ``connected`` frame is sent)."""
         self._connected_at[device_id] = time.monotonic()
 
-    def reconcile_device(self, device_id: str, running: Iterable[str], unsent: Iterable[str], *,
-                         min_age: Optional[float] = None) -> int:
+    def reconcile_device(
+        self, device_id: str, running: Iterable[str], unsent: Iterable[str], *, min_age: float | None = None
+    ) -> int:
         """A device that just (re)connected says what it is running (``running``) and which finished results it still
         holds (``unsent``, resent right after). Every request we are still waiting on that was sent on an EARLIER
         connection and is in neither list is not coming back: the device never received it, or restarted and lost it.
@@ -222,12 +265,13 @@ class DeviceExecutor(BaseExecutor):
         connected device that went silent on a running task is found within one heartbeat, with no per-task timer.
         Returns how many requests were failed."""
         known = set(running) | set(unsent)
+        since: float | None
         if min_age is not None:
             since = time.monotonic() - min_age
         else:
             since = self._connected_at.get(device_id)
         if since is None:
-            return 0                    # we never saw this connection start: nothing can be told apart safely
+            return 0  # we never saw this connection start: nothing can be told apart safely
         failed = 0
         for request_id, dev in list(self._in_flight.values()):
             sent = self._sent_at.get(request_id)
@@ -236,12 +280,17 @@ class DeviceExecutor(BaseExecutor):
                 continue
             if request_id in known or sent >= since:
                 continue
-            fut.set_exception(DeviceDisconnectedError(
-                f"Device {device_id} {'reconnected' if min_age is None else 'is connected'} and does not know this "
-                f"request; the action may or may not have run"))
+            fut.set_exception(
+                DeviceDisconnectedError(
+                    f"Device {device_id} {'reconnected' if min_age is None else 'is connected'} and does not know this "
+                    f"request; the action may or may not have run"
+                )
+            )
             failed += 1
         if failed:
-            logger.warning("DeviceExecutor: failed {} task(s) the reconnected device {} no longer has", failed, device_id)
+            logger.warning(
+                "DeviceExecutor: failed {} task(s) the reconnected device {} no longer has", failed, device_id
+            )
         return failed
 
     def _device_disconnected(self, device_id: str) -> None:
@@ -253,7 +302,7 @@ class DeviceExecutor(BaseExecutor):
             return
         try:
             self._grace_watchers[device_id] = asyncio.get_running_loop().create_task(self._fail_after_grace(device_id))
-        except RuntimeError:            # no running loop (a synchronous caller): nothing to wait on
+        except RuntimeError:  # no running loop (a synchronous caller): nothing to wait on
             pass
 
     async def _fail_after_grace(self, device_id: str) -> None:
@@ -265,14 +314,17 @@ class DeviceExecutor(BaseExecutor):
                 if inspect.isawaitable(back):
                     back = await back
                 if back:
-                    return                      # it came back: its result can still arrive
+                    return  # it came back: its result can still arrive
             failed = 0
             for request_id, dev in list(self._in_flight.values()):
                 fut = self._pending.get(request_id)
                 if dev == device_id and fut is not None and not fut.done():
-                    fut.set_exception(DeviceDisconnectedError(
-                        f"Device {device_id} disconnected before it answered "
-                        f"(not back after {self.disconnect_grace_seconds:g}s); the action may or may not have run"))
+                    fut.set_exception(
+                        DeviceDisconnectedError(
+                            f"Device {device_id} disconnected before it answered "
+                            f"(not back after {self.disconnect_grace_seconds:g}s); the action may or may not have run"
+                        )
+                    )
                     failed += 1
             if failed:
                 logger.warning("DeviceExecutor: failed {} task(s) waiting on disconnected device {}", failed, device_id)
@@ -318,22 +370,25 @@ class DeviceExecutor(BaseExecutor):
             fut.cancel()
 
         key = (request_id, DeviceControlOp.CANCEL.value)
-        ack: asyncio.Future = asyncio.get_running_loop().create_future()
+        ack: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._pending_acks[key] = ack
         try:
-            await self.device_manager.send(device_id, DeviceMessage(
-                type=DeviceMessageType.CONTROL,
-                operation=DeviceControlOp.CANCEL,
-                request_id=request_id,
-                task_id=task_id,
-                status=DeviceOpStatus.RUNNING,
-            ))
+            await self.device_manager.send(
+                device_id,
+                DeviceMessage(
+                    type=DeviceMessageType.CONTROL,
+                    operation=DeviceControlOp.CANCEL,
+                    request_id=request_id,
+                    task_id=task_id,
+                    status=DeviceOpStatus.RUNNING,
+                ),
+            )
             frame: DeviceFrame = await asyncio.wait_for(ack, self.cancel_ack_timeout)
             return frame.status not in (DeviceOpStatus.FAILURE.value, DeviceOpStatus.NONE.value)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning("DeviceExecutor: no cancel ack for task={} (abandoned)", task_id)
             return False
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: logged/reported, defined fallback
             logger.warning("DeviceExecutor: cancel frame failed for task={}: {}", task_id, exc)
             return False
         finally:
@@ -355,29 +410,36 @@ class DeviceExecutor(BaseExecutor):
             return False
         request_id, device_id = entry
         key = (request_id, op.value)
-        ack: asyncio.Future = asyncio.get_running_loop().create_future()
+        ack: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._pending_acks[key] = ack
         try:
-            await self.device_manager.send(device_id, DeviceMessage(
-                type=DeviceMessageType.CONTROL,
-                operation=op,
-                request_id=request_id,
-                task_id=task_id,
-                status=status,
-            ))
+            await self.device_manager.send(
+                device_id,
+                DeviceMessage(
+                    type=DeviceMessageType.CONTROL,
+                    operation=op,
+                    request_id=request_id,
+                    task_id=task_id,
+                    status=status,
+                ),
+            )
             logger.info(
                 "DeviceExecutor: {} frame sent for task={} (req={})",
-                op.value, task_id, request_id,
+                op.value,
+                task_id,
+                request_id,
             )
             frame: DeviceFrame = await asyncio.wait_for(ack, self.control_ack_timeout)
             return frame.status not in (DeviceOpStatus.FAILURE.value, DeviceOpStatus.NONE.value)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning("DeviceExecutor: no {} ack for task={}", op.value, task_id)
             return False
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: logged/reported, defined fallback
             logger.warning(
                 "DeviceExecutor: {} failed for task={}: {}",
-                op.value, task_id, exc,
+                op.value,
+                task_id,
+                exc,
             )
             return False
         finally:
@@ -395,7 +457,7 @@ class DeviceExecutor(BaseExecutor):
         self,
         device_id: str,
         capability: str,
-        parameters: Dict[str, Any],
+        parameters: dict[str, Any],
         timeout: float = 60.0,
     ) -> Any:
         """
@@ -404,23 +466,24 @@ class DeviceExecutor(BaseExecutor):
         device doesn't reply in `timeout` seconds.
         """
         request_id = str(uuid.uuid4())
-        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        fut: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = fut
         try:
             self.device_manager.note_activity(device_id)
-            await self.device_manager.send(device_id,
-                                           DeviceMessage(
-                                               type=DeviceMessageType.INVOKE,
-                                               request_id=request_id,
-                                               capability=capability,
-                                               parameters=parameters,
-                                           ))
+            await self.device_manager.send(
+                device_id,
+                DeviceMessage(
+                    type=DeviceMessageType.INVOKE,
+                    request_id=request_id,
+                    capability=capability,
+                    parameters=parameters,
+                ),
+            )
 
             return await asyncio.wait_for(fut, timeout)
         finally:
             self._pending.pop(request_id, None)
 
-            
     # Called by the WebSocket route when a device sends a `result` frame
     @staticmethod
     def _apply_frame(frame: DeviceFrame, task_result: TaskResult) -> str:
@@ -449,7 +512,7 @@ class DeviceExecutor(BaseExecutor):
         task_result.output = frame.result
         return "completed"
 
-    def _deliver_late(self, request_id: str, frame: DeviceFrame, device_id: Optional[str]) -> bool:
+    def _deliver_late(self, request_id: str, frame: DeviceFrame, device_id: str | None) -> bool:
         """A `result` for a request we stopped waiting on. Hand it to the task layer when it is the device we asked."""
         entry = self._abandoned.get(request_id)
         if entry is None:
@@ -457,8 +520,12 @@ class DeviceExecutor(BaseExecutor):
             return False
         task_id, expected_device = entry
         if device_id is not None and device_id != expected_device:
-            logger.warning("DeviceExecutor: late result for {} came from {}, not {}: ignored",
-                           request_id, device_id, expected_device)
+            logger.warning(
+                "DeviceExecutor: late result for {} came from {}, not {}: ignored",
+                request_id,
+                device_id,
+                expected_device,
+            )
             return False
         del self._abandoned[request_id]
         handler = self.late_result_handler
@@ -477,7 +544,7 @@ class DeviceExecutor(BaseExecutor):
         while len(self._abandoned) > self.max_abandoned:
             self._abandoned.popitem(last=False)
 
-    def deliver_result(self, request_id: str, frame: DeviceFrame, device_id: Optional[str] = None) -> bool:
+    def deliver_result(self, request_id: str, frame: DeviceFrame, device_id: str | None = None) -> bool:
         """
         Resolve the pending future for `request_id`, if any.
 
@@ -492,12 +559,13 @@ class DeviceExecutor(BaseExecutor):
             return True
         logger.debug(
             "DeviceExecutor: future for {} already done ({})",
-            request_id, "cancelled" if fut.cancelled() else "resolved",
+            request_id,
+            "cancelled" if fut.cancelled() else "resolved",
         )
         return False
 
     @staticmethod
-    def _source_device_of(task: Task) -> Optional[str]:
+    def _source_device_of(task: Task) -> str | None:
         """The device the request came from, as recorded on the task (trusted server data)."""
         auth = getattr(task, "authorization", None)
         src = getattr(auth, "source_device_id", None)
@@ -509,7 +577,7 @@ class DeviceExecutor(BaseExecutor):
         slot = self._slots.get(device_id)
         if slot is None or getattr(slot, "_pai_cap", None) != self.max_in_flight_per_device:
             slot = asyncio.Semaphore(self.max_in_flight_per_device)
-            slot._pai_cap = self.max_in_flight_per_device                  # a changed cap starts a fresh queue
+            slot._pai_cap = self.max_in_flight_per_device  # a changed cap starts a fresh queue
             self._slots[device_id] = slot
         return slot
 
@@ -539,7 +607,6 @@ class DeviceExecutor(BaseExecutor):
             attempt=task.retry_count + task.recovery_count,
             idempotency_key=task.idempotency_key or task.id,
         ) as span:
-
             if not self._running:
                 span.set_error("executor_not_running")
                 return TaskResult(
@@ -554,19 +621,22 @@ class DeviceExecutor(BaseExecutor):
                 )
 
             request_id = str(uuid.uuid4())
-            fut: asyncio.Future = asyncio.get_event_loop().create_future()
+            fut: asyncio.Future[Any] = asyncio.get_event_loop().create_future()
             self._pending[request_id] = fut
             if task_id:
                 self._in_flight[task_id] = (request_id, device_id)
                 self._sources = {k: v for k, v in self._sources.items() if k in self._in_flight}
                 self._sources[task_id] = self._source_device_of(task)
                 self._running_what = {k: v for k, v in self._running_what.items() if k in self._in_flight}
-                self._running_what[task_id] = (getattr(task, "user_id", None), getattr(task, "plugin", None),
-                                               getattr(task, "capability", None))
+                self._running_what[task_id] = (
+                    getattr(task, "user_id", None),
+                    getattr(task, "plugin", None),
+                    getattr(task, "capability", None),
+                )
 
-            timeout = get_task_timeout(task)
+            timeout: float | None = get_task_timeout(task)
             if timeout is not None and timeout == float("inf"):
-                timeout = None      # long-running / streaming: no deadline
+                timeout = None  # long-running / streaming: no deadline
 
             payload = DeviceMessage(
                 type=DeviceMessageType.INVOKE,
@@ -601,14 +671,16 @@ class DeviceExecutor(BaseExecutor):
                 answered = True
 
                 span.set_attribute("timing", device_timing(frame, (time.perf_counter() - t_sent) * 1000))
-                span.set_attribute("device_response", mask_frame(capability, frame.model_dump(mode="json", exclude_none=True)))
+                span.set_attribute(
+                    "device_response", mask_frame(capability, frame.model_dump(mode="json", exclude_none=True))
+                )
                 outcome = self._apply_frame(frame, task_result)
                 if outcome == "completed":
                     span.set_attribute("status", "completed")
                 else:
                     span.set_error(outcome)
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 span.set_error("timeout")
                 span.set_attribute("device_response", {"error": f"no reply from device within {timeout}s"})
                 task_result.success = False
@@ -623,8 +695,8 @@ class DeviceExecutor(BaseExecutor):
                 span.set_error("remote_use_revoked")
                 task_result.success = False
                 task_result.error = str(exc)
-                task_result.retryable = False                       # a retry would be refused the same way
-            except Exception as exc:
+                task_result.retryable = False  # a retry would be refused the same way
+            except Exception as exc:  # noqa: BLE001 - boundary: logged/reported, defined fallback
                 span.set_error(f"{type(exc).__name__}: {exc}")
                 span.set_attribute("error_detail", error_view(exc))
                 task_result.success = False
@@ -641,7 +713,9 @@ class DeviceExecutor(BaseExecutor):
                 # The plugin's real answer (what `tool.result` is meant to be). Its content is subject to
                 # `tracing.tool_results`; the event always carries who ran it, where, and whether it worked.
                 tracer.log_tool_call(
-                    capability=capability, plugin=task.plugin or "unknown", device_id=device_id,
+                    capability=capability,
+                    plugin=task.plugin or "unknown",
+                    device_id=device_id,
                     result=task_result.output if task_result.output is not None else {},
                     error=None if task_result.success else (task_result.error or "failed"),
                     duration_ms=(time.perf_counter() - t_sent) * 1000,
@@ -656,7 +730,7 @@ class DeviceExecutor(BaseExecutor):
         self._running = False
         watchers = list(self._grace_watchers.values())
         self._grace_watchers.clear()
-        for watcher in watchers:                    # disconnect grace periods still counting down
+        for watcher in watchers:  # disconnect grace periods still counting down
             watcher.cancel()
         await asyncio.gather(*watchers, return_exceptions=True)
         # Fail any pending requests

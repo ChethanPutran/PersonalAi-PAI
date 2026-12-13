@@ -3,6 +3,7 @@
 WebSocket/SSE clients pass ``?token=<jwt>`` or ``?ticket=...`` in the URL; uvicorn logs the full
 request line. This filter rewrites those query values before the record is formatted.
 """
+
 from __future__ import annotations
 
 import logging

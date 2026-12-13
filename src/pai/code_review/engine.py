@@ -3,36 +3,54 @@
 Everything it needs comes in through the constructor (config, a store, an ``LLM``, an optional ``Verifier``), so it runs the same
 from the admin panel, a terminal or a test with a scripted model. Nothing here imports the PAI runtime.
 """
+
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 import time
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any
 
 from .checks import add_deduped, dedupe, quote_in_file
 from .chunker import split_file
 from .files import discover, read_text
+from .llm import LLM
 from .models import Chunk, Finding, Progress, ReviewConfig, finding_id, severity_rank
 from .parse import extract_json, parse_findings
 from .prompts import RETRY_NOTE, REVIEW_SYSTEM, review_user
 from .report import render_issue_rows, render_json, render_markdown
 from .store import RunStore
-from .llm import LLM
 from .verify import Verifier
 
+logger = logging.getLogger(__name__)
 MAX_FINDINGS = 5000
 REVIEW_MAX_TOKENS = 3000
-Meta = Tuple[str, str, int, int]          # chunk id, path, start, end
+MIN_CHUNKS_FOR_ETA = 3  # chunks that must finish before an ETA is shown
+MAX_CACHED_FILES = 16
+MIN_PROSE_REPLY_CHARS = 20  # a longer non-JSON reply is prose: ask again once
+Meta = tuple[str, str, int, int]  # chunk id, path, start, end
 
 
 class ReviewEngine:
-    def __init__(self, config: ReviewConfig, root: Path, store: RunStore, llm: LLM, verifier: Optional[Verifier] = None, *,
-                 retries: int = 3, call_timeout: float = 600.0, verify_timeout: float = 300.0,
-                 clock: Callable[[], float] = time.time, sleep: Callable[[float], "asyncio.Future"] = asyncio.sleep,
-                 on_progress: Optional[Callable[[Progress], None]] = None) -> None:
+    def __init__(
+        self,
+        config: ReviewConfig,
+        root: Path,
+        store: RunStore,
+        llm: LLM,
+        verifier: Verifier | None = None,
+        *,
+        retries: int = 3,
+        call_timeout: float = 600.0,
+        verify_timeout: float = 300.0,
+        clock: Callable[[], float] = time.time,
+        sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+        on_progress: Callable[[Progress], None] | None = None,
+    ) -> None:
         self.config, self.root, self.store, self.llm, self.verifier = config, root, store, llm, verifier
         self.retries, self.call_timeout, self.verify_timeout = max(1, retries), call_timeout, verify_timeout
         self._clock, self._sleep, self._on_progress = clock, sleep, on_progress
@@ -41,8 +59,8 @@ class ReviewEngine:
         self._stop_reason = ""
         self._error = ""
         self._streak = 0
-        self._found: List[Finding] = []
-        self._files: Dict[str, Tuple[str, List[Chunk]]] = OrderedDict()
+        self._found: list[Finding] = []
+        self._files: dict[str, tuple[str, list[Chunk]]] = OrderedDict()
         self._deadline = 0.0
 
     # ------------------------------------------------------------------ control
@@ -73,21 +91,25 @@ class ReviewEngine:
         done_now = max(0, p.chunks_done - p.chunks_skipped) + p.chunks_failed
         left = p.chunks_total - p.chunks_done - p.chunks_failed
         elapsed = p.updated_at - p.started_at
-        p.eta_s = round(elapsed / done_now * left, 0) if done_now >= 3 and left > 0 and p.state == "running" else None
+        p.eta_s = (
+            round(elapsed / done_now * left, 0)
+            if done_now >= MIN_CHUNKS_FOR_ETA and left > 0 and p.state == "running"
+            else None
+        )
         try:
             self.store.save_state(p.to_json())
-        except OSError as exc:                       # never carry on without saving: a run that cannot be resumed is worthless
+        except OSError as exc:  # never carry on without saving: a run that cannot be resumed is worthless
             self._fail(f"cannot save progress: {exc}")
         if self._on_progress:
             try:
                 self._on_progress(p)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001 - a broken progress listener must not stop the run
+                logger.debug("code review: progress callback failed: %s", exc)
 
     # ------------------------------------------------------------------ chunks (metadata only; the text is re-read when needed)
-    def _chunks_of(self, rel: str) -> List[Chunk]:
+    def _chunks_of(self, rel: str) -> list[Chunk]:
         if rel not in self._files:
-            if len(self._files) >= 16:
+            if len(self._files) >= MAX_CACHED_FILES:
                 self._files.popitem(last=False)
             text = read_text(self.root, rel)
             self._files[rel] = (text, split_file(rel, text, self.config.chunk_chars))
@@ -97,13 +119,14 @@ class ReviewEngine:
         self._chunks_of(rel)
         return self._files[rel][0]
 
-    def _plan(self, files: List[str]) -> List[Meta]:
-        metas: List[Meta] = []
+    def _plan(self, files: list[str]) -> list[Meta]:
+        metas: list[Meta] = []
         for rel in files:
             try:
                 for c in self._chunks_of(rel):
                     metas.append((c.id, c.path, c.start, c.end))
-            except Exception:  # noqa: BLE001  (an unreadable file is skipped, not fatal)
+            except Exception as exc:  # noqa: BLE001 - an unreadable file is skipped, not fatal
+                logger.debug("code review: skipping unreadable file %s: %s", rel, exc)
                 continue
         self._files.clear()
         return metas
@@ -133,7 +156,9 @@ class ReviewEngine:
             if not self._stop.is_set():
                 await self._verify_phase()
             p.state = ("failed" if self._error else "stopped") if self._stop.is_set() else "done"
-            p.error = self._error or (self._stop_reason if p.state == "stopped" and self._stop_reason != "stopped" else "")
+            p.error = self._error or (
+                self._stop_reason if p.state == "stopped" and self._stop_reason != "stopped" else ""
+            )
         except asyncio.CancelledError:
             p.state, p.error = "stopped", "interrupted"
             raise
@@ -146,8 +171,8 @@ class ReviewEngine:
         return p
 
     # ------------------------------------------------------------------ review
-    async def _review_phase(self, pending: List[Meta]) -> None:
-        queue: "asyncio.Queue[Meta]" = asyncio.Queue()
+    async def _review_phase(self, pending: list[Meta]) -> None:
+        queue: asyncio.Queue[Meta] = asyncio.Queue()
         for m in pending:
             queue.put_nowait(m)
 
@@ -166,7 +191,7 @@ class ReviewEngine:
         return await asyncio.wait_for(self.llm.complete(system, user, max_tokens=max_tokens), timeout=timeout)
 
     async def _backoff(self, attempt: int) -> None:
-        await self._sleep(min(30.0, 2.0 ** attempt + random.random()))
+        await self._sleep(min(30.0, 2.0**attempt + random.random()))
 
     async def _review_one(self, meta: Meta) -> None:
         cid, rel, start, end = meta
@@ -177,7 +202,7 @@ class ReviewEngine:
             chunk = next((c for c in self._chunks_of(rel) if c.id == cid), None)
         except Exception as exc:  # noqa: BLE001
             chunk, err = None, str(exc)
-        if chunk is None:                         # the file changed or went away since the plan: skip, it is not a failure
+        if chunk is None:  # the file changed or went away since the plan: skip, it is not a failure
             p.chunks_total -= 1
             self._publish()
             return
@@ -187,8 +212,12 @@ class ReviewEngine:
             if self._stop.is_set():
                 return
             try:
-                reply = await self._call(REVIEW_SYSTEM, user + (RETRY_NOTE if attempt and err == "format" else ""),
-                                         REVIEW_MAX_TOKENS, self.call_timeout)
+                reply = await self._call(
+                    REVIEW_SYSTEM,
+                    user + (RETRY_NOTE if attempt and err == "format" else ""),
+                    REVIEW_MAX_TOKENS,
+                    self.call_timeout,
+                )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
@@ -196,8 +225,8 @@ class ReviewEngine:
                 if attempt + 1 < self.retries:
                     await self._backoff(attempt)
                 continue
-            if extract_json(reply) is None and attempt + 1 < self.retries and len(reply) > 20:
-                err = "format"                    # prose instead of JSON: ask again once with a reminder
+            if extract_json(reply) is None and attempt + 1 < self.retries and len(reply) > MIN_PROSE_REPLY_CHARS:
+                err = "format"  # prose instead of JSON: ask again once with a reminder
                 continue
             err = ""
             break
@@ -220,7 +249,9 @@ class ReviewEngine:
         text = self._text_of(chunk.path)
         kept = 0
         for raw in parse_findings(reply, chunk, self.config.max_findings_per_chunk):
-            if raw["category"] not in self.config.categories or severity_rank(raw["severity"]) > severity_rank(self.config.min_severity):
+            if raw["category"] not in self.config.categories or severity_rank(raw["severity"]) > severity_rank(
+                self.config.min_severity
+            ):
                 continue
             if not quote_in_file(text, raw["quote"], raw["line"]):
                 self.progress.dropped_unquoted += 1
@@ -237,10 +268,13 @@ class ReviewEngine:
     async def _verify_phase(self) -> None:
         if self.verifier is None or self.config.verify == "none":
             return
-        todo = sorted((f for f in dedupe(self.store.findings()) if f.verdict == "pending"), key=lambda f: (severity_rank(f.severity), f.path, f.line))
+        todo = sorted(
+            (f for f in dedupe(self.store.findings()) if f.verdict == "pending"),
+            key=lambda f: (severity_rank(f.severity), f.path, f.line),
+        )
         self.progress.verify_total = len(todo) + self.progress.verified
         self._streak = 0
-        queue: "asyncio.Queue[Finding]" = asyncio.Queue()
+        queue: asyncio.Queue[Finding] = asyncio.Queue()
         for f in todo:
             queue.put_nowait(f)
 
@@ -267,7 +301,7 @@ class ReviewEngine:
                         err = f"{type(exc).__name__}: {str(exc)[:160]}"
                         if attempt == 0:
                             await self._backoff(0)
-                if err:                             # stays unchecked; counted against the breaker
+                if err:  # stays unchecked; counted against the breaker
                     self._streak += 1
                     if self._streak >= self.config.max_consecutive_failures:
                         self._fail(f"{self._streak} checks failed in a row; last: {err}")

@@ -1,11 +1,12 @@
 """Executor that runs built-in capabilities in-process (no device)."""
+
 from __future__ import annotations
 
 import asyncio
 import inspect
 import time
 import uuid
-from typing import Any, Dict
+from typing import Any
 
 from loguru import logger
 
@@ -56,13 +57,13 @@ class BuiltinExecutor(BaseExecutor):
             executor_id=str(uuid.uuid4()),
         )
         self.registry = registry
-        self._gates: Dict[str, PauseGate] = {}      # task_id -> gate of the call in flight
+        self._gates: dict[str, PauseGate] = {}  # task_id -> gate of the call in flight
 
     # ------------------------------------------------------------------
     # BaseExecutor contract
     # ------------------------------------------------------------------
 
-    async def execute_task(self, task: Any) -> Dict[str, Any]:
+    async def execute_task(self, task: Any) -> dict[str, Any]:
         """Entry point called by ExecutorScheduler. Traced as `executor.builtin.execute_task`."""
         get = (lambda k: task.get(k)) if isinstance(task, dict) else (lambda k: getattr(task, k, None))
         capability = get("capability") or get("type")
@@ -81,16 +82,18 @@ class BuiltinExecutor(BaseExecutor):
             if result.get("status") == "success":
                 masked = mask_result(capability, result.get("output"))
                 span.set_attribute("result", masked)
-                tracer.log_tool_call(capability=capability, plugin=plugin, device_id="server",
-                                     result=masked, duration_ms=ms)
+                tracer.log_tool_call(
+                    capability=capability, plugin=plugin, device_id="server", result=masked, duration_ms=ms
+                )
             else:
                 err = str(result.get("error") or "failed")
                 span.set_error(err)
-                tracer.log_tool_call(capability=capability, plugin=plugin, device_id="server",
-                                     error=err, duration_ms=ms)
+                tracer.log_tool_call(
+                    capability=capability, plugin=plugin, device_id="server", error=err, duration_ms=ms
+                )
             return result
 
-    async def _execute_task(self, task: Any) -> Dict[str, Any]:
+    async def _execute_task(self, task: Any) -> dict[str, Any]:
         cap_id = (
             getattr(task, "capability", None)
             or getattr(task, "type", None)
@@ -108,10 +111,9 @@ class BuiltinExecutor(BaseExecutor):
             return {
                 "status": "failed",
                 "error": (
-                    f"No built-in capability '{cap_id}'. Known: "
-                    f"{sorted(c.id for c in self.registry.list_all())}"
+                    f"No built-in capability '{cap_id}'. Known: {sorted(c.id for c in self.registry.list_all())}"
                 ),
-                "retryable": False,       # a missing capability will still be missing next time
+                "retryable": False,  # a missing capability will still be missing next time
             }
 
         # TaskManager always hands us a Task model, but be defensive
@@ -127,25 +129,26 @@ class BuiltinExecutor(BaseExecutor):
             else (task.get("user_id") if isinstance(task, dict) else None)
         )
         task_id = (
-            getattr(task, "id", None)
-            if hasattr(task, "id")
-            else (task.get("id") if isinstance(task, dict) else None)
+            getattr(task, "id", None) if hasattr(task, "id") else (task.get("id") if isinstance(task, dict) else None)
         )
 
         logger.info(
             "BuiltinExecutor: {} task={} user={} params={}",
-            cap_id, task_id, user_id, params,
+            cap_id,
+            task_id,
+            user_id,
+            params,
         )
 
         gate = PauseGate()
         if task_id:
             self._gates[task_id] = gate
         try:
-            kwargs: Dict[str, Any] = {"user_id": user_id, "task": task}
-            if _accepts_pause(cap.handler):      # handlers written before pause support don't take it
+            kwargs: dict[str, Any] = {"user_id": user_id, "task": task}
+            if _accepts_pause(cap.handler):  # handlers written before pause support don't take it
                 kwargs["pause"] = gate
             result = await cap.handler(params, **kwargs)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: logged/reported, defined fallback
             logger.exception("BuiltinExecutor: {} failed", cap_id)
             return {
                 "status": "failed",
@@ -170,7 +173,7 @@ class BuiltinExecutor(BaseExecutor):
         self,
         device_id: str,
         capability: str,
-        parameters: Dict[str, Any],
+        parameters: dict[str, Any],
         timeout: float = 60.0,
     ) -> Any:
         """Built-ins are never invoked via device_id — they run in-process.

@@ -5,26 +5,29 @@ Speaches never downloads a model on a transcription request (404 "not installed 
 in the admin panel installs it in the background. The only outbound calls are to the Whisper server the admin configured
 (`voice.speech_to_text.whisper.api_base`). Never raises: a failure is logged and the next reload retries.
 """
+
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, Optional, Set
+from typing import Any
 from urllib.parse import quote
 
 import httpx
 from loguru import logger
 
-_INSTALL_TIMEOUT = 1800.0          # a large model is several GB
-_in_flight: Dict[str, "asyncio.Task[Any]"] = {}
-_tasks: Set["asyncio.Task[Any]"] = set()
+_HTTP_OK = 200
+_INSTALL_TIMEOUT = 1800.0  # a large model is several GB
+_in_flight: dict[str, asyncio.Task[Any]] = {}
+_tasks: set[asyncio.Task[Any]] = set()
 
 
-def _headers(api_key: Optional[str]) -> Dict[str, str]:
+def _headers(api_key: str | None) -> dict[str, str]:
     return {"Authorization": f"Bearer {api_key}"} if api_key and api_key != "none" else {}
 
 
-async def ensure_whisper_model(api_base: str, model: str, api_key: Optional[str] = None,
-                               client: Optional[httpx.AsyncClient] = None) -> str:
+async def ensure_whisper_model(
+    api_base: str, model: str, api_key: str | None = None, client: httpx.AsyncClient | None = None
+) -> str:
     """Return "present", "installed" or "failed: <reason>"."""
     base = api_base.rstrip("/")
     own = client is None
@@ -32,7 +35,7 @@ async def ensure_whisper_model(api_base: str, model: str, api_key: Optional[str]
     headers = _headers(api_key)
     try:
         r = await client.get(f"{base}/models", headers=headers, timeout=15)
-        if r.status_code == 200:
+        if r.status_code == _HTTP_OK:
             ids = {m.get("id") for m in (r.json().get("data") or []) if isinstance(m, dict)}
             if model in ids:
                 return "present"
@@ -61,7 +64,9 @@ def schedule_whisper_install(voice_config: Any) -> str:
     async def run() -> None:
         try:
             result = await ensure_whisper_model(w.api_base, w.model, w.api_key)
-            (logger.info if not result.startswith("failed") else logger.warning)("whisper model {}: {}", w.model, result)
+            (logger.info if not result.startswith("failed") else logger.warning)(
+                "whisper model {}: {}", w.model, result
+            )
         finally:
             _in_flight.pop(key, None)
 

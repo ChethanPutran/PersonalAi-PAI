@@ -5,26 +5,31 @@ runtime task, an executor result or an authorization decision in a few JSON-safe
 tracing helper must not break the request) and never call anything that does I/O. Secrets are removed later by
 `redact()` in the tracer, so parameters can be passed through as they are.
 """
+
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any
 
 from pai.observability.code_refs import code_refs, origin_text
 from pai.observability.sensitive import mask_parameters, mask_result, result_is_sensitive
 from pai.tasks.values import describe_output
+
+MAX_CAUSE_CHAIN = 4
 
 
 def _val(x: Any) -> Any:
     return getattr(x, "value", x)
 
 
-def task_spec_view(spec: Any) -> Dict[str, Any]:
+def task_spec_view(spec: Any) -> dict[str, Any]:
     """One planned step: its id, capability, parameters and edges."""
     try:
         return {
             "id": getattr(spec, "id", None),
             "capability": getattr(spec, "capability", None),
-            "parameters": mask_parameters(getattr(spec, "capability", None), dict(getattr(spec, "parameters", None) or {})),
+            "parameters": mask_parameters(
+                getattr(spec, "capability", None), dict(getattr(spec, "parameters", None) or {})
+            ),
             "depends_on": list(getattr(spec, "depends_on", None) or []),
             "type": str(_val(getattr(spec, "type", ""))),
             "preferred_device": getattr(spec, "preferred_device", None),
@@ -38,11 +43,11 @@ def task_spec_view(spec: Any) -> Dict[str, Any]:
             "confirmation_reason": getattr(spec, "confirmation_reason", "") or None,
             "input": getattr(spec, "input", "") or None,
         }
-    except Exception as exc:  # pragma: no cover - defensive
+    except Exception as exc:  # noqa: BLE001 - defensive  # pragma: no cover
         return {"id": getattr(spec, "id", None), "view_error": f"{type(exc).__name__}: {exc}"}
 
 
-def plan_view(plan: Any) -> Dict[str, Any]:
+def plan_view(plan: Any) -> dict[str, Any]:
     """The whole plan: goal, status, every task in order."""
     try:
         return {
@@ -53,11 +58,11 @@ def plan_view(plan: Any) -> Dict[str, Any]:
             "verification_issues": list(getattr(plan, "verification_issues", None) or []),
             "tasks": [task_spec_view(t) for t in (getattr(plan, "tasks", None) or [])],
         }
-    except Exception as exc:  # pragma: no cover - defensive
+    except Exception as exc:  # noqa: BLE001 - defensive  # pragma: no cover
         return {"id": getattr(plan, "id", None), "view_error": f"{type(exc).__name__}: {exc}"}
 
 
-def task_view(task: Any) -> Dict[str, Any]:
+def task_view(task: Any) -> dict[str, Any]:
     """A runtime task (what the TaskManager stores): identity, placement, parameters, state, retries, error."""
     try:
         return {
@@ -68,23 +73,25 @@ def task_view(task: Any) -> Dict[str, Any]:
             "status": str(_val(getattr(task, "status", ""))),
             "device_id": getattr(task, "device_id", None),
             "executor_id": getattr(task, "executor_id", None),
-            "parameters": mask_parameters(getattr(task, "capability", None), dict(getattr(task, "parameters", None) or {})),
+            "parameters": mask_parameters(
+                getattr(task, "capability", None), dict(getattr(task, "parameters", None) or {})
+            ),
             "retry_count": getattr(task, "retry_count", None),
             "max_retries": getattr(task, "max_retries", None),
             "idempotency_key": getattr(task, "idempotency_key", None),
             "error": getattr(task, "error", None),
         }
-    except Exception as exc:  # pragma: no cover - defensive
+    except Exception as exc:  # noqa: BLE001 - defensive  # pragma: no cover
         return {"id": getattr(task, "id", None), "view_error": f"{type(exc).__name__}: {exc}"}
 
 
-def _output_descriptor(capability: Optional[str], output: Any) -> Dict[str, Any]:
+def _output_descriptor(capability: str | None, output: Any) -> dict[str, Any]:
     """Kind / size / sha256 of an output, never the output (empty values of a sensitive capability stay described)."""
     empty = output is None or (isinstance(output, (str, dict, list)) and len(output) == 0)
     return describe_output(output, sensitive=result_is_sensitive(capability) and not empty).to_dict()
 
 
-def task_result_view(result: Any, capability: Optional[str] = None) -> Optional[Dict[str, Any]]:
+def task_result_view(result: Any, capability: str | None = None) -> dict[str, Any] | None:
     """An executor's outcome: success, error, retryable, who ran it, the output (masked if the capability says so)."""
     if result is None:
         return None
@@ -99,19 +106,19 @@ def task_result_view(result: Any, capability: Optional[str] = None) -> Optional[
             "output_descriptor": _output_descriptor(capability, getattr(result, "output", None)),
             "metadata": dict(getattr(result, "metadata", None) or {}),
         }
-    except Exception as exc:  # pragma: no cover - defensive
+    except Exception as exc:  # noqa: BLE001 - defensive  # pragma: no cover
         return {"view_error": f"{type(exc).__name__}: {exc}"}
 
 
-def error_view(exc: BaseException) -> Dict[str, Any]:
+def error_view(exc: BaseException) -> dict[str, Any]:
     """An exception as data, for the span that failed (type, message, cause chain)."""
-    chain = []
-    cur: Optional[BaseException] = exc.__cause__ or exc.__context__
-    while cur is not None and len(chain) < 4:
+    chain: list[str] = []
+    cur: BaseException | None = exc.__cause__ or exc.__context__
+    while cur is not None and len(chain) < MAX_CAUSE_CHAIN:
         chain.append(f"{type(cur).__name__}: {cur}")
         cur = cur.__cause__ or cur.__context__
     refs = code_refs(exc)
-    out: Dict[str, Any] = {"type": type(exc).__name__, "message": str(exc), "caused_by": chain}
+    out: dict[str, Any] = {"type": type(exc).__name__, "message": str(exc), "caused_by": chain}
     if refs:
         # Where in PAI's source it was raised (repo-relative, `read_source` form); never source text or values.
         out["origin"] = origin_text(refs)
@@ -119,7 +126,7 @@ def error_view(exc: BaseException) -> Dict[str, Any]:
     return out
 
 
-def result_entries_view(entries: Any, capabilities: Optional[Dict[str, str]] = None) -> Any:
+def result_entries_view(entries: Any, capabilities: dict[str, str] | None = None) -> Any:
     """Per-task result dicts of a plan, with each capability's sensitive output hidden.
 
     The capability comes from the entry itself or, failing that, from `capabilities` ({task_id: capability}).

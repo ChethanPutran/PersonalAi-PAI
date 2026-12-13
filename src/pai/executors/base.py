@@ -8,12 +8,12 @@ task execution interface.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from loguru import logger
 
 from pai.tasks.models import Task, TaskResult
-from pai.executors.models import ExecutionResult
+
 
 class BaseExecutor(ABC):
     """
@@ -35,7 +35,7 @@ class BaseExecutor(ABC):
     ) -> None:
         self.name = name
         self.executor_id = executor_id or name
-        self.queue: List[Task] = []
+        self.queue: list[Task] = []
         self._initialized = False
         self._running = False
 
@@ -47,7 +47,7 @@ class BaseExecutor(ABC):
             return "initialized"
         else:
             return "stopped"
-        
+
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
@@ -103,7 +103,6 @@ class BaseExecutor(ABC):
         """
         return False
 
-    
     async def shutdown(self) -> None:
         """
         Release executor resources.
@@ -120,7 +119,7 @@ class BaseExecutor(ABC):
         Subclasses should override this if they can track availability.
         """
         return self._running
-    
+
     # ------------------------------------------------------------------
     # Execution
     # ------------------------------------------------------------------
@@ -139,13 +138,14 @@ class BaseExecutor(ABC):
 
     @abstractmethod
     async def invoke(
-    self,
-    device_id: str,
-    capability: str,
-    parameters: Dict[str, Any],
-    timeout: float = 60.0,
-) -> Any:
+        self,
+        device_id: str,
+        capability: str,
+        parameters: dict[str, Any],
+        timeout: float = 60.0,
+    ) -> Any:
         pass
+
     # ------------------------------------------------------------------
     # Properties
     # ------------------------------------------------------------------
@@ -153,7 +153,6 @@ class BaseExecutor(ABC):
     @property
     def running(self) -> bool:
         return self._running
-
 
     @property
     def is_idle(self) -> bool:
@@ -168,9 +167,4 @@ class BaseExecutor(ABC):
         return self._initialized
 
     def __repr__(self) -> str:
-        return (
-            f"{self.__class__.__name__}("
-            f"name={self.name!r}, "
-            f"initialized={self.initialized}, "
-            f"running={self.running})"
-        )
+        return f"{self.__class__.__name__}(name={self.name!r}, initialized={self.initialized}, running={self.running})"

@@ -12,6 +12,7 @@ transcription endpoint/URL, the ``transcription_session.update`` payload, the
 ``conversation.item.input_audio_transcription.delta|completed`` events, plus the
 ``OpenAI-Beta: realtime=v1`` header; and the ``/audio/transcriptions`` multipart form.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -20,36 +21,39 @@ import contextlib
 import io
 import json
 import wave
-from typing import AsyncIterator, Literal, Optional
+from collections.abc import AsyncIterator
+from typing import Any, Literal
 
 import httpx
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, ValidationError
-from websockets.asyncio.client import connect
+from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
 from pai.voice.audio import resample
 from pai.voice.protocols import TranscriptEvent
 from pai.voice.providers.errors import VoiceProviderError
 
-_REALTIME_RATE = 24000          # the realtime API takes PCM16 @ 24 kHz
-_MAX_UTTERANCE_BYTES = 16000 * 2 * 120     # batch buffer cap: 2 minutes @ 16 kHz
-_PARTIAL_MIN_NEW_SECONDS = 0.4              # interim captions: wait for this much new audio before asking again
-_PARTIAL_MAX_SECONDS = 30.0                 # ... and stop re-sending an utterance longer than this (the final still runs)
-_PARTIAL_MAX_FAILURES = 3                   # ... and give up on captions for this utterance after this many failures in a row
+_HTTP_OK = 200
+_REALTIME_RATE = 24000  # the realtime API takes PCM16 @ 24 kHz
+_MAX_UTTERANCE_BYTES = 16000 * 2 * 120  # batch buffer cap: 2 minutes @ 16 kHz
+_PARTIAL_MIN_NEW_SECONDS = 0.4  # interim captions: wait for this much new audio before asking again
+_PARTIAL_MAX_SECONDS = 30.0  # ... and stop re-sending an utterance longer than this (the final still runs)
+_PARTIAL_MAX_FAILURES = 3  # ... and give up on captions for this utterance after this many failures in a row
 
 
 # ------------------------------------------------------------------ typed wire messages
 
+
 class _TranscriptionSettings(BaseModel):
     model: str
-    language: Optional[str] = None
+    language: str | None = None
 
 
 class _SessionSettings(BaseModel):
     input_audio_format: Literal["pcm16"] = "pcm16"
     input_audio_transcription: _TranscriptionSettings
-    turn_detection: None = None           # server VAD OFF: we commit explicitly
+    turn_detection: None = None  # server VAD OFF: we commit explicitly
 
 
 class _SessionUpdate(BaseModel):
@@ -68,40 +72,41 @@ class _AudioCommit(BaseModel):
 
 class _ErrorBody(BaseModel):
     model_config = ConfigDict(extra="allow")
-    message: Optional[str] = None
-    code: Optional[str] = None
+    message: str | None = None
+    code: str | None = None
 
 
 class _ServerEvent(BaseModel):
     model_config = ConfigDict(extra="allow")
     type: str
-    delta: Optional[str] = None
-    transcript: Optional[str] = None
-    error: Optional[_ErrorBody] = None
+    delta: str | None = None
+    transcript: str | None = None
+    error: _ErrorBody | None = None
 
 
 def _ws_url(api_base: str) -> str:
     base = api_base.rstrip("/")
     if base.startswith("https://"):
-        base = "wss://" + base[len("https://"):]
+        base = "wss://" + base[len("https://") :]
     elif base.startswith("http://"):
-        base = "ws://" + base[len("http://"):]
+        base = "ws://" + base[len("http://") :]
     return f"{base}/realtime?intent=transcription"
 
 
 # ------------------------------------------------------------------ realtime (streaming)
+
 
 class _RealtimeStream:
     """STTStream for one utterance over an open realtime WebSocket."""
 
     _END = object()
 
-    def __init__(self, ws, *, sample_rate: int, finish_timeout: float) -> None:
+    def __init__(self, ws: ClientConnection, *, sample_rate: int, finish_timeout: float) -> None:
         self._ws = ws
         self._sample_rate = sample_rate
         self._finish_timeout = finish_timeout
-        self._queue: "asyncio.Queue[object]" = asyncio.Queue()
-        self._final: "asyncio.Future[str]" = asyncio.get_running_loop().create_future()
+        self._queue: asyncio.Queue[object] = asyncio.Queue()
+        self._final: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self._text = ""
         self._pushed = False
         self._closed = False
@@ -128,7 +133,7 @@ class _RealtimeStream:
                         self._final.set_result("")
         except ConnectionClosed:
             pass
-        except Exception as exc:                      # reader must never raise unobserved
+        except Exception as exc:  # noqa: BLE001 - reader must never raise unobserved
             logger.warning("openai realtime stt reader failed: {}", exc)
         finally:
             if not self._final.done():
@@ -150,9 +155,9 @@ class _RealtimeStream:
         while True:
             item = await self._queue.get()
             if item is self._END:
-                self._queue.put_nowait(self._END)     # keep the iterator re-entrant
+                self._queue.put_nowait(self._END)  # keep the iterator re-entrant
                 return
-            yield item                                # type: ignore[misc]
+            yield item  # type: ignore[misc]
 
     async def finish(self) -> str:
         if self._closed or not self._pushed:
@@ -161,7 +166,7 @@ class _RealtimeStream:
         try:
             await self._ws.send(_AudioCommit().model_dump_json())
             return await asyncio.wait_for(asyncio.shield(self._final), self._finish_timeout)
-        except (asyncio.TimeoutError, ConnectionClosed):
+        except (TimeoutError, ConnectionClosed):
             logger.warning("openai realtime stt: no final transcript (timeout/closed)")
             return ""
         finally:
@@ -187,6 +192,7 @@ class OpenAIRealtimeSTT:
     One connection per utterance (simple and robust; a warm pool would save ~100-300 ms of
     connect latency and is a possible later optimisation).
     """
+
     name = "openai_realtime"
     supports_partials = True
 
@@ -205,7 +211,7 @@ class OpenAIRealtimeSTT:
         self._connect_timeout = connect_timeout
         self._finish_timeout = finish_timeout
 
-    async def open(self, *, sample_rate: int, language: Optional[str]) -> _RealtimeStream:
+    async def open(self, *, sample_rate: int, language: str | None) -> _RealtimeStream:
         try:
             ws = await connect(
                 self._url,
@@ -225,7 +231,8 @@ class OpenAIRealtimeSTT:
         update = _SessionUpdate(
             type="transcription_session.update",
             session=_SessionSettings(
-                input_audio_format="pcm16", input_audio_transcription=settings, turn_detection=None),
+                input_audio_format="pcm16", input_audio_transcription=settings, turn_detection=None
+            ),
         )
         await ws.send(update.model_dump_json(exclude_unset=True))
         return _RealtimeStream(ws, sample_rate=sample_rate, finish_timeout=self._finish_timeout)
@@ -236,13 +243,14 @@ class OpenAIRealtimeSTT:
 
 # ------------------------------------------------------------------ batch (one request)
 
+
 class _BatchResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
     text: str = ""
 
 
 class _BatchStream:
-    def __init__(self, provider: "OpenAIBatchSTT", sample_rate: int, language: Optional[str]) -> None:
+    def __init__(self, provider: OpenAIBatchSTT, sample_rate: int, language: str | None) -> None:
         self._p = provider
         self._rate = sample_rate
         self._language = language
@@ -311,19 +319,21 @@ class _BatchStream:
             logger.warning("openai batch stt request failed: {}", exc)
             # Raised (not ""): an empty transcript looks like silence and the user just sees "Listening..." forever.
             raise VoiceProviderError("the speech server could not be reached or timed out") from exc
-        if resp.status_code != 200:
+        if resp.status_code != _HTTP_OK:
             logger.warning("openai batch stt HTTP {}: {}", resp.status_code, resp.text[:200])
             raise VoiceProviderError(f"the speech server answered HTTP {resp.status_code}")
         try:
             text = _BatchResponse.model_validate_json(resp.content).text.strip()
         except ValidationError:
             return ""
-        if final:                                   # interim captions are not accounted (they would count audio twice)
+        if final:  # interim captions are not accounted (they would count audio twice)
             try:
                 payload = json.loads(resp.content)
             except ValueError:
                 payload = {}
-            self._p._after_request(audio_seconds=len(pcm) / 2 / self._rate, payload=payload if isinstance(payload, dict) else {})
+            self._p._after_request(
+                audio_seconds=len(pcm) / 2 / self._rate, payload=payload if isinstance(payload, dict) else {}
+            )
         return text
 
     async def aclose(self) -> None:
@@ -343,10 +353,10 @@ class OpenAIBatchSTT:
         model: str = "gpt-4o-transcribe",
         timeout: float = 20.0,
         partial_interval: float = 0.0,
-        client: Optional[httpx.AsyncClient] = None,
+        client: httpx.AsyncClient | None = None,
     ) -> None:
         self._partial_interval = max(0.0, partial_interval)
-        self.supports_partials = self._partial_interval > 0     # live captions by re-transcribing; off unless asked for
+        self.supports_partials = self._partial_interval > 0  # live captions by re-transcribing; off unless asked for
         self._api_key = api_key
         self._api_base = api_base.rstrip("/")
         self._model = model
@@ -354,10 +364,10 @@ class OpenAIBatchSTT:
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient()
 
-    def _after_request(self, *, audio_seconds: float, payload: dict) -> None:
+    def _after_request(self, *, audio_seconds: float, payload: dict[str, Any]) -> None:
         """Called after every successful transcription (subclasses account for cost here)."""
 
-    async def open(self, *, sample_rate: int, language: Optional[str]) -> _BatchStream:
+    async def open(self, *, sample_rate: int, language: str | None) -> _BatchStream:
         return _BatchStream(self, sample_rate, language)
 
     async def aclose(self) -> None:

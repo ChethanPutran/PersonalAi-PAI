@@ -5,10 +5,11 @@ planner's own metadata. NOT the planning context (conversation history, recalled
 private and not needed to understand or resume the plan. Parameters are stored like the ``tasks`` table already
 stores them (a step's parameters are what the user would be asked to approve).
 """
+
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pai.planning.models import Plan, TaskSpec
 
@@ -23,56 +24,84 @@ def _jsonable(value: Any) -> Any:
         return str(value)
 
 
-def spec_record(spec: TaskSpec) -> Dict[str, Any]:
+def spec_record(spec: TaskSpec) -> dict[str, Any]:
     """One planned step as a plain dict. Unlike ``TaskSpec.to_dict`` it keeps ``input`` and ``retryable``, which a
     step needs to be run again later; ``requires_confirmation`` is left out on purpose: the confirmation gate is
     decided at run time from the manifest and the user's grants, never from stored data."""
-    return _jsonable({
-        "id": spec.id,
-        "name": spec.name,
-        "input": spec.input,
-        "type": getattr(spec.type, "value", spec.type),
-        "capability": spec.capability,
-        "parameters": spec.parameters or {},
-        "depends_on": list(spec.depends_on or []),
-        "preferred_executor": spec.preferred_executor,
-        "preferred_device": spec.preferred_device,
-        "timeout": spec.timeout,
-        "retry_count": spec.retry_count,
-        "retryable": spec.retryable,
-        "metadata": spec.metadata or {},
-    })
+    record: dict[str, Any] = _jsonable(
+        {
+            "id": spec.id,
+            "name": spec.name,
+            "input": spec.input,
+            "type": getattr(spec.type, "value", spec.type),
+            "capability": spec.capability,
+            "parameters": spec.parameters or {},
+            "depends_on": list(spec.depends_on or []),
+            "preferred_executor": spec.preferred_executor,
+            "preferred_device": spec.preferred_device,
+            "timeout": spec.timeout,
+            "retry_count": spec.retry_count,
+            "retryable": spec.retryable,
+            "metadata": spec.metadata or {},
+        }
+    )
+    return record
 
 
-def spec_from_record(rec: Dict[str, Any]) -> TaskSpec:
+def spec_from_record(rec: dict[str, Any]) -> TaskSpec:
     """Inverse of ``spec_record``. ``requires_confirmation`` stays False (see above)."""
     return TaskSpec(
-        id=rec["id"], name=rec.get("name") or rec["id"], input=rec.get("input", ""), type=rec["type"],
-        capability=rec.get("capability"), parameters=dict(rec.get("parameters") or {}),
-        depends_on=list(rec.get("depends_on") or []), preferred_executor=rec.get("preferred_executor"),
-        preferred_device=rec.get("preferred_device"), timeout=rec.get("timeout", 10),
-        retry_count=int(rec.get("retry_count", 3)), retryable=rec.get("retryable", True),
+        id=rec["id"],
+        name=rec.get("name") or rec["id"],
+        input=rec.get("input", ""),
+        type=rec["type"],
+        capability=rec.get("capability"),
+        parameters=dict(rec.get("parameters") or {}),
+        depends_on=list(rec.get("depends_on") or []),
+        preferred_executor=rec.get("preferred_executor"),
+        preferred_device=rec.get("preferred_device"),
+        timeout=rec.get("timeout", 10),
+        retry_count=int(rec.get("retry_count", 3)),
+        retryable=rec.get("retryable", True),
         metadata=dict(rec.get("metadata") or {}),
     )
 
 
 def plan_row(
-    plan: Plan, *, goal_id: str, user_id: Optional[str], session_id: Optional[str],
-    stage: int = 1, parent_plan_id: Optional[str] = None, version: int = 1, kind: str = "initial",
-    status: str = "executing", request_id: Optional[str] = None, origin: Optional[str] = None,
-) -> Dict[str, Any]:
+    plan: Plan,
+    *,
+    goal_id: str,
+    user_id: str | None,
+    session_id: str | None,
+    stage: int = 1,
+    parent_plan_id: str | None = None,
+    version: int = 1,
+    kind: str = "initial",
+    status: str = "executing",
+    request_id: str | None = None,
+    origin: str | None = None,
+) -> dict[str, Any]:
     """The column values for a new ``plans`` row. ``request_id`` is the run that executes it (it differs from
     ``goal_id`` for a resumed plan, whose attempts are filed under its own request id) and is kept in ``extra``."""
-    tasks: List[Dict[str, Any]] = [spec_record(t) for t in plan.tasks]
-    extra: Dict[str, Any] = _jsonable(plan.metadata or {})
+    tasks: list[dict[str, Any]] = [spec_record(t) for t in plan.tasks]
+    extra: dict[str, Any] = _jsonable(plan.metadata or {})
     if request_id:
         extra["request_id"] = request_id
     if origin:
-        extra["origin"] = origin             # who asked (user_direct, voice, agent_autonomous...): auto-resume reads it
+        extra["origin"] = origin  # who asked (user_direct, voice, agent_autonomous...): auto-resume reads it
     if len(json.dumps(tasks)) > MAX_TASKS_JSON_BYTES:
-        tasks, extra = [], {**extra, "tasks_truncated": True}      # too big to keep: it cannot be resumed
+        tasks, extra = [], {**extra, "tasks_truncated": True}  # too big to keep: it cannot be resumed
     return {
-        "id": plan.id, "goal_id": goal_id, "user_id": user_id, "session_id": session_id,
-        "parent_plan_id": parent_plan_id, "version": version, "stage": stage, "kind": kind,
-        "status": status, "goal": (plan.goal or "")[:4000], "tasks": tasks, "extra": extra,
+        "id": plan.id,
+        "goal_id": goal_id,
+        "user_id": user_id,
+        "session_id": session_id,
+        "parent_plan_id": parent_plan_id,
+        "version": version,
+        "stage": stage,
+        "kind": kind,
+        "status": status,
+        "goal": (plan.goal or "")[:4000],
+        "tasks": tasks,
+        "extra": extra,
     }

@@ -3,16 +3,18 @@
 Downloads are restricted to fixed, well-known HTTPS locations and written atomically, so a
 failed or interrupted download never leaves a half-written model that later "loads".
 """
+
 from __future__ import annotations
 
 import os
 import re
-import shutil
 import tempfile
 import threading
 import zipfile
+from collections.abc import Callable
 from concurrent.futures import Future
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 import httpx
@@ -20,17 +22,17 @@ from loguru import logger
 
 from pai.voice.providers.errors import VoiceConfigurationError, VoiceModelPending
 
-_NAME = re.compile(r"^[A-Za-z0-9._-]{3,80}$")           # a model *name*, never a path
+_NAME = re.compile(r"^[A-Za-z0-9._-]{3,80}$")  # a model *name*, never a path
 VOSK_URL = "https://alphacephei.com/vosk/models/{name}.zip"
 PIPER_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/{lang}/{locale}/{speaker}/{quality}/{name}{ext}"
 _ALLOWED_HOSTS = {"alphacephei.com", "huggingface.co"}
 
 
-_jobs: dict[str, Future] = {}
+_jobs: dict[str, Future[Any]] = {}
 _jobs_lock = threading.Lock()
 
 
-def _background(key: str, models_dir: str, fn, what: str) -> Future:
+def _background(key: str, models_dir: str, fn: Callable[[], object], what: str) -> Future[Any]:
     """Run a model download on a daemon thread (one per ``key``), so server start-up never waits for it.
     Returns the running job's Future; a second request for the same model joins the first."""
     with _jobs_lock:
@@ -38,7 +40,7 @@ def _background(key: str, models_dir: str, fn, what: str) -> Future:
         if job is not None and not job.done():
             return job
         if not any(not j.done() for j in _jobs.values()):
-            _remove_stale_parts(models_dir)          # leftovers of downloads a restart killed (none is running now)
+            _remove_stale_parts(models_dir)  # leftovers of downloads a restart killed (none is running now)
         job = _jobs[key] = Future()
 
     def run() -> None:
@@ -47,7 +49,7 @@ def _background(key: str, models_dir: str, fn, what: str) -> Future:
             fn()
             logger.info("Downloaded {}", what)
             job.set_result(True)
-        except BaseException as exc:                 # noqa: BLE001 - reported through the future, never raised here
+        except BaseException as exc:  # noqa: BLE001 - reported through the future, never raised here
             logger.warning("Download of {} failed: {}", what, exc)
             job.set_exception(exc)
 
@@ -93,9 +95,12 @@ def ensure_vosk_model(models_dir: str, name: str, *, download: bool) -> Path:
     if not download:
         raise VoiceConfigurationError(
             f"Vosk model '{name}' not found in {models_dir}. Download it from "
-            f"{VOSK_URL.format(name=name)} and unzip it there, or set voice.auto_download_models: true.")
+            f"{VOSK_URL.format(name=name)} and unzip it there, or set voice.auto_download_models: true."
+        )
     job = _background(f"vosk:{name}", models_dir, lambda: _fetch_vosk(models_dir, name), f"Vosk model {name}")
-    raise VoiceModelPending(f"Vosk model '{name}' is downloading in the background; voice will start when it is ready", job)
+    raise VoiceModelPending(
+        f"Vosk model '{name}' is downloading in the background; voice will start when it is ready", job
+    )
 
 
 def _fetch_vosk(models_dir: str, name: str) -> None:
@@ -105,7 +110,7 @@ def _fetch_vosk(models_dir: str, name: str) -> None:
     try:
         root = Path(models_dir).resolve()
         with zipfile.ZipFile(zip_path) as z:
-            for member in z.namelist():                          # zip-slip guard
+            for member in z.namelist():  # zip-slip guard
                 if not (root / member).resolve().is_relative_to(root):
                     raise VoiceConfigurationError("model archive has unsafe paths")
             z.extractall(root)
@@ -126,17 +131,26 @@ def ensure_piper_voice(models_dir: str, name: str, *, download: bool) -> Path:
         raise VoiceConfigurationError(
             f"Piper voice '{name}' not found in {models_dir}"
             + ("" if m else " (expected a name like en_US-lessac-medium)")
-            + ". Get it from https://huggingface.co/rhasspy/piper-voices or set voice.auto_download_models: true.")
+            + ". Get it from https://huggingface.co/rhasspy/piper-voices or set voice.auto_download_models: true."
+        )
     lang, country, speaker, quality = m.groups()
     from pai.config.models.voice_catalog import COMMUNITY_PIPER
+
     community = COMMUNITY_PIPER.get(name)
+
     def fetch() -> None:
-        for ext in (".onnx.json", ".onnx"):               # the .onnx last: its presence marks a finished download
+        for ext in (".onnx.json", ".onnx"):  # the .onnx last: its presence marks a finished download
             if community:
                 _download(community[1].format(ext=ext), Path(models_dir) / f"{name}{ext}")
                 continue
-            _download(PIPER_URL.format(lang=lang, locale=f"{lang}_{country}", speaker=speaker,
-                                       quality=quality, name=name, ext=ext), Path(models_dir) / f"{name}{ext}")
+            _download(
+                PIPER_URL.format(
+                    lang=lang, locale=f"{lang}_{country}", speaker=speaker, quality=quality, name=name, ext=ext
+                ),
+                Path(models_dir) / f"{name}{ext}",
+            )
 
     job = _background(f"piper:{name}", models_dir, fetch, f"Piper voice {name}")
-    raise VoiceModelPending(f"Piper voice '{name}' is downloading in the background; voice will start when it is ready", job)
+    raise VoiceModelPending(
+        f"Piper voice '{name}' is downloading in the background; voice will start when it is ready", job
+    )

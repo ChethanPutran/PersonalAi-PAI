@@ -1,35 +1,37 @@
-
-from fastapi import FastAPI
-from pai.app_context import PAIAppContext
-from pai.observability import TraceStore, Tracer, set_tracer
-from pai.observability.tracer import configure_repeat_warning, get_tracer
-from pai.observability.sensitive import configure_result_capture
-from pai.app_context import PAIAppContext
-from pai.config.app import Config
-from loguru import logger
+"""FastAPI lifespan: starts the application context and tracing at boot and shuts everything down in order."""
 
 import asyncio
 import contextlib
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
-from pai.observability.logging import shutdown_logging
+from fastapi import FastAPI
+from loguru import logger
+
+from pai.app_context import PAIAppContext
+from pai.config.app import Config
+from pai.observability import Tracer, TraceStore, set_tracer
 from pai.observability import frames as frame_trace
+from pai.observability.logging import shutdown_logging
 from pai.observability.resources import ResourceMonitor
+from pai.observability.sensitive import configure_result_capture
+from pai.observability.tracer import configure_repeat_warning, get_tracer
 from pai.server.shutdown import ShutdownReport, leftover_task_names, run_step
 
 
-def create_lifespan(config: Config, context: PAIAppContext):
+def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     """Application lifespan manager."""
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.context = context
 
         # ── 1. Tracing ──
-        previous_tracer = get_tracer()            # put back at shutdown: a stopped store must not keep collecting
+        previous_tracer = get_tracer()  # put back at shutdown: a stopped store must not keep collecting
         store = TraceStore(persist_dir=config.tracing.persist_dir, retention_days=config.tracing.retention_days)
-        frame_trace.configure(max_frames=config.tracing.max_frames_per_request,
-                              stream_sample_every=config.tracing.stream_sample_every)
+        frame_trace.configure(
+            max_frames=config.tracing.max_frames_per_request, stream_sample_every=config.tracing.stream_sample_every
+        )
         configure_result_capture(config.tracing.tool_results, environment=config.app.environment)
         configure_repeat_warning(config.tracing.warn_repeated_min_bytes)
         await store.start()
@@ -54,7 +56,6 @@ def create_lifespan(config: Config, context: PAIAppContext):
         # to subscribe during its own `_on_initialize()` has a live bus.
         await context.orchestrator._event_bus.start()
 
-
         # ── 4. Status bridges ──
         #
         # Register BEFORE the orchestrator initializes so any events
@@ -63,6 +64,7 @@ def create_lifespan(config: Config, context: PAIAppContext):
         # moving a publish into an init hook later shouldn't quietly
         # drop events because the bus subscriber list was still empty.
         from pai.orchestration.status_bridge import StatusBridge
+
         bridge = StatusBridge(
             event_bus=context.orchestrator._event_bus,
             device_manager=context.orchestrator.device_manager,
@@ -74,6 +76,7 @@ def create_lifespan(config: Config, context: PAIAppContext):
         # no task event is missed; JetStream falls back to memory if the broker is unreachable.
         from pai.event_bus.task_log import build_task_event_log
         from pai.orchestration.task_event_publisher import TaskEventPublisher
+
         servers = list(config.event_bus.nats.servers or [config.event_bus.nats.url])
         context.task_events = await build_task_event_log(config.task_events, servers)
         task_publisher = TaskEventPublisher(event_bus=context.orchestrator._event_bus, log=context.task_events)
@@ -81,7 +84,6 @@ def create_lifespan(config: Config, context: PAIAppContext):
         app.state.task_event_publisher = task_publisher
         logger.info("EventBus started")
 
-            
         # ── 6. Orchestrator final flag ──
         await context.orchestrator.initialize()
         if context.agents is not None:
@@ -97,21 +99,21 @@ def create_lifespan(config: Config, context: PAIAppContext):
         if getattr(context, "terminal", None) is not None:
             await context.terminal.start()
         if getattr(context, "managed_servers", None) is not None:
-            await context.managed_servers.initialize()     # reconciles containers with the records, starts the idle timer
+            await context.managed_servers.initialize()  # reconciles containers with the records, starts the idle timer
         if getattr(context, "admin", None) is not None:
-            await context.admin.start_history()        # persistent task/DAG event + DAG run history
-
+            await context.admin.start_history()  # persistent task/DAG event + DAG run history
 
         logger.info(
-            "Startup complete: {} plugins, {} devices, {} executors, "
-            "{} routes",
+            "Startup complete: {} plugins, {} devices, {} executors, {} routes",
             len(context.orchestrator.plugin_manager.get_catalog()),
             len(await context.orchestrator.device_manager.registry.all()),
             len(context.orchestrator.executor_manager.names()),
             len([r for r in app.routes if hasattr(r, "methods")]),
         )
         logger.info(
-            "API server running on {}:{}", config.api.host, config.api.port,
+            "API server running on {}:{}",
+            config.api.host,
+            config.api.port,
         )
         logger.info("Tracing enabled → {}", config.tracing.persist_dir)
 
@@ -136,8 +138,6 @@ def create_lifespan(config: Config, context: PAIAppContext):
         # await embedded_agent.start()
         # app.state.embedded_agent = embedded_agent
 
-
-
         yield
 
         # ── Shutdown ──
@@ -154,14 +154,16 @@ def create_lifespan(config: Config, context: PAIAppContext):
         #    orchestrator (to persist the interrupted turn), so it goes before it.
         if context.voice is not None:
             await run_step(report, "voice", context.voice.aclose, timeout=5.0)
-        if getattr(context, "admin", None) is not None:       # background admin runs (demo DAGs, goals)
+        if getattr(context, "admin", None) is not None:  # background admin runs (demo DAGs, goals)
             await run_step(report, "admin", context.admin.aclose, timeout=5.0)
 
         # Agents act through the orchestrator, so they stop before it does.
         if getattr(context, "terminal", None) is not None:
             await run_step(report, "terminal", context.terminal.shutdown, timeout=5.0)
         if getattr(context, "channels", None) is not None:
-            await run_step(report, "channels", context.channels.shutdown, timeout=5.0)    # tells viewers, stops devices reading
+            await run_step(
+                report, "channels", context.channels.shutdown, timeout=5.0
+            )  # tells viewers, stops devices reading
         if getattr(context, "transfers", None) is not None:
             await run_step(report, "transfers", context.transfers.shutdown, timeout=5.0)
         uploads = getattr(getattr(context.orchestrator, "documents", None), "uploads", None)
@@ -203,7 +205,7 @@ def create_lifespan(config: Config, context: PAIAppContext):
         # 4. Things the managers were using.
         await run_step(report, "app_session", context.session.close, timeout=2.0)
         await run_step(report, "trace_store", store.stop, timeout=3.0)
-        set_tracer(previous_tracer)               # without this every later span in the process piled up in a stopped store
+        set_tracer(previous_tracer)  # without this every later span in the process piled up in a stopped store
         await run_step(report, "database", context.database.close, timeout=5.0)
         context._task_event_subscription = None
 
@@ -222,4 +224,3 @@ def create_lifespan(config: Config, context: PAIAppContext):
         shutdown_logging()
 
     return lifespan
-

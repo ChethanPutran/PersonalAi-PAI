@@ -1,13 +1,16 @@
-from datetime import datetime, timezone
-from typing import Any, Dict
+"""Small helpers shared by the device registry and manager: status normalisation and trace summaries."""
+
+from datetime import UTC, datetime
+from typing import Any
 
 from pai.devices.models import DeviceStatus
 
+
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
-def _normalize_status(raw) -> DeviceStatus:
+def _normalize_status(raw: object) -> DeviceStatus:
     """
     Coerce anything status-like to a valid `DeviceStatus` value string.
 
@@ -33,7 +36,7 @@ def _normalize_status(raw) -> DeviceStatus:
     return DeviceStatus(s)
 
 
-def _device_summary(device, *, connected: bool = False) -> Dict[str, Any]:
+def _device_summary(device: object, *, connected: bool = False) -> dict[str, Any]:
     """
     Compact, serializable view of a DeviceInfo for trace attributes.
 
@@ -43,14 +46,14 @@ def _device_summary(device, *, connected: bool = False) -> Dict[str, Any]:
     """
     last_seen = getattr(device, "last_seen", None)
     return {
-        "id":           getattr(device, "id", None),
-        "name":         getattr(device, "name", "") or "",
-        "type":         getattr(device, "device_type", "unknown"),
-        "platform":     getattr(device, "platform", "unknown"),
+        "id": getattr(device, "id", None),
+        "name": getattr(device, "name", "") or "",
+        "type": getattr(device, "device_type", "unknown"),
+        "platform": getattr(device, "platform", "unknown"),
         "architecture": getattr(device, "architecture", ""),
-        "status":       _normalize_status(getattr(device, "status", None)),
-        "user_id":      getattr(device, "user_id", None),
-        "connected":    connected,
-        "last_seen":    last_seen.isoformat() if last_seen else None,
+        "status": _normalize_status(getattr(device, "status", None)),
+        "user_id": getattr(device, "user_id", None),
+        "connected": connected,
+        "last_seen": last_seen.isoformat() if last_seen else None,
         "capabilities": list(getattr(device, "capabilities", []) or []),
     }

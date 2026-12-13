@@ -16,10 +16,12 @@ Checks (``path`` is a JSON pointer into the result, default ``""`` = the whole r
 | one_of      | the value equals one of ``values``                     | ``values``   |
 | contains    | the value is text containing ``text``                  | ``text``     |
 """
+
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any
 
 POSTCONDITION_TYPES = ("not_empty", "has_field", "min_items", "one_of", "contains")
 MAX_MESSAGE = 300
@@ -29,7 +31,7 @@ _MISSING = object()
 @dataclass(frozen=True)
 class VerificationResult:
     ok: bool
-    failures: List[str] = field(default_factory=list)
+    failures: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         return "; ".join(self.failures)[:1000]
@@ -60,11 +62,14 @@ def lookup(output: Any, path: str) -> Any:
 
 
 def _empty(value: Any) -> bool:
-    return value is None or (isinstance(value, (str, list, dict, tuple, set)) and len(value) == 0) \
+    return (
+        value is None
+        or (isinstance(value, (str, list, dict, tuple, set)) and len(value) == 0)
         or (isinstance(value, str) and not value.strip())
+    )
 
 
-def _check(pc: Dict[str, Any], output: Any) -> Tuple[bool, str]:
+def _check(pc: dict[str, Any], output: Any) -> tuple[bool, str]:
     kind, path = pc.get("type"), pc.get("path") or ""
     where = f"result{path}" if path else "the result"
     value = lookup(output, path)
@@ -74,25 +79,26 @@ def _check(pc: Dict[str, Any], output: Any) -> Tuple[bool, str]:
         return value is not _MISSING and not _empty(value), f"{where} is empty"
     if kind == "min_items":
         n = int(pc.get("n", 1))
-        return (value is not _MISSING and isinstance(value, list) and len(value) >= n,
-                f"{where} should have at least {n} item(s)")
+        return (
+            value is not _MISSING and isinstance(value, list) and len(value) >= n,
+            f"{where} should have at least {n} item(s)",
+        )
     if kind == "one_of":
         values = list(pc.get("values") or [])
         return value is not _MISSING and value in values, f"{where} should be one of {values}"
     if kind == "contains":
         text = str(pc.get("text", ""))
-        return (value is not _MISSING and isinstance(value, str) and text in value,
-                f"{where} should contain {text!r}")
-    return False, f"unknown check {kind!r}"          # a manifest the schema let through: fail closed, say so
+        return (value is not _MISSING and isinstance(value, str) and text in value, f"{where} should contain {text!r}")
+    return False, f"unknown check {kind!r}"  # a manifest the schema let through: fail closed, say so
 
 
-def verify_output(postconditions: Iterable[Dict[str, Any]] | None, output: Any) -> VerificationResult:
+def verify_output(postconditions: Iterable[dict[str, Any]] | None, output: Any) -> VerificationResult:
     """Run every declared check on ``output``; the failures are plain sentences (the manifest's own ``message`` wins)."""
-    failures: List[str] = []
+    failures: list[str] = []
     for pc in postconditions or []:
         try:
             ok, why = _check(pc, output)
-        except Exception as exc:                      # a malformed check must not crash the task: it fails the check
+        except Exception as exc:  # noqa: BLE001 - a malformed check must not crash the task: it fails the check
             ok, why = False, f"check {pc.get('type')!r} could not run ({type(exc).__name__})"
         if not ok:
             failures.append(str(pc.get("message") or why)[:MAX_MESSAGE])

@@ -1,9 +1,10 @@
 """One finished attempt of a runtime task as the values of a ``task_attempts`` row (pure; no I/O)."""
+
 from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Dict, Optional
+from typing import Any
 
 from pai.tasks.failure import FailureAnalysis
 from pai.tasks.models import Task, TaskResult
@@ -25,7 +26,7 @@ def _planned(task: Task) -> bool:
     return ":" in key and not key.startswith("schedule:")
 
 
-def _split(task: Task) -> tuple[Optional[str], int]:
+def _split(task: Task) -> tuple[str | None, int]:
     """(planned step id, stage) from the idempotency key ``<request_id>:[s<N>:]<spec id>``."""
     key = task.idempotency_key or ""
     if not _planned(task):
@@ -37,13 +38,14 @@ def _split(task: Task) -> tuple[Optional[str], int]:
     return rest, 1
 
 
-def request_id_of(task: Task) -> Optional[str]:
+def request_id_of(task: Task) -> str | None:
     key = task.idempotency_key or ""
     return key.split(":", 1)[0] if _planned(task) else None
 
 
-def attempt_values(task: Task, result: Optional[TaskResult], status: str,
-                   analysis: Optional[FailureAnalysis] = None) -> Optional[Dict[str, Any]]:
+def attempt_values(
+    task: Task, result: TaskResult | None, status: str, analysis: FailureAnalysis | None = None
+) -> dict[str, Any] | None:
     """Column values for one finished attempt, or None when the task has no request id to hang it on (a task that
     did not come from a plan, e.g. created directly through the API)."""
     request_id = request_id_of(task)
@@ -55,12 +57,22 @@ def attempt_values(task: Task, result: Optional[TaskResult], status: str,
     digest = hashlib.sha256(encoded.encode()).hexdigest() if output is not None else None
     too_big = len(encoded.encode()) > MAX_OUTPUT_BYTES
     return {
-        "task_id": task.id, "request_id": request_id, "spec_id": spec_id, "stage": stage, "user_id": task.user_id,
-        "capability": task.capability, "attempt": task.retry_count + task.recovery_count, "status": status,
+        "task_id": task.id,
+        "request_id": request_id,
+        "spec_id": spec_id,
+        "stage": stage,
+        "user_id": task.user_id,
+        "capability": task.capability,
+        "attempt": task.retry_count + task.recovery_count,
+        "status": status,
         "failure_class": analysis.failure_class.value if analysis else None,
         "may_have_run": bool(analysis and analysis.may_have_run),
         "error": (task.error or (result.error if result else None) or None) if status == "failed" else None,
-        "executor_id": task.executor_id, "device_id": task.device_id,
-        "output": None if too_big else output, "output_hash": digest, "output_bytes": len(encoded.encode()),
-        "output_truncated": too_big, "started_at": task.started_at,
+        "executor_id": task.executor_id,
+        "device_id": task.device_id,
+        "output": None if too_big else output,
+        "output_hash": digest,
+        "output_bytes": len(encoded.encode()),
+        "output_truncated": too_big,
+        "started_at": task.started_at,
     }

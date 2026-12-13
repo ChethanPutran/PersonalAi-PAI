@@ -8,12 +8,13 @@ Settings page and the app). It reaches the model as ONE bounded block of DATA (s
   clipped, and rendered inside a data boundary the prompt tells the model never to obey;
 * it can only change style and relevance: tool use still goes through authorization and confirmation.
 """
+
 from __future__ import annotations
 
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
@@ -30,6 +31,7 @@ _WS = re.compile(r"\s+")
 MAX_ITEMS, MAX_ITEM_CHARS = 30, 60
 MAX_ABOUT, MAX_NAME, MAX_OCCUPATION = 1000, 60, 80
 BLOCK_MAX_CHARS = 1400
+_MAX_CACHED_PROFILES = 2000
 
 
 def clean(text: Any, limit: int) -> str:
@@ -38,8 +40,8 @@ def clean(text: Any, limit: int) -> str:
     return _WS.sub(" ", s).strip()[:limit]
 
 
-def _clean_list(values: Any) -> List[str]:
-    out: List[str] = []
+def _clean_list(values: Any) -> list[str]:
+    out: list[str] = []
     seen = set()
     for v in values or []:
         item = clean(v, MAX_ITEM_CHARS)
@@ -54,15 +56,16 @@ def _clean_list(values: Any) -> List[str]:
 
 class Personalization(BaseModel):
     """Everything optional; GET returns all fields with these defaults."""
+
     model_config = ConfigDict(extra="forbid")
 
     preferred_name: str = Field(default="", max_length=MAX_NAME * 2)
     about: str = Field(default="", max_length=MAX_ABOUT * 2)
     occupation: str = Field(default="", max_length=MAX_OCCUPATION * 2)
-    likes: List[str] = Field(default_factory=list, max_length=100)
-    dislikes: List[str] = Field(default_factory=list, max_length=100)
-    interests: List[str] = Field(default_factory=list, max_length=100)
-    hobbies: List[str] = Field(default_factory=list, max_length=100)
+    likes: list[str] = Field(default_factory=list, max_length=100)
+    dislikes: list[str] = Field(default_factory=list, max_length=100)
+    interests: list[str] = Field(default_factory=list, max_length=100)
+    hobbies: list[str] = Field(default_factory=list, max_length=100)
     tone: Tone = "friendly"
     detail: Detail = "balanced"
 
@@ -83,32 +86,52 @@ class Personalization(BaseModel):
 
     @field_validator("likes", "dislikes", "interests", "hobbies")
     @classmethod
-    def _lists(cls, v: List[str]) -> List[str]:
+    def _lists(cls, v: list[str]) -> list[str]:
         return _clean_list(v)
 
     def is_empty(self) -> bool:
-        return not (self.preferred_name or self.about or self.occupation or self.likes or self.dislikes
-                    or self.interests or self.hobbies) and self.tone == "friendly" and self.detail == "balanced"
+        return (
+            not (
+                self.preferred_name
+                or self.about
+                or self.occupation
+                or self.likes
+                or self.dislikes
+                or self.interests
+                or self.hobbies
+            )
+            and self.tone == "friendly"
+            and self.detail == "balanced"
+        )
 
 
-_TONE_WORDS = {"friendly": "warm and friendly", "casual": "relaxed and casual", "formal": "polished and formal",
-               "concise": "straight to the point"}
+_TONE_WORDS = {
+    "friendly": "warm and friendly",
+    "casual": "relaxed and casual",
+    "formal": "polished and formal",
+    "concise": "straight to the point",
+}
 _DETAIL_WORDS = {"brief": "Keep replies short.", "balanced": "", "detailed": "Give thorough, detailed answers."}
 
 
-def profile_block(p: Personalization, *, display_name: Optional[str] = None, timezone: Optional[str] = None,
-                  locale: Optional[str] = None) -> str:
+def profile_block(
+    p: Personalization, *, display_name: str | None = None, timezone: str | None = None, locale: str | None = None
+) -> str:
     """The data block put in the prompt ("" when the user told us nothing)."""
     name = p.preferred_name or clean(display_name, MAX_NAME)
-    lines: List[str] = []
+    lines: list[str] = []
     if name:
         lines.append(f"Name to use: {name}")
     if p.occupation:
         lines.append(f"Occupation: {p.occupation}")
     if p.about:
         lines.append(f"About them: {p.about}")
-    for label, items in (("Likes", p.likes), ("Dislikes", p.dislikes), ("Interests", p.interests),
-                         ("Hobbies", p.hobbies)):
+    for label, items in (
+        ("Likes", p.likes),
+        ("Dislikes", p.dislikes),
+        ("Interests", p.interests),
+        ("Hobbies", p.hobbies),
+    ):
         if items:
             lines.append(f"{label}: " + ", ".join(items))
     if timezone:
@@ -126,15 +149,16 @@ def profile_block(p: Personalization, *, display_name: Optional[str] = None, tim
 @dataclass
 class UserProfile:
     user_id: str
-    display_name: Optional[str] = None
-    timezone: Optional[str] = None
-    locale: Optional[str] = None
+    display_name: str | None = None
+    timezone: str | None = None
+    locale: str | None = None
     personalization: Personalization = field(default_factory=Personalization)
 
     @property
     def block(self) -> str:
-        return profile_block(self.personalization, display_name=self.display_name,
-                             timezone=self.timezone, locale=self.locale)
+        return profile_block(
+            self.personalization, display_name=self.display_name, timezone=self.timezone, locale=self.locale
+        )
 
 
 class UserProfileService:
@@ -144,9 +168,9 @@ class UserProfileService:
     def __init__(self, session_factory: Any, *, ttl_seconds: float = 60.0) -> None:
         self._sessions = session_factory
         self._ttl = ttl_seconds
-        self._cache: Dict[str, tuple[float, UserProfile]] = {}
+        self._cache: dict[str, tuple[float, UserProfile]] = {}
 
-    def invalidate(self, user_id: Optional[str] = None) -> None:
+    def invalidate(self, user_id: str | None = None) -> None:
         if user_id is None:
             self._cache.clear()
         else:
@@ -163,9 +187,13 @@ class UserProfileService:
                 user = (await session.execute(select(UserModel).where(UserModel.id == user_id))).scalar_one_or_none()
             if user is not None:
                 profile = UserProfile(
-                    user_id=user_id, display_name=user.display_name, timezone=user.timezone, locale=user.locale,
-                    personalization=load_personalization(user.personalization))
-        if len(self._cache) > 2000:                         # bounded: never grow without limit
+                    user_id=user_id,
+                    display_name=user.display_name,
+                    timezone=user.timezone,
+                    locale=user.locale,
+                    personalization=load_personalization(user.personalization),
+                )
+        if len(self._cache) > _MAX_CACHED_PROFILES:  # bounded: never grow without limit
             self._cache.clear()
         self._cache[user_id] = (now, profile)
         return profile
@@ -177,5 +205,5 @@ def load_personalization(raw: Any) -> Personalization:
         return Personalization()
     try:
         return Personalization(**{k: v for k, v in raw.items() if k in Personalization.model_fields})
-    except Exception:
+    except Exception:  # noqa: BLE001 - stored data may be any shape; the documented fallback is an empty profile
         return Personalization()

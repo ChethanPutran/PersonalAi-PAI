@@ -1,5 +1,8 @@
+"""TaskTracker: remembers spawned background tasks so shutdown can wait for or cancel them."""
+
 import asyncio
-from typing import Awaitable, Dict, Set, TypeVar
+from collections.abc import Awaitable
+from typing import Any, TypeVar
 
 from loguru import logger
 
@@ -17,15 +20,15 @@ class TaskTracker:
     """
 
     def __init__(self) -> None:
-        self._tasks: Dict[asyncio.Task, str] = {}
+        self._tasks: dict[asyncio.Task[Any], str] = {}
 
-    def spawn(self, coro: Awaitable[T], *, name: str = "") -> asyncio.Task:
+    def spawn(self, coro: Awaitable[T], *, name: str = "") -> asyncio.Task[Any]:
         task = asyncio.create_task(coro, name=name or None)
         self._tasks[task] = name
         task.add_done_callback(self._forget)
         return task
 
-    def _forget(self, task: asyncio.Task) -> None:
+    def _forget(self, task: asyncio.Task[Any]) -> None:
         self._tasks.pop(task, None)
 
     def __len__(self) -> int:
@@ -41,7 +44,7 @@ class TaskTracker:
         # Phase 1 — give them a chance to finish on their own.
         # This is what avoids the cyclic-cancel scenario in the common
         # case: no cancel = no awaiter walk.
-        done, pending = await asyncio.wait(tasks, timeout=timeout)
+        _done, pending = await asyncio.wait(tasks, timeout=timeout)
 
         # Phase 2 — cancel whatever remains, one at a time so a
         # RecursionError in one task's awaiter chain doesn't abort the rest.
@@ -59,7 +62,7 @@ class TaskTracker:
                     asyncio.gather(task, return_exceptions=True),
                     timeout=2.0,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.warning(
                     "TaskTracker: {!r} did not exit after cancel",
                     self._tasks.get(task, task.get_name()),

@@ -7,19 +7,21 @@ build typed task-to-task references on the same classification.
 
 Stdlib only, never raises.
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
 from dataclasses import asdict, dataclass
 from enum import StrEnum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 #: Shape a plugin returns for a file it produced; the device agent turns it into a handle in a later phase.
 FILE_KEY = "_pai_file"
 #: Outputs larger than this are described by size only (no hash): hashing must not slow a task down.
 HASH_LIMIT_BYTES = 4 * 1024 * 1024
 MAX_KEYS = 20
+SHA256_HEX_LENGTH = 64
 
 
 class ValueKind(StrEnum):
@@ -29,7 +31,7 @@ class ValueKind(StrEnum):
     BOOLEAN = "boolean"
     LIST = "list"
     FILE = "file"
-    BINARY = "binary"   # raw bytes returned inline
+    BINARY = "binary"  # raw bytes returned inline
     NONE = "none"
 
 
@@ -37,20 +39,20 @@ class ValueKind(StrEnum):
 class OutputDescriptor:
     kind: ValueKind
     size_bytes: int = 0
-    sha256: Optional[str] = None        # None: empty, too large to hash, or the capability's output is sensitive
-    media_type: Optional[str] = None
-    name: Optional[str] = None          # files: base name only, never a path
-    item_count: Optional[int] = None    # lists
-    keys: Optional[List[str]] = None    # json objects: top-level key names (not values), bounded
-    sensitive: bool = False             # capability output is declared sensitive: only the kind is reported
+    sha256: str | None = None  # None: empty, too large to hash, or the capability's output is sensitive
+    media_type: str | None = None
+    name: str | None = None  # files: base name only, never a path
+    item_count: int | None = None  # lists
+    keys: list[str] | None = None  # json objects: top-level key names (not values), bounded
+    sensitive: bool = False  # capability output is declared sensitive: only the kind is reported
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["kind"] = self.kind.value
         return {k: v for k, v in d.items() if v not in (None, False)}
 
 
-def _digest(data: bytes) -> Optional[str]:
+def _digest(data: bytes) -> str | None:
     if not data or len(data) > HASH_LIMIT_BYTES:
         return None
     return hashlib.sha256(data).hexdigest()
@@ -60,7 +62,7 @@ def _json_bytes(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, default=str, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-def _base_name(value: Any) -> Optional[str]:
+def _base_name(value: Any) -> str | None:
     if not isinstance(value, str) or not value:
         return None
     return value.replace("\\", "/").rsplit("/", 1)[-1][:255] or None
@@ -70,17 +72,17 @@ def describe_output(output: Any, *, sensitive: bool = False) -> OutputDescriptor
     """Describe `output`. With `sensitive=True` (the capability declares its output private) only the kind is given."""
     try:
         return _describe(output, sensitive)
-    except Exception:                                    # a description must never break a task or a trace
+    except Exception:  # noqa: BLE001 - a description must never break a task or a trace
         return OutputDescriptor(kind=ValueKind.JSON, sensitive=sensitive)
 
 
 def _describe(output: Any, sensitive: bool) -> OutputDescriptor:
     if output is None:
         return OutputDescriptor(kind=ValueKind.NONE)
-    if hasattr(output, "model_dump"):                    # pydantic models are structured data
+    if hasattr(output, "model_dump"):  # pydantic models are structured data
         output = output.model_dump(mode="json")
 
-    if isinstance(output, bool):                         # before int: bool is an int in Python
+    if isinstance(output, bool):  # before int: bool is an int in Python
         kind, data, extra = ValueKind.BOOLEAN, b"", {}
     elif isinstance(output, (int, float)):
         kind, data, extra = ValueKind.NUMBER, b"", {}
@@ -91,12 +93,16 @@ def _describe(output: Any, sensitive: bool) -> OutputDescriptor:
     elif isinstance(output, dict) and isinstance(output.get(FILE_KEY), dict):
         f = output[FILE_KEY]
         size = f.get("size_bytes") if isinstance(f.get("size_bytes"), int) and f["size_bytes"] >= 0 else 0
-        sha = f.get("sha256") if isinstance(f.get("sha256"), str) and len(f["sha256"]) == 64 else None
+        sha = f.get("sha256") if isinstance(f.get("sha256"), str) and len(f["sha256"]) == SHA256_HEX_LENGTH else None
         if sensitive:
             return OutputDescriptor(kind=ValueKind.FILE, sensitive=True)
-        return OutputDescriptor(kind=ValueKind.FILE, size_bytes=size, sha256=sha,
-                                media_type=f.get("media_type") if isinstance(f.get("media_type"), str) else None,
-                                name=_base_name(f.get("name") or f.get("path")))
+        return OutputDescriptor(
+            kind=ValueKind.FILE,
+            size_bytes=size,
+            sha256=sha,
+            media_type=f.get("media_type") if isinstance(f.get("media_type"), str) else None,
+            name=_base_name(f.get("name") or f.get("path")),
+        )
     elif isinstance(output, (list, tuple)):
         data = _json_bytes(list(output))
         kind, extra = ValueKind.LIST, {"item_count": len(output), "media_type": "application/json"}
@@ -106,7 +112,7 @@ def _describe(output: Any, sensitive: bool) -> OutputDescriptor:
         keys = sorted(str(k) for k in value)[:MAX_KEYS] if isinstance(output, dict) else None
         kind, extra = ValueKind.JSON, {"keys": keys, "media_type": "application/json"}
 
-    if sensitive:                                        # nothing about the content: not even size or hash
+    if sensitive:  # nothing about the content: not even size or hash
         return OutputDescriptor(kind=kind, sensitive=True)
     size = len(data) if data else (len(str(output)) if kind in (ValueKind.NUMBER, ValueKind.BOOLEAN) else 0)
     return OutputDescriptor(kind=kind, size_bytes=size, sha256=_digest(data), **extra)

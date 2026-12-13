@@ -7,6 +7,7 @@
 Model: ``REVIEW_LLM_URL`` (default http://localhost:8001/v1), ``REVIEW_LLM_MODEL`` (default: the server's first model),
 ``REVIEW_LLM_API_KEY`` (default: ``LLM_PROVIDER__API_KEY``). The key is read from the environment only, never saved.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -18,12 +19,11 @@ import sys
 import urllib.request
 from dataclasses import replace
 from pathlib import Path
-from typing import List, Optional
 
 from .engine import ReviewEngine
 from .files import discover, resolve_root
 from .llm import HttpLLM
-from .models import Progress, ReviewError, parse_config
+from .models import Progress, ReviewConfig, ReviewError, parse_config
 from .store import RunStore
 from .verify import DirectVerifier, RepoView
 
@@ -33,7 +33,7 @@ def _model_name(url: str, key: str) -> str:
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             return str(json.loads(resp.read())["data"][0]["id"])
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise ReviewError(f"cannot read the model list from {url}: {type(exc).__name__}; set REVIEW_LLM_MODEL") from exc
 
 
@@ -53,7 +53,7 @@ def _print(p: Progress) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
-async def _run(store: RunStore, config, root: Path) -> Progress:
+async def _run(store: RunStore, config: ReviewConfig, root: Path) -> Progress:
     llm = _llm()
     verifier = None
     if config.verify == "direct":
@@ -69,8 +69,10 @@ async def _run(store: RunStore, config, root: Path) -> Progress:
     return await engine.run()
 
 
-def main(argv: Optional[List[str]] = None) -> int:
-    ap = argparse.ArgumentParser(prog="pai-code-review", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="pai-code-review", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="start a review (continues the run in --out if there is one)")
     r.add_argument("--root", default=".")
@@ -99,8 +101,19 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         if a.cmd == "run":
             rules = Path(a.rules_file).read_text(encoding="utf-8") if a.rules_file else ""
-            config = parse_config({"root": a.root, "paths": a.paths, "include": a.include, "exclude": a.exclude, "rules": rules,
-                                   "verify": a.verify, "workers": a.workers, "max_hours": a.max_hours}, default_root=a.root)
+            config = parse_config(
+                {
+                    "root": a.root,
+                    "paths": a.paths,
+                    "include": a.include,
+                    "exclude": a.exclude,
+                    "rules": rules,
+                    "verify": a.verify,
+                    "workers": a.workers,
+                    "max_hours": a.max_hours,
+                },
+                default_root=a.root,
+            )
             root = resolve_root(config.root)
             config = replace(config, root=str(root))
             files, _ = discover(config, root)

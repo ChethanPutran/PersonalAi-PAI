@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable, List, Sequence
+from collections.abc import Iterable, Sequence
 
 from pai.devices.models import DeviceCapability, DeviceInfo
 
@@ -40,7 +40,7 @@ class CapabilityRegistry:
     def has(self, name: str) -> bool:
         return name in self._capabilities
 
-    def all(self) -> List[DeviceCapability]:
+    def all(self) -> list[DeviceCapability]:
         return list(self._capabilities.values())
 
 
@@ -61,10 +61,7 @@ def device_has_capability(
     """Check whether a device exposes a capability."""
     capability = normalize_capability(capability)
 
-    return any(
-        normalize_capability(item.name) == capability
-        for item in device.capabilities
-    )
+    return any(normalize_capability(item.name) == capability for item in device.capabilities)
 
 
 def device_has_all_capabilities(
@@ -72,10 +69,7 @@ def device_has_all_capabilities(
     capabilities: Sequence[str],
 ) -> bool:
     """Check whether a device exposes every requested capability."""
-    return all(
-        device_has_capability(device, capability)
-        for capability in capabilities
-    )
+    return all(device_has_capability(device, capability) for capability in capabilities)
 
 
 def device_has_any_capability(
@@ -83,19 +77,12 @@ def device_has_any_capability(
     capabilities: Sequence[str],
 ) -> bool:
     """Check whether a device exposes at least one capability."""
-    return any(
-        device_has_capability(device, capability)
-        for capability in capabilities
-    )
+    return any(device_has_capability(device, capability) for capability in capabilities)
 
 
 def missing_capabilities(
     device: DeviceInfo,
     required: Sequence[str],
-) -> List[str]:
+) -> list[str]:
     """Return capabilities required but not available on the device."""
-    return [
-        capability
-        for capability in required
-        if not device_has_capability(device, capability)
-    ]
+    return [capability for capability in required if not device_has_capability(device, capability)]

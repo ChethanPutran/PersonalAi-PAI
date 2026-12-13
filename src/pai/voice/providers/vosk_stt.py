@@ -4,13 +4,15 @@ Gives real partial transcripts while the user is still talking. Recognition is C
 so it runs in a worker thread and never blocks the event loop. Vosk models are
 single-language: ``language`` is accepted for interface compatibility but the model decides.
 """
+
 from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import AsyncIterator, List, Optional
+from typing import Any
 
 from loguru import logger
 from pydantic import BaseModel
@@ -27,16 +29,16 @@ class _VoskResult(BaseModel):
 def _parse(raw: str) -> _VoskResult:
     try:
         return _VoskResult.model_validate(json.loads(raw))
-    except Exception:
+    except (ValueError, TypeError):
         return _VoskResult()
 
 
 class VoskSTTStream:
-    def __init__(self, recognizer, pool: ThreadPoolExecutor) -> None:
+    def __init__(self, recognizer: Any, pool: ThreadPoolExecutor) -> None:
         self._rec, self._pool = recognizer, pool
-        self._segments: List[str] = []           # text Vosk already finalized mid-utterance
+        self._segments: list[str] = []  # text Vosk already finalized mid-utterance
         self._last_partial = ""
-        self._events: "asyncio.Queue[Optional[TranscriptEvent]]" = asyncio.Queue()
+        self._events: asyncio.Queue[TranscriptEvent | None] = asyncio.Queue()
         self._closed = False
         self._finished = False
 
@@ -45,7 +47,7 @@ class VoskSTTStream:
             return
         loop = asyncio.get_running_loop()
         done, raw = await loop.run_in_executor(self._pool, self._accept, pcm)
-        if done:                                  # Vosk hit its own pause: keep that sentence
+        if done:  # Vosk hit its own pause: keep that sentence
             seg = _parse(raw).text
             if seg:
                 self._segments.append(seg)
@@ -57,7 +59,7 @@ class VoskSTTStream:
                 self._last_partial = partial
                 self._events.put_nowait(TranscriptEvent(text=" ".join([*self._segments, partial])))
 
-    def _accept(self, pcm: bytes):
+    def _accept(self, pcm: bytes) -> tuple[bool, str]:
         done = self._rec.AcceptWaveform(pcm)
         return done, (self._rec.Result() if done else self._rec.PartialResult())
 
@@ -95,14 +97,15 @@ class VoskSTT:
         except ImportError as exc:
             raise VoiceConfigurationError(
                 "Vosk is not installed. Install the free local voice extras: "
-                "pip install 'ai-personal-agent[voice-local]' (or: pip install vosk)") from exc
+                "pip install 'ai-personal-agent[voice-local]' (or: pip install vosk)"
+            ) from exc
         vosk.SetLogLevel(-1)
         self._vosk = vosk
         logger.info("Loading Vosk model from {}", model_path)
         self._model = vosk.Model(str(model_path))
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="vosk")
 
-    async def open(self, *, sample_rate: int, language: Optional[str]) -> VoskSTTStream:
+    async def open(self, *, sample_rate: int, language: str | None) -> VoskSTTStream:
         # Vosk resamples internally for common rates; we hand it the client's rate directly.
         rec = self._vosk.KaldiRecognizer(self._model, float(sample_rate))
         return VoskSTTStream(rec, self._pool)

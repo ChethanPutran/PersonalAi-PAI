@@ -4,11 +4,12 @@
 without touching the service. A provider knows nothing about users, devices or enrollment: it runs a container
 described by a :class:`ContainerSpec` and reports what exists.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Dict, Optional, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 
 class ProviderError(RuntimeError):
@@ -17,21 +18,21 @@ class ProviderError(RuntimeError):
 
 class ContainerState(StrEnum):
     RUNNING = "running"
-    STOPPED = "stopped"        # the container exists but is not running (exited, created, paused...)
-    MISSING = "missing"        # no such container
+    STOPPED = "stopped"  # the container exists but is not running (exited, created, paused...)
+    MISSING = "missing"  # no such container
 
 
 @dataclass(frozen=True)
 class ContainerSpec:
-    name: str                              # container name (unique, safe characters only)
-    volume: str                            # persistent volume for the device's state dir
+    name: str  # container name (unique, safe characters only)
+    volume: str  # persistent volume for the device's state dir
     image: str
-    env: Dict[str, str]                    # includes the enrollment secret: never log it
+    env: dict[str, str]  # includes the enrollment secret: never log it
     cpus: float
     memory_mb: int
     disk_gb: int
     pids: int
-    labels: Dict[str, str] = field(default_factory=dict)
+    labels: dict[str, str] = field(default_factory=dict)
 
 
 @runtime_checkable
@@ -51,7 +52,7 @@ class ServerProvider(Protocol):
 
     async def logs(self, container: str, tail: int = 100) -> str: ...
 
-    async def sandbox(self) -> Optional[str]:
+    async def sandbox(self) -> str | None:
         """The sandbox runtime containers really run under (for example ``runsc``), verified against what the
         container engine has installed; None when they run under the engine's default runtime."""
 
@@ -59,9 +60,12 @@ class ServerProvider(Protocol):
 class UnconfiguredProvider:
     """Stands in when the feature is switched on without a usable provider (for example no provisioner secret):
     every action fails with a message that says what to set, and nothing is reported as running."""
+
     name = "docker"
 
-    def __init__(self, reason: str = "Cloud servers are not set up on this PAI yet (PAI_PROVISIONER_TOKEN is missing).") -> None:
+    def __init__(
+        self, reason: str = "Cloud servers are not set up on this PAI yet (PAI_PROVISIONER_TOKEN is missing)."
+    ) -> None:
         self._reason = reason
 
     async def start(self, spec: ContainerSpec) -> None:
@@ -74,10 +78,10 @@ class UnconfiguredProvider:
         raise ProviderError(self._reason)
 
     async def state(self, container: str) -> ContainerState:
-        raise ProviderError(self._reason)              # unknown, not "missing": reconcile must not rewrite records
+        raise ProviderError(self._reason)  # unknown, not "missing": reconcile must not rewrite records
 
     async def logs(self, container: str, tail: int = 100) -> str:
         raise ProviderError(self._reason)
 
-    async def sandbox(self) -> Optional[str]:
+    async def sandbox(self) -> str | None:
         return None

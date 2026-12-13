@@ -1,18 +1,19 @@
 """Server-side executor."""
+
 from __future__ import annotations
 
 import asyncio
 import time
 import uuid
-from typing import Any, Dict
+from typing import Any
 
 from loguru import logger
 
 from pai.devices.manager import DeviceManager
 from pai.executors.base import BaseExecutor
+from pai.observability.sensitive import mask_parameters, mask_result
 from pai.observability.tracer import get_tracer
 from pai.observability.views import error_view
-from pai.observability.sensitive import mask_parameters, mask_result
 
 
 class NonRetryableTaskError(Exception):
@@ -39,14 +40,14 @@ class ServerExecutor(BaseExecutor):
         )
         self.llm_service = llm_service
         self.device_manager = device_manager
-        self._pending: Dict[str, asyncio.Future] = {}
+        self._pending: dict[str, asyncio.Future[Any]] = {}
 
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _as_dict(task: Any) -> Dict[str, Any]:
+    def _as_dict(task: Any) -> dict[str, Any]:
         if task is None:
             return {}
         if isinstance(task, dict):
@@ -84,7 +85,7 @@ class ServerExecutor(BaseExecutor):
         self,
         device_id: str,
         capability: str,
-        parameters: Dict[str, Any],
+        parameters: dict[str, Any],
         timeout: float = 60.0,
     ) -> Any:
         """
@@ -93,15 +94,18 @@ class ServerExecutor(BaseExecutor):
         device doesn't reply in `timeout` seconds.
         """
         request_id = str(uuid.uuid4())
-        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        fut: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = fut
         try:
-            await self.device_manager.send(device_id, {
-                "type": "task",
-                "request_id": request_id,
-                "capability": capability,
-                "parameters": parameters,
-            })
+            await self.device_manager.send(
+                device_id,
+                {
+                    "type": "task",
+                    "request_id": request_id,
+                    "capability": capability,
+                    "parameters": parameters,
+                },
+            )
             return await asyncio.wait_for(fut, timeout)
         finally:
             self._pending.pop(request_id, None)
@@ -115,7 +119,7 @@ class ServerExecutor(BaseExecutor):
     # Task dispatch
     # ------------------------------------------------------------------
 
-    async def execute_task(self, task: Any) -> Dict[str, Any]:
+    async def execute_task(self, task: Any) -> dict[str, Any]:
         task_dict = self._as_dict(task)
         task_type = task_dict.get("type")
         capability = task_dict.get("capability") or task_type
@@ -129,7 +133,6 @@ class ServerExecutor(BaseExecutor):
             task_id=task_dict.get("id"),
             runtime_task_id=task_dict.get("id"),
         ) as span:
-
             if not self.running:
                 span.set_error("executor_not_running")
                 return {
@@ -150,7 +153,7 @@ class ServerExecutor(BaseExecutor):
 
             handlers = {
                 "llm_reason": self._llm_reason,
-                "search":     self._search,
+                "search": self._search,
             }
 
             handler = handlers.get(task_type)
@@ -188,7 +191,7 @@ class ServerExecutor(BaseExecutor):
                     "result": result,
                 }
 
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: logged/reported, defined fallback
                 duration_ms = (time.perf_counter() - t0) * 1000
                 logger.exception("Server task failed: {}", task_type)
 
@@ -215,20 +218,14 @@ class ServerExecutor(BaseExecutor):
     # Handlers
     # ------------------------------------------------------------------
 
-    async def _llm_reason(self, task: Dict[str, Any]) -> Dict[str, Any]:
+    async def _llm_reason(self, task: dict[str, Any]) -> dict[str, Any]:
         if self.llm_service is None:
             raise NonRetryableTaskError("LLM service is not available")
 
         # Accept either `parameters.prompt` (from the DAG) or a top-level
         # `prompt`/`goal` (from ad-hoc invocation).
         params = task.get("parameters") or {}
-        prompt = (
-            params.get("prompt")
-            or params.get("goal")
-            or task.get("prompt")
-            or task.get("goal")
-            or ""
-        )
+        prompt = params.get("prompt") or params.get("goal") or task.get("prompt") or task.get("goal") or ""
         if not prompt:
             raise ValueError("llm_reason requires 'prompt' or 'goal'")
 
@@ -241,7 +238,7 @@ class ServerExecutor(BaseExecutor):
 
         return {"response": response}
 
-    async def _search(self, task: Dict[str, Any]) -> Dict[str, Any]:
+    async def _search(self, task: dict[str, Any]) -> dict[str, Any]:
         params = task.get("parameters") or {}
         query = params.get("query") or task.get("query", "")
         if not query:
@@ -251,9 +248,10 @@ class ServerExecutor(BaseExecutor):
         # the planner and the reply then treated as "searched, found nothing". Say what is true instead.
         raise NonRetryableTaskError(
             "search is not available on the server executor (no backend is wired); "
-            "the web_search plugin (web.search) does real searches")
+            "the web_search plugin (web.search) does real searches"
+        )
 
-    async def _generic_task(self, task: Dict[str, Any]) -> Dict[str, Any]:
+    async def _generic_task(self, task: dict[str, Any]) -> dict[str, Any]:
         capability = task.get("capability") or task.get("type")
         logger.warning("ServerExecutor has no handler for capability={} type={}", capability, task.get("type"))
         return {
@@ -270,7 +268,7 @@ class ServerExecutor(BaseExecutor):
 
     async def shutdown(self) -> None:
         logger.info("ServerExecutor shutting down")
-        for fut in list(self._pending.values()):          # nobody is going to answer them now
+        for fut in list(self._pending.values()):  # nobody is going to answer them now
             if not fut.done():
                 fut.cancel()
         self._pending.clear()

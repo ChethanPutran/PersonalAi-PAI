@@ -5,17 +5,18 @@ innermost (where it was raised) first, as `{file, line, function}` with `file` R
 (`src/pai/planning/dag_scheduler.py`), exactly the form `admin_ai`'s `read_source` takes. Nothing else is taken from a
 frame: no source line, no local variable, no argument value, no absolute path, no library frame. Pure functions.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-_PKG = Path(__file__).resolve().parents[1]            # .../src/pai
+_PKG = Path(__file__).resolve().parents[1]  # .../src/pai
 MAX_REFS = 6
 
 
-def _repo_path(filename: str) -> Optional[str]:
+def _repo_path(filename: str) -> str | None:
     """`src/pai/...` for a file inside the pai package, else None (a library, a script, a generated frame)."""
     try:
         rel = Path(filename).resolve().relative_to(_PKG)
@@ -24,7 +25,7 @@ def _repo_path(filename: str) -> Optional[str]:
     return f"src/pai/{rel.as_posix()}"
 
 
-def code_refs(exc: Optional[BaseException], limit: int = MAX_REFS) -> List[Dict[str, Any]]:
+def code_refs(exc: BaseException | None, limit: int = MAX_REFS) -> list[dict[str, Any]]:
     """The pai frames of `exc`'s traceback, innermost first (the first one is where it was raised). A chained cause is
     used when the exception itself carries no pai frame. Empty when there is no traceback."""
     seen = set()
@@ -37,8 +38,8 @@ def code_refs(exc: Optional[BaseException], limit: int = MAX_REFS) -> List[Dict[
     return []
 
 
-def _frames(tb: Optional[TracebackType], limit: int) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
+def _frames(tb: TracebackType | None, limit: int) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     while tb is not None:
         path = _repo_path(tb.tb_frame.f_code.co_filename)
         if path:
@@ -47,7 +48,7 @@ def _frames(tb: Optional[TracebackType], limit: int) -> List[Dict[str, Any]]:
     return list(reversed(out))[:limit]
 
 
-def origin_text(refs: List[Dict[str, Any]]) -> Optional[str]:
+def origin_text(refs: list[dict[str, Any]]) -> str | None:
     """`src/pai/planning/dag_scheduler.py:498 in _resolve_task_references` for the innermost ref, else None."""
     if not refs:
         return None

@@ -4,11 +4,11 @@ Deliberately dependency-free. It decides *when the user starts and stops talking
 turn boundary) — transcription is the STT provider's job. If webrtcvad/silero are wanted
 later, implement the same small interface (``process`` -> ``VadEvent`` list).
 """
+
 from __future__ import annotations
 
 from collections import deque
 from enum import StrEnum
-from typing import Deque, List
 
 from pydantic import BaseModel
 
@@ -23,8 +23,8 @@ class VadEventKind(StrEnum):
 
 class VadEvent(BaseModel):
     kind: VadEventKind
-    pre_roll: bytes = b""          # SPEECH_START: audio from just before the detection
-    speech_ms: float = 0.0         # SPEECH_END: voiced duration
+    pre_roll: bytes = b""  # SPEECH_START: audio from just before the detection
+    speech_ms: float = 0.0  # SPEECH_END: voiced duration
 
 
 class EnergyVAD:
@@ -33,12 +33,12 @@ class EnergyVAD:
         self.sample_rate = sample_rate
         self._frame = frame_bytes(sample_rate, config.frame_ms)
         self._carry = b""
-        self._noise = config.energy_threshold / config.noise_margin    # initial floor guess
-        self._pre: Deque[bytes] = deque(maxlen=max(1, config.pre_roll_ms // config.frame_ms))
+        self._noise = config.energy_threshold / config.noise_margin  # initial floor guess
+        self._pre: deque[bytes] = deque(maxlen=max(1, config.pre_roll_ms // config.frame_ms))
         self._speaking = False
-        self._voiced_ms = 0.0          # sustained voiced time before the start fires
-        self._speech_ms = 0.0          # wall time since start (voiced + short pauses)
-        self._voiced_total_ms = 0.0    # time that was actually voiced since start
+        self._voiced_ms = 0.0  # sustained voiced time before the start fires
+        self._speech_ms = 0.0  # wall time since start (voiced + short pauses)
+        self._voiced_total_ms = 0.0  # time that was actually voiced since start
         self._silence_ms = 0.0
 
     # ----------------------------------------------------------------- state
@@ -67,28 +67,27 @@ class EnergyVAD:
         return max(self.config.energy_threshold, self._noise * self.config.noise_margin)
 
     # --------------------------------------------------------------- process
-    def process(self, pcm: bytes) -> List[VadEvent]:
+    def process(self, pcm: bytes) -> list[VadEvent]:
         data = self._carry + pcm
         n = len(data) // self._frame * self._frame
         self._carry = data[n:]
-        events: List[VadEvent] = []
+        events: list[VadEvent] = []
         for i in range(0, n, self._frame):
             ev = self._frame_step(data[i : i + self._frame])
             if ev is not None:
                 events.append(ev)
         return events
 
-    def _frame_step(self, frame: bytes) -> "VadEvent | None":
+    def _frame_step(self, frame: bytes) -> VadEvent | None:
         cfg = self.config
         level = rms(frame)
         voiced = level >= self.threshold
-        if voiced and cfg.speech_band_ratio > 0 and \
-                speech_band_ratio(frame, self.sample_rate) < cfg.speech_band_ratio:
-            voiced = False                  # loud but not voice-like (hum, thump, hiss); the floor still adapts
+        if voiced and cfg.speech_band_ratio > 0 and speech_band_ratio(frame, self.sample_rate) < cfg.speech_band_ratio:
+            voiced = False  # loud but not voice-like (hum, thump, hiss); the floor still adapts
 
         if not self._speaking:
             if not voiced:
-                self._noise += 0.05 * (level - self._noise)      # track the room only while quiet
+                self._noise += 0.05 * (level - self._noise)  # track the room only while quiet
                 self._voiced_ms = 0.0
                 self._pre.append(frame)
                 return None
@@ -107,7 +106,7 @@ class EnergyVAD:
         self._speech_ms += cfg.frame_ms
         if voiced:
             self._voiced_total_ms += cfg.frame_ms
-        if voiced or level >= 0.6 * self.threshold:               # hysteresis: dips are not silence
+        if voiced or level >= 0.6 * self.threshold:  # hysteresis: dips are not silence
             self._silence_ms = 0.0
             return None
         self._silence_ms += cfg.frame_ms

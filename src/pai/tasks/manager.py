@@ -1,55 +1,58 @@
+"""TaskManager: creates, authorizes, runs, retries and cancels tasks, and records their results."""
+
 from __future__ import annotations
 
 import asyncio
+import builtins
 import contextlib
 import dataclasses
 import time
-from typing import Any, Awaitable, Callable, Dict, Iterable, List, Literal, Optional, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from typing import Any
 
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pai.common.enums.permission import Origin
+from pai.common.manager import Manager
+from pai.common.task_controls import CancelOutcomeKind, TaskControls
+from pai.devices.models import DeviceFrame
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
-from pai.devices.models import DeviceFrame
 from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
-from pai.observability.tracer import get_tracer
+from pai.observability.sensitive import mask_parameters
+from pai.observability.tracer import NoOpSpan, Span, get_tracer
 from pai.observability.views import error_view, task_result_view, task_view
-from pai.observability.sensitive import mask_parameters, mask_result
-from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.orchestration.capability_resolver import CapabilityResolution, CapabilityResolver
 from pai.orchestration.capability_router import CapabilityTarget
 from pai.orchestration.device_selector import DeviceSelector
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.models import TaskSpec
-from pai.common.enums.permission import Origin
+from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.security.authorization.context import ScopeContext
 from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
 from pai.security.manager import SecurityManager
-from pai.common.task_controls import CancelOutcomeKind, TaskControls
+from pai.tasks.attempts import attempt_values
+from pai.tasks.failure import RecoveryAction, classify_failure
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError, TaskLifecycle
 from pai.tasks.models import (
     Task,
+    TaskAuthorization,
+    TaskPhase,
     TaskPriority,
     TaskResult,
-    TaskSource,
-    TaskAuthorization,
     TaskRetryPolicy,
-    TaskPhase,
+    TaskSource,
     TaskStatus,
     TaskStreamEvent,
-    TaskType,
     get_task_timeout,
     utc_now,
 )
-from pai.tasks.user_errors import error_fields
-from pai.tasks.attempts import attempt_values
-from pai.tasks.failure import RecoveryAction, classify_failure
-from pai.tasks.verification import verify_output
 from pai.tasks.store import DuplicateIdempotencyKey, StaleTaskWrite, TaskStoreProtocol
-from pai.tasks.store import TaskStore
-from pai.common.manager import Manager
+from pai.tasks.user_errors import error_fields
+from pai.tasks.verification import verify_output
+
 
 class TaskManager(Manager):
     name = "task_manager"
@@ -64,19 +67,21 @@ class TaskManager(Manager):
         device_selector: DeviceSelector,
         security_manager: SecurityManager,
         event_bus: EventBus,
-        session_factory: Optional[Callable[[], AsyncSession]],
-        retry_policy: Optional[TaskRetryPolicy] = None,
+        session_factory: Callable[[], AsyncSession] | None,
+        retry_policy: TaskRetryPolicy | None = None,
     ) -> None:
         super().__init__(session_factory=session_factory, event_bus=event_bus)
         self.retry_policy = retry_policy or TaskRetryPolicy()
-        self.attempt_repo: Optional[Any] = None   # storage.repositories.task_attempt.TaskAttemptRepository (set by the app context)
+        self.attempt_repo: Any | None = (
+            None  # storage.repositories.task_attempt.TaskAttemptRepository (set by the app context)
+        )
         self._shutting_down = False
-        self.cancel_ack_timeout: float = 3.0   # how long a cancel waits for the device to confirm
-        self._recovery_tasks: set[asyncio.Task] = set()
+        self.cancel_ack_timeout: float = 3.0  # how long a cancel waits for the device to confirm
+        self._recovery_tasks: set[asyncio.Task[Any]] = set()
         # A recovered task that needs a device waits for that device to be connected (it is not re-sent into a dead
         # connection, which would only burn its retries); after this many seconds it is sent anyway, as before.
         self.recovery_device_wait_seconds: float = 300.0
-        self._awaiting_device: Dict[str, Dict[str, asyncio.Event]] = {}
+        self._awaiting_device: dict[str, dict[str, asyncio.Event]] = {}
         self.store = store
         self.scheduler = scheduler
         self.executor_manager = executor_manager
@@ -84,40 +89,32 @@ class TaskManager(Manager):
         self.capability_resolver = capability_resolver
         self.device_selector = device_selector
         self.authorizer = security_manager
-        self._running_tasks: Dict[str, asyncio.Task] = {}
-        self._creating: Dict[str, asyncio.Event] = {}      # idempotency keys whose runtime task is being created
-        self._paused: set[str] = set()      # ids of tasks the user has paused (deadlines stop counting)
-        self._pre_approved_ids: set[str] = set()   # tasks the SERVER pre-approved (flag is never persisted)
+        self._running_tasks: dict[str, asyncio.Task[Any]] = {}
+        self._creating: dict[str, asyncio.Event] = {}  # idempotency keys whose runtime task is being created
+        self._paused: set[str] = set()  # ids of tasks the user has paused (deadlines stop counting)
+        self._pre_approved_ids: set[str] = set()  # tasks the SERVER pre-approved (flag is never persisted)
         # Built-in capabilities that must be approved by the user before they run: id -> why (shown in the dialog).
-        self.confirming_builtins: Dict[str, str] = {}
+        self.confirming_builtins: dict[str, str] = {}
         # Copies a file taken from an earlier task onto the chosen device (transfer.staging.FileStager); None = off.
         self.file_stager: Any = None
-        self._pause_events:  Dict[str, asyncio.Event] = {}   
+        self._pause_events: dict[str, asyncio.Event] = {}
 
     async def _on_initialize(self) -> None:
         if self.scheduler is None:
             raise RuntimeError("TaskManager has no ExecutorScheduler")
-        
+
         await self.scheduler.initialize()
 
         if not self.capability_resolver.is_initialized():
-            raise RuntimeError(
-                "TaskManager: capability_resolver not initialized"
-            )
+            raise RuntimeError("TaskManager: capability_resolver not initialized")
         if not self.device_selector.is_initialized():
             raise RuntimeError("TaskManager: device_selector not initialized")
         if not self.authorizer.is_initialized():
-            raise RuntimeError(
-                "TaskManager: authorization_manager not initialized"
-            )
+            raise RuntimeError("TaskManager: authorization_manager not initialized")
         if not self.executor_manager.is_initialized():
-            raise RuntimeError(
-                "TaskManager: executor_manager not initialized"
-            )
+            raise RuntimeError("TaskManager: executor_manager not initialized")
 
-        if self._event_bus and not getattr(
-            self._event_bus, "is_initialized", lambda: True
-        )():
+        if self._event_bus and not getattr(self._event_bus, "is_initialized", lambda: True)():
             raise RuntimeError("TaskManager: event_bus not initialized")
 
         await self.recover_unfinished()
@@ -135,8 +132,7 @@ class TaskManager(Manager):
             await asyncio.gather(*running, return_exceptions=True)
         self._running_tasks.clear()
 
-
-    async def get_status(self, *, user_id: Optional[str] = None) -> Dict[str, Any]:
+    async def get_status(self, *, user_id: str | None = None) -> dict[str, Any]:
         return {
             **await super().get_status(user_id=user_id),
             "running_tasks": list(self._running_tasks.keys()),
@@ -154,14 +150,14 @@ class TaskManager(Manager):
         session_id: str,
         executor_id: str,
         device_id: str,
-        plugin: Optional[str] = None,
+        plugin: str | None = None,
         source: TaskSource = TaskSource.USER,
         priority: TaskPriority = TaskPriority.NORMAL,
-        metadata: Optional[Dict[str, Any]] = None,
-        parent_task_id: Optional[str] = None,
-        idempotency_key: Optional[str] = None,
-        controls: Optional[TaskControls] = None,
-        contract: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
+        parent_task_id: str | None = None,
+        idempotency_key: str | None = None,
+        controls: TaskControls | None = None,
+        contract: dict[str, Any] | None = None,
     ) -> Task:
 
         tracer = get_tracer()
@@ -181,7 +177,6 @@ class TaskManager(Manager):
             max_retries=task_spec.retry_count,
             idempotency_key=idempotency_key,
         ) as span:
-
             task = Task(
                 name=task_spec.name,
                 type=task_spec.type,
@@ -193,12 +188,12 @@ class TaskManager(Manager):
                 timeout=task_spec.timeout,
                 max_retries=task_spec.retry_count or self.retry_policy.default_max_retries,
                 idempotency_key=idempotency_key,
-                metadata=dict(metadata or {}),   # never share one dict between tasks
+                metadata=dict(metadata or {}),  # never share one dict between tasks
                 parent_task_id=parent_task_id,
                 device_id=device_id,
                 executor_id=executor_id,
                 plugin=plugin,
-                requires_confirmation=task_spec.requires_confirmation ,
+                requires_confirmation=task_spec.requires_confirmation,
                 confirmation_reason=task_spec.confirmation_reason,
                 capability=task_spec.capability,
                 spec_id=task_spec.id,
@@ -218,8 +213,7 @@ class TaskManager(Manager):
             logger.info("Task created: {} ({})", task.id, task.type)
             return task
 
-
-    def controls_for(self, capability: Optional[str], manifest: Any = None) -> TaskControls:
+    def controls_for(self, capability: str | None, manifest: Any = None) -> TaskControls:
         """What the user may do to a running instance of ``capability``.
 
         Plugin capability -> its manifest's ``controls``; built-in -> the built-in's own
@@ -230,20 +224,23 @@ class TaskManager(Manager):
                 spec = manifest.get_capability(capability)
                 if spec is not None:
                     return getattr(spec, "controls", None) or TaskControls()
-            builtin = getattr(self.executor_manager, "get", lambda _n: None)("builtin_executor") \
-                if self.executor_manager is not None else None
+            builtin = (
+                getattr(self.executor_manager, "get", lambda _n: None)("builtin_executor")
+                if self.executor_manager is not None
+                else None
+            )
             cap = builtin.registry.get(capability) if builtin is not None and hasattr(builtin, "registry") else None
             if cap is not None:
                 return getattr(cap, "controls", None) or TaskControls()
         return TaskControls()
 
     @staticmethod
-    def _gpu_hint(capability: Optional[str], manifest: Any) -> Dict[str, Any]:
+    def _gpu_hint(capability: str | None, manifest: Any) -> dict[str, Any]:
         """The resource hints a capability's manifest declares, as selector arguments: ``needs_gpu`` for ``needsGpu`` and
         ``min_memory_mb`` for ``minMemoryMb``. Only what is declared is returned, so a selector that does not know an
         argument is never handed it."""
         spec = manifest.get_capability(capability) if manifest is not None and capability else None
-        hints: Dict[str, Any] = {}
+        hints: dict[str, Any] = {}
         if spec is not None and getattr(spec, "needsGpu", False) is True:
             hints["needs_gpu"] = True
         mem = getattr(spec, "minMemoryMb", None) if spec is not None else None
@@ -252,14 +249,16 @@ class TaskManager(Manager):
         return hints
 
     @staticmethod
-    def contract_for(capability: Optional[str], manifest: Any = None) -> Dict[str, Any]:
+    def contract_for(capability: str | None, manifest: Any = None) -> dict[str, Any]:
         """What the manifest promises about ``capability``'s result: ``{"postconditions": [...], "side_effects": ...}``.
         Empty for a capability without a manifest entry (built-ins, unknown)."""
         spec = manifest.get_capability(capability) if manifest is not None and capability else None
         if spec is None:
             return {}
-        posts = [p.model_dump(exclude_none=True) if hasattr(p, "model_dump") else dict(p)
-                 for p in (getattr(spec, "postconditions", None) or [])]
+        posts = [
+            p.model_dump(exclude_none=True) if hasattr(p, "model_dump") else dict(p)
+            for p in (getattr(spec, "postconditions", None) or [])
+        ]
         return {"postconditions": posts, "side_effects": getattr(spec, "sideEffects", None)}
 
     async def create_initialized(
@@ -271,10 +270,10 @@ class TaskManager(Manager):
         authorization: Any,
         source: TaskSource = TaskSource.USER,
         priority: TaskPriority = TaskPriority.NORMAL,
-        metadata: Optional[Dict[str, Any]] = None,
-        idempotency_key: Optional[str] = None,
-    ) -> Task:  
-        # TODO:: Add authorization to the task metadata and/or 
+        metadata: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
+    ) -> Task:
+        # TODO:: Add authorization to the task metadata and/or
         # Task object so that the executor can use it to authorize the execution of the task.
 
         tracer = get_tracer()
@@ -282,12 +281,11 @@ class TaskManager(Manager):
             "task.create_initialized",
             task_type=task_spec.type,
             capability=resolution.capability,
-            plugin_id=resolution.plugin_id,          # (task.create below only has the seed: the plugin is stamped later)
+            plugin_id=resolution.plugin_id,  # (task.create below only has the seed: the plugin is stamped later)
             device_id=target.device_id,
             executor_id=target.executor_id,
             user_id=context.user_id,
         ) as span:
-
             task = await self.create_task(
                 task_spec=task_spec,
                 user_id=context.user_id,
@@ -308,8 +306,12 @@ class TaskManager(Manager):
             return task
 
     async def find_by_idempotency_key(
-        self, key: str, *, user_id: str, session_id: Optional[str],
-    ) -> Optional[Task]:
+        self,
+        key: str,
+        *,
+        user_id: str,
+        session_id: str | None,
+    ) -> Task | None:
         lookup = getattr(self.store, "get_by_idempotency_key", None)
         if lookup is not None:
             return await lookup(key, user_id=user_id, session_id=session_id)
@@ -318,7 +320,7 @@ class TaskManager(Manager):
                 return task
         return None
 
-    async def accept_late_result(self, task_id: str, result: TaskResult) -> Optional[Task]:
+    async def accept_late_result(self, task_id: str, result: TaskResult) -> Task | None:
         """A device answered AFTER we gave up waiting (timeout, lost connection): record what really happened.
 
         Only a task that is FAILED with ``may_have_run`` (the failure said "unknown outcome") is touched, and only
@@ -341,9 +343,9 @@ class TaskManager(Manager):
                 span.set_attribute("skipped", "late_failure")
                 await self._record_attempt(task, result, "failed_late")
                 return task
-            result = result.model_copy(update={
-                "executor_id": task.executor_id, "started_at": task.started_at,
-                "completed_at": utc_now()})
+            result = result.model_copy(
+                update={"executor_id": task.executor_id, "started_at": task.started_at, "completed_at": utc_now()}
+            )
             self._reconcile_complete(task, result)
             try:
                 await self.store.save(task)
@@ -356,8 +358,8 @@ class TaskManager(Manager):
             hook = getattr(self, "on_reconciled", None)
             if hook is not None:
                 try:
-                    await hook(task)                      # tell the user (late_result_notice); never fails the reconcile
-                except Exception as exc:                  # noqa: BLE001
+                    await hook(task)  # tell the user (late_result_notice); never fails the reconcile
+                except Exception as exc:  # noqa: BLE001
                     logger.warning("on_reconciled hook failed for task {}: {}", task.id, exc)
             span.set_attribute("reconciled", True)
             logger.warning("Task {} had failed as 'may have run'; the device's late result shows it completed", task_id)
@@ -383,10 +385,9 @@ class TaskManager(Manager):
                     if current is not None and current.cancelling() > 0:
                         raise
             else:
-                await asyncio.sleep(0.05)      # queued/recovering: wait for its coroutine
+                await asyncio.sleep(0.05)  # queued/recovering: wait for its coroutine
             task = await self.store.require(task.id)
-        return task.result or TaskResult(
-            task_id=task.id, success=task.status == TaskStatus.COMPLETED, error=task.error)
+        return task.result or TaskResult(task_id=task.id, success=task.status == TaskStatus.COMPLETED, error=task.error)
 
     # ------------------------------------------------------------------
     # Recovery & manual retry
@@ -396,14 +397,23 @@ class TaskManager(Manager):
     INTERRUPTED_NOT_RETRYABLE = "Interrupted by a restart (not retryable)"
 
     _UNFINISHED = (
-        TaskStatus.CREATED, TaskStatus.INITIALIZED, TaskStatus.QUEUED,
-        TaskStatus.RUNNING, TaskStatus.RETRYING, TaskStatus.PAUSED,
+        TaskStatus.CREATED,
+        TaskStatus.INITIALIZED,
+        TaskStatus.QUEUED,
+        TaskStatus.RUNNING,
+        TaskStatus.RETRYING,
+        TaskStatus.PAUSED,
     )
 
     async def adoptable_tasks(
-        self, request_ids: Sequence[str], spec_ids: Iterable[str], *, stage: int, user_id: str,
-        session_id: Optional[str],
-    ) -> Dict[str, str]:
+        self,
+        request_ids: Sequence[str],
+        spec_ids: Iterable[str],
+        *,
+        stage: int,
+        user_id: str,
+        session_id: str | None,
+    ) -> dict[str, str]:
         """Plan step id -> the runtime task an earlier run of the goal already owns, so a RESUME joins it instead of
         sending the step a second time under a new idempotency key (the key holds the request id).
 
@@ -412,16 +422,21 @@ class TaskManager(Manager):
         adopted: a task that failed or was cancelled for any other reason (those steps run again, as before) and a step
         with no task. Only the NEWEST request that has a task for the step counts.
         """
-        out: Dict[str, str] = {}
+        out: dict[str, str] = {}
         for sid in spec_ids:
             for rid in reversed(list(request_ids)):
                 key = f"{rid}:" if stage <= 1 else f"{rid}:s{stage}:"
                 task = await self.find_by_idempotency_key(f"{key}{sid}", user_id=user_id, session_id=session_id)
                 if task is None:
                     continue
-                if (task.status in self._UNFINISHED or task.status == TaskStatus.COMPLETED
-                        or (task.status == TaskStatus.FAILED
-                            and (task.error or "").startswith(self.INTERRUPTED_NOT_RETRYABLE))):
+                if (
+                    task.status in self._UNFINISHED
+                    or task.status == TaskStatus.COMPLETED
+                    or (
+                        task.status == TaskStatus.FAILED
+                        and (task.error or "").startswith(self.INTERRUPTED_NOT_RETRYABLE)
+                    )
+                ):
                     out[sid] = task.id
                 break
         return out
@@ -439,8 +454,11 @@ class TaskManager(Manager):
             for task in await self.store.list(status=status):
                 if task.id in self._running_tasks:
                     continue
-                if (not task.retryable and task.dispatched_at is not None
-                        and status in (TaskStatus.RUNNING, TaskStatus.PAUSED)):
+                if (
+                    not task.retryable
+                    and task.dispatched_at is not None
+                    and status in (TaskStatus.RUNNING, TaskStatus.PAUSED)
+                ):
                     # It reached the device and may already have run; never auto re-send a
                     # non-retryable action. (One that never got that far is safe to queue again.)
                     await self._fail_interrupted(task, self.INTERRUPTED_NOT_RETRYABLE)
@@ -449,8 +467,9 @@ class TaskManager(Manager):
                     task.requires_confirmation = True
                     task.confirmation_reason = "Paused before a restart. Resume to continue."
                 if status == TaskStatus.CREATED:
-                    TaskLifecycle.initialize(task, capability=task.capability,
-                                             device_id=task.device_id, executor_id=task.executor_id)
+                    TaskLifecycle.initialize(
+                        task, capability=task.capability, device_id=task.device_id, executor_id=task.executor_id
+                    )
                 elif status != TaskStatus.INITIALIZED:
                     # Was in flight when the process died. (INITIALIZED means it was never
                     # started, or a graceful shutdown already marked it interrupted.)
@@ -468,10 +487,14 @@ class TaskManager(Manager):
         await self.store.save(task)
         await self._publish("task.failed", task.to_dict())
 
-    async def _publish(self, event_type: str, data: Optional[Dict[str, Any]] = None, **kw: Any) -> None:
+    async def _publish(self, event_type: str, data: dict[str, Any] | None = None, **kw: Any) -> None:
         """Every ``task.*`` event carries the same plain-language ``error_info`` as the REST views."""
-        if isinstance(data, dict) and str(event_type).startswith("task.") and data.get("id") \
-                and "error_info" not in data:
+        if (
+            isinstance(data, dict)
+            and str(event_type).startswith("task.")
+            and data.get("id")
+            and "error_info" not in data
+        ):
             status = str(data.get("status") or "")
             raw = data.get("error") or data.get("last_error")
             if status == "cancelled" and not raw:
@@ -490,7 +513,7 @@ class TaskManager(Manager):
         task = await self.store.get(task_id)
         device_manager = getattr(self.scheduler, "device_manager", None)
         if task is None or device_manager is None or not (task.plugin and task.device_id):
-            return                                          # not a device task (built-ins run on the server)
+            return  # not a device task (built-ins run on the server)
         # Register BEFORE asking: a connection that lands between the question and the registration would otherwise
         # fire the hook with nobody listening and the task would sit out the whole wait.
         event = asyncio.Event()
@@ -500,9 +523,13 @@ class TaskManager(Manager):
                 return
             logger.info("Recovered task {} waits for device {} to reconnect", task_id, task.device_id)
             await asyncio.wait_for(event.wait(), self.recovery_device_wait_seconds)
-        except asyncio.TimeoutError:
-            logger.warning("Device {} did not come back within {:.0f}s: sending task {} anyway",
-                           task.device_id, self.recovery_device_wait_seconds, task_id)
+        except TimeoutError:
+            logger.warning(
+                "Device {} did not come back within {:.0f}s: sending task {} anyway",
+                task.device_id,
+                self.recovery_device_wait_seconds,
+                task_id,
+            )
         finally:
             waiting = self._awaiting_device.get(task.device_id, {})
             waiting.pop(task_id, None)
@@ -514,11 +541,12 @@ class TaskManager(Manager):
             try:
                 await self._wait_for_task_device(task_id)
                 current = await self.store.get(task_id)
-                if current is None or current.terminal:     # cancelled (or finished) while it waited: do not send it
+                if current is None or current.terminal:  # cancelled (or finished) while it waited: do not send it
                     return
                 await self.submit(task_id, wait=False)
-            except Exception:
+            except Exception:  # noqa: BLE001 - recovery runs detached; log and carry on
                 logger.exception("Recovery submit failed for task {}", task_id)
+
         t = asyncio.create_task(_go(), name=f"recover:{task_id}")
         self._recovery_tasks.add(t)
         t.add_done_callback(self._recovery_tasks.discard)
@@ -527,12 +555,10 @@ class TaskManager(Manager):
         """User-requested retry of a FAILED task (grants one more attempt)."""
         task = await self.store.require(task_id)
         if task.status != TaskStatus.FAILED:
-            raise InvalidTaskTransition(
-                f"Task {task_id} cannot be retried from state {task.status.value}"
-            )
+            raise InvalidTaskTransition(f"Task {task_id} cannot be retried from state {task.status.value}")
         task.max_retries = max(task.max_retries, task.retry_count + 1)
         TaskLifecycle.retry(task)
-        task.schedule_retry(0.0)            # a user retry starts right away
+        task.schedule_retry(0.0)  # a user retry starts right away
         await self.store.save(task)
         await self._publish("task.retrying", task.retrying_payload())
         await self.submit(task.id, wait=False)
@@ -547,14 +573,14 @@ class TaskManager(Manager):
         return bool(cap.retryable) if cap is not None else bool(task_spec.retryable)
 
     @staticmethod
-    def manifest_execution(resolution: Any) -> Dict[str, Any]:
+    def manifest_execution(resolution: Any) -> dict[str, Any]:
         """`type` / `timeout` overrides for a TaskSpec from the capability's manifest entry
         (empty for built-ins, which declare theirs on the spec the decomposer built)."""
         manifest = getattr(resolution, "plugin_manifest", None)
         cap = manifest.get_capability(resolution.capability) if manifest is not None else None
         if cap is None:
             return {}
-        out: Dict[str, Any] = {}
+        out: dict[str, Any] = {}
         task_type = getattr(cap, "taskType", None)
         if task_type is not None:
             out["type"] = task_type
@@ -564,7 +590,7 @@ class TaskManager(Manager):
         return out
 
     @staticmethod
-    def _deadline(task: Task) -> Optional[float]:
+    def _deadline(task: Task) -> float | None:
         """Seconds the task may run, or None for no deadline (long-running / stream)."""
         timeout = get_task_timeout(task)
         return None if timeout == float("inf") else timeout
@@ -577,15 +603,19 @@ class TaskManager(Manager):
             return
         kind = frame.type.split(".", 1)[1]
         if kind == "frame" and task.status == TaskStatus.PAUSED:
-            return                      # paused: device may still flush a frame; don't surface it
+            return  # paused: device may still flush a frame; don't surface it
         event = TaskStreamEvent(
-            task_id=task.id, user_id=task.user_id, session_id=task.session_id,
-            kind=kind, sequence=frame.sequence, data=frame.data,
+            task_id=task.id,
+            user_id=task.user_id,
+            session_id=task.session_id,
+            kind=kind,
+            sequence=frame.sequence,
+            data=frame.data,
         )
         await self._publish(EventType.TASK_STREAM, event.model_dump(mode="json"))
 
     @staticmethod
-    def _tainted(task: Task) -> List[str]:
+    def _tainted(task: Task) -> builtins.list[str]:
         """Parameters holding values from untrusted content (set by the DAG scheduler, never by the planner)."""
         return list((task.metadata or {}).get(TAINTED_INPUTS_KEY) or [])
 
@@ -599,7 +629,10 @@ class TaskManager(Manager):
         return False
 
     async def apply_authorization(
-        self, task: Task, precheck: AuthorizationDecision, context: ExecutionContext,
+        self,
+        task: Task,
+        precheck: AuthorizationDecision,
+        context: ExecutionContext,
     ) -> None:
         """Attach the authorization outcome to the task.
 
@@ -629,25 +662,29 @@ class TaskManager(Manager):
             # A remembered approval or a pre-approval covered this action, but a value from untrusted content is now
             # in its parameters: ask the person again, for this run only (planning/taint.py).
             decision = dataclasses.replace(
-                decision, effect=DecisionEffect.APPROVAL_REQUIRED, consent_grant_id=None,
+                decision,
+                effect=DecisionEffect.APPROVAL_REQUIRED,
+                consent_grant_id=None,
                 confirmation_reason="Part of this action comes from content written by someone else "
-                                    f"({', '.join(self._tainted(task))}). Check it before you approve.")
+                f"({', '.join(self._tainted(task))}). Check it before you approve.",
+            )
         if decision.effect == DecisionEffect.APPROVAL_REQUIRED:
             task.authorization.pending = True
             task.requires_confirmation = True
-            task.confirmation_reason = (
-                task.confirmation_reason or decision.confirmation_reason or decision.reason
-            )
+            task.confirmation_reason = task.confirmation_reason or decision.confirmation_reason or decision.reason
             # The store hands back a fresh copy when the task runs (DB-backed), so what was just
             # decided must be persisted, or the confirmation gate never sees it and the action runs.
             await self.store.save(task)
             return
         grant_id = getattr(decision, "consent_grant_id", None)
         if grant_id and hasattr(self.authorizer, "record_grant_use"):
-            task.authorization.grant_id = grant_id           # a standing grant approved this run
+            task.authorization.grant_id = grant_id  # a standing grant approved this run
             await self.authorizer.record_grant_use(grant_id, task)
-        elif context.pre_approved and hasattr(self.authorizer, "_cap_spec") and hasattr(
-                self.authorizer, "audit_auto_approved"):
+        elif (
+            context.pre_approved
+            and hasattr(self.authorizer, "_cap_spec")
+            and hasattr(self.authorizer, "audit_auto_approved")
+        ):
             # Trusted pre-approval (admin tester, valid schedule consent) resolved the prompt:
             # leave a trace that the confirmation was skipped, and why.
             _, cap_spec = self.authorizer._cap_spec(task.plugin, task.capability)
@@ -667,7 +704,8 @@ class TaskManager(Manager):
         task_id = task_spec.id
         logger.info(
             "Running planned task {} (capability={})",
-            task_id, task_spec.capability,
+            task_id,
+            task_spec.capability,
         )
 
         # Idempotency: one (request, plan task) pair maps to exactly one runtime task.
@@ -679,8 +717,11 @@ class TaskManager(Manager):
         if adopted_id:
             adopted = await self.store.get(adopted_id)
             if adopted is not None:
-                logger.info("Task {} of step {} is already owned by an earlier run: joining, not sending again",
-                            adopted.id, task_id)
+                logger.info(
+                    "Task {} of step {} is already owned by an earlier run: joining, not sending again",
+                    adopted.id,
+                    task_id,
+                )
                 return await self.join_existing(adopted, wait)
         # The check and the create are separated by awaits (capability resolution, authorization), so two
         # concurrent run()s of one key both passed the check and both executed. Claim the key BEFORE checking
@@ -697,7 +738,8 @@ class TaskManager(Manager):
 
         try:
             existing = await self.find_by_idempotency_key(
-                idempotency_key, user_id=context.user_id, session_id=context.session_id)
+                idempotency_key, user_id=context.user_id, session_id=context.session_id
+            )
             if existing is not None:
                 logger.info("Task {} already exists for key {} — joining", existing.id, idempotency_key)
                 release()
@@ -707,7 +749,8 @@ class TaskManager(Manager):
             except DuplicateIdempotencyKey:
                 # Another worker stored this step first (the unique column caught it): join that task.
                 existing = await self.find_by_idempotency_key(
-                    idempotency_key, user_id=context.user_id, session_id=context.session_id)
+                    idempotency_key, user_id=context.user_id, session_id=context.session_id
+                )
                 if existing is None:
                     raise
                 logger.info("Task {} stored first for key {} — joining", existing.id, idempotency_key)
@@ -741,7 +784,6 @@ class TaskManager(Manager):
             request_id=context.request_id,
             idempotency_key=idempotency_key,
         ) as span:
-
             # ---- 1. Resolve capability -> plugin + targets ----
             async with tracer.span(
                 "task_runner.resolve_capability",
@@ -754,12 +796,20 @@ class TaskManager(Manager):
                 )
                 res_span.set_attribute("plugin_id", resolution.plugin_id)
                 res_span.set_attribute(
-                    "target_count", len(resolution.targets),
+                    "target_count",
+                    len(resolution.targets),
                 )
-                res_span.set_attribute("targets", [
-                    {"device_id": getattr(t, "device_id", None), "executor_id": getattr(t, "executor_id", None),
-                     "requires_device": getattr(t, "requires_device", None)}
-                    for t in resolution.targets])
+                res_span.set_attribute(
+                    "targets",
+                    [
+                        {
+                            "device_id": getattr(t, "device_id", None),
+                            "executor_id": getattr(t, "executor_id", None),
+                            "requires_device": getattr(t, "requires_device", None),
+                        }
+                        for t in resolution.targets
+                    ],
+                )
 
             span.set_attribute("plugin_id", resolution.plugin_id)
 
@@ -767,8 +817,10 @@ class TaskManager(Manager):
             # Likewise the task type and timeout: whoever built the spec (planner, scheduler,
             # tester, API), the capability's manifest has the last word.
             task_spec = dataclasses.replace(
-                task_spec, retryable=self.manifest_retryable(resolution, task_spec),
-                **self.manifest_execution(resolution))
+                task_spec,
+                retryable=self.manifest_retryable(resolution, task_spec),
+                **self.manifest_execution(resolution),
+            )
 
             # ---- 2. Select device ----
             # TODO: if the plan specified a device, use that instead of selecting one.
@@ -800,8 +852,10 @@ class TaskManager(Manager):
             file_refs = (task_spec.metadata or {}).get("file_refs")
             if file_refs and target.device_id not in set(file_refs.values()):
                 if self.file_stager is None:
-                    raise ValueError("reference_needs_transfer: the file from an earlier task is on another device "
-                                     "than the one chosen for this task; copying between devices is not supported yet")
+                    raise ValueError(
+                        "reference_needs_transfer: the file from an earlier task is on another device "
+                        "than the one chosen for this task; copying between devices is not supported yet"
+                    )
                 task_spec = await self.file_stager.stage(task_spec, target.device_id, context)
 
             # ---- 3. Authorize ----
@@ -814,7 +868,6 @@ class TaskManager(Manager):
                 origin=str(getattr(context.origin, "value", context.origin)),
                 source_device_id=context.source_device_id,
             ) as auth_span:
-
                 authorization = None
                 if target.requires_device:
                     # Plugin capability — needs full device+plugin authorization.
@@ -842,9 +895,9 @@ class TaskManager(Manager):
                     # device. Still log it so the trace shows the skip.
                     logger.debug(
                         "TaskRunner: skipping authorization for built-in %s (user=%s)",
-                        resolution.capability, context.user_id,
+                        resolution.capability,
+                        context.user_id,
                     )
-
 
             # ---- 4. Create runtime task via TaskManager ----
             async with tracer.span(
@@ -859,21 +912,23 @@ class TaskManager(Manager):
                     resolution=resolution,
                     authorization=authorization,
                     idempotency_key=idempotency_key,
-                    source=(TaskSource.SCHEDULED if context.origin == Origin.SCHEDULED
-                            else TaskSource.USER),
+                    source=(TaskSource.SCHEDULED if context.origin == Origin.SCHEDULED else TaskSource.USER),
                     # e.g. schedule_id, for history; `device_pinned`: the plan NAMED a device, so a retry never moves it
                     metadata={**dict(task_spec.metadata or {}), "device_pinned": bool(task_spec.preferred_device)},
                 )
-                release()                       # the task is stored: a concurrent run() of this key now joins it
+                release()  # the task is stored: a concurrent run() of this key now joins it
                 create_span.set_attribute(
-                    "runtime_task_id", runtime_task.id,
+                    "runtime_task_id",
+                    runtime_task.id,
                 )
                 create_span.set_attribute("task", task_view(runtime_task))
 
                 if authorization is not None:
                     runtime_task.plugin = runtime_task.plugin or resolution.plugin_id
                     await self.apply_authorization(runtime_task, authorization, context)
-                elif resolution.capability in self.confirming_builtins and (not context.pre_approved or self._tainted(runtime_task)):
+                elif resolution.capability in self.confirming_builtins and (
+                    not context.pre_approved or self._tainted(runtime_task)
+                ):
                     # A built-in that opted in to approval: pause behind the same gate as a plugin action.
                     runtime_task.requires_confirmation = True
                     runtime_task.confirmation_reason = self.confirming_builtins[resolution.capability]
@@ -895,31 +950,35 @@ class TaskManager(Manager):
                 note = getattr(self.device_selector, "note_outcome", None)
                 if note is not None:
                     note(task_spec.id, result, round((time.perf_counter() - t0) * 1000, 1))
-                submit_span.set_attribute("result", task_result_view(result, capability) if hasattr(result, "success") else task_view(result))
+                submit_span.set_attribute(
+                    "result", task_result_view(result, capability) if hasattr(result, "success") else task_view(result)
+                )
 
             # ---- 6. Emit completion event ----
-            self._emit(EventType.TASK_DISPATCHED, {
-                "task_id": runtime_task.id,
-                "task_spec_id": task_id,
-                "capability": resolution.capability,
-                "plugin_id": resolution.plugin_id,
-                "device_id": target.device_id,
-                "executor_id": target.executor_id,
-                "request_id": context.request_id,
-                "user_id": context.user_id,
-                "session_id": context.session_id,
-            })
+            self._emit(
+                EventType.TASK_DISPATCHED,
+                {
+                    "task_id": runtime_task.id,
+                    "task_spec_id": task_id,
+                    "capability": resolution.capability,
+                    "plugin_id": resolution.plugin_id,
+                    "device_id": target.device_id,
+                    "executor_id": target.executor_id,
+                    "request_id": context.request_id,
+                    "user_id": context.user_id,
+                    "session_id": context.session_id,
+                },
+            )
 
             span.set_attribute("status", "completed")
 
             return result
 
-
     async def complete_via_push(
         self,
         task_id: str,
         *,
-        payload: Dict[str, Any],
+        payload: dict[str, Any],
     ) -> Task:
         """Mark a task completed because delivery happened out-of-band
         (push notification, SMS, etc.). Walks the lifecycle explicitly so
@@ -929,7 +988,8 @@ class TaskManager(Manager):
         if task.terminal:
             logger.debug(
                 "complete_via_push: task %s already %s",
-                task_id, task.status.value,
+                task_id,
+                task.status.value,
             )
             return task
 
@@ -939,7 +999,8 @@ class TaskManager(Manager):
         # failed". Each step is guarded by the current status, like fail_undelivered does.
         if task.status == TaskStatus.CREATED:
             TaskLifecycle.initialize(
-                task, capability=task.capability, device_id=task.device_id, executor_id=task.executor_id)
+                task, capability=task.capability, device_id=task.device_id, executor_id=task.executor_id
+            )
             await self.store.save(task)
             await self._publish("task.initialized", task.to_dict())
 
@@ -964,13 +1025,12 @@ class TaskManager(Manager):
         await self._publish("task.completed", task.to_dict())
         return task
 
-
     async def fail_undelivered(
         self,
         task_id: str,
         reason: str,
         *,
-        extra: Optional[Dict[str, Any]] = None,
+        extra: dict[str, Any] | None = None,
     ) -> Task:
         """Mark a task failed without ever executing it.
 
@@ -992,7 +1052,6 @@ class TaskManager(Manager):
             task_id=task_id,
             reason=reason,
         ) as span:
-
             task = await self.store.require(task_id)
 
             # Terminal or operator-held — respect that, don't override.
@@ -1001,7 +1060,8 @@ class TaskManager(Manager):
                 span.set_attribute("status", task.status.value)
                 logger.debug(
                     "fail_undelivered: task %s already %s",
-                    task_id, task.status.value,
+                    task_id,
+                    task.status.value,
                 )
                 return task
 
@@ -1067,10 +1127,11 @@ class TaskManager(Manager):
 
             logger.warning(
                 "Task %s failed (undelivered): %s",
-                task_id, reason,
+                task_id,
+                reason,
             )
             return task
-    
+
     # ------------------------------------------------------------------
     # Submit / execute
     # ------------------------------------------------------------------
@@ -1089,7 +1150,6 @@ class TaskManager(Manager):
             runtime_task_id=task_id,
             wait=wait,
         ) as span:
-
             task = await self.store.require(task_id)
 
             # create_task() leaves tasks in CREATED; initialize here so every
@@ -1105,10 +1165,7 @@ class TaskManager(Manager):
                 await self._publish("task.initialized", task.to_dict())
 
             if task.status not in {TaskStatus.INITIALIZED, TaskStatus.RETRYING}:
-                raise InvalidTaskTransition(
-                    f"Task {task_id} cannot be submitted from "
-                    f"state {task.status.value}"
-                )
+                raise InvalidTaskTransition(f"Task {task_id} cannot be submitted from state {task.status.value}")
 
             if not task.executor_id:
                 raise ValueError(f"Task {task_id} has no executor_id")
@@ -1125,9 +1182,7 @@ class TaskManager(Manager):
 
             execution = asyncio.create_task(self._execute(task.id))
             self._running_tasks[task.id] = execution
-            execution.add_done_callback(
-                lambda _: self._running_tasks.pop(task.id, None)
-            )
+            execution.add_done_callback(lambda _: self._running_tasks.pop(task.id, None))
 
             if not wait:
                 return None
@@ -1147,16 +1202,19 @@ class TaskManager(Manager):
         if not task.requires_confirmation:
             return
         async with get_tracer().span(
-            "task.confirm", task_id=task.id, runtime_task_id=task.id, capability=task.capability,
+            "task.confirm",
+            task_id=task.id,
+            runtime_task_id=task.id,
+            capability=task.capability,
             reason=task.confirmation_reason or "",
         ) as span:
             try:
                 await self._confirm_gate(task, pause_event, span)
             except asyncio.CancelledError:
-                span.set_attribute("outcome", "cancelled")          # the user cancelled while the task waited
+                span.set_attribute("outcome", "cancelled")  # the user cancelled while the task waited
                 raise
 
-    async def _confirm_gate(self, task: Task, pause_event: asyncio.Event, span) -> None:
+    async def _confirm_gate(self, task: Task, pause_event: asyncio.Event, span: Span | NoOpSpan) -> None:
         """Confirmation gate. Called inside _execute between checkpoints.
 
         If the task requires confirmation, in this order:
@@ -1183,11 +1241,11 @@ class TaskManager(Manager):
         # 2. A standing grant.
         if self._tainted(task):
             span.set_attribute("tainted_inputs", True)
-            pass                                # untrusted content in the parameters: no remembered approval applies
+            pass  # untrusted content in the parameters: no remembered approval applies
         elif task.authorization.grant_id is not None:
             span.set_attribute("outcome", "grant")
             span.set_attribute("grant_id", task.authorization.grant_id)
-            return                              # apply_authorization already counted this run's grant
+            return  # apply_authorization already counted this run's grant
         elif hasattr(sec, "find_grant_for_task"):
             grant = await sec.find_grant_for_task(task)
             if grant is not None:
@@ -1202,7 +1260,7 @@ class TaskManager(Manager):
         if hasattr(sec, "confirmation_info"):
             try:
                 task.confirmation = await sec.confirmation_info(task)
-            except Exception:
+            except Exception:  # noqa: BLE001 - confirmation text is optional; the gate still pauses
                 logger.exception("could not build confirmation info for task {}", task.id)
 
         # Pause the task — uses existing lifecycle
@@ -1217,30 +1275,38 @@ class TaskManager(Manager):
 
         # Emit the confirmation request on the event bus
         # (the notification service subscribes to this and pushes to the device)
-        self._emit(EventType.TASK_CONFIRMATION_REQUESTED, {
-            "task_id": task.id,
-            "user_id": task.user_id,
-            "session_id": task.session_id,
-            "capability": task.capability,
-            "parameters": task.parameters,
-            "reason": reason,
-            # who asked: only that device's app/panel shows the prompt (None = no single device: show anywhere)
-            "requested_by_device": (task.metadata or {}).get("source_device_id"),
-            "confirmation": (task.confirmation.model_dump(mode="json")
-                             if task.confirmation is not None else None),
-        })
+        self._emit(
+            EventType.TASK_CONFIRMATION_REQUESTED,
+            {
+                "task_id": task.id,
+                "user_id": task.user_id,
+                "session_id": task.session_id,
+                "capability": task.capability,
+                "parameters": task.parameters,
+                "reason": reason,
+                # who asked: only that device's app/panel shows the prompt (None = no single device: show anywhere)
+                "requested_by_device": (task.metadata or {}).get("source_device_id"),
+                "confirmation": (task.confirmation.model_dump(mode="json") if task.confirmation is not None else None),
+            },
+        )
 
         logger.info(
             "task.awaiting_confirmation: id=%s capability=%s user=%s",
-            task.id, task.capability, task.user_id,
+            task.id,
+            task.capability,
+            task.user_id,
         )
 
         # Block until the user resumes or cancels. resume() sets the event;
         # cancel() cancels the asyncio task, which raises CancelledError here.
         asked_at = time.time()
-        span.set_attribute("outcome", "waiting")             # stays this if the server stops before an answer
-        resolved = {"task_id": task.id, "user_id": task.user_id, "session_id": task.session_id,
-                    "requested_by_device": (task.metadata or {}).get("source_device_id")}
+        span.set_attribute("outcome", "waiting")  # stays this if the server stops before an answer
+        resolved = {
+            "task_id": task.id,
+            "user_id": task.user_id,
+            "session_id": task.session_id,
+            "requested_by_device": (task.metadata or {}).get("source_device_id"),
+        }
         try:
             await pause_event.wait()
         except asyncio.CancelledError:
@@ -1265,10 +1331,9 @@ class TaskManager(Manager):
             task_id=task_id,
             runtime_task_id=task_id,
         ) as span:
-
             task = await self.store.require(task_id)
             if task_id in self._pre_approved_ids:
-                task.authorization.pre_approved = True   # server-decided (schedule consent, admin tester)
+                task.authorization.pre_approved = True  # server-decided (schedule consent, admin tester)
 
             # Pause event for this run. Set = running, cleared = paused.
             # Created *before* start() so a pause arriving the instant
@@ -1293,7 +1358,9 @@ class TaskManager(Manager):
                 await self._publish("task.started", task.to_dict())
 
                 logger.info(
-                    "Executing task {} using {}", task.id, task.executor_id,
+                    "Executing task {} using {}",
+                    task.id,
+                    task.executor_id,
                 )
 
                 # Checkpoint 1 — pause blocks the tool invocation entirely.
@@ -1308,7 +1375,8 @@ class TaskManager(Manager):
                 # APPROVAL_REQUIRED fails closed.
                 if task.authorization.required or task.authorization.pending:
                     decision = await self.authorizer.authorize_task(
-                        task, approved=task.requires_confirmation,
+                        task,
+                        approved=task.requires_confirmation,
                     )
                     if decision.effect != DecisionEffect.ALLOW:
                         raise PermissionError(f"Authorization not granted: {decision.reason}")
@@ -1334,8 +1402,11 @@ class TaskManager(Manager):
 
                 if task.plugin:
                     self.authorizer.audit_execution_started(
-                        user_id=task.user_id, plugin_id=task.plugin, capability=task.capability,
-                        device_id=task.device_id, task_id=task.id,
+                        user_id=task.user_id,
+                        plugin_id=task.plugin,
+                        capability=task.capability,
+                        device_id=task.device_id,
+                        task_id=task.id,
                     )
 
                 async with tracer.span(
@@ -1349,9 +1420,9 @@ class TaskManager(Manager):
                     attempt=task.retry_count,
                 ) as sched_span:
                     try:
-                        if( task.executor_id is None ):
+                        if task.executor_id is None:
                             raise ValueError("Task has no executor")
-                        
+
                         task_result = await self._run_pausable(
                             task_id,
                             self.scheduler.schedule_task(
@@ -1368,19 +1439,31 @@ class TaskManager(Manager):
                                 # failure of the TASK (never retried, see failure.VERIFICATION_FAILED), whatever the
                                 # executor said. The output is kept (attempt record) to show what came back.
                                 sched_span.set_attribute("verification_failures", verdict.failures)
-                                task_result = task_result.model_copy(update={
-                                    "success": False, "retryable": False,
-                                    "error": f"Verification failed: {verdict.summary()}"})
+                                task_result = task_result.model_copy(
+                                    update={
+                                        "success": False,
+                                        "retryable": False,
+                                        "error": f"Verification failed: {verdict.summary()}",
+                                    }
+                                )
                         if task.plugin:
                             if task_result.success:
                                 self.authorizer.audit_execution_completed(
-                                    user_id=task.user_id, plugin_id=task.plugin,
-                                    capability=task.capability, device_id=task.device_id, task_id=task.id)
+                                    user_id=task.user_id,
+                                    plugin_id=task.plugin,
+                                    capability=task.capability,
+                                    device_id=task.device_id,
+                                    task_id=task.id,
+                                )
                             else:
                                 self.authorizer.audit_execution_failed(
-                                    user_id=task.user_id, plugin_id=task.plugin,
-                                    capability=task.capability, device_id=task.device_id, task_id=task.id,
-                                    reason=task_result.error or "Execution failed")
+                                    user_id=task.user_id,
+                                    plugin_id=task.plugin,
+                                    capability=task.capability,
+                                    device_id=task.device_id,
+                                    task_id=task.id,
+                                    reason=task_result.error or "Execution failed",
+                                )
                         if task_result.success:
                             TaskLifecycle.complete(task, task_result)
                             try:
@@ -1397,29 +1480,30 @@ class TaskManager(Manager):
                             sched_span.set_error(task_result.error or "Execution failed")
                             # Same path as exceptions/timeouts: retry with backoff if budget remains.
                             return await self._handle_failure(
-                                task, task_result.error or "Execution failed", result=task_result,
-                                retryable=task_result.retryable)
+                                task,
+                                task_result.error or "Execution failed",
+                                result=task_result,
+                                retryable=task_result.retryable,
+                            )
 
                         sched_span.set_attribute("result", task_result_view(task_result, task.capability))
 
                         return task_result
 
-                    except asyncio.TimeoutError:
-                        sched_span.set_error(
-                            f"timeout after {task.timeout}s"
-                        )
+                    except TimeoutError:
+                        sched_span.set_error(f"timeout after {task.timeout}s")
                         return await self._handle_failure(
-                                task,
-                                f"Task timed out after {task.timeout} seconds",
-                                timed_out=True,
-                            )
+                            task,
+                            f"Task timed out after {task.timeout} seconds",
+                            timed_out=True,
+                        )
 
                     except Exception as exc:
                         sched_span.set_error(f"{type(exc).__name__}: {exc}")
                         sched_span.set_attribute("error_detail", error_view(exc))
                         raise
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 span.set_attribute("status", "timeout")
                 return await self._handle_failure(
                     task,
@@ -1440,29 +1524,32 @@ class TaskManager(Manager):
                         # re-sending could repeat the action, so fail it (manual retry stays possible).
                         await self._fail_interrupted(task, "Interrupted by server shutdown (not retryable)")
                     raise
-                if not task.terminal:       # cancel() may already have recorded it
+                if not task.terminal:  # cancel() may already have recorded it
                     TaskLifecycle.cancel(task, "Task execution cancelled")
                     await self.store.save(task)
                     await self._publish("task.cancelled", task.to_dict())
                 raise
 
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - task boundary: classified, recorded and retried or failed below
                 logger.exception("Task execution failed: {}", task.id)
                 span.set_error(f"{type(exc).__name__}: {exc}")
                 span.set_attribute("error_detail", error_view(exc))
                 # Authorization failures are decisions, not glitches: never retry them.
                 return await self._handle_failure(
-                    task, str(exc) or f"{type(exc).__name__} (no details)",
+                    task,
+                    str(exc) or f"{type(exc).__name__} (no details)",
                     retryable=not isinstance(exc, PermissionError) and getattr(exc, "retryable", True),
-                    exc=exc)
+                    exc=exc,
+                )
 
             finally:
                 self._running_tasks.pop(task_id, None)
                 self._pause_events.pop(task_id, None)
                 self._pre_approved_ids.discard(task_id)
 
-    async def _run_pausable(self, task_id: str, coro: Any, deadline: Optional[float],
-                            on_timeout: Optional[Callable[[], Awaitable[Any]]] = None) -> Any:
+    async def _run_pausable(
+        self, task_id: str, coro: Any, deadline: float | None, on_timeout: Callable[[], Awaitable[Any]] | None = None
+    ) -> Any:
         """Await ``coro`` with a deadline that does NOT run while the user has the task paused.
 
         (A paused one-shot task must not "time out" because the user took a coffee break.)
@@ -1483,9 +1570,9 @@ class TaskManager(Manager):
                     remaining -= now - last
                     if remaining <= 0:
                         if on_timeout is not None:
-                            with contextlib.suppress(Exception):       # best effort: the timeout is reported either way
+                            with contextlib.suppress(Exception):  # best effort: the timeout is reported either way
                                 await on_timeout()
-                        raise asyncio.TimeoutError
+                        raise TimeoutError
                 last = now
         finally:
             if not run.done():
@@ -1507,17 +1594,30 @@ class TaskManager(Manager):
         tried = list(task.metadata.get("tried_devices") or [])
         if task.device_id and task.device_id not in tried:
             tried.append(task.device_id)
-        spec = TaskSpec(id=task.spec_id or task.id, name=task.name, input="", type=task.type,
-                        capability=task.capability, parameters=dict(task.parameters or {}))
+        spec = TaskSpec(
+            id=task.spec_id or task.id,
+            name=task.name,
+            input="",
+            type=task.type,
+            capability=task.capability,
+            parameters=dict(task.parameters or {}),
+        )
         try:
             resolution = await self.capability_resolver.resolve(spec, user_id=task.user_id)
-            targets = [t for t in resolution.targets if getattr(t, "requires_device", False) and t.device_id not in tried]
+            targets = [
+                t for t in resolution.targets if getattr(t, "requires_device", False) and t.device_id not in tried
+            ]
             if not targets:
                 return False
             target = await self.device_selector.select(
-                user_id=task.user_id, capability=resolution.capability, task_spec=spec, preferred_device=None,
-                targets=targets, requester_device=task.authorization.source_device_id)
-        except Exception as exc:                                       # noqa: BLE001  (no other device: keep the old one)
+                user_id=task.user_id,
+                capability=resolution.capability,
+                task_spec=spec,
+                preferred_device=None,
+                targets=targets,
+                requester_device=task.authorization.source_device_id,
+            )
+        except Exception as exc:  # noqa: BLE001  (no other device: keep the old one)
             logger.info("No other device for task {}: {}", task.id, exc)
             return False
         before = (task.device_id, task.executor_id, task.authorization.scope, list(task.authorization.tokens))
@@ -1525,21 +1625,27 @@ class TaskManager(Manager):
         task.authorization.scope = task.authorization.scope.with_device(target.device_id)
         try:
             decision = await self.authorizer.authorize_task(task)
-        except Exception as exc:                                       # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             logger.info("Task {} not moved to {}: {}", task.id, target.device_id, exc)
             decision = None
         if decision is None or decision.effect != DecisionEffect.ALLOW:
-            task.device_id, task.executor_id, task.authorization.scope, task.authorization.tokens = before[0], before[1], before[2], before[3]
+            task.device_id, task.executor_id, task.authorization.scope, task.authorization.tokens = (
+                before[0],
+                before[1],
+                before[2],
+                before[3],
+            )
             return False
         task.authorization.tokens = list(decision.tokens)
         task.metadata["tried_devices"] = tried
         await self.store.save(task)
         logger.warning("Task {} moved from {} to {} after the device was lost", task.id, before[0], target.device_id)
-        await self._publish("task.device_changed", {**task.to_dict(), "from_device_id": before[0], "to_device_id": target.device_id})
+        await self._publish(
+            "task.device_changed", {**task.to_dict(), "from_device_id": before[0], "to_device_id": target.device_id}
+        )
         return True
 
-    async def _record_attempt(self, task: Task, result: Optional[TaskResult], status: str,
-                              analysis: Any = None) -> None:
+    async def _record_attempt(self, task: Task, result: TaskResult | None, status: str, analysis: Any = None) -> None:
         """Keep what this attempt produced (``task_attempts``). Best effort: never fails the task."""
         if self.attempt_repo is None:
             return
@@ -1547,13 +1653,18 @@ class TaskManager(Manager):
             values = attempt_values(task, result, status, analysis)
             if values is not None:
                 await self.attempt_repo.record(values)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - attempt history is best-effort
             logger.warning("Could not record attempt of task {}: {}", task.id, exc)
 
     async def _handle_failure(
-        self, task: Task, error: str, *, retryable: bool = True,
-        result: Optional[TaskResult] = None,
-        exc: Optional[BaseException] = None, timed_out: bool = False,
+        self,
+        task: Task,
+        error: str,
+        *,
+        retryable: bool = True,
+        result: TaskResult | None = None,
+        exc: BaseException | None = None,
+        timed_out: bool = False,
     ) -> TaskResult | None:
         """Fail the task; if budget remains and the error is transient, retry with backoff.
 
@@ -1562,10 +1673,10 @@ class TaskManager(Manager):
         verdict) always wins.
         """
         tracer = get_tracer()
-        analysis = classify_failure(error, exc=exc, timed_out=timed_out,
-                                    executor_retryable=None if retryable else False)
-        will_retry = (retryable and analysis.retryable and task.retryable
-                      and task.retry_count < task.max_retries)
+        analysis = classify_failure(
+            error, exc=exc, timed_out=timed_out, executor_retryable=None if retryable else False
+        )
+        will_retry = retryable and analysis.retryable and task.retryable and task.retry_count < task.max_retries
         if will_retry and analysis.may_have_run and task.side_effects == "irreversible":
             # The outcome is unknown (timeout, lost device) and the capability cannot be undone or repeated safely:
             # sending it again could do it twice. A person decides; manual retry stays possible.
@@ -1586,7 +1697,6 @@ class TaskManager(Manager):
             capability=task.capability,
             device_id=task.device_id,
         ) as span:
-
             result = result or TaskResult(
                 success=False,
                 error=error,
@@ -1603,7 +1713,7 @@ class TaskManager(Manager):
                 TaskLifecycle.fail(task, error, result)
             task.failure_class = analysis.failure_class.value
             if analysis.may_have_run:
-                task.metadata["may_have_run"] = True            # a late `result` from the device may still correct this
+                task.metadata["may_have_run"] = True  # a late `result` from the device may still correct this
             try:
                 await self.store.save(task)
             except StaleTaskWrite:
@@ -1620,8 +1730,7 @@ class TaskManager(Manager):
 
             attempt = task.retry_count + 1
             delay = self.retry_policy.delay_for(attempt, analysis.backoff_factor)
-            logger.warning("Retrying task {} ({}/{}) in {:.1f}s: {}",
-                           task.id, attempt, task.max_retries, delay, error)
+            logger.warning("Retrying task {} ({}/{}) in {:.1f}s: {}", task.id, attempt, task.max_retries, delay, error)
             span.set_attribute("action", "retry")
             # The task is RETRYING for the whole backoff (not FAILED): that is what it is, and it
             # is a phase where pause/cancel are real (nothing is in flight). The user sees it
@@ -1631,10 +1740,10 @@ class TaskManager(Manager):
             task.schedule_retry(delay)
             await self.store.save(task)
             await self._publish("task.retrying", task.retrying_payload())
-            await asyncio.sleep(delay)          # backoff; cancellable (user cancel / shutdown)
+            await asyncio.sleep(delay)  # backoff; cancellable (user cancel / shutdown)
             event = self._pause_events.get(task.id)
             if event is not None:
-                await event.wait()              # paused during the backoff: hold until resumed
+                await event.wait()  # paused during the backoff: hold until resumed
             if analysis.action is RecoveryAction.RESELECT_DEVICE:
                 span.set_attribute("device_changed", await self._reselect_device(task))
             return await self.submit(task.id, wait=True)
@@ -1650,7 +1759,7 @@ class TaskManager(Manager):
     async def cancel(
         self,
         task_id: str,
-        reason: Optional[str] = None,
+        reason: str | None = None,
     ) -> Task:
         """Cancel a task.
 
@@ -1665,7 +1774,7 @@ class TaskManager(Manager):
         async with tracer.span("task.cancel", task_id=task_id, reason=reason):
             task = await self.store.require(task_id)
             if task.status == TaskStatus.CANCELLED:
-                return task                     # already cancelled: cancelling again is a no-op, not an error
+                return task  # already cancelled: cancelling again is a no-op, not an error
             decision = task.cancel_decision()
             if not decision.allowed:
                 raise self._refuse(decision)
@@ -1674,7 +1783,7 @@ class TaskManager(Manager):
             running = self._running_tasks.get(task_id)
 
             # 1. Ask the executor/device to stop (concurrently: cancelling must not wait for it).
-            ack_job: Optional[asyncio.Task] = None
+            ack_job: asyncio.Task[Any] | None = None
             if dispatched and task.executor_id and self.executor_manager is not None:
                 ack_job = asyncio.create_task(self._cancel_on_executor(task, running))
 
@@ -1693,7 +1802,8 @@ class TaskManager(Manager):
             if ack_job is not None:
                 try:
                     acked = await asyncio.wait_for(ack_job, timeout=self.cancel_ack_timeout + 1.0)
-                except (asyncio.TimeoutError, Exception):
+                except (TimeoutError, Exception) as exc:  # noqa: BLE001 - any failure to ack means not acked
+                    logger.debug("cancel ack for task {} not received: {!r}", task_id, exc)
                     acked = False
                 task = await self.store.get(task_id) or task
                 task.cancel_outcome = CancelOutcomeKind.ACKED if acked else CancelOutcomeKind.ABANDONED
@@ -1701,7 +1811,7 @@ class TaskManager(Manager):
                 await self._publish("task.updated", task.to_dict())
             return task
 
-    async def _cancel_on_executor(self, task: Task, running: Optional[asyncio.Task]) -> bool:
+    async def _cancel_on_executor(self, task: Task, running: asyncio.Task[Any] | None) -> bool:
         """True iff the executor/device confirmed the action stopped."""
         executor = self.executor_manager.get(task.executor_id) if task.executor_id else None
         if executor is not None and getattr(executor, "supports_control_ack", False):
@@ -1741,9 +1851,9 @@ class TaskManager(Manager):
 
             event = self._pause_events.get(task_id)
             if event is not None:
-                event.clear()                   # the next gate (pre-dispatch / backoff) holds
+                event.clear()  # the next gate (pre-dispatch / backoff) holds
             self._paused.add(task_id)
-            TaskLifecycle.pause(task)           # status -> PAUSED, remembers where to resume
+            TaskLifecycle.pause(task)  # status -> PAUSED, remembers where to resume
             await self.store.save(task)
             await self._publish("task.paused", task.to_dict())
             return task
@@ -1774,7 +1884,7 @@ class TaskManager(Manager):
             self._paused.discard(task_id)
             event = self._pause_events.get(task_id)
             if event is not None:
-                event.set()                     # wake the held coroutine
+                event.set()  # wake the held coroutine
             await self._publish("task.resumed", task.to_dict())
             return task
 
@@ -1785,15 +1895,14 @@ class TaskManager(Manager):
     async def get(self, task_id: str) -> Task:
         return await self.store.require(task_id)
 
-
     async def list(
         self,
         *,
-        status: Optional[TaskStatus] = None,
-        user_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-        limit: Optional[int] = None,
-    ) -> List[Task]:
+        status: TaskStatus | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
+        limit: int | None = None,
+    ) -> builtins.list[Task]:
         return await self.store.list(
             status=status,
             user_id=user_id,

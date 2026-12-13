@@ -9,15 +9,17 @@ catalog a user may pick from) is downloaded if needed and loaded in the backgrou
 ``max_loaded`` of them at once (the least recently used is dropped). Until a voice is ready the reply is spoken with the default
 voice, so nobody waits for a download. A name outside ``allowed_voices`` is ignored (it can never trigger a download).
 """
+
 from __future__ import annotations
 
 import asyncio
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import AsyncIterator, Collection
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import AsyncIterator, Collection, Dict, Optional
+from typing import Any
 
 from loguru import logger
 
@@ -31,15 +33,24 @@ class PiperTTS:
     name = "piper"
     supports_voice_choice = True
 
-    def __init__(self, voice_path: Path, *, sample_rate: int = 24000, workers: int = 2,
-                 voices_dir: Optional[Path] = None, allowed_voices: Collection[str] = (),
-                 auto_download: bool = False, max_loaded: int = 3) -> None:
+    def __init__(
+        self,
+        voice_path: Path,
+        *,
+        sample_rate: int = 24000,
+        workers: int = 2,
+        voices_dir: Path | None = None,
+        allowed_voices: Collection[str] = (),
+        auto_download: bool = False,
+        max_loaded: int = 3,
+    ) -> None:
         try:
             from piper import PiperVoice
         except ImportError as exc:
             raise VoiceConfigurationError(
                 "Piper is not installed. Install the free local voice extras: "
-                "pip install 'ai-personal-agent[voice-local]' (or: pip install piper-tts)") from exc
+                "pip install 'ai-personal-agent[voice-local]' (or: pip install piper-tts)"
+            ) from exc
         self._piper_voice_cls = PiperVoice
         self.sample_rate = sample_rate
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="piper")
@@ -48,27 +59,28 @@ class PiperTTS:
         self._allowed = {*allowed_voices, self.default_voice}
         self._auto_download = auto_download
         self._max_extra = max(0, max_loaded)
-        self._extra: "OrderedDict[str, object]" = OrderedDict()      # other loaded voices, least recently used first
+        self._extra: OrderedDict[str, object] = OrderedDict()  # other loaded voices, least recently used first
         self._extra_lock = threading.Lock()
-        self._jobs: Dict[str, threading.Thread] = {}                 # voices being downloaded / loaded right now
-        self._job_errors: Dict[str, str] = {}
+        self._jobs: dict[str, threading.Thread] = {}  # voices being downloaded / loaded right now
+        self._job_errors: dict[str, str] = {}
         # Loading the model takes seconds (20 s on a busy machine) and the first synthesis is cold (~3 s,
         # then ~0.4 s): do both in the background so the server starts at once and the first spoken reply
         # is already warm. synthesize() waits for it if a request arrives earlier.
-        self._voice = None
-        self._load_error: Optional[BaseException] = None
+        self._voice: Any = None
+        self._load_error: BaseException | None = None
         self._ready = threading.Event()
-        threading.Thread(target=self._load_and_warm, args=(PiperVoice, voice_path), daemon=True,
-                         name="piper-load").start()
+        threading.Thread(
+            target=self._load_and_warm, args=(PiperVoice, voice_path), daemon=True, name="piper-load"
+        ).start()
 
-    def _load_and_warm(self, piper_voice_cls, voice_path: Path) -> None:
+    def _load_and_warm(self, piper_voice_cls: Any, voice_path: Path) -> None:
         try:
             logger.info("Loading Piper voice from {}", voice_path)
             self._voice = piper_voice_cls.load(str(voice_path))
-            for _ in self._voice.synthesize("Hello."):          # warm the runtime
+            for _ in self._voice.synthesize("Hello."):  # warm the runtime
                 pass
             logger.info("Piper voice ready")
-        except BaseException as exc:                           # reported on first use
+        except BaseException as exc:  # noqa: BLE001 - reported on first use
             self._load_error = exc
             logger.warning("Piper voice failed to load: {}", exc)
         finally:
@@ -120,20 +132,23 @@ class PiperTTS:
                 self._job_errors[name] = "not downloaded and downloads are off (voice.local_models.auto_download)"
                 return False
             self._job_errors.pop(name, None)
-            thread = self._jobs[name] = threading.Thread(target=self._prepare_job, args=(name,), daemon=True, name=f"piper-{name}")
+            thread = self._jobs[name] = threading.Thread(
+                target=self._prepare_job, args=(name,), daemon=True, name=f"piper-{name}"
+            )
         thread.start()
         return False
 
     def _prepare_job(self, name: str) -> None:
-        from pai.voice.providers.local_models import ensure_piper_voice
         from pai.voice.providers.errors import VoiceModelPending
+        from pai.voice.providers.local_models import ensure_piper_voice
+
         try:
-            for _ in range(2):                                   # first call starts the download, the second finds the files
+            for _ in range(2):  # first call starts the download, the second finds the files
                 try:
                     path = ensure_piper_voice(str(self._dir), name, download=self._auto_download)
                     break
                 except VoiceModelPending as pending:
-                    pending.future.result()                      # raises the download's error, if any
+                    pending.future.result()  # raises the download's error, if any
             else:
                 raise VoiceProviderError("the voice did not finish downloading")
             logger.info("Loading extra Piper voice {}", name)
@@ -146,7 +161,7 @@ class PiperTTS:
                     dropped, _old = self._extra.popitem(last=False)
                     logger.info("Piper voice {} unloaded (more than {} extra voices loaded)", dropped, self._max_extra)
             logger.info("Extra Piper voice {} ready", name)
-        except BaseException as exc:                             # noqa: BLE001 - kept for status(), never raised here
+        except BaseException as exc:  # noqa: BLE001 - kept for status(), never raised here
             self._job_errors[name] = str(exc)[:200]
             logger.warning("Piper voice {} could not be prepared: {}", name, exc)
 
@@ -163,7 +178,7 @@ class PiperTTS:
                 return False
         return False
 
-    def _voice_for(self, name: Optional[str]):
+    def _voice_for(self, name: str | None) -> Any:
         """The loaded voice to speak with: the requested one when it is ready (else it is prepared in the background and the
         default speaks meanwhile)."""
         if not name or name == self.default_voice or not self.is_allowed(name):
@@ -177,7 +192,11 @@ class PiperTTS:
         return self._voice
 
     async def synthesize(
-        self, text: str, *, voice: Optional[str] = None, language: Optional[str] = None,
+        self,
+        text: str,
+        *,
+        voice: str | None = None,
+        language: str | None = None,
     ) -> AsyncIterator[bytes]:
         text = text.strip()
         if not text:
@@ -188,7 +207,7 @@ class PiperTTS:
         if self._voice is None:
             raise VoiceProviderError(f"Piper voice is not available: {self._load_error}")
         speaker = self._voice_for(voice)
-        queue: "asyncio.Queue[object]" = asyncio.Queue(maxsize=8)     # backpressure on the worker
+        queue: asyncio.Queue[object] = asyncio.Queue(maxsize=8)  # backpressure on the worker
         stop = threading.Event()
         END = object()
 
@@ -205,7 +224,7 @@ class PiperTTS:
                             break
                         except TimeoutError:
                             continue
-            except Exception as exc:                                    # reported to the consumer
+            except Exception as exc:  # noqa: BLE001 - reported to the consumer
                 asyncio.run_coroutine_threadsafe(queue.put(exc), loop)
             finally:
                 if not stop.is_set():
@@ -220,10 +239,10 @@ class PiperTTS:
                     return
                 if isinstance(item, Exception):
                     raise VoiceProviderError(f"Piper synthesis failed: {item}") from item
-                for piece in iter_chunks(item, step):                   # type: ignore[arg-type]
+                for piece in iter_chunks(item, step):  # type: ignore[arg-type]
                     yield piece
         finally:
-            stop.set()                                                  # consumer left: stop the worker
+            stop.set()  # consumer left: stop the worker
             job.cancel()
 
     async def aclose(self) -> None:

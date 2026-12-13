@@ -6,10 +6,10 @@
 The admin's ``voice.vad`` section is the BASE; a choice only scales it and stays inside the field limits, so a user can never
 switch detection off or push it to absurd values. ``normal`` leaves the base untouched.
 """
+
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Optional
 
 from pai.config.models.voice import VADConfig
 
@@ -31,12 +31,14 @@ _SENSITIVITY = {VadSensitivity.LOW: (1.6, 1.4), VadSensitivity.NORMAL: (1.0, 1.0
 _PAUSE = {VadPause.QUICK: 0.65, VadPause.NORMAL: 1.0, VadPause.RELAXED: 1.6}
 
 
-def tuned_vad(base: VADConfig, sensitivity: Optional[VadSensitivity] = None, pause: Optional[VadPause] = None) -> VADConfig:
+def tuned_vad(base: VADConfig, sensitivity: VadSensitivity | None = None, pause: VadPause | None = None) -> VADConfig:
     """A copy of ``base`` with the user's choices applied (None = keep the base)."""
     sens = _SENSITIVITY[sensitivity or VadSensitivity.NORMAL]
     factor = _PAUSE[pause or VadPause.NORMAL]
-    return base.model_copy(update={
-        "energy_threshold": base.energy_threshold * sens[0],
-        "noise_margin": max(1.05, base.noise_margin * sens[1]),
-        "end_silence_ms": max(200, int(round(base.end_silence_ms * factor))),
-    })
+    return base.model_copy(
+        update={
+            "energy_threshold": base.energy_threshold * sens[0],
+            "noise_margin": max(1.05, base.noise_margin * sens[1]),
+            "end_silence_ms": max(200, round(base.end_silence_ms * factor)),
+        }
+    )

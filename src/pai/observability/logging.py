@@ -1,27 +1,30 @@
+"""Loguru setup: sinks, rotation, the stdlib-logging bridge and the redaction patcher."""
 
 from __future__ import annotations
 
 import inspect
 import logging
 import sys
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from loguru import logger
 
 from pai.config.models.logging import (
-    LoggingConfig,
     LogFileConfig,
+    LoggingConfig,
 )
-
 
 # ============================================================
 # Standard logging -> Loguru
 # ============================================================
 
+
 class InterceptHandler(logging.Handler):
     """Forward standard-library logging records to Loguru."""
 
-    def emit(self, record: logging.LogAny) -> None:
+    def emit(self, record: logging.LogRecord) -> None:
+        level: str | int
         try:
             level = logger.level(record.levelname).name
         except ValueError:
@@ -54,22 +57,18 @@ class InterceptHandler(logging.Handler):
         finally:
             del frame
 
+
 # ============================================================
 # Noise classification
 # ============================================================
 
+
 def _matches_logger(name: str, prefixes: list[str]) -> bool:
-    return any(
-        name == prefix or name.startswith(prefix + ".")
-        for prefix in prefixes
-    )
+    return any(name == prefix or name.startswith(prefix + ".") for prefix in prefixes)
 
 
 def _matches_message(message: str, prefixes: list[str]) -> bool:
-    return any(
-        message.startswith(prefix)
-        for prefix in prefixes
-    )
+    return any(message.startswith(prefix) for prefix in prefixes)
 
 
 def _is_authz(
@@ -79,12 +78,9 @@ def _is_authz(
     name = record.get("name") or ""
     message = (record.get("message") or "").lower()
 
-    return (
-        _matches_logger(name, config.noise.authz_loggers)
-        or _matches_message(
-            message,
-            config.noise.authz_message_prefixes,
-        )
+    return _matches_logger(name, config.noise.authz_loggers) or _matches_message(
+        message,
+        config.noise.authz_message_prefixes,
     )
 
 
@@ -95,12 +91,9 @@ def _is_device(
     name = record.get("name") or ""
     message = record.get("message") or ""
 
-    return (
-        _matches_logger(name, config.noise.device_loggers)
-        or _matches_message(
-            message,
-            config.noise.device_message_prefixes,
-        )
+    return _matches_logger(name, config.noise.device_loggers) or _matches_message(
+        message,
+        config.noise.device_message_prefixes,
     )
 
 
@@ -108,10 +101,7 @@ def _is_noise(
     record: Any,
     config: LoggingConfig,
 ) -> bool:
-    return (
-        _is_authz(record, config)
-        or _is_device(record, config)
-    )
+    return _is_authz(record, config) or _is_device(record, config)
 
 
 def _is_http(record: Any) -> bool:
@@ -126,13 +116,12 @@ def _not_http(record: Any) -> bool:
 # Filters
 # ============================================================
 
+
 def _terminal_filter(
     config: LoggingConfig,
 ) -> Callable[[Any], bool]:
 
-    cutoff = logger.level(
-        config.noise.terminal_cutoff
-    ).no
+    cutoff = logger.level(config.noise.terminal_cutoff).no
 
     def filter_record(record: Any) -> bool:
         if _is_http(record):
@@ -141,7 +130,7 @@ def _terminal_filter(
         if not _is_noise(record, config):
             return True
 
-        return record["level"].no > cutoff
+        return bool(record["level"].no > cutoff)
 
     return filter_record
 
@@ -151,10 +140,7 @@ def _debug_filter(
 ) -> Callable[[Any], bool]:
 
     def filter_record(record: Any) -> bool:
-        return (
-            _is_noise(record, config)
-            and not _is_http(record)
-        )
+        return _is_noise(record, config) and not _is_http(record)
 
     return filter_record
 
@@ -172,11 +158,7 @@ CONSOLE_FORMAT = (
     "<level>{message}</level>"
 )
 
-FILE_FORMAT = (
-    "{time:YYYY-MM-DD HH:mm:ss.SSS} "
-    "{level: <8} "
-    "{name}:{function}:{line} - {message}"
-)
+FILE_FORMAT = "{time:YYYY-MM-DD HH:mm:ss.SSS} {level: <8} {name}:{function}:{line} - {message}"
 
 ACCESS_FORMAT = (
     "{time:YYYY-MM-DD HH:mm:ss.SSS} "
@@ -192,11 +174,12 @@ ACCESS_FORMAT = (
 # Sink registration
 # ============================================================
 
+
 def _add_file_sink(
     config: LoggingConfig,
     sink: LogFileConfig,
     *,
-    filter: Callable | None = None,
+    filter: Callable[..., Any] | None = None,
     format: str = FILE_FORMAT,
     serialize: bool = False,
 ) -> None:
@@ -223,6 +206,7 @@ def _add_file_sink(
 # Third-party logger configuration
 # ============================================================
 
+
 def _configure_stdlib_logging(
     config: LoggingConfig,
 ) -> None:
@@ -243,6 +227,7 @@ def _configure_stdlib_logging(
 # ============================================================
 # Public API
 # ============================================================
+
 
 def shutdown_logging() -> None:
     """Release the log files and the background writer threads (loguru ``enqueue=True`` sinks).
@@ -312,14 +297,9 @@ def configure_logging(config: LoggingConfig) -> None:
     # --------------------------------------------------------
 
     if config.json_access:
-        access_filename = (
-            config.access_file.filename.rsplit(".", 1)[0]
-            + ".jsonl"
-        )
+        access_filename = config.access_file.filename.rsplit(".", 1)[0] + ".jsonl"
 
-        access_config = config.access_file.model_copy(
-            update={"filename": access_filename}
-        )
+        access_config = config.access_file.model_copy(update={"filename": access_filename})
 
         _add_file_sink(
             config,
