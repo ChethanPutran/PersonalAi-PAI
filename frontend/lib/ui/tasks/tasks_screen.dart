@@ -27,7 +27,10 @@ class TasksScreen extends StatefulWidget {
   /// pull-to-refresh and refreshes itself after the actions it performs).
   final TaskLiveFeed? live;
 
-  const TasksScreen({super.key, required this.service, this.live});
+  /// A device's display name by id, passed on to the task page.
+  final String? Function(String? id)? deviceName;
+
+  const TasksScreen({super.key, required this.service, this.live, this.deviceName});
 
   @override
   State<TasksScreen> createState() => _TasksScreenState();
@@ -194,7 +197,12 @@ class _TasksScreenState extends State<TasksScreen> {
   Future<void> _openTask(Task task) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => TaskDetailScreen(initialTask: task, service: widget.service, live: widget.live),
+        builder: (_) => TaskDetailScreen(
+          initialTask: task,
+          service: widget.service,
+          live: widget.live,
+          deviceName: widget.deviceName,
+        ),
       ),
     );
     // No refresh on return: the list received the same events while the detail was open.

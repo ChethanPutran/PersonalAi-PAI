@@ -325,6 +325,14 @@ class Task {
   final String? deviceId;
   final String? executorId;
 
+  /// The request this task belongs to (the server's `trace_id`) and the step of its plan this task ran; null for a
+  /// task no plan created. Together they join the task to `GET /plans/{requestId}/timeline`.
+  final String? requestId;
+  final String? stepId;
+
+  /// The planning stage of [stepId] (1 unless the planner continued the request).
+  final int stage;
+
   final double timeout;
   final int maxRetries;
   final int retryCount;
@@ -386,6 +394,9 @@ class Task {
     this.error,
     this.errorInfo,
     this.metadata = const {},
+    this.requestId,
+    this.stepId,
+    this.stage = 1,
     this.confirmation,
     this.parentTaskId,
     this.childTaskIds = const [],
@@ -490,6 +501,9 @@ class Task {
       error: _strOrNull(json['error']),
       errorInfo: TaskErrorInfo.fromJson(json['error_info']),
       metadata: (json['metadata'] as Map?)?.cast<String, dynamic>() ?? const {},
+      requestId: _strOrNull(json['trace_id']),
+      stepId: _strOrNull(json['step_id']),
+      stage: json['stage'] is int ? json['stage'] as int : 1,
       confirmation: json['confirmation'] is Map
           ? ConfirmationRequest.fromJson(json['confirmation'], fallbackCapability: _strOrNull(json['capability']))
           : null,
@@ -536,6 +550,9 @@ class Task {
     'error': error,
     'error_info': errorInfo?.toJson(),
     'metadata': metadata,
+    'trace_id': requestId,
+    'step_id': stepId,
+    'stage': stage,
     'parent_task_id': parentTaskId,
     'child_task_ids': childTaskIds,
     if (controls != null) 'controls': controls!.toJson(),
@@ -620,6 +637,9 @@ class Task {
       error: error ?? this.error,
       errorInfo: errorInfo ?? this.errorInfo,
       metadata: metadata ?? this.metadata,
+      requestId: requestId,
+      stepId: stepId,
+      stage: stage,
       confirmation: confirmation,
       parentTaskId: parentTaskId ?? this.parentTaskId,
       childTaskIds: childTaskIds ?? this.childTaskIds,

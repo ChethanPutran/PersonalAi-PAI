@@ -11,6 +11,7 @@ import '../../../tasks/task_service.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import 'live_feed_notice.dart';
+import 'request_timeline_view.dart';
 import 'retry_countdown.dart';
 import 'tasks_screen.dart' show AbandonedCancelNote;
 
@@ -22,7 +23,10 @@ class TaskDetailScreen extends StatefulWidget {
   /// carry the whole task), so the screen updates the instant the server publishes — no polling.
   final TaskLiveFeed? live;
 
-  const TaskDetailScreen({super.key, required this.initialTask, required this.service, this.live});
+  /// A device's display name by id, for the request's step list.
+  final String? Function(String? id)? deviceName;
+
+  const TaskDetailScreen({super.key, required this.initialTask, required this.service, this.live, this.deviceName});
 
   @override
   State<TaskDetailScreen> createState() => _TaskDetailScreenState();
@@ -202,6 +206,14 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                   if ((_task.parentTaskId ?? '').isNotEmpty) _kv('Parent', _task.parentTaskId!),
                   if (_task.childTaskIds.isNotEmpty) _kv('Children', _task.childTaskIds.join(', ')),
                 ]),
+                if (_task.requestId != null) ...[
+                  const SizedBox(height: 16),
+                  RequestTimelineView(
+                    key: ValueKey('timeline-${_task.requestId}'),
+                    load: () => widget.service.getRequestTimeline(_task.requestId!),
+                    deviceName: widget.deviceName,
+                  ),
+                ],
                 const SizedBox(height: 16),
                 _section('Execution', [
                   _kv('Capability', _task.capability ?? '—'),
