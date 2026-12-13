@@ -179,6 +179,7 @@
 | PAI-API-004 | [Storage and Migrations](09_api_and_server/storage_and_migrations.md) | Approved | Partially implemented |
 | PAI-API-005 | [User Accounts and Settings](09_api_and_server/user_accounts_and_settings.md) | Approved | Implemented with gaps |
 | PAI-API-006 | [API Authorization Review](09_api_and_server/authorization_review.md) | Audit record | n/a |
+| PAI-API-007 | [Saved Prompts](09_api_and_server/saved_prompts.md) | Approved | Backend implemented |
 
 ### 10 Llm And Voice
 | ID | Document | Design status | Implementation status |

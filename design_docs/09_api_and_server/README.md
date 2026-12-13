@@ -38,6 +38,7 @@
 | [storage_and_migrations.md](storage_and_migrations.md) | PAI-API-004 | Approved (as built) | Partially implemented (add-column migrations only; no FK enforcement on SQLite) |
 | [user_accounts_and_settings.md](user_accounts_and_settings.md) | PAI-API-005 | Approved (as built) | Implemented with gaps (no token revocation, open registration) |
 | [authorization_review.md](authorization_review.md) | PAI-API-006 | Audit record | Findings, see doc |
+| [saved_prompts.md](saved_prompts.md) | PAI-API-007 | Approved | Backend implemented |
 
 ## Related ADRs
 
