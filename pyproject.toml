@@ -326,6 +326,12 @@ disallow_incomplete_defs = true
 show_error_codes = true
 pretty = false
 
+# Optional offline-voice engines (the `voice-local` extra): CI does not install them and they ship no type stubs,
+# so mypy cannot resolve the import there. A missing optional package is not a typing finding.
+[[tool.mypy.overrides]]
+module = ["piper", "piper.*", "vosk", "vosk.*"]
+ignore_missing_imports = true
+
 
 # =============================================================================
 # TESTING

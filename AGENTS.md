@@ -40,6 +40,9 @@ Target Python 3.12. Every item applies to new and changed code.
 that escape). Use built-in generics and unions (`list[str]`, `dict[str, int]`, `X | None`), never `typing.List/Dict/Optional`.
 `Any` needs a one-line reason; prefer `object`, a `Protocol`, a `TypeVar` or a model. Use `Protocol` or an ABC for a
 component contract. The target is `mypy --strict` (configured in `pyproject.toml`).
+FastAPI: a route's return annotation becomes its `response_model` when the decorator has none. On a `status_code=204` route
+write `-> None` with `response_model=None` (any other annotation makes the module fail to import); for a plain dict or a
+`Response` return set `response_model=None` too, or the annotation starts validating and filtering the body.
 
 **Data contracts.** Anything that crosses a module, process or network boundary is a **Pydantic v2 model**, not a `dict`:
 API requests/responses, config, events, messages, task and plan specs, tool results, WS frames. Give fields real types and
