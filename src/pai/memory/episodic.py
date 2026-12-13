@@ -1,12 +1,12 @@
+"""SQLite-backed episodic memory: one record per past interaction, scoped to a user, with keyword search."""
+
 from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timezone
-from pathlib import Path
-
-from pai.utils.sqlite_path import sqlite_path
-from typing import Any, Dict, List, Optional
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any
 
 import aiosqlite
 from loguru import logger
@@ -15,9 +15,10 @@ from pai.config.models.memory import EpisodicMemoryConfig, LongTermBackend
 from pai.memory.models import MemoryRecord
 from pai.memory.utils import _json_default, keyword_tokens, like_pattern
 from pai.observability.tracer import get_tracer
+from pai.utils.sqlite_path import sqlite_path
 
 
-def _require_user(user_id: Optional[str]) -> None:
+def _require_user(user_id: str | None) -> None:
     if not user_id:
         raise ValueError("user_id is required: memory reads are always scoped to one user")
 
@@ -30,10 +31,11 @@ class EpisodicMemory:
     VectorStore.
     """
 
-    def __init__(self, config: EpisodicMemoryConfig):
+    def __init__(self, config: EpisodicMemoryConfig) -> None:
         self.db_path = sqlite_path(config.db_url)
-        self._conn: Optional[aiosqlite.Connection] = None
+        self._conn: aiosqlite.Connection | None = None
         self.config = config
+
     async def _check_connection(self) -> aiosqlite.Connection:
         if self._conn is None:
             raise RuntimeError("EpisodicMemory is not initialized.")
@@ -42,7 +44,8 @@ class EpisodicMemory:
     async def initialize(self) -> None:
         tracer = get_tracer()
         async with tracer.span(
-            "episodic.initialize", db_path=str(self.db_path),
+            "episodic.initialize",
+            db_path=str(self.db_path),
         ) as span:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
             self._conn = await aiosqlite.connect(str(self.db_path))
@@ -64,12 +67,8 @@ class EpisodicMemory:
                 # ── Migration: old schema was missing these ──
                 await self._ensure_column("episodes", "user_id", "TEXT")
                 await self._ensure_column("episodes", "session_id", "TEXT")
-                await self._ensure_column(
-                    "episodes", "importance", "REAL NOT NULL DEFAULT 0.5"
-                )
-                await self._ensure_column(
-                    "episodes", "metadata", "TEXT NOT NULL DEFAULT '{}'"
-                )
+                await self._ensure_column("episodes", "importance", "REAL NOT NULL DEFAULT 0.5")
+                await self._ensure_column("episodes", "metadata", "TEXT NOT NULL DEFAULT '{}'")
 
                 await self._conn.execute(
                     """
@@ -90,20 +89,23 @@ class EpisodicMemory:
 
             logger.info("EpisodicMemory initialized")
 
-
     async def _ensure_column(
-        self, table: str, column: str, ddl_type: str,
+        self,
+        table: str,
+        column: str,
+        ddl_type: str,
     ) -> None:
-        cursor = await self._conn.execute(f"PRAGMA table_info({table})")
+        conn = await self._check_connection()
+        cursor = await conn.execute(f"PRAGMA table_info({table})")
         cols = {row[1] for row in await cursor.fetchall()}
         if column not in cols:
             logger.warning(
                 "Migrating {}.{}: adding missing column ({})",
-                table, column, ddl_type,
+                table,
+                column,
+                ddl_type,
             )
-            await self._conn.execute(
-                f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}"
-            )
+            await conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}")
 
     # ------------------------------------------------------------------
     # Write
@@ -113,10 +115,10 @@ class EpisodicMemory:
         self,
         content: Any,
         *,
-        user_id: Optional[str] = None,
-        session_id: Optional[str] = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
         importance: float = 0.5,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> MemoryRecord:
         tracer = get_tracer()
         async with tracer.span(
@@ -146,8 +148,12 @@ class EpisodicMemory:
                     ) VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        record.id, json.dumps(content, default=_json_default), user_id, session_id,
-                        record.created_at.isoformat(), record.importance,
+                        record.id,
+                        json.dumps(content, default=_json_default),
+                        user_id,
+                        session_id,
+                        record.created_at.isoformat(),
+                        record.importance,
                         json.dumps(record.metadata, default=_json_default),
                     ),
                 )
@@ -158,7 +164,8 @@ class EpisodicMemory:
 
             span.set_attribute("record_id", record.id)
             span.set_attribute(
-                "duration_ms", round((time.perf_counter() - t0) * 1000, 1),
+                "duration_ms",
+                round((time.perf_counter() - t0) * 1000, 1),
             )
             return record
 
@@ -166,7 +173,7 @@ class EpisodicMemory:
     # Read
     # ------------------------------------------------------------------
 
-    async def get(self, memory_id: str) -> Optional[MemoryRecord]:
+    async def get(self, memory_id: str) -> MemoryRecord | None:
         tracer = get_tracer()
         async with tracer.span(
             "episodic.get",
@@ -186,8 +193,8 @@ class EpisodicMemory:
         query: str,
         limit: int = 10,
         *,
-        user_id: Optional[str],
-    ) -> List[MemoryRecord]:
+        user_id: str | None,
+    ) -> list[MemoryRecord]:
         """Episodes of ONE user matching any keyword of ``query`` (newest first).
 
         user_id is mandatory: a missing id must never widen the search to everyone.
@@ -218,11 +225,11 @@ class EpisodicMemory:
                 (user_id, *[like_pattern(t) for t in tokens], limit * 3),
             )
             rows = await cursor.fetchall()
-            records = [r for r in map(self._row_to_record, rows)
-                       if not r.metadata.get("quarantined")][:limit]
+            records = [r for r in map(self._row_to_record, rows) if not r.metadata.get("quarantined")][:limit]
             span.set_attribute("result_count", len(records))
             span.set_attribute(
-                "query_ms", round((time.perf_counter() - t0) * 1000, 1),
+                "query_ms",
+                round((time.perf_counter() - t0) * 1000, 1),
             )
             return records
 
@@ -230,8 +237,8 @@ class EpisodicMemory:
         self,
         limit: int = 10,
         *,
-        user_id: Optional[str],
-    ) -> List[MemoryRecord]:
+        user_id: str | None,
+    ) -> list[MemoryRecord]:
         _require_user(user_id)
         tracer = get_tracer()
         async with tracer.span(
@@ -251,11 +258,11 @@ class EpisodicMemory:
                 (user_id, limit * 3),
             )
             rows = await cursor.fetchall()
-            records = [r for r in map(self._row_to_record, rows)
-                       if not r.metadata.get("quarantined")][:limit]
+            records = [r for r in map(self._row_to_record, rows) if not r.metadata.get("quarantined")][:limit]
             span.set_attribute("result_count", len(records))
             span.set_attribute(
-                "query_ms", round((time.perf_counter() - t0) * 1000, 1),
+                "query_ms",
+                round((time.perf_counter() - t0) * 1000, 1),
             )
             return records
 
@@ -263,16 +270,17 @@ class EpisodicMemory:
         _require_user(user_id)
         conn = await self._check_connection()
         cursor = await conn.execute("SELECT COUNT(*) FROM episodes WHERE user_id = ?", (user_id,))
-        return int((await cursor.fetchone())[0])
+        count_row = await cursor.fetchone()
+        return int(count_row[0]) if count_row else 0
 
     async def prune(self, *, max_age_days: int, max_per_user: int) -> int:
         """Retention: drop episodes older than ``max_age_days`` and keep at most
         ``max_per_user`` newest per user. Returns rows deleted."""
         conn = await self._check_connection()
-        cutoff = datetime.now(timezone.utc).timestamp() - max_age_days * 86400
+        cutoff = datetime.now(UTC).timestamp() - max_age_days * 86400
         cursor = await conn.execute("SELECT id, user_id, created_at FROM episodes ORDER BY created_at DESC")
-        per_user: Dict[Optional[str], int] = {}
-        doomed: List[str] = []
+        per_user: dict[str | None, int] = {}
+        doomed: list[str] = []
         for eid, uid, created in await cursor.fetchall():
             try:
                 too_old = datetime.fromisoformat(created).timestamp() < cutoff
@@ -286,7 +294,7 @@ class EpisodicMemory:
             await conn.commit()
         return len(doomed)
 
-    def _row_to_record(self, row: tuple) -> MemoryRecord:
+    def _row_to_record(self, row: Sequence[Any]) -> MemoryRecord:
         return MemoryRecord(
             id=row[0],
             memory_type="episodic",
@@ -303,7 +311,6 @@ class EpisodicMemory:
             await self._conn.close()
             self._conn = None
         logger.info("EpisodicMemory shutdown")
-
 
 
 def create_episodic_memory(config: EpisodicMemoryConfig) -> EpisodicMemory:

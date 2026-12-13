@@ -1,4 +1,3 @@
-
 """PluginArtifactStore — resolves PackageArtifact objects to downloadable URLs."""
 
 from __future__ import annotations
@@ -6,9 +5,9 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from pathlib import Path
 
+from pai.common.constants import API_PREFIX
 from pai.config.models.plugin import PluginConfig
 from pai.plugins.packager import PackageArtifact
-from pai.common.constants import API_PREFIX
 
 
 class PluginArtifactStore(ABC):
@@ -62,7 +61,7 @@ class S3ArtifactStore(PluginArtifactStore):
     def __init__(
         self,
         bucket: str,
-        prefix: str ,
+        prefix: str,
         ttl_seconds: int = 3600,
     ) -> None:
         self.bucket = bucket
@@ -101,6 +100,4 @@ def create_artifact_store(config: PluginConfig) -> PluginArtifactStore:
             ttl_seconds=config.s3_ttl_seconds,
         )
 
-    raise ValueError(
-        f"Unsupported artifact store: {config.plugin_artifact_store}"
-    )
+    raise ValueError(f"Unsupported artifact store: {config.plugin_artifact_store}")

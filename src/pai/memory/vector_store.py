@@ -1,14 +1,17 @@
+"""Semantic vector store over ChromaDB with an in-memory word-overlap fallback."""
+
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 import time
 import uuid
-from typing import Any, Dict, List, Optional
-from loguru import logger
+from typing import Any
+
 import chromadb
 from chromadb.config import Settings
 from chromadb.utils import embedding_functions
+from loguru import logger
+
 from pai.config.models.memory import VectorStoreConfig, VectorStoreProvider
 from pai.memory.utils import _matches_where
 from pai.observability.tracer import get_tracer
@@ -26,18 +29,18 @@ class VectorStore:
     def __init__(
         self,
         persistence_path: str,
-        collection_name: str, 
+        collection_name: str,
         embedding_model: str,
-    ):
+    ) -> None:
         self.persistence_path = persistence_path
         self.collection_name = collection_name
         self.embedding_model = embedding_model
 
-        self.client = None
-        self.collection = None
-        self.embed_fn = None
+        self.client: Any = None  # chromadb client once connected
+        self.collection: Any = None
+        self.embed_fn: Any = None
 
-        self._fallback_documents: List[Dict[str, Any]] = []
+        self._fallback_documents: list[dict[str, Any]] = []
         self._embed_lock = asyncio.Lock()
 
     # ------------------------------------------------------------------
@@ -71,7 +74,8 @@ class VectorStore:
                 elapsed_ms = (time.perf_counter() - t0) * 1000
                 span.set_attribute("backend", "chroma")
                 span.set_attribute(
-                    "initialized_ms", round(elapsed_ms, 1),
+                    "initialized_ms",
+                    round(elapsed_ms, 1),
                 )
                 span.set_attribute(
                     "document_count",
@@ -85,7 +89,7 @@ class VectorStore:
                     elapsed_ms,
                 )
 
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                 # Graceful degradation — do NOT propagate. This is a
                 # supported fallback, not a failure.
                 self.client = None
@@ -94,52 +98,59 @@ class VectorStore:
 
                 span.set_attribute("backend", "fallback")
                 span.set_attribute(
-                    "fallback_reason", str(exc)[:500],
+                    "fallback_reason",
+                    str(exc)[:500],
                 )
 
                 logger.warning(
-                    "VectorStore unavailable; using in-memory fallback: {}", exc,
+                    "VectorStore unavailable; using in-memory fallback: {}",
+                    exc,
                 )
 
         # ------------------------------------------------------------------
+
     # Lazy embedding model
     # ------------------------------------------------------------------
 
     def _load_embedder(self) -> None:
         """Blocking: build the embedding function and rebind the collection to it."""
         embedding_fn_class = getattr(
-            embedding_functions, "SentenceTransformerEmbeddingFunction", None,
+            embedding_functions,
+            "SentenceTransformerEmbeddingFunction",
+            None,
         )
         if embedding_fn_class:
             # Prefer the local HuggingFace cache: no network round-trips on a start. Download
             # only the first time, when the model is not cached yet.
             try:
                 fn = embedding_fn_class(
-                    model_name=self.embedding_model, local_files_only=True,
+                    model_name=self.embedding_model,
+                    local_files_only=True,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                 logger.info(
                     "Embedding model {} not cached locally ({}); downloading",
-                    self.embedding_model, type(exc).__name__,
+                    self.embedding_model,
+                    type(exc).__name__,
                 )
                 fn = embedding_fn_class(model_name=self.embedding_model)
         else:
             fn = embedding_functions.DefaultEmbeddingFunction()
         self.collection = self.client.get_or_create_collection(
-            name=self.collection_name, embedding_function=fn,
+            name=self.collection_name,
+            embedding_function=fn,
         )
         self.embed_fn = fn
 
     async def warm(self) -> None:
         """Load the embedding model now, in the background, so the first search does not wait for it. Never raises."""
-        tracer = get_tracer()
         t0 = time.perf_counter()
         try:
             await self._ensure_embedder()
             logger.info("Embedding model warm-up finished ({:.0f}ms)", (time.perf_counter() - t0) * 1000)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
             logger.warning("Embedding model warm-up failed (it will load on first use): {}", exc)
 
     async def _ensure_embedder(self) -> None:
@@ -153,14 +164,15 @@ class VectorStore:
             await asyncio.to_thread(self._load_embedder)
             logger.info(
                 "Embedding model {} loaded on first use ({:.0f}ms)",
-                self.embedding_model, (time.perf_counter() - t0) * 1000,
+                self.embedding_model,
+                (time.perf_counter() - t0) * 1000,
             )
 
     # ------------------------------------------------------------------
     # Batch delete
     # ------------------------------------------------------------------
 
-    async def delete_many(self, ids: List[str]) -> int:
+    async def delete_many(self, ids: list[str]) -> int:
         """
         Delete documents by id. Returns the number of ids attempted
         (Chroma doesn't return a count, so we report the input size).
@@ -176,36 +188,31 @@ class VectorStore:
         async with tracer.span(
             "vector_store.delete_many",
             id_count=len(ids),
-            backend=(
-                "chroma" if self.collection is not None else "fallback"
-            ),
+            backend=("chroma" if self.collection is not None else "fallback"),
         ) as span:
-
             if self.collection is not None:
                 try:
                     await asyncio.to_thread(
-                        self.collection.delete, ids=list(ids),
+                        self.collection.delete,
+                        ids=list(ids),
                     )
                     span.set_attribute("deleted", len(ids))
                     return len(ids)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                     span.set_error(f"{type(exc).__name__}: {exc}")
                     return 0
 
             # Fallback path
             before = len(self._fallback_documents)
             id_set = set(ids)
-            self._fallback_documents = [
-                d for d in self._fallback_documents
-                if d["id"] not in id_set
-            ]
+            self._fallback_documents = [d for d in self._fallback_documents if d["id"] not in id_set]
             removed = before - len(self._fallback_documents)
             span.set_attribute("deleted", removed)
             return removed
 
     async def delete_by_metadata(
         self,
-        where: Dict[str, Any],
+        where: dict[str, Any],
     ) -> int:
         """
         Delete documents matching a metadata filter.
@@ -230,31 +237,31 @@ class VectorStore:
         async with tracer.span(
             "vector_store.delete_by_metadata",
             where_keys=sorted(where.keys()),
-            backend=(
-                "chroma" if self.collection is not None else "fallback"
-            ),
+            backend=("chroma" if self.collection is not None else "fallback"),
         ) as span:
-
             if self.collection is not None:
                 try:
                     before = self.collection.count()
                     await asyncio.to_thread(
-                        self.collection.delete, where=where,
+                        self.collection.delete,
+                        where=where,
                     )
                     after = self.collection.count()
-                    removed = max(0, before - after)
+                    removed = int(max(0, before - after))
                     span.set_attribute("deleted", removed)
                     return removed
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                     span.set_error(f"{type(exc).__name__}: {exc}")
                     return 0
 
             # Fallback path — evaluate where-clause in Python
             before = len(self._fallback_documents)
             self._fallback_documents = [
-                d for d in self._fallback_documents
+                d
+                for d in self._fallback_documents
                 if not _matches_where(
-                    d.get("metadata") or {}, where,
+                    d.get("metadata") or {},
+                    where,
                 )
             ]
             removed = before - len(self._fallback_documents)
@@ -267,11 +274,11 @@ class VectorStore:
 
     async def get_by_metadata(
         self,
-        where: Dict[str, Any],
+        where: dict[str, Any],
         limit: int = 100,
         *,
         offset: int = 0,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Fetch documents by metadata filter without running a semantic
         search. Used for maintenance tasks (sweeps, audits, exports)
@@ -285,11 +292,8 @@ class VectorStore:
             "vector_store.get_by_metadata",
             where_keys=sorted(where.keys()),
             limit=limit,
-            backend=(
-                "chroma" if self.collection is not None else "fallback"
-            ),
+            backend=("chroma" if self.collection is not None else "fallback"),
         ) as span:
-
             if self.collection is not None:
                 try:
                     results = await asyncio.to_thread(
@@ -299,7 +303,7 @@ class VectorStore:
                         offset=offset,
                         include=["documents", "metadatas"],
                     )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                     span.set_error(f"{type(exc).__name__}: {exc}")
                     return []
 
@@ -320,21 +324,16 @@ class VectorStore:
                 return out
 
             # Fallback path
-            filtered = [
-                d for d in self._fallback_documents
-                if _matches_where(d.get("metadata") or {}, where)
-            ]
-            page = filtered[offset: offset + limit]
-            out = [
-                {**d, "distance": None} for d in page
-            ]
+            filtered = [d for d in self._fallback_documents if _matches_where(d.get("metadata") or {}, where)]
+            page = filtered[offset : offset + limit]
+            out = [{**d, "distance": None} for d in page]
             span.set_attribute("result_count", len(out))
             return out
 
     async def count(
         self,
         *,
-        where: Optional[Dict[str, Any]] = None,
+        where: dict[str, Any] | None = None,
     ) -> int:
         """Number of documents (optionally filtered by `where`)."""
         if self.collection is not None:
@@ -349,14 +348,11 @@ class VectorStore:
                     )
                     return len(results.get("ids") or [])
                 return await asyncio.to_thread(self.collection.count)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                 logger.warning("vector_store.count failed: {}", exc)
                 return 0
         if where:
-            return sum(
-                1 for d in self._fallback_documents
-                if _matches_where(d.get("metadata") or {}, where)
-            )
+            return sum(1 for d in self._fallback_documents if _matches_where(d.get("metadata") or {}, where))
         return len(self._fallback_documents)
 
     async def clear(self) -> int:
@@ -372,13 +368,12 @@ class VectorStore:
                 await asyncio.to_thread(self.collection.delete, ids=None)
                 logger.info("VectorStore.clear: removed {} doc(s)", removed)
                 return removed
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                 logger.warning("VectorStore.clear failed: {}", exc)
                 return 0
         self._fallback_documents.clear()
         logger.info("VectorStore.clear: removed {} doc(s)", removed)
         return removed
-
 
     # ------------------------------------------------------------------
     # Write
@@ -387,9 +382,9 @@ class VectorStore:
     async def add_document(
         self,
         text: str,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
         *,
-        document_id: Optional[str] = None,
+        document_id: str | None = None,
     ) -> str:
         if not text:
             raise ValueError("Document text cannot be empty")
@@ -402,9 +397,7 @@ class VectorStore:
             "vector_store.add_document",
             document_id=document_id,
             text_length=len(text),
-            backend=(
-                "chroma" if self.collection is not None else "fallback"
-            ),
+            backend=("chroma" if self.collection is not None else "fallback"),
         ) as span:
             t0 = time.perf_counter()
 
@@ -417,7 +410,8 @@ class VectorStore:
                     }
                 )
                 span.set_attribute(
-                    "fallback_size", len(self._fallback_documents),
+                    "fallback_size",
+                    len(self._fallback_documents),
                 )
                 return document_id
 
@@ -439,7 +433,10 @@ class VectorStore:
                 raise
 
     async def add_documents(
-        self, texts: List[str], metadatas: List[Dict[str, Any]], ids: List[str],
+        self,
+        texts: list[str],
+        metadatas: list[dict[str, Any]],
+        ids: list[str],
     ) -> int:
         """Add many documents with ONE embedding batch (document indexing). Existing ids are replaced."""
         if not texts:
@@ -447,7 +444,7 @@ class VectorStore:
         if not (len(texts) == len(metadatas) == len(ids)):
             raise ValueError("texts, metadatas and ids must have the same length")
         if self.collection is None:
-            for t, m, i in zip(texts, metadatas, ids):
+            for t, m, i in zip(texts, metadatas, ids, strict=False):
                 self._fallback_documents = [d for d in self._fallback_documents if d["id"] != i]
                 self._fallback_documents.append({"id": i, "text": t, "metadata": m})
             return len(texts)
@@ -464,8 +461,8 @@ class VectorStore:
         query: str,
         limit: int = 5,
         *,
-        where: Optional[Dict[str, Any]] = None,
-    ) -> List[Dict[str, Any]]:
+        where: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         if not query:
             return []
 
@@ -475,18 +472,20 @@ class VectorStore:
             query_length=len(query),
             limit=limit,
             has_where=bool(where),
-            backend=(
-                "chroma" if self.collection is not None else "fallback"
-            ),
+            backend=("chroma" if self.collection is not None else "fallback"),
         ) as span:
-
             if self.collection is None:
-                results = self._fallback_search(query, limit,where=where,)
-                span.set_attribute("result_count", len(results))
-                span.set_attribute(
-                    "fallback_corpus_size", len(self._fallback_documents),
+                fallback_results = self._fallback_search(
+                    query,
+                    limit,
+                    where=where,
                 )
-                return results
+                span.set_attribute("result_count", len(fallback_results))
+                span.set_attribute(
+                    "fallback_corpus_size",
+                    len(self._fallback_documents),
+                )
+                return fallback_results
 
             # Clamp n_results to the live index size — Chroma warns (and
             # internally clamps) when you over-ask, but only after a
@@ -494,7 +493,7 @@ class VectorStore:
             # the trace shows the effective limit.
             try:
                 index_size = await asyncio.to_thread(self.collection.count)
-            except Exception:
+            except Exception:  # noqa: BLE001 - boundary: logged or fallback returned
                 index_size = None
 
             if index_size == 0:
@@ -520,7 +519,7 @@ class VectorStore:
                     n_results=effective_limit,
                     where=where,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                 span.set_error(f"{type(exc).__name__}: {exc}")
                 return []
 
@@ -549,7 +548,8 @@ class VectorStore:
             span.set_attribute("result_count", len(output))
             if output and output[0].get("distance") is not None:
                 span.set_attribute(
-                    "top_distance", round(output[0]["distance"], 3),
+                    "top_distance",
+                    round(output[0]["distance"], 3),
                 )
 
             return output
@@ -559,15 +559,16 @@ class VectorStore:
         query: str,
         limit: int,
         *,
-        where: Optional[Dict[str, Any]] = None,
-    ) -> List[Dict[str, Any]]:
+        where: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         # Intentionally NOT traced — called from `search` which already
         # has a span.
         query_words = set(query.lower().split())
         scored = []
         for document in self._fallback_documents:
             if where and not _matches_where(
-                document.get("metadata") or {}, where,
+                document.get("metadata") or {},
+                where,
             ):
                 continue
             words = set(document["text"].lower().split())
@@ -576,11 +577,7 @@ class VectorStore:
 
         scored.sort(key=lambda item: item[0], reverse=True)
 
-        return [
-            document
-            for score, document in scored[:limit]
-            if score > 0
-        ]
+        return [document for score, document in scored[:limit] if score > 0]
 
     # ------------------------------------------------------------------
     # Delete / shutdown
@@ -604,12 +601,10 @@ class VectorStore:
                     raise
             else:
                 before = len(self._fallback_documents)
-                self._fallback_documents = [
-                    d for d in self._fallback_documents
-                    if d["id"] != document_id
-                ]
+                self._fallback_documents = [d for d in self._fallback_documents if d["id"] != document_id]
                 span.set_attribute(
-                    "deleted", len(self._fallback_documents) < before,
+                    "deleted",
+                    len(self._fallback_documents) < before,
                 )
 
     async def shutdown(self) -> None:
@@ -623,9 +618,10 @@ class VectorStore:
                 system = getattr(client, "_system", None)
                 if system is not None:
                     await asyncio.to_thread(system.stop)
-                from chromadb.api.client import SharedSystemClient
+                from chromadb.api.shared_system_client import SharedSystemClient
+
                 SharedSystemClient.clear_system_cache()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                 logger.warning("VectorStore: chroma did not release cleanly: {}", exc)
         logger.info("VectorStore shutdown")
 
@@ -642,7 +638,7 @@ def create_vector_store(
     Returns:
         VectorStore: An instance of the VectorStore class.
     """
-    if config.backend ==VectorStoreProvider.CHROMA:
+    if config.backend == VectorStoreProvider.CHROMA:
         return VectorStore(
             persistence_path=config.persist_directory,
             collection_name=config.collection_name,

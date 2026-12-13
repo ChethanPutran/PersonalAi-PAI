@@ -1,8 +1,10 @@
+"""BasePlugin: the abstract lifecycle contract every plugin implements, and its runtime state enum."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from enum import Enum, StrEnum
-from typing import Any, Dict, Optional
+from enum import StrEnum
+from typing import Any
 
 
 class PluginState(StrEnum):
@@ -30,10 +32,10 @@ class BasePlugin(ABC):
         self,
         *,
         plugin_id: str,
-        config: Optional[Dict[str, Any]] = None,
+        config: dict[str, Any] | None = None,
     ) -> None:
         self.plugin_id = plugin_id
-        self.config: Dict[str, Any] = config or {}
+        self.config: dict[str, Any] = config or {}
         self.state = PluginState.CREATED
 
     @property
@@ -64,10 +66,7 @@ class BasePlugin(ABC):
             PluginState.INITIALIZED,
             PluginState.STOPPED,
         }:
-            raise RuntimeError(
-                f"Cannot start plugin '{self.plugin_id}' "
-                f"from state '{self.state.value}'"
-            )
+            raise RuntimeError(f"Cannot start plugin '{self.plugin_id}' from state '{self.state.value}'")
 
         self.state = PluginState.RUNNING
 
@@ -75,7 +74,7 @@ class BasePlugin(ABC):
         """Release plugin resources."""
         self.state = PluginState.STOPPED
 
-    async def apply_config(self, config: Dict[str, Any]) -> None:
+    async def apply_config(self, config: dict[str, Any]) -> None:
         """
         Apply runtime configuration.
 
@@ -87,7 +86,7 @@ class BasePlugin(ABC):
     async def handle_event(
         self,
         event_type: str,
-        data: Dict[str, Any],
+        data: dict[str, Any],
     ) -> None:
         """
         Optional event-bus hook.
@@ -100,7 +99,7 @@ class BasePlugin(ABC):
     async def execute(
         self,
         action: str,
-        params: Dict[str, Any],
+        params: dict[str, Any],
     ) -> Any:
         """
         Execute a plugin capability.

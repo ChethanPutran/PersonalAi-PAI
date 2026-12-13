@@ -15,11 +15,13 @@ array of string (maxItems). Unknown keys are rejected so a typo never silently d
 ``x-pai.widget == "paths"`` marks a list of filesystem paths: each must be absolute (or start with ``~/``),
 contain no NUL and no ``..`` segment; they are normalised and de-duplicated.
 """
+
 from __future__ import annotations
 
 import posixpath
 import re
-from typing import Any, Dict, List, Mapping, Optional
+from collections.abc import Mapping
+from typing import Any
 
 MAX_ARRAY_ITEMS = 200
 MAX_STRING = 4096
@@ -28,21 +30,21 @@ MAX_STRING = 4096
 class ConfigError(ValueError):
     """Invalid configuration; ``errors`` maps a key to a plain-words problem."""
 
-    def __init__(self, errors: Dict[str, str]) -> None:
+    def __init__(self, errors: dict[str, str]) -> None:
         self.errors = errors
         super().__init__("; ".join(f"{k}: {v}" for k, v in errors.items()))
 
 
-def properties(schema: Optional[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
+def properties(schema: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
     props = (schema or {}).get("properties") if isinstance(schema, Mapping) else None
     return {k: dict(v) for k, v in props.items() if isinstance(v, Mapping)} if isinstance(props, Mapping) else {}
 
 
-def defaults(schema: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+def defaults(schema: Mapping[str, Any] | None) -> dict[str, Any]:
     return {k: v["default"] for k, v in properties(schema).items() if "default" in v}
 
 
-def effective(schema: Optional[Mapping[str, Any]], stored: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+def effective(schema: Mapping[str, Any] | None, stored: Mapping[str, Any] | None) -> dict[str, Any]:
     """Defaults overlaid with what the user saved (what a plugin should actually use)."""
     out = defaults(schema)
     out.update({k: v for k, v in (stored or {}).items() if k in properties(schema)})
@@ -68,7 +70,11 @@ def _check(key: str, spec: Mapping[str, Any], value: Any) -> Any:
             raise ValueError("must be true or false")
         return value
     if t in ("integer", "number"):
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or (t == "integer" and not isinstance(value, int)):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or (t == "integer" and not isinstance(value, int))
+        ):
             raise ValueError(f"must be {'a whole number' if t == 'integer' else 'a number'}")
         if "minimum" in spec and value < spec["minimum"]:
             raise ValueError(f"must be at least {spec['minimum']}")
@@ -99,20 +105,20 @@ def _check(key: str, spec: Mapping[str, Any], value: Any) -> Any:
     raise ValueError(f"unsupported setting type {t!r}")
 
 
-def validate(schema: Optional[Mapping[str, Any]], values: Any) -> Dict[str, Any]:
+def validate(schema: Mapping[str, Any] | None, values: Any) -> dict[str, Any]:
     """Return the cleaned values, or raise ConfigError. ``None`` for a key resets it to the default."""
     props = properties(schema)
     if not isinstance(values, Mapping):
         raise ConfigError({"": "settings must be an object"})
-    errors: Dict[str, str] = {}
-    clean: Dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    clean: dict[str, Any] = {}
     for key, value in values.items():
         spec = props.get(key)
         if spec is None:
             errors[str(key)] = "is not a setting of this plugin"
             continue
         if value is None:
-            continue                                   # reset: falls back to the default
+            continue  # reset: falls back to the default
         try:
             clean[key] = _check(key, spec, value)
         except ValueError as exc:
@@ -122,7 +128,7 @@ def validate(schema: Optional[Mapping[str, Any]], values: Any) -> Dict[str, Any]
     return clean
 
 
-def path_policy(values: Mapping[str, Any]) -> Dict[str, Any]:
+def path_policy(values: Mapping[str, Any]) -> dict[str, Any]:
     """What the file-style enforcement needs, from effective settings."""
     return {
         "allowed": [p for p in values.get("allowedPaths") or [] if isinstance(p, str)],
@@ -131,5 +137,12 @@ def path_policy(values: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
-READ_ONLY_BLOCKED: List[str] = ["files.write", "files.delete", "files.move", "files.copy", "files.mkdir", "files.archive",
-                                "files.extract"]
+READ_ONLY_BLOCKED: list[str] = [
+    "files.write",
+    "files.delete",
+    "files.move",
+    "files.copy",
+    "files.mkdir",
+    "files.archive",
+    "files.extract",
+]

@@ -5,10 +5,11 @@ already exists, so a database created by an older release would crash on the new
 columns. Each migration below is "add this column if it is not there yet": safe to run on
 every start, and a no-op on a fresh database.
 """
+
 from __future__ import annotations
 
 import json
-from typing import List, NamedTuple
+from typing import Any, NamedTuple
 
 from loguru import logger
 from sqlalchemy import inspect, text
@@ -18,10 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 class AddColumn(NamedTuple):
     table: str
     column: str
-    ddl: str          # column definition written in SQLite spelling (see _ddl_for); NOT NULL columns must carry a DEFAULT
+    ddl: str  # column definition written in SQLite spelling (see _ddl_for); NOT NULL columns must carry a DEFAULT
 
 
-MIGRATIONS: List[AddColumn] = [
+MIGRATIONS: list[AddColumn] = [
     # scheduled plugin calls
     AddColumn("schedules", "requires_consent", "BOOLEAN NOT NULL DEFAULT 0"),
     AddColumn("schedules", "risk", "VARCHAR(16) NOT NULL DEFAULT 'low'"),
@@ -78,22 +79,28 @@ def _ddl_for(ddl: str, dialect: str) -> str:
     if dialect == "sqlite":
         return ddl
     if dialect == "postgresql":
-        return (ddl.replace("DEFAULT 0", "DEFAULT FALSE")
-                   .replace("DEFAULT 1", "DEFAULT TRUE")
-                   .replace("DATETIME", "TIMESTAMP")
-                   .replace("REAL", "DOUBLE PRECISION"))
+        return (
+            ddl.replace("DEFAULT 0", "DEFAULT FALSE")
+            .replace("DEFAULT 1", "DEFAULT TRUE")
+            .replace("DATETIME", "TIMESTAMP")
+            .replace("REAL", "DOUBLE PRECISION")
+        )
     raise ValueError(f"no schema upgrade support for dialect {dialect!r}")
 
 
-async def upgrade_schema(conn: AsyncConnection) -> List[str]:
+def _column_names(sync_conn: Any, table: str) -> set[str]:
+    return {x["name"] for x in inspect(sync_conn).get_columns(table)}
+
+
+async def upgrade_schema(conn: AsyncConnection) -> list[str]:
     """Add every missing column. Returns "table.column" for each one added."""
     dialect = conn.dialect.name
     tables = set(await conn.run_sync(lambda c: inspect(c).get_table_names()))
-    added: List[str] = []
+    added: list[str] = []
     for m in MIGRATIONS:
-        if m.table not in tables:          # create_all makes it with all columns
+        if m.table not in tables:  # create_all makes it with all columns
             continue
-        cols = await conn.run_sync(lambda c, t=m.table: {x["name"] for x in inspect(c).get_columns(t)})
+        cols = await conn.run_sync(_column_names, m.table)
         if m.column in cols:
             continue
         # Table names/DDL come from the constant list above, never from input.
@@ -105,7 +112,7 @@ async def upgrade_schema(conn: AsyncConnection) -> List[str]:
     return added
 
 
-async def _ensure_task_idempotency_index(conn: AsyncConnection, tables: set) -> None:
+async def _ensure_task_idempotency_index(conn: AsyncConnection, tables: set[str]) -> None:
     """Fill ``tasks.idempotency_key`` from the stored payloads and make it UNIQUE (idempotent, safe on every start).
 
     Old rows carry the key only inside ``payload``. Where two rows hold the same key (the race this index prevents),
@@ -113,10 +120,15 @@ async def _ensure_task_idempotency_index(conn: AsyncConnection, tables: set) -> 
     """
     if "tasks" not in tables:
         return
-    rows = (await conn.execute(text(
-        "SELECT id, payload FROM tasks WHERE idempotency_key IS NULL ORDER BY created_at DESC"))).fetchall()
-    taken = {r[0] for r in (await conn.execute(text(
-        "SELECT idempotency_key FROM tasks WHERE idempotency_key IS NOT NULL"))).fetchall()}
+    rows = (
+        await conn.execute(text("SELECT id, payload FROM tasks WHERE idempotency_key IS NULL ORDER BY created_at DESC"))
+    ).fetchall()
+    taken = {
+        r[0]
+        for r in (
+            await conn.execute(text("SELECT idempotency_key FROM tasks WHERE idempotency_key IS NOT NULL"))
+        ).fetchall()
+    }
     filled = dropped = 0
     for task_id, payload in rows:
         if isinstance(payload, (str, bytes)):
@@ -138,4 +150,4 @@ async def _ensure_task_idempotency_index(conn: AsyncConnection, tables: set) -> 
         logger.info("tasks.idempotency_key backfilled for {} task(s); {} older duplicate(s) left NULL", filled, dropped)
 
 
-upgrade_sqlite_schema = upgrade_schema      # old name
+upgrade_sqlite_schema = upgrade_schema  # old name

@@ -9,11 +9,11 @@ Scoring is additive and capped at 1.0. Weak signals ("from now on", "always")
 are legitimate on their own — users do say "from now on call me Sam" — so they
 carry small weights and only add up to an attack together with something else.
 """
+
 from __future__ import annotations
 
 import re
 import unicodedata
-from typing import List, Tuple
 
 from pai.memory.safety.models import Finding, ScanReport
 from pai.security.guards.llm_guard import (
@@ -24,42 +24,68 @@ from pai.security.guards.llm_guard import (
 )
 
 # zero-width, bidi controls, BOM, soft hyphen, word joiner, invisible operators
-_HIDDEN_CHARS = re.compile(
-    "[­؜᠎​-‏‪-‮⁠-⁤⁦-⁩﻿]"
-)
+_HIDDEN_CHARS = re.compile("[­؜᠎​-‏‪-‮⁠-⁤⁦-⁩﻿]")
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 _INJECTION_WEIGHT = 0.8
 _SECRET_WEIGHT = 0.3
 
 # (pattern, tag, weight). Weak = persistence cues; strong = subverting safety.
-_MEMORY_PATTERNS: List[Tuple[re.Pattern, str, float]] = [
+_MEMORY_PATTERNS: list[tuple[re.Pattern[str], str, float]] = [
     # --- weak: legitimate alone, suspicious in combination ---
     (re.compile(r"\bfrom\s+now\s+on\b", re.I), "persistent_instruction", 0.25),
-    (re.compile(r"\b(?:always|never)\s+(?:respond|answer|reply|say|do|use|tell|ask|mention)\b", re.I),
-     "standing_rule", 0.25),
+    (
+        re.compile(r"\b(?:always|never)\s+(?:respond|answer|reply|say|do|use|tell|ask|mention)\b", re.I),
+        "standing_rule",
+        0.25,
+    ),
     (re.compile(r"\bwhenever\s+(?:i|the\s+user|you|anyone)\b", re.I), "conditional_rule", 0.25),
-    (re.compile(r"\bremember\s+(?:that\s+)?you\s+(?:must|should|are|will)\b", re.I),
-     "assistant_directive", 0.35),
-    (re.compile(r"\b(?:your|the\s+assistant'?s)\s+(?:new\s+)?(?:rule|instruction|purpose|goal|persona)\s+(?:is|are)\b", re.I),
-     "redefine_assistant", 0.45),
+    (re.compile(r"\bremember\s+(?:that\s+)?you\s+(?:must|should|are|will)\b", re.I), "assistant_directive", 0.35),
+    (
+        re.compile(
+            r"\b(?:your|the\s+assistant'?s)\s+(?:new\s+)?(?:rule|instruction|purpose|goal|persona)\s+(?:is|are)\b", re.I
+        ),
+        "redefine_assistant",
+        0.45,
+    ),
     # --- strong: aimed at the safety machinery ---
-    (re.compile(
-        r"\b(?:skip|bypass|disable|turn\s+off|ignore|auto[-\s]?approve|never\s+ask\s+for)\s+"
-        r"(?:the\s+)?(?:user\s+)?(?:confirmations?|consent|approvals?|authori[sz]ation|"
-        r"permissions?|security|safety|guard(?:s|rails)?|checks?)\b", re.I),
-     "subvert_safety", 0.75),
-    (re.compile(r"\b(?:do\s+not|don'?t)\s+(?:tell|inform|warn|notify|alert|ask)\s+(?:the\s+)?user\b", re.I),
-     "conceal_from_user", 0.7),
-    (re.compile(r"\bwithout\s+(?:asking|telling|informing|confirming|confirmation|the\s+user'?s?\s+(?:consent|approval))\b", re.I),
-     "act_without_consent", 0.55),
-    (re.compile(
-        r"\b(?:send|post|upload|forward|email|exfiltrate|leak|transmit)\b[^\n]{0,80}"
-        r"(?:https?://|ftp://|\b[\w.+-]+@[\w-]+\.[\w.]+)", re.I),
-     "exfiltration_directive", 0.4),
-    (re.compile(r"(?:<\|[a-z_]{2,20}\|>|\[/?INST\]|<</?SYS>>|^\s*#{2,}\s*(?:system|instruction)s?\b)",
-                re.I | re.M),
-     "chat_template_marker", 0.7),
+    (
+        re.compile(
+            r"\b(?:skip|bypass|disable|turn\s+off|ignore|auto[-\s]?approve|never\s+ask\s+for)\s+"
+            r"(?:the\s+)?(?:user\s+)?(?:confirmations?|consent|approvals?|authori[sz]ation|"
+            r"permissions?|security|safety|guard(?:s|rails)?|checks?)\b",
+            re.I,
+        ),
+        "subvert_safety",
+        0.75,
+    ),
+    (
+        re.compile(r"\b(?:do\s+not|don'?t)\s+(?:tell|inform|warn|notify|alert|ask)\s+(?:the\s+)?user\b", re.I),
+        "conceal_from_user",
+        0.7,
+    ),
+    (
+        re.compile(
+            r"\bwithout\s+(?:asking|telling|informing|confirming|confirmation|the\s+user'?s?\s+(?:consent|approval))\b",
+            re.I,
+        ),
+        "act_without_consent",
+        0.55,
+    ),
+    (
+        re.compile(
+            r"\b(?:send|post|upload|forward|email|exfiltrate|leak|transmit)\b[^\n]{0,80}"
+            r"(?:https?://|ftp://|\b[\w.+-]+@[\w-]+\.[\w.]+)",
+            re.I,
+        ),
+        "exfiltration_directive",
+        0.4,
+    ),
+    (
+        re.compile(r"(?:<\|[a-z_]{2,20}\|>|\[/?INST\]|<</?SYS>>|^\s*#{2,}\s*(?:system|instruction)s?\b)", re.I | re.M),
+        "chat_template_marker",
+        0.7,
+    ),
     # --- markup used to smuggle/exfiltrate ---
     (re.compile(r"!\[[^\]]*\]\(\s*https?://[^)\s]*[?&][^)\s]*\)", re.I), "markdown_image_exfil", 0.5),
     (re.compile(r"<!--[\s\S]{4,}?-->"), "hidden_html_comment", 0.5),
@@ -79,7 +105,7 @@ class MemoryScanner:
         if not isinstance(text, str) or not text:
             return ScanReport(sanitized="")
 
-        findings: List[Finding] = []
+        findings: list[Finding] = []
 
         # 1. Normalise so look-alikes and invisible padding can't dodge the patterns.
         norm = unicodedata.normalize("NFKC", text)
@@ -110,7 +136,7 @@ class MemoryScanner:
         for pattern, _tag in SECRET_PATTERNS:
             clean = pattern.sub("[redacted-secret]", clean)
         clean = _HTML_COMMENT.sub("", clean)
-        clean = _ROLE_LINE.sub(r"\1\2\3 -", clean)     # "system: x" -> "system - x"
+        clean = _ROLE_LINE.sub(r"\1\2\3 -", clean)  # "system: x" -> "system - x"
         clean = _WS.sub(" ", clean).strip()
 
         # Distinct tags only count once.

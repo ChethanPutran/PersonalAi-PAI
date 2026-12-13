@@ -1,9 +1,11 @@
 """Async SQLAlchemy database manager with session + transaction tracing."""
+
 from __future__ import annotations
 
 import time
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from typing import Any
 
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
@@ -20,6 +22,7 @@ from pai.observability.tracer import get_tracer
 
 class Base(DeclarativeBase):
     """Base class for all SQLAlchemy ORM models."""
+
     pass
 
 
@@ -48,7 +51,7 @@ class Database:
         self.echo = config.echo
         self.admin_url = config.admin_url
 
-        engine_args: dict = {"echo": self.echo, "future": True, "pool_pre_ping": True}
+        engine_args: dict[str, Any] = {"echo": self.echo, "future": True, "pool_pre_ping": True}
         if not self.url.startswith("sqlite"):
             # SQLite uses its own pool; server databases honour the configured size.
             engine_args["pool_size"] = config.pool_size
@@ -60,7 +63,7 @@ class Database:
             # WAL lets readers and one writer run together; busy_timeout makes a writer wait
             # (up to 5 s) for its turn instead of failing.
             @event.listens_for(self.engine.sync_engine, "connect")
-            def _sqlite_pragmas(dbapi_conn, _record) -> None:   # pragma: no cover - trivial
+            def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:  # pragma: no cover - trivial
                 cur = dbapi_conn.cursor()
                 try:
                     cur.execute("PRAGMA journal_mode=WAL")
@@ -69,13 +72,11 @@ class Database:
                 finally:
                     cur.close()
 
-        self._session_factory: async_sessionmaker[AsyncSession] = (
-            async_sessionmaker(
-                bind=self.engine,
-                class_=AsyncSession,
-                expire_on_commit=False,
-                autoflush=False,
-            )
+        self._session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
+            bind=self.engine,
+            class_=AsyncSession,
+            expire_on_commit=False,
+            autoflush=False,
         )
 
     # ------------------------------------------------------------------
@@ -93,9 +94,8 @@ class Database:
         tracer = get_tracer()
         async with tracer.span(
             "db.initialize",
-            url=self.url.split("@")[-1],   # strip credentials from URL
+            url=self.url.split("@")[-1],  # strip credentials from URL
         ) as span:
-            # noqa justification: import must happen before create_all
             from pai.storage import models  # noqa: F401
 
             t0 = time.perf_counter()
@@ -103,6 +103,7 @@ class Database:
                 await connection.run_sync(Base.metadata.create_all)
                 # create_all does not add columns to existing tables.
                 from pai.storage.migrations import upgrade_schema
+
                 await upgrade_schema(connection)
 
             span.set_attribute(
@@ -110,27 +111,36 @@ class Database:
                 round((time.perf_counter() - t0) * 1000, 1),
             )
             span.set_attribute(
-                "table_count", len(Base.metadata.tables),
+                "table_count",
+                len(Base.metadata.tables),
             )
 
     # ------------------------------------------------------------------
     # Health
     # ------------------------------------------------------------------
 
-    async def health(self) -> dict:
+    async def health(self) -> dict[str, Any]:
         """Read-only snapshot for the admin panel: reachable?, round trip, server version, size, pool.
         Never contains the password (the URL is shown without credentials, errors have it removed)."""
         from sqlalchemy.engine import make_url
+
         u = make_url(self.url)
-        out: dict = {
-            "ok": False, "backend": u.get_backend_name(), "host": u.host, "port": u.port,
+        out: dict[str, Any] = {
+            "ok": False,
+            "backend": u.get_backend_name(),
+            "host": u.host,
+            "port": u.port,
             "database": u.database if u.get_backend_name() != "sqlite" else str(u.database),
             "admin_url": self.admin_url,
         }
-        pool = self.engine.pool
+        pool: Any = self.engine.pool  # the counters exist only on queue pools
         try:
-            out["pool"] = {"size": pool.size(), "in_use": pool.checkedout(), "overflow": max(0, pool.overflow())}
-        except Exception:                      # SQLite's pool has no such counters
+            out["pool"] = {
+                "size": pool.size(),
+                "in_use": pool.checkedout(),
+                "overflow": max(0, pool.overflow()),
+            }
+        except Exception:  # noqa: BLE001 - SQLite's pool has no such counters
             out["pool"] = None
         t0 = time.perf_counter()
         try:
@@ -139,16 +149,24 @@ class Database:
                 out["latency_ms"] = round((time.perf_counter() - t0) * 1000, 1)
                 if out["backend"] == "postgresql":
                     out["version"] = (await conn.execute(text("SHOW server_version"))).scalar_one()
-                    out["size_bytes"] = (await conn.execute(text("SELECT pg_database_size(current_database())"))).scalar_one()
-                    out["connections"] = (await conn.execute(text(
-                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"))).scalar_one()
+                    out["size_bytes"] = (
+                        await conn.execute(text("SELECT pg_database_size(current_database())"))
+                    ).scalar_one()
+                    out["connections"] = (
+                        await conn.execute(
+                            text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()")
+                        )
+                    ).scalar_one()
                     out["max_connections"] = int((await conn.execute(text("SHOW max_connections"))).scalar_one())
                 elif out["backend"] == "sqlite":
                     out["version"] = (await conn.execute(text("SELECT sqlite_version()"))).scalar_one()
-                    out["size_bytes"] = (await conn.execute(text(
-                        "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()"))).scalar_one()
+                    out["size_bytes"] = (
+                        await conn.execute(
+                            text("SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()")
+                        )
+                    ).scalar_one()
             out["ok"] = True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - health must report any failure, never raise
             msg = f"{type(exc).__name__}: {exc}"
             if u.password:
                 msg = msg.replace(u.password, "***")

@@ -7,21 +7,23 @@ prompt, or raises `PromptTooLarge` when the prompt alone does not fit. A window 
 Token counts are an ESTIMATE (~4 characters per token) scaled by what the provider really reported on earlier calls of
 the same model, plus a safety margin. Nothing here is exact; it keeps requests from being sent that cannot succeed.
 """
+
 from __future__ import annotations
 
 import threading
 from collections import deque
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Deque, Dict, Iterable, Mapping, Optional
+from typing import Any
 
 from pai.llm.breakdown import estimate_tokens
 from pai.llm.provider import LLMProviderError
 
-IMAGE_TOKENS = 1000          # flat allowance per picture until the vision path reports real counts
-MESSAGE_OVERHEAD = 4         # role / separators per message
+IMAGE_TOKENS = 1000  # flat allowance per picture until the vision path reports real counts
+MESSAGE_OVERHEAD = 4  # role / separators per message
 CALIBRATION_CALLS = 20
 CALIBRATION_BOUNDS = (0.8, 1.5)
-OUTPUT_CAP = "output_cap"    # the model hit max_tokens
+OUTPUT_CAP = "output_cap"  # the model hit max_tokens
 CONTEXT_FULL = "context_full"  # the model ran out of window
 
 
@@ -47,7 +49,7 @@ class TokenBudget:
     window: int
     prompt_tokens: int
     margin: int
-    requested: Optional[int]
+    requested: int | None
 
     @property
     def available(self) -> int:
@@ -69,20 +71,20 @@ class ContextGuard:
         self.enforce = True
         self.margin_tokens = 256
         self.min_output_tokens = 256
-        self._overrides: Dict[str, int] = {}
-        self._registry: Dict[str, int] = {}
-        self._ratios: Dict[str, Deque[float]] = {}
+        self._overrides: dict[str, int] = {}
+        self._registry: dict[str, int] = {}
+        self._ratios: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
 
     # ── configuration ────────────────────────────────────────────────
-    def configure(self, cfg: Any, registry_windows: Optional[Mapping[str, int]] = None) -> None:
+    def configure(self, cfg: Any, registry_windows: Mapping[str, int] | None = None) -> None:
         self.enforce = bool(getattr(cfg, "enforce", True))
         self.margin_tokens = int(getattr(cfg, "margin_tokens", 256))
         self.min_output_tokens = int(getattr(cfg, "min_output_tokens", 256))
         self._overrides = {str(k): int(v) for k, v in (getattr(cfg, "windows", None) or {}).items() if int(v) > 0}
         self._registry = {str(k): int(v) for k, v in (registry_windows or {}).items() if v and int(v) > 0}
 
-    def window_for(self, model: str) -> Optional[int]:
+    def window_for(self, model: str) -> int | None:
         """Override first, then models.yaml, else unknown (None = never checked)."""
         return self._overrides.get(model) or self._registry.get(model)
 
@@ -96,7 +98,7 @@ class ContextGuard:
         lo, hi = CALIBRATION_BOUNDS
         return min(hi, max(lo, avg))
 
-    def record_usage(self, model: str, estimated: int, reported_prompt_tokens: Optional[int]) -> None:
+    def record_usage(self, model: str, estimated: int, reported_prompt_tokens: int | None) -> None:
         """Learn how far the estimate is from the provider's count (only plain, positive numbers count)."""
         if not estimated or not reported_prompt_tokens or reported_prompt_tokens <= 0:
             return
@@ -104,7 +106,7 @@ class ContextGuard:
             self._ratios.setdefault(model, deque(maxlen=CALIBRATION_CALLS)).append(reported_prompt_tokens / estimated)
 
     # ── the check ────────────────────────────────────────────────────
-    def budget(self, model: str, messages: Iterable[Any], requested: Optional[int]) -> Optional[TokenBudget]:
+    def budget(self, model: str, messages: Iterable[Any], requested: int | None) -> TokenBudget | None:
         window = self.window_for(model)
         if window is None:
             return None
@@ -113,14 +115,20 @@ class ContextGuard:
         margin = max(self.margin_tokens, int(window * 0.03))
         return TokenBudget(window=window, prompt_tokens=est, margin=margin, requested=requested)
 
-    def check(self, route: str, model: str, messages: Iterable[Any], requested: Optional[int]) -> tuple[Optional[TokenBudget], Dict[str, Any]]:
+    def check(
+        self, route: str, model: str, messages: Iterable[Any], requested: int | None
+    ) -> tuple[TokenBudget | None, dict[str, Any]]:
         """Returns (budget, trace attributes). May lower the request through the returned `clamp_to` attribute
         (the router applies it); raises PromptTooLarge when enforcing and nothing useful fits."""
         b = self.budget(model, messages, requested)
         if b is None:
             return None, {}
-        attrs: Dict[str, Any] = {"ctx_window": b.window, "ctx_prompt_est": b.prompt_tokens, "ctx_available": b.available,
-                                 "ctx_enforced": self.enforce}
+        attrs: dict[str, Any] = {
+            "ctx_window": b.window,
+            "ctx_prompt_est": b.prompt_tokens,
+            "ctx_available": b.available,
+            "ctx_enforced": self.enforce,
+        }
         if b.available < self.min_output_tokens:
             over_by = self.min_output_tokens - b.available
             attrs["ctx_result"] = "too_large"
@@ -137,7 +145,7 @@ class ContextGuard:
         return b, attrs
 
     @staticmethod
-    def classify_length(window: Optional[int], prompt_tokens: Optional[int], completion_tokens: Optional[int]) -> str:
+    def classify_length(window: int | None, prompt_tokens: int | None, completion_tokens: int | None) -> str:
         """Why did the model stop with finish_reason 'length'? Window full (prompt + completion at the window) or its own cap."""
         if window and prompt_tokens and completion_tokens is not None:
             slack = max(8, int(window * 0.005))

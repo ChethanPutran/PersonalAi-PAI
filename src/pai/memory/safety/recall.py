@@ -5,9 +5,8 @@ version, restored from backup, or poisoned out-of-band). So everything is
 re-checked before it can enter a prompt: quarantined items are dropped, items
 that now score as attacks are dropped, the rest are neutralized and truncated.
 """
-from __future__ import annotations
 
-from typing import Optional
+from __future__ import annotations
 
 from pai.config.models.memory import MemorySafetyConfig, MemorySafetyMode
 from pai.memory.safety.models import Trust
@@ -15,14 +14,13 @@ from pai.memory.safety.scanner import MemoryScanner
 
 
 class RecallSanitizer:
-    def __init__(self, config: Optional[MemorySafetyConfig] = None,
-                 scanner: Optional[MemoryScanner] = None) -> None:
+    def __init__(self, config: MemorySafetyConfig | None = None, scanner: MemoryScanner | None = None) -> None:
         self.config = config or MemorySafetyConfig()
         self.scanner = scanner or MemoryScanner()
         self.dropped_quarantined = 0
         self.dropped_risky = 0
 
-    def clean(self, text: str, *, trust: Trust = Trust.UNTRUSTED) -> Optional[str]:
+    def clean(self, text: str, *, trust: Trust = Trust.UNTRUSTED) -> str | None:
         """Sanitized text safe to place in a prompt as DATA, or None to drop it."""
         if trust == Trust.QUARANTINED:
             self.dropped_quarantined += 1

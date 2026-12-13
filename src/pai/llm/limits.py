@@ -11,15 +11,18 @@ refused (:class:`UsageLimitExceeded`) until the month rolls over or an admin rai
 * Calls with an unknown price add no cost (see ``llm_pricing``), so they cannot be limited; they are reported as
   ``unpriced_calls``.
 """
+
 from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, Dict, Optional
+from typing import Any
 
 from sqlalchemy import select
 
 from pai.llm.cost import CostTracker
+
+_EPSILON_USD = 1e-12  # a reserve this small counts as fully released
 
 
 class UsageLimitExceeded(Exception):
@@ -27,44 +30,54 @@ class UsageLimitExceeded(Exception):
         self.user_id, self.used_usd, self.limit_usd = user_id, used_usd, limit_usd
         super().__init__(
             f"You have reached your usage limit (${used_usd:.2f} of ${limit_usd:.2f} this month). "
-            "It resets at the start of next month, or an admin can raise it.")
+            "It resets at the start of next month, or an admin can raise it."
+        )
 
 
 class UsageGuard:
-    def __init__(self, tracker: Optional[CostTracker], session_factory: Any, *,
-                 default_limit_usd: Optional[float] = None, ttl_seconds: float = 30.0,
-                 reserve_usd: float = 0.05) -> None:
+    def __init__(
+        self,
+        tracker: CostTracker | None,
+        session_factory: Any,
+        *,
+        default_limit_usd: float | None = None,
+        ttl_seconds: float = 30.0,
+        reserve_usd: float = 0.05,
+    ) -> None:
         self._tracker = tracker
         self._sf = session_factory
         self._default = default_limit_usd
         self._ttl = ttl_seconds
-        self._cache: Dict[str, tuple[float, Optional[float]]] = {}
+        self._cache: dict[str, tuple[float, float | None]] = {}
         # Reservations: a call in flight holds ``reserve_usd`` until its real cost is recorded, so concurrent calls
         # cannot all pass the same pre-check. The reserve is a fixed estimate of one call, not its exact worst case, so
         # overshoot is bounded by (calls admitted with a too-small reserve), not unbounded; in practice about one call.
         self._reserve = max(0.0, float(reserve_usd))
-        self._pending: Dict[str, float] = {}
-        self._locks: Dict[str, asyncio.Lock] = {}
+        self._pending: dict[str, float] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
 
-    def invalidate(self, user_id: Optional[str] = None) -> None:
+    def invalidate(self, user_id: str | None = None) -> None:
         """Forget cached limits (an admin just changed one) so it applies on the very next call."""
         if user_id is None:
             self._cache.clear()
         else:
             self._cache.pop(user_id, None)
 
-    async def account_limit(self, user_id: str) -> Optional[float]:
+    async def account_limit(self, user_id: str) -> float | None:
         """The limit set on the account itself (``None`` = not set; the default applies)."""
         hit = self._cache.get(user_id)
         if hit is not None and time.monotonic() - hit[0] < self._ttl:
             return hit[1]
         from pai.storage.models import UserModel
+
         async with self._sf() as session:
-            value = (await session.execute(select(UserModel.usage_limit_usd).where(UserModel.id == user_id))).scalar_one_or_none()
+            value: float | None = (
+                await session.execute(select(UserModel.usage_limit_usd).where(UserModel.id == user_id))
+            ).scalar_one_or_none()
         self._cache[user_id] = (time.monotonic(), value)
         return value
 
-    async def limit_for(self, user_id: str) -> tuple[Optional[float], str]:
+    async def limit_for(self, user_id: str) -> tuple[float | None, str]:
         own = await self.account_limit(user_id)
         if own is not None:
             return own, "account"
@@ -72,20 +85,36 @@ class UsageGuard:
             return self._default, "default"
         return None, "none"
 
-    async def status(self, user_id: str, *, now: Optional[float] = None) -> Dict[str, Any]:
+    async def status(self, user_id: str, *, now: float | None = None) -> dict[str, Any]:
         limit, source = await self.limit_for(user_id)
-        u = self._tracker.user_usage(user_id, now=now) if self._tracker is not None else {
-            "period_start": None, "period_end": None, "calls": 0, "tokens": 0, "cost_usd": 0.0, "unpriced_calls": 0}
+        u: dict[str, Any] = (
+            self._tracker.user_usage(user_id, now=now)
+            if self._tracker is not None
+            else {
+                "period_start": None,
+                "period_end": None,
+                "calls": 0,
+                "tokens": 0,
+                "cost_usd": 0.0,
+                "unpriced_calls": 0,
+            }
+        )
         used = float(u["cost_usd"])
         exceeded = limit is not None and used >= limit
         return {
             "tracked": self._tracker is not None,
-            "used_usd": round(used, 6), "limit_usd": limit, "limit_source": source,
+            "used_usd": round(used, 6),
+            "limit_usd": limit,
+            "limit_source": source,
             "remaining_usd": None if limit is None else round(max(0.0, limit - used), 6),
             "percent": None if not limit else min(100.0, round(used / limit * 100, 1)),
-            "exceeded": exceeded, "unlimited": limit is None,
-            "calls": u["calls"], "tokens": u["tokens"], "unpriced_calls": u["unpriced_calls"],
-            "period_start": u["period_start"], "period_end": u["period_end"],
+            "exceeded": exceeded,
+            "unlimited": limit is None,
+            "calls": u["calls"],
+            "tokens": u["tokens"],
+            "unpriced_calls": u["unpriced_calls"],
+            "period_start": u["period_start"],
+            "period_end": u["period_end"],
         }
 
     async def check(self, user_id: str) -> None:
@@ -111,7 +140,7 @@ class UsageGuard:
             return 0.0
         lock = self._locks.setdefault(user_id, asyncio.Lock())
         async with lock:
-            await self.check(user_id)                       # used + already reserved vs the limit
+            await self.check(user_id)  # used + already reserved vs the limit
             self._pending[user_id] = self._pending.get(user_id, 0.0) + self._reserve
         return self._reserve
 
@@ -120,7 +149,7 @@ class UsageGuard:
         if not held:
             return
         left = self._pending.get(user_id, 0.0) - held
-        if left <= 1e-12:
+        if left <= _EPSILON_USD:
             self._pending.pop(user_id, None)
         else:
             self._pending[user_id] = left

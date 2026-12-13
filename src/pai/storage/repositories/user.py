@@ -1,4 +1,5 @@
 """User repository — persistent user records."""
+
 from __future__ import annotations
 
 from sqlalchemy import select
@@ -26,9 +27,7 @@ class UserRepository(BaseRepository[UserModel]):
         Callers wrap it in a span if they need to distinguish
         present vs. missing (e.g. PluginManager.set_user_plugin_config).
         """
-        result = await self.session.execute(
-            select(UserModel).where(UserModel.id == user_id)
-        )
+        result = await self.session.execute(select(UserModel).where(UserModel.id == user_id))
         return result.scalar_one_or_none()
 
     async def exists(self, user_id: str) -> bool:
@@ -100,22 +99,16 @@ class UserRepository(BaseRepository[UserModel]):
     async def get_by_email(self, email: str) -> UserModel | None:
         tracer = get_tracer()
         async with tracer.span("user.get_by_email"):
-            result = await self.session.execute(
-                select(UserModel).where(UserModel.email == email)
-            )
+            result = await self.session.execute(select(UserModel).where(UserModel.email == email))
             return result.scalar_one_or_none()
-
 
     async def list_all(self) -> list[UserModel]:
         tracer = get_tracer()
         async with tracer.span("user.list_all") as span:
-            result = await self.session.execute(
-                select(UserModel).order_by(UserModel.created_at)
-            )
+            result = await self.session.execute(select(UserModel).order_by(UserModel.created_at))
             rows = list(result.scalars().all())
             span.set_attribute("count", len(rows))
             return rows
-
 
     async def create_with_credentials(
         self,
@@ -125,9 +118,11 @@ class UserRepository(BaseRepository[UserModel]):
         is_admin: bool = False,
     ) -> UserModel:
         import uuid
+
         tracer = get_tracer()
         async with tracer.span(
-            "user.create_with_credentials", is_admin=is_admin,
+            "user.create_with_credentials",
+            is_admin=is_admin,
         ):
             user = UserModel(
                 id=str(uuid.uuid4()),

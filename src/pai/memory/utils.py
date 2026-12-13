@@ -1,12 +1,14 @@
+"""Small helpers shared by the memory stores: JSON fallback, metadata filters, keyword tokens, LIKE escaping."""
+
 import dataclasses
-import json
+import re
 from datetime import datetime
-from typing import Any, Dict
+from typing import Any
 
 
 def _json_default(obj: Any) -> Any:
     """Fallback for json.dumps on non-primitive types."""
-    if dataclasses.is_dataclass(obj):
+    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return dataclasses.asdict(obj)
     if isinstance(obj, datetime):
         return obj.isoformat()
@@ -15,15 +17,13 @@ def _json_default(obj: Any) -> Any:
     if hasattr(obj, "model_dump"):
         return obj.model_dump()
     if hasattr(obj, "__dict__"):
-        return {
-            k: v for k, v in obj.__dict__.items()
-            if not k.startswith("_")
-        }
+        return {k: v for k, v in obj.__dict__.items() if not k.startswith("_")}
     return str(obj)
 
+
 def _matches_where(
-    metadata: Dict[str, Any],
-    where: Dict[str, Any],
+    metadata: dict[str, Any],
+    where: dict[str, Any],
 ) -> bool:
     """
     Minimal Chroma-style where-clause evaluator for the in-memory
@@ -40,7 +40,7 @@ def _matches_where(
     runs — the subset above is sufficient.
     """
     for key, cond in where.items():
-        if key == "$and":                       # compound clauses (document index filters)
+        if key == "$and":  # compound clauses (document index filters)
             if not all(_matches_where(metadata, c) for c in cond):
                 return False
             continue
@@ -63,9 +63,8 @@ def _matches_where(
                 return False
     return True
 
-import re as _re
 
-_TOKEN_RE = _re.compile(r"[\w']{3,}", _re.UNICODE)
+_TOKEN_RE = re.compile(r"[\w']{3,}", re.UNICODE)
 
 
 def keyword_tokens(query: str, *, max_tokens: int = 8) -> list[str]:

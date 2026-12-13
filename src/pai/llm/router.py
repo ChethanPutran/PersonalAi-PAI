@@ -1,11 +1,14 @@
+"""LLMRouter: picks the provider and model for each call (by route), applies the usage limit and tracing."""
+
 from __future__ import annotations
 
 import asyncio
-import functools
 import contextlib
+import functools
 import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Dict, Optional
+from typing import Any
 
 from loguru import logger
 
@@ -13,29 +16,32 @@ from pai.common.enums.llm import LLMModel
 from pai.config.models.llm import LLMProviderConfig, ModelPrice
 from pai.observability.tracer import current_span_id, current_trace_id, get_tracer
 
+from .breakdown import current_breakdown, role_breakdown
+from .context_window import ContextGuard, PromptTooLarge
+from .cost import CostTracker, PriceBook, current_route, current_user
 from .models import (
     LLMMessage,
     LLMRequest,
     LLMResponse,
     LLMStreamChunk,
 )
-from .breakdown import current_breakdown, role_breakdown
-from .context_window import ContextGuard, PromptTooLarge
-from .cost import CostTracker, PriceBook, current_route, current_user
 from .provider import LLMProvider, create_provider
-
 
 # Routes the system itself asks for. Unregistered, they fall back to the default provider/model, so a
 # deployment that configures none behaves exactly as before.
-ROUTE_PLANNER = "planner"   # goal decomposition (strict JSON DAG)
-ROUTE_CHAT = "chat"         # conversational replies and voice (latency-sensitive)
-ROUTE_AGENT = "agent"       # long-running ReAct agents (JSON actions)
-ROUTE_VISION = "vision"     # image.describe: needs a model that reads images (llm_routes.vision; unset = the default model)
-ROUTE_ADMIN_AI = "admin_ai"   # the admin panel's troubleshooting assistant (llm_routes.admin_ai; unset = the default model)
+ROUTE_PLANNER = "planner"  # goal decomposition (strict JSON DAG)
+ROUTE_CHAT = "chat"  # conversational replies and voice (latency-sensitive)
+ROUTE_AGENT = "agent"  # long-running ReAct agents (JSON actions)
+ROUTE_VISION = (
+    "vision"  # image.describe: needs a model that reads images (llm_routes.vision; unset = the default model)
+)
+ROUTE_ADMIN_AI = (
+    "admin_ai"  # the admin panel's troubleshooting assistant (llm_routes.admin_ai; unset = the default model)
+)
 WELL_KNOWN_ROUTES = frozenset({ROUTE_PLANNER, ROUTE_CHAT, ROUTE_AGENT, ROUTE_VISION, ROUTE_ADMIN_AI})
 
 
-def _as_model(model):
+def _as_model(model: str | LLMModel | None) -> LLMModel | None:
     """Route/caller models arrive as plain strings (config); providers expect LLMModel."""
     if model is None or isinstance(model, LLMModel):
         return model
@@ -43,7 +49,7 @@ def _as_model(model):
 
 
 @contextlib.contextmanager
-def _route_scope(route: Optional[str], request: Optional[LLMRequest] = None):
+def _route_scope(route: str | None, request: LLMRequest | None = None) -> Iterator[None]:
     """Tag every LLM call made inside with its route (usage per role) and with the request's prompt
     breakdown (usage per prompt part). A request without an explicit breakdown is split by message role."""
     token = current_route.set(route or "default")
@@ -54,14 +60,17 @@ def _route_scope(route: Optional[str], request: Optional[LLMRequest] = None):
     try:
         yield
     finally:
-        for var, tok in ((current_route, token), (current_breakdown, btoken)):
-            try:
-                var.reset(tok)
-            except ValueError:      # reset from a different context (async generator resumed elsewhere)
-                var.set(None)
+        try:
+            current_route.reset(token)
+        except ValueError:  # reset from a different context (async generator resumed elsewhere)
+            current_route.set(None)
+        try:
+            current_breakdown.reset(btoken)
+        except ValueError:
+            current_breakdown.set(None)
 
 
-def _usage_attrs(span, response) -> None:
+def _usage_attrs(span: Any, response: Any) -> None:
     """Tokens and cost on the router span, so a trace shows what each request used and cost."""
     u = getattr(response, "usage", None)
     if u is None:
@@ -77,28 +86,32 @@ def _usage_attrs(span, response) -> None:
 @dataclass
 class ModelRoute:
     """
-        Defines which provider/model should handle a request.
-        """
+    Defines which provider/model should handle a request.
+    """
+
     provider: str
-    model: Optional[str] = None
+    model: str | None = None
 
 
-def _limited_call(fn):
+def _limited_call(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
     """Usage limit with a held reserve for a coroutine method of LLMRouter."""
+
     @functools.wraps(fn)
-    async def wrapper(self, *args, **kwargs):
+    async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
         user, held = await self._reserve_usage()
         try:
             return await fn(self, *args, **kwargs)
         finally:
             self._release_usage(user, held)
+
     return wrapper
 
 
-def _limited_stream(fn):
+def _limited_stream(fn: Callable[..., Any]) -> Callable[..., AsyncIterator[Any]]:
     """Same for an async generator: the reserve is held until the stream ends or is closed."""
+
     @functools.wraps(fn)
-    async def wrapper(self, *args, **kwargs):
+    async def wrapper(self: Any, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
         user, held = await self._reserve_usage()
         try:
             async with contextlib.aclosing(fn(self, *args, **kwargs)) as chunks:
@@ -106,43 +119,40 @@ def _limited_stream(fn):
                     yield chunk
         finally:
             self._release_usage(user, held)
+
     return wrapper
 
 
 class LLMRouter:
     """
-        Central LLM routing layer for PAI.
-    
-        Responsibilities:
-            - Manage configured providers
-            - Select providers/models
-            - Provide a common generation interface
-            - Allow different agents to request different models
-        """
+    Central LLM routing layer for PAI.
+
+    Responsibilities:
+        - Manage configured providers
+        - Select providers/models
+        - Provide a common generation interface
+        - Allow different agents to request different models
+    """
+
     def __init__(
         self,
         default_config: LLMProviderConfig,
         *,
-        pricing: Optional[Dict[str, ModelPrice]] = None,
-        cost_tracker: Optional[CostTracker] = None,
-    ):
+        pricing: dict[str, ModelPrice] | None = None,
+        cost_tracker: CostTracker | None = None,
+    ) -> None:
         # Token/cost accounting shared by every provider this router creates (see pai.llm.cost).
-        self.pricing: Dict[str, ModelPrice] = dict(pricing or {})
+        self.pricing: dict[str, ModelPrice] = dict(pricing or {})
         self.cost_tracker = cost_tracker
         # Per-account usage limit (pai.llm.limits.UsageGuard); set by the app. None = no limits enforced.
-        self.usage_guard: Optional[Any] = None
-        default_provider = (
-            default_config.provider if default_config else "openai"
-        )
-        default_model = (
-            default_config.model_name
-            if default_config and default_config.model_name
-            else "gpt-3.5-turbo"
-        )
+        self.usage_guard: Any | None = None
+        default_provider = default_config.provider if default_config else "openai"
+        default_model = default_config.model_name if default_config and default_config.model_name else "gpt-3.5-turbo"
 
         logger.info(
             "Initializing LLMRouter with default provider '{}' and model '{}'",
-            default_provider, default_model,
+            default_provider,
+            default_model,
         )
 
         self.default_route = ModelRoute(
@@ -156,24 +166,24 @@ class LLMRouter:
                 model=default_model,
             )
 
-        self._providers: Dict[str, LLMProvider] = {
-            self.default_route.provider: self._create(default_config)
-        }
-        self._routes: Dict[str, ModelRoute] = {}
-        self._reasoning: Dict[str, str] = {}
-        self._reasoning_support: Dict[str, tuple] = {}
+        self._providers: dict[str, LLMProvider] = {self.default_route.provider: self._create(default_config)}
+        self._routes: dict[str, ModelRoute] = {}
+        self._reasoning: dict[str, str] = {}
+        self._reasoning_support: dict[str, tuple[str, ...]] = {}
         # Token budget (pai.llm.context_window): prompt + output must fit the model's window. No window known = no check.
         self.context = ContextGuard()
 
-    def set_context(self, cfg: Any, registry_windows: Optional[Dict[str, int]] = None) -> None:
+    def set_context(self, cfg: Any, registry_windows: dict[str, int] | None = None) -> None:
         self.context.configure(cfg, registry_windows)
 
     def _model_name(self, request: LLMRequest) -> str:
         return str(getattr(request.model, "value", request.model) or "")
 
-    def _check_context(self, request: LLMRequest, route: Optional[str]) -> Dict[str, Any]:
+    def _check_context(self, request: LLMRequest, route: str | None) -> dict[str, Any]:
         """Clamp max_tokens to what fits after the prompt, or raise PromptTooLarge. Returns trace attributes."""
-        _, attrs = self.context.check(route or "default", self._model_name(request), request.messages, request.max_tokens)
+        _, attrs = self.context.check(
+            route or "default", self._model_name(request), request.messages, request.max_tokens
+        )
         clamp = attrs.pop("clamp_to", None)
         if clamp is not None and self.context.enforce:
             request.max_tokens = max(1, int(clamp))
@@ -181,7 +191,7 @@ class LLMRouter:
             attrs["ctx_result"] = "would_clamp"
         return attrs
 
-    def _after_response(self, request: LLMRequest, response: LLMResponse, attrs: Dict[str, Any]) -> None:
+    def _after_response(self, request: LLMRequest, response: LLMResponse, attrs: dict[str, Any]) -> None:
         """Calibrate the estimate from the provider's count; say WHY a 'length' stop happened."""
         usage = getattr(response, "usage", None)
         model = self._model_name(request)
@@ -189,8 +199,9 @@ class LLMRouter:
             self.context.record_usage(model, attrs["ctx_prompt_est"], usage.prompt_tokens)
         if response.finish_reason == "length":
             window = self.context.window_for(model)
-            why = self.context.classify_length(window, getattr(usage, "prompt_tokens", None),
-                                               getattr(usage, "completion_tokens", None))
+            why = self.context.classify_length(
+                window, getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None)
+            )
             response.metadata["truncation"] = why
             attrs["ctx_result"] = why
 
@@ -201,12 +212,13 @@ class LLMRouter:
     # models.yaml entry lists the value (the gateway answers HTTP 400 to a value a model does not take).
     _REASONING_PROVIDERS = frozenset({"airouter"})
 
-    def set_reasoning(self, effort_by_role: Optional[Dict[str, str]],
-                      supported: Optional[Dict[str, tuple]] = None) -> None:
+    def set_reasoning(
+        self, effort_by_role: dict[str, str] | None, supported: dict[str, tuple[str, ...]] | None = None
+    ) -> None:
         self._reasoning = {str(r): str(e) for r, e in (effort_by_role or {}).items() if e}
         self._reasoning_support = {str(m): tuple(v) for m, v in (supported or {}).items()}
 
-    def _apply_reasoning(self, request: LLMRequest, route: Optional[str], provider: str) -> None:
+    def _apply_reasoning(self, request: LLMRequest, route: str | None, provider: str) -> None:
         """Add the role's reasoning effort unless the caller already chose one or the model can't take it."""
         effort = self._reasoning.get(route or "")
         if not effort or provider not in self._REASONING_PROVIDERS or "reasoning_effort" in (request.extra or {}):
@@ -219,7 +231,7 @@ class LLMRouter:
     # Provider management
     # ------------------------------------------------------------------
 
-    def register_provider(self, config) -> LLMProvider:
+    def register_provider(self, config: LLMProviderConfig) -> LLMProvider:
         tracer = get_tracer()
         with tracer.span(
             "router.register_provider",
@@ -241,11 +253,18 @@ class LLMRouter:
         provider.cost_tracker = self.cost_tracker
         return provider
 
-    def reconfigure(self, default_config: LLMProviderConfig, *, routes: Optional[Dict[str, str]] = None,
-                    pricing: Optional[Dict[str, ModelPrice]] = None, close_after_seconds: float = 60.0,
-                    reasoning: Optional[Dict[str, str]] = None,
-                    reasoning_support: Optional[Dict[str, tuple]] = None,
-                    context: Any = None, context_windows: Optional[Dict[str, int]] = None) -> None:
+    def reconfigure(
+        self,
+        default_config: LLMProviderConfig,
+        *,
+        routes: dict[str, str] | None = None,
+        pricing: dict[str, ModelPrice] | None = None,
+        close_after_seconds: float = 60.0,
+        reasoning: dict[str, str] | None = None,
+        reasoning_support: dict[str, tuple[str, ...]] | None = None,
+        context: Any = None,
+        context_windows: dict[str, int] | None = None,
+    ) -> None:
         """Apply a new provider/model/routes/prices to the RUNNING router (settings reload).
 
         Everything that can fail (building the provider needs its API key) happens before anything is swapped, so a bad
@@ -253,7 +272,7 @@ class LLMRouter:
         client is closed after a grace period."""
         new_pricing = dict(pricing if pricing is not None else self.pricing)
         self.pricing = new_pricing
-        provider = self._create(default_config)                     # may raise: nothing has been changed yet
+        provider = self._create(default_config)  # may raise: nothing has been changed yet
         old = list(self._providers.values())
         default_model = default_config.model_name if default_config.model_name else self.default_route.model
         self._providers = {default_config.provider: provider}
@@ -264,14 +283,22 @@ class LLMRouter:
         self.set_reasoning(reasoning, reasoning_support)
         if context is not None:
             self.set_context(context, context_windows)
-        logger.info("LLMRouter reconfigured: provider '{}' model '{}', routes {}", default_config.provider, default_model,
-                    sorted(self._routes))
+        logger.info(
+            "LLMRouter reconfigured: provider '{}' model '{}', routes {}",
+            default_config.provider,
+            default_model,
+            sorted(self._routes),
+        )
         if old:
             try:
                 loop = asyncio.get_running_loop()
                 for p in old:
-                    loop.call_later(close_after_seconds, lambda p=p: asyncio.ensure_future(p.aclose()))
-            except RuntimeError:                                    # no loop (a test): nothing to schedule
+
+                    def _close(p: LLMProvider = p) -> asyncio.Future[None]:
+                        return asyncio.ensure_future(p.aclose())
+
+                    loop.call_later(close_after_seconds, _close)
+            except RuntimeError:  # no loop (a test): nothing to schedule
                 pass
 
     def get_provider(self, name: str) -> LLMProvider:
@@ -290,13 +317,13 @@ class LLMRouter:
         self,
         route_name: str,
         provider: str,
-        model: Optional[str] = None,
+        model: str | None = None,
     ) -> None:
         if provider not in self._providers:
             raise ValueError(f"Provider '{provider}' is not registered.")
         self._routes[route_name] = ModelRoute(provider=provider, model=_as_model(model))
 
-    def resolve_route(self, route: Optional[str] = None) -> ModelRoute:
+    def resolve_route(self, route: str | None = None) -> ModelRoute:
         if route is None:
             return self.default_route
         if route not in self._routes:
@@ -310,13 +337,13 @@ class LLMRouter:
         for name, provider in list(self._providers.items()):
             try:
                 await provider.aclose()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - one failing provider must not stop the others closing
                 logger.warning("LLM provider {} did not close cleanly: {}", name, exc)
 
     # ------------------------------------------------------------------
     # Streaming
     # ------------------------------------------------------------------
-    async def _reserve_usage(self) -> tuple[Optional[str], float]:
+    async def _reserve_usage(self) -> tuple[str | None, float]:
         """Refuse the call if the user it is for has used up their limit, else hold a reserve until it ends
         (system work has no user: not limited)."""
         user = current_user.get()
@@ -324,7 +351,7 @@ class LLMRouter:
             return user, await self.usage_guard.reserve(user)
         return None, 0.0
 
-    def _release_usage(self, user: Optional[str], held: float) -> None:
+    def _release_usage(self, user: str | None, held: float) -> None:
         if user and held and self.usage_guard is not None:
             self.usage_guard.release(user, held)
 
@@ -333,7 +360,7 @@ class LLMRouter:
         self,
         request: LLMRequest,
         *,
-        route: Optional[str] = None,
+        route: str | None = None,
     ) -> AsyncIterator[LLMStreamChunk]:
         """Stream a pre-built LLMRequest (same routing rules as ``generate_request``)."""
         selected_route = self.resolve_route(route)
@@ -366,25 +393,45 @@ class LLMRouter:
                     usage = chunk.usage or usage
                     finish = chunk.finish_reason or finish
                     yield chunk
-        except BaseException as exc:             # includes GeneratorExit/CancelledError: the consumer left early
-            error = f"{type(exc).__name__}: {exc}" if not isinstance(exc, (GeneratorExit, asyncio.CancelledError)) else None
+        except BaseException as exc:  # includes GeneratorExit/CancelledError: the consumer left early
+            error = (
+                f"{type(exc).__name__}: {exc}" if not isinstance(exc, (GeneratorExit, asyncio.CancelledError)) else None
+            )
             finish = finish or ("cancelled" if error is None else None)
             raise
         finally:
             if trace_id:
                 end = time.time()
-                attrs = {**ctx_attrs, "route": route or "default", "provider": selected_route.provider, "model": request.model,
-                         "message_count": len(request.messages), "chunk_count": chunk_count, "response_chars": chars,
-                         "duration_ms": round((end - started) * 1000, 1), "finish_reason": finish}
+                attrs = {
+                    **ctx_attrs,
+                    "route": route or "default",
+                    "provider": selected_route.provider,
+                    "model": request.model,
+                    "message_count": len(request.messages),
+                    "chunk_count": chunk_count,
+                    "response_chars": chars,
+                    "duration_ms": round((end - started) * 1000, 1),
+                    "finish_reason": finish,
+                }
                 if first_at is not None:
                     attrs["first_token_ms"] = round((first_at - started) * 1000, 1)
                 if usage is not None:
-                    attrs.update(prompt_tokens=usage.prompt_tokens, completion_tokens=usage.completion_tokens,
-                                 total_tokens=usage.total_tokens)
+                    attrs.update(
+                        prompt_tokens=usage.prompt_tokens,
+                        completion_tokens=usage.completion_tokens,
+                        total_tokens=usage.total_tokens,
+                    )
                     if usage.cost_usd is not None:
                         attrs.update(cost_usd=round(usage.cost_usd, 8), cost_source=usage.cost_source)
-                get_tracer().record_span(trace_id, "router.stream_request", start=started, end=end, attributes=attrs,
-                                         error=error, parent_span_id=parent_id or "root")
+                get_tracer().record_span(
+                    trace_id,
+                    "router.stream_request",
+                    start=started,
+                    end=end,
+                    attributes=attrs,
+                    error=error,
+                    parent_span_id=parent_id or "root",
+                )
 
     # ------------------------------------------------------------------
     # Generation
@@ -394,7 +441,7 @@ class LLMRouter:
         self,
         request: LLMRequest,
         *,
-        route: Optional[str] = None,
+        route: str | None = None,
     ) -> LLMResponse:
         """Generate from a pre-built LLMRequest.
 
@@ -420,9 +467,9 @@ class LLMRouter:
             model=request.model,
             message_count=len(request.messages),
         ) as span:
-            ctx_attrs: Dict[str, Any] = {}
+            ctx_attrs: dict[str, Any] = {}
             try:
-                ctx_attrs = self._check_context(request, route)      # may raise PromptTooLarge
+                ctx_attrs = self._check_context(request, route)  # may raise PromptTooLarge
             except PromptTooLarge as exc:
                 span.set_error(f"PromptTooLarge: {exc}")
                 raise
@@ -451,11 +498,11 @@ class LLMRouter:
         self,
         messages: list[LLMMessage],
         *,
-        route: Optional[str] = None,
-        model: Optional[str] = None,
+        route: str | None = None,
+        model: str | None = None,
         temperature: float = 0.7,
-        max_tokens: Optional[int] = 1000,
-        **extra,
+        max_tokens: int | None = 1000,
+        **extra: Any,
     ) -> LLMResponse:
         tracer = get_tracer()
 
@@ -513,12 +560,12 @@ class LLMRouter:
         self,
         prompt: str,
         *,
-        route: Optional[str] = None,
-        model: Optional[str] = None,
-        system_prompt: Optional[str] = None,
+        route: str | None = None,
+        model: str | None = None,
+        system_prompt: str | None = None,
         temperature: float = 0.7,
-        max_tokens: Optional[int] = 1000,
-        **extra,
+        max_tokens: int | None = 1000,
+        **extra: Any,
     ) -> str:
         tracer = get_tracer()
         async with tracer.span(
@@ -526,12 +573,9 @@ class LLMRouter:
             route=route or "default",
             prompt_length=len(prompt),
         ) as span:
-
             messages = []
             if system_prompt:
-                messages.append(
-                    LLMMessage(role="system", content=system_prompt)
-                )
+                messages.append(LLMMessage(role="system", content=system_prompt))
             messages.append(LLMMessage(role="user", content=prompt))
 
             response = await self.generate(
@@ -551,17 +595,15 @@ class LLMRouter:
 
     async def health_check(
         self,
-        provider: Optional[str] = None,
-    ) -> Dict[str, bool]:
+        provider: str | None = None,
+    ) -> dict[str, bool]:
         tracer = get_tracer()
         async with tracer.span(
             "router.health_check",
             provider=provider or "all",
         ) as span:
             if provider:
-                result = {
-                    provider: await self.get_provider(provider).health_check()
-                }
+                result = {provider: await self.get_provider(provider).health_check()}
             else:
                 result = {}
                 for name, instance in self._providers.items():

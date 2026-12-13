@@ -1,22 +1,23 @@
+"""ChatRepository: chat sessions and messages in the main database, including message search."""
+
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
-from typing import Any, AsyncIterator, Callable, Optional
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from pai.storage.models import ChatSessionModel, ChatMessageModel
+from pai.storage.models import ChatMessageModel, ChatSessionModel
 
-import json
-from datetime import datetime, date
-from decimal import Decimal
-from uuid import UUID
 
-def _json_default(value):
+def _json_default(value: Any) -> Any:
     """Fallback encoder for SQLAlchemy JSON columns."""
     if isinstance(value, (datetime, date)):
         return value.isoformat()
@@ -26,11 +27,10 @@ def _json_default(value):
         return float(value)
     if hasattr(value, "to_dict"):
         return value.to_dict()
-    raise TypeError(
-        f"Object of type {type(value).__name__} is not JSON serializable"
-    )
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
-def _json_safe(value):
+
+def _json_safe(value: Any) -> Any:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     if isinstance(value, UUID):
@@ -42,6 +42,7 @@ def _json_safe(value):
     if isinstance(value, (list, tuple)):
         return [_json_safe(v) for v in value]
     return value
+
 
 def _snippet(text: str, query: str, width: int) -> str:
     """A short, single-line excerpt of ``text`` around the first occurrence of ``query``."""
@@ -55,7 +56,7 @@ def _snippet(text: str, query: str, width: int) -> str:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _new_id() -> str:
@@ -78,14 +79,12 @@ class ChatRepository:
 
     def __init__(
         self,
-        session: Optional[AsyncSession] = None,
+        session: AsyncSession | None = None,
         *,
-        session_factory: Optional[Callable[[], Any]] = None,
+        session_factory: Callable[[], Any] | None = None,
     ) -> None:
         if session is None and session_factory is None:
-            raise ValueError(
-                "ChatRepository requires either `session` or `session_factory`"
-            )
+            raise ValueError("ChatRepository requires either `session` or `session_factory`")
         self._bound_session = session
         self._session_factory = session_factory
 
@@ -97,8 +96,7 @@ class ChatRepository:
         else:
             if self._bound_session is None:
                 raise RuntimeError(
-                    "ChatRepository: no session available — "
-                    "provide either a bound session or a session_factory"
+                    "ChatRepository: no session available — provide either a bound session or a session_factory"
                 )
             yield self._bound_session
 
@@ -109,7 +107,7 @@ class ChatRepository:
         user_id: str,
         session_id: str,
         *,
-        title: Optional[str] = None,
+        title: str | None = None,
     ) -> ChatSessionModel:
         """Fetch the session if it belongs to `user_id`, else create it.
 
@@ -117,15 +115,11 @@ class ChatRepository:
         PermissionError — prevents session id guessing across users.
         """
         async with self._session() as session:
-            result = await session.execute(
-                select(ChatSessionModel).where(ChatSessionModel.id == session_id)
-            )
+            result = await session.execute(select(ChatSessionModel).where(ChatSessionModel.id == session_id))
             existing = result.scalar_one_or_none()
             if existing is not None:
                 if existing.user_id != user_id:
-                    raise PermissionError(
-                        f"session {session_id} does not belong to user"
-                    )
+                    raise PermissionError(f"session {session_id} does not belong to user")
                 return existing
 
             new_session = ChatSessionModel(
@@ -141,7 +135,11 @@ class ChatRepository:
             return new_session
 
     async def list_sessions(
-        self, user_id: str, *, limit: int = 50, offset: int = 0,
+        self,
+        user_id: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
     ) -> list[ChatSessionModel]:
         async with self._session() as session:
             result = await session.execute(
@@ -157,7 +155,12 @@ class ChatRepository:
             return list(result.scalars().all())
 
     async def search(
-        self, user_id: str, query: str, *, limit: int = 30, snippet_chars: int = 140,
+        self,
+        user_id: str,
+        query: str,
+        *,
+        limit: int = 30,
+        snippet_chars: int = 140,
     ) -> list[dict[str, Any]]:
         """Find the user's conversations by title or message text (case-insensitive, never another user's).
 
@@ -169,43 +172,69 @@ class ChatRepository:
             return []
         pattern = "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         async with self._session() as session:
-            titled = (await session.execute(
-                select(ChatSessionModel).where(
-                    ChatSessionModel.user_id == user_id,
-                    func.lower(ChatSessionModel.title).like(pattern, escape="\\"),
-                ))).scalars().all()
-            rows = (await session.execute(
-                select(ChatMessageModel, ChatSessionModel)
-                .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
-                .where(
-                    ChatSessionModel.user_id == user_id,                  # the ownership check is in the query itself
-                    ChatMessageModel.role.in_(("user", "assistant")),
-                    func.lower(ChatMessageModel.content).like(pattern, escape="\\"),
+            titled = (
+                (
+                    await session.execute(
+                        select(ChatSessionModel).where(
+                            ChatSessionModel.user_id == user_id,
+                            func.lower(ChatSessionModel.title).like(pattern, escape="\\"),
+                        )
+                    )
                 )
-                .order_by(ChatMessageModel.created_at.desc())
-                .limit(2000)
-            )).all()
+                .scalars()
+                .all()
+            )
+            rows = (
+                await session.execute(
+                    select(ChatMessageModel, ChatSessionModel)
+                    .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
+                    .where(
+                        ChatSessionModel.user_id == user_id,  # the ownership check is in the query itself
+                        ChatMessageModel.role.in_(("user", "assistant")),
+                        func.lower(ChatMessageModel.content).like(pattern, escape="\\"),
+                    )
+                    .order_by(ChatMessageModel.created_at.desc())
+                    .limit(2000)
+                )
+            ).all()
 
         found: dict[str, dict[str, Any]] = {}
         for sess in titled:
-            found[sess.id] = {"session": sess, "title_match": True, "matches": 0,
-                              "snippet": None, "message_id": None, "role": None}
+            found[sess.id] = {
+                "session": sess,
+                "title_match": True,
+                "matches": 0,
+                "snippet": None,
+                "message_id": None,
+                "role": None,
+            }
         for msg, sess in rows:
-            e = found.setdefault(sess.id, {"session": sess, "title_match": False, "matches": 0,
-                                           "snippet": None, "message_id": None, "role": None})
+            e = found.setdefault(
+                sess.id,
+                {
+                    "session": sess,
+                    "title_match": False,
+                    "matches": 0,
+                    "snippet": None,
+                    "message_id": None,
+                    "role": None,
+                },
+            )
             e["matches"] += 1
-            if e["snippet"] is None:                                     # rows are newest first
+            if e["snippet"] is None:  # rows are newest first
                 e["snippet"], e["message_id"], e["role"] = _snippet(msg.content, q, snippet_chars), msg.id, msg.role
 
-        def recency(e):
+        def recency(e: dict[str, Any]) -> float:
             s = e["session"]
-            return (s.last_message_at or s.created_at).timestamp()
+            return float((s.last_message_at or s.created_at).timestamp())
 
         return sorted(found.values(), key=recency, reverse=True)[:limit]
 
     async def get_session_with_messages(
-        self, session_id: str, user_id: str,
-    ) -> Optional[ChatSessionModel]:
+        self,
+        session_id: str,
+        user_id: str,
+    ) -> ChatSessionModel | None:
         async with self._session() as session:
             result = await session.execute(
                 select(ChatSessionModel)
@@ -218,7 +247,10 @@ class ChatRepository:
             return result.scalar_one_or_none()
 
     async def rename_session(
-        self, session_id: str, user_id: str, title: str,
+        self,
+        session_id: str,
+        user_id: str,
+        title: str,
     ) -> bool:
         async with self._session() as session:
             result = await session.execute(
@@ -257,10 +289,10 @@ class ChatRepository:
         role: str,
         content: str,
         *,
-        plan_id: Optional[str] = None,
-        task_id: Optional[str] = None,
-        status: Optional[str] = None,
-        metadata: Optional[dict[str, Any]] = None,
+        plan_id: str | None = None,
+        task_id: str | None = None,
+        status: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> ChatMessageModel:
         async with self._session() as session:
             msg = ChatMessageModel(
@@ -276,9 +308,7 @@ class ChatRepository:
             )
             session.add(msg)
             # bump the session's counters
-            result = await session.execute(
-                select(ChatSessionModel).where(ChatSessionModel.id == session_id)
-            )
+            result = await session.execute(select(ChatSessionModel).where(ChatSessionModel.id == session_id))
             chat_session = result.scalar_one_or_none()
             if chat_session is not None:
                 chat_session.message_count = (chat_session.message_count or 0) + 1
@@ -292,9 +322,11 @@ class ChatRepository:
     async def message_count(self, session_id: str, *, user_id: str) -> int:
         """How many messages the user's session holds (0 for someone else's or an unknown session)."""
         async with self._session() as session:
-            q = (select(func.count(ChatMessageModel.id))
-                 .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
-                 .where(ChatMessageModel.session_id == session_id, ChatSessionModel.user_id == user_id))
+            q = (
+                select(func.count(ChatMessageModel.id))
+                .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
+                .where(ChatMessageModel.session_id == session_id, ChatSessionModel.user_id == user_id)
+            )
             return int((await session.execute(q)).scalar_one() or 0)
 
     async def messages_slice(self, session_id: str, *, user_id: str, offset: int, limit: int) -> list[ChatMessageModel]:
@@ -302,18 +334,21 @@ class ChatRepository:
         if limit <= 0:
             return []
         async with self._session() as session:
-            q = (select(ChatMessageModel)
-                 .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
-                 .where(ChatMessageModel.session_id == session_id, ChatSessionModel.user_id == user_id)
-                 .order_by(ChatMessageModel.created_at.asc(), ChatMessageModel.id.asc())
-                 .offset(max(0, offset)).limit(limit))
+            q = (
+                select(ChatMessageModel)
+                .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
+                .where(ChatMessageModel.session_id == session_id, ChatSessionModel.user_id == user_id)
+                .order_by(ChatMessageModel.created_at.asc(), ChatMessageModel.id.asc())
+                .offset(max(0, offset))
+                .limit(limit)
+            )
             return list((await session.execute(q)).scalars().all())
 
     async def recent_messages(
         self,
         session_id: str,
         *,
-        user_id: Optional[str] = None,
+        user_id: str | None = None,
         limit: int = 20,
     ) -> list[ChatMessageModel]:
         """Return the most recent messages for a session, oldest-first.
@@ -333,13 +368,10 @@ class ChatRepository:
 
             if user_id is not None:
                 # Verify ownership by joining to the parent session row.
-                q = (
-                    q.join(
-                        ChatSessionModel,
-                        ChatSessionModel.id == ChatMessageModel.session_id,
-                    )
-                    .where(ChatSessionModel.user_id == user_id)
-                )
+                q = q.join(
+                    ChatSessionModel,
+                    ChatSessionModel.id == ChatMessageModel.session_id,
+                ).where(ChatSessionModel.user_id == user_id)
 
             q = q.order_by(ChatMessageModel.created_at.desc()).limit(limit)
             result = await session.execute(q)
