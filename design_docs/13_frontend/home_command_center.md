@@ -8,7 +8,7 @@
 | Title | Home and Command Center |
 | Module | [13 Frontend](README.md) |
 | Status | Approved |
-| Implementation status | Partially Implemented (T1 to T11, T13a and T13b done; see section 8) |
+| Implementation status | Partially Implemented (T1 to T11 and T13 done; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-13 / 2026-12-13 |
 | Version | 0.1 |
@@ -86,7 +86,8 @@ workflows; T15 web parity. One branch and PR per task.
 | T11 landing page copy (PR #338) | Done |
 | T13a Starter gallery on Home (`home/starter_goals.dart`, `home/plugin_availability.dart`, `ui/home/starter_gallery.dart`): ten curated goals, each with the plugin ids it needs; goals that can run now are listed first and fill the input when tapped (never sent), goals missing a plugin show "Needs X. Turn it on in Capabilities." and open that tab. Availability = built-in plugin switched on, or a device plugin enabled on this or another device. Web (`chat.html`) parity is T15 | Done (app) |
 | T13b Saved prompts: backend `/saved-prompts` (PAI-API-007, PR #340); app: a bookmark next to Home's send button saves the typed request, a "Saved prompts" list under the input fills it again (never sends it) and notes the use, trash deletes (`home/saved_prompts_controller.dart`, `ui/home/saved_prompts_section.dart`). Approvals are decided when the request is sent. Scheduling a saved prompt is not added (Automations already schedules a goal) | Done |
-| T13c onward | Not started |
+| T13c Parameterised prompts (PAI-FE-009): a saved prompt may hold `{blanks}`; using it asks for each (`home/prompt_template.dart`, `ui/home/prompt_parameters_dialog.dart`) and puts the finished request into the input, never sent. App only, the server never interprets blanks | Done |
+| T14, T15 | Not started |
 
 ## 9. Testing and Validation
 
@@ -104,6 +105,7 @@ The web chat and landing page get the same changes in T11 and T15.
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-13 | 1.0 | T13c: saved prompts with fill-in blanks |
 | 2026-12-13 | 0.9 | T13b: saved prompts (app) |
 | 2026-12-13 | 0.8 | T11 landing copy, T13a starter gallery |
 | 2026-12-13 | 0.7 | T10: Capabilities, grouped by outcome |

@@ -228,6 +228,7 @@
 | PAI-FE-006 | [Android Native and Linux Runner Audit](13_frontend/android_native_audit.md) | Approved | Partially Implemented |
 | PAI-FE-007 | [Client Security Review](13_frontend/client_security_review.md) | Approved | Partially Implemented |
 | PAI-FE-008 | [Home and Command Center](13_frontend/home_command_center.md) | Approved | Partially Implemented |
+| PAI-FE-009 | [Parameterised Prompts](13_frontend/parameterised_prompts.md) | Approved | Implemented |
 
 ## Architecture Decision Records
 | ADR | Title | Status |
