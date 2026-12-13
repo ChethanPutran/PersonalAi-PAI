@@ -1,5 +1,6 @@
 """A Python plugin's results follow the plugin contract (plugin_registry/interface/CONTRACT.md):
 ok on every result, a snake_case `error` + `message` on every failure, and no exception crosses the boundary."""
+
 import asyncio
 import re
 
@@ -13,7 +14,7 @@ CODE = re.compile(r"[a-z][a-z0-9_]*")
 class Boom:
     def invoke(self, capability, parameters):
         if capability == "x.key":
-            return {"url": parameters["url"]}            # KeyError when the parameter is missing
+            return {"url": parameters["url"]}  # KeyError when the parameter is missing
         if capability == "x.raise":
             raise RuntimeError("kaboom")
         if capability == "x.bad":
@@ -52,7 +53,9 @@ def test_cancellation_is_not_swallowed():
     class Slow:
         async def invoke(self, c, p):
             raise asyncio.CancelledError()
-    a = PythonPluginAdapter(); a._plugin = Slow()
+
+    a = PythonPluginAdapter()
+    a._plugin = Slow()
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(a.invoke("x", {}))
 
@@ -66,6 +69,7 @@ def test_a_synchronous_invoke_runs_off_the_event_loop():
     """A blocking sync ``invoke`` must not freeze the loop (heartbeats, cancel frames, other tasks)."""
     import threading
     import time
+
     seen = {}
 
     class Blocking:
@@ -75,7 +79,8 @@ def test_a_synchronous_invoke_runs_off_the_event_loop():
             return {"ok": True}
 
     async def go():
-        a = PythonPluginAdapter(); a._plugin = Blocking()
+        a = PythonPluginAdapter()
+        a._plugin = Blocking()
         ticks = 0
 
         async def ticker():
@@ -83,6 +88,7 @@ def test_a_synchronous_invoke_runs_off_the_event_loop():
             while True:
                 await asyncio.sleep(0.02)
                 ticks += 1
+
         t = asyncio.create_task(ticker())
         r = await a.invoke("x", {})
         t.cancel()
@@ -103,7 +109,8 @@ def test_a_synchronous_invoke_can_be_cut_off_by_a_time_limit():
             return {"ok": True}
 
     async def go():
-        a = PythonPluginAdapter(); a._plugin = Blocking()
+        a = PythonPluginAdapter()
+        a._plugin = Blocking()
         t0 = time.perf_counter()
         with pytest.raises(TimeoutError):
             async with asyncio.timeout(0.05):

@@ -1,4 +1,5 @@
 """Small helpers shared by the CLI commands (output, error text, operation following)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -6,19 +7,24 @@ import json
 import sys
 import threading
 import time
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Dict, Optional, Sequence, Tuple
+from typing import Any
 
 import httpx
 
 from .config import DeviceConfig
 from .transport import APIClient
 
+_MAX_NETWORK_ERRORS = 4  # consecutive network errors before the watch gives up
+
+
 @dataclass
 class Ctx:
     """What a command needs: the logged-in client, THIS device's id (or ``--device``) and the config."""
+
     client: APIClient
-    device_id: Optional[str]
+    device_id: str | None
     config: DeviceConfig
 
 
@@ -37,6 +43,7 @@ STAGE_TEXT = {
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
+
 
 def print_json(data: Any) -> None:
     print(json.dumps(data, indent=2, default=str))
@@ -72,18 +79,18 @@ async def read_line(prompt: str = "") -> str:
     Raises ``EOFError`` on end of input; keeps ``input()``'s line editing and history.
     """
     loop = asyncio.get_running_loop()
-    fut: "asyncio.Future[Optional[str]]" = loop.create_future()
+    fut: asyncio.Future[str | None] = loop.create_future()
 
-    def _set(value: Optional[str]) -> None:
+    def _set(value: str | None) -> None:
         if not fut.done():
             fut.set_result(value)
 
     def work() -> None:
         try:
-            line: Optional[str] = input(prompt)
+            line: str | None = input(prompt)
         except EOFError:
             line = None
-        except BaseException:                      # noqa: BLE001 - never lose the waiting coroutine
+        except BaseException:  # noqa: BLE001 - never lose the waiting coroutine
             line = None
         loop.call_soon_threadsafe(_set, line)
 
@@ -102,7 +109,8 @@ def yes_no(value: Any) -> str:
 # Arguments
 # ---------------------------------------------------------------------------
 
-def parse_on_off(text: Optional[str]) -> Optional[bool]:
+
+def parse_on_off(text: str | None) -> bool | None:
     """``on|off|yes|no|true|false|1|0`` -> bool; ``None`` stays ``None`` (leave unchanged)."""
     if text is None:
         return None
@@ -114,10 +122,10 @@ def parse_on_off(text: Optional[str]) -> Optional[bool]:
     raise ValueError(f"expected on or off, got {text!r}")
 
 
-def parse_params(pairs: Optional[Sequence[str]], json_text: Optional[str]) -> Dict[str, Any]:
+def parse_params(pairs: Sequence[str] | None, json_text: str | None) -> dict[str, Any]:
     """``--json-params '{...}'`` (or ``@file``) first, then ``--param key=value`` on top.
     A value that parses as JSON (``3``, ``true``, ``[1,2]``) is typed, anything else is a string."""
-    params: Dict[str, Any] = {}
+    params: dict[str, Any] = {}
     if json_text:
         if json_text.startswith("@"):
             with open(json_text[1:], encoding="utf-8") as fh:
@@ -141,14 +149,15 @@ def parse_params(pairs: Optional[Sequence[str]], json_text: Optional[str]) -> Di
 # Errors
 # ---------------------------------------------------------------------------
 
-def error_text(exc: httpx.HTTPStatusError) -> Tuple[str, Optional[str]]:
+
+def error_text(exc: httpx.HTTPStatusError) -> tuple[str, str | None]:
     """The server's own words for an HTTP error: ``(message, code)``.
 
     Understands ``{"detail": "text"}``, ``{"detail": {"code", "message"}}`` and FastAPI's
     validation list, so a 403 "remote install is turned off on 'Work PC'" reads as such."""
     try:
         body = exc.response.json()
-    except Exception:
+    except Exception:  # noqa: BLE001 - a body that is not JSON falls back to the response text
         return (exc.response.text or f"HTTP {exc.response.status_code}").strip()[:300], None
     detail = body.get("detail", body) if isinstance(body, dict) else body
     if isinstance(detail, dict):
@@ -162,6 +171,7 @@ def error_text(exc: httpx.HTTPStatusError) -> Tuple[str, Optional[str]]:
 # ---------------------------------------------------------------------------
 # Following a remote install / uninstall operation
 # ---------------------------------------------------------------------------
+
 
 async def follow_operation(
     client: APIClient,
@@ -182,7 +192,7 @@ async def follow_operation(
     server's plain message and hint (never raw device text).
     """
     start = clock()
-    last_status: Optional[str] = None
+    last_status: str | None = None
     wait = interval
     net_errors = 0
     while True:
@@ -195,7 +205,7 @@ async def follow_operation(
             return 1
         except httpx.TransportError as exc:
             net_errors += 1
-            if net_errors >= 4:
+            if net_errors >= _MAX_NETWORK_ERRORS:
                 out(f"✗ lost contact with the backend: {exc}")
                 return 1
             op = None
@@ -228,10 +238,10 @@ async def follow_operation(
 # Tasks and confirmations
 # ---------------------------------------------------------------------------
 
-def print_confirmation(info: Dict[str, Any], *, task_id: Optional[str] = None, out: Callable[[str], None] = print) -> None:
+
+def print_confirmation(info: dict[str, Any], *, task_id: str | None = None, out: Callable[[str], None] = print) -> None:
     """Show what the person is being asked to approve (the server already masked secrets)."""
-    out(f"⚠ Approval needed: {info.get('capability', '?')}"
-        + (f"  (risk: {info['risk']})" if info.get("risk") else ""))
+    out(f"⚠ Approval needed: {info.get('capability', '?')}" + (f"  (risk: {info['risk']})" if info.get("risk") else ""))
     if info.get("reason"):
         out(f"  why: {info['reason']}")
     if info.get("device_id"):
@@ -245,14 +255,18 @@ def print_confirmation(info: Dict[str, Any], *, task_id: Optional[str] = None, o
 
 
 async def wait_for_task(
-    client: APIClient, task_id: str, *, timeout: float = 120.0, interval: float = 0.4,
+    client: APIClient,
+    task_id: str,
+    *,
+    timeout: float = 120.0,
+    interval: float = 0.4,
     max_interval: float = 2.0,
     sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
     clock: Callable[[], float] = time.monotonic,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Poll ``GET /tasks/{id}`` until it ends (or ``timeout``); returns the last task dict."""
     start, wait = clock(), interval
-    task: Dict[str, Any] = {}
+    task: dict[str, Any] = {}
     while True:
         task = (await client.get_task(task_id)).get("task") or {}
         if task.get("status") in TERMINAL_TASK_STATUSES or clock() - start >= timeout:
@@ -261,7 +275,7 @@ async def wait_for_task(
         wait = min(wait * 1.5, max_interval)
 
 
-def print_task_outcome(task: Dict[str, Any], *, as_json: bool = False) -> int:
+def print_task_outcome(task: dict[str, Any], *, as_json: bool = False) -> int:
     """Print a finished task's result or error; return the exit code."""
     status = task.get("status")
     if as_json:

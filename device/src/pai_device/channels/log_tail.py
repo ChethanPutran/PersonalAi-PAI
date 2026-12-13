@@ -11,13 +11,15 @@ Everything here is bounded and synchronous (small reads, no network, no clock): 
 * Each line is decoded (invalid UTF-8 replaced), cleaned of control characters and ANSI escapes, redacted, and cut at
   the byte limit (at a character boundary) with a marker. Redaction happens before cutting.
 """
+
 from __future__ import annotations
 
 import os
 import re
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
@@ -27,11 +29,11 @@ from .redact import Redactor
 NAME, VERSION = "log.tail", 1
 LIVE_BACKLOG_BYTES = 64 * 1024
 SNAPSHOT_BACKLOG_BYTES = 256 * 1024
-READ_SLICE = 64 * 1024              # bytes read per slice
-SLICES_PER_POLL = 4                 # at most 256 KiB per poll
-MAX_LAG = 4 * 1024 * 1024           # behind by more than this: jump to the tail and say so
-COUNT_CAP = 64 * 1024 * 1024        # newlines are counted exactly in a skipped region up to this size, then estimated
-MAX_LINE_READ = 64 * 1024           # a raw line is cut here before any processing
+READ_SLICE = 64 * 1024  # bytes read per slice
+SLICES_PER_POLL = 4  # at most 256 KiB per poll
+MAX_LAG = 4 * 1024 * 1024  # behind by more than this: jump to the tail and say so
+COUNT_CAP = 64 * 1024 * 1024  # newlines are counted exactly in a skipped region up to this size, then estimated
+MAX_LINE_READ = 64 * 1024  # a raw line is cut here before any processing
 TRUNCATED_MARK = "...[line truncated]"
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
@@ -40,13 +42,14 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 class LogTailSpec(BaseModel):
     """The device re-validates the server's parameters; it trusts nothing it was sent."""
+
     model_config = ConfigDict(extra="forbid")
 
     path: str = Field(min_length=1, max_length=1024)
     backlog_lines: StrictInt = Field(default=200, ge=0, le=1000)
     follow: StrictBool = True
     strip_ansi: StrictBool = True
-    redact_extra: List[str] = Field(default_factory=list, max_length=10)
+    redact_extra: list[str] = Field(default_factory=list, max_length=10)
 
     @field_validator("path")
     @classmethod
@@ -77,14 +80,18 @@ class Limits:
     batch_ms: int = 200
 
     @classmethod
-    def parse(cls, raw: Any) -> "Limits":
+    def parse(cls, raw: Any) -> Limits:
         """Same ranges as the server's ``ChannelLimits``; anything outside is refused, not clamped."""
         raw = raw or {}
         if not isinstance(raw, dict):
             raise ValueError("limits is not an object")
         base = cls()
-        ranges = {"max_line_bytes": (64, 65536), "max_lines_per_s": (1, 10000),
-                  "max_bytes_per_s": (1024, 16 * 1024 * 1024), "batch_ms": (20, 5000)}
+        ranges = {
+            "max_line_bytes": (64, 65536),
+            "max_lines_per_s": (1, 10000),
+            "max_bytes_per_s": (1024, 16 * 1024 * 1024),
+            "batch_ms": (20, 5000),
+        }
         for key, value in raw.items():
             if key not in ranges:
                 raise ValueError(f"limits.{key}: unknown field")
@@ -97,13 +104,13 @@ class Limits:
 
 @dataclass
 class Poll:
-    lines: List[str] = field(default_factory=list)
-    events: List[Tuple[str, str]] = field(default_factory=list)     # (kind, plain-words detail)
-    dropped: int = 0                                                # lines skipped because the reader fell too far behind
-    refused: Optional[str] = None                                   # the policy no longer allows this: the channel must end
+    lines: list[str] = field(default_factory=list)
+    events: list[tuple[str, str]] = field(default_factory=list)  # (kind, plain-words detail)
+    dropped: int = 0  # lines skipped because the reader fell too far behind
+    refused: str | None = None  # the policy no longer allows this: the channel must end
 
 
-RefusalFn = Callable[[str], Optional[str]]
+RefusalFn = Callable[[str], str | None]
 
 
 def clean_line(raw: bytes, *, strip_ansi: bool, redactor: Redactor, max_line_bytes: int) -> str:
@@ -116,7 +123,7 @@ def clean_line(raw: bytes, *, strip_ansi: bool, redactor: Redactor, max_line_byt
     if len(encoded) <= max_line_bytes:
         return text
     budget = max_line_bytes - len(TRUNCATED_MARK.encode("utf-8"))
-    return encoded[:max(budget, 0)].decode("utf-8", "ignore") + TRUNCATED_MARK
+    return encoded[: max(budget, 0)].decode("utf-8", "ignore") + TRUNCATED_MARK
 
 
 class LogTailReader:
@@ -126,13 +133,13 @@ class LogTailReader:
         self._redactor = redactor
         self._limits = limits
         self._offset = 0
-        self._ident: Optional[Tuple[int, int]] = None
+        self._ident: tuple[int, int] | None = None
         self._pending = b""
         self._discarding = False
-        self.missing = False                     # the file is currently absent (the runner times this out)
+        self.missing = False  # the file is currently absent (the runner times this out)
 
     # ------------------------------------------------------------------ opening a file safely
-    def _open(self) -> Tuple[Any, os.stat_result]:
+    def _open(self) -> tuple[Any, os.stat_result]:
         real = resolve(self.spec.path)
         flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
         fd = os.open(real, flags)
@@ -148,12 +155,13 @@ class LogTailReader:
                 pass
             raise
 
-    def _guard(self) -> Optional[str]:
+    def _guard(self) -> str | None:
         return self._refusal(resolve(self.spec.path))
 
     def _clean(self, raw: bytes) -> str:
-        return clean_line(raw, strip_ansi=self.spec.strip_ansi, redactor=self._redactor,
-                          max_line_bytes=self._limits.max_line_bytes)
+        return clean_line(
+            raw, strip_ansi=self.spec.strip_ansi, redactor=self._redactor, max_line_bytes=self._limits.max_line_bytes
+        )
 
     # ------------------------------------------------------------------ the first read
     def backlog(self) -> Poll:
@@ -184,18 +192,18 @@ class LogTailReader:
         self._offset = size
         if self.spec.backlog_lines == 0 or not data:
             return out
-        if start > 0:                                            # we began in the middle of a line: drop that piece
+        if start > 0:  # we began in the middle of a line: drop that piece
             nl = data.find(b"\n")
-            data = data[nl + 1:] if nl >= 0 else b""
+            data = data[nl + 1 :] if nl >= 0 else b""
         parts = data.split(b"\n")
-        tail = parts.pop()                                       # b"" when the data ended with a newline
+        tail = parts.pop()  # b"" when the data ended with a newline
         if tail:
             if self.spec.follow:
-                self._pending = tail[:MAX_LINE_READ]             # still being written: wait for its newline
+                self._pending = tail[:MAX_LINE_READ]  # still being written: wait for its newline
             else:
-                parts.append(tail)                               # a snapshot is of a finished file
-        lines = [self._clean(p) for p in parts]                  # in order: a private-key block spans lines
-        out.lines = lines[-self.spec.backlog_lines:]
+                parts.append(tail)  # a snapshot is of a finished file
+        lines = [self._clean(p) for p in parts]  # in order: a private-key block spans lines
+        out.lines = lines[-self.spec.backlog_lines :]
         return out
 
     # ------------------------------------------------------------------ following
@@ -220,7 +228,7 @@ class LogTailReader:
             return out
         with f:
             ident, size = (st.st_dev, st.st_ino), st.st_size
-            if self.missing:                                     # it is back: read the new file from its start
+            if self.missing:  # it is back: read the new file from its start
                 self.missing = False
                 self._reset(ident)
                 out.events.append(("rotated", "the log file is back"))
@@ -232,7 +240,7 @@ class LogTailReader:
                 self._pending, self._discarding = b"", False
                 self._offset = 0
                 out.events.append(("truncated", "the log was truncated; following from its start"))
-            if size - self._offset > MAX_LAG:                    # far behind: keep "now" instead of reading for minutes
+            if size - self._offset > MAX_LAG:  # far behind: keep "now" instead of reading for minutes
                 skip_to = size - READ_SLICE
                 out.dropped += self._count_lines(f, self._offset, skip_to)
                 self._offset, self._pending, self._discarding = skip_to, b"", True
@@ -247,7 +255,7 @@ class LogTailReader:
                 self._consume(chunk, out)
         return out
 
-    def _reset(self, ident: Tuple[int, int]) -> None:
+    def _reset(self, ident: tuple[int, int]) -> None:
         self._ident, self._offset, self._pending, self._discarding = ident, 0, b"", False
 
     def _flush_pending(self, out: Poll) -> None:
@@ -256,17 +264,17 @@ class LogTailReader:
         self._pending, self._discarding = b"", False
 
     def _consume(self, chunk: bytes, out: Poll) -> None:
-        if self._discarding:                                     # the rest of an over-long line
+        if self._discarding:  # the rest of an over-long line
             nl = chunk.find(b"\n")
             if nl < 0:
                 return
-            chunk, self._discarding = chunk[nl + 1:], False
+            chunk, self._discarding = chunk[nl + 1 :], False
         data = self._pending + chunk
         parts = data.split(b"\n")
         self._pending = parts.pop()
         for p in parts:
             out.lines.append(self._clean(p))
-        if len(self._pending) > MAX_LINE_READ:                   # no newline in sight and already too long
+        if len(self._pending) > MAX_LINE_READ:  # no newline in sight and already too long
             out.lines.append(self._clean(self._pending[:MAX_LINE_READ]))
             self._pending, self._discarding = b"", True
 
@@ -300,16 +308,18 @@ class Batcher:
     def __init__(self, limits: Limits) -> None:
         window = limits.batch_ms / 1000.0
         self.max_lines = max(1, int(limits.max_lines_per_s * window))
-        self.max_bytes = max(limits.max_line_bytes + 64, int(limits.max_bytes_per_s * window))   # one longest line always fits
-        self._items: List[Dict[str, Any]] = []
-        self._sizes: List[int] = []
+        self.max_bytes = max(
+            limits.max_line_bytes + 64, int(limits.max_bytes_per_s * window)
+        )  # one longest line always fits
+        self._items: list[dict[str, Any]] = []
+        self._sizes: list[int] = []
         self._bytes = 0
         self._dropped = 0
 
-    def add(self, lines: List[str], ts: float, dropped: int = 0) -> None:
+    def add(self, lines: list[str], ts: float, dropped: int = 0) -> None:
         self._dropped += dropped
         for text in lines:
-            size = len(text.encode("utf-8")) + 24                # 24: the JSON around it ({"text":...,"ts":...})
+            size = len(text.encode("utf-8")) + 24  # 24: the JSON around it ({"text":...,"ts":...})
             self._items.append({"text": text, "ts": ts})
             self._sizes.append(size)
             self._bytes += size
@@ -322,7 +332,7 @@ class Batcher:
     def pending(self) -> bool:
         return bool(self._items) or self._dropped > 0
 
-    def take(self) -> Tuple[List[Dict[str, Any]], int]:
+    def take(self) -> tuple[list[dict[str, Any]], int]:
         keep, kept_bytes = 0, 0
         for size in reversed(self._sizes):
             if keep >= self.max_lines or kept_bytes + size > self.max_bytes:
@@ -330,6 +340,6 @@ class Batcher:
             keep += 1
             kept_bytes += size
         dropped = self._dropped + (len(self._items) - keep)
-        items = self._items[len(self._items) - keep:] if keep else []
+        items = self._items[len(self._items) - keep :] if keep else []
         self._items, self._sizes, self._bytes, self._dropped = [], [], 0, 0
         return items, dropped

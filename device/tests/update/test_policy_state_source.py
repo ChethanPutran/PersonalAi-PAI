@@ -1,6 +1,5 @@
 import hashlib
 import threading
-from datetime import timedelta
 
 import httpx
 import pytest
@@ -10,16 +9,23 @@ from pai_update.models import Artifact, Rollout
 from pai_update.policy import rollout_bucket, select_updates
 from pai_update.settings import ComponentPolicy, InstallWindow, UpdateSettings
 from pai_update.source import HttpSource
-from pai_update.state import StateStore, utcnow
+from pai_update.state import StateStore
 from pai_update.versioning import Channel
 
-from .helpers import NOW, manifest, release
+from .helpers import manifest, release
 
 
 def sel(releases, *, installed=None, settings=None, channel=Channel.STABLE, **kw):
     m = manifest(channel, releases)
-    return select_updates({channel: m}, settings=settings or UpdateSettings(channel=channel), platform="linux",
-                          arch="x86_64", installed=installed or {"app": "1.0.0"}, device_id="dev-1", **kw)
+    return select_updates(
+        {channel: m},
+        settings=settings or UpdateSettings(channel=channel),
+        platform="linux",
+        arch="x86_64",
+        installed=installed or {"app": "1.0.0"},
+        device_id="dev-1",
+        **kw,
+    )
 
 
 # ---------------------------------------------------------------- policy
@@ -46,12 +52,20 @@ def test_beta_and_dev_channels_see_more():
 
 
 def test_each_component_can_follow_its_own_channel():
-    settings = UpdateSettings(channel=Channel.STABLE,
-                              components={"plugin:browser": ComponentPolicy(channel=Channel.BETA)})
+    settings = UpdateSettings(
+        channel=Channel.STABLE, components={"plugin:browser": ComponentPolicy(channel=Channel.BETA)}
+    )
     stable = manifest(Channel.STABLE, [release("app", "1.1.0", b"a")])
-    beta = manifest(Channel.BETA, [release("plugin:browser", "2.0.0-beta.1", b"p"), release("app", "1.2.0-beta.1", b"b")])
-    cands, _ = select_updates({Channel.STABLE: stable, Channel.BETA: beta}, settings=settings, platform="linux",
-                              arch="any", installed={"app": "1.0.0", "plugin:browser": "1.0.0"})
+    beta = manifest(
+        Channel.BETA, [release("plugin:browser", "2.0.0-beta.1", b"p"), release("app", "1.2.0-beta.1", b"b")]
+    )
+    cands, _ = select_updates(
+        {Channel.STABLE: stable, Channel.BETA: beta},
+        settings=settings,
+        platform="linux",
+        arch="any",
+        installed={"app": "1.0.0", "plugin:browser": "1.0.0"},
+    )
     assert {c.component_id: c.version for c in cands} == {"app": "1.1.0", "plugin:browser": "2.0.0-beta.1"}
 
 
@@ -73,7 +87,7 @@ def test_requires_known_and_unknown_dependencies():
     cands, rej = sel([rel], context_versions={"backend": "1.1.0"})
     assert cands == [] and rej[0].code == "requires_unsatisfied"
     cands, rej = sel([rel])
-    assert cands == [] and rej[0].code == "requires_unknown"          # unknown never counts as satisfied
+    assert cands == [] and rej[0].code == "requires_unknown"  # unknown never counts as satisfied
 
 
 def test_an_older_compatible_release_is_used_when_the_newest_is_blocked():
@@ -87,8 +101,12 @@ def test_known_bad_versions_and_missing_artifacts_and_updater_protocol():
     rels = [release("app", "1.2.0", b"b"), release("app", "1.1.0", b"a")]
     cands, rej = sel(rels, bad=lambda c, v: v == "1.2.0")
     assert cands[0].version == "1.1.0" and rej[0].code == "known_bad"
-    mac = release("app", "1.1.0", b"a", artifact=Artifact(platform="macos", format="tar.gz", url="https://x/a",
-                                                          sha256="a" * 64, size=1))
+    mac = release(
+        "app",
+        "1.1.0",
+        b"a",
+        artifact=Artifact(platform="macos", format="tar.gz", url="https://x/a", sha256="a" * 64, size=1),
+    )
     assert sel([mac])[1][0].code == "no_artifact"
     assert sel([release("app", "1.1.0", b"a", min_updater=2)])[1][0].code == "updater_too_old"
 
@@ -96,7 +114,7 @@ def test_known_bad_versions_and_missing_artifacts_and_updater_protocol():
 def test_staged_rollout_is_deterministic_and_roughly_proportional():
     assert rollout_bucket("d1", "app", "1.1.0") == rollout_bucket("d1", "app", "1.1.0")
     got = sum(rollout_bucket(f"device-{i}", "app", "1.1.0") < 30 for i in range(2000))
-    assert 450 < got < 750                                              # ~30% of 2000
+    assert 450 < got < 750  # ~30% of 2000
     rel = release("app", "1.1.0", b"a", rollout=Rollout(percent=0))
     assert sel([rel])[1][0].code == "rollout"
     rel100 = release("app", "1.1.0", b"a", rollout=Rollout(percent=100))
@@ -105,12 +123,15 @@ def test_staged_rollout_is_deterministic_and_roughly_proportional():
 
 def test_install_window_wraps_midnight():
     from datetime import datetime
-    at = lambda h: datetime(2026, 1, 1, h, 30).astimezone()          # naive = local time
+
+    def at(h):
+        return datetime(2026, 1, 1, h, 30).astimezone()  # naive = local time
+
     night = InstallWindow(start_hour=22, end_hour=6)
     assert night.allows(at(23)) and night.allows(at(3)) and not night.allows(at(12))
     day = InstallWindow(start_hour=2, end_hour=5)
     assert day.allows(at(3)) and not day.allows(at(5)) and not day.allows(at(1))
-    assert InstallWindow(start_hour=7, end_hour=7).allows(at(15))     # equal = always
+    assert InstallWindow(start_hour=7, end_hour=7).allows(at(15))  # equal = always
 
 
 # ---------------------------------------------------------------- state
@@ -123,7 +144,7 @@ def test_state_round_trip_and_transaction_rollback_on_error(tmp_path):
         with store.transaction() as s:
             s.component("app").installed = "9.9.9"
             raise RuntimeError("boom")
-    assert store.read().components["app"].installed == "1.0.0"          # nothing was written
+    assert store.read().components["app"].installed == "1.0.0"  # nothing was written
 
 
 def test_install_id_is_stable_and_corrupt_state_is_quarantined(tmp_path):
@@ -196,7 +217,7 @@ async def test_only_https_and_allowed_hosts():
     for url in ("http://github.com/a", "https://evil.example/a", "file:///etc/passwd"):
         bad = Artifact.model_construct(platform="any", arch="any", format="tar.gz", url=url, sha256="a" * 64, size=1)
         with pytest.raises(DownloadError):
-            await s.download(bad, None)                                 # type: ignore[arg-type]
+            await s.download(bad, None)  # type: ignore[arg-type]
 
 
 async def test_redirects_are_followed_but_each_hop_is_checked(tmp_path):
@@ -264,7 +285,7 @@ async def test_transient_errors_are_retried_then_give_up(tmp_path):
     assert n["c"] == 3
     with pytest.raises(DownloadError, match="after 4 attempts"):
         await src(lambda r: httpx.Response(500)).download(art(blob), tmp_path / "b.bin")
-    with pytest.raises(DownloadError, match="HTTP 403"):                  # not retried
+    with pytest.raises(DownloadError, match="HTTP 403"):  # not retried
         await src(lambda r: httpx.Response(403)).download(art(blob), tmp_path / "c.bin")
 
 

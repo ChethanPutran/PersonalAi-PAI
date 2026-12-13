@@ -3,22 +3,24 @@
 Splits on paragraph, then sentence/line, then word boundaries. Chunks never cross a page. Empty and boilerplate
 chunks (no real words, mostly punctuation, exact repeats within a file) are dropped.
 """
+
 from __future__ import annotations
 
 import hashlib
 import re
-from typing import Iterable, Iterator, List, Optional, Set, Tuple
+from collections.abc import Iterable, Iterator
 
-MAX_CHARS = 2000            # the backend refuses a longer chunk
+MAX_CHARS = 2000  # the backend refuses a longer chunk
 OVERLAP_CHARS = 150
 MIN_ALNUM = 15
+MIN_ALNUM_RATIO = 0.25
 
 _PARA = re.compile(r"\n\s*\n")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n")
 _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SPACES = re.compile(r"[ \t\f\v ]+")
 
-Segment = Tuple[Optional[int], str]
+Segment = tuple[int | None, str]
 
 
 def clean(text: str) -> str:
@@ -67,12 +69,12 @@ def _tail(text: str, overlap: int) -> str:
         return text
     tail = text[-overlap:]
     cut = tail.find(" ")
-    return tail[cut + 1:] if 0 <= cut < len(tail) - 1 else tail
+    return tail[cut + 1 :] if 0 <= cut < len(tail) - 1 else tail
 
 
 def _boilerplate(text: str) -> bool:
     alnum = sum(1 for c in text if c.isalnum())
-    return alnum < MIN_ALNUM or alnum / max(len(text), 1) < 0.25
+    return alnum < MIN_ALNUM or alnum / max(len(text), 1) < MIN_ALNUM_RATIO
 
 
 def chunk_text(text: str, *, max_chars: int = MAX_CHARS, overlap: int = OVERLAP_CHARS) -> Iterator[str]:
@@ -90,10 +92,11 @@ def chunk_text(text: str, *, max_chars: int = MAX_CHARS, overlap: int = OVERLAP_
         yield (prefix + " " + cur).strip() if prefix else cur
 
 
-def chunk_segments(segments: Iterable[Segment], *, max_chars: int = MAX_CHARS,
-                   overlap: int = OVERLAP_CHARS) -> Iterator[Tuple[str, Optional[int]]]:
+def chunk_segments(
+    segments: Iterable[Segment], *, max_chars: int = MAX_CHARS, overlap: int = OVERLAP_CHARS
+) -> Iterator[tuple[str, int | None]]:
     """(text, page) chunks from (page, text) segments; lazily, so the caller can stop early."""
-    seen: Set[bytes] = set()
+    seen: set[bytes] = set()
     for page, text in segments:
         for chunk in chunk_text(text, max_chars=max_chars, overlap=overlap):
             chunk = chunk[:max_chars]

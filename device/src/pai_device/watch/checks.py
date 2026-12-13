@@ -1,45 +1,50 @@
 """One check of one watch. Pure and bounded: no network, no LLM, only /proc and one file's tail."""
+
 from __future__ import annotations
 
 import os
 import re
-import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
-try:                                                       # Python 3.11+
-    import re._parser as _sre_parse
+from typing import Any
+
+try:  # Python 3.11+
     import re._constants as _sre_constants
-except ImportError:                                        # pragma: no cover
-    import sre_parse as _sre_parse
+    import re._parser as _sre_parse
+except ImportError:  # pragma: no cover
     import sre_constants as _sre_constants
+    import sre_parse as _sre_parse
 
 MAX_PATTERNS, MAX_PATTERN_LEN = 10, 200
 MIN_INTERVAL, MAX_INTERVAL = 5, 3600
-READ_BYTES = 64 * 1024            # at most this much of the log per check
+READ_BYTES = 64 * 1024  # at most this much of the log per check
 MAX_LINES = 5000
 MAX_LINE = 2000
-NOT_FOUND_LIMIT = 3               # checks a process may be missing before "not found" becomes an error
+NOT_FOUND_LIMIT = 3  # checks a process may be missing before "not found" becomes an error
 LOG_MISSING_LIMIT = 5
+BIG_REPEAT = 20  # a repeat bound above this counts as big
+MIN_STALL_SECONDS = 30
+MAX_CONTEXT_LINES = 50
 
-_SPLIT = re.compile(r"[\r\n]+")                      # progress bars (tqdm) redraw one line with \r
+_SPLIT = re.compile(r"[\r\n]+")  # progress bars (tqdm) redraw one line with \r
 
 
-def regex_danger(pattern: str) -> Optional[str]:
+def regex_danger(pattern: str) -> str | None:
     """Why a pattern may take exponential time on a backtracking engine, or None. Walks the PARSED pattern (so
     ``(a|aa)+$``, ``(a|a)*b`` and ``(a|a?)+$`` are seen, which a text match cannot do): a repeat that can run many
     times may not contain another repeat, an alternation, or a conditional group. Python's ``re`` cannot be
     interrupted (it holds the GIL), so patterns are refused up front; mirrors pai.watch.models (this package imports nothing from `pai`)."""
     try:
         parsed = _sre_parse.parse(pattern)
-    except Exception:
-        return None                                        # not a valid expression: the caller reports that
-    big = lambda hi: hi == _sre_constants.MAXREPEAT or hi > 20       # noqa: E731
+    except Exception:  # noqa: BLE001 - parse() can raise many kinds; None means not
+        return None  # not a valid expression: the caller reports that
+    big = lambda hi: hi == _sre_constants.MAXREPEAT or hi > BIG_REPEAT  # noqa: E731
 
-    def walk(items, inside_big: bool) -> Optional[str]:
+    def walk(items: Any, inside_big: bool) -> str | None:
         for op, av in items:
             name = str(op)
             if name in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
-                lo, hi, body = av
+                _lo, hi, body = av
                 if inside_big and hi > 1:
                     return "a repeat inside a repeat"
                 found = walk(body, inside_big or (big(hi) and hi > 1))
@@ -76,7 +81,7 @@ class SpecError(ValueError):
     pass
 
 
-def _patterns(raw: Any, what: str) -> List["re.Pattern[str]"]:
+def _patterns(raw: Any, what: str) -> list[re.Pattern[str]]:
     if raw in (None, []):
         return []
     if not isinstance(raw, list) or len(raw) > MAX_PATTERNS:
@@ -95,16 +100,16 @@ def _patterns(raw: Any, what: str) -> List["re.Pattern[str]"]:
 @dataclass
 class Compiled:
     interval: int
-    process: Optional[Dict[str, Any]]
-    log_path: Optional[str]
-    done: List["re.Pattern[str]"] = field(default_factory=list)
-    error: List["re.Pattern[str]"] = field(default_factory=list)
-    progress: Optional["re.Pattern[str]"] = None
-    stall_seconds: Optional[int] = None
-    context_lines: int = 0                  # > 0: keep this many of the log's last lines when the job fails or exits
+    process: dict[str, Any] | None
+    log_path: str | None
+    done: list[re.Pattern[str]] = field(default_factory=list)
+    error: list[re.Pattern[str]] = field(default_factory=list)
+    progress: re.Pattern[str] | None = None
+    stall_seconds: int | None = None
+    context_lines: int = 0  # > 0: keep this many of the log's last lines when the job fails or exits
 
 
-def validate_spec(spec: Dict[str, Any]) -> Compiled:
+def validate_spec(spec: dict[str, Any]) -> Compiled:
     """Re-check a spec from the backend (never trust it blindly) and compile its patterns."""
     if not isinstance(spec, dict):
         raise SpecError("a watch spec must be an object")
@@ -127,10 +132,10 @@ def validate_spec(spec: Dict[str, Any]) -> Compiled:
             if not c.progress.groupindex:
                 raise SpecError("progress_pattern needs a named group")
         st = log.get("stall_seconds")
-        c.stall_seconds = int(st) if isinstance(st, (int, float)) and st >= 30 else None
+        c.stall_seconds = int(st) if isinstance(st, (int, float)) and st >= MIN_STALL_SECONDS else None
     if spec.get("context_on_failure") is True:
         n = spec.get("context_lines", 20)
-        if not log or not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 50:
+        if not log or not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= MAX_CONTEXT_LINES:
             raise SpecError("failure context needs a log file and 1..50 lines")
         c.context_lines = n
     return c
@@ -138,13 +143,13 @@ def validate_spec(spec: Dict[str, Any]) -> Compiled:
 
 @dataclass
 class WatchState:
-    offset: Optional[int] = None            # where in the log we have read to (None = not started: begin at the end)
+    offset: int | None = None  # where in the log we have read to (None = not started: begin at the end)
     seen_running: bool = False
     process_missing: int = 0
     log_missing: int = 0
-    progress: Dict[str, str] = field(default_factory=dict)
-    last_ticks: Optional[Tuple[float, float]] = None      # (cpu ticks, wall time) for cpu%
-    final: Optional[Dict[str, Any]] = None  # a terminal report, repeated until the backend removes the watch
+    progress: dict[str, str] = field(default_factory=dict)
+    last_ticks: tuple[float, float] | None = None  # (cpu ticks, wall time) for cpu%
+    final: dict[str, Any] | None = None  # a terminal report, repeated until the backend removes the watch
 
 
 # ----------------------------------------------------------------------------- processes
@@ -171,10 +176,10 @@ class ProcessLister:
             pass
         return 0.0
 
-    def find(self, target: Dict[str, Any], *, now: float) -> Optional[Dict[str, Any]]:
+    def find(self, target: dict[str, Any], *, now: float) -> dict[str, Any] | None:
         want_pid, name, contains = target.get("pid"), target.get("name"), target.get("cmdline_contains")
         me = str(os.getpid())
-        best: Optional[Dict[str, Any]] = None
+        best: dict[str, Any] | None = None
         try:
             entries = os.listdir(self.root)
         except OSError:
@@ -193,32 +198,38 @@ class ProcessLister:
                 continue
             try:
                 stat = self._read(pid, "stat")
-                fields = stat[stat.rindex(")") + 2:].split()      # after "(comm)": state is fields[0]
+                fields = stat[stat.rindex(")") + 2 :].split()  # after "(comm)": state is fields[0]
                 if fields[0] in ("Z", "X"):
-                    continue                                       # a zombie is gone for our purposes
-                ticks = float(fields[11]) + float(fields[12])      # utime + stime
+                    continue  # a zombie is gone for our purposes
+                ticks = float(fields[11]) + float(fields[12])  # utime + stime
                 started = float(fields[19]) / CLK_TCK + self._boot_time()
                 rss_pages = int(self._read(pid, "statm").split()[1])
             except (OSError, ValueError, IndexError):
                 continue
-            info = {"pid": int(pid), "name": comm, "ticks": ticks, "started": started,
-                    "rss_mb": rss_pages * (os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096) / 1048576}
+            info = {
+                "pid": int(pid),
+                "name": comm,
+                "ticks": ticks,
+                "started": started,
+                "rss_mb": rss_pages * (os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096) / 1048576,
+            }
             if best is None or info["started"] < best["started"]:
-                best = info                                        # several matches: the oldest is the job itself
+                best = info  # several matches: the oldest is the job itself
         return best
 
 
 # ----------------------------------------------------------------------------- the check
 
-def _tail_lines(path: str, st: WatchState, first: bool) -> Tuple[List[str], int, float]:
+
+def _tail_lines(path: str, st: WatchState, first: bool) -> tuple[list[str], int, float]:
     s = os.stat(path)
     size, mtime = s.st_size, s.st_mtime
-    if st.offset is None or size < st.offset:                      # first look, or the log was rotated/truncated
+    if st.offset is None or size < st.offset:  # first look, or the log was rotated/truncated
         start = max(0, size - READ_BYTES) if first or st.offset is None else 0
         history_only = st.offset is None
         st.offset = size if history_only else 0
         if history_only:
-            return _read(path, start, size), size, mtime           # only for progress: not matched against patterns
+            return _read(path, start, size), size, mtime  # only for progress: not matched against patterns
         start = 0
     else:
         start = max(st.offset, size - READ_BYTES)
@@ -227,7 +238,7 @@ def _tail_lines(path: str, st: WatchState, first: bool) -> Tuple[List[str], int,
     return lines, size, mtime
 
 
-def _read(path: str, start: int, end: int) -> List[str]:
+def _read(path: str, start: int, end: int) -> list[str]:
     if end <= start:
         return []
     with open(path, "rb") as f:
@@ -237,17 +248,23 @@ def _read(path: str, start: int, end: int) -> List[str]:
     return [p[:MAX_LINE] for p in parts[-MAX_LINES:] if p]
 
 
-compile_patterns = _patterns        # public name: the same bounds are used for channel redaction patterns
+compile_patterns = _patterns  # public name: the same bounds are used for channel redaction patterns
 
 
-def evaluate(spec: Compiled, st: WatchState, *, now: float, procs: Optional[ProcessLister] = None,
-             path_refusal: Optional[Callable[[str], Optional[str]]] = None) -> Dict[str, Any]:
+def evaluate(
+    spec: Compiled,
+    st: WatchState,
+    *,
+    now: float,
+    procs: ProcessLister | None = None,
+    path_refusal: Callable[[str], str | None] | None = None,
+) -> dict[str, Any]:
     """Run one check. Returns the report body (condition, process, log, progress, detail, matched)."""
     if st.final is not None:
         return st.final
-    report: Dict[str, Any] = {"condition": "ok"}
+    report: dict[str, Any] = {"condition": "ok"}
 
-    def finish(cond: str, detail: str, matched: Optional[str] = None) -> Dict[str, Any]:
+    def finish(cond: str, detail: str, matched: str | None = None) -> dict[str, Any]:
         report.update(condition=cond, detail=detail)
         if matched:
             report["matched"] = matched[:300]
@@ -258,7 +275,7 @@ def evaluate(spec: Compiled, st: WatchState, *, now: float, procs: Optional[Proc
         return report
 
     # ---- the log first: a line that says "Traceback" beats "the process exited"
-    log_info: Optional[Dict[str, Any]] = None
+    log_info: dict[str, Any] | None = None
     if spec.log_path:
         refusal = path_refusal(spec.log_path) if path_refusal else None
         if refusal:
@@ -274,7 +291,7 @@ def evaluate(spec: Compiled, st: WatchState, *, now: float, procs: Optional[Proc
                     if m:
                         st.progress = {k: v for k, v in m.groupdict().items() if v is not None}
                 if first:
-                    continue                                          # history: progress only, no alarms
+                    continue  # history: progress only, no alarms
                 for p in spec.error:
                     if p.search(line):
                         report["log"] = log_info
@@ -301,9 +318,14 @@ def evaluate(spec: Compiled, st: WatchState, *, now: float, procs: Optional[Proc
             if st.last_ticks and now > st.last_ticks[1]:
                 cpu = max(0.0, (found["ticks"] - st.last_ticks[0]) / CLK_TCK / (now - st.last_ticks[1]) * 100)
             st.last_ticks = (found["ticks"], now)
-            report["process"] = {"running": True, "pid": found["pid"], "name": found["name"],
-                                 "rss_mb": round(found["rss_mb"], 1), "uptime_seconds": int(max(0, now - found["started"])),
-                                 **({"cpu_percent": round(cpu, 1)} if cpu is not None else {})}
+            report["process"] = {
+                "running": True,
+                "pid": found["pid"],
+                "name": found["name"],
+                "rss_mb": round(found["rss_mb"], 1),
+                "uptime_seconds": int(max(0, now - found["started"])),
+                **({"cpu_percent": round(cpu, 1)} if cpu is not None else {}),
+            }
         else:
             st.last_ticks = None
             report["process"] = {"running": False}
@@ -317,6 +339,11 @@ def evaluate(spec: Compiled, st: WatchState, *, now: float, procs: Optional[Proc
         report["progress"] = dict(st.progress)
 
     # ---- stalled: running (or no process to ask) but the log has gone quiet
-    if spec.stall_seconds and log_info and log_info["idle_seconds"] > spec.stall_seconds and report["condition"] == "ok":
+    if (
+        spec.stall_seconds
+        and log_info
+        and log_info["idle_seconds"] > spec.stall_seconds
+        and report["condition"] == "ok"
+    ):
         report["condition"] = "stalled"
     return report

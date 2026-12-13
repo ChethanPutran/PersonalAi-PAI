@@ -12,6 +12,7 @@
 Settings (environment; defaults in brackets): PAI_UPDATE_ENABLED [true], PAI_UPDATE_CHANNEL [stable],
 PAI_UPDATE_INTERVAL_HOURS [6], PAI_UPDATE_AUTO_PLUGINS [true], PAI_UPDATE_REPOSITORY.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -19,16 +20,17 @@ import logging
 import os
 import platform as _platform
 import sys
+from collections.abc import Sequence
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
+from typing import Any
 
 import httpx
 
-from pai_update.errors import DownloadError, UpdateError
+from pai_update.errors import UpdateError
 from pai_update.installers.slot import VenvInstaller
 from pai_update.manager import EX_RESTART, LAUNCHER_ENV, UpdateManager
-from pai_update.settings import ComponentPolicy, UpdateSettings
+from pai_update.settings import ComponentPolicy, UpdateSettings  # noqa: F401 - ComponentPolicy re-export
 from pai_update.source import CallbackManifestSource, FetchedManifest, HttpSource
 from pai_update.state import StateStore
 from pai_update.versioning import Channel
@@ -42,7 +44,7 @@ def _flag(name: str, default: bool) -> bool:
 
 
 def settings_from_env() -> UpdateSettings:
-    kw: Dict[str, Any] = {
+    kw: dict[str, Any] = {
         "enabled": _flag("PAI_UPDATE_ENABLED", True),
         "channel": Channel(os.environ.get("PAI_UPDATE_CHANNEL", "stable").lower()),
         "check_interval_hours": float(os.environ.get("PAI_UPDATE_INTERVAL_HOURS", "6")),
@@ -71,21 +73,24 @@ def _platform_name() -> str:
 class DeviceUpdater:
     """Owns the UpdateManager and the plugin auto-update loop of one DeviceAgent."""
 
-    def __init__(self, agent: Any, settings: Optional[UpdateSettings] = None) -> None:
+    def __init__(self, agent: Any, settings: UpdateSettings | None = None) -> None:
         self.agent = agent
         self.settings = settings or settings_from_env()
         self.exit_code = 0
         self.under_launcher = os.environ.get(LAUNCHER_ENV) == "1"
-        self.manager: Optional[UpdateManager] = None
+        self.manager: UpdateManager | None = None
         self._stop = asyncio.Event()
-        self._tasks: List[asyncio.Task] = []
+        self._tasks: list[asyncio.Task] = []
 
     # ---- manifest source: backend relay first, GitHub as the fallback ----------------------------
     def _build_source(self) -> HttpSource:
-        direct = HttpSource(self.settings.base_url, allowed_hosts=self.settings.allowed_hosts,
-                            rate_limit_kbps=self.settings.download_rate_limit_kbps)
+        direct = HttpSource(
+            self.settings.base_url,
+            allowed_hosts=self.settings.allowed_hosts,
+            rate_limit_kbps=self.settings.download_rate_limit_kbps,
+        )
 
-        async def fetch(channel: Channel, etag: Optional[str]) -> Optional[FetchedManifest]:
+        async def fetch(channel: Channel, etag: str | None) -> FetchedManifest | None:
             try:
                 r = await self.agent.api._request("GET", f"/updates/manifest?channel={channel.value}")
                 return FetchedManifest(r.content, r.headers.get("etag"))
@@ -93,9 +98,12 @@ class DeviceUpdater:
                 logger.info("update relay unavailable (%s); asking GitHub directly", exc)
                 return await direct.fetch_manifest(channel, etag)
 
-        relay = CallbackManifestSource(fetch, self.settings.base_url,
-                                       allowed_hosts=self.settings.allowed_hosts,
-                                       rate_limit_kbps=self.settings.download_rate_limit_kbps)
+        relay = CallbackManifestSource(
+            fetch,
+            self.settings.base_url,
+            allowed_hosts=self.settings.allowed_hosts,
+            rate_limit_kbps=self.settings.download_rate_limit_kbps,
+        )
         return relay
 
     async def _healthy(self, _component: str) -> bool:
@@ -108,16 +116,24 @@ class DeviceUpdater:
 
     def build(self) -> UpdateManager:
         root = Path(self.agent.state_dir) / "updates"
-        installers: Dict[str, Any] = {}
+        installers: dict[str, Any] = {}
         if self.under_launcher:
             installers["agent"] = VenvInstaller(root / "installs", "agent", package="pai_device")
         version = installed_agent_version(self.agent.config.runtime_version)
         self.manager = UpdateManager(
-            settings=self.settings, state=StateStore(root / "state.json"), source=self._build_source(),
-            installers=installers, platform=_platform_name(), arch=_arch(), staging_dir=root / "staging",
-            reported=lambda: {"agent": version}, context_versions=lambda: {"agent": version},
-            restart=self._restart, health_probe=self._healthy,
-            emit=lambda event, payload: logger.info("%s %s", event, payload))
+            settings=self.settings,
+            state=StateStore(root / "state.json"),
+            source=self._build_source(),
+            installers=installers,
+            platform=_platform_name(),
+            arch=_arch(),
+            staging_dir=root / "staging",
+            reported=lambda: {"agent": version},
+            context_versions=lambda: {"agent": version},
+            restart=self._restart,
+            health_probe=self._healthy,
+            emit=lambda event, payload: logger.info("%s %s", event, payload),
+        )
         return self.manager
 
     # ---- lifecycle ---------------------------------------------------------------------------------
@@ -131,8 +147,10 @@ class DeviceUpdater:
         report = await mgr.startup()
         if report.rolled_back:
             logger.error("Rolled back %s after a failed start", report.rolled_back)
-        self._tasks = [asyncio.create_task(mgr.watch_pending(self._stop), name="update-watch"),
-                       asyncio.create_task(mgr.run_forever(self._stop), name="update-loop")]
+        self._tasks = [
+            asyncio.create_task(mgr.watch_pending(self._stop), name="update-watch"),
+            asyncio.create_task(mgr.run_forever(self._stop), name="update-loop"),
+        ]
         if _flag("PAI_UPDATE_AUTO_PLUGINS", True):
             self._tasks.append(asyncio.create_task(self._plugin_loop(), name="update-plugins"))
 
@@ -145,7 +163,7 @@ class DeviceUpdater:
 
     # ---- plugins ------------------------------------------------------------------------------------
     async def _plugin_loop(self) -> None:
-        await asyncio.sleep(120)                                   # let the agent finish connecting first
+        await asyncio.sleep(120)  # let the agent finish connecting first
         while not self._stop.is_set():
             try:
                 await self.update_plugins_once()
@@ -155,23 +173,27 @@ class DeviceUpdater:
                 logger.exception("plugin auto-update pass failed")
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=self.settings.check_interval_hours * 3600)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
     @staticmethod
-    def silent_update(item: Dict[str, Any]) -> bool:
+    def silent_update(item: dict[str, Any]) -> bool:
         """Only an update that changes nothing about what the plugin can do is applied without asking."""
         diff = item.get("capabilities") or {}
-        return bool(item.get("update_available") and item.get("latest_version") and not item.get("blocked")
-                    and not (diff.get("added") or diff.get("removed") or diff.get("changed")))
+        return bool(
+            item.get("update_available")
+            and item.get("latest_version")
+            and not item.get("blocked")
+            and not (diff.get("added") or diff.get("removed") or diff.get("changed"))
+        )
 
-    async def update_plugins_once(self) -> List[str]:
+    async def update_plugins_once(self) -> list[str]:
         agent = self.agent
         if not agent.device_id:
             return []
         r = await agent.api._request("GET", f"/plugins/updates?device_id={agent.device_id}")
         info = (r.json().get("devices") or {}).get(agent.device_id) or {}
-        done: List[str] = []
+        done: list[str] = []
         for item in info.get("updates", []):
             pid, version = item.get("plugin_id"), item.get("latest_version")
             if not self.silent_update(item) or self.settings.policy_for(f"plugin:{pid}").auto_install is False:
@@ -181,11 +203,18 @@ class DeviceUpdater:
             async with agent._plugin_lock:
                 try:
                     await agent._install_plugin(pid, version)
-                    await agent.api.report_install(pid, {"device_id": agent.device_id, "version": version,
-                                                         "success": True, "artifact_sha256": agent._sha_for(pid)})
+                    await agent.api.report_install(
+                        pid,
+                        {
+                            "device_id": agent.device_id,
+                            "version": version,
+                            "success": True,
+                            "artifact_sha256": agent._sha_for(pid),
+                        },
+                    )
                     done.append(f"{pid}@{version}")
                     logger.info("Plugin %s updated to %s", pid, version)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - one plugin's failed update is logged and does not stop the others
                     logger.warning("Plugin %s update to %s failed: %s", pid, version, exc)
         return done
 
@@ -202,13 +231,15 @@ def cli(argv: Sequence[str]) -> int:
     args = p.parse_args(list(argv))
 
     from .config import pai_home
+
     state_dir = Path(os.environ.get("PAI_STATE_DIR") or pai_home() / "state")
     settings = settings_from_env()
 
-    class _Stub:                                            # the manager only needs these from the agent
+    class _Stub:  # the manager only needs these from the agent
         device_id = None
         api = None
         config = type("C", (), {"runtime_version": "0.0.0"})()
+
     stub = _Stub()
     stub.state_dir = state_dir
 
@@ -219,10 +250,17 @@ def cli(argv: Sequence[str]) -> int:
         if up.under_launcher:
             installers["agent"] = VenvInstaller(root / "installs", "agent", package="pai_device")
         version = installed_agent_version()
-        mgr = UpdateManager(settings=settings, state=StateStore(root / "state.json"),
-                            source=HttpSource(settings.base_url, allowed_hosts=settings.allowed_hosts),
-                            installers=installers, platform=_platform_name(), arch=_arch(), staging_dir=root / "staging",
-                            reported=lambda: {"agent": version}, context_versions=lambda: {"agent": version})
+        mgr = UpdateManager(
+            settings=settings,
+            state=StateStore(root / "state.json"),
+            source=HttpSource(settings.base_url, allowed_hosts=settings.allowed_hosts),
+            installers=installers,
+            platform=_platform_name(),
+            arch=_arch(),
+            staging_dir=root / "staging",
+            reported=lambda: {"agent": version},
+            context_versions=lambda: {"agent": version},
+        )
         try:
             if args.action == "status":
                 print(json.dumps(await mgr.status(), indent=2, default=str))

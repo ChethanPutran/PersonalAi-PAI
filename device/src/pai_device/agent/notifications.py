@@ -1,4 +1,5 @@
 """Native OS notifications — platform dispatch."""
+
 from __future__ import annotations
 
 import logging
@@ -11,15 +12,11 @@ logger = logging.getLogger(__name__)
 
 def _notify_linux(title: str, body: str, urgency: str = "normal") -> bool:
     if not shutil.which("notify-send"):
-        logger.warning(
-            "notify-send not on PATH — install libnotify-bin "
-            "(Debian/Ubuntu) or libnotify (Arch/Fedora)"
-        )
+        logger.warning("notify-send not on PATH — install libnotify-bin (Debian/Ubuntu) or libnotify (Arch/Fedora)")
         return False
     try:
         subprocess.run(
-            ["notify-send", "-u", urgency, "-a", "PAI",
-             "-i", "dialog-information", title, body],
+            ["notify-send", "-u", urgency, "-a", "PAI", "-i", "dialog-information", title, body],
             check=True,
             timeout=5,
         )
@@ -34,7 +31,9 @@ def _notify_macos(title: str, body: str, urgency: str = "normal") -> bool:
     script = f'display notification "{_esc(body)}" with title "{_esc(title)}"'
     try:
         subprocess.run(
-            ["osascript", "-e", script], check=True, timeout=5,
+            ["osascript", "-e", script],
+            check=True,
+            timeout=5,
         )
         return True
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
@@ -50,10 +49,13 @@ def _notify_windows(title: str, body: str, urgency: str = "normal") -> bool:
         return False
     try:
         ToastNotifier().show_toast(
-            title, body, duration=10, threaded=True,
+            title,
+            body,
+            duration=10,
+            threaded=True,
         )
         return True
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - a failed toast must never break the agent
         logger.warning("win10toast failed: %s", exc)
         return False
 

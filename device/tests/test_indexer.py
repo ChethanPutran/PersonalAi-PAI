@@ -1,4 +1,6 @@
 """Document indexer: boundary, extraction, chunking, incremental sync, batching, 409, state perms. No network."""
+
+import contextlib
 import os
 import stat
 import zipfile
@@ -17,26 +19,32 @@ class FakeServer:
     """Stands in for APIClient.request_json against the /documents API."""
 
     def __init__(self):
-        self.files = {}            # path -> {mtime,size,chunks}
+        self.files = {}  # path -> {mtime,size,chunks}
         self.calls = []
         self.indexing_off = False
-        self.fail = []             # statuses to answer with before succeeding
+        self.fail = []  # statuses to answer with before succeeding
 
     async def request_json(self, method, path, json=None, params=None, timeout=None):
         self.calls.append((method, path, json))
         if self.fail:
             status = self.fail.pop(0)
-            raise httpx.HTTPStatusError("x", request=httpx.Request(method, "http://t" + path),
-                                        response=httpx.Response(status, json={"detail": "busy"}))
+            raise httpx.HTTPStatusError(
+                "x",
+                request=httpx.Request(method, "http://t" + path),
+                response=httpx.Response(status, json={"detail": "busy"}),
+            )
         if path == "/documents/files":
             return {"files": {p: {"mtime": v["mtime"], "size": v["size"]} for p, v in self.files.items()}}
         if path == "/documents/index":
             if self.indexing_off:
-                raise httpx.HTTPStatusError("x", request=httpx.Request(method, "http://t" + path),
-                                            response=httpx.Response(409, json={"detail": {"code": "indexing_off", "message": "off"}}))
+                raise httpx.HTTPStatusError(
+                    "x",
+                    request=httpx.Request(method, "http://t" + path),
+                    response=httpx.Response(409, json={"detail": {"code": "indexing_off", "message": "off"}}),
+                )
             assert sum(len(f["chunks"]) for f in json["files"]) <= 400
             for f in json["files"]:
-                if f.get("start"):                      # a later part of a long file: append
+                if f.get("start"):  # a later part of a long file: append
                     assert f["start"] == len(self.files[f["path"]]["chunks"])
                     self.files[f["path"]]["chunks"] = self.files[f["path"]]["chunks"] + f["chunks"]
                 else:
@@ -68,8 +76,12 @@ def make(tmp_path, server=None, **kw):
 
 
 def vals(*allowed, denied=(), mb=20, on=True):
-    return {"allowedPaths": [str(a) for a in allowed], "deniedPaths": [str(d) for d in denied],
-            "indexDocuments": on, "indexMaxFileMb": mb}
+    return {
+        "allowedPaths": [str(a) for a in allowed],
+        "deniedPaths": [str(d) for d in denied],
+        "indexDocuments": on,
+        "indexMaxFileMb": mb,
+    }
 
 
 def write(p: Path, text="hello world, this is a note about quarterly planning.\n"):
@@ -80,13 +92,16 @@ def write(p: Path, text="hello world, this is a note about quarterly planning.\n
 
 def make_docx(path: Path, paragraphs):
     body = "".join(f"<w:p><w:r><w:t>{t}</w:t></w:r></w:p>" for t in paragraphs)
-    xml = ('<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-           f"<w:body>{body}</w:body></w:document>")
+    xml = (
+        '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body>{body}</w:body></w:document>"
+    )
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("word/document.xml", xml)
 
 
 # ---------------------------------------------------------------- boundary ---------------------------------------
+
 
 async def test_only_allowed_files_and_hidden_dirs_skipped(tmp_path):
     root = tmp_path / "docs"
@@ -128,7 +143,7 @@ async def test_size_cap_and_unreadable(tmp_path):
     root = tmp_path / "docs"
     write(root / "small.txt")
     big = root / "big.txt"
-    big.write_text("word " * 400_000)               # 2 MB
+    big.write_text("word " * 400_000)  # 2 MB
     locked = write(root / "locked.txt")
     locked.chmod(0)
     server, ix = make(tmp_path)
@@ -148,12 +163,13 @@ async def test_no_folders_means_nothing_indexed(tmp_path):
 
 # ---------------------------------------------------------------- extraction / chunking --------------------------
 
+
 def test_docx_and_txt_extraction(tmp_path):
     d = tmp_path / "a.docx"
     make_docx(d, ["First paragraph.", "Second one."])
     assert "".join(t for _, t in extract(str(d))) == "First paragraph.\n\nSecond one.\n\n"
     t = write(tmp_path / "n.txt", "plain \x00text")
-    assert list(extract(str(t)))[0][1].startswith("plain")
+    assert next(iter(extract(str(t))))[1].startswith("plain")
     bad = tmp_path / "bad.docx"
     bad.write_bytes(b"not a zip")
     with pytest.raises(ExtractError):
@@ -170,6 +186,7 @@ def test_fifo_is_refused(tmp_path):
 @pytest.mark.skipif(not pdf_available(), reason="pypdf not installed")
 def test_pdf_pages(tmp_path):
     from pypdf import PdfWriter
+
     w = PdfWriter()
     w.add_blank_page(200, 200)
     p = tmp_path / "x.pdf"
@@ -180,6 +197,7 @@ def test_pdf_pages(tmp_path):
 
 async def test_pdf_without_pypdf_reports_once(tmp_path, monkeypatch):
     from pai_device.indexer import extract as ex
+
     monkeypatch.setattr(ex, "pdf_available", lambda: False)
     root = tmp_path / "docs"
     (root).mkdir()
@@ -200,12 +218,20 @@ def test_chunk_sizes_overlap_and_boilerplate():
     assert chunks[1][:40] in chunks[0]
     long_line = "x" * 7000
     assert all(len(c) <= 2000 for c in chunk_text(long_line))
-    out = list(chunk_segments([(3, "-----\n=====\n\n   "), (4, "A real paragraph with enough words in it."),
-                               (5, "A real paragraph with enough words in it.")]))
-    assert out == [("A real paragraph with enough words in it.", 4)]      # boilerplate + duplicate dropped, page kept
+    out = list(
+        chunk_segments(
+            [
+                (3, "-----\n=====\n\n   "),
+                (4, "A real paragraph with enough words in it."),
+                (5, "A real paragraph with enough words in it."),
+            ]
+        )
+    )
+    assert out == [("A real paragraph with enough words in it.", 4)]  # boilerplate + duplicate dropped, page kept
 
 
 # ---------------------------------------------------------------- incremental ------------------------------------
+
 
 async def test_incremental_unchanged_changed_deleted(tmp_path):
     root = tmp_path / "docs"
@@ -240,9 +266,9 @@ async def test_removed_folder_and_newly_denied_are_removed(tmp_path):
     server, ix = make(tmp_path)
     await ix.run_once(vals(r1, r2))
     assert len(server.files) == 2
-    await ix.run_once(vals(r1))                                   # folder dropped from allowed
+    await ix.run_once(vals(r1))  # folder dropped from allowed
     assert [Path(p).name for p in server.files] == ["a.txt"]
-    await ix.run_once(vals(r1, denied=[r1]))                      # now denied
+    await ix.run_once(vals(r1, denied=[r1]))  # now denied
     assert server.files == {} and ix.state.count() == 0
 
 
@@ -252,7 +278,7 @@ async def test_missing_root_does_not_wipe_its_index(tmp_path):
     server, ix = make(tmp_path)
     await ix.run_once(vals(root))
     (root / "a.txt").unlink()
-    root.rmdir()                                                  # drive unplugged
+    root.rmdir()  # drive unplugged
     await ix.run_once(vals(root))
     assert len(server.files) == 1
 
@@ -268,6 +294,7 @@ async def test_empty_file_is_not_resent_forever(tmp_path):
 
 # ---------------------------------------------------------------- off / errors / batching -----------------------
 
+
 async def test_indexing_off_sends_nothing_and_clears_server(tmp_path):
     root = tmp_path / "docs"
     write(root / "a.txt")
@@ -277,7 +304,7 @@ async def test_indexing_off_sends_nothing_and_clears_server(tmp_path):
     rep = await ix.apply(vals(root, on=False))
     assert server.files == {} and ix.state.count() == 0 and not rep.enabled
     before = len(server.calls)
-    await ix.apply(vals(root, on=False))                          # nothing tracked: no calls at all
+    await ix.apply(vals(root, on=False))  # nothing tracked: no calls at all
     assert len(server.calls) == before
 
 
@@ -314,7 +341,7 @@ async def test_backoff_on_5xx_then_success_and_give_up(tmp_path):
 
 async def test_batches_stay_under_400_chunks(tmp_path):
     root = tmp_path / "docs"
-    para = "\n\n".join(f"Paragraph {i} " + "filler words go here " * 90 for i in range(150))   # ~ 150 chunks each
+    para = "\n\n".join(f"Paragraph {i} " + "filler words go here " * 90 for i in range(150))  # ~ 150 chunks each
     for i in range(5):
         write(root / f"f{i}.txt", para)
     server, ix = make(tmp_path)
@@ -330,9 +357,9 @@ async def test_a_file_longer_than_one_request_is_sent_in_parts(tmp_path):
     server, ix = make(tmp_path)
     rep = await ix.run_once(vals(root))
     sent = server.posts("/documents/index")
-    assert [b["files"][0].get("start", 0) for _, _, b in sent] == [0, 400, 800][:len(sent)] and len(sent) >= 3
+    assert [b["files"][0].get("start", 0) for _, _, b in sent] == [0, 400, 800][: len(sent)] and len(sent) >= 3
     assert len(next(iter(server.files.values()))["chunks"]) > 800 and rep.truncated == 0
-    assert (await ix.run_once(vals(root))).files_unchanged == 1        # and it is not sent again
+    assert (await ix.run_once(vals(root))).files_unchanged == 1  # and it is not sent again
 
 
 async def test_a_file_cut_off_between_parts_is_sent_again_from_the_start(tmp_path):
@@ -348,12 +375,11 @@ async def test_a_file_cut_off_between_parts_is_sent_again_from_the_start(tmp_pat
             if state["n"] == 2:
                 raise RuntimeError("connection lost")
         return await real(method, path, json=json, params=params, timeout=timeout)
+
     server.request_json = flaky
-    try:
+    with contextlib.suppress(Exception):
         await ix.run_once(vals(root))
-    except Exception:
-        pass
-    assert str(root / "huge.txt") not in ix.state.all()            # nothing recorded for the half-sent file
+    assert str(root / "huge.txt") not in ix.state.all()  # nothing recorded for the half-sent file
     server.request_json = real
     await ix.run_once(vals(root))
     assert len(next(iter(server.files.values()))["chunks"]) > 800

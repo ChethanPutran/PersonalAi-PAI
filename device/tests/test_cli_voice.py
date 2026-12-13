@@ -1,4 +1,5 @@
 """pai-device voice: the wire protocol with a fake socket and a fake audio backend (no hardware)."""
+
 import argparse
 import asyncio
 import io
@@ -11,15 +12,21 @@ import websockets
 from websockets.frames import Close
 
 sys.path.insert(0, str(Path(__file__).parent))
-from cli_kit import Routes, make_client, make_ctx  # noqa: E402
+from cli_kit import Routes, make_client, make_ctx
 
-from pai_device import voicecli  # noqa: E402
-from pai_device.voicecli import AudioUnavailable, SoundDeviceAudio, VoiceClient  # noqa: E402
+from pai_device import voicecli
+from pai_device.voicecli import AudioUnavailable, SoundDeviceAudio, VoiceClient
 
-READY = {"type": "session.ready", "voice_session_id": "v1", "chat_session_id": "c1", "input_sample_rate": 16000,
-         "output_sample_rate": 24000, "output_format": "pcm_s16le",
-         "limits": {"max_utterance_seconds": 30, "idle_timeout_seconds": 120, "max_session_seconds": 3600},
-         "capabilities": {"stt": "airouter", "tts": "piper", "partial_transcripts": False, "barge_in": True}}
+READY = {
+    "type": "session.ready",
+    "voice_session_id": "v1",
+    "chat_session_id": "c1",
+    "input_sample_rate": 16000,
+    "output_sample_rate": 24000,
+    "output_format": "pcm_s16le",
+    "limits": {"max_utterance_seconds": 30, "idle_timeout_seconds": 120, "max_session_seconds": 3600},
+    "capabilities": {"stt": "airouter", "tts": "piper", "partial_transcripts": False, "barge_in": True},
+}
 
 
 class FakeWS:
@@ -47,7 +54,7 @@ class FakeWS:
             yield item if isinstance(item, (bytes, str)) else json.dumps(item)
         if self.then is not None:
             raise self.then
-        await asyncio.Event().wait()                 # stay open until the client leaves
+        await asyncio.Event().wait()  # stay open until the client leaves
 
 
 class FakeAudio:
@@ -85,38 +92,56 @@ def make(tmp_path, ws, audio=None, **kw):
 
 @pytest.mark.asyncio
 async def test_session_start_then_a_full_spoken_turn(tmp_path, capsys):
-    ws = FakeWS([
-        READY,
-        {"type": "state", "state": "listening", "turn_id": "t1"},
-        {"type": "transcript.final", "turn_id": "t1", "text": "what time is it"},
-        {"type": "assistant.status", "turn_id": "t1", "stage": "planning", "message": "Understanding your request..."},
-        {"type": "assistant.text.delta", "turn_id": "t1", "response_id": "r1", "delta": "It is "},
-        {"type": "assistant.text.delta", "turn_id": "t1", "response_id": "r1", "delta": "noon."},
-        {"type": "assistant.audio.start", "response_id": "r1", "sample_rate": 24000, "format": "pcm_s16le"},
-        b"\x01\x02" * 100, b"\x03\x04" * 100,
-        {"type": "assistant.audio.end", "response_id": "r1"},
-        {"type": "assistant.text.done", "turn_id": "t1", "response_id": "r1", "text": "It is noon."},
-        {"type": "session.ended", "reason": "client_left"},
-    ])
+    ws = FakeWS(
+        [
+            READY,
+            {"type": "state", "state": "listening", "turn_id": "t1"},
+            {"type": "transcript.final", "turn_id": "t1", "text": "what time is it"},
+            {
+                "type": "assistant.status",
+                "turn_id": "t1",
+                "stage": "planning",
+                "message": "Understanding your request...",
+            },
+            {"type": "assistant.text.delta", "turn_id": "t1", "response_id": "r1", "delta": "It is "},
+            {"type": "assistant.text.delta", "turn_id": "t1", "response_id": "r1", "delta": "noon."},
+            {"type": "assistant.audio.start", "response_id": "r1", "sample_rate": 24000, "format": "pcm_s16le"},
+            b"\x01\x02" * 100,
+            b"\x03\x04" * 100,
+            {"type": "assistant.audio.end", "response_id": "r1"},
+            {"type": "assistant.text.done", "turn_id": "t1", "response_id": "r1", "text": "It is noon."},
+            {"type": "session.ended", "reason": "client_left"},
+        ]
+    )
     client, audio, out = make(tmp_path, ws, language="en")
     assert await client.run() == 0
     start = ws.json_sent()[0]
-    assert start == {"type": "session.start", "input_sample_rate": 16000, "language": "en", "device_id": "dev-1",
-                     "client": {"name": "pai-device-cli", "version": "1"}}        # first frame; no empty fields
-    assert audio.started == (16000, 24000, True)                                 # rates come from session.ready
+    assert start == {
+        "type": "session.start",
+        "input_sample_rate": 16000,
+        "language": "en",
+        "device_id": "dev-1",
+        "client": {"name": "pai-device-cli", "version": "1"},
+    }  # first frame; no empty fields
+    assert audio.started == (16000, 24000, True)  # rates come from session.ready
     assert audio.played == [b"\x01\x02" * 100, b"\x03\x04" * 100]
     assert "you: what time is it\n" in out.getvalue() and "pai: It is noon.\n" in out.getvalue()
     assert "Understanding your request" in capsys.readouterr().err
     assert audio.stopped and ws.json_sent()[-1] == {"type": "session.end"}
-    assert (tmp_path / "state" / "chat_session").read_text() == "c1"             # shared with `chat`
+    assert (tmp_path / "state" / "chat_session").read_text() == "c1"  # shared with `chat`
 
 
 @pytest.mark.asyncio
 async def test_interruption_drops_queued_audio_as_the_protocol_requires(tmp_path):
-    ws = FakeWS([READY, b"\x00\x00" * 50,
-                 {"type": "assistant.interrupted", "response_id": "r1", "reason": "barge_in", "spoken_text": "It"},
-                 {"type": "session.ended", "reason": "x"}])
-    client, audio, out = make(tmp_path, ws)
+    ws = FakeWS(
+        [
+            READY,
+            b"\x00\x00" * 50,
+            {"type": "assistant.interrupted", "response_id": "r1", "reason": "barge_in", "spoken_text": "It"},
+            {"type": "session.ended", "reason": "x"},
+        ]
+    )
+    client, audio, _ = make(tmp_path, ws)
     await client.run()
     assert audio.cleared == 1 and not audio.playing
 
@@ -145,14 +170,14 @@ async def test_microphone_frames_are_sent_but_gated_while_the_assistant_speaks(t
     for _ in range(20):
         await asyncio.sleep(0)
     frame = b"\x10\x00" * 640
-    client.on_frame(frame)                                   # idle: goes out
+    client.on_frame(frame)  # idle: goes out
     await asyncio.sleep(0.01)
     assert frame in ws.sent
-    audio.play(b"\x00\x00")                                  # assistant audio is playing: our own speaker
+    audio.play(b"\x00\x00")  # assistant audio is playing: our own speaker
     client.on_frame(b"\x77" * 1280)
     await asyncio.sleep(0.01)
     assert b"\x77" * 1280 not in ws.sent
-    client.barge_in = True                                   # headphones + --barge-in: talk over it
+    client.barge_in = True  # headphones + --barge-in: talk over it
     client.on_frame(b"\x78" * 1280)
     await asyncio.sleep(0.01)
     assert b"\x78" * 1280 in ws.sent
@@ -163,22 +188,23 @@ async def test_microphone_frames_are_sent_but_gated_while_the_assistant_speaks(t
 @pytest.mark.asyncio
 async def test_push_to_talk_only_sends_while_talking_then_flushes_silence(tmp_path):
     ws = FakeWS([READY])
-    presses = iter(["", ""])                                 # Enter to start, Enter to send
+    presses = iter(["", ""])  # Enter to start, Enter to send
 
     async def read_line(prompt=""):
         try:
             return next(presses)
         except StopIteration:
             await asyncio.Event().wait()
+
     client, _, _ = make(tmp_path, ws, ptt=True, read_line_fn=read_line)
     client.on_frame(b"\x01" * 1280)
-    assert client._frames.empty()                            # not talking: dropped
+    assert client._frames.empty()  # not talking: dropped
     task = asyncio.create_task(client.run())
     for _ in range(100):
         await asyncio.sleep(0)
-    assert not client.talking                                # the second Enter already ended it
+    assert not client.talking  # the second Enter already ended it
     silence = [m for m in ws.sent if isinstance(m, bytes)]
-    assert len(silence) == 25 and set(silence) == {b"\x00" * 1280}      # 1 s of silence lets the server's VAD end the turn
+    assert len(silence) == 25 and set(silence) == {b"\x00" * 1280}  # 1 s of silence lets the server's VAD end the turn
     client._stop.set()
     await task
 
@@ -190,12 +216,13 @@ async def test_text_only_sends_input_text_cancel_and_quits(tmp_path):
 
     async def read_line(prompt=""):
         return next(lines)
-    client, audio, out = make(tmp_path, ws, text_only=True, read_line_fn=read_line)
+
+    client, audio, _ = make(tmp_path, ws, text_only=True, read_line_fn=read_line)
     assert await client.run() == 0
     sent = ws.json_sent()
     assert {"type": "input.text", "text": "hello there"} in sent and {"type": "response.cancel"} in sent
     assert sent[-1] == {"type": "session.end"}
-    assert audio.started[2] is False                          # speaker only, no microphone
+    assert audio.started[2] is False  # speaker only, no microphone
     client.on_frame(b"\x01" * 1280)
     assert client._frames.empty()
 
@@ -205,10 +232,15 @@ async def test_text_only_without_audio_support_still_works(tmp_path, capsys):
     class NoAudio(FakeAudio):
         async def start(self, *a, **k):
             raise AudioUnavailable("audio needs the 'voice' extra")
-    ws = FakeWS([READY, {"type": "assistant.text.done", "turn_id": "t", "response_id": "r", "text": "hi"},
-                 {"type": "session.ended", "reason": "x"}])
-    client, _, out = make(tmp_path, ws, audio=NoAudio(), text_only=True,
-                          read_line_fn=lambda p: asyncio.sleep(3600))
+
+    ws = FakeWS(
+        [
+            READY,
+            {"type": "assistant.text.done", "turn_id": "t", "response_id": "r", "text": "hi"},
+            {"type": "session.ended", "reason": "x"},
+        ]
+    )
+    client, _, out = make(tmp_path, ws, audio=NoAudio(), text_only=True, read_line_fn=lambda p: asyncio.sleep(3600))
     assert await client.run() == 0
     assert client.audio is None and "pai: hi" in out.getvalue()
     assert "read the answers instead" in capsys.readouterr().err
@@ -217,6 +249,7 @@ async def test_text_only_without_audio_support_still_works(tmp_path, capsys):
 # ---------------------------------------------------------------------------
 # The sounddevice backend, with a fake module
 # ---------------------------------------------------------------------------
+
 
 class FakeStream:
     def __init__(self, kind, **kw):
@@ -262,15 +295,15 @@ async def test_sounddevice_backend_moves_frames_to_the_loop_and_pads_playback_wi
     await audio.start(got.append, input_rate=16000, output_rate=24000, want_input=True)
     inp, out = sd.streams
     assert inp.kw["blocksize"] == 640 and inp.kw["samplerate"] == 16000 and out.kw["samplerate"] == 24000
-    inp.callback(memoryview(b"\x01\x02" * 640), 640, None, None)        # PortAudio's thread
+    inp.callback(memoryview(b"\x01\x02" * 640), 640, None, None)  # PortAudio's thread
     await asyncio.sleep(0.01)
     assert got == [b"\x01\x02" * 640]
 
     audio.play(b"\x05\x06" * 3)
     assert audio.playing
     buf = bytearray(20)
-    out.callback(buf, 10, None, None)                                    # asks for 10 frames = 20 bytes
-    assert bytes(buf) == b"\x05\x06" * 3 + b"\x00" * 14                  # underrun is silence, not noise
+    out.callback(buf, 10, None, None)  # asks for 10 frames = 20 bytes
+    assert bytes(buf) == b"\x05\x06" * 3 + b"\x00" * 14  # underrun is silence, not noise
     assert not audio.playing
     audio.play(b"\x09" * 8)
     audio.clear()
@@ -282,9 +315,10 @@ async def test_sounddevice_backend_moves_frames_to_the_loop_and_pads_playback_wi
 @pytest.mark.asyncio
 async def test_sounddevice_backend_reports_missing_hardware_clearly(capsys):
     with pytest.raises(AudioUnavailable, match="no usable microphone"):
-        await SoundDeviceAudio(sd=FakeSD(input_ok=False)).start(lambda f: None, input_rate=16000, output_rate=24000,
-                                                                want_input=True)
-    audio = SoundDeviceAudio(sd=FakeSD(output_ok=False))                 # no speaker: carry on without sound
+        await SoundDeviceAudio(sd=FakeSD(input_ok=False)).start(
+            lambda f: None, input_rate=16000, output_rate=24000, want_input=True
+        )
+    audio = SoundDeviceAudio(sd=FakeSD(output_ok=False))  # no speaker: carry on without sound
     await audio.start(lambda f: None, input_rate=16000, output_rate=24000, want_input=True)
     assert audio.can_play is False
     audio.play(b"\x00\x00")
@@ -296,9 +330,20 @@ async def test_sounddevice_backend_reports_missing_hardware_clearly(capsys):
 # The command
 # ---------------------------------------------------------------------------
 
+
 def vargs(**kw):
-    base = dict(command="voice", ptt=False, text_only=False, barge_in=False, language=None, voice=None, session=None,
-                new=False, json=False, device=None)
+    base = dict(
+        command="voice",
+        ptt=False,
+        text_only=False,
+        barge_in=False,
+        language=None,
+        voice=None,
+        session=None,
+        new=False,
+        json=False,
+        device=None,
+    )
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -320,6 +365,7 @@ async def test_voice_explains_the_missing_audio_extra_and_bad_flag_combinations(
 
     def no_module(self):
         raise AudioUnavailable("audio needs the 'voice' extra: pip install 'pai-device[voice]' (or use --text-only)")
+
     monkeypatch.setattr(SoundDeviceAudio, "_module", no_module)
     assert await voicecli.cmd_voice(vargs(), ctx) == 2
     assert "pai-device[voice]" in capsys.readouterr().err

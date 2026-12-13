@@ -14,6 +14,7 @@ Lifecycle of one update (per component, independent of every other component):
                pruned. If it does not, or crashes ``max_boot_attempts`` times, ``startup()`` rolls back, blacklists the
                version and the previous one is running again.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -22,14 +23,20 @@ import logging
 import os
 import random
 import re
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Union
+from typing import Any
 
 from .crypto import TrustStore, verify_manifest
-from .errors import (DownloadError, HealthCheckFailed, InstallError, IntegrityError, ManifestError, PolicyBlocked,
-                     UpdateError)
+from .errors import (
+    DownloadError,
+    InstallError,
+    IntegrityError,
+    PolicyBlocked,
+    UpdateError,
+)
 from .installers.base import Installer
 from .models import UpdateManifest
 from .policy import Candidate, Rejection, select_updates
@@ -41,33 +48,33 @@ from .versioning import Channel
 
 logger = logging.getLogger("pai_update")
 
-EX_RESTART = 75                      # exit code that asks the launcher to start the (new) current version
+EX_RESTART = 75  # exit code that asks the launcher to start the (new) current version
 LAUNCHER_ENV = "PAI_UPDATE_LAUNCHER"  # set by the launcher; it counts boots itself
 
-EmitFn = Callable[[str, Dict[str, Any]], Union[None, Awaitable[None]]]
-RestartFn = Callable[[str, List[str]], Awaitable[None]]
+EmitFn = Callable[[str, dict[str, Any]], Awaitable[None] | None]
+RestartFn = Callable[[str, list[str]], Awaitable[None]]
 
 
 @dataclass
 class CheckResult:
-    candidates: List[Candidate] = field(default_factory=list)
-    rejections: List[Rejection] = field(default_factory=list)
-    errors: Dict[str, str] = field(default_factory=dict)         # channel -> message
-    checked_at: Optional[datetime] = None
+    candidates: list[Candidate] = field(default_factory=list)
+    rejections: list[Rejection] = field(default_factory=list)
+    errors: dict[str, str] = field(default_factory=dict)  # channel -> message
+    checked_at: datetime | None = None
 
 
 @dataclass
 class InstallResult:
     component_id: str
     version: str
-    status: str            # confirmed | restart_pending | rolled_back
+    status: str  # confirmed | restart_pending | rolled_back
     detail: str = ""
 
 
 @dataclass
 class StartupReport:
-    rolled_back: List[str] = field(default_factory=list)
-    awaiting_confirmation: List[str] = field(default_factory=list)
+    rolled_back: list[str] = field(default_factory=list)
+    awaiting_confirmation: list[str] = field(default_factory=list)
 
 
 def _safe_name(url: str) -> str:
@@ -90,14 +97,14 @@ class UpdateManager:
         platform: str,
         arch: str,
         staging_dir: Path,
-        trust: Optional[TrustStore] = None,
-        reported: Optional[Callable[[], Mapping[str, str]]] = None,
-        context_versions: Optional[Callable[[], Mapping[str, str]]] = None,
-        restart: Optional[RestartFn] = None,
-        emit: Optional[EmitFn] = None,
-        can_install_now: Optional[Callable[[], Union[bool, Awaitable[bool]]]] = None,
-        health_probe: Optional[Callable[[str], Awaitable[bool]]] = None,
-        before_check: Optional[Callable[[], Awaitable[None]]] = None,
+        trust: TrustStore | None = None,
+        reported: Callable[[], Mapping[str, str]] | None = None,
+        context_versions: Callable[[], Mapping[str, str]] | None = None,
+        restart: RestartFn | None = None,
+        emit: EmitFn | None = None,
+        can_install_now: Callable[[], bool | Awaitable[bool]] | None = None,
+        health_probe: Callable[[str], Awaitable[bool]] | None = None,
+        before_check: Callable[[], Awaitable[None]] | None = None,
         clock: Callable[[], datetime] = utcnow,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         rng: Callable[[], float] = random.random,
@@ -111,14 +118,14 @@ class UpdateManager:
         self._reported, self._context = reported, context_versions
         self._restart, self._emit = restart, emit
         self._can_install_now, self._probe = can_install_now, health_probe
-        self._before_check = before_check        # host hook: e.g. (re)build installers for installed plugins
+        self._before_check = before_check  # host hook: e.g. (re)build installers for installed plugins
         self._clock, self._sleep, self._rng = clock, sleep, rng
-        self._locks: Dict[str, asyncio.Lock] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
         self._check_lock = asyncio.Lock()
         self._wake = asyncio.Event()
-        self._manifests: Dict[Channel, UpdateManifest] = {}
+        self._manifests: dict[Channel, UpdateManifest] = {}
         self.last_result = CheckResult()
-        self.progress: Dict[str, Dict[str, int]] = {}
+        self.progress: dict[str, dict[str, int]] = {}
 
     # ------------------------------------------------------------------ helpers
     def _lock(self, component_id: str) -> asyncio.Lock:
@@ -131,11 +138,11 @@ class UpdateManager:
             r = self._emit(event, payload)
             if inspect.isawaitable(r):
                 await r
-        except Exception:                                    # observability must never break an update
+        except Exception:  # observability must never break an update
             logger.exception("update event handler failed: %s", event)
 
-    async def installed_versions(self) -> Dict[str, Optional[str]]:
-        out: Dict[str, Optional[str]] = {}
+    async def installed_versions(self) -> dict[str, str | None]:
+        out: dict[str, str | None] = {}
         for cid, inst in self.installers.items():
             out[cid] = await inst.current_version()
         if self._reported:
@@ -155,13 +162,13 @@ class UpdateManager:
         try:
             fetched = await self.source.fetch_manifest(channel, etag)
         except DownloadError:
-            if cache.exists():                                # offline: the last VERIFIED manifest is still good
-                return verify_manifest(cache.read_bytes(), self.trust, expected_channel=channel,
-                                       now=self._clock(), last_sequence=last_seq)
+            if cache.exists():  # offline: the last VERIFIED manifest is still good
+                return verify_manifest(
+                    cache.read_bytes(), self.trust, expected_channel=channel, now=self._clock(), last_sequence=last_seq
+                )
             raise
         raw = cache.read_bytes() if fetched is None else fetched.raw
-        manifest = verify_manifest(raw, self.trust, expected_channel=channel, now=self._clock(),
-                                   last_sequence=last_seq)
+        manifest = verify_manifest(raw, self.trust, expected_channel=channel, now=self._clock(), last_sequence=last_seq)
         if fetched is not None:
             tmp = cache.with_name(cache.name + ".tmp")
             tmp.write_bytes(raw)
@@ -185,8 +192,8 @@ class UpdateManager:
                 except Exception:
                     logger.exception("before_check hook failed")
             installed = await self.installed_versions()
-            errors: Dict[str, str] = {}
-            manifests: Dict[Channel, UpdateManifest] = {}
+            errors: dict[str, str] = {}
+            manifests: dict[Channel, UpdateManifest] = {}
             for ch in self.settings.channels_in_use(list(installed)):
                 try:
                     manifests[ch] = await self._load_manifest(ch)
@@ -194,7 +201,7 @@ class UpdateManager:
                     errors[ch.value] = f"{exc.code}: {exc}"
                     logger.warning("update check (%s) failed: %s", ch.value, exc)
                     await self._publish("update.check_failed", channel=ch.value, code=exc.code, error=str(exc))
-                except Exception as exc:                     # pragma: no cover - defensive
+                except Exception as exc:  # pragma: no cover - defensive
                     errors[ch.value] = f"error: {exc}"
                     logger.exception("update check (%s) crashed", ch.value)
             self._manifests = manifests
@@ -208,26 +215,37 @@ class UpdateManager:
                     if ver is not None:
                         s.component(cid).installed = ver
             for c in result.candidates:
-                await self._publish("update.available", component=c.component_id, version=c.version,
-                                    installed=c.installed, channel=c.release.channel.value,
-                                    summary=c.release.changelog.summary, breaking=c.release.changelog.breaking)
+                await self._publish(
+                    "update.available",
+                    component=c.component_id,
+                    version=c.version,
+                    installed=c.installed,
+                    channel=c.release.channel.value,
+                    summary=c.release.changelog.summary,
+                    breaking=c.release.changelog.breaking,
+                )
             self.last_result = result
             return result
 
-    def _select(self, installed: Mapping[str, Optional[str]],
-                manifests: Mapping[Channel, UpdateManifest]) -> CheckResult:
+    def _select(self, installed: Mapping[str, str | None], manifests: Mapping[Channel, UpdateManifest]) -> CheckResult:
         st = self.state.read()
         candidates, rejections = select_updates(
-            manifests, settings=self.settings, platform=self.platform, arch=self.arch, installed=installed,
+            manifests,
+            settings=self.settings,
+            platform=self.platform,
+            arch=self.arch,
+            installed=installed,
             context_versions=self._context() if self._context else None,
-            bad=lambda c, v: v in st.components.get(c, _EMPTY).bad, device_id=st.install_id)
+            bad=lambda c, v: v in st.components.get(c, _EMPTY).bad,
+            device_id=st.install_id,
+        )
         return CheckResult(candidates, rejections, {}, self.last_result.checked_at)
 
     # ------------------------------------------------------------------ download
     def _download_path(self, c: Candidate) -> Path:
         return self.staging / "downloads" / _dirname(c.component_id) / f"{c.version}-{_safe_name(c.artifact.url)}"
 
-    async def download(self, c: Candidate) -> Optional[Path]:
+    async def download(self, c: Candidate) -> Path | None:
         installer = self._installer(c.component_id)
         if not installer.needs_download:
             return None
@@ -239,7 +257,7 @@ class UpdateManager:
         comp = self.state.read().components.get(c.component_id, _EMPTY)
         if comp.staged and comp.staged.version == c.version and dest.exists():
             try:
-                verify_file(dest, c.artifact.sha256, c.artifact.size)       # a kept download is re-verified, always
+                verify_file(dest, c.artifact.sha256, c.artifact.size)  # a kept download is re-verified, always
                 return dest
             except IntegrityError:
                 dest.unlink(missing_ok=True)
@@ -259,7 +277,8 @@ class UpdateManager:
             self.progress.pop(c.component_id, None)
         with self.state.transaction() as s:
             s.component(c.component_id).staged = StagedUpdate(
-                version=c.version, path=str(dest), sha256=c.artifact.sha256, size=c.artifact.size, at=self._clock())
+                version=c.version, path=str(dest), sha256=c.artifact.sha256, size=c.artifact.size, at=self._clock()
+            )
             s.component(c.component_id).log("downloaded", c.version)
         await self._publish("update.downloaded", component=c.component_id, version=c.version)
         return dest
@@ -293,21 +312,29 @@ class UpdateManager:
                 raise InstallError(str(exc)) from exc
             previous = await installer.current_version()
             now = self._clock()
-            with self.state.transaction() as s:                           # write-ahead: BEFORE anything switches
+            with self.state.transaction() as s:  # write-ahead: BEFORE anything switches
                 cs = s.component(c.component_id)
                 cs.pending = PendingConfirm(
-                    version=c.version, previous=previous, activated_at=now,
+                    version=c.version,
+                    previous=previous,
+                    activated_at=now,
                     deadline=now + timedelta(seconds=self.settings.confirm_timeout_seconds),
-                    restart_required=installer.requires_restart)
+                    restart_required=installer.requires_restart,
+                )
                 cs.log("activating", c.version, f"from {previous}")
             try:
                 await installer.activate(c.release, previous)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: an activation failure rolls back and is reported
                 logger.error("activating %s %s failed: %s", c.component_id, c.version, exc)
                 await self._rollback_locked(c.component_id, f"activation failed: {exc}", restart=False)
                 return InstallResult(c.component_id, c.version, "rolled_back", str(exc))
-            await self._publish("update.installed", component=c.component_id, version=c.version, previous=previous,
-                                restart_required=installer.requires_restart)
+            await self._publish(
+                "update.installed",
+                component=c.component_id,
+                version=c.version,
+                previous=previous,
+                restart_required=installer.requires_restart,
+            )
             if installer.requires_restart:
                 if self._restart:
                     await self._restart("update", [c.component_id])
@@ -316,7 +343,7 @@ class UpdateManager:
             healthy = False
             try:
                 healthy = await installer.health(c.release) and (not self._probe or await self._probe(c.component_id))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary: a failed health check counts as unhealthy
                 logger.error("health check of %s failed: %s", c.component_id, exc)
             if healthy:
                 await self._confirm_locked(c.component_id)
@@ -330,10 +357,15 @@ class UpdateManager:
         if await installer.current_version() is not None:
             raise PolicyBlocked(f"{component_id} is already installed")
         manifests = {ch: await self._load_manifest(ch) for ch in self.settings.channels_in_use([component_id])}
-        cands, rej = select_updates(manifests, settings=self.settings, platform=self.platform, arch=self.arch,
-                                    installed={component_id: "0.0.0"},
-                                    context_versions=self._context() if self._context else None,
-                                    device_id=self.state.read().install_id)
+        cands, rej = select_updates(
+            manifests,
+            settings=self.settings,
+            platform=self.platform,
+            arch=self.arch,
+            installed={component_id: "0.0.0"},
+            context_versions=self._context() if self._context else None,
+            device_id=self.state.read().install_id,
+        )
         if not cands:
             raise PolicyBlocked(f"no installable release of {component_id}: " + "; ".join(r.reason for r in rej))
         return await self.install(cands[0])
@@ -380,8 +412,9 @@ class UpdateManager:
                 cs.pending, cs.last_error = None, f"cannot roll back ({reason}): no earlier version is known"
                 if failed:
                     cs.bad[failed] = BadVersion(reason=reason, at=self._clock())
-            await self._publish("update.failed", component=component_id, version=failed, error=reason,
-                                rolled_back=False)
+            await self._publish(
+                "update.failed", component=component_id, version=failed, error=reason, rolled_back=False
+            )
             return False
         try:
             await installer.rollback(target, failed)
@@ -390,8 +423,9 @@ class UpdateManager:
             with self.state.transaction() as s:
                 s.component(component_id).last_error = f"rollback to {target} failed: {exc}"
                 s.component(component_id).log("rollback_failed", target, str(exc))
-            await self._publish("update.failed", component=component_id, version=failed, error=str(exc),
-                                rolled_back=False)
+            await self._publish(
+                "update.failed", component=component_id, version=failed, error=str(exc), rolled_back=False
+            )
             return False
         with self.state.transaction() as s:
             cs = s.component(component_id)
@@ -402,8 +436,9 @@ class UpdateManager:
             cs.staged, cs.last_error = None, reason
             cs.log("rolled_back", failed, f"to {target}: {reason}")
         logger.warning("%s rolled back %s -> %s (%s)", component_id, failed, target, reason)
-        await self._publish("update.rolled_back", component=component_id, version=failed, restored=target,
-                            reason=reason)
+        await self._publish(
+            "update.rolled_back", component=component_id, version=failed, restored=target, reason=reason
+        )
         if restart and installer.requires_restart and self._restart:
             await self._restart("rollback", [component_id])
         return True
@@ -415,18 +450,19 @@ class UpdateManager:
             n = cs.failures.get(version, 0) + 1
             cs.failures[version] = n
             cs.last_error = f"{version}: {exc}"
-            if n >= 2:                                         # 1h, 2h, 4h ... capped at a day
+            if n >= _BACKOFF_DOUBLING_FROM_FAILURE:  # 1h, 2h, 4h ... capped at a day
                 cs.retry_after[version] = now + timedelta(hours=min(24, 2 ** (n - 2)))
             cs.log("failed", version, str(exc))
         logger.warning("update of %s to %s failed: %s", component_id, version, exc)
-        await self._publish("update.failed", component=component_id, version=version, error=str(exc),
-                            code=getattr(exc, "code", "error"))
+        await self._publish(
+            "update.failed", component=component_id, version=version, error=str(exc), code=getattr(exc, "code", "error")
+        )
 
     # ------------------------------------------------------------------ startup / confirmation watch
     async def startup(self) -> StartupReport:
         """Call once, early, in the NEW process. Decides: keep going, or roll back right now."""
         report = StartupReport()
-        launcher = os.environ.get(LAUNCHER_ENV) == "1"            # the launcher already counted this boot
+        launcher = os.environ.get(LAUNCHER_ENV) == "1"  # the launcher already counted this boot
         for cid in [c for c, cs in self.state.read().components.items() if cs.pending]:
             if cid not in self.installers:
                 continue
@@ -441,8 +477,11 @@ class UpdateManager:
                     p.deadline = now + timedelta(seconds=self.settings.confirm_timeout_seconds)
                 attempts, expired = p.boot_attempts, now > p.deadline and p.boot_attempts > 1
             if attempts > self.settings.max_boot_attempts or expired:
-                why = (f"{attempts} starts without confirmation" if attempts > self.settings.max_boot_attempts
-                       else "the new version never confirmed it was healthy")
+                why = (
+                    f"{attempts} starts without confirmation"
+                    if attempts > self.settings.max_boot_attempts
+                    else "the new version never confirmed it was healthy"
+                )
                 if await self.rollback(cid, why):
                     report.rolled_back.append(cid)
             else:
@@ -455,19 +494,19 @@ class UpdateManager:
         while not stop.is_set():
             pending = {c: cs.pending for c, cs in self.state.read().components.items() if cs.pending}
             if not pending:
-                await self._wait(stop, 5.0)                 # stay alive: an install may start later
+                await self._wait(stop, 5.0)  # stay alive: an install may start later
                 continue
             for cid, p in pending.items():
                 inst = self.installers.get(cid)
                 if inst is None:
                     continue
                 if inst.requires_restart and p.boot_attempts < 1:
-                    continue                                # the NEW version has not started yet: it cannot be confirmed by the old process
+                    continue  # the NEW version has not started yet: it cannot be confirmed by the old process
                 healthy = False
                 if self._probe:
                     try:
                         healthy = await self._probe(cid)
-                    except Exception:
+                    except Exception:  # noqa: BLE001 - a failing probe counts as unhealthy
                         healthy = False
                 else:
                     healthy = waited >= self.settings.confirm_after_seconds
@@ -484,8 +523,11 @@ class UpdateManager:
         self._wake.set()
 
     async def _wait(self, stop: asyncio.Event, seconds: float) -> None:
-        waiters = [asyncio.ensure_future(stop.wait()), asyncio.ensure_future(self._wake.wait()),
-                   asyncio.ensure_future(self._sleep(seconds))]
+        waiters = [
+            asyncio.ensure_future(stop.wait()),
+            asyncio.ensure_future(self._wake.wait()),
+            asyncio.ensure_future(self._sleep(seconds)),
+        ]
         try:
             await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
         finally:
@@ -534,10 +576,10 @@ class UpdateManager:
         return True
 
     @staticmethod
-    def _order(cands: List[Candidate]) -> List[Candidate]:
+    def _order(cands: list[Candidate]) -> list[Candidate]:
         """A release that requires another component that is also updating goes after it."""
         ids = {c.component_id for c in cands}
-        done: List[Candidate] = []
+        done: list[Candidate] = []
         left = list(cands)
         while left:
             for c in left:
@@ -554,7 +596,7 @@ class UpdateManager:
         """One pass: check, then download and install what the policy allows."""
         result = await self.check()
         now = self._clock()
-        for _ in range(5):                                         # re-select: an install may unblock another
+        for _ in range(5):  # re-select: an install may unblock another
             progressed = False
             for c in self._order(result.candidates):
                 if not c.installable:
@@ -570,7 +612,7 @@ class UpdateManager:
                         r = await self.install(c)
                         progressed = progressed or r.status == "confirmed"
                         if r.status == "restart_pending":
-                            return result                          # the process is about to restart
+                            return result  # the process is about to restart
                 except PolicyBlocked as exc:
                     logger.info("update of %s held back: %s", c.component_id, exc)
                 except UpdateError as exc:
@@ -582,10 +624,10 @@ class UpdateManager:
         return result
 
     # ------------------------------------------------------------------ status
-    async def status(self) -> Dict[str, Any]:
+    async def status(self) -> dict[str, Any]:
         st = self.state.read()
         installed = await self.installed_versions()
-        comps: Dict[str, Any] = {}
+        comps: dict[str, Any] = {}
         avail = {c.component_id: c for c in self.last_result.candidates}
         for cid in sorted(set(installed) | set(st.components)):
             cs = st.components.get(cid, _EMPTY)
@@ -597,16 +639,23 @@ class UpdateManager:
                 "managed": cid in self.installers,
                 "pending": cs.pending.model_dump(mode="json") if cs.pending else None,
                 "staged": cs.staged.version if cs.staged else None,
-                "available": None if c is None else {
-                    "version": c.version, "channel": c.release.channel.value, "installable": c.installable,
-                    "summary": c.release.changelog.summary, "breaking": c.release.changelog.breaking,
-                    "restart": c.release.restart},
+                "available": None
+                if c is None
+                else {
+                    "version": c.version,
+                    "channel": c.release.channel.value,
+                    "installable": c.installable,
+                    "summary": c.release.changelog.summary,
+                    "breaking": c.release.changelog.breaking,
+                    "restart": c.release.restart,
+                },
                 "known_bad": sorted(cs.bad),
                 "last_error": cs.last_error,
                 "history": [h.model_dump(mode="json") for h in cs.history[-5:]],
             }
         return {
-            "enabled": self.settings.enabled, "channel": self.settings.channel.value,
+            "enabled": self.settings.enabled,
+            "channel": self.settings.channel.value,
             "last_check_at": st.last_check_at.isoformat() if st.last_check_at else None,
             "last_check_error": st.last_check_error,
             "trusted_keys": self.trust.key_ids,
@@ -616,4 +665,7 @@ class UpdateManager:
 
 
 from .state import ComponentState as _CS  # noqa: E402
+
+_BACKOFF_DOUBLING_FROM_FAILURE = 2  # failure count from which the retry wait doubles
+
 _EMPTY = _CS()

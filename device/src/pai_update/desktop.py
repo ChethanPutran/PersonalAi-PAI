@@ -17,6 +17,7 @@ Layout (``$PAI_APP_ROOT``, default ``~/.local/share/pai-app``)::
 The same signed manifests and checks as everywhere else (``pai_update``): signature, signed sha256 + size, safe
 archive extraction, boot counting, automatic rollback.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -29,21 +30,24 @@ import shutil
 import signal
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from types import FrameType
+from typing import Any
 
 from .errors import DownloadError, UpdateError
 from .installers.slot import SlotInstaller
 from .manager import LAUNCHER_ENV, UpdateManager
+from .models import Artifact
 from .settings import ComponentPolicy, UpdateSettings
-from .source import HttpSource
+from .source import FetchedManifest, HttpSource, Progress
 from .state import StateStore
 from .versioning import Channel, require_version
 
 logger = logging.getLogger("pai_update.desktop")
 
 COMPONENT = "app"
-BINARY = "pai_mobile"          # BINARY_NAME in frontend/linux/CMakeLists.txt
+BINARY = "pai_mobile"  # BINARY_NAME in frontend/linux/CMakeLists.txt
 
 
 def default_root() -> Path:
@@ -59,17 +63,24 @@ class _OfflineSource:
     """Used at launch: never wait for the network. The manager then falls back to its last VERIFIED manifest, and an
     already downloaded (and re-verified) update file is used as is."""
 
-    async def fetch_manifest(self, channel, etag=None):
+    async def fetch_manifest(self, channel: Channel, etag: str | None = None) -> FetchedManifest | None:
         raise DownloadError("offline (launch must not wait for the network)")
 
-    async def download(self, artifact, dest, progress=None):
+    async def download(self, artifact: Artifact, dest: Path, progress: Progress | None = None) -> Path:
         raise DownloadError("offline (launch does not download)")
 
 
 class DesktopUpdater:
-    def __init__(self, root: Path, settings: Optional[UpdateSettings] = None, *, source: Any = None,
-                 confirm_after: Optional[float] = None, stable_seconds: float = 60.0,
-                 backoff: Sequence[float] = (1, 2, 5, 10, 30)) -> None:
+    def __init__(
+        self,
+        root: Path,
+        settings: UpdateSettings | None = None,
+        *,
+        source: Any = None,
+        confirm_after: float | None = None,
+        stable_seconds: float = 60.0,
+        backoff: Sequence[float] = (1, 2, 5, 10, 30),
+    ) -> None:
         self.root = Path(root)
         env_channel = os.environ.get("PAI_UPDATE_CHANNEL")
         self.settings = settings or UpdateSettings(**({"channel": Channel(env_channel.lower())} if env_channel else {}))
@@ -78,22 +89,39 @@ class DesktopUpdater:
         self.confirm_after = self.settings.confirm_after_seconds if confirm_after is None else confirm_after
         self.stable_seconds, self.backoff = stable_seconds, list(backoff)
         self._stopping = False
-        self._child: Optional[asyncio.subprocess.Process] = None
+        self._child: asyncio.subprocess.Process | None = None
 
     # ---- manager construction ------------------------------------------------------------------------
     def manager(self, *, online: bool, auto_install: bool = False) -> UpdateManager:
         settings = self.settings.model_copy(deep=True)
         settings.components[COMPONENT] = ComponentPolicy(
-            **{**settings.policy_for(COMPONENT).model_dump(), "auto_install": auto_install})
-        source = self._source if self._source is not None and online else (
-            HttpSource(settings.base_url, allowed_hosts=settings.allowed_hosts,
-                       rate_limit_kbps=settings.download_rate_limit_kbps) if online else _OfflineSource())
+            **{**settings.policy_for(COMPONENT).model_dump(), "auto_install": auto_install}
+        )
+        source = (
+            self._source
+            if self._source is not None and online
+            else (
+                HttpSource(
+                    settings.base_url,
+                    allowed_hosts=settings.allowed_hosts,
+                    rate_limit_kbps=settings.download_rate_limit_kbps,
+                )
+                if online
+                else _OfflineSource()
+            )
+        )
         return UpdateManager(
-            settings=settings, state=StateStore(self.root / "update-state.json"), source=source,
-            installers={COMPONENT: self.installer}, platform="linux", arch=_arch(), staging_dir=self.root / "staging")
+            settings=settings,
+            state=StateStore(self.root / "update-state.json"),
+            source=source,
+            installers={COMPONENT: self.installer},
+            platform="linux",
+            arch=_arch(),
+            staging_dir=self.root / "staging",
+        )
 
     # ---- one-time setup --------------------------------------------------------------------------------
-    def setup(self, bundle: Path, version: str, *, desktop_entry: bool = False, exe: Optional[str] = None) -> Path:
+    def setup(self, bundle: Path, version: str, *, desktop_entry: bool = False, exe: str | None = None) -> Path:
         require_version(version)
         bundle = Path(bundle)
         if not (bundle / BINARY).is_file():
@@ -112,11 +140,13 @@ class DesktopUpdater:
             entry.write_text(
                 "[Desktop Entry]\nType=Application\nName=PAI\nComment=Personal AI\n"
                 f"Exec={exe or shutil.which('pai-desktop-update') or 'pai-desktop-update'} launch\n"
-                "Terminal=false\nCategories=Utility;\n", encoding="utf-8")
+                "Terminal=false\nCategories=Utility;\n",
+                encoding="utf-8",
+            )
         return dest
 
     # ---- applying a staged update (at launch, before the window exists) ----------------------------------
-    async def apply_staged(self) -> Optional[str]:
+    async def apply_staged(self) -> str | None:
         """Install a previously downloaded, still-valid update. Never touches the network; any problem means
         "start the current version"."""
         mgr = self.manager(online=False)
@@ -135,13 +165,13 @@ class DesktopUpdater:
             logger.warning("could not apply the staged update: %s", exc)
             return None
 
-    async def _count_boot(self) -> List[str]:
-        os.environ.pop(LAUNCHER_ENV, None)              # this process counts the boot; the app must not
+    async def _count_boot(self) -> list[str]:
+        os.environ.pop(LAUNCHER_ENV, None)  # this process counts the boot; the app must not
         report = await self.manager(online=False).startup()
         return report.rolled_back
 
     # ---- the launch loop -----------------------------------------------------------------------------------
-    def _on_signal(self, signum: int, _frame=None) -> None:
+    def _on_signal(self, signum: int, _frame: FrameType | None = None) -> None:
         self._stopping = True
         if self._child and self._child.returncode is None:
             self._child.send_signal(signum)
@@ -160,11 +190,11 @@ class DesktopUpdater:
                 print(f"nothing installed at {self.installer.current}; run `pai-desktop-update setup`", file=sys.stderr)
                 return 2
             started = time.monotonic()
-            self._child = await asyncio.create_subprocess_exec(str(cur / BINARY), *extra_args,
-                                                               env={**os.environ, LAUNCHER_ENV: "1"}, cwd=str(cur))
+            self._child = await asyncio.create_subprocess_exec(
+                str(cur / BINARY), *extra_args, env={**os.environ, LAUNCHER_ENV: "1"}, cwd=str(cur)
+            )
             stop = asyncio.Event()
-            background = [asyncio.create_task(self._confirm_later(stop)),
-                          asyncio.create_task(self._keep_staging(stop))]
+            background = [asyncio.create_task(self._confirm_later(stop)), asyncio.create_task(self._keep_staging(stop))]
             code = await self._child.wait()
             self._child = None
             stop.set()
@@ -175,15 +205,17 @@ class DesktopUpdater:
                 return 0 if code in (0, -signal.SIGTERM, -signal.SIGINT) else code
             streak = 1 if time.monotonic() - started >= self.stable_seconds else streak + 1
             delay = self.backoff[min(streak - 1, len(self.backoff) - 1)]
-            logger.error("the app exited with %s after %.1fs; restarting in %.0fs", code, time.monotonic() - started, delay)
+            logger.error(
+                "the app exited with %s after %.1fs; restarting in %.0fs", code, time.monotonic() - started, delay
+            )
             await asyncio.sleep(delay)
         return 0
 
     async def _confirm_later(self, stop: asyncio.Event) -> None:
         try:
             await asyncio.wait_for(stop.wait(), timeout=self.confirm_after)
-            return                                       # it exited first: not confirmed
-        except asyncio.TimeoutError:
+            return  # it exited first: not confirmed
+        except TimeoutError:
             pass
         await self.manager(online=False).confirm(COMPONENT)
 
@@ -197,7 +229,7 @@ class DesktopUpdater:
             logger.exception("background update check failed")
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
     p = argparse.ArgumentParser(prog="pai-desktop-update")
     p.add_argument("--root", type=Path, default=None)

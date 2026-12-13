@@ -4,15 +4,18 @@
 Still defended here: https only, an allow-list of hosts (also checked on every redirect), size caps, resumable
 downloads, retry with backoff, and an optional bandwidth limit so a background download never hogs the link.
 """
+
 from __future__ import annotations
 
 import asyncio
 import os
 import random
 import time
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
+from http import HTTPStatus
 from pathlib import Path
-from typing import Awaitable, Callable, Iterable, Optional, Protocol
+from typing import Any, Protocol, TypeVar
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -25,19 +28,20 @@ from .versioning import Channel
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 MAX_REDIRECTS = 5
 Progress = Callable[[int, int], None]
+T = TypeVar("T")
 
 
 @dataclass
 class FetchedManifest:
     raw: bytes
-    etag: Optional[str] = None
+    etag: str | None = None
 
 
 class ManifestSource(Protocol):
-    async def fetch_manifest(self, channel: Channel, etag: Optional[str] = None) -> Optional[FetchedManifest]:
+    async def fetch_manifest(self, channel: Channel, etag: str | None = None) -> FetchedManifest | None:
         """The signed channel file, or None when ``etag`` says it has not changed."""
 
-    async def download(self, artifact: Artifact, dest: Path, progress: Optional[Progress] = None) -> Path:
+    async def download(self, artifact: Artifact, dest: Path, progress: Progress | None = None) -> Path:
         """Download ``artifact`` to ``dest`` (final path). Integrity is checked by the caller."""
 
 
@@ -47,8 +51,8 @@ class HttpSource:
         base_url: str,
         *,
         allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_HOSTS,
-        client: Optional[httpx.AsyncClient] = None,
-        rate_limit_kbps: Optional[int] = None,
+        client: httpx.AsyncClient | None = None,
+        rate_limit_kbps: int | None = None,
         attempts: int = 4,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         user_agent: str = "pai-updater/1",
@@ -92,35 +96,35 @@ class HttpSource:
             return resp
         raise DownloadError("too many redirects")
 
-    async def _with_retries(self, op: Callable[[], Awaitable]):
-        last: Optional[Exception] = None
+    async def _with_retries(self, op: Callable[[], Awaitable[T]]) -> T:
+        last: Exception | None = None
         for i in range(self.attempts):
             try:
                 return await op()
             except (httpx.TransportError, _Retryable) as exc:
                 last = exc
                 if i + 1 < self.attempts:
-                    delay = min(30.0, 2 ** i) * (0.5 + random.random())
+                    delay = min(30.0, 2**i) * (0.5 + random.random())
                     if isinstance(exc, _Retryable) and exc.retry_after:
                         delay = max(delay, min(exc.retry_after, 120.0))
                     await self._sleep(delay)
         raise DownloadError(f"download failed after {self.attempts} attempts: {last}") from last
 
     # ---- manifest -------------------------------------------------------------------------------
-    async def fetch_manifest(self, channel: Channel, etag: Optional[str] = None) -> Optional[FetchedManifest]:
+    async def fetch_manifest(self, channel: Channel, etag: str | None = None) -> FetchedManifest | None:
         url = f"{self.base_url}/{channel.value}.json"
         headers = {"If-None-Match": etag} if etag else {}
 
-        async def once() -> Optional[FetchedManifest]:
+        async def once() -> FetchedManifest | None:
             resp = await self._get(url, headers)
             try:
-                if resp.status_code == 304:
+                if resp.status_code == HTTPStatus.NOT_MODIFIED:
                     return None
-                if resp.status_code == 404:
+                if resp.status_code == HTTPStatus.NOT_FOUND:
                     raise ManifestError(f"no {channel.value} manifest has been published yet ({url})")
                 if resp.status_code in (429, 500, 502, 503, 504):
                     raise _Retryable(f"HTTP {resp.status_code}", _retry_after(resp))
-                if resp.status_code != 200:
+                if resp.status_code != HTTPStatus.OK:
                     raise DownloadError(f"HTTP {resp.status_code} for {url}")
                 buf = bytearray()
                 async for chunk in resp.aiter_bytes():
@@ -134,8 +138,8 @@ class HttpSource:
         return await self._with_retries(once)
 
     # ---- artifacts ------------------------------------------------------------------------------
-    async def download(self, artifact: Artifact, dest: Path, progress: Optional[Progress] = None) -> Path:
-        self.check_url(artifact.url)                                  # fail before touching the disk
+    async def download(self, artifact: Artifact, dest: Path, progress: Progress | None = None) -> Path:
+        self.check_url(artifact.url)  # fail before touching the disk
         dest = Path(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
         part = dest.with_name(dest.name + ".part")
@@ -151,17 +155,17 @@ class HttpSource:
             try:
                 if resp.status_code in (429, 500, 502, 503, 504):
                     raise _Retryable(f"HTTP {resp.status_code}", _retry_after(resp))
-                if resp.status_code == 416 and have == expected:
+                if resp.status_code == HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE and have == expected:
                     return
-                if resp.status_code == 200:
-                    have = 0                                   # server ignored Range: start over
-                elif resp.status_code != 206:
+                if resp.status_code == HTTPStatus.OK:
+                    have = 0  # server ignored Range: start over
+                elif resp.status_code != HTTPStatus.PARTIAL_CONTENT:
                     raise DownloadError(f"HTTP {resp.status_code} for {artifact.url}")
                 started, written = time.monotonic(), 0
                 with open(part, "ab" if have else "wb") as fh:
                     async for chunk in resp.aiter_bytes(64 * 1024):
                         have += len(chunk)
-                        if have > expected:                    # never trust Content-Length: the SIGNED size is the cap
+                        if have > expected:  # never trust Content-Length: the SIGNED size is the cap
                             raise DownloadError("download is larger than the signed size")
                         fh.write(chunk)
                         written += len(chunk)
@@ -184,12 +188,12 @@ class HttpSource:
 
 
 class _Retryable(Exception):
-    def __init__(self, msg: str, retry_after: Optional[float] = None) -> None:
+    def __init__(self, msg: str, retry_after: float | None = None) -> None:
         super().__init__(msg)
         self.retry_after = retry_after
 
 
-def _retry_after(resp: httpx.Response) -> Optional[float]:
+def _retry_after(resp: httpx.Response) -> float | None:
     try:
         return float(resp.headers.get("retry-after", ""))
     except ValueError:
@@ -200,10 +204,14 @@ class CallbackManifestSource(HttpSource):
     """Manifests come from somewhere else (e.g. the PAI backend relays the signed file); artifacts still come from
     their signed URLs. Useful behind a firewall or to spare GitHub one request per device."""
 
-    def __init__(self, fetch: Callable[[Channel, Optional[str]], Awaitable[Optional[FetchedManifest]]],
-                 base_url: str = "https://localhost", **kw) -> None:
+    def __init__(
+        self,
+        fetch: Callable[[Channel, str | None], Awaitable[FetchedManifest | None]],
+        base_url: str = "https://localhost",
+        **kw: Any,
+    ) -> None:
         super().__init__(base_url, **kw)
         self._fetch = fetch
 
-    async def fetch_manifest(self, channel: Channel, etag: Optional[str] = None) -> Optional[FetchedManifest]:
+    async def fetch_manifest(self, channel: Channel, etag: str | None = None) -> FetchedManifest | None:
         return await self._fetch(channel, etag)

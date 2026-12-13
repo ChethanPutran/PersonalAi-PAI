@@ -1,7 +1,5 @@
 import asyncio
 import hashlib
-import json
-import os
 import sys
 import zipfile
 from pathlib import Path
@@ -32,11 +30,11 @@ async def test_stage_does_not_change_what_is_running(tmp_path):
     await inst.activate(r1, None)
     r2, a2, f2 = pkg(tmp_path, "1.1.0")
     await inst.stage(r2, a2, f2)
-    assert await inst.current_version() == "1.0.0"                       # staged, not active
+    assert await inst.current_version() == "1.0.0"  # staged, not active
     assert (inst.slot_path("1.1.0") / "VERSION").read_text() == "1.1.0"
     await inst.activate(r2, "1.0.0")
     assert await inst.current_version() == "1.1.0"
-    assert (inst.current / "VERSION").read_text() == "1.1.0"             # through the symlink
+    assert (inst.current / "VERSION").read_text() == "1.1.0"  # through the symlink
     await inst.rollback("1.0.0", "1.1.0")
     assert await inst.current_version() == "1.0.0"
 
@@ -46,7 +44,7 @@ async def test_required_files_and_bad_formats_leave_no_trace(tmp_path):
     r, a, f = pkg(tmp_path, "1.0.0", {"README": "no entry point here"})
     with pytest.raises(InstallError, match="missing bin/run"):
         await inst.stage(r, a, f)
-    assert not any(inst.slots.iterdir())                                 # no half-installed slot, no .stage-* dir
+    assert not any(inst.slots.iterdir())  # no half-installed slot, no .stage-* dir
     apk = Artifact(platform="android", format="apk", url="https://x/a.apk", sha256="a" * 64, size=1)
     with pytest.raises(InstallError, match="cannot unpack"):
         await inst.stage(r, apk, f)
@@ -58,7 +56,7 @@ async def test_reinstalling_the_active_version_is_refused_but_a_staged_one_is_re
     inst = SlotInstaller(tmp_path / "root", "app")
     r, a, f = pkg(tmp_path, "1.0.0")
     await inst.stage(r, a, f)
-    await inst.stage(r, a, f)                                            # staged twice: fine
+    await inst.stage(r, a, f)  # staged twice: fine
     await inst.activate(r, None)
     with pytest.raises(InstallError, match="already the active"):
         await inst.stage(r, a, f)
@@ -73,7 +71,7 @@ async def test_cleanup_keeps_only_the_listed_versions(tmp_path):
     await inst.activate(r, None)
     await inst.cleanup({"1.2.0", "1.1.0"})
     assert sorted(p.name for p in inst.slots.iterdir()) == ["1.1.0", "1.2.0"]
-    assert inst.base.name == "plugin_browser"                            # ':' never reaches the filesystem
+    assert inst.base.name == "plugin_browser"  # ':' never reaches the filesystem
 
 
 async def test_rollback_to_a_missing_slot_fails_cleanly(tmp_path):
@@ -94,6 +92,7 @@ def make_wheel(path: Path, name="pkgdemo", version="1.0.0", body="X = 1\n"):
 
 async def venv_or_skip(tmp_path):
     from pai_update.installers.base import run_command
+
     rc, out = await run_command([sys.executable, "-m", "venv", str(tmp_path / "probe")], timeout=120)
     if rc != 0:
         pytest.skip(f"cannot create a virtualenv here: {out[-200:]}")
@@ -104,15 +103,17 @@ async def test_venv_installer_installs_a_wheel_into_a_private_environment(tmp_pa
     wheel = tmp_path / "pkgdemo-1.0.0-py3-none-any.whl"
     make_wheel(wheel)
     blob = wheel.read_bytes()
-    art = Artifact(platform="any", format="wheel", url="https://x/p.whl", sha256=hashlib.sha256(blob).hexdigest(),
-                   size=len(blob))
+    art = Artifact(
+        platform="any", format="wheel", url="https://x/p.whl", sha256=hashlib.sha256(blob).hexdigest(), size=len(blob)
+    )
     rel = release("backend", "1.0.0", blob, artifact=art)
     inst = VenvInstaller(tmp_path / "root", "backend", package="pkgdemo", pip_args=["--no-index"])
     await inst.stage(rel, art, wheel)
     await inst.activate(rel, None)
     py = inst.current / "venv" / "bin" / "python"
-    out = await asyncio.create_subprocess_exec(str(py), "-c", "import pkgdemo; print(pkgdemo.X)",
-                                               stdout=asyncio.subprocess.PIPE)
+    out = await asyncio.create_subprocess_exec(
+        str(py), "-c", "import pkgdemo; print(pkgdemo.X)", stdout=asyncio.subprocess.PIPE
+    )
     assert (await out.communicate())[0].strip() == b"1"
 
 
@@ -121,11 +122,17 @@ async def test_a_failing_smoke_test_stops_the_install_before_anything_switches(t
     wheel = tmp_path / "pkgdemo-1.0.0-py3-none-any.whl"
     make_wheel(wheel)
     blob = wheel.read_bytes()
-    art = Artifact(platform="any", format="wheel", url="https://x/p.whl", sha256=hashlib.sha256(blob).hexdigest(),
-                   size=len(blob))
+    art = Artifact(
+        platform="any", format="wheel", url="https://x/p.whl", sha256=hashlib.sha256(blob).hexdigest(), size=len(blob)
+    )
     rel = release("backend", "1.0.0", blob, artifact=art)
-    inst = VenvInstaller(tmp_path / "root", "backend", package="pkgdemo", pip_args=["--no-index"],
-                         smoke=["{python}", "-c", "raise SystemExit(3)"])
+    inst = VenvInstaller(
+        tmp_path / "root",
+        "backend",
+        package="pkgdemo",
+        pip_args=["--no-index"],
+        smoke=["{python}", "-c", "raise SystemExit(3)"],
+    )
     with pytest.raises(InstallError, match="smoke test failed"):
         await inst.stage(rel, art, wheel)
     assert await inst.current_version() is None and not any(inst.slots.iterdir())
@@ -153,9 +160,17 @@ def docker_inst(tmp_path, runner, handler=None, **kw):
     async def nosleep(_):
         return None
 
-    return DockerInstaller(service="pai", image="ghcr.io/o/pai-backend", compose_file=tmp_path / "c.yml",
-                           env_file=tmp_path / "images.env", health_url="https://h/health", runner=runner,
-                           http=client, sleep=nosleep, **kw)
+    return DockerInstaller(
+        service="pai",
+        image="ghcr.io/o/pai-backend",
+        compose_file=tmp_path / "c.yml",
+        env_file=tmp_path / "images.env",
+        health_url="https://h/health",
+        runner=runner,
+        http=client,
+        sleep=nosleep,
+        **kw,
+    )
 
 
 async def test_docker_update_pulls_by_digest_points_the_env_file_and_recreates_the_service(tmp_path):
@@ -168,7 +183,7 @@ async def test_docker_update_pulls_by_digest_points_the_env_file_and_recreates_t
     r2 = release("backend", "1.1.0", b"x", artifact=oci(d2))
     await inst.stage(r2, oci(d2), None)
     await inst.activate(r2, "1.0.0")
-    assert run.calls[0] == ["docker", "pull", f"ghcr.io/o/pai-backend@{d1}"]            # never a mutable tag
+    assert run.calls[0] == ["docker", "pull", f"ghcr.io/o/pai-backend@{d1}"]  # never a mutable tag
     assert (tmp_path / "images.env").read_text() == f"PAI_BACKEND_IMAGE=ghcr.io/o/pai-backend@{d2}\n"
     assert run.calls[-1][:3] == ["docker", "compose", "-f"] and run.calls[-1][-4:] == ["up", "-d", "--no-deps", "pai"]
     assert await inst.current_version() == "1.1.0"
@@ -184,7 +199,8 @@ async def test_docker_failures_are_reported(tmp_path):
         await docker_inst(tmp_path, FakeDocker(fail="pull")).stage(r, oci(d), None)
     with pytest.raises(InstallError, match="oci artifact"):
         await docker_inst(tmp_path, FakeDocker()).stage(
-            r, Artifact(platform="any", format="tar.gz", url="https://x/a", sha256="a" * 64, size=1), None)
+            r, Artifact(platform="any", format="tar.gz", url="https://x/a", sha256="a" * 64, size=1), None
+        )
     inst = docker_inst(tmp_path, FakeDocker(), handler=lambda req: httpx.Response(500), health_timeout=0.05)
     await inst.stage(r, oci(d), None)
     with pytest.raises(HealthCheckFailed):

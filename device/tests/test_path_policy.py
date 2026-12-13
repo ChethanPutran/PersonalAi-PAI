@@ -1,4 +1,5 @@
 """Folder rules enforced on the device: symlinks, '..', prefix siblings, '~', read-only, defaults."""
+
 import os
 import stat
 
@@ -31,7 +32,7 @@ def test_prefix_sibling_is_outside(tmp_path):
 
 
 def test_dotdot_cannot_escape(tmp_path):
-    allowed, sibling = mk(tmp_path)
+    allowed, _ = mk(tmp_path)
     p = PathPolicy(allowed=[str(allowed)])
     assert p.check("files.read", {"path": f"{allowed}/../Androidx/x"}) is not None
     assert p.check("files.read", {"path": f"{allowed}/secret/../a"}) is None
@@ -105,15 +106,16 @@ def test_from_values_ignores_junk():
 
 def test_roots_env_is_semicolon_list_and_applied_to_environment(tmp_path, monkeypatch):
     a, b = tmp_path / "a", tmp_path / "b"
-    a.mkdir(); b.mkdir()
+    a.mkdir()
+    b.mkdir()
     monkeypatch.delenv("PAI_FILES_ROOTS", raising=False)
     p = PathPolicy(allowed=[str(a), str(b)])
     assert p.roots_env() == f"{os.path.realpath(a)};{os.path.realpath(b)}"
     apply_roots_env("files", p)
     assert os.environ["PAI_FILES_ROOTS"] == p.roots_env()
-    apply_roots_env("files", PathPolicy(allowed=[]))             # back to the plugin default
+    apply_roots_env("files", PathPolicy(allowed=[]))  # back to the plugin default
     assert "PAI_FILES_ROOTS" not in os.environ
-    apply_roots_env("camera", p)                                 # other plugins: untouched
+    apply_roots_env("camera", p)  # other plugins: untouched
     assert "PAI_FILES_ROOTS" not in os.environ
 
 
@@ -124,9 +126,12 @@ def test_store_is_atomic_private_and_reloads(tmp_path):
     assert stat.S_IMODE(f.stat().st_mode) == 0o600
     assert not list((tmp_path / "plugin_config").glob(".tmp-*"))
     (tmp_path / "plugin_config" / "bad.json").write_text("{nope")
-    assert PluginConfigStore(tmp_path / "plugin_config").load_all() == {"files": {"allowedPaths": ["/a"], "readOnly": True}}
+    assert PluginConfigStore(tmp_path / "plugin_config").load_all() == {
+        "files": {"allowedPaths": ["/a"], "readOnly": True}
+    }
     s.delete("files")
     assert "files" not in s.load_all()
     import pytest
+
     with pytest.raises(ValueError):
         s.save("../evil", {})

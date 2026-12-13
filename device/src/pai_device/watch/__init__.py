@@ -6,7 +6,8 @@ and/or the end of a log file, evaluated every few seconds-to-minutes; the device
 except for the single matched line of a finish/failure, the small "progress" values the user asked for, and (only when
 the user switched it on for that watch) the redacted last lines of the log when the job fails (``context.py``).
 """
-from .runner import WatchRunner
+
 from .checks import WatchState, evaluate, validate_spec
+from .runner import WatchRunner
 
 __all__ = ["WatchRunner", "WatchState", "evaluate", "validate_spec"]

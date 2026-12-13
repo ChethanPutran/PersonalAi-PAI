@@ -5,6 +5,7 @@ root-equivalent) it can only run images the release key signed for. Activation r
 compose file reads (``image: ${PAI_BACKEND_IMAGE:-pai-backend:local}``) and recreates that one service; rollback writes
 the previous digest back.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -12,8 +13,9 @@ import json
 import os
 import time
 import uuid
+from collections.abc import Awaitable, Callable, Sequence
+from http import HTTPStatus
 from pathlib import Path
-from typing import Awaitable, Callable, Optional, Sequence, Set, Tuple
 
 import httpx
 
@@ -21,12 +23,12 @@ from ..errors import HealthCheckFailed, InstallError
 from ..models import Artifact, ComponentRelease
 from .base import Installer, run_command
 
-Runner = Callable[..., Awaitable[Tuple[int, str]]]
+Runner = Callable[..., Awaitable[tuple[int, str]]]
 
 
 class DockerInstaller(Installer):
     needs_download = False
-    requires_restart = False            # the service is recreated by activate() itself
+    requires_restart = False  # the service is recreated by activate() itself
 
     def __init__(
         self,
@@ -37,12 +39,12 @@ class DockerInstaller(Installer):
         env_file: Path,
         env_var: str = "PAI_BACKEND_IMAGE",
         base_env_files: Sequence[Path] = (),
-        project_name: Optional[str] = None,
-        health_url: Optional[str] = None,
+        project_name: str | None = None,
+        health_url: str | None = None,
         health_timeout: float = 120.0,
         docker: str = "docker",
         runner: Runner = run_command,
-        http: Optional[httpx.AsyncClient] = None,
+        http: httpx.AsyncClient | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self.service, self.image = service, image
@@ -51,7 +53,7 @@ class DockerInstaller(Installer):
         self.meta_file = self.env_file.with_name(self.env_file.name + ".json")
         self.health_url, self.health_timeout = health_url, health_timeout
         self.docker, self._run, self._http, self._sleep = docker, runner, http, sleep
-        self._staged: Optional[Tuple[str, str]] = None
+        self._staged: tuple[str, str] | None = None
 
     # ---- bookkeeping: {"current": {"version","digest"}, "previous": {...}} -----------------------
     def _meta(self) -> dict:
@@ -65,13 +67,13 @@ class DockerInstaller(Installer):
         tmp.write_text(text)
         os.replace(tmp, path)
 
-    async def current_version(self) -> Optional[str]:
+    async def current_version(self) -> str | None:
         return (self._meta().get("current") or {}).get("version")
 
     def _ref(self, digest: str) -> str:
         return f"{self.image}@{digest}"
 
-    async def stage(self, release: ComponentRelease, artifact: Artifact, file: Optional[Path]) -> None:
+    async def stage(self, release: ComponentRelease, artifact: Artifact, file: Path | None) -> None:
         if artifact.format != "oci" or not artifact.digest:
             raise InstallError("docker installer needs an oci artifact with a digest")
         rc, out = await self._run([self.docker, "pull", self._ref(artifact.digest)], timeout=1800)
@@ -79,7 +81,7 @@ class DockerInstaller(Installer):
             raise InstallError(f"docker pull failed: {out[-400:]}")
         self._staged = (release.version, artifact.digest)
 
-    async def activate(self, release: ComponentRelease, previous: Optional[str]) -> None:
+    async def activate(self, release: ComponentRelease, previous: str | None) -> None:
         staged = self._staged
         if not staged or staged[0] != release.version:
             raise InstallError("nothing staged for this version")
@@ -102,11 +104,22 @@ class DockerInstaller(Installer):
         self._write(self.env_file, f"{self.env_var}={self._ref(meta['current']['digest'])}\n")
         self._write(self.meta_file, json.dumps(meta))
         rc, out = await self._run(
-            [self.docker, "compose", "-f", str(self.compose_file),
-             *(["-p", self.project_name] if self.project_name else []),
-             *[a for p in self.base_env_files for a in ("--env-file", str(p))],      # base settings first, then ...
-             "--env-file", str(self.env_file),                                         # ... the image pointer wins
-             "up", "-d", "--no-deps", self.service], timeout=600)
+            [
+                self.docker,
+                "compose",
+                "-f",
+                str(self.compose_file),
+                *(["-p", self.project_name] if self.project_name else []),
+                *[a for p in self.base_env_files for a in ("--env-file", str(p))],  # base settings first, then ...
+                "--env-file",
+                str(self.env_file),  # ... the image pointer wins
+                "up",
+                "-d",
+                "--no-deps",
+                self.service,
+            ],
+            timeout=600,
+        )
         if rc != 0:
             raise InstallError(f"docker compose up failed: {out[-400:]}")
 
@@ -118,7 +131,7 @@ class DockerInstaller(Installer):
         try:
             while time.monotonic() < deadline:
                 try:
-                    if (await client.get(self.health_url)).status_code == 200:
+                    if (await client.get(self.health_url)).status_code == HTTPStatus.OK:
                         return
                 except httpx.HTTPError:
                     pass
@@ -128,5 +141,5 @@ class DockerInstaller(Installer):
                 await client.aclose()
         raise HealthCheckFailed(f"{self.service} did not become healthy within {self.health_timeout:.0f}s")
 
-    async def cleanup(self, keep: Set[str]) -> None:
-        return None                      # old images are left to `docker image prune`; they are the rollback path
+    async def cleanup(self, keep: set[str]) -> None:
+        return None  # old images are left to `docker image prune`; they are the rollback path

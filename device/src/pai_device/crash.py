@@ -6,6 +6,7 @@ When the agent dies from an unexpected error, `record` saves a redacted tracebac
 A report holds the error, the version and the platform, no files and no settings. The redaction here is repeated by the
 server; this copy exists so that nothing readable is left on disk either.
 """
+
 from __future__ import annotations
 
 import json
@@ -15,20 +16,22 @@ import re
 import sys
 import time
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
-KEEP = 5                          # unsent reports kept (a crash loop must not fill the disk)
+KEEP = 5  # unsent reports kept (a crash loop must not fill the disk)
 MAX_TRACEBACK_CHARS = 24_000
 
 _HOME = re.compile(r"(?:/home/[^/\s\"']+|/Users/[^/\s\"']+|[A-Za-z]:\\Users\\[^\\\s\"']+|/root)")
 _JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
 _ENROLL = re.compile(r"pai_enr_[A-Za-z0-9_-]+")
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
-_ASSIGN = re.compile(r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)")
+_ASSIGN = re.compile(
+    r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)"
+)
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 
@@ -44,8 +47,9 @@ def redact(text: str) -> str:
 def _version() -> str:
     try:
         from importlib.metadata import version
+
         return version("pai-device")
-    except Exception:
+    except Exception:  # noqa: BLE001 - metadata lookup failure reads as an unknown version
         return "unknown"
 
 
@@ -53,15 +57,21 @@ def _dir(state_dir: Path) -> Path:
     return Path(state_dir) / "crash"
 
 
-def record(state_dir: Path, exc: BaseException, *, kind: str = "crash") -> Optional[Path]:
+def record(state_dir: Path, exc: BaseException, *, kind: str = "crash") -> Path | None:
     """Save a redacted report of `exc`. Never raises: a crash handler that crashes helps nobody."""
     try:
         tb = redact("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
         if len(tb) > MAX_TRACEBACK_CHARS:
             tb = "[... cut ...]\n" + tb[-MAX_TRACEBACK_CHARS:]
-        report = {"kind": kind, "summary": redact(f"{type(exc).__name__}: {exc}")[:300], "version": _version(),
-                  "python": platform.python_version(), "platform": f"{sys.platform} {platform.machine()}",
-                  "occurred_at": datetime.now(timezone.utc).isoformat(), "traceback": tb}
+        report = {
+            "kind": kind,
+            "summary": redact(f"{type(exc).__name__}: {exc}")[:300],
+            "version": _version(),
+            "python": platform.python_version(),
+            "platform": f"{sys.platform} {platform.machine()}",
+            "occurred_at": datetime.now(UTC).isoformat(),
+            "traceback": tb,
+        }
         folder = _dir(state_dir)
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"{int(time.time() * 1000):015d}.json"
@@ -75,7 +85,7 @@ def record(state_dir: Path, exc: BaseException, *, kind: str = "crash") -> Optio
         return None
 
 
-def pending(state_dir: Path) -> List[Path]:
+def pending(state_dir: Path) -> list[Path]:
     folder = _dir(state_dir)
     return sorted(folder.glob("*.json")) if folder.is_dir() else []
 
@@ -85,15 +95,15 @@ async def upload_pending(api: Any, device_id: str, state_dir: Path) -> int:
     sent = 0
     for path in pending(state_dir):
         try:
-            report: Dict[str, Any] = json.loads(path.read_text())
+            report: dict[str, Any] = json.loads(path.read_text())
         except (OSError, ValueError):
             path.unlink(missing_ok=True)
             continue
         try:
             await api.request_json("POST", f"/devices/{device_id}/crash-report", json=report)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary: an upload failure is logged and retried at the next start
             logger.debug("crash report not uploaded yet: %s", exc)
-            break                                          # offline or refused: try again at the next start
+            break  # offline or refused: try again at the next start
         path.unlink(missing_ok=True)
         sent += 1
     if sent:

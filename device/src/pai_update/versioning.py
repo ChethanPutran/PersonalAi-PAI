@@ -9,15 +9,15 @@ derived from the version itself, so a build cannot claim to be more stable than 
 
 A client on ``stable`` sees only stable releases, ``beta`` sees beta and stable, ``dev`` sees everything.
 """
+
 from __future__ import annotations
 
-from enum import Enum
-from typing import Optional
+from enum import StrEnum
 
 from packaging.version import InvalidVersion, Version
 
 
-class Channel(str, Enum):
+class Channel(StrEnum):
     STABLE = "stable"
     BETA = "beta"
     DEV = "dev"
@@ -27,7 +27,7 @@ class Channel(str, Enum):
         return {"stable": 0, "beta": 1, "dev": 2}[self.value]
 
 
-def parse_version(value: Optional[str]) -> Optional[Version]:
+def parse_version(value: str | None) -> Version | None:
     if not value:
         return None
     try:
@@ -57,6 +57,6 @@ def channel_allows(client: Channel, release: Channel) -> bool:
     return release.rank <= client.rank
 
 
-def is_newer(candidate: Optional[str], current: Optional[str]) -> bool:
+def is_newer(candidate: str | None, current: str | None) -> bool:
     c, cur = parse_version(candidate), parse_version(current)
     return c is not None and cur is not None and c > cur

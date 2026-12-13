@@ -4,6 +4,7 @@ Kept out of __main__.py so it can be imported by both:
   - server/__init__.py  (for the `server` console script)
   - server/__main__.py  (for `python -m server`)
 """
+
 from __future__ import annotations
 
 import argparse
@@ -33,38 +34,35 @@ def _configure_logging(log_dir: Path, verbose_http: bool = False, level: str = "
     for h in list(root.handlers):
         root.removeHandler(h)
 
-    fmt = logging.Formatter(
-        "%(asctime)s %(levelname)s [%(name)s] %(message)s"
-    )
+    fmt = logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s")
 
     console = logging.StreamHandler()
     console.setFormatter(fmt)
     if not verbose_http:
-        console.addFilter(
-            lambda r: not r.name.startswith(_QUIET_IN_TERMINAL)
-        )
+        console.addFilter(lambda r: not r.name.startswith(_QUIET_IN_TERMINAL))
     root.addHandler(console)
 
     try:
         log_dir.mkdir(parents=True, exist_ok=True)
         fh = logging.handlers.RotatingFileHandler(
-            log_dir / "http.log", maxBytes=10 * 1024 * 1024, backupCount=5,
+            log_dir / "http.log",
+            maxBytes=10 * 1024 * 1024,
+            backupCount=5,
         )
         # Everything the console shows (HTTP lines excluded, they have http.log) also goes to agent.log
         # so it survives a restart or a recreated container.
         agent_fh = logging.handlers.RotatingFileHandler(
-            log_dir / "agent.log", maxBytes=10 * 1024 * 1024, backupCount=5,
+            log_dir / "agent.log",
+            maxBytes=10 * 1024 * 1024,
+            backupCount=5,
         )
         agent_fh.setFormatter(fmt)
         agent_fh.addFilter(lambda r: not r.name.startswith(_QUIET_IN_TERMINAL))
         root.addHandler(agent_fh)
-    except OSError as exc:       # an unwritable log dir must not stop the agent: log to the console only
-        logging.getLogger(__name__).warning(
-            "File logging disabled: cannot write %s (%s)", log_dir, exc.strerror or exc)
+    except OSError as exc:  # an unwritable log dir must not stop the agent: log to the console only
+        logging.getLogger(__name__).warning("File logging disabled: cannot write %s (%s)", log_dir, exc.strerror or exc)
         return
-    fh.setFormatter(logging.Formatter(
-        "%(asctime)s %(levelname)s %(message)s"
-    ))
+    fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     for name in _QUIET_IN_TERMINAL:
         lg = logging.getLogger(name)
         lg.setLevel(logging.INFO)
@@ -85,7 +83,8 @@ def _run_once(cfg: DeviceConfig) -> int:
         pass
     except Exception as exc:
         from . import crash
-        crash.record(cfg.state_dir, exc)          # uploaded after the next successful start
+
+        crash.record(cfg.state_dir, exc)  # uploaded after the next successful start
         raise
     finally:
         lock.release()
@@ -117,8 +116,7 @@ def _run_reload() -> int:
         from watchfiles import PythonFilter, watch
     except ImportError:
         print(
-            "watchfiles not installed — run:\n"
-            "  uv add --dev watchfiles",
+            "watchfiles not installed — run:\n  uv add --dev watchfiles",
             file=sys.stderr,
         )
         return 2
@@ -126,14 +124,13 @@ def _run_reload() -> int:
     proc = _spawn_child()
     logger.info(
         "[reload] agent started (pid %d), watching %s",
-        proc.pid, _SRC_DIR,
+        proc.pid,
+        _SRC_DIR,
     )
 
     try:
         for changes in watch(_SRC_DIR, watch_filter=PythonFilter()):
-            changed = sorted({
-                str(Path(p).relative_to(_SRC_DIR)) for _, p in changes
-            })
+            changed = sorted({str(Path(p).relative_to(_SRC_DIR)) for _, p in changes})
             logger.info("[reload] %s — restarting", ", ".join(changed))
             _stop_child(proc)
             proc = _spawn_child()
@@ -148,26 +145,31 @@ def _run_reload() -> int:
 def main() -> int:
     p = argparse.ArgumentParser(prog="server")
     p.add_argument(
-        "--reload", action="store_true",
+        "--reload",
+        action="store_true",
         help="restart the agent when a .py file under src/server/ changes "
-             "(dev only; requires `uv add --dev watchfiles`)",
+        "(dev only; requires `uv add --dev watchfiles`)",
     )
     p.add_argument(
-        "--log-dir", default=None,
+        "--log-dir",
+        default=None,
         help="directory for agent.log and http.log (default: $PAI_HOME/logs, i.e. ~/.pai/logs)",
     )
     p.add_argument(
-        "--config", default=None, metavar="FILE",
+        "--config",
+        default=None,
+        metavar="FILE",
         help="YAML config file (default: $PAI_DEVICE_CONFIG, ./pai-device.yaml, ~/.pai/pai-device.yaml)",
     )
     p.add_argument(
-        "--verbose-http", action="store_true",
+        "--verbose-http",
+        action="store_true",
         help="also print httpx logs to the terminal (default: file only)",
     )
     args = p.parse_args()
 
     if args.config:
-        os.environ[ENV_VAR] = args.config        # the --reload child process reads it from here too
+        os.environ[ENV_VAR] = args.config  # the --reload child process reads it from here too
 
     try:
         cfg = DeviceConfig.load(args.config)
@@ -191,8 +193,15 @@ def main() -> int:
 
     log_dir = Path(args.log_dir) if args.log_dir else (cfg.log_dir or pai_home() / "logs")
     _configure_logging(log_dir, verbose_http=args.verbose_http, level=cfg.log_level)
-    logger.info("Device '%s' (%s), log level %s, heartbeat %gs, plugin sync %gs, logs in %s",
-                cfg.device_name, cfg.device_type, cfg.log_level, cfg.heartbeat_interval, cfg.reconcile_interval, log_dir)
+    logger.info(
+        "Device '%s' (%s), log level %s, heartbeat %gs, plugin sync %gs, logs in %s",
+        cfg.device_name,
+        cfg.device_type,
+        cfg.log_level,
+        cfg.heartbeat_interval,
+        cfg.reconcile_interval,
+        log_dir,
+    )
     if cfg.config_file:
         logger.info("Config file: %s", cfg.config_file)
 

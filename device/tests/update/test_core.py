@@ -8,20 +8,36 @@ from datetime import timedelta
 import pytest
 
 from pai_update import crypto
-from pai_update.errors import (ExpiredError, IntegrityError, ManifestError, NoTrustedKeys, ReplayError,
-                               SignatureError, UnsafeArchiveError)
+from pai_update.errors import (
+    ExpiredError,
+    IntegrityError,
+    ManifestError,
+    NoTrustedKeys,
+    ReplayError,
+    SignatureError,
+    UnsafeArchiveError,
+)
 from pai_update.models import ENVELOPE_FORMAT, Artifact, ComponentRelease, Envelope
 from pai_update.verify import safe_extract_tar, sha256_file, verify_file
 from pai_update.versioning import Channel, channel_allows, is_newer, release_channel
 
-from .helpers import NOW, artifact_for, manifest, new_signer, release, signed, tar_gz, trust_for
+from .helpers import NOW, manifest, new_signer, release, signed, trust_for
 
 
 # ---------------------------------------------------------------- versions and channels
-@pytest.mark.parametrize("v,ch", [
-    ("1.2.0", Channel.STABLE), ("v2.0.0", Channel.STABLE), ("1.2.0.post1", Channel.STABLE),
-    ("1.3.0-beta.1", Channel.BETA), ("1.3.0rc2", Channel.BETA),
-    ("1.3.0-dev.20261204", Channel.DEV), ("1.3.0a1", Channel.DEV), ("1.3.0b1.dev3", Channel.DEV)])
+@pytest.mark.parametrize(
+    "v,ch",
+    [
+        ("1.2.0", Channel.STABLE),
+        ("v2.0.0", Channel.STABLE),
+        ("1.2.0.post1", Channel.STABLE),
+        ("1.3.0-beta.1", Channel.BETA),
+        ("1.3.0rc2", Channel.BETA),
+        ("1.3.0-dev.20261204", Channel.DEV),
+        ("1.3.0a1", Channel.DEV),
+        ("1.3.0b1.dev3", Channel.DEV),
+    ],
+)
 def test_channel_is_derived_from_the_version(v, ch):
     assert release_channel(v) == ch
 
@@ -102,17 +118,19 @@ def test_unknown_signer_and_tampered_payload_are_rejected():
         crypto.verify_manifest(signed(_manifest(), evil), trust_for(good), expected_channel=Channel.STABLE, now=NOW)
     env = Envelope.model_validate_json(signed(_manifest(), good))
     payload = bytearray(base64.b64decode(env.payload))
-    payload[payload.index(b"1.1.0"[0])] ^= 0x01                               # flip one bit of the signed bytes
+    payload[payload.index(b"1.1.0"[0])] ^= 0x01  # flip one bit of the signed bytes
     env.payload = base64.b64encode(bytes(payload)).decode()
     with pytest.raises(SignatureError):
-        crypto.verify_manifest(env.model_dump_json().encode(), trust_for(good), expected_channel=Channel.STABLE, now=NOW)
+        crypto.verify_manifest(
+            env.model_dump_json().encode(), trust_for(good), expected_channel=Channel.STABLE, now=NOW
+        )
 
 
 def test_signature_without_the_domain_prefix_is_not_a_manifest_signature():
     s = new_signer()
     env = Envelope.model_validate_json(signed(_manifest(), s))
     payload = base64.b64decode(env.payload)
-    raw_sig = s._key.sign(payload)                                            # signed WITHOUT DOMAIN
+    raw_sig = s._key.sign(payload)  # signed WITHOUT DOMAIN
     env.signatures[0].sig = base64.b64encode(raw_sig).decode()
     with pytest.raises(SignatureError):
         crypto.verify_manifest(env.model_dump_json().encode(), trust_for(s), expected_channel=Channel.STABLE, now=NOW)
@@ -124,7 +142,7 @@ def test_revoked_key_is_rejected_and_threshold_needs_distinct_keys():
     with pytest.raises(SignatureError):
         store.verify(Envelope.model_validate_json(signed(_manifest(), a)))
     two = crypto.TrustStore({a.key_id: a.public_b64(), b.key_id: b.public_b64()}, threshold=2)
-    with pytest.raises(SignatureError):                                        # same key twice is still one key
+    with pytest.raises(SignatureError):  # same key twice is still one key
         two.verify(Envelope.model_validate_json(signed(_manifest(), a, a)))
     two.verify(Envelope.model_validate_json(signed(_manifest(), a, b)))
 
@@ -139,19 +157,23 @@ def test_channel_confusion_expiry_replay_and_schema():
     s = new_signer()
     trust = trust_for(s)
     beta = manifest(Channel.BETA, [release("app", "1.1.0", b"x")])
-    with pytest.raises(ManifestError, match="expected stable"):                # a beta file served as stable
+    with pytest.raises(ManifestError, match="expected stable"):  # a beta file served as stable
         crypto.verify_manifest(signed(beta, s), trust, expected_channel=Channel.STABLE, now=NOW)
     with pytest.raises(ExpiredError):
-        crypto.verify_manifest(signed(_manifest(), s), trust, expected_channel=Channel.STABLE,
-                               now=NOW + timedelta(days=31))
+        crypto.verify_manifest(
+            signed(_manifest(), s), trust, expected_channel=Channel.STABLE, now=NOW + timedelta(days=31)
+        )
     with pytest.raises(ReplayError):
-        crypto.verify_manifest(signed(_manifest(sequence=5), s), trust, expected_channel=Channel.STABLE, now=NOW,
-                               last_sequence=6)
-    crypto.verify_manifest(signed(_manifest(sequence=6), s), trust, expected_channel=Channel.STABLE, now=NOW,
-                           last_sequence=6)                                   # the same manifest again is fine
+        crypto.verify_manifest(
+            signed(_manifest(sequence=5), s), trust, expected_channel=Channel.STABLE, now=NOW, last_sequence=6
+        )
+    crypto.verify_manifest(
+        signed(_manifest(sequence=6), s), trust, expected_channel=Channel.STABLE, now=NOW, last_sequence=6
+    )  # the same manifest again is fine
     m = _manifest()
     env = crypto.make_envelope(m, [s])
     import json
+
     head = json.loads(base64.b64decode(env.payload))
     head["schema_version"] = 99
     raw = json.dumps(head, sort_keys=True, separators=(",", ":")).encode()
@@ -166,8 +188,9 @@ def test_garbage_and_oversize_input():
         with pytest.raises(ManifestError):
             crypto.verify_manifest(raw, trust_for(s), expected_channel=Channel.STABLE, now=NOW)
     with pytest.raises(ManifestError, match="too large"):
-        crypto.verify_manifest(b"x" * (crypto.MAX_ENVELOPE_BYTES + 1), trust_for(s),
-                               expected_channel=Channel.STABLE, now=NOW)
+        crypto.verify_manifest(
+            b"x" * (crypto.MAX_ENVELOPE_BYTES + 1), trust_for(s), expected_channel=Channel.STABLE, now=NOW
+        )
 
 
 def test_signing_key_round_trip_and_keygen():
@@ -230,7 +253,7 @@ def test_symlinks_that_escape_and_writes_through_them_are_refused(tmp_path):
     with pytest.raises(UnsafeArchiveError, match="absolute"):
         safe_extract_tar(_tar(tmp_path, [(abs_link, None)]), tmp_path / "o2")
     inner = tarfile.TarInfo("d")
-    inner.type, inner.linkname = tarfile.SYMTYPE, "sub"                          # inside: fine
+    inner.type, inner.linkname = tarfile.SYMTYPE, "sub"  # inside: fine
     safe_extract_tar(_tar(tmp_path, [(inner, None)]), tmp_path / "o3")
 
 

@@ -13,6 +13,7 @@ new version cannot stay up.
 
 Run it as the service's ExecStart (systemd ``Restart=always`` then also covers the launcher itself).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -23,22 +24,28 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
-from typing import List, Optional, Sequence
+from types import FrameType
 
 from .installers.slot import SlotInstaller
 from .manager import EX_RESTART, LAUNCHER_ENV, UpdateManager
+from .models import Artifact
 from .settings import UpdateSettings
+from .source import FetchedManifest, Progress
 from .state import StateStore
+from .versioning import Channel
 
 logger = logging.getLogger("pai_update.launcher")
 
 
 class _NoSource:
-    async def fetch_manifest(self, channel, etag=None):          # the launcher never goes online
+    async def fetch_manifest(
+        self, channel: Channel, etag: str | None = None
+    ) -> FetchedManifest | None:  # the launcher never goes online
         raise RuntimeError("the launcher does not fetch manifests")
 
-    async def download(self, artifact, dest, progress=None):
+    async def download(self, artifact: Artifact, dest: Path, progress: Progress | None = None) -> Path:
         raise RuntimeError("the launcher does not download")
 
 
@@ -50,7 +57,7 @@ class Launcher:
         component_id: str,
         command: Sequence[str],
         state_path: Path,
-        settings: Optional[UpdateSettings] = None,
+        settings: UpdateSettings | None = None,
         stable_seconds: float = 60.0,
         backoff: Sequence[float] = (1, 2, 5, 10, 30),
     ) -> None:
@@ -58,28 +65,33 @@ class Launcher:
         self.state_path = Path(state_path)
         self.settings = settings or UpdateSettings()
         self.stable_seconds, self.backoff = stable_seconds, list(backoff)
-        self._child: Optional[subprocess.Popen] = None
+        self._child: subprocess.Popen | None = None
         self._stopping = False
 
     # -- recovery -----------------------------------------------------------------------------------
-    def recover(self) -> List[str]:
+    def recover(self) -> list[str]:
         """Count this boot of a pending update and roll back if it exceeded its attempts. -> rolled-back components."""
         mgr = UpdateManager(
-            settings=self.settings, state=StateStore(self.state_path), source=_NoSource(),   # type: ignore[arg-type]
-            installers={self.component_id: self.installer}, platform="any", arch="any",
-            staging_dir=self.state_path.parent / "staging")
-        os.environ.pop(LAUNCHER_ENV, None)                    # THIS process counts the boot (the child must not)
+            settings=self.settings,
+            state=StateStore(self.state_path),
+            source=_NoSource(),  # type: ignore[arg-type]
+            installers={self.component_id: self.installer},
+            platform="any",
+            arch="any",
+            staging_dir=self.state_path.parent / "staging",
+        )
+        os.environ.pop(LAUNCHER_ENV, None)  # THIS process counts the boot (the child must not)
         report = asyncio.run(mgr.startup())
         return report.rolled_back
 
-    def resolve(self) -> List[str]:
+    def resolve(self) -> list[str]:
         cur = self.installer.current_path()
         if cur is None:
             raise SystemExit(f"{self.component_id}: nothing is installed at {self.installer.current}")
         return [a.replace("{current}", str(cur)) for a in self.command]
 
     # -- main loop ----------------------------------------------------------------------------------
-    def _on_signal(self, signum: int, _frame) -> None:
+    def _on_signal(self, signum: int, _frame: FrameType | None) -> None:
         self._stopping = True
         if self._child and self._child.poll() is None:
             self._child.send_signal(signum)
@@ -107,8 +119,13 @@ class Launcher:
                     return 0
                 streak = 1 if time.monotonic() - started >= self.stable_seconds else streak + 1
                 delay = self.backoff[min(streak - 1, len(self.backoff) - 1)]
-                logger.error("%s exited with %s after %.1fs; restarting in %.0fs", self.component_id, code,
-                             time.monotonic() - started, delay)
+                logger.error(
+                    "%s exited with %s after %.1fs; restarting in %.0fs",
+                    self.component_id,
+                    code,
+                    time.monotonic() - started,
+                    delay,
+                )
                 end = time.monotonic() + delay
                 while not self._stopping and time.monotonic() < end:
                     time.sleep(0.1)
@@ -118,7 +135,7 @@ class Launcher:
                 signal.signal(s, h)
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="pai-update-launcher", description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", required=True, type=Path, help="install root holding <component>/slots and /current")
     ap.add_argument("--component", required=True)
@@ -133,9 +150,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ap.error("give the command to run after --")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
     settings = UpdateSettings(max_boot_attempts=a.max_boot_attempts, confirm_timeout_seconds=a.confirm_timeout)
-    return Launcher(installer=SlotInstaller(a.root, a.component), component_id=a.component, command=cmd,
-                    state_path=a.state or a.root / "update-state.json", settings=settings,
-                    stable_seconds=a.stable_seconds).run()
+    return Launcher(
+        installer=SlotInstaller(a.root, a.component),
+        component_id=a.component,
+        command=cmd,
+        state_path=a.state or a.root / "update-state.json",
+        settings=settings,
+        stable_seconds=a.stable_seconds,
+    ).run()
 
 
 if __name__ == "__main__":

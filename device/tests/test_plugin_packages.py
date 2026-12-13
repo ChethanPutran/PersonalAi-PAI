@@ -1,4 +1,5 @@
 """The backend ships a plugin as <platform>/<files> in a .tar.gz; the device must unpack it, safely."""
+
 import io
 import tarfile
 from pathlib import Path
@@ -26,8 +27,9 @@ def make_pkg(path: Path, files: dict, extra=None) -> Path:
 def mgr(tmp_path, monkeypatch):
     m = DevicePluginManager(tmp_path / "plugins")
 
-    async def no_start(self, plugin_id):        # loading a real .so is not what these tests are about
+    async def no_start(self, plugin_id):  # loading a real .so is not what these tests are about
         return None
+
     monkeypatch.setattr(DevicePluginManager, "start", no_start)
     return m
 
@@ -37,7 +39,7 @@ async def test_a_package_is_unpacked_and_the_manifests_artifact_is_used(mgr, tmp
     pkg = make_pkg(tmp_path / "dl" / "files-1.0.0.tar.gz", {"linux/libx.so": b"\x7fELF-real", "linux/data.bin": b"d"})
     plugin = await mgr.install("files", "1.0.0", MANIFEST, pkg, "abc")
     assert plugin.artifact == mgr.plugin_root / "files" / "1.0.0" / "linux" / "libx.so"
-    assert plugin.artifact.read_bytes() == b"\x7fELF-real"            # the library, not the gzip archive
+    assert plugin.artifact.read_bytes() == b"\x7fELF-real"  # the library, not the gzip archive
     assert (plugin.dir / "linux" / "data.bin").exists() and not pkg.exists()
     assert (plugin.dir / "manifest.json").exists() and (plugin.dir / "sha256.txt").read_text() == "abc"
 

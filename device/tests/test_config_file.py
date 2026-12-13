@@ -1,7 +1,6 @@
 """The device config file: precedence, validation, and the remote-access starting values."""
+
 import logging
-import os
-import stat
 
 import pytest
 
@@ -9,17 +8,31 @@ from pai_device.agent.agent import DeviceAgent
 from pai_device.config import DeviceConfig
 from pai_device.config_file import ConfigFileError, find_config_file, load_config_file
 
-ENV_KEYS = ("PAI_BACKEND_URL", "PAI_SERVER_EMAIL", "PAI_USERNAME", "PAI_SERVER_PASSWORD", "PAI_DEVICE_NAME",
-            "PAI_DEVICE_TYPE", "PAI_HOME", "PAI_STATE_DIR", "PAI_PLUGIN_DIR", "PAI_LOG_DIR", "PAI_DEVICE_CONFIG",
-            "PAI_REMOTE_INSTALL", "PAI_REMOTE_INVOKE", "PAI_LOG_LEVEL", "PAI_HEARTBEAT_INTERVAL")
+ENV_KEYS = (
+    "PAI_BACKEND_URL",
+    "PAI_SERVER_EMAIL",
+    "PAI_USERNAME",
+    "PAI_SERVER_PASSWORD",
+    "PAI_DEVICE_NAME",
+    "PAI_DEVICE_TYPE",
+    "PAI_HOME",
+    "PAI_STATE_DIR",
+    "PAI_PLUGIN_DIR",
+    "PAI_LOG_DIR",
+    "PAI_DEVICE_CONFIG",
+    "PAI_REMOTE_INSTALL",
+    "PAI_REMOTE_INVOKE",
+    "PAI_LOG_LEVEL",
+    "PAI_HEARTBEAT_INTERVAL",
+)
 
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch, tmp_path):
     for k in ENV_KEYS:
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.chdir(tmp_path)                           # no stray ./pai-device.yaml
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))    # no stray ~/.pai/pai-device.yaml
+    monkeypatch.chdir(tmp_path)  # no stray ./pai-device.yaml
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))  # no stray ~/.pai/pai-device.yaml
 
 
 def write(path, text):
@@ -58,7 +71,7 @@ def test_environment_beats_the_file(tmp_path, monkeypatch):
     monkeypatch.setenv("PAI_STATE_DIR", "/elsewhere")
     cfg = DeviceConfig.load(write(tmp_path / "c.yaml", FULL))
     assert (cfg.backend_url, cfg.password, cfg.device_name) == ("http://env:1", "from-env", "env-name")
-    assert (cfg.remote_access_install, cfg.remote_access_invoke) == (False, True)     # env flips both
+    assert (cfg.remote_access_install, cfg.remote_access_invoke) == (False, True)  # env flips both
     assert str(cfg.state_dir) == "/elsewhere" and str(cfg.plugin_dir) == "/data/pai/plugins"
 
 
@@ -66,9 +79,9 @@ def test_no_file_means_env_only_and_fail_closed_defaults(monkeypatch):
     monkeypatch.setenv("PAI_BACKEND_URL", "http://x")
     monkeypatch.setenv("PAI_SERVER_EMAIL", "a@b.c")
     monkeypatch.setenv("PAI_SERVER_PASSWORD", "pw")
-    cfg = DeviceConfig.from_env()                         # the old entry point still works
+    cfg = DeviceConfig.from_env()  # the old entry point still works
     assert cfg.config_file is None
-    assert (cfg.remote_access_install, cfg.remote_access_invoke) == (None, None)     # unset: follow the owner
+    assert (cfg.remote_access_install, cfg.remote_access_invoke) == (None, None)  # unset: follow the owner
     assert (cfg.heartbeat_interval, cfg.progress_keepalive_seconds) == (20.0, 20.0)
 
 
@@ -81,17 +94,25 @@ def test_missing_required_values_say_where_to_set_them(tmp_path):
 
 
 def test_the_agent_never_trusts_the_file_before_the_backend_has_reported(tmp_path):
-    base = dict(backend_url="http://x", email="e", password="p", device_name="d",
-                state_dir=tmp_path / "s", plugin_dir=tmp_path / "p")
+    base = dict(
+        backend_url="http://x",
+        email="e",
+        password="p",
+        device_name="d",
+        state_dir=tmp_path / "s",
+        plugin_dir=tmp_path / "p",
+    )
     for cfg in (DeviceConfig(**base), DeviceConfig(**base, remote_access_install=True, remote_access_invoke=True)):
-        assert DeviceAgent(cfg).remote_access == {"install": False, "invoke": False}     # fail closed until told
+        assert DeviceAgent(cfg).remote_access == {"install": False, "invoke": False}  # fail closed until told
 
 
 def test_a_typo_or_bad_value_is_an_error_naming_the_key(tmp_path):
-    for text, needle in (("remote_acces: {install: true}\n", "remote_acces"),
-                         ("remote_access: {instal: true}\n", "remote_access.instal"),
-                         ("timing: {heartbeat_interval: -1}\n", "timing.heartbeat_interval"),
-                         ("remote_access: {install: maybe}\n", "remote_access.install")):
+    for text, needle in (
+        ("remote_acces: {install: true}\n", "remote_acces"),
+        ("remote_access: {instal: true}\n", "remote_access.instal"),
+        ("timing: {heartbeat_interval: -1}\n", "timing.heartbeat_interval"),
+        ("remote_access: {install: maybe}\n", "remote_access.install"),
+    ):
         with pytest.raises(ConfigFileError) as err:
             load_config_file(__import__("pathlib").Path(write(tmp_path / "bad.yaml", text)))
         assert needle in str(err.value)
@@ -112,14 +133,14 @@ def test_lookup_order_and_a_requested_file_must_exist(tmp_path, monkeypatch):
     home_file.parent.mkdir(parents=True)
     home_file.write_text("")
     assert find_config_file() == home_file
-    (tmp_path / "pai-device.yaml").write_text("")                                  # ./ beats ~/.pai
+    (tmp_path / "pai-device.yaml").write_text("")  # ./ beats ~/.pai
     assert find_config_file() == tmp_path / "pai-device.yaml"
-    (tmp_path / "pai-device.local.yaml").write_text("")                            # the personal, git-ignored file wins
+    (tmp_path / "pai-device.local.yaml").write_text("")  # the personal, git-ignored file wins
     assert find_config_file() == tmp_path / "pai-device.local.yaml"
     (tmp_path / "pai-device.local.yaml").unlink()
-    monkeypatch.setenv("PAI_DEVICE_CONFIG", str(home_file))                       # env beats ./
+    monkeypatch.setenv("PAI_DEVICE_CONFIG", str(home_file))  # env beats ./
     assert find_config_file() == home_file
-    assert find_config_file(str(tmp_path / "pai-device.yaml")) == tmp_path / "pai-device.yaml"   # argument beats env
+    assert find_config_file(str(tmp_path / "pai-device.yaml")) == tmp_path / "pai-device.yaml"  # argument beats env
     with pytest.raises(ConfigFileError, match="not found"):
         find_config_file(str(tmp_path / "missing.yaml"))
 
@@ -143,7 +164,7 @@ def test_the_shipped_default_file_is_valid_and_fail_closed():
     if shipped.read_text().count("password:") and "password: null" not in shipped.read_text():
         pytest.skip("this checkout has personal settings in pai-device.yaml (use pai-device.local.yaml for those)")
     f = load_config_file(shipped)
-    assert f.remote_access.install is None and f.remote_access.invoke is None     # follow the owner by default
+    assert f.remote_access.install is None and f.remote_access.invoke is None  # follow the owner by default
     assert f.backend.url == "http://localhost:8000" and f.account.password is None
 
 
@@ -153,7 +174,7 @@ def test_log_level_from_file_and_environment(tmp_path, monkeypatch):
     assert DeviceConfig.load(write(tmp_path / "b.yaml", base + "logging: {level: debug}\n")).log_level == "DEBUG"
     monkeypatch.setenv("PAI_LOG_LEVEL", "warning")
     assert DeviceConfig.load(write(tmp_path / "b.yaml", base + "logging: {level: debug}\n")).log_level == "WARNING"
-    monkeypatch.setenv("PAI_LOG_LEVEL", "LOUD")                  # a bad value is ignored, not fatal
+    monkeypatch.setenv("PAI_LOG_LEVEL", "LOUD")  # a bad value is ignored, not fatal
     assert DeviceConfig.load(write(tmp_path / "b.yaml", base)).log_level == "INFO"
     with pytest.raises(ConfigFileError):
         DeviceConfig.load(write(tmp_path / "c.yaml", base + "logging: {level: loud}\n"))
@@ -161,5 +182,7 @@ def test_log_level_from_file_and_environment(tmp_path, monkeypatch):
 
 def test_timings_do_not_come_from_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("PAI_HEARTBEAT_INTERVAL", "1")
-    cfg = DeviceConfig.load(write(tmp_path / "a.yaml", 'backend: {url: "http://b:1"}\naccount: {email: "a@b.c", password: "x"}\n'))
+    cfg = DeviceConfig.load(
+        write(tmp_path / "a.yaml", 'backend: {url: "http://b:1"}\naccount: {email: "a@b.c", password: "x"}\n')
+    )
     assert cfg.heartbeat_interval == 20.0

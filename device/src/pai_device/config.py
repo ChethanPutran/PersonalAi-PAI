@@ -1,12 +1,13 @@
 """Device agent configuration + wire models."""
+
 from __future__ import annotations
 
 import os
-import platform as _platform 
+import platform as _platform
 import socket
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -27,10 +28,11 @@ def pai_home() -> Path:
         return Path(env).expanduser()
     try:
         return Path.home() / ".pai"
-    except RuntimeError as exc:                       # no HOME and no passwd entry
+    except RuntimeError as exc:  # no HOME and no passwd entry
         raise StorageNotWritable(
             "Cannot work out a home directory for this user. Set PAI_HOME to a writable "
-            "directory (for Docker: -e PAI_HOME=/data -v pai-device:/data).") from exc
+            "directory (for Docker: -e PAI_HOME=/data -v pai-device:/data)."
+        ) from exc
 
 
 def ensure_writable_dir(path: Path, what: str) -> Path:
@@ -47,33 +49,38 @@ def ensure_writable_dir(path: Path, what: str) -> Path:
             "  Docker: a named volume created by an older image is owned by root. Remove it once "
             "(docker volume rm pai-device) and run again,\n"
             "          or run as your own user with a folder you own: "
-            "--user \"$(id -u):$(id -g)\" -e PAI_HOME=/data -v \"$HOME/.pai-device:/data\".\n"
+            '--user "$(id -u):$(id -g)" -e PAI_HOME=/data -v "$HOME/.pai-device:/data".\n'
             "  Otherwise: make the directory writable (chown/chmod), or point PAI_HOME / "
-            "PAI_STATE_DIR / PAI_PLUGIN_DIR at one that is.") from exc
+            "PAI_STATE_DIR / PAI_PLUGIN_DIR at one that is."
+        ) from exc
     return path
 
 
 def _default_arch() -> str:
     m = _platform.machine().lower()
     return {
-        "x86_64": "x86_64", "amd64": "x86_64",
-        "aarch64": "arm64", "arm64": "arm64",
+        "x86_64": "x86_64",
+        "amd64": "x86_64",
+        "aarch64": "arm64",
+        "arm64": "arm64",
     }.get(m, m or "unknown")
 
 
 def _default_platform() -> str:
     s = _platform.system().lower()
     return {
-        "linux": "linux", "darwin": "macos", "windows": "windows",
+        "linux": "linux",
+        "darwin": "macos",
+        "windows": "windows",
     }.get(s, "unknown")
 
 
 @dataclass
 class DeviceConfig:
-    backend_url: str                                   # e.g. "http://localhost:8000"
-    email: Optional[str]                               # backend user email (None with an enrollment token)
-    password: Optional[str]                            # backend user password (None with an enrollment token)
-    device_name: str                                   # e.g. "worker-01"
+    backend_url: str  # e.g. "http://localhost:8000"
+    email: str | None  # backend user email (None with an enrollment token)
+    password: str | None  # backend user password (None with an enrollment token)
+    device_name: str  # e.g. "worker-01"
     device_type: str = "server"
     platform: str = field(default_factory=_default_platform)
     architecture: str = field(default_factory=_default_arch)
@@ -82,34 +89,32 @@ class DeviceConfig:
     app_version: str = "1.0.0"
     runtime_version: str = "1.0.0"
 
-    state_dir: Path = field(
-        default_factory=lambda: Path(os.environ.get("PAI_STATE_DIR") or pai_home() / "state")
-    )
-    plugin_dir: Path = field(
-        default_factory=lambda: Path(os.environ.get("PAI_PLUGIN_DIR") or pai_home() / "plugins")
-    )
+    state_dir: Path = field(default_factory=lambda: Path(os.environ.get("PAI_STATE_DIR") or pai_home() / "state"))
+    plugin_dir: Path = field(default_factory=lambda: Path(os.environ.get("PAI_PLUGIN_DIR") or pai_home() / "plugins"))
 
-    log_dir: Optional[Path] = None                     # None: <pai home>/logs
-    log_level: str = "INFO"                            # DEBUG | INFO | WARNING | ERROR
+    log_dir: Path | None = None  # None: <pai home>/logs
+    log_level: str = "INFO"  # DEBUG | INFO | WARNING | ERROR
 
     heartbeat_interval: float = 20.0
     reconcile_interval: float = 60.0
     reconnect_min: float = 1.0
     reconnect_max: float = 60.0
-    index_interval_minutes: float = 30.0               # document re-index period (only when the Files plugin has "Index documents" on)
-    progress_keepalive_seconds: float = 20.0           # "still installing" frames; under the backend's 120 s stall limit
+    index_interval_minutes: float = (
+        30.0  # document re-index period (only when the Files plugin has "Index documents" on)
+    )
+    progress_keepalive_seconds: float = 20.0  # "still installing" frames; under the backend's 120 s stall limit
 
     # Remote access from the config file / environment: True or False = apply that to the backend when the agent
     # starts; None = follow the owner's setting. The device refuses remote requests until the backend has
     # reported that setting (fail closed), whatever these say.
-    remote_access_install: Optional[bool] = None
-    remote_access_invoke: Optional[bool] = None
+    remote_access_install: bool | None = None
+    remote_access_invoke: bool | None = None
 
-    config_file: Optional[Path] = None                 # the file these settings came from, if any
+    config_file: Path | None = None  # the file these settings came from, if any
 
     # PAI-managed container: a single-use enrollment token (PAI_ENROLL_TOKEN) replaces email + password. The agent
     # trades it for a device-scoped token kept in <state_dir>/device_token, so the owner's password never reaches it.
-    enroll_token: Optional[str] = None
+    enroll_token: str | None = None
 
     @property
     def api_base(self) -> str:
@@ -122,12 +127,12 @@ class DeviceConfig:
         return u + "/api/v1"
 
     @classmethod
-    def from_env(cls, config_file: Optional[str] = None) -> "DeviceConfig":
+    def from_env(cls, config_file: str | None = None) -> DeviceConfig:
         """Kept for callers that predate the config file: same as :meth:`load`."""
         return cls.load(config_file)
 
     @classmethod
-    def load(cls, config_file: Optional[str] = None) -> "DeviceConfig":
+    def load(cls, config_file: str | None = None) -> DeviceConfig:
         """Environment variable > config file (``pai-device.yaml``, see :mod:`pai_device.config_file`) > default.
 
         Raises ``RuntimeError`` (``ConfigFileError`` for a bad file) with a message that says what to set."""
@@ -142,17 +147,22 @@ class DeviceConfig:
 
         enroll_token = (env.get("PAI_ENROLL_TOKEN") or "").strip() or None
         home_for_token = env.get("PAI_HOME") or f.paths.home
-        state_for_token = Path(env.get("PAI_STATE_DIR") or f.paths.state_dir or
-                               (Path(home_for_token).expanduser() if home_for_token else pai_home()) / "state")
-        has_device_token = (state_for_token / "device_token").is_file()   # a restart after a successful enrollment
+        state_for_token = Path(
+            env.get("PAI_STATE_DIR")
+            or f.paths.state_dir
+            or (Path(home_for_token).expanduser() if home_for_token else pai_home()) / "state"
+        )
+        has_device_token = (state_for_token / "device_token").is_file()  # a restart after a successful enrollment
         by_credential = bool(enroll_token or has_device_token) and not (email and password)
 
         missing = [
-            name for name, val in (
+            name
+            for name, val in (
                 ("backend URL (PAI_BACKEND_URL or backend.url)", backend),
                 ("account email (PAI_SERVER_EMAIL or account.email)", email or by_credential),
                 ("account password (PAI_SERVER_PASSWORD or account.password)", password or by_credential),
-            ) if not val
+            )
+            if not val
         ]
         if missing:
             where = f" (config file: {path})" if path else " (no config file found)"
@@ -161,7 +171,7 @@ class DeviceConfig:
         home_setting = env.get("PAI_HOME") or f.paths.home
         home = Path(home_setting).expanduser() if home_setting else pai_home()
 
-        def folder(env_name: str, file_value: Optional[str], default: str) -> Path:
+        def folder(env_name: str, file_value: str | None, default: str) -> Path:
             chosen = env.get(env_name) or file_value
             return Path(chosen).expanduser() if chosen else home / default
 
@@ -188,13 +198,13 @@ class DeviceConfig:
         )
 
 
-def _level(env_value: Optional[str], file_value: str) -> str:
+def _level(env_value: str | None, file_value: str) -> str:
     """The log level: $PAI_LOG_LEVEL if it names one, else the file's. A bad env value is ignored, not fatal."""
     v = (env_value or "").strip().upper()
     return v if v in ("DEBUG", "INFO", "WARNING", "ERROR") else file_value
 
 
-def _flag(env_value: Optional[str], file_value: Optional[bool]) -> Optional[bool]:
+def _flag(env_value: str | None, file_value: bool | None) -> bool | None:
     """A true/false/unset setting: the environment variable (1/true/yes/on or 0/false/no/off) wins over the
     file; unset everywhere stays None."""
     if env_value is None or not env_value.strip():
@@ -206,23 +216,24 @@ def _flag(env_value: Optional[str], file_value: Optional[bool]) -> Optional[bool
 # Wire models — mirror the backend's pydantic schemas
 # ---------------------------------------------------------------------------
 
+
 class DeviceRegistrationInfo(BaseModel):
     name: str
     device_type: str = "unknown"
     app_version: str = "1.0.0"
     runtime_version: str = "1.0.0"
-    platform: Optional[str] = None
-    platform_version: Optional[str] = None
-    os_version: Optional[str] = None
-    architecture: Optional[str] = None
-    hostname: Optional[str] = None
-    capabilities: List[Dict[str, Any]] = []
-    metadata: Dict[str, Any] = {}
+    platform: str | None = None
+    platform_version: str | None = None
+    os_version: str | None = None
+    architecture: str | None = None
+    hostname: str | None = None
+    capabilities: list[dict[str, Any]] = []
+    metadata: dict[str, Any] = {}
 
 
 class RegisterRequest(BaseModel):
     device: DeviceRegistrationInfo
-    device_id: Optional[str] = None
+    device_id: str | None = None
 
 
 class LoginRequest(BaseModel):
@@ -242,18 +253,18 @@ class InstallReport(BaseModel):
     device_id: str
     version: str
     success: bool
-    artifact_sha256: Optional[str] = None
-    error: Optional[str] = None
+    artifact_sha256: str | None = None
+    error: str | None = None
 
 
 class UninstallReport(BaseModel):
     device_id: str
     success: bool
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class DevicePluginReport(BaseModel):
     id: str
     version: str
     enabled: bool = False
-    sha256: Optional[str] = None
+    sha256: str | None = None

@@ -4,10 +4,11 @@ A watch reads a file on the owner's behalf while nobody is looking, so it follow
 Files plugin when the user set them, and otherwise a conservative default: the home folder, /tmp, /var/log and
 the usual data mounts, minus places that hold secrets.
 """
+
 from __future__ import annotations
 
-import os
-from typing import Any, Mapping, Optional
+from collections.abc import Mapping
+from typing import Any
 
 from ..path_policy import PathPolicy, has_policy, is_within, resolve
 
@@ -16,12 +17,14 @@ _SECRET_DIRS = ("~/.ssh", "~/.gnupg", "~/.aws", "~/.kube", "~/.docker", "~/.conf
 _SYSTEM = ("/etc", "/proc", "/sys", "/root", "/boot", "/dev")
 
 
-def path_refusal(path: str, files_values: Optional[Mapping[str, Any]] = None, capability: str = "files.read") -> Optional[str]:
+def path_refusal(
+    path: str, files_values: Mapping[str, Any] | None = None, capability: str = "files.read"
+) -> str | None:
     """``None`` if the file may be used for ``capability`` (files.read by default; files.write also honours the
     Files plugin's read-only setting), else why not in plain words."""
     try:
         real = resolve(path)
-    except Exception:
+    except Exception:  # noqa: BLE001 - any unresolvable path is simply not valid
         return "that path is not valid"
     for d in _SYSTEM:
         if is_within(real, d):
@@ -32,6 +35,8 @@ def path_refusal(path: str, files_values: Optional[Mapping[str, Any]] = None, ca
     if files_values and has_policy(files_values):
         return PathPolicy.from_values(files_values).check(capability, {"path": path})
     if not any(is_within(real, resolve(r)) for r in _DEFAULT_ROOTS):
-        return ("this folder is not in the default watch folders (home, /tmp, /var/log, /mnt, /srv, /data); "
-                "add it to the Files plugin's allowed folders on this device first")
+        return (
+            "this folder is not in the default watch folders (home, /tmp, /var/log, /mnt, /srv, /data); "
+            "add it to the Files plugin's allowed folders on this device first"
+        )
     return None

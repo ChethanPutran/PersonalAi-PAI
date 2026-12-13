@@ -3,28 +3,33 @@
 Supported: .txt .md .csv .log .json .rst, .docx (zip + XML from the standard library), .pdf (needs the optional
 ``pypdf``). Each extractor is a generator of ``(page, text)`` so the caller can stop early (chunk cap, deadline).
 """
+
 from __future__ import annotations
 
+import logging
 import os
 import stat
 import time
-import zipfile
 import xml.etree.ElementTree as ET
-from typing import IO, Iterator, Optional, Tuple
+import zipfile
+from collections.abc import Iterator
+from typing import IO
+
+logger = logging.getLogger(__name__)
 
 TEXT_EXTS = {".txt", ".md", ".csv", ".log", ".json", ".rst"}
 DOCX_EXT = ".docx"
 PDF_EXT = ".pdf"
 SUPPORTED = TEXT_EXTS | {DOCX_EXT, PDF_EXT}
 
-MAX_TEXT_BYTES = 4 * 1024 * 1024        # read at most this much of a text file
-MAX_DOCX_XML_BYTES = 20 * 1024 * 1024   # decompressed word/document.xml (zip-bomb guard)
+MAX_TEXT_BYTES = 4 * 1024 * 1024  # read at most this much of a text file
+MAX_DOCX_XML_BYTES = 20 * 1024 * 1024  # decompressed word/document.xml (zip-bomb guard)
 MAX_PDF_PAGES = 1000
 PDF_INSTALL_HINT = "PDF files are skipped: install the optional dependency with  pip install 'pai-device[documents]'  (or pip install pypdf)"
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
-Segment = Tuple[Optional[int], str]
+Segment = tuple[int | None, str]
 
 
 class ExtractError(Exception):
@@ -38,16 +43,18 @@ class ExtractError(Exception):
 def pdf_available() -> bool:
     try:
         import pypdf  # noqa: F401
+
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 - a broken install of pypdf counts as not available
         return False
 
 
 def open_regular(path: str) -> IO[bytes]:
     """Open without following a final symlink and only if it is a regular file (never a FIFO or device)."""
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-                     | getattr(os, "O_NOCTTY", 0))
+        fd = os.open(
+            path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0)
+        )
     except OSError as exc:
         raise ExtractError("unreadable", exc.strerror or str(exc)) from exc
     try:
@@ -59,7 +66,7 @@ def open_regular(path: str) -> IO[bytes]:
         raise
 
 
-def _check(deadline: Optional[float]) -> None:
+def _check(deadline: float | None) -> None:
     if deadline is not None and time.monotonic() > deadline:
         raise ExtractError("timeout", "extraction took too long")
 
@@ -69,7 +76,7 @@ def _text(fh: IO[bytes]) -> Iterator[Segment]:
     yield None, data.decode("utf-8", errors="replace")
 
 
-def _docx(fh: IO[bytes], deadline: Optional[float]) -> Iterator[Segment]:
+def _docx(fh: IO[bytes], deadline: float | None) -> Iterator[Segment]:
     try:
         zf = zipfile.ZipFile(fh)
         info = zf.getinfo("word/document.xml")
@@ -82,7 +89,7 @@ def _docx(fh: IO[bytes], deadline: Optional[float]) -> Iterator[Segment]:
     if len(raw) > MAX_DOCX_XML_BYTES:
         raise ExtractError("too_large", "document body is too large")
     try:
-        root = ET.fromstring(raw)                     # the standard parser does not load external entities
+        root = ET.fromstring(raw)  # the standard parser does not load external entities
     except ET.ParseError as exc:
         raise ExtractError("extract_failed", "bad document XML") from exc
     del raw
@@ -100,7 +107,7 @@ def _docx(fh: IO[bytes], deadline: Optional[float]) -> Iterator[Segment]:
             yield None, line + "\n\n"
 
 
-def _pdf(fh: IO[bytes], deadline: Optional[float]) -> Iterator[Segment]:
+def _pdf(fh: IO[bytes], deadline: float | None) -> Iterator[Segment]:
     try:
         from pypdf import PdfReader
     except Exception as exc:
@@ -119,13 +126,14 @@ def _pdf(fh: IO[bytes], deadline: Optional[float]) -> Iterator[Segment]:
         _check(deadline)
         try:
             text = pages[n].extract_text() or ""
-        except Exception:
-            continue                                   # one bad page must not lose the others
+        except Exception:  # noqa: BLE001 - one bad page must not lose the others
+            logger.debug("pdf page %d: text extraction failed", n + 1)
+            continue
         if text.strip():
             yield n + 1, text
 
 
-def extract(path: str, *, deadline: Optional[float] = None) -> Iterator[Segment]:
+def extract(path: str, *, deadline: float | None = None) -> Iterator[Segment]:
     """Segments of text of ``path`` (a real, already boundary-checked path). Raises :class:`ExtractError`."""
     ext = os.path.splitext(path)[1].lower()
     if ext not in SUPPORTED:

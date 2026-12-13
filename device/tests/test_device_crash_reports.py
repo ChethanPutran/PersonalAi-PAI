@@ -1,4 +1,5 @@
 """A crash is saved redacted, then uploaded after the next start; a failed upload is retried, never lost."""
+
 import json
 
 import pytest
@@ -32,7 +33,7 @@ def test_record_saves_a_redacted_report_and_keeps_only_the_newest(tmp_path):
 def test_record_never_raises(tmp_path):
     blocker = tmp_path / "file"
     blocker.write_text("x")
-    assert crash.record(blocker, make_exc()) is None           # the state dir is a file: nothing saved, no exception
+    assert crash.record(blocker, make_exc()) is None  # the state dir is a file: nothing saved, no exception
 
 
 class Api:
@@ -61,5 +62,5 @@ async def test_a_failed_upload_keeps_the_report_for_the_next_start(tmp_path):
     crash.record(tmp_path, make_exc())
     api = Api(fail_on=1)
     assert await crash.upload_pending(api, "dev1", tmp_path) == 1
-    assert len(crash.pending(tmp_path)) == 1                   # the second is still there
+    assert len(crash.pending(tmp_path)) == 1  # the second is still there
     assert await crash.upload_pending(Api(), "dev1", tmp_path) == 1 and crash.pending(tmp_path) == []

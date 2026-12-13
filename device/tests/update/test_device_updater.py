@@ -1,10 +1,8 @@
 """Device agent integration: plugin auto-update rules, restart hand-off, offline CLI."""
+
 import asyncio
 import json
-from pathlib import Path
 from types import SimpleNamespace
-
-import pytest
 
 from pai_device import updater as U
 from pai_update.manager import EX_RESTART
@@ -42,8 +40,13 @@ class FakeAgent:
 
 
 def item(pid, added=(), removed=(), changed=(), blocked=None, ver="2.0.0"):
-    return {"plugin_id": pid, "update_available": True, "latest_version": ver, "blocked": blocked,
-            "capabilities": {"added": list(added), "removed": list(removed), "changed": list(changed)}}
+    return {
+        "plugin_id": pid,
+        "update_available": True,
+        "latest_version": ver,
+        "blocked": blocked,
+        "capabilities": {"added": list(added), "removed": list(removed), "changed": list(changed)},
+    }
 
 
 def test_only_changeless_updates_are_silent():
@@ -71,6 +74,7 @@ def test_failed_plugin_install_is_not_reported_as_success(tmp_path):
 
     async def boom(*a, **k):
         raise RuntimeError("disk full")
+
     agent._install_plugin = boom
     assert asyncio.run(U.DeviceUpdater(agent, U.UpdateSettings()).update_plugins_once()) == []
     assert agent.api.reported == []

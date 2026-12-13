@@ -6,6 +6,7 @@ One-shot (``chat "what's on my screen?"``, or text piped on stdin) or an interac
 (``GET /tasks/{session}/events``) so an action that needs your approval asks you right there
 instead of waiting silently. Nothing is ever approved without an explicit answer.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -14,9 +15,10 @@ import contextlib
 import signal
 import sys
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, TextIO
+from typing import Any, TextIO
 
 import httpx
 
@@ -31,8 +33,8 @@ class TurnResult:
     status: str = "unknown"
     message: str = ""
     session_id: str = ""
-    error: Optional[str] = None
-    tasks: List[Dict[str, Any]] = field(default_factory=list)
+    error: str | None = None
+    tasks: list[dict[str, Any]] = field(default_factory=list)
     streamed: bool = False
 
     @property
@@ -44,11 +46,12 @@ class TurnResult:
 # Session id kept between runs
 # ---------------------------------------------------------------------------
 
+
 def _session_file(ctx: Ctx) -> Path:
     return Path(ctx.config.state_dir) / "chat_session"
 
 
-def load_session(ctx: Ctx) -> Optional[str]:
+def load_session(ctx: Ctx) -> str | None:
     try:
         return _session_file(ctx).read_text().strip() or None
     except OSError:
@@ -68,10 +71,10 @@ def save_session(ctx: Ctx, session_id: str) -> None:
 # Confirmations raised while a turn runs
 # ---------------------------------------------------------------------------
 
-ConfirmHandler = Callable[[Dict[str, Any]], Any]
+ConfirmHandler = Callable[[dict[str, Any]], Any]
 
 
-async def ask_in_terminal(ctx: Ctx, task: Dict[str, Any]) -> None:
+async def ask_in_terminal(ctx: Ctx, task: dict[str, Any]) -> None:
     """Show what needs approval and ask (on a terminal). Without a terminal: say how to approve."""
     task_id = task.get("id") or task.get("task_id")
     info = task.get("confirmation") or {"capability": task.get("capability")}
@@ -93,7 +96,7 @@ async def ask_in_terminal(ctx: Ctx, task: Dict[str, Any]) -> None:
         dim(f"  ✗ {error_text(exc)[0]}")
 
 
-async def watch_confirmations(ctx: Ctx, session_id: str, on_confirm: Callable[[Dict[str, Any]], Any]) -> None:
+async def watch_confirmations(ctx: Ctx, session_id: str, on_confirm: Callable[[dict[str, Any]], Any]) -> None:
     """Follow the session's task events; call ``on_confirm(task)`` for each approval request.
     Failure to follow is not fatal (the reply still streams); it is just reported once."""
     try:
@@ -110,17 +113,24 @@ async def watch_confirmations(ctx: Ctx, session_id: str, on_confirm: Callable[[D
 # One turn
 # ---------------------------------------------------------------------------
 
+
 async def run_turn(
-    ctx: Ctx, device_id: str, session_id: str, message: str, *,
-    show_status: bool = True, stream_text: bool = True, out: Optional[TextIO] = None,
-    on_confirm: Optional[Callable[[Dict[str, Any]], Any]] = None,
+    ctx: Ctx,
+    device_id: str,
+    session_id: str,
+    message: str,
+    *,
+    show_status: bool = True,
+    stream_text: bool = True,
+    out: TextIO | None = None,
+    on_confirm: Callable[[dict[str, Any]], Any] | None = None,
 ) -> TurnResult:
     """Send one message and print the reply as it streams. ``stream_text=False`` collects only."""
     out = out or sys.stdout
     result = TurnResult(session_id=session_id)
     body = {"device_id": device_id, "message": message, "mode": "text", "session_id": session_id}
     watcher = None
-    mid_line = False                      # reply text written without its final newline yet
+    mid_line = False  # reply text written without its final newline yet
     if on_confirm is not None:
         watcher = asyncio.create_task(watch_confirmations(ctx, session_id, on_confirm), name="chat.approvals")
     try:
@@ -135,7 +145,7 @@ async def run_turn(
                         mid_line = not piece.endswith("\n")
             elif event == "status":
                 if show_status and isinstance(data, dict) and data.get("message"):
-                    if mid_line:                       # never cut a sentence with a progress line
+                    if mid_line:  # never cut a sentence with a progress line
                         out.write("\n")
                         out.flush()
                         mid_line = False
@@ -158,7 +168,7 @@ async def run_turn(
                 await watcher
     if stream_text:
         if not result.streamed and result.message and result.error is None:
-            out.write(result.message)            # nothing streamed (a command, or a failure message)
+            out.write(result.message)  # nothing streamed (a command, or a failure message)
         if mid_line or (not result.streamed and result.message):
             out.write("\n")
             out.flush()
@@ -184,7 +194,8 @@ def _report(result: TurnResult) -> None:
 # Command
 # ---------------------------------------------------------------------------
 
-async def _interruptible(coro) -> Any:
+
+async def _interruptible(coro: Awaitable[Any]) -> Any:
     """Run ``coro``; Ctrl+C stops it (closing the stream stops the request server-side) and returns None."""
     task = asyncio.ensure_future(coro)
     loop = asyncio.get_running_loop()
@@ -205,11 +216,12 @@ async def _interruptible(coro) -> Any:
                 loop.remove_signal_handler(signal.SIGINT)
 
 
-async def cmd_chat(args, ctx: Ctx) -> int:
+async def cmd_chat(args: argparse.Namespace, ctx: Ctx) -> int:
     device_id = args.device or ctx.device_id
     if not device_id:
-        print("error: no device id: run `pai-device run` once so this device registers, or pass --device",
-              file=sys.stderr)
+        print(
+            "error: no device id: run `pai-device run` once so this device registers, or pass --device", file=sys.stderr
+        )
         return 1
 
     session_id = args.session or (None if args.new else load_session(ctx)) or uuid.uuid4().hex
@@ -217,19 +229,34 @@ async def cmd_chat(args, ctx: Ctx) -> int:
     if not message and not sys.stdin.isatty():
         message = sys.stdin.read().strip()
 
-    async def on_confirm(task: Dict[str, Any]) -> None:
+    async def on_confirm(task: dict[str, Any]) -> None:
         await ask_in_terminal(ctx, task)
 
-    if message:                                              # one-shot
-        result = await _interruptible(run_turn(
-            ctx, device_id, session_id, message, show_status=not args.quiet,
-            stream_text=not args.json, on_confirm=on_confirm))
+    if message:  # one-shot
+        result = await _interruptible(
+            run_turn(
+                ctx,
+                device_id,
+                session_id,
+                message,
+                show_status=not args.quiet,
+                stream_text=not args.json,
+                on_confirm=on_confirm,
+            )
+        )
         if result is None:
             return 130
         save_session(ctx, result.session_id or session_id)
         if args.json:
-            print_json({"status": result.status, "message": result.message, "session_id": result.session_id,
-                        "error": result.error, "tasks": result.tasks})
+            print_json(
+                {
+                    "status": result.status,
+                    "message": result.message,
+                    "session_id": result.session_id,
+                    "error": result.error,
+                    "tasks": result.tasks,
+                }
+            )
         else:
             _report(result)
             dim(f"session {result.session_id or session_id}  (continue it by running chat again; --new starts fresh)")
@@ -238,7 +265,9 @@ async def cmd_chat(args, ctx: Ctx) -> int:
     return await repl(args, ctx, device_id, session_id, on_confirm)
 
 
-async def repl(args, ctx: Ctx, device_id: str, session_id: str, on_confirm) -> int:
+async def repl(
+    args: argparse.Namespace, ctx: Ctx, device_id: str, session_id: str, on_confirm: Callable[[dict[str, Any]], Any]
+) -> int:
     with contextlib.suppress(ImportError):
         import readline  # noqa: F401  (line editing + history for input())
     dim(f"Talking to {ctx.config.api_base} as {ctx.config.email}. {HELP_TEXT}")
@@ -266,9 +295,11 @@ async def repl(args, ctx: Ctx, device_id: str, session_id: str, on_confirm) -> i
             dim(f"unknown command {line.split()[0]!r}. {HELP_TEXT}")
             continue
         print("pai> ", end="", flush=True)
-        result = await _interruptible(run_turn(
-            ctx, device_id, session_id, line, show_status=not args.quiet,
-            stream_text=True, on_confirm=on_confirm))
+        result = await _interruptible(
+            run_turn(
+                ctx, device_id, session_id, line, show_status=not args.quiet, stream_text=True, on_confirm=on_confirm
+            )
+        )
         if result is None:
             continue
         session_id = result.session_id or session_id
@@ -276,12 +307,14 @@ async def repl(args, ctx: Ctx, device_id: str, session_id: str, on_confirm) -> i
         _report(result)
 
 
-def register(sub: "argparse._SubParsersAction", common: argparse.ArgumentParser) -> None:
+def register(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
     sp = sub.add_parser(
-        "chat", parents=[common],
+        "chat",
+        parents=[common],
         help="talk to the assistant by text (one message, piped text, or an interactive session)",
         description="Without a message this opens an interactive session (/new /status /quit). The reply "
-                    "streams as it is written. Actions that need approval ask you right here.")
+        "streams as it is written. Actions that need approval ask you right here.",
+    )
     sp.add_argument("message", nargs="*", help="what to say (omit for an interactive session)")
     sp.add_argument("--session", help="continue this conversation id")
     sp.add_argument("--new", action="store_true", help="start a new conversation (default: continue the last one)")

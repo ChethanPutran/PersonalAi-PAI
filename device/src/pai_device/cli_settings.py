@@ -4,6 +4,7 @@
 Each command is ``async def cmd_x(args, ctx) -> int``; ``register`` adds the parsers and
 ``COMMANDS`` maps the command name to its handler (see ``cli.py``).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -13,14 +14,25 @@ import json
 import posixpath
 import re
 import sys
-from typing import Any, Awaitable, Callable, Dict, Optional
+from collections.abc import Awaitable, Callable
+from http import HTTPStatus
+from typing import Any
 
 import httpx
 
 from .cli_support import (
-    Ctx, dim, error_text, parse_on_off, print_json, print_table, print_task_outcome, wait_for_task,
+    Ctx,
+    dim,
+    parse_on_off,
+    print_json,
+    print_table,
+    print_task_outcome,
+    wait_for_task,
     yes_no,
 )
+
+_PASSWORD_MIN_LENGTH = 8
+_PASSWORD_MAX_LENGTH = 72
 
 REMOTE_HELP = (
     "Both switches are OFF by default. While off, nothing outside this device (your other devices, "
@@ -29,15 +41,16 @@ REMOTE_HELP = (
 )
 
 
-def _need_device(args, ctx: Ctx) -> Optional[str]:
+def _need_device(args: argparse.Namespace, ctx: Ctx) -> str | None:
     device_id = getattr(args, "device", None) or ctx.device_id
     if not device_id:
-        print("error: no device id: run `pai-device run` once so this device registers, or pass --device",
-              file=sys.stderr)
+        print(
+            "error: no device id: run `pai-device run` once so this device registers, or pass --device", file=sys.stderr
+        )
     return device_id
 
 
-def _short(text: Optional[str], n: int = 8) -> str:
+def _short(text: str | None, n: int = 8) -> str:
     return (text or "")[:n]
 
 
@@ -45,13 +58,14 @@ def _short(text: Optional[str], n: int = 8) -> str:
 # Remote access
 # ---------------------------------------------------------------------------
 
-def _print_remote(state: Dict[str, Any]) -> None:
+
+def _print_remote(state: dict[str, Any]) -> None:
     print(f"Remote access for {state.get('name') or state.get('device_id')}:")
     print(f"  allow remote plugin install : {yes_no(state.get('allow_remote_install'))}")
     print(f"  allow remote plugin use     : {yes_no(state.get('allow_remote_invoke'))}")
 
 
-async def cmd_remote_access(args, ctx: Ctx) -> int:
+async def cmd_remote_access(args: argparse.Namespace, ctx: Ctx) -> int:
     device_id = _need_device(args, ctx)
     if not device_id:
         return 1
@@ -76,19 +90,23 @@ async def cmd_remote_access(args, ctx: Ctx) -> int:
 # Profile / password
 # ---------------------------------------------------------------------------
 
-def _print_profile(p: Dict[str, Any]) -> None:
+
+def _print_profile(p: dict[str, Any]) -> None:
     print(f"Profile ({p.get('email')}):")
     print(f"  display name : {p.get('display_name') or '(not set)'}")
     print(f"  time zone    : {p.get('timezone') or '(not set)'}")
     print(f"  language     : {p.get('locale') or '(not set)'}")
 
 
-async def cmd_profile(args, ctx: Ctx) -> int:
+async def cmd_profile(args: argparse.Namespace, ctx: Ctx) -> int:
     if args.action == "show":
         profile = await ctx.client.get_profile()
     else:
-        fields = {k: v for k, v in (("display_name", args.name), ("timezone", args.timezone),
-                                    ("locale", args.language)) if v is not None}
+        fields = {
+            k: v
+            for k, v in (("display_name", args.name), ("timezone", args.timezone), ("locale", args.language))
+            if v is not None
+        }
         if not fields:
             print("error: give --name, --timezone and/or --language (an empty value clears it)", file=sys.stderr)
             return 2
@@ -100,7 +118,7 @@ async def cmd_profile(args, ctx: Ctx) -> int:
     return 0
 
 
-async def cmd_password(args, ctx: Ctx) -> int:
+async def cmd_password(args: argparse.Namespace, ctx: Ctx) -> int:
     if not sys.stdin.isatty():
         print("error: `password` asks on the terminal (it never takes a password as an argument)", file=sys.stderr)
         return 2
@@ -110,7 +128,7 @@ async def cmd_password(args, ctx: Ctx) -> int:
     if new != again:
         print("✗ the new passwords don't match", file=sys.stderr)
         return 1
-    if not 8 <= len(new) <= 72:
+    if not _PASSWORD_MIN_LENGTH <= len(new) <= _PASSWORD_MAX_LENGTH:
         print("✗ the new password must be 8 to 72 characters", file=sys.stderr)
         return 1
     await ctx.client.change_password(current, new)
@@ -123,17 +141,24 @@ async def cmd_password(args, ctx: Ctx) -> int:
 # Devices, plugins, operations
 # ---------------------------------------------------------------------------
 
-async def cmd_devices(args, ctx: Ctx) -> int:
+
+async def cmd_devices(args: argparse.Namespace, ctx: Ctx) -> int:
     data = await ctx.client.account_devices()
     if args.json:
         print_json(data)
         return 0
-    rows = [(
-        ("* " if d["id"] == ctx.device_id else "  ") + (d.get("name") or "?"),
-        d.get("platform"), "online" if d.get("connected") else "offline",
-        yes_no(d.get("allow_remote_install")), yes_no(d.get("allow_remote_invoke")),
-        d.get("last_seen") or "never", d["id"],
-    ) for d in data.get("devices", [])]
+    rows = [
+        (
+            ("* " if d["id"] == ctx.device_id else "  ") + (d.get("name") or "?"),
+            d.get("platform"),
+            "online" if d.get("connected") else "offline",
+            yes_no(d.get("allow_remote_install")),
+            yes_no(d.get("allow_remote_invoke")),
+            d.get("last_seen") or "never",
+            d["id"],
+        )
+        for d in data.get("devices", [])
+    ]
     print_table(rows, ["DEVICE", "PLATFORM", "STATUS", "REMOTE INSTALL", "REMOTE USE", "LAST SEEN", "ID"])
     dim("* = this device. Change the switches with: pai-device remote-access set --install on|off --invoke on|off")
     return 0
@@ -142,6 +167,7 @@ async def cmd_devices(args, ctx: Ctx) -> int:
 # ---------------------------------------------------------------------------
 # Plugin settings: pai-device plugins config <id> [--set k=v | k+=x | k-=x] [--reset k]
 # ---------------------------------------------------------------------------
+
 
 class EditError(ValueError):
     pass
@@ -152,10 +178,14 @@ def _norm_item(text: str) -> str:
     return posixpath.normpath(t) if t.startswith(("/", "~")) else t
 
 
-def _typed(key: str, spec: Dict[str, Any], text: str) -> Any:
+def _typed(key: str, spec: dict[str, Any], text: str) -> Any:
     t = spec.get("type")
     if t == "boolean":
-        v = parse_on_off(text) if text.strip().lower() in ("on", "off", "true", "false", "yes", "no", "1", "0") else None
+        v = (
+            parse_on_off(text)
+            if text.strip().lower() in ("on", "off", "true", "false", "yes", "no", "1", "0")
+            else None
+        )
         if v is None:
             raise EditError(f"{key}: use on/off (true/false)")
         return v
@@ -177,10 +207,11 @@ def _typed(key: str, spec: Dict[str, Any], text: str) -> Any:
     return text
 
 
-def build_changes(props: Dict[str, Dict[str, Any]], effective: Dict[str, Any],
-                  sets: Optional[list], resets: Optional[list]) -> Dict[str, Any]:
+def build_changes(
+    props: dict[str, dict[str, Any]], effective: dict[str, Any], sets: list | None, resets: list | None
+) -> dict[str, Any]:
     """The PUT body (changed keys only; ``None`` resets a key) from ``--set`` / ``--reset`` arguments."""
-    changes: Dict[str, Any] = {}
+    changes: dict[str, Any] = {}
     for item in sets or []:
         m = re.match(r"^([A-Za-z0-9_.]+)(\+=|-=|=)(.*)$", item, re.S)
         if not m:
@@ -216,7 +247,7 @@ def _show_value(v: Any) -> str:
     return "(not set)" if v is None else str(v)
 
 
-def _print_plugin_config(plugin_id: str, device_id: str, state: Dict[str, Any]) -> None:
+def _print_plugin_config(plugin_id: str, device_id: str, state: dict[str, Any]) -> None:
     props = (state.get("schema") or {}).get("properties") or {}
     values, defaults = state.get("values") or {}, state.get("defaults") or {}
     effective = state.get("effective") or {}
@@ -233,9 +264,13 @@ def _print_plugin_config(plugin_id: str, device_id: str, state: Dict[str, Any]) 
 def _print_config_errors(exc: httpx.HTTPStatusError) -> bool:
     try:
         detail = exc.response.json().get("detail")
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreadable error body means no field errors to show
         return False
-    if exc.response.status_code == 422 and isinstance(detail, dict) and isinstance(detail.get("errors"), dict):
+    if (
+        exc.response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+        and isinstance(detail, dict)
+        and isinstance(detail.get("errors"), dict)
+    ):
         print("✗ those settings were not accepted:", file=sys.stderr)
         for key, msg in detail["errors"].items():
             print(f"  {key}: {msg}", file=sys.stderr)
@@ -243,7 +278,7 @@ def _print_config_errors(exc: httpx.HTTPStatusError) -> bool:
     return False
 
 
-async def _cmd_plugin_config(args, ctx: Ctx, pid: str) -> int:
+async def _cmd_plugin_config(args: argparse.Namespace, ctx: Ctx, pid: str) -> int:
     device_id = _need_device(args, ctx)
     if not device_id:
         return 1
@@ -266,8 +301,14 @@ async def _cmd_plugin_config(args, ctx: Ctx, pid: str) -> int:
                 return 1
             raise
         if not args.json:
-            print(f"✓ settings saved for {pid}" + ("" if state.get("delivered", True)
-                                                  else " (the device is offline: it applies them when it reconnects)"))
+            print(
+                f"✓ settings saved for {pid}"
+                + (
+                    ""
+                    if state.get("delivered", True)
+                    else " (the device is offline: it applies them when it reconnects)"
+                )
+            )
     if args.json:
         print_json(state)
     else:
@@ -275,7 +316,7 @@ async def _cmd_plugin_config(args, ctx: Ctx, pid: str) -> int:
     return 0
 
 
-async def cmd_plugins(args, ctx: Ctx) -> int:
+async def cmd_plugins(args: argparse.Namespace, ctx: Ctx) -> int:
     pid = getattr(args, "plugin_id", None)
     if args.action == "config":
         if not pid:
@@ -291,25 +332,26 @@ async def cmd_plugins(args, ctx: Ctx) -> int:
         return 0
 
     data = await ctx.client.account_plugins()
-    installed: Dict[str, Dict[str, Any]] = {}
+    installed: dict[str, dict[str, Any]] = {}
     device_id = None if args.no_device else (args.device or ctx.device_id)
     if device_id:
         try:
             for rec in (await ctx.client.list_installed(device_id)).get("plugins", []):
                 installed[rec["plugin_id"]] = rec
         except httpx.HTTPError:
-            device_id = None                              # not ours / not reachable: just skip the columns
+            device_id = None  # not ours / not reachable: just skip the columns
     if args.json:
         print_json({"plugins": data.get("plugins", []), "installed": installed})
         return 0
     rows = []
     for p in data.get("plugins", []):
-        row = [p["id"], p["name"], p["version"], ",".join(p.get("platforms") or []),
-               yes_no(p.get("enabled"))]
+        row = [p["id"], p["name"], p["version"], ",".join(p.get("platforms") or []), yes_no(p.get("enabled"))]
         if device_id:
             rec = installed.get(p["id"]) or {}
-            row += ["yes" if rec.get("is_installed") else "no",
-                    yes_no(rec.get("enabled_on_device")) if rec.get("is_installed") else "-"]
+            row += [
+                "yes" if rec.get("is_installed") else "no",
+                yes_no(rec.get("enabled_on_device")) if rec.get("is_installed") else "-",
+            ]
         rows.append(row)
     headers = ["ID", "NAME", "VERSION", "PLATFORMS", "ACCOUNT"] + (["INSTALLED", "ON DEVICE"] if device_id else [])
     print_table(rows, headers)
@@ -317,18 +359,28 @@ async def cmd_plugins(args, ctx: Ctx) -> int:
     return 0
 
 
-async def cmd_operations(args, ctx: Ctx) -> int:
+async def cmd_operations(args: argparse.Namespace, ctx: Ctx) -> int:
     device_id = args.device
     data = await ctx.client.list_operations(
-        device_id=device_id, plugin_id=args.plugin, active=args.active, limit=args.limit)
+        device_id=device_id, plugin_id=args.plugin, active=args.active, limit=args.limit
+    )
     if args.json:
         print_json(data)
         return 0
     rows = []
     for o in data.get("operations", []):
         err = (o.get("error") or {}).get("message") or ""
-        rows.append((_short(o["id"]), o["plugin_id"] + (f"@{o['version']}" if o.get("version") else ""),
-                     o["kind"], _short(o["device_id"]), o["status"], (o.get("updated_at") or "")[:19], err[:60]))
+        rows.append(
+            (
+                _short(o["id"]),
+                o["plugin_id"] + (f"@{o['version']}" if o.get("version") else ""),
+                o["kind"],
+                _short(o["device_id"]),
+                o["status"],
+                (o.get("updated_at") or "")[:19],
+                err[:60],
+            )
+        )
     print_table(rows, ["OP", "PLUGIN", "KIND", "DEVICE", "STATUS", "UPDATED", "ERROR"])
     return 0
 
@@ -337,7 +389,8 @@ async def cmd_operations(args, ctx: Ctx) -> int:
 # Approving a task that waits for confirmation
 # ---------------------------------------------------------------------------
 
-async def cmd_approve(args, ctx: Ctx) -> int:
+
+async def cmd_approve(args: argparse.Namespace, ctx: Ctx) -> int:
     resp = await ctx.client.confirm_task(args.task_id, scope=args.scope)
     grant = resp.get("grant")
     print(f"✓ approved ({args.scope})" + (" and remembered" if grant else ""), file=sys.stderr)
@@ -348,7 +401,7 @@ async def cmd_approve(args, ctx: Ctx) -> int:
     return print_task_outcome(task, as_json=args.json)
 
 
-async def cmd_deny(args, ctx: Ctx) -> int:
+async def cmd_deny(args: argparse.Namespace, ctx: Ctx) -> int:
     resp = await ctx.client.deny_task(args.task_id)
     print_json(resp) if args.json else print("✓ denied: the action will not run")
     return 0
@@ -358,23 +411,34 @@ async def cmd_deny(args, ctx: Ctx) -> int:
 # Local configuration and the combined ``settings`` view
 # ---------------------------------------------------------------------------
 
-def _local_config(ctx: Ctx) -> Dict[str, Any]:
+
+def _local_config(ctx: Ctx) -> dict[str, Any]:
     c = ctx.config
     return {
-        "backend_url": c.backend_url, "api_base": c.api_base, "email": c.email, "password": "********",
-        "device_name": c.device_name, "device_type": c.device_type, "platform": c.platform,
-        "architecture": c.architecture, "device_id": ctx.device_id,
-        "state_dir": str(c.state_dir), "plugin_dir": str(c.plugin_dir),
+        "backend_url": c.backend_url,
+        "api_base": c.api_base,
+        "email": c.email,
+        "password": "********",
+        "device_name": c.device_name,
+        "device_type": c.device_type,
+        "platform": c.platform,
+        "architecture": c.architecture,
+        "device_id": ctx.device_id,
+        "state_dir": str(c.state_dir),
+        "plugin_dir": str(c.plugin_dir),
         "log_dir": str(c.log_dir) if c.log_dir else None,
-        "heartbeat_interval": c.heartbeat_interval, "reconcile_interval": c.reconcile_interval,
-        "reconnect_min": c.reconnect_min, "reconnect_max": c.reconnect_max,
+        "heartbeat_interval": c.heartbeat_interval,
+        "reconcile_interval": c.reconcile_interval,
+        "reconnect_min": c.reconnect_min,
+        "reconnect_max": c.reconnect_max,
         "progress_keepalive": c.progress_keepalive_seconds,
-        "config_remote_install": c.remote_access_install, "config_remote_invoke": c.remote_access_invoke,
+        "config_remote_install": c.remote_access_install,
+        "config_remote_invoke": c.remote_access_invoke,
         "config_file": str(c.config_file) if c.config_file else None,
     }
 
 
-async def cmd_config(args, ctx: Ctx) -> int:
+async def cmd_config(args: argparse.Namespace, ctx: Ctx) -> int:
     cfg = _local_config(ctx)
     if args.json:
         print_json(cfg)
@@ -382,17 +446,22 @@ async def cmd_config(args, ctx: Ctx) -> int:
     width = max(len(k) for k in cfg)
     for k, v in cfg.items():
         print(f"{k:<{width}}  {v}")
-    dim("Local settings: environment variables, then the config file (--config / $PAI_DEVICE_CONFIG / "
+    dim(
+        "Local settings: environment variables, then the config file (--config / $PAI_DEVICE_CONFIG / "
         "./pai-device.yaml / ~/.pai/pai-device.yaml), then defaults. The password is never shown. "
-        "config_remote_* are what the config file applies to the backend when the agent starts (None = follow the owner).")
+        "config_remote_* are what the config file applies to the backend when the agent starts (None = follow the owner)."
+    )
     return 0
 
 
-async def cmd_settings(args, ctx: Ctx) -> int:
+async def cmd_settings(args: argparse.Namespace, ctx: Ctx) -> int:
     device_id = ctx.device_id if not args.device else args.device
     if args.action == "set":
-        profile_fields = {k: v for k, v in (("display_name", args.name), ("timezone", args.timezone),
-                                            ("locale", args.language)) if v is not None}
+        profile_fields = {
+            k: v
+            for k, v in (("display_name", args.name), ("timezone", args.timezone), ("locale", args.language))
+            if v is not None
+        }
         install, invoke = parse_on_off(args.remote_install), parse_on_off(args.remote_invoke)
         if not profile_fields and install is None and invoke is None:
             print("error: nothing to set (see --help)", file=sys.stderr)
@@ -419,8 +488,10 @@ async def cmd_settings(args, ctx: Ctx) -> int:
     else:
         print("(this device is not registered yet: run `pai-device run` once)")
     print()
-    print(f"Local: backend {ctx.config.api_base}, device '{ctx.config.device_name}' ({ctx.config.device_type}); "
-          f"`pai-device config show` for all of it.")
+    print(
+        f"Local: backend {ctx.config.api_base}, device '{ctx.config.device_name}' ({ctx.config.device_type}); "
+        f"`pai-device config show` for all of it."
+    )
     return 0
 
 
@@ -428,17 +499,26 @@ async def cmd_settings(args, ctx: Ctx) -> int:
 # Parsers
 # ---------------------------------------------------------------------------
 
-def register(sub: "argparse._SubParsersAction", common: argparse.ArgumentParser) -> None:
-    sp = sub.add_parser("settings", parents=[common], help="show or change your profile and this device's remote-access switches")
+
+def register(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
+    sp = sub.add_parser(
+        "settings", parents=[common], help="show or change your profile and this device's remote-access switches"
+    )
     sp.add_argument("action", choices=["show", "set"], nargs="?", default="show")
     sp.add_argument("--name", help="display name (empty clears)")
     sp.add_argument("--timezone", help="IANA time zone, e.g. Asia/Kolkata (empty clears)")
     sp.add_argument("--language", help="language, e.g. en or en-IN (empty clears)")
     sp.add_argument("--remote-install", metavar="on|off", help="allow other devices to install plugins here")
-    sp.add_argument("--remote-invoke", metavar="on|off", help="allow other devices/schedules/agents to run plugins here")
+    sp.add_argument(
+        "--remote-invoke", metavar="on|off", help="allow other devices/schedules/agents to run plugins here"
+    )
 
-    sp = sub.add_parser("remote-access", parents=[common], help="who may install / run plugins on this device from outside it",
-                        description=REMOTE_HELP)
+    sp = sub.add_parser(
+        "remote-access",
+        parents=[common],
+        help="who may install / run plugins on this device from outside it",
+        description=REMOTE_HELP,
+    )
     sp.add_argument("action", choices=["show", "set"], nargs="?", default="show")
     sp.add_argument("--install", metavar="on|off", help="allow remote plugin install/uninstall/enable")
     sp.add_argument("--invoke", metavar="on|off", help="allow remote plugin use (run capabilities)")
@@ -452,12 +532,20 @@ def register(sub: "argparse._SubParsersAction", common: argparse.ArgumentParser)
     sub.add_parser("password", parents=[common], help="change your password (prompts; never echoes)")
     sub.add_parser("devices", parents=[common], help="your devices and their remote-access switches")
 
-    sp = sub.add_parser("plugins", parents=[common], help="your plugins: list, enable, disable (account level), config (per-device settings)")
+    sp = sub.add_parser(
+        "plugins",
+        parents=[common],
+        help="your plugins: list, enable, disable (account level), config (per-device settings)",
+    )
     sp.add_argument("action", choices=["list", "enable", "disable", "config"], nargs="?", default="list")
     sp.add_argument("plugin_id", nargs="?", help="plugin id for enable/disable/config")
-    sp.add_argument("--set", action="append", metavar="KEY=VALUE",
-                    help="config: change a setting (repeatable). Lists: key+=path adds, key-=path removes, "
-                         "key=a,b or key='[\"a\",\"b\"]' replaces. Booleans: on/off")
+    sp.add_argument(
+        "--set",
+        action="append",
+        metavar="KEY=VALUE",
+        help="config: change a setting (repeatable). Lists: key+=path adds, key-=path removes, "
+        'key=a,b or key=\'["a","b"]\' replaces. Booleans: on/off',
+    )
     sp.add_argument("--reset", action="append", metavar="KEY", help="config: back to the default (repeatable)")
     sp.add_argument("--no-device", action="store_true", help="don't add this device's install state to the list")
 
@@ -468,8 +556,12 @@ def register(sub: "argparse._SubParsersAction", common: argparse.ArgumentParser)
 
     sp = sub.add_parser("approve", parents=[common], help="approve a task that is waiting for your confirmation")
     sp.add_argument("task_id")
-    sp.add_argument("--scope", choices=["once", "session", "always"], default="once",
-                    help="how long the approval lasts (the server limits what is allowed)")
+    sp.add_argument(
+        "--scope",
+        choices=["once", "session", "always"],
+        default="once",
+        help="how long the approval lasts (the server limits what is allowed)",
+    )
     sp.add_argument("--no-wait", action="store_true", help="don't wait for the result")
     sp.add_argument("--timeout", type=float, default=120.0)
 
@@ -480,8 +572,15 @@ def register(sub: "argparse._SubParsersAction", common: argparse.ArgumentParser)
     cp.add_argument("action", choices=["show"], nargs="?", default="show")
 
 
-COMMANDS: Dict[str, Callable[[Any, Ctx], Awaitable[int]]] = {
-    "settings": cmd_settings, "remote-access": cmd_remote_access, "profile": cmd_profile,
-    "password": cmd_password, "devices": cmd_devices, "plugins": cmd_plugins,
-    "operations": cmd_operations, "approve": cmd_approve, "deny": cmd_deny, "config": cmd_config,
+COMMANDS: dict[str, Callable[[Any, Ctx], Awaitable[int]]] = {
+    "settings": cmd_settings,
+    "remote-access": cmd_remote_access,
+    "profile": cmd_profile,
+    "password": cmd_password,
+    "devices": cmd_devices,
+    "plugins": cmd_plugins,
+    "operations": cmd_operations,
+    "approve": cmd_approve,
+    "deny": cmd_deny,
+    "config": cmd_config,
 }

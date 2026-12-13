@@ -4,6 +4,7 @@ A task can finish on the device while the socket is gone. The result is kept her
 once the device reconnects, so the backend learns what really happened instead of guessing ("the action may or may not
 have run"). Bounded (count, size, age), owner-only files, one file per request id.
 """
+
 from __future__ import annotations
 
 import json
@@ -11,7 +12,7 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -21,8 +22,14 @@ MAX_AGE_SECONDS = 24 * 3600
 
 
 class ResultOutbox:
-    def __init__(self, directory: Path, *, max_entries: int = MAX_ENTRIES, max_bytes: int = MAX_BYTES,
-                 max_age: float = MAX_AGE_SECONDS) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        max_entries: int = MAX_ENTRIES,
+        max_bytes: int = MAX_BYTES,
+        max_age: float = MAX_AGE_SECONDS,
+    ) -> None:
         self.dir = Path(directory)
         self.max_entries, self.max_bytes, self.max_age = max_entries, max_bytes, max_age
 
@@ -30,7 +37,7 @@ class ResultOutbox:
         safe = "".join(c for c in request_id if c.isalnum() or c in "-_")
         return self.dir / f"{safe}.json"
 
-    def save(self, frame: Dict[str, Any]) -> bool:
+    def save(self, frame: dict[str, Any]) -> bool:
         """Keep a result frame. False when it is refused (no id, too big) or the disk fails: never raises."""
         request_id = str(frame.get("request_id") or "")
         if not request_id:
@@ -51,9 +58,9 @@ class ResultOutbox:
             logger.warning("Could not keep result of %s for resend: %s", request_id, exc)
             return False
 
-    def pending(self) -> List[Dict[str, Any]]:
+    def pending(self) -> list[dict[str, Any]]:
         """Frames to resend, oldest first, each marked ``late``. Expired or unreadable files are dropped."""
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         if not self.dir.is_dir():
             return out
         now = time.time()
@@ -70,7 +77,7 @@ class ResultOutbox:
             out.append(frame)
         return out
 
-    def ids(self) -> List[str]:
+    def ids(self) -> list[str]:
         """Request ids of the results held (file names only: cheap enough for every heartbeat)."""
         return sorted(p.stem for p in self.dir.glob("*.json")) if self.dir.is_dir() else []
 

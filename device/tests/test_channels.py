@@ -1,4 +1,5 @@
 """Live log channels on the device: the bounded reader, redaction, rate limiting, the runner's refusals, lease and lifecycle."""
+
 import asyncio
 import json
 import logging
@@ -22,12 +23,21 @@ def allow(path, **extra):
     return {"allowedPaths": [str(path)], "deniedPaths": [], "readOnly": False, **extra}
 
 
-def reader(path, values=None, *, follow=True, backlog=200, redact_extra=(), strip_ansi=True, limits=None, device_patterns=None):
-    spec = LogTailSpec(path=str(path), follow=follow, backlog_lines=backlog, redact_extra=list(redact_extra), strip_ansi=strip_ansi)
+def reader(
+    path, values=None, *, follow=True, backlog=200, redact_extra=(), strip_ansi=True, limits=None, device_patterns=None
+):
+    spec = LogTailSpec(
+        path=str(path), follow=follow, backlog_lines=backlog, redact_extra=list(redact_extra), strip_ansi=strip_ansi
+    )
     from pai_device.files_policy import strict_refusal
+
     vals = values if values is not None else allow(Path(path).parent)
-    return LogTailReader(spec, refusal=lambda p: strict_refusal(p, vals, "files.read", True, what="live log streaming"),
-                         redactor=build_redactor(device_patterns, redact_extra), limits=limits or Limits())
+    return LogTailReader(
+        spec,
+        refusal=lambda p: strict_refusal(p, vals, "files.read", True, what="live log streaming"),
+        redactor=build_redactor(device_patterns, redact_extra),
+        limits=limits or Limits(),
+    )
 
 
 def write(path, text, mode="w"):
@@ -59,19 +69,19 @@ def test_backlog_zero_sends_nothing_but_still_starts_at_the_end(tmp_path):
 
 def test_a_large_file_is_read_only_from_its_tail_and_the_cut_first_line_is_dropped(tmp_path):
     p = tmp_path / "big.log"
-    write(p, "".join(f"line {i:07d} " + "x" * 40 + "\n" for i in range(5000)))      # ~ 260 KiB
+    write(p, "".join(f"line {i:07d} " + "x" * 40 + "\n" for i in range(5000)))  # ~ 260 KiB
     out = reader(p, backlog=1000).backlog()
     assert len(out.lines) <= 1000 and out.lines[-1].startswith("line 0004999")
-    assert all(re.match(r"line \d{7} x{40}$", l) for l in out.lines)               # no half line at the start
+    assert all(re.match(r"line \d{7} x{40}$", ln) for ln in out.lines)  # no half line at the start
 
 
 def test_a_snapshot_reads_further_back_than_a_live_backlog(tmp_path):
     p = tmp_path / "big.log"
-    write(p, "".join(f"line {i:07d} " + "x" * 90 + "\n" for i in range(5000)))     # ~103 bytes a line
+    write(p, "".join(f"line {i:07d} " + "x" * 90 + "\n" for i in range(5000)))  # ~103 bytes a line
     live = reader(p, backlog=1000, follow=True).backlog()
     snap = reader(p, backlog=1000, follow=False).backlog()
-    assert len(snap.lines) == 1000                                              # 256 KiB holds ~2500 of these
-    assert 0 < len(live.lines) < 1000                                           # 64 KiB holds ~630
+    assert len(snap.lines) == 1000  # 256 KiB holds ~2500 of these
+    assert 0 < len(live.lines) < 1000  # 64 KiB holds ~630
 
 
 def test_a_partial_last_line_is_held_in_follow_mode_and_included_in_a_snapshot(tmp_path):
@@ -104,7 +114,7 @@ def test_a_line_with_no_newline_that_grows_past_the_cap_is_cut_and_the_rest_disc
     append(p, b"y" * (lt.MAX_LINE_READ + 5000))
     out = r.poll()
     assert len(out.lines) == 1 and out.lines[0].endswith(lt.TRUNCATED_MARK) and len(out.lines[0].encode()) <= 200
-    append(p, b"y" * 10)                                  # still the same giant line: discarded
+    append(p, b"y" * 10)  # still the same giant line: discarded
     assert r.poll().lines == []
     append(p, b"\nnext\n")
     assert r.poll().lines == ["next"]
@@ -116,12 +126,12 @@ def test_rotation_is_reported_and_the_new_file_is_read_from_its_start(tmp_path):
     r = reader(p)
     r.backlog()
     append(p, "partial")
-    assert r.poll().lines == []                                    # held: no newline yet
+    assert r.poll().lines == []  # held: no newline yet
     os.rename(p, tmp_path / "a.log.1")
     write(p, "fresh 1\nfresh 2\n")
     out = r.poll()
     assert ("rotated", "the log was rotated; following the new file") in out.events
-    assert out.lines == ["partial", "fresh 1", "fresh 2"]         # the old file's unfinished line is flushed first
+    assert out.lines == ["partial", "fresh 1", "fresh 2"]  # the old file's unfinished line is flushed first
 
 
 def test_truncation_is_reported_and_following_restarts_from_the_start(tmp_path):
@@ -129,7 +139,7 @@ def test_truncation_is_reported_and_following_restarts_from_the_start(tmp_path):
     write(p, "x" * 100 + "\n")
     r = reader(p)
     r.backlog()
-    write(p, "new\n")                                              # same inode, smaller
+    write(p, "new\n")  # same inode, smaller
     out = r.poll()
     assert [e[0] for e in out.events] == ["truncated"] and out.lines == ["new"]
 
@@ -139,7 +149,7 @@ def test_a_missing_file_is_reported_once_and_followed_when_it_comes_back(tmp_pat
     r = reader(p)
     first = r.backlog()
     assert r.missing and first.events[0][0] == "file_missing" and first.lines == []
-    assert r.poll().events == []                                   # not repeated every poll
+    assert r.poll().events == []  # not repeated every poll
     write(p, "hello\n")
     out = r.poll()
     assert not r.missing and out.lines == ["hello"] and out.events[0][0] == "rotated"
@@ -193,20 +203,25 @@ def test_binary_garbage_is_decoded_safely_and_control_characters_are_removed(tmp
     p = tmp_path / "a.log"
     p.write_bytes(b"ok\n\xff\xfe\x00\x01garbage\x07\x1b[31mred\x1b[0m\n\x80\x81\n")
     out = reader(p).backlog()
-    assert out.lines[0] == "ok" and "garbage" in out.lines[1] and "\x00" not in out.lines[1] and "\x1b" not in out.lines[1]
-    assert all(isinstance(l, str) for l in out.lines)
+    assert (
+        out.lines[0] == "ok" and "garbage" in out.lines[1] and "\x00" not in out.lines[1] and "\x1b" not in out.lines[1]
+    )
+    assert all(isinstance(ln, str) for ln in out.lines)
 
 
 def test_ansi_escape_sequences_are_stripped():
     from pai_device.channels.redact import Redactor
-    text = clean_line(b"\x1b[1;31mERROR\x1b[0m \x1b]0;title\x07done", strip_ansi=True, redactor=Redactor(), max_line_bytes=4096)
+
+    text = clean_line(
+        b"\x1b[1;31mERROR\x1b[0m \x1b]0;title\x07done", strip_ansi=True, redactor=Redactor(), max_line_bytes=4096
+    )
     assert text == "ERROR done"
 
 
 def test_a_long_line_is_cut_at_the_byte_limit_on_a_character_boundary():
     text = clean_line(("é" * 3000).encode(), strip_ansi=True, redactor=Redactor(), max_line_bytes=500)
     assert len(text.encode()) <= 500 and text.endswith(lt.TRUNCATED_MARK)
-    text.encode("utf-8")                                          # valid UTF-8 (no split character)
+    text.encode("utf-8")  # valid UTF-8 (no split character)
 
 
 def test_redaction_happens_before_a_line_is_cut(tmp_path):
@@ -214,7 +229,12 @@ def test_redaction_happens_before_a_line_is_cut(tmp_path):
     line = ("x" * 90 + " " + secret).encode()
     text = clean_line(line, strip_ansi=True, redactor=Redactor(), max_line_bytes=4096)
     assert secret not in text and REDACTED in text
-    cut = clean_line(("y" * 50 + " password=hunter2hunter2 " + "z" * 5000).encode(), strip_ansi=True, redactor=Redactor(), max_line_bytes=120)
+    cut = clean_line(
+        ("y" * 50 + " password=hunter2hunter2 " + "z" * 5000).encode(),
+        strip_ansi=True,
+        redactor=Redactor(),
+        max_line_bytes=120,
+    )
     assert "hunter2" not in cut
 
 
@@ -232,7 +252,7 @@ def test_falling_far_behind_jumps_to_the_tail_and_counts_the_skipped_lines(tmp_p
     write(p, "")
     r = reader(p)
     r.backlog()
-    lines = [f"line {i:05d}\n" for i in range(5000)]              # 11 bytes each = 55 KB >> MAX_LAG
+    lines = [f"line {i:05d}\n" for i in range(5000)]  # 11 bytes each = 55 KB >> MAX_LAG
     append(p, "".join(lines))
     out = r.poll()
     assert out.dropped > 4000 and out.lines and out.lines[-1] <= "line 04999"
@@ -240,8 +260,17 @@ def test_falling_far_behind_jumps_to_the_tail_and_counts_the_skipped_lines(tmp_p
 
 
 def test_the_spec_is_revalidated_on_the_device():
-    for bad in ({}, {"path": "relative.log"}, {"path": "/a/../b.log"}, {"path": "/a.log", "backlog_lines": 5000},
-                {"path": "/a.log", "follow": "yes"}, {"path": "/a.log", "extra": 1}, {"path": "/a\x00.log"}, "nope", None):
+    for bad in (
+        {},
+        {"path": "relative.log"},
+        {"path": "/a/../b.log"},
+        {"path": "/a.log", "backlog_lines": 5000},
+        {"path": "/a.log", "follow": "yes"},
+        {"path": "/a.log", "extra": 1},
+        {"path": "/a\x00.log"},
+        "nope",
+        None,
+    ):
         with pytest.raises(ValueError):
             parse_spec(bad)
     assert parse_spec({"path": "~/x.log"}).backlog_lines == 200
@@ -250,29 +279,41 @@ def test_the_spec_is_revalidated_on_the_device():
 def test_limits_outside_the_documented_ranges_are_refused_not_clamped():
     assert Limits.parse(None).max_lines_per_s == 200
     assert Limits.parse({"batch_ms": 100}).batch_ms == 100
-    for bad in ({"batch_ms": 5}, {"max_lines_per_s": 0}, {"max_line_bytes": "big"}, {"nope": 1}, {"batch_ms": True}, [1]):
+    for bad in (
+        {"batch_ms": 5},
+        {"max_lines_per_s": 0},
+        {"max_line_bytes": "big"},
+        {"nope": 1},
+        {"batch_ms": True},
+        [1],
+    ):
         with pytest.raises(ValueError):
             Limits.parse(bad)
 
 
 # ======================================================================= redaction
-@pytest.mark.parametrize("line,secret", [
-    ("Authorization: Bearer abcdefghijklmnop1234", "abcdefghijklmnop1234"),
-    ("calling with sk-ABCDEFGHIJKLMNOPQRST now", "sk-ABCDEFGHIJKLMNOPQRST"),
-    ("aws key AKIAIOSFODNN7EXAMPLE used", "AKIAIOSFODNN7EXAMPLE"),
-    ("token ghp_abcdefghijklmnopqrstuv123", "ghp_abcdefghijklmnopqrstuv123"),
-    ("jwt eyJhbGciOiJI.eyJzdWIiOiIx.SflKxwRJSMeKKF2Q", "SflKxwRJSMeKKF2Q"),
-    ("password=hunter2hunter2", "hunter2hunter2"),
-    ('db_password: "s3cr3t value"', "s3cr3t value"),
-    ("API_KEY=abc123def456", "abc123def456"),
-    ("client_secret = topsecretvalue", "topsecretvalue"),
-])
+@pytest.mark.parametrize(
+    "line,secret",
+    [
+        ("Authorization: Bearer abcdefghijklmnop1234", "abcdefghijklmnop1234"),
+        ("calling with sk-ABCDEFGHIJKLMNOPQRST now", "sk-ABCDEFGHIJKLMNOPQRST"),
+        ("aws key AKIAIOSFODNN7EXAMPLE used", "AKIAIOSFODNN7EXAMPLE"),
+        ("token ghp_abcdefghijklmnopqrstuv123", "ghp_abcdefghijklmnopqrstuv123"),
+        ("jwt eyJhbGciOiJI.eyJzdWIiOiIx.SflKxwRJSMeKKF2Q", "SflKxwRJSMeKKF2Q"),
+        ("password=hunter2hunter2", "hunter2hunter2"),
+        ('db_password: "s3cr3t value"', "s3cr3t value"),
+        ("API_KEY=abc123def456", "abc123def456"),
+        ("client_secret = topsecretvalue", "topsecretvalue"),
+    ],
+)
 def test_built_in_patterns_hide_common_secrets(line, secret):
     out = Redactor().apply(line)
     assert secret not in out and REDACTED in out
 
 
-@pytest.mark.parametrize("line", ["step 4200 loss=1.83", "max_tokens=512", "tokens_per_sec: 1234.5", "lr=3e-4", "epoch 3/10 acc 0.91"])
+@pytest.mark.parametrize(
+    "line", ["step 4200 loss=1.83", "max_tokens=512", "tokens_per_sec: 1234.5", "lr=3e-4", "epoch 3/10 acc 0.91"]
+)
 def test_ordinary_training_output_is_left_alone(line):
     assert Redactor().apply(line) == line
 
@@ -280,7 +321,7 @@ def test_ordinary_training_output_is_left_alone(line):
 def test_a_private_key_block_is_hidden_across_lines():
     r = Redactor()
     block = ["-----BEGIN RSA PRIVATE KEY-----", "MIIEpAIBAAKCAQEA7", "abcdef", "-----END RSA PRIVATE KEY-----", "after"]
-    out = [r.apply(l) for l in block]
+    out = [r.apply(ln) for ln in block]
     assert out[:4] == ["[REDACTED private key]"] * 4 and out[4] == "after"
     assert Redactor().apply("-----BEGIN PRIVATE KEY----- x -----END PRIVATE KEY-----") == "[REDACTED private key]"
 
@@ -296,10 +337,19 @@ def test_a_request_can_never_remove_the_built_in_protection():
     assert "hunter2hunter2" not in r.apply("password=hunter2hunter2")
 
 
-@pytest.mark.parametrize("device,extra", [
-    (["(a+)+$"], None), (["("], None), (None, ["(.*)*x"]), (None, ["x" * 201]), (None, ["a"] * 11),
-    (["a"] * 21, None), ("not a list", None), (None, "not a list"),
-])
+@pytest.mark.parametrize(
+    "device,extra",
+    [
+        (["(a+)+$"], None),
+        (["("], None),
+        (None, ["(.*)*x"]),
+        (None, ["x" * 201]),
+        (None, ["a"] * 11),
+        (["a"] * 21, None),
+        ("not a list", None),
+        (None, "not a list"),
+    ],
+)
 def test_an_unusable_pattern_refuses_the_channel_instead_of_dropping_protection(device, extra):
     with pytest.raises(RedactError):
         build_redactor(device, extra)
@@ -318,14 +368,14 @@ def test_under_budget_everything_passes_in_order():
 
 
 def test_over_the_line_budget_the_newest_lines_are_kept_and_the_rest_counted():
-    b = Batcher(Limits(max_lines_per_s=100, batch_ms=100))         # 10 lines per window
+    b = Batcher(Limits(max_lines_per_s=100, batch_ms=100))  # 10 lines per window
     b.add([f"l{i}" for i in range(50)], 1.0)
     items, dropped = b.take()
     assert [i["text"] for i in items] == [f"l{i}" for i in range(40, 50)] and dropped == 40
 
 
 def test_over_the_byte_budget_the_newest_fit_and_one_longest_line_always_fits():
-    lim = Limits(max_line_bytes=1000, max_bytes_per_s=10_000, batch_ms=100)    # 1000 bytes per window
+    lim = Limits(max_line_bytes=1000, max_bytes_per_s=10_000, batch_ms=100)  # 1000 bytes per window
     b = Batcher(lim)
     b.add(["x" * 400 for _ in range(10)], 1.0)
     items, dropped = b.take()
@@ -360,20 +410,39 @@ class Wire:
         return [f for f in self.frames if f["type"] == type_ and f["channel_id"] == cid]
 
 
-def make_runner(tmp_path, *, values="default", installed=True, streaming=True, remote_ok=lambda r: True, clock=None, poll_s=0.01):
+def make_runner(
+    tmp_path, *, values="default", installed=True, streaming=True, remote_ok=lambda r: True, clock=None, poll_s=0.01
+):
     wire = Wire()
-    state = {"values": allow(tmp_path) if values == "default" else values, "installed": installed, "streaming": streaming}
+    state = {
+        "values": allow(tmp_path) if values == "default" else values,
+        "installed": installed,
+        "streaming": streaming,
+    }
     kw = {"clock": clock} if clock else {}
-    runner = ChannelRunner(wire.send, files_values=lambda: state["values"], files_installed=lambda: state["installed"],
-                           streaming_allowed=lambda: state["streaming"], remote_invoke_allowed=remote_ok, poll_s=poll_s, **kw)
+    runner = ChannelRunner(
+        wire.send,
+        files_values=lambda: state["values"],
+        files_installed=lambda: state["installed"],
+        streaming_allowed=lambda: state["streaming"],
+        remote_invoke_allowed=remote_ok,
+        poll_s=poll_s,
+        **kw,
+    )
     return runner, wire, state
 
 
 def open_frame(path, cid=CID, **over):
-    f = {"type": "channel.open", "channel_id": cid, "kind": "log.tail", "version": 1,
-         "params": {"path": str(path), "backlog_lines": 200, "follow": True},
-         "limits": {"max_line_bytes": 4096, "max_lines_per_s": 200, "max_bytes_per_s": 262144, "batch_ms": 20},
-         "lease_s": 45, "from_seq": 0}
+    f = {
+        "type": "channel.open",
+        "channel_id": cid,
+        "kind": "log.tail",
+        "version": 1,
+        "params": {"path": str(path), "backlog_lines": 200, "follow": True},
+        "limits": {"max_line_bytes": 4096, "max_lines_per_s": 200, "max_bytes_per_s": 262144, "batch_ms": 20},
+        "lease_s": 45,
+        "from_seq": 0,
+    }
     f.update(over)
     return f
 
@@ -429,12 +498,12 @@ async def test_a_snapshot_sends_the_backlog_flags_the_last_batch_and_stops(tmp_p
     await runner.handle(open_frame(p, params={"path": str(p), "follow": False, "backlog_lines": 450}))
     assert await until(lambda: any(f.get("final") for f in wire.of("channel.data")))
     frames = wire.of("channel.data")
-    assert [len(f["items"]) for f in frames] == [200, 200, 50]               # split into bounded frames
+    assert [len(f["items"]) for f in frames] == [200, 200, 50]  # split into bounded frames
     assert [bool(f.get("final")) for f in frames] == [False, False, True]
     assert await until(lambda: runner.active() == [])
     n = len(wire.frames)
     await asyncio.sleep(0.1)
-    assert len(wire.frames) == n                                              # nothing more is read or sent
+    assert len(wire.frames) == n  # nothing more is read or sent
 
 
 async def test_a_snapshot_of_an_empty_file_is_one_final_empty_frame(tmp_path):
@@ -525,7 +594,9 @@ async def test_secret_and_system_folders_are_never_streamed(tmp_path, monkeypatc
     runner, wire, _ = make_runner(tmp_path)
     await refused(runner, wire, open_frame(ssh / "id.log"), "secrets")
     wire.frames.clear()
-    await refused(runner, wire, open_frame("/etc/hostname", cid="chn_aaaaaaaaaaaaaaaa", params={"path": "/etc/hostname"}), "")
+    await refused(
+        runner, wire, open_frame("/etc/hostname", cid="chn_aaaaaaaaaaaaaaaa", params={"path": "/etc/hostname"}), ""
+    )
 
 
 async def test_a_request_from_outside_needs_remote_use_to_be_on_and_the_requester_is_passed_on(tmp_path):
@@ -546,21 +617,24 @@ async def test_a_request_from_outside_needs_remote_use_to_be_on_and_the_requeste
     await runner.stop_all()
 
 
-@pytest.mark.parametrize("over,contains", [
-    ({"kind": "screen.share"}, "cannot produce that kind"),
-    ({"version": 2}, "cannot produce that kind"),
-    ({"params": {"path": "relative.log"}}, "refused the request"),
-    ({"params": {"path": "/a/../b.log"}}, "refused the request"),
-    ({"params": {"path": "/a.log", "backlog_lines": 5000}}, "refused the request"),
-    ({"params": {"path": "/a.log", "follow": "yes"}}, "refused the request"),
-    ({"params": {"path": "/a.log", "extra": 1}}, "refused the request"),
-    ({"params": {"path": "/a.log", "redact_extra": ["(a+)+$"]}}, "refused the request"),
-    ({"limits": {"batch_ms": 1}}, "refused the request"),
-    ({"lease_s": 1}, "refused the request"),
-    ({"lease_s": True}, "refused the request"),
-    ({"params": "nope"}, "refused the request"),
-    ({"requested_by_device": 5}, "malformed"),
-])
+@pytest.mark.parametrize(
+    "over,contains",
+    [
+        ({"kind": "screen.share"}, "cannot produce that kind"),
+        ({"version": 2}, "cannot produce that kind"),
+        ({"params": {"path": "relative.log"}}, "refused the request"),
+        ({"params": {"path": "/a/../b.log"}}, "refused the request"),
+        ({"params": {"path": "/a.log", "backlog_lines": 5000}}, "refused the request"),
+        ({"params": {"path": "/a.log", "follow": "yes"}}, "refused the request"),
+        ({"params": {"path": "/a.log", "extra": 1}}, "refused the request"),
+        ({"params": {"path": "/a.log", "redact_extra": ["(a+)+$"]}}, "refused the request"),
+        ({"limits": {"batch_ms": 1}}, "refused the request"),
+        ({"lease_s": 1}, "refused the request"),
+        ({"lease_s": True}, "refused the request"),
+        ({"params": "nope"}, "refused the request"),
+        ({"requested_by_device": 5}, "malformed"),
+    ],
+)
 async def test_a_malformed_or_unsupported_request_is_refused_with_a_reason(tmp_path, over, contains):
     p = tmp_path / "a.log"
     write(p, "x\n")
@@ -654,13 +728,13 @@ async def test_the_lease_expiring_stops_the_reader_when_the_backend_goes_quiet(t
     assert await until(lambda: wire.of("channel.data"))
     now[0] += 9
     await asyncio.sleep(0.1)
-    assert runner.active()                                      # still within the lease
-    now[0] += 5                                                 # 14 s without a backend frame
+    assert runner.active()  # still within the lease
+    now[0] += 5  # 14 s without a backend frame
     assert await until(lambda: runner.active() == [])
     n = len(wire.frames)
     append(p, "ignored\n")
     await asyncio.sleep(0.1)
-    assert len(wire.frames) == n                                # the file is no longer read
+    assert len(wire.frames) == n  # the file is no longer read
 
 
 async def test_a_keepalive_or_any_backend_frame_renews_the_lease(tmp_path):
@@ -676,7 +750,7 @@ async def test_a_keepalive_or_any_backend_frame_renews_the_lease(tmp_path):
         await asyncio.sleep(0.05)
     assert runner.active()
     now[0] += 8
-    await runner.handle({"type": "channel.update", "channel_id": CID, "patch": {"backlog_lines": 10}})   # also renews
+    await runner.handle({"type": "channel.update", "channel_id": CID, "patch": {"backlog_lines": 10}})  # also renews
     now[0] += 8
     await asyncio.sleep(0.05)
     assert runner.active()
@@ -691,7 +765,10 @@ async def test_streaming_switched_off_while_following_ends_the_channel(tmp_path)
     assert await until(lambda: wire.of("channel.data"))
     state["streaming"] = False
     assert await until(lambda: runner.active() == [])
-    assert wire.of("channel.event")[-1]["kind"] == "source_error" and "turned off" in wire.of("channel.event")[-1]["detail"]
+    assert (
+        wire.of("channel.event")[-1]["kind"] == "source_error"
+        and "turned off" in wire.of("channel.event")[-1]["detail"]
+    )
     append(p, "after\n")
     await asyncio.sleep(0.1)
     assert "after" not in texts(wire)
@@ -713,7 +790,10 @@ async def test_update_accepts_only_what_the_kind_lists(tmp_path):
     write(p, "a\n")
     runner, wire, _ = make_runner(tmp_path)
     await runner.handle(open_frame(p))
-    ev = lambda: [e["detail"] for e in wire.of("channel.event") if e["kind"] == "updated"]
+
+    def ev():
+        return [e["detail"] for e in wire.of("channel.event") if e["kind"] == "updated"]
+
     await runner.handle({"type": "channel.update", "channel_id": CID, "patch": {"backlog_lines": 50}})
     await runner.handle({"type": "channel.update", "channel_id": CID, "patch": {"path": "/etc/passwd"}})
     await runner.handle({"type": "channel.update", "channel_id": CID, "patch": {"redact_extra": []}})
@@ -721,16 +801,16 @@ async def test_update_accepts_only_what_the_kind_lists(tmp_path):
     await runner.handle({"type": "channel.update", "channel_id": CID, "patch": {}})
     got = ev()
     assert got[0] == "updated" and all(g.startswith("the change was refused") for g in got[1:]) and len(got) == 5
-    assert runner.active()                                      # a refused change never kills the channel
+    assert runner.active()  # a refused change never kills the channel
     await runner.stop_all()
 
 
 async def test_reopening_a_channel_replaces_its_reader(tmp_path):
     p = tmp_path / "a.log"
     write(p, "a\n")
-    runner, wire, _ = make_runner(tmp_path)
+    runner, _, _ = make_runner(tmp_path)
     await runner.handle(open_frame(p))
-    first = list(runner._channels.values())[0].task
+    first = next(iter(runner._channels.values())).task
     await runner.handle(open_frame(p))
     assert await until(lambda: first.done()) and len(runner.active()) == 1
     await runner.stop_all()
@@ -755,15 +835,19 @@ async def test_a_flood_is_rate_limited_and_the_drops_are_reported_exactly(tmp_pa
     p = tmp_path / "a.log"
     write(p, "")
     runner, wire, _ = make_runner(tmp_path)
-    await runner.handle(open_frame(p, limits={"max_line_bytes": 4096, "max_lines_per_s": 100, "max_bytes_per_s": 262144, "batch_ms": 100}))
+    await runner.handle(
+        open_frame(
+            p, limits={"max_line_bytes": 4096, "max_lines_per_s": 100, "max_bytes_per_s": 262144, "batch_ms": 100}
+        )
+    )
     assert await until(lambda: wire.of("channel.data"))
     n = 500
     append(p, "".join(f"flood {i}\n" for i in range(n)))
     assert await until(lambda: sum(len(f["items"]) + f["dropped"] for f in wire.of("channel.data")) >= n, timeout=5)
     frames = wire.of("channel.data")[1:]
-    assert all(len(f["items"]) <= 10 for f in frames)                          # 100 lines/s * 0.1 s
+    assert all(len(f["items"]) <= 10 for f in frames)  # 100 lines/s * 0.1 s
     assert sum(f["dropped"] for f in frames) > 0
-    assert sum(len(f["items"]) + f["dropped"] for f in frames) == n            # nothing unaccounted for
+    assert sum(len(f["items"]) + f["dropped"] for f in frames) == n  # nothing unaccounted for
     await runner.stop_all()
 
 
@@ -779,8 +863,8 @@ async def test_no_log_content_ever_reaches_the_device_logs(tmp_path, caplog):
     wire.fail = True
     await asyncio.sleep(0.1)
     wire.fail = False
-    p.write_bytes(b"\x00" * 10)                                  # truncation
-    state["streaming"] = False                                   # then a policy refusal on the next poll
+    p.write_bytes(b"\x00" * 10)  # truncation
+    state["streaming"] = False  # then a policy refusal on the next poll
     assert await until(lambda: runner.active() == [])
     for rec in caplog.records:
         assert marker not in rec.getMessage()
@@ -798,14 +882,16 @@ def _shared_schema():
 def _validator(family):
     jsonschema = pytest.importorskip("jsonschema")
     schema, _ = _shared_schema()
-    return jsonschema.Draft202012Validator({"$schema": schema["$schema"], "$defs": schema["$defs"], **schema["families"][family]})
+    return jsonschema.Draft202012Validator(
+        {"$schema": schema["$schema"], "$defs": schema["$defs"], **schema["families"][family]}
+    )
 
 
 async def test_every_frame_the_runner_sends_validates_against_the_shared_schema(tmp_path):
     v = _validator("device")
     p = tmp_path / "a.log"
     write(p, "one\ntwo\n")
-    runner, wire, state = make_runner(tmp_path)
+    runner, wire, _ = make_runner(tmp_path)
     await runner.handle(open_frame(p))
     await runner.handle(open_frame(p, cid="chn_1111111111111111", params={"path": str(p), "follow": False}))
     await runner.handle(open_frame(p, cid="chn_2222222222222222", kind="nope"))

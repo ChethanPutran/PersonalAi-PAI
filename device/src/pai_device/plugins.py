@@ -8,13 +8,14 @@ Two adapters are provided:
 Customize the ABI symbol names / Python plugin protocol to match your
 actual plugins.
 """
+
 from __future__ import annotations
 
 import asyncio
-import inspect
 import ctypes
 import hashlib
 import importlib.util
+import inspect
 import json
 import logging
 import os
@@ -24,7 +25,7 @@ import tarfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,7 @@ logger = logging.getLogger(__name__)
 # ============================================================================
 # Adapters
 # ============================================================================
+
 
 class PluginAdapter(ABC):
     """Abstract plugin runtime.
@@ -51,15 +53,12 @@ class PluginAdapter(ABC):
     """
 
     @abstractmethod
-    async def start(
-        self, manifest: Dict[str, Any], artifact: Path, config: Dict[str, Any]
-    ) -> None:
+    async def start(self, manifest: dict[str, Any], artifact: Path, config: dict[str, Any]) -> None:
         """Load ``artifact`` and initialise the plugin with ``config``."""
         ...
 
     @abstractmethod
-    async def invoke(self, capability: str,
-                     parameters: Dict[str, Any]) -> Any:
+    async def invoke(self, capability: str, parameters: dict[str, Any]) -> Any:
         """Execute ``capability`` with ``parameters``; return any JSON-able value."""
         ...
 
@@ -97,7 +96,7 @@ class NativePluginAdapter(PluginAdapter):
 
     def __init__(self) -> None:
         # Populated by start(); all None until the library is loaded.
-        self._lib: Optional[ctypes.CDLL] = None
+        self._lib: ctypes.CDLL | None = None
         self._handle = ctypes.c_void_p()
         self._init_fn = None
         self._invoke_fn = None
@@ -106,25 +105,24 @@ class NativePluginAdapter(PluginAdapter):
         # Serialises invoke() calls — most native ABI's are not reentrant.
         self._lock = asyncio.Lock()
 
-    async def start(
-        self, manifest: Dict[str, Any], artifact: Path, config: Dict[str, Any]
-    ) -> None:
+    async def start(self, manifest: dict[str, Any], artifact: Path, config: dict[str, Any]) -> None:
         """Load the shared library and call ``pai_plugin_init``."""
         logger.debug(
             "Loading native plugin %s from %s",
-            manifest.get("id"), artifact,
+            manifest.get("id"),
+            artifact,
         )
         self._lib = ctypes.CDLL(str(artifact))
 
         self._init_fn = getattr(self._lib, self.INIT_SYM)
-        self._init_fn.argtypes = [
-            ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)
-        ]
+        self._init_fn.argtypes = [ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)]
         self._init_fn.restype = ctypes.c_int32
 
         self._invoke_fn = getattr(self._lib, self.INVOKE_SYM)
         self._invoke_fn.argtypes = [
-            ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.c_char_p,
             ctypes.POINTER(ctypes.c_char_p),
         ]
         self._invoke_fn.restype = ctypes.c_int32
@@ -146,17 +144,12 @@ class NativePluginAdapter(PluginAdapter):
         except AttributeError:
             self._shutdown_fn = None
 
-        rc = self._init_fn(json.dumps(config).encode(),
-                           ctypes.byref(self._handle))
+        rc = self._init_fn(json.dumps(config).encode(), ctypes.byref(self._handle))
         if rc != 0:
-            raise RuntimeError(
-                f"{self.INIT_SYM} returned {rc} for {manifest.get('id')}"
-            )
+            raise RuntimeError(f"{self.INIT_SYM} returned {rc} for {manifest.get('id')}")
         logger.info("Native plugin initialised: %s", manifest.get("id"))
 
-    async def invoke(
-        self, capability: str, parameters: Dict[str, Any]
-    ) -> Any:
+    async def invoke(self, capability: str, parameters: dict[str, Any]) -> Any:
         """Call ``pai_plugin_invoke`` and decode the returned JSON."""
         if self._lib is None:
             raise RuntimeError("Plugin not started")
@@ -196,8 +189,9 @@ class NativePluginAdapter(PluginAdapter):
 # {"ok": true, ...} or {"ok": false, "error": "<snake_case_code>", "message": "...", "hint": "..."?}.
 # Kept here (not imported from the backend): the device package imports nothing from `pai`.
 
-def contract_failure(code: str, message: str, hint: Optional[str] = None) -> Dict[str, Any]:
-    out: Dict[str, Any] = {"ok": False, "error": code, "message": message}
+
+def contract_failure(code: str, message: str, hint: str | None = None) -> dict[str, Any]:
+    out: dict[str, Any] = {"ok": False, "error": code, "message": message}
     if hint:
         out["hint"] = hint
     return out
@@ -237,24 +231,24 @@ class PythonPluginAdapter(PluginAdapter):
         # Populated by start(); all None until the module is imported.
         self._module = None
         self._plugin = None
-        self._plugin_dir: Optional[Path] = None
+        self._plugin_dir: Path | None = None
         # Serialises invoke() calls — user plugins are not required to be
         # reentrant.
         self._lock = asyncio.Lock()
 
-    async def _install_dependencies(self, manifest: Dict[str, Any]) -> None:
+    async def _install_dependencies(self, manifest: dict[str, Any]) -> None:
         """
-        Concurrency caveat: two plugins with overlapping dep ranges can fight. 
-        If plugin A needs httpx<0.28 and plugin B needs httpx>=0.28, the second 
+        Concurrency caveat: two plugins with overlapping dep ranges can fight.
+        If plugin A needs httpx<0.28 and plugin B needs httpx>=0.28, the second
         pip install downgrades or upgrades the shared site-packages, silently
         breaking the first. This is the strongest argument for eventually moving
         to per-plugin venvs (Part 2, Level 2). For now, keep plugin dep ranges
         non-overlapping and pin tightly.
         """
-        deps: List[str] = list(manifest.get("dependencies") or [])
+        deps: list[str] = list(manifest.get("dependencies") or [])
         # The manifest key is `postInstall` (manifest.schema.json); `post_install` is accepted for old callers.
         # Reading only the snake_case name silently skipped it, so Chromium for `browser` was never downloaded.
-        post: List[List[str]] = list(manifest.get("postInstall") or manifest.get("post_install") or [])
+        post: list[list[str]] = list(manifest.get("postInstall") or manifest.get("post_install") or [])
 
         # Hash based idempotency: skip if we've already installed these deps
         # for this plugin directory. Delete this file (or bump the plugin
@@ -262,9 +256,7 @@ class PythonPluginAdapter(PluginAdapter):
         marker = self._plugin_dir
 
         # inside _install_dependencies
-        fingerprint = hashlib.sha256(
-            json.dumps({"deps": deps, "post": post}, sort_keys=True).encode()
-        ).hexdigest()
+        fingerprint = hashlib.sha256(json.dumps({"deps": deps, "post": post}, sort_keys=True).encode()).hexdigest()
 
         stamp = None
         if marker is not None:
@@ -287,9 +279,7 @@ class PythonPluginAdapter(PluginAdapter):
             stamp.write_text(fingerprint + "\n")
             logger.debug("Wrote dependency fingerprint to %s", stamp)
 
-    async def _run_streamed(
-        self, argv: List[str], label: str
-    ) -> None:
+    async def _run_streamed(self, argv: list[str], label: str) -> None:
         """Run a subprocess, streaming each output line to the logger."""
         logger.info("%s: starting (%s)", label, " ".join(argv))
         proc = await asyncio.create_subprocess_exec(
@@ -297,7 +287,7 @@ class PythonPluginAdapter(PluginAdapter):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )
-        lines: List[str] = []
+        lines: list[str] = []
         assert proc.stdout is not None
 
         async for raw in proc.stdout:
@@ -309,13 +299,10 @@ class PythonPluginAdapter(PluginAdapter):
 
         rc = await proc.wait()
         if rc != 0:
-            raise RuntimeError(
-                f"{label} failed ({rc}):\n"
-                + "\n".join(lines[-40:])
-            )
+            raise RuntimeError(f"{label} failed ({rc}):\n" + "\n".join(lines[-40:]))
         logger.info("%s: done", label)
 
-    async def _pip_install(self, deps: List[str]) -> None:
+    async def _pip_install(self, deps: list[str]) -> None:
         """
         Install packages into the agent's own interpreter.
 
@@ -327,13 +314,19 @@ class PythonPluginAdapter(PluginAdapter):
         uv_path = shutil.which("uv")
         if uv_path:
             argv = [
-                uv_path, "pip", "install",
-                "--python", sys.executable,
+                uv_path,
+                "pip",
+                "install",
+                "--python",
+                sys.executable,
                 *deps,
             ]
         else:
             argv = [
-                sys.executable, "-m", "pip", "install",
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
                 "--disable-pip-version-check",
                 "--no-input",
                 *deps,
@@ -350,22 +343,22 @@ class PythonPluginAdapter(PluginAdapter):
         import what was just installed until the next restart: add it now."""
         import importlib
         import site
+
         try:
             user_site = site.getusersitepackages()
             if user_site and os.path.isdir(user_site) and user_site not in sys.path:
                 site.addsitedir(user_site)
-        except Exception:                          # no usable user site: nothing to expose
+        except Exception:  # no usable user site: nothing to expose
             logger.debug("could not expose the user site", exc_info=True)
         importlib.invalidate_caches()
 
-    async def start(
-        self, manifest: Dict[str, Any], artifact: Path, config: Dict[str, Any]
-    ) -> None:
+    async def start(self, manifest: dict[str, Any], artifact: Path, config: dict[str, Any]) -> None:
         """Install deps, import the entry module, and instantiate the plugin."""
         self._plugin_dir = artifact.parent
         logger.debug(
             "Starting python plugin %s from %s",
-            manifest.get("id"), artifact,
+            manifest.get("id"),
+            artifact,
         )
 
         # 1. install declared dependencies into the agent's interpreter
@@ -380,8 +373,7 @@ class PythonPluginAdapter(PluginAdapter):
         else:
             plugin_path = artifact.parent / entry
             if not plugin_path.exists():
-                raise FileNotFoundError(
-                    f"Python entry not found: {plugin_path}")
+                raise FileNotFoundError(f"Python entry not found: {plugin_path}")
 
         module_name = f"pai_device_plugin_{manifest['id'].replace('-', '_')}"
         spec = importlib.util.spec_from_file_location(module_name, plugin_path)
@@ -405,9 +397,7 @@ class PythonPluginAdapter(PluginAdapter):
         self._plugin = await result if hasattr(result, "__await__") else result
         logger.info("Python plugin initialised: %s", manifest.get("id"))
 
-    async def invoke(
-        self, capability: str, parameters: Dict[str, Any]
-    ) -> Any:
+    async def invoke(self, capability: str, parameters: dict[str, Any]) -> Any:
         """Call ``plugin.invoke(capability, parameters)`` under the lock."""
         if self._plugin is None:
             raise RuntimeError("Plugin not started")
@@ -427,10 +417,10 @@ class PythonPluginAdapter(PluginAdapter):
                     result = await result
             except asyncio.CancelledError:
                 raise
-            except KeyError as exc:                      # params["url"] on a missing parameter
+            except KeyError as exc:  # params["url"] on a missing parameter
                 name = exc.args[0] if exc.args else "?"
                 return contract_failure("missing_required_param", f"Missing required parameter: {name}")
-            except Exception as exc:                     # never throw across the plugin boundary
+            except Exception as exc:  # never throw across the plugin boundary
                 logger.exception("python plugin %s failed", capability)
                 return contract_failure("device_error", str(exc) or type(exc).__name__)
             return contract_result(result)
@@ -469,6 +459,7 @@ def pick_adapter(artifact: Path) -> PluginAdapter:
 # Installed plugin record
 # ============================================================================
 
+
 @dataclass
 class InstalledPlugin:
     """A plugin that has been installed on this device.
@@ -478,14 +469,15 @@ class InstalledPlugin:
     ``artifact`` is the actual file (library or script) inside that dir;
     ``adapter`` is populated lazily on first :meth:`DevicePluginManager.start`.
     """
+
     id: str
     version: str
     dir: Path
-    manifest: Dict[str, Any]
+    manifest: dict[str, Any]
     artifact: Path
-    sha256: Optional[str]
-    adapter: Optional[PluginAdapter] = None
-    capabilities: List[str] = field(default_factory=list)
+    sha256: str | None
+    adapter: PluginAdapter | None = None
+    capabilities: list[str] = field(default_factory=list)
     running: bool = False
 
     def __post_init__(self) -> None:
@@ -506,6 +498,7 @@ class InstalledPlugin:
 # Manager
 # ============================================================================
 
+
 class DevicePluginManager:
     """Owns the installed plugin set + dispatch by capability."""
 
@@ -518,8 +511,8 @@ class DevicePluginManager:
         """
         self.plugin_root = plugin_root
         self.plugin_root.mkdir(parents=True, exist_ok=True)
-        self._plugins: Dict[str, InstalledPlugin] = {}
-        self._cap_index: Dict[str, str] = {}
+        self._plugins: dict[str, InstalledPlugin] = {}
+        self._cap_index: dict[str, str] = {}
         # Serialises install / stop / uninstall so they cannot interleave.
         self._lock = asyncio.Lock()
 
@@ -534,15 +527,15 @@ class DevicePluginManager:
         p = self._plugins.get(plugin_id)
         return bool(p and p.running)
 
-    def list_ids(self) -> List[str]:
+    def list_ids(self) -> list[str]:
         """Return the ids of every installed plugin."""
         return list(self._plugins.keys())
 
-    def list_all(self) -> List[InstalledPlugin]:
+    def list_all(self) -> list[InstalledPlugin]:
         """Return the full ``InstalledPlugin`` records."""
         return list(self._plugins.values())
 
-    def find_by_capability(self, capability: str) -> Optional[InstalledPlugin]:
+    def find_by_capability(self, capability: str) -> InstalledPlugin | None:
         """Return the plugin that provides ``capability``, or None if none does."""
         pid = self._cap_index.get(capability)
         return self._plugins.get(pid) if pid else None
@@ -586,19 +579,19 @@ class DevicePluginManager:
                     self._register(plugin)
                     logger.info(
                         "Registered plugin from disk (not started): %s@%s",
-                        plugin.id, plugin.version,
+                        plugin.id,
+                        plugin.version,
                     )
                 except Exception:
-                    logger.exception(
-                        "Failed to load plugin at %s", version_dir)
+                    logger.exception("Failed to load plugin at %s", version_dir)
 
     async def install(
         self,
         plugin_id: str,
         version: str,
-        manifest: Dict[str, Any],
+        manifest: dict[str, Any],
         artifact: Path,
-        sha256: Optional[str],
+        sha256: str | None,
     ) -> InstalledPlugin:
         """Move ``artifact`` into the plugin root and start the plugin.
 
@@ -611,8 +604,10 @@ class DevicePluginManager:
             if plugin_id in self._plugins:
                 logger.info(
                     "Replacing existing %s@%s with %s@%s",
-                    plugin_id, self._plugins[plugin_id].version,
-                    plugin_id, version,
+                    plugin_id,
+                    self._plugins[plugin_id].version,
+                    plugin_id,
+                    version,
                 )
                 await self._stop_locked(plugin_id)
                 self._forget(plugin_id)
@@ -633,13 +628,9 @@ class DevicePluginManager:
                     artifact.unlink()
                 except OSError:
                     # Non-fatal: leftover in _downloads will be overwritten.
-                    logger.debug(
-                        "Could not remove temp artifact %s", artifact
-                    )
+                    logger.debug("Could not remove temp artifact %s", artifact)
 
-            (target_dir / "manifest.json").write_text(
-                json.dumps(manifest, indent=2)
-            )
+            (target_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
             if sha256:
                 (target_dir / "sha256.txt").write_text(sha256)
 
@@ -671,9 +662,7 @@ class DevicePluginManager:
             return
         if plugin.adapter is None:
             plugin.adapter = pick_adapter(plugin.artifact)
-        await plugin.adapter.start(
-            plugin.manifest, plugin.artifact, config={}
-        )
+        await plugin.adapter.start(plugin.manifest, plugin.artifact, config={})
         plugin.running = True
         logger.info("Plugin started: %s@%s", plugin.id, plugin.version)
 
@@ -717,9 +706,7 @@ class DevicePluginManager:
 
     # -------- invoke --------
 
-    async def invoke(
-        self, capability: str, parameters: Dict[str, Any]
-    ) -> Any:
+    async def invoke(self, capability: str, parameters: dict[str, Any]) -> Any:
         """Dispatch ``capability`` to the plugin that provides it.
 
         Raises :class:`RuntimeError` if no plugin provides the capability,
@@ -743,7 +730,8 @@ class DevicePluginManager:
             self._cap_index[cap] = plugin.id
         logger.debug(
             "Registered plugin %s with capabilities %s",
-            plugin.id, plugin.capabilities,
+            plugin.id,
+            plugin.capabilities,
         )
 
     def _forget(self, plugin_id: str) -> None:
@@ -759,7 +747,7 @@ class DevicePluginManager:
     #: A plugin package is a few MB; anything far beyond this is a bomb, not a plugin.
     MAX_PACKAGE_BYTES = 512 * 1024 * 1024
 
-    def _unpack_package(self, archive: Path, target_dir: Path, manifest: Dict[str, Any]) -> Path:
+    def _unpack_package(self, archive: Path, target_dir: Path, manifest: dict[str, Any]) -> Path:
         """Extract a plugin package into ``target_dir`` and return the artifact file inside it.
 
         Safe by construction: only regular files and directories, no absolute or ``..`` paths, no
@@ -793,14 +781,14 @@ class DevicePluginManager:
             raise RuntimeError("no artifact found in the plugin package")
         return found
 
-    def _find_artifact(self, version_dir: Path) -> Optional[Path]:
+    def _find_artifact(self, version_dir: Path) -> Path | None:
         """Return the first supported artifact file found under ``version_dir``."""
         for suffix in (".so", ".dylib", ".dll", ".py"):
             for p in version_dir.rglob(f"*{suffix}"):
                 return p
         return None
 
-    def _read_sha(self, version_dir: Path) -> Optional[str]:
+    def _read_sha(self, version_dir: Path) -> str | None:
         """Read the persisted ``sha256.txt`` under ``version_dir``, if present."""
         f = version_dir / "sha256.txt"
         return f.read_text().strip() if f.exists() else None

@@ -12,19 +12,20 @@ bytes that are parsed. Whoever transports the file (GitHub, a mirror, the PAI ba
 Payload models ignore unknown fields so a newer publisher can add information without breaking older clients;
 ``schema_version`` is how an incompatible change is announced.
 """
+
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
-from typing import Dict, List, Literal, Optional
+from datetime import UTC, datetime
+from typing import Literal
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .versioning import Channel, release_channel, require_version
 
-SCHEMA_VERSION = 1            # payload schema this code understands
-UPDATER_PROTOCOL = 1          # what a release's ``min_updater`` is compared with
+SCHEMA_VERSION = 1  # payload schema this code understands
+UPDATER_PROTOCOL = 1  # what a release's ``min_updater`` is compared with
 ENVELOPE_FORMAT = "pai-update-envelope/1"
 
 COMPONENT_ID = re.compile(r"^(app|backend|agent|(plugin|service):[a-z0-9][a-z0-9._-]{0,63})$")
@@ -39,18 +40,18 @@ class _Wire(BaseModel):
 
 
 class Artifact(_Wire):
-    platform: str                               # android | linux | macos | windows | any | docker
-    arch: str = "any"                           # any | x86_64 | arm64
+    platform: str  # android | linux | macos | windows | any | docker
+    arch: str = "any"  # any | x86_64 | arm64
     format: ArtifactFormat
     url: str = ""
     sha256: str = ""
     size: int = 0
-    image: Optional[str] = None                 # oci: repository, pulled BY DIGEST
-    digest: Optional[str] = None
-    version_code: Optional[int] = None          # android versionCode
+    image: str | None = None  # oci: repository, pulled BY DIGEST
+    digest: str | None = None
+    version_code: int | None = None  # android versionCode
 
     @model_validator(mode="after")
-    def _check(self) -> "Artifact":
+    def _check(self) -> Artifact:
         if self.format == "oci":
             if not self.image or not self.digest or not OCI_DIGEST.fullmatch(self.digest):
                 raise ValueError("an oci artifact needs `image` and a `digest` like sha256:<64 hex>")
@@ -69,9 +70,9 @@ class Artifact(_Wire):
 
 class Changelog(_Wire):
     summary: str = ""
-    features: List[str] = Field(default_factory=list)
-    fixes: List[str] = Field(default_factory=list)
-    breaking: List[str] = Field(default_factory=list)
+    features: list[str] = Field(default_factory=list)
+    fixes: list[str] = Field(default_factory=list)
+    breaking: list[str] = Field(default_factory=list)
 
 
 class Rollout(_Wire):
@@ -83,13 +84,13 @@ class ComponentRelease(_Wire):
     id: str
     version: str
     channel: Channel
-    released_at: Optional[datetime] = None
+    released_at: datetime | None = None
     min_updater: int = 1
-    requires: Dict[str, str] = Field(default_factory=dict)       # component id -> PEP 440 specifier
+    requires: dict[str, str] = Field(default_factory=dict)  # component id -> PEP 440 specifier
     rollout: Rollout = Field(default_factory=Rollout)
     restart: Literal["required", "none"] = "required"
     changelog: Changelog = Field(default_factory=Changelog)
-    artifacts: List[Artifact] = Field(default_factory=list)
+    artifacts: list[Artifact] = Field(default_factory=list)
 
     @field_validator("id")
     @classmethod
@@ -106,7 +107,7 @@ class ComponentRelease(_Wire):
 
     @field_validator("requires")
     @classmethod
-    def _requires(cls, v: Dict[str, str]) -> Dict[str, str]:
+    def _requires(cls, v: dict[str, str]) -> dict[str, str]:
         for comp, spec in v.items():
             if not COMPONENT_ID.fullmatch(comp):
                 raise ValueError(f"bad component id in requires: {comp!r}")
@@ -117,20 +118,21 @@ class ComponentRelease(_Wire):
         return v
 
     @model_validator(mode="after")
-    def _channel_matches_version(self) -> "ComponentRelease":
+    def _channel_matches_version(self) -> ComponentRelease:
         if release_channel(self.version) != self.channel:
             raise ValueError(
                 f"{self.id} {self.version} is labelled {self.channel.value} but its version says "
-                f"{release_channel(self.version).value}")
+                f"{release_channel(self.version).value}"
+            )
         return self
 
     @property
     def kind(self) -> str:
         return self.id.split(":", 1)[0]
 
-    def artifact_for(self, platform: str, arch: str) -> Optional[Artifact]:
+    def artifact_for(self, platform: str, arch: str) -> Artifact | None:
         """Most specific artifact first: exact platform+arch, then arch-independent, then platform-independent."""
-        best: Optional[Artifact] = None
+        best: Artifact | None = None
         best_score = -1
         for a in self.artifacts:
             if not a.matches(platform, arch):
@@ -142,26 +144,26 @@ class ComponentRelease(_Wire):
 
 
 def _aware(dt: datetime) -> datetime:
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 class UpdateManifest(_Wire):
     schema_version: int
     channel: Channel
-    sequence: int = Field(gt=0)          # strictly increases with every published manifest of a channel
+    sequence: int = Field(gt=0)  # strictly increases with every published manifest of a channel
     generated_at: datetime
     expires_at: datetime
     repository: str = ""
-    components: List[ComponentRelease] = Field(default_factory=list)
+    components: list[ComponentRelease] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def _times(self) -> "UpdateManifest":
+    def _times(self) -> UpdateManifest:
         self.generated_at, self.expires_at = _aware(self.generated_at), _aware(self.expires_at)
         if self.expires_at <= self.generated_at:
             raise ValueError("expires_at must be after generated_at")
         return self
 
-    def releases_for(self, component_id: str) -> List[ComponentRelease]:
+    def releases_for(self, component_id: str) -> list[ComponentRelease]:
         rel = [c for c in self.components if c.id == component_id]
         return sorted(rel, key=lambda c: require_version(c.version), reverse=True)
 
@@ -174,4 +176,4 @@ class Signature(_Wire):
 class Envelope(_Wire):
     format: str
     payload: str
-    signatures: List[Signature] = Field(default_factory=list)
+    signatures: list[Signature] = Field(default_factory=list)
