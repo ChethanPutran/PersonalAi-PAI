@@ -241,7 +241,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     return HudScaffold(
       appBar: HudAppBar(
-        title: 'Profile',
+        title: 'Settings',
         automaticallyImplyLeading: false,
         actions: [
           HudIconButton(

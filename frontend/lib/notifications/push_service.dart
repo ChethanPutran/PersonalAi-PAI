@@ -21,7 +21,7 @@ class PushService {
   static final _localNotif = FlutterLocalNotificationsPlugin();
 
   /// Called when the user taps a notification (foreground, background,
-  /// or app-launch). Set by PaiApp to switch to the Reminders tab.
+  /// or app-launch). Set by PaiApp to switch to the Automations tab.
   static void Function(Map<String, dynamic> data)? onNotificationTap;
 
   /// Called when a `schedule_reminder` push arrives while the app is open: a schedule just fired, so

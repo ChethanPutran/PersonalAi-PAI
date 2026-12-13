@@ -1,0 +1,97 @@
+# Home and Command Center
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-FE-008 |
+| Title | Home and Command Center |
+| Module | [13 Frontend](README.md) |
+| Status | Approved |
+| Implementation status | Partially Implemented (T1 to T3 done; see section 8) |
+| Owner | Frontend |
+| Created / Updated | 2026-12-13 / 2026-12-13 |
+| Version | 0.1 |
+| Related Documents | [app_architecture.md](app_architecture.md), [feature_screens.md](feature_screens.md), `ui.md` (the product notes), `feature-work/pai-home-command-center/` (audit and task list, local) |
+| Related ADRs | none |
+| Implementation References | `frontend/lib/ui/shell/pai_tab.dart`, `frontend/lib/ui/devices/device_tile.dart`, `frontend/lib/app.dart` |
+
+## 2. Problem Statement
+
+The app opens on Chat and has seven flat tabs; devices live inside Profile, there is no overview of what is running, and the
+web landing page does not say what PAI is. `ui.md` asks for a universal command center: one input that takes any request,
+the connected devices, a live view of what a request is doing, and navigation named after what the user does.
+
+## 3. Goals and Non-Goals
+
+Goals: a Home tab whose input uses the existing chat pipeline; a Devices tab with real state; a request timeline built from
+the plan history; outcome-grouped capabilities; starter workflows; keep the landing page and the app separate.
+Non-goals: a new task, history or scheduler store; a second submit path; mock data; replacing the HUD theme, fonts or icons
+(decision D4); changing authorization or confirmation behaviour.
+
+## 4. Current Implementation (audited 2026-12-13)
+
+Already real and reused: streaming chat with per-step progress (`chat/request_progress.dart`), the per-user task feed
+(`GET /tasks/events`), plan history and timeline (`GET /plans/{goal_id}/timeline`, not yet used by the app), device list
+(`GET /account/devices`), plugin list (`GET /account/plugins`), schedules, watches, agents, personalization. Verified gaps:
+`/account/devices` returns only a boolean `connected` although `DeviceStatus` has CONNECTING and ERROR; neither the DAG events
+nor the plan timeline say which device ran a step (the app's `Task` model does); resource figures are readable only by admins.
+
+## 5. Proposed Design
+
+- **Tabs:** `PaiTab` (enum, navigation order) is the one place a tab is defined; `PaiApp` keys its screens by it. Labels follow
+  the product names where the screen already matches (Assistant, Automations, Settings); the rest are renamed when their screen
+  changes (Activity, Capabilities). Home is first, Devices is extracted from Profile.
+- **Home:** a hero and one input. It does not talk to the server: it queues the text in `PendingPrompt` and switches to the
+  Assistant, whose chat screen sends it through its normal path (planning, streaming, confirmations, attachments, voice).
+- **Devices:** the existing `DeviceTile` (now in `ui/devices/`) plus a status from the server (`status` added to
+  `/account/devices`, shown only when the server reports it), capabilities, tasks on that device, and, later, resources.
+- **Live view:** timeline steps (plans API) joined with tasks (executor, device, error) by id; no percentages, only counts of real states.
+- **Capabilities:** a tested table from plugin family to Build / Control / Know / Automate; only registered and enabled plugins.
+- **Workflows (D6), in order:** starter gallery (static, filtered by enabled plugins), saved prompts, parameterised workflows
+  (the last two get their own design docs).
+- **Resources (D5):** an owner-only read route for the latest figures, honouring `allow_resource_reporting`, after the Devices tab.
+
+Coding rules: `AGENTS.md` (widgets only render; services talk to the API; wire values are enums with a tolerant `fromWire`;
+new Python is typed, uses Pydantic models and `StrEnum`).
+
+## 6. Design Alternatives
+
+Seven new pages (rejected: duplicates working screens). A new submit endpoint for Home (rejected: chat already plans, streams,
+confirms and handles attachments). Joining device data into the DAG events (rejected: a scheduler change for data the task
+list already has). A palette and icon-set change (rejected, D4).
+
+## 7. Implementation Plan
+
+T2 extract `DeviceTile`; T3 `PaiTab` and renames; T4 Home; T5 Home sections; T6 Devices tab; T7 resources route; T8 request
+timeline; T9 Activity; T10 capability groups; T11 landing copy; T13a starter gallery; T13b saved prompts; T13c parameterised
+workflows; T15 web parity. One branch and PR per task.
+
+## 8. Implementation Status
+
+| Task | Status |
+|---|---|
+| T1 audit of device states, DAG payload, task device ids | Done |
+| T2 `DeviceTile` moved to `ui/devices/` (PR #316) | Done |
+| T3 `PaiTab` enum, Assistant / Automations / Settings labels | Done |
+| T4 onward | Not started |
+
+## 9. Testing and Validation
+
+`test/ui/pai_tab_test.dart` (order, debug-only tab last, reminders index, labels, destinations). Full local run through
+`scripts/run_tests_parallel.py`: 5630 passed, 0 failed. Goldens are skipped in CI and differ locally by SDK; none were changed.
+
+## 10. Known Limitations and Future Work
+
+Goldens were not regenerated (the shell tests build their own destination lists, so no committed image shows a renamed label).
+The web chat and landing page get the same changes in T11 and T15.
+
+## 11. Change History
+
+| Date | Version | Change |
+|---|---|---|
+| 2026-12-13 | 0.1 | Created with T1 to T3 |
+
+## 12. References
+
+`ui.md`; PAI-FE-001, PAI-FE-004; `docs/developer_guides/coding_standards.md`.

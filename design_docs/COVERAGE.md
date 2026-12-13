@@ -121,7 +121,7 @@ row marked Covered means "a document discusses this path", not "the design is co
 | Item | Primary design docs | Also mentioned in | State |
 |---|---|---|---|
 | `frontend/lib/agents` | - | [None](README.md), [PAI-AGT-000](11_agents_and_automation/README.md), [PAI-AGT-001](11_agents_and_automation/react_agent_runtime.md), [PAI-AGT-002](11_agents_and_automation/agent_tools_and_safety.md), [PAI-AGT-003](11_agents_and_automation/computer_control_contract.md) | Name match only (verify) |
-| `frontend/lib/app.dart` | [PAI-FE-001](13_frontend/app_architecture.md) | [PAI-FE-000](13_frontend/README.md) | Covered |
+| `frontend/lib/app.dart` | [PAI-FE-001](13_frontend/app_architecture.md), [PAI-FE-008](13_frontend/home_command_center.md) | [PAI-FE-000](13_frontend/README.md) | Covered |
 | `frontend/lib/auth` | [PAI-FE-001](13_frontend/app_architecture.md) | [PAI-FE-000](13_frontend/README.md), [PAI-FE-006](13_frontend/android_native_audit.md), [PAI-FE-007](13_frontend/client_security_review.md) | Covered |
 | `frontend/lib/channels` | [PAI-COM-009](04_communication/channels_design.md), [PAI-COM-010](04_communication/channels_todo.md) | - | Covered |
 | `frontend/lib/chat` | [PAI-FE-002](13_frontend/api_client_and_realtime.md) | - | Covered |
