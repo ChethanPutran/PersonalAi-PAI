@@ -25,7 +25,7 @@ Goals: large values move between tasks without entering prompts or traces. Non-g
 
 ## 4. Current implementation
 
-Over 64 KiB = failure. `ArtifactStore` holds per-user files with a TTL, sha256 and an owner check, capped per user (`ArtifactError` when over `MAX_PER_USER`). It is in memory: `start()` deletes every `art_*` file left on disk, so artifacts do not survive a restart (ISS-0002).
+Over 64 KiB = failure. `ArtifactStore` holds per-user files with a TTL, sha256 and an owner check, capped per user (`ArtifactError` when over `MAX_PER_USER`). Since 2026-12-13 it survives a restart (sidecar metadata, TTL not extended, checksum re-checked on first read; ISS-0002 fixed, see [durable_state.md](durable_state.md) 5.2).
 
 ## 5. Proposed design (to be decided)
 
@@ -53,4 +53,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-11 | 0.1 | Initial proposal | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
 | 2026-12-13 | 1.2 | The restart question (ISS-0002) is designed in [durable_state.md](durable_state.md) section 5.2: a persisted artifact index; a spill builds on it | PAI-ORCH-025 |
-
+| 2026-12-13 | 1.3 | ISS-0002 fixed: artifacts now survive a restart (sidecar metadata, TTL unchanged); a spill can rely on it | ISS-0268 |

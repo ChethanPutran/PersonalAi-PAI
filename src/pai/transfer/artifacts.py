@@ -3,11 +3,19 @@
 A file that a device produced (a photo) reaches the server through the transfer relay (`transfer.stage`); the checksummed
 relay copy is MOVED here instead of being sent on to another device. Ids are `art_<16 hex>`, so they can never be paths;
 the owner is checked on every read (another user's id is a plain "not found"); an artifact is deleted when it expires
-(default 1 hour) or is removed, and leftovers from a restart are deleted at start. Files are 0600 under a 0700 directory
-and are NOT encrypted at rest (use disk encryption on the server).
+(default 1 hour) or is removed. Files are 0600 under a 0700 directory and are NOT encrypted at rest (use disk
+encryption on the server).
+
+Restart (PAI-ORCH-025, ISS-0002): each file has a small sidecar `<id>.json` (the metadata, written ATOMICALLY and only after
+the data file is in place). `start()` keeps an artifact only if its sidecar parses and validates, its data file exists with
+the recorded size, and it has not expired; everything else in the directory is removed. The data path is always derived from
+the id (never read from the sidecar), the owner and expiry are the recorded ones (a restart does not extend the TTL), and the
+checksum is re-checked the first time a restored artifact is read.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import mimetypes
 import os
 import re
@@ -17,7 +25,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
+from loguru import logger
+
 ID_RE = re.compile(r"^art_[0-9a-f]{16}$")
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+META_SUFFIX = ".json"
+MAX_META_BYTES = 16 * 1024
 DEFAULT_TTL_SECONDS = 3600.0
 MAX_PER_USER = 20
 MAX_CREATED_BYTES = 256 * 1024
@@ -47,11 +60,72 @@ class ArtifactStore:
         self._ttl = ttl_seconds
         self._clock = clock
         self._items: Dict[str, Artifact] = {}
+        self._unverified: set = set()                  # restored after a restart: checksum not re-checked yet
+
+    # ---- persistence (sidecar metadata) -----------------------------------------------------------------------------
+
+    def _meta_path(self, art_id: str) -> Path:
+        return self._dir / f"{art_id}{META_SUFFIX}"
+
+    def _write_meta(self, art: Artifact) -> None:
+        """Write the sidecar atomically (temp file + rename), 0600. Called only after the data file is in place."""
+        tmp = self._dir / f"art_tmp_{uuid.uuid4().hex[:16]}{META_SUFFIX}"
+        body = json.dumps({"v": 1, "id": art.id, "user_id": art.user_id, "name": art.name, "size": art.size,
+                           "sha256": art.sha256, "media_type": art.media_type, "expires_at": art.expires_at,
+                           "origin": art.origin})
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(body)
+        os.replace(tmp, self._meta_path(art.id))
+
+    def _forget_files(self, art_id: str, data: Optional[Path] = None) -> None:
+        (data or self._dir / art_id).unlink(missing_ok=True)
+        self._meta_path(art_id).unlink(missing_ok=True)
+
+    def _load_meta(self, meta: Path) -> Optional[Artifact]:
+        """The artifact a sidecar describes, or None when anything about it is wrong. Never trusts a path from the file."""
+        art_id = meta.name[: -len(META_SUFFIX)]
+        try:
+            if not ID_RE.match(art_id) or meta.stat().st_size > MAX_META_BYTES:
+                return None
+            d = json.loads(meta.read_text(encoding="utf-8"))
+            if not isinstance(d, dict) or d.get("id") != art_id or d.get("v") != 1:
+                return None
+            user, name, size, sha, exp = d.get("user_id"), d.get("name"), d.get("size"), d.get("sha256"), d.get("expires_at")
+            media, origin = d.get("media_type"), d.get("origin")
+            if not (isinstance(user, str) and user and isinstance(name, str) and name and len(name) <= 512
+                    and isinstance(media, str) and len(media) <= 255 and isinstance(sha, str) and SHA_RE.match(sha)
+                    and isinstance(size, int) and not isinstance(size, bool) and size >= 0
+                    and isinstance(exp, (int, float)) and not isinstance(exp, bool)
+                    and (origin is None or isinstance(origin, dict))):
+                return None
+            data = self._dir / art_id
+            if not data.is_file() or data.is_symlink() or data.stat().st_size != size:
+                return None
+            return Artifact(id=art_id, user_id=user, name=name, size=size, sha256=sha, media_type=media,
+                            path=data, expires_at=float(exp), origin=origin)
+        except (OSError, ValueError):
+            return None
 
     def start(self) -> None:
+        """Create the directory and restore what survived a restart; remove everything else in it."""
         self._dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        for f in self._dir.glob("art_*"):              # nobody can own these after a restart
-            f.unlink(missing_ok=True)
+        now, kept, dropped = self._clock(), 0, 0
+        keep_files: set = set()
+        for meta in sorted(self._dir.glob(f"art_*{META_SUFFIX}")):
+            art = self._load_meta(meta)
+            if art is None or art.expires_at <= now:
+                dropped += 1
+                continue
+            self._items[art.id] = art
+            self._unverified.add(art.id)
+            keep_files.update({meta.name, art.id})
+            kept += 1
+        for f in self._dir.glob("art_*"):              # orphans: data without a sidecar, bad or expired sidecars, temp files
+            if f.name not in keep_files:
+                f.unlink(missing_ok=True)
+        if kept or dropped:
+            logger.info("ArtifactStore: restored {} file(s) after a restart, removed {}", kept, dropped)
 
     def add(self, user_id: str, blob: Path, *, name: str, sha256: str, size: int,
             origin: Optional[Dict[str, Any]] = None) -> Artifact:
@@ -66,12 +140,16 @@ class ArtifactStore:
         art = Artifact(id=art_id, user_id=user_id, name=name, size=size, sha256=sha256,
                        media_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
                        path=dest, expires_at=self._clock() + self._ttl, origin=origin)
+        try:
+            self._write_meta(art)                        # the data file is already in place: a crash here leaves an orphan, removed at start
+        except Exception:
+            dest.unlink(missing_ok=True)
+            raise
         self._items[art_id] = art
         return art
 
     def create(self, user_id: str, data: bytes, *, name: str, origin: Optional[Dict[str, Any]] = None) -> Artifact:
         """A file the SERVER made (artifact.create): written here, then held exactly like one a device staged."""
-        import hashlib
         if len(data) > MAX_CREATED_BYTES:
             raise ArtifactError(f"a file made by a task can be at most {MAX_CREATED_BYTES // 1024} KiB")
         tmp = self._dir / f"art_tmp_{uuid.uuid4().hex[:16]}"
@@ -90,7 +168,27 @@ class ArtifactStore:
         art = self._items.get(art_id) if ID_RE.match(str(art_id)) else None
         if art is None or art.user_id != user_id or not art.path.exists():
             raise ArtifactError("that file is not available (it may have expired)")
+        if art.id in self._unverified and not self._verify(art):
+            raise ArtifactError("that file is not available (it may have expired)")
         return art
+
+    def _verify(self, art: Artifact) -> bool:
+        """First read after a restart: the bytes must still match the recorded checksum, else the file is dropped."""
+        h = hashlib.sha256()
+        try:
+            with open(art.path, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+        except OSError:
+            h = None
+        if h is None or h.hexdigest() != art.sha256:
+            logger.warning("ArtifactStore: {} no longer matches its checksum; removed", art.id)
+            self._items.pop(art.id, None)
+            self._unverified.discard(art.id)
+            self._forget_files(art.id, art.path)
+            return False
+        self._unverified.discard(art.id)
+        return True
 
     def snapshot(self) -> list:
         """Every held file as METADATA ONLY (admin panel): never the content, never the server path."""
@@ -104,11 +202,13 @@ class ArtifactStore:
         art = self._items.get(art_id)
         if art is not None and art.user_id == user_id:
             self._items.pop(art_id, None)
-            art.path.unlink(missing_ok=True)
+            self._unverified.discard(art_id)
+            self._forget_files(art_id, art.path)
 
     def sweep(self) -> None:
         now = self._clock()
         for art_id, art in list(self._items.items()):
             if art.expires_at <= now:
                 self._items.pop(art_id, None)
-                art.path.unlink(missing_ok=True)
+                self._unverified.discard(art_id)
+                self._forget_files(art_id, art.path)
