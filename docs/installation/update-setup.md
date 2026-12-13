@@ -27,7 +27,7 @@ Only the **signature** is trusted. Without a trusted key nothing is ever install
 | 2 | Create the `update-signing` environment and secret | GitHub | |
 | 3 | Put the **public** key in the clients | repo (committed) | key `47e69bc7e6bf6b3f` is committed |
 | 4 | Check the repository settings | GitHub | |
-| 5 | Create the Android release keystore (only for `app/` releases) | your machine + GitHub | |
+| 5 | Create the Android release keystore, and optionally add `google-services.json` for push (only for `app/` releases) | your machine + GitHub | |
 | 6 | Turn updates on per device | each device | |
 | 7 | Publish a test release on the `dev` channel | git tag | |
 
@@ -105,6 +105,28 @@ Add these repository secrets: `ANDROID_KEYSTORE_B64` (the base64 output), `ANDRO
 
 **Back up the `.jks` file and its passwords.** If you lose them, everyone has to uninstall and reinstall.
 Skip this step for `agent/` and `backend/` test releases: they do not build an APK.
+
+### Firebase files: two different files, two different places
+
+Push notifications use two Firebase files. They look alike and are not interchangeable.
+
+| File | What it is | Where it goes | Secret? |
+|---|---|---|---|
+| `google-services.json` | The Android app's client config (has `client[].client_info.android_client_info.package_name`) | `frontend/android/app/` (gitignored); in CI the repository secret `GOOGLE_SERVICES_JSON_B64` | Not a credential, but keep it out of git |
+| Service account key (for example `pai_sak.json`; has `"type": "service_account"` and a `private_key`) | The **server's** credential for sending pushes | the backend only: `FIREBASE_CREDENTIALS=<host path>` in `.env`, mounted by `compose.yaml` as `/run/secrets/pai_sak.json` | **Yes. Never upload it to GitHub secrets, never commit it** |
+
+To get `google-services.json`: Firebase console, Project settings, Your apps, the Android app (package name
+`com.example.pai_mobile`, the `applicationId` in `frontend/android/app/build.gradle.kts`; add the app if it is missing),
+Download `google-services.json`. Check it, then store it as one line (a pasted multi-line command breaks):
+
+```bash
+python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); print([c['client_info']['android_client_info']['package_name'] for c in d['client']])" frontend/android/app/google-services.json
+base64 -w0 frontend/android/app/google-services.json | gh secret set GOOGLE_SERVICES_JSON_B64 -R <owner>/<repo>
+```
+
+The check must print `['com.example.pai_mobile']`. The secret is optional: without it `release-components` builds the APK with push
+notifications off and prints a warning, and the app still starts (`main.dart` catches the missing Firebase config).
+The workflow writes the file for the build and deletes it afterwards. Local builds need the file at the path above.
 
 ---
 
