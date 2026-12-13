@@ -99,6 +99,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 pai_update = [
     "trusted_keys.json",
+    "pai.svg",
 ]
 
 
