@@ -126,6 +126,7 @@
         "postconditions":      { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/postcondition" } },
         "sideEffects":         { "type": "string", "enum": ["none", "idempotent", "reversible", "irreversible"] },
         "needsGpu":            { "type": "boolean" },
+        "minMemoryMb":         { "type": "integer", "minimum": 1, "maximum": 1048576 },
         "controls":            { "$ref": "#/$defs/controls" },
         "taskType":            { "type": "string", "enum": ["one_shot", "long_running", "stream"] },
         "timeoutSeconds":      { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 },

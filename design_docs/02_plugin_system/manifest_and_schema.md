@@ -71,3 +71,4 @@ Verified for the validation stack. `.venv/bin/python -m pytest tests/plugins tes
 | 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |
 | 2026-12-12 | 1.1 | Capabilities may declare `postconditions` and `sideEffects` (models and schema changed together) | PAI-ORCH-021, ISS-0237 |
 | 2026-12-12 | 1.2 | Capabilities may declare `needsGpu` | ISS-0245 |
+| 2026-12-13 | 1.3 | Capabilities may declare `minMemoryMb` (integer MiB, 1 to 1048576; models and schema changed together) | ISS-0261 |
