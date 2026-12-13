@@ -1247,6 +1247,7 @@ class TaskOrchestrator(Manager):
         # ---------- Phase 3: publish result ----------
         status = "failed" if all_failed else "completed"
         self._explain_failures(all_results)
+        undo = self._add_undo_hints(all_results)
         result = {
             "request_id": context.request_id,
             "plan_id": self._get_id(plan),
@@ -1255,6 +1256,7 @@ class TaskOrchestrator(Manager):
             "session_id": context.session_id, 
             "completed": all_completed,
             "failed": all_failed,
+            "undo": undo,
             # What went wrong, in plain words, for every step that did not succeed.
             "errors": [
                 {"task_id": r.get("task_id"), "capability": r.get("capability"),
@@ -1332,6 +1334,35 @@ class TaskOrchestrator(Manager):
         first = failed[0] if failed else None
         return {"error": f"{first['capability']}: {first['error']}" if first else "the request did not complete",
                 "failed_steps": failed[:10], "skipped_count": skipped}
+
+    def _add_undo_hints(self, results: list) -> List[Dict[str, Any]]:
+        """When a step failed, tell the user how to undo the steps of the same request that already ran and whose
+        manifest declares an ``undoHint``. The hint is the manifest author's text, shown as is and never run. Returns
+        the list (also appended to the first failed step's ``hint``); empty when nothing failed or nothing declares one."""
+        dicts = [r for r in results if isinstance(r, dict)]
+        failed = [r for r in dicts if r.get("success") is False or r.get("status") in ("failed", "cancelled")]
+        pm = getattr(self, "plugin_manager", None)
+        if not failed or pm is None or not hasattr(pm, "get_plugin_for_capability"):
+            return []
+        out: List[Dict[str, Any]] = []
+        for r in dicts:
+            cap = r.get("capability")
+            if not cap or r in failed or r.get("success") is not True and r.get("status") not in ("completed", "success"):
+                continue
+            try:
+                info = pm.get_plugin_for_capability(cap)
+                manifest = pm.get_manifest(info.id) if info is not None else None
+                spec = manifest.get_capability(cap) if manifest is not None else None
+            except Exception:                                           # noqa: BLE001  (a lookup must not fail a reply)
+                continue
+            hint = getattr(spec, "undoHint", None)
+            if isinstance(hint, str) and hint.strip():
+                out.append({"task_id": r.get("task_id"), "capability": cap, "undo": hint.strip()})
+        if out:
+            text = "Steps that already ran were not undone: " + " ".join(f"{u['capability']}: {u['undo']}" for u in out)
+            first = failed[0]
+            first["hint"] = f"{first['hint']} {text}" if first.get("hint") else text
+        return out
 
     @staticmethod
     def _explain_failures(results: list) -> None:
