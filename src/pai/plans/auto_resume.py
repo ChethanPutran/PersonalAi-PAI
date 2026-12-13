@@ -4,25 +4,34 @@ Pure functions: the decision is made from what the plan row stores plus two fact
 already completed, which capabilities are declared ``irreversible``). Conservative on purpose: anything doubtful
 returns a reason and the plan stays ``interrupted`` for the user's manual resume. Nothing here runs a step.
 """
+
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, Optional
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 # Origins an automatic resume may serve: the user typed or tapped it. Voice (can be spoofed), agents (own their state),
 # schedules and plugins are never resumed on their own; a plan from before origins were recorded has none: not resumed.
 RESUMABLE_ORIGINS = frozenset({"user_direct"})
 
 
-def _aware(dt: Any) -> Optional[datetime]:
+def _aware(dt: Any) -> datetime | None:
     if not isinstance(dt, datetime):
         return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
-def ineligible_reason(row: Dict[str, Any], *, now: datetime, max_age_minutes: int,
-                      completed: Iterable[str], irreversible: Iterable[str],
-                      unavailable: Iterable[str] = (), last_activity: Any = None) -> Optional[str]:
+def ineligible_reason(
+    row: dict[str, Any],
+    *,
+    now: datetime,
+    max_age_minutes: int,
+    completed: Iterable[str],
+    irreversible: Iterable[str],
+    unavailable: Iterable[str] = (),
+    last_activity: Any = None,
+) -> str | None:
     """None when the plan may be resumed automatically, else a short stable reason code (logged)."""
     extra = row.get("extra") or {}
     if row.get("status") != "interrupted":

@@ -12,18 +12,20 @@ it holds a valid standing consent. A consent is:
 
 This module is pure (no I/O) so it can be tested exhaustively.
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timedelta, timezone
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any, Mapping, Optional
+from typing import Any
 
 from pydantic import BaseModel
 
 # One definition of "same parameters", shared with interactive consent grants.
-from pai.security.consent.binding import canonical_parameters  # noqa: F401  (re-exported)
+from pai.security.consent.binding import canonical_parameters
 
 DEFAULT_CONSENT_DAYS = 30
 MAX_CONSENT_DAYS = 90
@@ -33,44 +35,50 @@ class ConsentReason(StrEnum):
     VALID = "valid"
     NEVER_GRANTED = "never_granted"
     EXPIRED = "expired"
-    BINDING_CHANGED = "binding_changed"      # the schedule was edited after approval
+    BINDING_CHANGED = "binding_changed"  # the schedule was edited after approval
 
 
 class ConsentState(BaseModel):
     """Public view of a schedule's consent (the REST ``consent`` object)."""
+
     active: bool = False
-    granted_at: Optional[str] = None
-    expires_at: Optional[str] = None
+    granted_at: str | None = None
+    expires_at: str | None = None
     reason: ConsentReason = ConsentReason.NEVER_GRANTED
 
 
 def binding_hash(
-    *, user_id: str, capability: str, parameters: Mapping[str, Any] | None,
-    target_device_id: Optional[str],
+    *,
+    user_id: str,
+    capability: str,
+    parameters: Mapping[str, Any] | None,
+    target_device_id: str | None,
 ) -> str:
     payload = json.dumps(
-        {"u": user_id, "c": capability, "p": canonical_parameters(parameters),
-         "d": target_device_id or ""},
-        sort_keys=True, separators=(",", ":"))
+        {"u": user_id, "c": capability, "p": canonical_parameters(parameters), "d": target_device_id or ""},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _aware(v: Optional[datetime]) -> Optional[datetime]:
+def _aware(v: datetime | None) -> datetime | None:
     if v is not None and v.tzinfo is None:
-        return v.replace(tzinfo=timezone.utc)      # SQLite returns naive; we stored UTC
+        return v.replace(tzinfo=UTC)  # SQLite returns naive; we stored UTC
     return v
 
 
 def row_binding(row: Any) -> str:
-    return binding_hash(user_id=row.user_id, capability=row.capability,
-                        parameters=row.parameters, target_device_id=row.target_device_id)
+    return binding_hash(
+        user_id=row.user_id, capability=row.capability, parameters=row.parameters, target_device_id=row.target_device_id
+    )
 
 
-def evaluate(row: Any, now: Optional[datetime] = None) -> ConsentState:
+def evaluate(row: Any, now: datetime | None = None) -> ConsentState:
     """Is this schedule's consent valid right now, and if not, why?"""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     granted, expires = _aware(row.consent_granted_at), _aware(row.consent_expires_at)
-    iso = lambda d: d.isoformat() if d else None          # noqa: E731
+    iso = lambda d: d.isoformat() if d else None  # noqa: E731
     if not row.consent_binding_hash or granted is None or expires is None:
         return ConsentState(active=False, reason=ConsentReason.NEVER_GRANTED)
     shown = dict(granted_at=iso(granted), expires_at=iso(expires))
@@ -81,11 +89,10 @@ def evaluate(row: Any, now: Optional[datetime] = None) -> ConsentState:
     return ConsentState(active=True, reason=ConsentReason.VALID, **shown)
 
 
-def grant(row: Any, *, by_user_id: str, days: int = DEFAULT_CONSENT_DAYS,
-          now: Optional[datetime] = None) -> None:
+def grant(row: Any, *, by_user_id: str, days: int = DEFAULT_CONSENT_DAYS, now: datetime | None = None) -> None:
     if not 1 <= days <= MAX_CONSENT_DAYS:
         raise ValueError(f"consent days must be between 1 and {MAX_CONSENT_DAYS}")
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     row.consent_granted_at = now
     row.consent_expires_at = now + timedelta(days=days)
     row.consent_granted_by = by_user_id

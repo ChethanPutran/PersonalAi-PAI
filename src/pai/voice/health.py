@@ -3,25 +3,27 @@
 Read-only. The only outbound call is one short GET to the self-hosted Whisper server's own `/health` (the URL the
 admin configured in `voice.speech_to_text.whisper.api_base`), and only when `voice.speech_to_text.provider` is `whisper_server`. No key is ever returned.
 """
+
 from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 import httpx
 
 from pai.config.models.voice import VoiceConfig
 
 _PROBE_TIMEOUT = 3.0
+_HTTP_OK = 200
 
 
 def _dir_size(path: Path) -> int:
     return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
 
 
-def _local_model(models_dir: str, kind: str, name: str, target: Path, ready: bool) -> Dict[str, Any]:
-    size: Optional[int] = None
+def _local_model(models_dir: str, kind: str, name: str, target: Path, ready: bool) -> dict[str, Any]:
+    size: int | None = None
     if ready:
         try:
             size = _dir_size(target) if target.is_dir() else target.stat().st_size
@@ -30,9 +32,9 @@ def _local_model(models_dir: str, kind: str, name: str, target: Path, ready: boo
     return {"engine": kind, "model": name, "downloaded": ready, "size_bytes": size}
 
 
-def local_models(config: VoiceConfig) -> list:
+def local_models(config: VoiceConfig) -> list[dict[str, Any]]:
     root = Path(config.local_models.directory)
-    out = []
+    out: list[dict[str, Any]] = []
     if _provider(config.speech_to_text.provider) in ("vosk", "auto"):
         name = config.speech_to_text.vosk.model
         t = root / name
@@ -53,7 +55,7 @@ def _server_root(api_base: str) -> str:
     return base[:-3] if base.endswith("/v1") else base
 
 
-async def probe_whisper(config: VoiceConfig, client: Optional[httpx.AsyncClient] = None) -> Dict[str, Any]:
+async def probe_whisper(config: VoiceConfig, client: httpx.AsyncClient | None = None) -> dict[str, Any]:
     w = config.speech_to_text.whisper
     url = f"{_server_root(w.api_base)}/health"
     own = client is None
@@ -61,29 +63,43 @@ async def probe_whisper(config: VoiceConfig, client: Optional[httpx.AsyncClient]
     started = time.perf_counter()
     try:
         r = await client.get(url, timeout=_PROBE_TIMEOUT)
-        ok = r.status_code == 200
-        return {"url": _server_root(w.api_base), "model": w.model, "reachable": ok,
-                "latency_ms": round((time.perf_counter() - started) * 1000, 1),
-                "error": None if ok else f"HTTP {r.status_code}"}
+        ok = r.status_code == _HTTP_OK
+        return {
+            "url": _server_root(w.api_base),
+            "model": w.model,
+            "reachable": ok,
+            "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+            "error": None if ok else f"HTTP {r.status_code}",
+        }
     except httpx.HTTPError as exc:
-        return {"url": _server_root(w.api_base), "model": w.model, "reachable": False, "latency_ms": None,
-                "error": f"{type(exc).__name__}: {exc}"[:200]}
+        return {
+            "url": _server_root(w.api_base),
+            "model": w.model,
+            "reachable": False,
+            "latency_ms": None,
+            "error": f"{type(exc).__name__}: {exc}"[:200],
+        }
     finally:
         if own:
             await client.aclose()
 
 
-async def voice_health(service: Any, config: VoiceConfig, client: Optional[httpx.AsyncClient] = None) -> Dict[str, Any]:
+async def voice_health(service: Any, config: VoiceConfig, client: httpx.AsyncClient | None = None) -> dict[str, Any]:
     stt = _provider(config.speech_to_text.provider)
     tts = _provider(config.text_to_speech.provider)
-    out: Dict[str, Any] = {
+    out: dict[str, Any] = {
         "enabled": config.enabled,
         "available": bool(service is not None and service.available),
-        "reason": "" if service is not None and service.available else (service.unavailable_reason if service is not None else "voice is not configured"),
-        "stt": stt, "tts": tts,
+        "reason": ""
+        if service is not None and service.available
+        else (service.unavailable_reason if service is not None else "voice is not configured"),
+        "stt": stt,
+        "tts": tts,
         "active_sessions": service.active_sessions if service is not None else 0,
         "max_sessions_per_user": config.limits.max_sessions_per_user,
-        "partial_captions": bool(service is not None and getattr(getattr(service, "stt", None), "supports_partials", False)),
+        "partial_captions": bool(
+            service is not None and getattr(getattr(service, "stt", None), "supports_partials", False)
+        ),
         "local_models": local_models(config),
         "whisper_server": await probe_whisper(config, client) if stt == "whisper_server" else None,
     }

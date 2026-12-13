@@ -1,36 +1,36 @@
 """Main entry point for the Personal AI system."""
+
 from __future__ import annotations
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+from pai.api.admin.static_app import ADMIN_STATIC_DIR, AdminStaticFiles
 from pai.api.middleware.auth import AuthMiddleware
 from pai.api.middleware.logging import LoggingMiddleware
 from pai.api.routes import account as account_routes
-from pai.api.routes import agents as agents_routes
-from pai.api.routes import notes as notes_routes
-from pai.api.routes import plans as plans_routes
-from pai.api.routes import watches as watches_routes
-from pai.api.routes import servers as servers_routes
-from pai.api.routes import transfers as transfers_routes
-from pai.api.routes import channels as channels_routes
-from pai.api.routes import terminal as terminal_routes
-from pai.api.routes import documents as documents_routes
-from pai.api.routes import auth, chat, devices, plugins, system, tasks
-from pai.api.routes import consents as consents_routes
-from pai.api.routes.schedules import router as schedules_router
-from pai.api.routes.push_tokens import router as push_tokens_router
-
-from pai.api.routes import observability as observability_routes
-from pai.api.routes import admin_ai as admin_ai_routes
-from pai.api.routes import voice as voice_routes
 from pai.api.routes import admin as admin_routes
-from pai.api.routes import updates as updates_routes
+from pai.api.routes import admin_ai as admin_ai_routes
+from pai.api.routes import agents as agents_routes
+from pai.api.routes import auth, chat, devices, plugins, system, tasks
+from pai.api.routes import channels as channels_routes
+from pai.api.routes import consents as consents_routes
+from pai.api.routes import documents as documents_routes
 from pai.api.routes import home as home_routes
-from pai.api.admin.static_app import AdminStaticFiles, ADMIN_STATIC_DIR
+from pai.api.routes import notes as notes_routes
+from pai.api.routes import observability as observability_routes
+from pai.api.routes import plans as plans_routes
+from pai.api.routes import servers as servers_routes
+from pai.api.routes import terminal as terminal_routes
+from pai.api.routes import transfers as transfers_routes
+from pai.api.routes import updates as updates_routes
+from pai.api.routes import voice as voice_routes
+from pai.api.routes import watches as watches_routes
+from pai.api.routes.push_tokens import router as push_tokens_router
+from pai.api.routes.schedules import router as schedules_router
 from pai.app_context import PAIAppContext
-from pai.security.tokens.auth import configure_jwt_secret
 from pai.config.app import Config
-
+from pai.security.tokens.auth import configure_jwt_secret
 from pai.server.lifespan import create_lifespan
 
 
@@ -51,7 +51,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     # Middleware
     app.add_middleware(AuthMiddleware)
 
-    # CORS middleware should be added after AuthMiddleware to ensure that authentication 
+    # CORS middleware should be added after AuthMiddleware to ensure that authentication
     # headers are processed before CORS checks. This allows for proper handling of preflight
     #  requests and ensures that authenticated requests are not blocked by CORS policies.
     app.add_middleware(
@@ -62,13 +62,15 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
         allow_headers=config.api.cors.allow_headers,
     )
 
-    # Logging middleware should be added after CORS to ensure that logs capture the final 
+    # Logging middleware should be added after CORS to ensure that logs capture the final
     # response status, including any CORS headers.
     app.add_middleware(LoggingMiddleware)
 
     # Malformed /schedules bodies get the same 422 shape as our own schedule validation.
     from fastapi.exceptions import RequestValidationError
+
     from pai.api.routes.schedules import request_validation_handler
+
     app.add_exception_handler(RequestValidationError, request_validation_handler)
 
     # Routers
@@ -97,9 +99,11 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
         # The files are public (no data); every API call they make needs an admin bearer token.
         app.mount("/admin/static", AdminStaticFiles(directory=str(ADMIN_STATIC_DIR)), name="admin-static")
     app.include_router(system.router, prefix=config.api.prefix)
-    from pai.api.routes import dev_plugins as dev_plugins_routes     # Plugin Lab: every route 404s outside a dev server
+    from pai.api.routes import dev_plugins as dev_plugins_routes  # Plugin Lab: every route 404s outside a dev server
+
     app.include_router(dev_plugins_routes.router, prefix=config.api.prefix)
-    from pai.api.routes import dev_code_review as dev_code_review_routes     # Code Review: same dev-only gate
+    from pai.api.routes import dev_code_review as dev_code_review_routes  # Code Review: same dev-only gate
+
     app.include_router(dev_code_review_routes.router, prefix=config.api.prefix)
     app.include_router(observability_routes.router, prefix=config.api.prefix)
     app.include_router(admin_ai_routes.router, prefix=config.api.prefix)
@@ -115,4 +119,3 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
         return RedirectResponse(f"{config.api.prefix}/account/settings")
 
     return app
-

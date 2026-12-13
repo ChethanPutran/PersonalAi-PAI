@@ -1,12 +1,13 @@
 """Pure geography: coordinate checks, distances, links. No network, no provider."""
+
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any
+from urllib.parse import quote
 
 from pai.common.provider import ProviderError
-from urllib.parse import quote
 
 EARTH_RADIUS_M = 6_371_008.8
 MODES = ("driving", "walking", "cycling")
@@ -23,8 +24,13 @@ class Point:
     lat: float
     lng: float
 
-    def as_dict(self) -> Dict[str, float]:
+    def as_dict(self) -> dict[str, float]:
         return {"lat": round(self.lat, 6), "lng": round(self.lng, 6)}
+
+
+_MAX_LAT_DEG = 90
+_MAX_LNG_DEG = 180
+_METERS_PER_KM = 1000
 
 
 def point(lat: Any, lng: Any) -> Point:
@@ -32,12 +38,16 @@ def point(lat: Any, lng: Any) -> Point:
         la, ln = float(lat), float(lng)
     except (TypeError, ValueError):
         raise MapsError("Coordinates must be numbers (lat, lng).") from None
-    if not (math.isfinite(la) and math.isfinite(ln)) or not -90 <= la <= 90 or not -180 <= ln <= 180:
+    if (
+        not (math.isfinite(la) and math.isfinite(ln))
+        or not -_MAX_LAT_DEG <= la <= _MAX_LAT_DEG
+        or not -_MAX_LNG_DEG <= ln <= _MAX_LNG_DEG
+    ):
         raise MapsError("Coordinates are out of range: lat must be -90..90 and lng -180..180.")
     return Point(la, ln)
 
 
-def parse_point(value: Any) -> Optional[Point]:
+def parse_point(value: Any) -> Point | None:
     """A ``{lat, lng}`` object (or ``lon``/``latitude``/``longitude``), or ``None`` when it is not one."""
     if not isinstance(value, dict):
         return None
@@ -72,14 +82,21 @@ def fallback_duration_s(distance_m: float, mode: str) -> float:
 
 def check_mode(mode: Any) -> str:
     m = str(mode or "driving").strip().lower()
-    m = {"car": "driving", "drive": "driving", "walk": "walking", "foot": "walking", "bike": "cycling", "bicycle": "cycling"}.get(m, m)
+    m = {
+        "car": "driving",
+        "drive": "driving",
+        "walk": "walking",
+        "foot": "walking",
+        "bike": "cycling",
+        "bicycle": "cycling",
+    }.get(m, m)
     if m not in MODES:
         raise MapsError(f"mode must be one of {', '.join(MODES)}.")
     return m
 
 
 def human_duration(seconds: float) -> str:
-    s = max(0, int(round(seconds)))
+    s = max(0, round(seconds))
     h, m = divmod(s // 60, 60)
     if h:
         return f"{h} h {m} min" if m else f"{h} h"
@@ -87,7 +104,7 @@ def human_duration(seconds: float) -> str:
 
 
 def human_distance(meters: float) -> str:
-    return f"{meters:.0f} m" if meters < 1000 else f"{meters / 1000:.1f} km"
+    return f"{meters:.0f} m" if meters < _METERS_PER_KM else f"{meters / _METERS_PER_KM:.1f} km"
 
 
 def map_link(p: Point, zoom: int = 15) -> str:
@@ -96,5 +113,7 @@ def map_link(p: Point, zoom: int = 15) -> str:
 
 def directions_link(a: Point, b: Point, mode: str) -> str:
     engine = {"driving": "fossgis_osrm_car", "walking": "fossgis_osrm_foot", "cycling": "fossgis_osrm_bike"}[mode]
-    return (f"https://www.openstreetmap.org/directions?engine={engine}"
-            f"&route={quote(f'{a.lat:.6f},{a.lng:.6f};{b.lat:.6f},{b.lng:.6f}', safe=',;')}")
+    return (
+        f"https://www.openstreetmap.org/directions?engine={engine}"
+        f"&route={quote(f'{a.lat:.6f},{a.lng:.6f};{b.lat:.6f},{b.lng:.6f}', safe=',;')}"
+    )

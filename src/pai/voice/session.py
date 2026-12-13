@@ -12,6 +12,7 @@ cancelled immediately and the client is told to drop its queued audio.
 The session talks to the outside world only through ``send_event`` / ``send_audio``
 callbacks, so it is tested without sockets and reused by any transport.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -20,7 +21,8 @@ import re
 import time
 import uuid
 from collections import deque
-from typing import Any, Awaitable, Callable, List, Optional, Protocol
+from collections.abc import Awaitable, Callable, Coroutine
+from typing import Any, Protocol
 
 from loguru import logger
 from pydantic import BaseModel
@@ -32,16 +34,40 @@ from pai.voice import usage as voice_usage
 from pai.voice.audio import pcm_duration_ms
 from pai.voice.chunker import SpeechChunker, speakable
 from pai.voice.models import (
-    AssistantAudioEnd, AssistantAudioStart, AssistantInterrupted, AssistantStatus,
-    ApprovalRequested, ApprovalResolved, AssistantTextDelta, AssistantTextDone, ClientMessage, ErrorEvent, InputText,
-    InterruptReason, Ping, Pong, ResponseCancel, ServerEvent, SessionEnd, SessionEnded,
-    SessionUpdate, SpeechStarted, SpeechStopped, StateChanged, TranscriptFinal,
-    TranscriptPartial, VoiceState,
+    ApprovalRequested,
+    ApprovalResolved,
+    AssistantAudioEnd,
+    AssistantAudioStart,
+    AssistantInterrupted,
+    AssistantStatus,
+    AssistantTextDelta,
+    AssistantTextDone,
+    ClientMessage,
+    ErrorEvent,
+    InputText,
+    InterruptReason,
+    Ping,
+    Pong,
+    ResponseCancel,
+    ServerEvent,
+    SessionEnd,
+    SessionEnded,
+    SessionUpdate,
+    SpeechStarted,
+    SpeechStopped,
+    StateChanged,
+    TranscriptFinal,
+    TranscriptPartial,
+    VoiceState,
 )
 from pai.voice.protocols import STTProvider, STTStream, TTSProvider
 from pai.voice.providers.errors import VoiceProviderError
 from pai.voice.vad import EnergyVAD, VadEventKind
 from pai.voice.vad_presets import VadPause, VadSensitivity, tuned_vad
+
+_MIN_TRANSCRIPT_CHARS = 2  # a shorter transcript is noise, not a request
+_MIN_ECHO_WORDS = 2  # fewer heard words cannot be judged as an echo
+_ECHO_OVERLAP_RATIO = 0.8  # share of heard words the assistant just said that marks a transcript as its echo
 
 SendEvent = Callable[[ServerEvent], Awaitable[None]]
 SendAudio = Callable[[bytes], Awaitable[None]]
@@ -57,12 +83,24 @@ class TurnRunner(Protocol):
     """Runs one user turn through the assistant, streaming the reply into ``sink``."""
 
     async def run_turn(
-        self, *, user_id: str, session_id: str, device_id: Optional[str], text: str,
-        turn_id: str, sink: ReplySink, on_status: StatusCallback,
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        device_id: str | None,
+        text: str,
+        turn_id: str,
+        sink: ReplySink,
+        on_status: StatusCallback,
     ) -> TurnOutcome: ...
 
     async def on_interrupted(
-        self, *, user_id: str, session_id: str, turn_id: str, spoken_text: str,
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        turn_id: str,
+        spoken_text: str,
     ) -> None:
         """The reply was cut off: keep only what the user actually heard."""
 
@@ -72,23 +110,23 @@ class _Turn:
         self.turn_id = uuid.uuid4().hex[:12]
         self.response_id = uuid.uuid4().hex[:12]
         self.text = text
-        self.task: Optional[asyncio.Task] = None
-        self.spoken: List[str] = []          # segments whose audio has started going out
+        self.task: asyncio.Task[Any] | None = None
+        self.spoken: list[str] = []  # segments whose audio has started going out
         self.audio_started = False
         self.finished = False
-        self.speech_ended_at: Optional[float] = None    # when the user stopped talking (VAD)
-        self.stt_ms: Optional[float] = None             # end of speech -> final transcript
+        self.speech_ended_at: float | None = None  # when the user stopped talking (VAD)
+        self.stt_ms: float | None = None  # end of speech -> final transcript
 
 
 class _Utterance:
     def __init__(self, turn_id: str, stream: STTStream, started_in: VoiceState) -> None:
         self.turn_id = turn_id
         self.stream = stream
-        self.started_in = started_in          # state when the user began (SPEAKING => maybe echo)
+        self.started_in = started_in  # state when the user began (SPEAKING => maybe echo)
         self.barged = False
-        self.started_at = time.time()        # for the STT span in the turn's trace
-        self.ended_at: Optional[float] = None  # end of speech: where the user-felt latency starts
-        self.partials_task: Optional[asyncio.Task] = None
+        self.started_at = time.time()  # for the STT span in the turn's trace
+        self.ended_at: float | None = None  # end of speech: where the user-felt latency starts
+        self.partials_task: asyncio.Task[Any] | None = None
 
 
 class _SegAudio:
@@ -96,25 +134,26 @@ class _SegAudio:
 
     def __init__(self, text: str) -> None:
         self.text = text
-        self.chunks: "asyncio.Queue[Optional[bytes]]" = asyncio.Queue()
+        self.chunks: asyncio.Queue[bytes | None] = asyncio.Queue()
         self.failed = False
-        self.task: Optional[asyncio.Task] = None
+        self.task: asyncio.Task[Any] | None = None
 
 
 class _TurnSink:
     """ReplySink for one turn: text -> client captions + speakable segments for the TTS."""
 
-    def __init__(self, session: "VoiceSession", turn: _Turn, segments: "asyncio.Queue[Optional[str]]") -> None:
+    def __init__(self, session: VoiceSession, turn: _Turn, segments: asyncio.Queue[str | None]) -> None:
         self._s, self._turn, self._segments = session, turn, segments
         self._chunker = SpeechChunker(first_chunk_min_chars=session.config.first_chunk_min_chars)
-        self.text_parts: List[str] = []
+        self.text_parts: list[str] = []
 
     async def on_delta(self, text: str) -> None:
         if not text:
             return
         self.text_parts.append(text)
-        await self._s._emit(AssistantTextDelta(
-            turn_id=self._turn.turn_id, response_id=self._turn.response_id, delta=text))
+        await self._s._emit(
+            AssistantTextDelta(turn_id=self._turn.turn_id, response_id=self._turn.response_id, delta=text)
+        )
         for seg in self._chunker.feed(text):
             self._segments.put_nowait(seg)
 
@@ -137,37 +176,38 @@ class VoiceSession:
         runner: TurnRunner,
         user_id: str,
         chat_session_id: str,
-        device_id: Optional[str],
+        device_id: str | None,
         send_event: SendEvent,
         send_audio: SendAudio,
-        input_sample_rate: Optional[int] = None,
-        language: Optional[str] = None,
-        voice: Optional[str] = None,
-        vad_sensitivity: Optional[VadSensitivity] = None,
-        vad_pause: Optional[VadPause] = None,
-        on_close: Optional[Callable[[str], Awaitable[None]]] = None,
+        input_sample_rate: int | None = None,
+        language: str | None = None,
+        voice: str | None = None,
+        vad_sensitivity: VadSensitivity | None = None,
+        vad_pause: VadPause | None = None,
+        on_close: Callable[[str], Awaitable[None]] | None = None,
         event_bus: Any = None,
     ) -> None:
         self.config = config
         self.stt, self.tts, self.runner = stt, tts, runner
         self.user_id, self.chat_session_id, self.device_id = user_id, chat_session_id, device_id
         self._send_event, self._send_audio, self._on_close = send_event, send_audio, on_close
-        self._bus, self._bus_subs = event_bus, []     # approval prompts of this conversation (see _on_approval_*)
+        self._bus = event_bus
+        self._bus_subs: list[Any] = []  # approval prompts of this conversation (see _on_approval_*)
         self.input_rate = input_sample_rate or config.input_sample_rate
         self.language = language or config.language
-        self.voice = voice          # None = each engine uses the voice from its own settings
+        self.voice = voice  # None = each engine uses the voice from its own settings
 
         self.vad_sensitivity, self.vad_pause = vad_sensitivity, vad_pause
         self.vad = EnergyVAD(tuned_vad(config.vad, vad_sensitivity, vad_pause), self.input_rate)
         self.state = VoiceState.IDLE
-        self._turn: Optional[_Turn] = None
-        self._utt: Optional[_Utterance] = None
-        self._bg: set[asyncio.Task] = set()
+        self._turn: _Turn | None = None
+        self._utt: _Utterance | None = None
+        self._bg: set[asyncio.Task[Any]] = set()
         self._closed = False
         self._started_at = time.monotonic()
         self._last_audio_at = time.monotonic()
-        self._watchdog: Optional[asyncio.Task] = None
-        self._recent_spoken: "deque[tuple[float, str]]" = deque(maxlen=40)   # (time, text) the assistant said
+        self._watchdog: asyncio.Task[Any] | None = None
+        self._recent_spoken: deque[tuple[float, str]] = deque(maxlen=40)  # (time, text) the assistant said
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -175,11 +215,13 @@ class VoiceSession:
         self._watchdog = asyncio.create_task(self._watch(), name="voice.watchdog")
         if self._bus is not None:
             try:
-                self._bus_subs = [await self._bus.subscribe("task.confirmation_requested", self._on_approval_requested),
-                                  await self._bus.subscribe("task.confirmation_resolved", self._on_approval_resolved)]
-            except Exception as exc:                  # no prompts on screen, voice itself keeps working
+                self._bus_subs = [
+                    await self._bus.subscribe("task.confirmation_requested", self._on_approval_requested),
+                    await self._bus.subscribe("task.confirmation_resolved", self._on_approval_resolved),
+                ]
+            except Exception as exc:  # noqa: BLE001 - no prompts on screen, voice itself keeps working
                 logger.warning("voice: approval prompts unavailable: {}", exc)
-        await self._emit(StateChanged(state=self.state))      # tell the client where we start
+        await self._emit(StateChanged(state=self.state))  # tell the client where we start
 
     async def close(self, reason: str = "closed") -> None:
         if self._closed:
@@ -204,7 +246,7 @@ class VoiceSession:
 
     # ---------------------------------------------------------- approval prompts (shown, never spoken-approved)
 
-    def _mine(self, data: dict) -> bool:
+    def _mine(self, data: dict[str, Any]) -> bool:
         """Same user and conversation, and asked for by this device (or by none): no other tab/device shows it."""
         if data.get("user_id") != self.user_id or data.get("session_id") != self.chat_session_id:
             return False
@@ -215,8 +257,14 @@ class VoiceSession:
         d = event.data
         if self._closed or not self._mine(d):
             return
-        await self._emit(ApprovalRequested(task_id=str(d.get("task_id") or ""), capability=str(d.get("capability") or ""),
-                                           reason=str(d.get("reason") or ""), confirmation=d.get("confirmation")))
+        await self._emit(
+            ApprovalRequested(
+                task_id=str(d.get("task_id") or ""),
+                capability=str(d.get("capability") or ""),
+                reason=str(d.get("reason") or ""),
+                confirmation=d.get("confirmation"),
+            )
+        )
 
     async def _on_approval_resolved(self, event: Any) -> None:
         d = event.data
@@ -250,7 +298,7 @@ class VoiceSession:
                 await self._begin_utterance(ev.pre_roll)
             elif ev.kind == VadEventKind.SPEECH_END:
                 if ev.speech_ms < self.vad.config.min_utterance_ms:
-                    await self._discard_noise()          # a click or cough, not speech
+                    await self._discard_noise()  # a click or cough, not speech
                 else:
                     await self._end_utterance()
 
@@ -271,7 +319,7 @@ class VoiceSession:
         elif isinstance(msg, SessionUpdate):
             self.language = msg.language or self.language
             self.voice = msg.voice or self.voice
-            if msg.vad_sensitivity or msg.vad_pause:         # takes effect from the next audio frame
+            if msg.vad_sensitivity or msg.vad_pause:  # takes effect from the next audio frame
                 self.vad_sensitivity = msg.vad_sensitivity or self.vad_sensitivity
                 self.vad_pause = msg.vad_pause or self.vad_pause
                 self.vad.config = tuned_vad(self.config.vad, self.vad_sensitivity, self.vad_pause)
@@ -287,7 +335,7 @@ class VoiceSession:
             return
         try:
             stream = await self.stt.open(sample_rate=self.input_rate, language=self.language)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - STT failure is reported to the client
             logger.warning("STT open failed: {}", exc)
             await self._emit(ErrorEvent(code="stt_unavailable", message="speech recognition is unavailable"))
             return
@@ -309,13 +357,16 @@ class VoiceSession:
                     await self._emit(TranscriptPartial(turn_id=utt.turn_id, text=ev.text))
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - partials are best-effort
             logger.debug("partials ended: {}", exc)
 
     async def _maybe_barge_in(self, utt: _Utterance) -> None:
-        if (not self.config.barge_in or utt.barged
-                or self.state not in (VoiceState.SPEAKING, VoiceState.THINKING)
-                or self.vad.voiced_duration_ms < self.config.barge_in_min_speech_ms):
+        if (
+            not self.config.barge_in
+            or utt.barged
+            or self.state not in (VoiceState.SPEAKING, VoiceState.THINKING)
+            or self.vad.voiced_duration_ms < self.config.barge_in_min_speech_ms
+        ):
             return
         utt.barged = True
         await self.interrupt(InterruptReason.BARGE_IN)
@@ -332,12 +383,12 @@ class VoiceSession:
         self._spawn(self._finalize(utt), "voice.finalize")
 
     async def _finalize(self, utt: _Utterance) -> None:
-        stt_usage: dict = {}
+        stt_usage: dict[str, Any] = {}
         try:
             with voice_usage.collect() as used:
                 text = (await utt.stream.finish()).strip()
             stt_usage = voice_usage.summarize(used)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - STT failure yields an empty transcript
             logger.warning("STT finish failed: {}", exc)
             text = ""
             # Say so: otherwise the client just keeps showing "listening" while every utterance is lost.
@@ -354,35 +405,44 @@ class VoiceSession:
         if not echo and text and self._is_assistant_echo(text):
             logger.debug("voice: dropped transcript that repeats the assistant's own speech: {!r}", text[:80])
             echo = True
-        if self._closed or not text or len(text) < 2 or echo:
+        if self._closed or not text or len(text) < _MIN_TRANSCRIPT_CHARS or echo:
             if self.state == VoiceState.LISTENING:
                 await self._set_state(VoiceState.IDLE)
             return
         stt_ms = None if utt.ended_at is None else (time.time() - utt.ended_at) * 1000
         # `start` is when the user began talking, so this span includes the speech itself: the time
         # the user waits for the transcript is `finalize_ms` (end of speech -> final text).
-        self._trace_span(utt.turn_id, "voice.stt", start=utt.started_at, provider=getattr(self.stt, "name", type(self.stt).__name__),
-                         chars=len(text), finalize_ms=None if stt_ms is None else round(stt_ms), **stt_usage)
+        self._trace_span(
+            utt.turn_id,
+            "voice.stt",
+            start=utt.started_at,
+            provider=getattr(self.stt, "name", type(self.stt).__name__),
+            chars=len(text),
+            finalize_ms=None if stt_ms is None else round(stt_ms),
+            **stt_usage,
+        )
         await self._emit(TranscriptFinal(turn_id=utt.turn_id, text=text))
-        await self._start_turn(text, reason=InterruptReason.NEW_INPUT, turn_id=utt.turn_id,
-                               speech_ended_at=utt.ended_at, stt_ms=stt_ms)
+        await self._start_turn(
+            text, reason=InterruptReason.NEW_INPUT, turn_id=utt.turn_id, speech_ended_at=utt.ended_at, stt_ms=stt_ms
+        )
 
     _ECHO_WINDOW_S = 25.0
 
     def _is_assistant_echo(self, text: str) -> bool:
         """True when `text` is (mostly) words the assistant itself just spoke: its voice leaking
         back into the microphone. Also catches the tail of the playback after the state went idle."""
+
         def words(t: str) -> list[str]:
             return re.findall(r"[a-z0-9']+", t.lower())
 
         heard = words(text)
-        if len(heard) < 2:
+        if len(heard) < _MIN_ECHO_WORDS:
             return False
         now = time.monotonic()
         said = {w for ts, t in self._recent_spoken if now - ts <= self._ECHO_WINDOW_S for w in words(t)}
         if not said:
             return False
-        return sum(1 for w in heard if w in said) / len(heard) >= 0.8
+        return sum(1 for w in heard if w in said) / len(heard) >= _ECHO_OVERLAP_RATIO
 
     async def _discard_noise(self) -> None:
         """The VAD fired on something too short to be speech: close it without transcribing or answering."""
@@ -405,11 +465,18 @@ class VoiceSession:
 
     # ------------------------------------------------------------- turn (assistant)
 
-    async def _start_turn(self, text: str, *, reason: InterruptReason, turn_id: Optional[str] = None,
-                          speech_ended_at: Optional[float] = None, stt_ms: Optional[float] = None) -> None:
+    async def _start_turn(
+        self,
+        text: str,
+        *,
+        reason: InterruptReason,
+        turn_id: str | None = None,
+        speech_ended_at: float | None = None,
+        stt_ms: float | None = None,
+    ) -> None:
         if not text:
             return
-        await self.interrupt(reason)                     # a new request replaces a running one
+        await self.interrupt(reason)  # a new request replaces a running one
         turn = _Turn(text)
         turn.speech_ended_at, turn.stt_ms = speech_ended_at, stt_ms
         if turn_id:
@@ -419,7 +486,7 @@ class VoiceSession:
         turn.task = asyncio.create_task(self._run_turn(turn), name=f"voice.turn.{turn.turn_id}")
 
     async def _run_turn(self, turn: _Turn) -> None:
-        segments: "asyncio.Queue[Optional[str]]" = asyncio.Queue()
+        segments: asyncio.Queue[str | None] = asyncio.Queue()
         sink = _TurnSink(self, turn, segments)
         speaker = asyncio.create_task(self._speak(turn, segments), name="voice.speak")
         filler = self._spawn(self._filler(turn, segments), "voice.filler") if self.config.thinking_filler else None
@@ -429,19 +496,24 @@ class VoiceSession:
 
         try:
             outcome = await self.runner.run_turn(
-                user_id=self.user_id, session_id=self.chat_session_id, device_id=self.device_id,
-                text=turn.text, turn_id=turn.turn_id, sink=sink, on_status=on_status)
-            if not sink.text and outcome.reply:          # nothing streamed (command, error...): speak it
+                user_id=self.user_id,
+                session_id=self.chat_session_id,
+                device_id=self.device_id,
+                text=turn.text,
+                turn_id=turn.turn_id,
+                sink=sink,
+                on_status=on_status,
+            )
+            if not sink.text and outcome.reply:  # nothing streamed (command, error...): speak it
                 await sink.on_delta(outcome.reply)
             await sink.on_done(sink.text)
             segments.put_nowait(None)
             await speaker
             turn.finished = True
-            await self._emit(AssistantTextDone(
-                turn_id=turn.turn_id, response_id=turn.response_id, text=sink.text))
+            await self._emit(AssistantTextDone(turn_id=turn.turn_id, response_id=turn.response_id, text=sink.text))
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - turn failure is logged and ends the turn
             logger.exception("voice turn failed: {}", exc)
             segments.put_nowait(None)
             await self._emit(ErrorEvent(code="turn_failed", message="something went wrong with that request"))
@@ -455,33 +527,41 @@ class VoiceSession:
                 if not self._closed:
                     await self._set_state(VoiceState.IDLE)
 
-    async def _filler(self, turn: _Turn, segments: "asyncio.Queue[Optional[str]]") -> None:
+    async def _filler(self, turn: _Turn, segments: asyncio.Queue[str | None]) -> None:
         await asyncio.sleep(self.config.thinking_filler_after_seconds)
         if not turn.audio_started and not turn.finished:
             segments.put_nowait(self.config.thinking_filler)
 
-    def _trace_span(self, turn_id: str, name: str, *, start: float, error: Optional[str] = None, **attributes: object) -> None:
+    def _trace_span(
+        self, turn_id: str, name: str, *, start: float, error: str | None = None, **attributes: object
+    ) -> None:
         """Record a voice step (STT / TTS) in the turn's trace (its id is the turn id). Never breaks the call."""
         try:
-            get_tracer().record_span(turn_id, name, start=start, attributes={"user_id": self.user_id, **attributes}, error=error)
-        except Exception as exc:
+            get_tracer().record_span(
+                turn_id, name, start=start, attributes={"user_id": self.user_id, **attributes}, error=error
+            )
+        except Exception as exc:  # noqa: BLE001 - tracing must never break a turn
             logger.debug("voice trace span failed: {}", exc)
 
-    async def _speak(self, turn: _Turn, segments: "asyncio.Queue[Optional[str]]") -> None:
+    async def _speak(self, turn: _Turn, segments: asyncio.Queue[str | None]) -> None:
         """Turn segments into audio, in order, with the NEXT segments already being synthesized.
 
         A remote TTS answers one request per segment in seconds. Synthesizing a segment only after the
         previous one was sent leaves an audible gap at every sentence; here up to ``tts_prefetch``
         segments are synthesized at once while playback stays strictly in order."""
         started = False
-        order: "asyncio.Queue[Optional[_SegAudio]]" = asyncio.Queue()     # playback order
-        gate = asyncio.Semaphore(max(1, self.config.tts_prefetch))        # syntheses in flight (FIFO)
-        synth_tasks: List[asyncio.Task] = []
+        order: asyncio.Queue[_SegAudio | None] = asyncio.Queue()  # playback order
+        gate = asyncio.Semaphore(max(1, self.config.tts_prefetch))  # syntheses in flight (FIFO)
+        synth_tasks: list[asyncio.Task[Any]] = []
 
         async def synth(seg: _SegAudio) -> None:
             async with gate:
-                t0 = time.time(); nbytes = 0; first_ms: Optional[float] = None; err: Optional[str] = None
-                used_cm = voice_usage.collect(); used = used_cm.__enter__()
+                t0 = time.time()
+                nbytes = 0
+                first_ms: float | None = None
+                err: str | None = None
+                used_cm = voice_usage.collect()
+                used = used_cm.__enter__()
                 try:
                     # aclosing: cancelling between chunks must still close the upstream stream
                     async with contextlib.aclosing(
@@ -495,18 +575,24 @@ class VoiceSession:
                 except asyncio.CancelledError:
                     err = "interrupted (barge-in or cancel)"
                     raise
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - a failed segment is recorded and reported
                     err = f"{type(exc).__name__}: {exc}"
                     seg.failed = True
                     logger.warning("TTS failed for a segment: {}", exc)
                 finally:
                     used_cm.__exit__(None, None, None)
                     seg.chunks.put_nowait(None)
-                    self._trace_span(turn.turn_id, "voice.tts", start=t0, error=err,
-                                     provider=getattr(self.tts, "name", type(self.tts).__name__), chars=len(seg.text),
-                                     audio_ms=round(pcm_duration_ms(nbytes, self.tts.sample_rate)),
-                                     first_audio_ms=None if first_ms is None else round(first_ms),
-                                     **voice_usage.summarize(used))
+                    self._trace_span(
+                        turn.turn_id,
+                        "voice.tts",
+                        start=t0,
+                        error=err,
+                        provider=getattr(self.tts, "name", type(self.tts).__name__),
+                        chars=len(seg.text),
+                        audio_ms=round(pcm_duration_ms(nbytes, self.tts.sample_rate)),
+                        first_audio_ms=None if first_ms is None else round(first_ms),
+                        **voice_usage.summarize(used),
+                    )
 
         async def feed() -> None:
             try:
@@ -536,13 +622,18 @@ class VoiceSession:
                         break
                     if not started:
                         started = turn.audio_started = True
-                        await self._emit(AssistantAudioStart(
-                            response_id=turn.response_id, sample_rate=self.tts.sample_rate))
+                        await self._emit(
+                            AssistantAudioStart(response_id=turn.response_id, sample_rate=self.tts.sample_rate)
+                        )
                         await self._set_state(VoiceState.SPEAKING, turn.turn_id)
-                        if turn.speech_ended_at is not None:        # what the user actually waited
-                            self._trace_span(turn.turn_id, "voice.latency", start=turn.speech_ended_at,
-                                             stt_finalize_ms=None if turn.stt_ms is None else round(turn.stt_ms),
-                                             first_audio_after_speech_end_ms=round((time.time() - turn.speech_ended_at) * 1000))
+                        if turn.speech_ended_at is not None:  # what the user actually waited
+                            self._trace_span(
+                                turn.turn_id,
+                                "voice.latency",
+                                start=turn.speech_ended_at,
+                                stt_finalize_ms=None if turn.stt_ms is None else round(turn.stt_ms),
+                                first_audio_after_speech_end_ms=round((time.time() - turn.speech_ended_at) * 1000),
+                            )
                     if item.text not in turn.spoken:
                         turn.spoken.append(item.text)
                         self._recent_spoken.append((time.monotonic(), item.text))
@@ -551,7 +642,7 @@ class VoiceSession:
                     await self._emit(ErrorEvent(code="tts_failed", message="could not speak part of the reply"))
         finally:
             feeder.cancel()
-            for t in synth_tasks:                  # barge-in / cancel: stop segments still being synthesized
+            for t in synth_tasks:  # barge-in / cancel: stop segments still being synthesized
                 if not t.done():
                     t.cancel()
             await asyncio.gather(feeder, *synth_tasks, return_exceptions=True)
@@ -568,12 +659,11 @@ class VoiceSession:
             return False
         spoken = " ".join(turn.spoken)
         await self._cancel_turn()
-        await self._emit(AssistantInterrupted(
-            response_id=turn.response_id, reason=reason, spoken_text=spoken))
+        await self._emit(AssistantInterrupted(response_id=turn.response_id, reason=reason, spoken_text=spoken))
         with contextlib.suppress(Exception):
             await self.runner.on_interrupted(
-                user_id=self.user_id, session_id=self.chat_session_id,
-                turn_id=turn.turn_id, spoken_text=spoken)
+                user_id=self.user_id, session_id=self.chat_session_id, turn_id=turn.turn_id, spoken_text=spoken
+            )
         if not self._closed:
             await self._set_state(VoiceState.LISTENING if self.vad.is_speaking else VoiceState.IDLE)
         return True
@@ -588,7 +678,7 @@ class VoiceSession:
 
     # --------------------------------------------------------------------- helpers
 
-    async def _set_state(self, state: VoiceState, turn_id: Optional[str] = None) -> None:
+    async def _set_state(self, state: VoiceState, turn_id: str | None = None) -> None:
         if state == self.state and turn_id is None:
             return
         self.state = state
@@ -599,11 +689,11 @@ class VoiceSession:
             return
         try:
             await self._send_event(event)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - sending is best-effort
             logger.debug("send_event failed: {}", exc)
 
-    def _spawn(self, coro: Awaitable, name: str) -> asyncio.Task:
-        t = asyncio.create_task(coro, name=name)       # type: ignore[arg-type]
+    def _spawn(self, coro: Coroutine[Any, Any, Any], name: str) -> asyncio.Task[Any]:
+        t = asyncio.create_task(coro, name=name)
         self._bg.add(t)
         t.add_done_callback(self._bg.discard)
         return t

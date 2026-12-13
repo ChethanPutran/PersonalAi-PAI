@@ -1,9 +1,11 @@
 """Reading what the model sent back. Model output is untrusted and often imperfect: fenced, wrapped in prose, truncated."""
+
 from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, Iterator, List, Optional
+from collections.abc import Collection, Iterator
+from typing import Any
 
 from .models import CATEGORIES, SEVERITIES, Chunk
 
@@ -33,7 +35,7 @@ def iter_objects(text: str) -> Iterator[Any]:
         i = end
 
 
-def extract_json(text: str) -> Optional[Any]:
+def extract_json(text: str) -> Any | None:
     """The first JSON value in a reply (whole reply, fenced block, or embedded), else None."""
     t = _clean(text)
     if not t:
@@ -46,13 +48,23 @@ def extract_json(text: str) -> Optional[Any]:
     return next(iter_objects(t), None)
 
 
-def _norm_choice(value: Any, allowed, default: str) -> str:
+def _norm_choice(value: Any, allowed: Collection[str], default: str) -> str:
     v = str(value or "").strip().lower().replace("_", "-")
     if v in allowed:
         return v
-    return {"critical": "high", "major": "high", "minor": "low", "warning": "medium", "performance-issue": "performance",
-            "refactor": "improvement", "test": "test-gap", "tests": "test-gap", "missing-test": "test-gap",
-            "vulnerability": "security", "error-handling": "robustness"}.get(v, default)
+    return {
+        "critical": "high",
+        "major": "high",
+        "minor": "low",
+        "warning": "medium",
+        "performance-issue": "performance",
+        "refactor": "improvement",
+        "test": "test-gap",
+        "tests": "test-gap",
+        "missing-test": "test-gap",
+        "vulnerability": "security",
+        "error-handling": "robustness",
+    }.get(v, default)
 
 
 def _int(value: Any, default: int) -> int:
@@ -62,7 +74,7 @@ def _int(value: Any, default: int) -> int:
         return default
 
 
-def _candidates(text: str) -> List[Dict[str, Any]]:
+def _candidates(text: str) -> list[dict[str, Any]]:
     """The finding objects in a reply: `{"findings": [...]}`, a bare list, or (truncated output) each complete object."""
     data = extract_json(text)
     if isinstance(data, dict) and isinstance(data.get("findings"), list):
@@ -73,37 +85,41 @@ def _candidates(text: str) -> List[Dict[str, Any]]:
     out = [o for o in iter_objects(t) if isinstance(o, dict) and ("claim" in o or "title" in o or "issue" in o)]
     if out:
         return out
-    for o in iter_objects(t):                      # a findings array cut off before its closing bracket
+    for o in iter_objects(t):  # a findings array cut off before its closing bracket
         if isinstance(o, dict) and isinstance(o.get("findings"), list):
             return [x for x in o["findings"] if isinstance(x, dict)]
     return []
 
 
-def parse_findings(text: str, chunk: Chunk, limit: int) -> List[Dict[str, Any]]:
+def parse_findings(text: str, chunk: Chunk, limit: int) -> list[dict[str, Any]]:
     """Normalised raw findings for one chunk (not yet checked against the file): bounded text, valid enums, line inside the chunk."""
     out = []
-    for item in _candidates(text)[:max(1, limit)]:
-        claim = str(item.get("claim") or item.get("title") or item.get("issue") or item.get("description") or "").strip()
+    for item in _candidates(text)[: max(1, limit)]:
+        claim = str(
+            item.get("claim") or item.get("title") or item.get("issue") or item.get("description") or ""
+        ).strip()
         if not claim:
             continue
         line = _int(item.get("line") or item.get("lines"), chunk.start)
-        out.append({
-            "path": chunk.path,
-            "line": max(chunk.start, min(chunk.end, line)),
-            "severity": _norm_choice(item.get("severity"), SEVERITIES, "medium"),
-            "category": _norm_choice(item.get("category") or item.get("type"), CATEGORIES, "bug"),
-            "claim": claim[:400],
-            "quote": str(item.get("quote") or item.get("code") or "").strip()[:600],
-            "why": str(item.get("why") or item.get("reason") or item.get("explanation") or "").strip()[:700],
-            "suggestion": str(item.get("suggestion") or item.get("fix") or "").strip()[:700],
-        })
+        out.append(
+            {
+                "path": chunk.path,
+                "line": max(chunk.start, min(chunk.end, line)),
+                "severity": _norm_choice(item.get("severity"), SEVERITIES, "medium"),
+                "category": _norm_choice(item.get("category") or item.get("type"), CATEGORIES, "bug"),
+                "claim": claim[:400],
+                "quote": str(item.get("quote") or item.get("code") or "").strip()[:600],
+                "why": str(item.get("why") or item.get("reason") or item.get("explanation") or "").strip()[:700],
+                "suggestion": str(item.get("suggestion") or item.get("fix") or "").strip()[:700],
+            }
+        )
     return out
 
 
 _VERDICT_LINE = re.compile(r"verdict\s*[:=]\s*[\"']?\s*(yes|no|unsure)\b", re.I)
 
 
-def parse_verdict(text: str) -> Dict[str, str]:
+def parse_verdict(text: str) -> dict[str, str]:
     """{"verdict": yes|no|unsure, "reason", "failing_input"} from JSON or a `VERDICT: YES` line; anything unclear is "unsure"."""
     t = _clean(text)
     data = extract_json(t)

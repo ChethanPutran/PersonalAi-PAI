@@ -3,11 +3,13 @@
 All methods run on the event loop (no threads). The ReAct loop drives a run; the runtime and
 the API talk to it through ``post_user_message`` / ``pause`` / ``resume``.
 """
+
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any
 
 from loguru import logger
 
@@ -18,33 +20,44 @@ from pai.agent.tools import ToolRegistry
 
 MAX_USER_MESSAGE = 4000
 MAX_UNREAD_MESSAGES = 50
+NAME_MAX_CHARS = 60  # an unnamed agent is called after the start of its goal
 
 EventHook = Callable[["AgentRun", AgentEvent], Awaitable[None]]
 
 
 class AgentRun:
-    def __init__(self, *, id: str, user_id: str, session_id: Optional[str], spec: AgentSpec,
-                 tools: ToolRegistry, hook: Optional[EventHook] = None) -> None:
+    def __init__(
+        self,
+        *,
+        id: str,
+        user_id: str,
+        session_id: str | None,
+        spec: AgentSpec,
+        tools: ToolRegistry,
+        hook: EventHook | None = None,
+    ) -> None:
         self.id = id
         self.user_id = user_id
         self.session_id = session_id
         self.spec = spec
         self.tools = tools
-        self.name = spec.name or (spec.goal[:60] + ("…" if len(spec.goal) > 60 else ""))
+        self.name = spec.name or (spec.goal[:NAME_MAX_CHARS] + ("…" if len(spec.goal) > NAME_MAX_CHARS else ""))
         self.state = AgentState.PENDING
         self.created_at: datetime = utcnow()
-        self.started_at: Optional[datetime] = None
-        self.finished_at: Optional[datetime] = None
+        self.started_at: datetime | None = None
+        self.finished_at: datetime | None = None
         self.steps = 0
-        self.result: Optional[str] = None
-        self.error: Optional[str] = None
-        self.pending_question: Optional[str] = None
+        self.result: str | None = None
+        self.error: str | None = None
+        self.pending_question: str | None = None
         self.log = EventLog()
-        self.task: Optional[asyncio.Task] = None
+        self.task: asyncio.Task[None] | None = None
         self._inbox: asyncio.Queue[str] = asyncio.Queue(maxsize=MAX_UNREAD_MESSAGES)
         self._paused = False
-        self.pause_reason: Optional[str] = None
-        self.saved_tool_names: List[str] = []       # set for a run restored from the store (its registry is rebuilt on resume)
+        self.pause_reason: str | None = None
+        self.saved_tool_names: list[
+            str
+        ] = []  # set for a run restored from the store (its registry is rebuilt on resume)
         self.restored = False
         self._resume = asyncio.Event()
         self._resume.set()
@@ -53,22 +66,46 @@ class AgentRun:
     # ── snapshots ────────────────────────────────────────────────────────
     def info(self) -> AgentInfo:
         return AgentInfo(
-            id=self.id, name=self.name, goal=self.spec.goal, state=self.state, tools=self.tools.names() or self.saved_tool_names,
-            steps=self.steps, created_at=self.created_at, started_at=self.started_at,
-            finished_at=self.finished_at, result=self.result, error=self.error,
-            pending_question=self.pending_question, session_id=self.session_id,
-            last_seq=self.log.last_seq, device_id=self.spec.device_id, pause_reason=self.pause_reason)
+            id=self.id,
+            name=self.name,
+            goal=self.spec.goal,
+            state=self.state,
+            tools=self.tools.names() or self.saved_tool_names,
+            steps=self.steps,
+            created_at=self.created_at,
+            started_at=self.started_at,
+            finished_at=self.finished_at,
+            result=self.result,
+            error=self.error,
+            pending_question=self.pending_question,
+            session_id=self.session_id,
+            last_seq=self.log.last_seq,
+            device_id=self.spec.device_id,
+            pause_reason=self.pause_reason,
+        )
 
-    def record(self, max_events: int = 300) -> Dict[str, Any]:
+    def record(self, max_events: int = 300) -> dict[str, Any]:
         """Everything the store needs to show this run later and to seed the loop when it is resumed."""
-        iso = lambda d: d.isoformat() if d else None          # noqa: E731
+
+        def iso(d: datetime | None) -> str | None:
+            return d.isoformat() if d else None
+
         return {
-            "id": self.id, "user_id": self.user_id, "session_id": self.session_id, "name": self.name,
-            "state": self.state.value, "spec": self.spec.model_dump(mode="json"),
-            "tools": self.tools.names() or self.saved_tool_names, "steps": self.steps, "result": self.result,
-            "error": self.error, "pause_reason": self.pause_reason, "last_seq": self.log.last_seq,
+            "id": self.id,
+            "user_id": self.user_id,
+            "session_id": self.session_id,
+            "name": self.name,
+            "state": self.state.value,
+            "spec": self.spec.model_dump(mode="json"),
+            "tools": self.tools.names() or self.saved_tool_names,
+            "steps": self.steps,
+            "result": self.result,
+            "error": self.error,
+            "pause_reason": self.pause_reason,
+            "last_seq": self.log.last_seq,
             "events": [e.wire() for e in self.log.snapshot(limit=max_events)],
-            "created_at": iso(self.created_at), "started_at": iso(self.started_at),
+            "created_at": iso(self.created_at),
+            "started_at": iso(self.started_at),
             "finished_at": iso(self.finished_at),
         }
 
@@ -78,7 +115,7 @@ class AgentRun:
         if self._hook is not None:
             try:
                 await self._hook(self, event)
-            except Exception as exc:                 # observers must never break a run
+            except Exception as exc:  # noqa: BLE001 - observers must never break a run
                 logger.warning("agent {} event hook failed: {}", self.id, exc)
         return event
 
@@ -126,15 +163,15 @@ class AgentRun:
             raise AgentLimitError("the agent has too many unread messages; wait for it to catch up") from None
         await self.emit(AgentEventKind.USER, text=text)
 
-    def drain_inbox(self) -> List[str]:
-        out: List[str] = []
+    def drain_inbox(self) -> list[str]:
+        out: list[str] = []
         while True:
             try:
                 out.append(self._inbox.get_nowait())
             except asyncio.QueueEmpty:
                 return out
 
-    async def ask(self, question: str, options: Optional[List[str]], timeout: float) -> Optional[str]:
+    async def ask(self, question: str, options: list[str] | None, timeout: float) -> str | None:
         """Block until the user answers. Returns None on timeout.
 
         Messages the user sent while the model was still deciding to ask are returned at once
@@ -148,7 +185,7 @@ class AgentRun:
         await self.emit(AgentEventKind.QUESTION, question=question, options=options or [])
         try:
             return await asyncio.wait_for(self._inbox.get(), timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return None
         finally:
             self.pending_question = None
@@ -161,7 +198,7 @@ class AgentRun:
     def paused(self) -> bool:
         return self._paused
 
-    async def pause(self, reason: Optional[str] = None) -> None:
+    async def pause(self, reason: str | None = None) -> None:
         if self.state.terminal:
             raise AgentStateError(f"agent is {self.state.value}")
         if self._paused:

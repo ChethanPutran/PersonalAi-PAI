@@ -1,9 +1,10 @@
 """WebSocket-backed device connection."""
+
 # src/pai/devices/websocket.py
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict
+from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 from loguru import logger
@@ -73,14 +74,12 @@ class WebSocketDeviceConnection(DeviceConnection):
             if self._state == ConnectionState.CONNECTED:
                 return
             if self._closed:
-                raise RuntimeError(
-                    f"Cannot connect device {self.device_id}: "
-                    f"connection was already closed"
-                )
+                raise RuntimeError(f"Cannot connect device {self.device_id}: connection was already closed")
             self._state = ConnectionState.CONNECTED
 
         logger.info(
-            "WebSocket connection established: {}", self.device_id,
+            "WebSocket connection established: {}",
+            self.device_id,
         )
 
     async def disconnect(self) -> None:
@@ -128,15 +127,17 @@ class WebSocketDeviceConnection(DeviceConnection):
             # us. Same situation as above, different exception.
             logger.debug(
                 "WebSocket close skipped for {} (ASGI already closed): {}",
-                self.device_id, exc,
+                self.device_id,
+                exc,
             )
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - close must never raise
             # Genuinely unexpected. Log but do not re-raise — the caller
             # must complete its cleanup regardless.
             logger.warning(
                 "WebSocket close failed for {}: {}",
-                self.device_id, exc,
+                self.device_id,
+                exc,
             )
 
     # ------------------------------------------------------------------
@@ -145,8 +146,8 @@ class WebSocketDeviceConnection(DeviceConnection):
 
     async def send(
         self,
-        payload: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
         """
         Send a JSON payload to the device.
 
@@ -156,9 +157,7 @@ class WebSocketDeviceConnection(DeviceConnection):
         """
         # Fast-path check — no lock needed for a boolean read
         if not self.connected:
-            raise RuntimeError(
-                f"Device {self.device_id} is not connected"
-            )
+            raise RuntimeError(f"Device {self.device_id} is not connected")
 
         try:
             await self.websocket.send_json(payload)
@@ -175,11 +174,10 @@ class WebSocketDeviceConnection(DeviceConnection):
                 self._state = ConnectionState.DISCONNECTED
 
             logger.info(
-                "WebSocket disconnected during send: {}", self.device_id,
+                "WebSocket disconnected during send: {}",
+                self.device_id,
             )
-            raise RuntimeError(
-                f"Device {self.device_id} disconnected during send"
-            ) from exc
+            raise RuntimeError(f"Device {self.device_id} disconnected during send") from exc
 
         except Exception as exc:
             async with self._lock:
@@ -190,7 +188,4 @@ class WebSocketDeviceConnection(DeviceConnection):
                 "Failed to send WebSocket message to {}",
                 self.device_id,
             )
-            raise RuntimeError(
-                f"Failed to send message to device "
-                f"{self.device_id}: {exc}"
-            ) from exc
+            raise RuntimeError(f"Failed to send message to device {self.device_id}: {exc}") from exc

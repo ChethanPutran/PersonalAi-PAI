@@ -1,15 +1,16 @@
+"""Provider contract for the maps plugin: shared place/route/step types and the HTTP-backed provider base class."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import httpx
 
 from pai.common.provider import ServiceProvider
-from pai.observability.tracer import get_tracer
-from pai.observability.outbound import host_of
-
 from pai.maps.geo import MapsError, Point
+from pai.observability.outbound import host_of
+from pai.observability.tracer import get_tracer
 
 
 @dataclass
@@ -17,13 +18,13 @@ class Place:
     name: str
     point: Point
     address: str = ""
-    id: str = ""                    # provider's own id, accepted back by ``details``
+    id: str = ""  # provider's own id, accepted back by ``details``
     category: str = ""
-    extra: Dict[str, Any] = field(default_factory=dict)      # rating, opening_hours, phone, website ...
-    distance_m: Optional[float] = None
+    extra: dict[str, Any] = field(default_factory=dict)  # rating, opening_hours, phone, website ...
+    distance_m: float | None = None
 
-    def as_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {"name": self.name[:200], "address": self.address[:300], **self.point.as_dict()}
+    def as_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"name": self.name[:200], "address": self.address[:300], **self.point.as_dict()}
         if self.id:
             out["id"] = self.id
         if self.category:
@@ -42,30 +43,48 @@ class Step:
     distance_m: float
     duration_s: float
 
-    def as_dict(self) -> Dict[str, Any]:
-        return {"instruction": self.instruction[:200], "distance_m": round(self.distance_m), "duration_s": round(self.duration_s)}
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "instruction": self.instruction[:200],
+            "distance_m": round(self.distance_m),
+            "duration_s": round(self.duration_s),
+        }
 
 
 @dataclass
 class Route:
     distance_m: float
     duration_s: float
-    steps: List[Step] = field(default_factory=list)
+    steps: list[Step] = field(default_factory=list)
     summary: str = ""
 
 
 class MapsProvider(ServiceProvider):
     """One place that talks to one map service. Subclasses fill the five coroutines they support (``caps``)."""
+
     name = ""
     needs_key = False
     kind = "maps"
     env_group = "MAPS"
     error_class = MapsError
-    caps: frozenset = frozenset({"geocode", "reverse", "search", "nearby", "details", "route"})
+    caps: frozenset[str] = frozenset({"geocode", "reverse", "search", "nearby", "details", "route"})
 
-    def __init__(self, *, api_key: Optional[str] = None, timeout: float = 10.0, urls: Optional[Dict[str, str]] = None,
-                 language: str = "en", client: Optional[httpx.AsyncClient] = None) -> None:
-        self.api_key, self.timeout, self.urls, self.language, self._client = api_key, timeout, urls or {}, language, client
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        timeout: float = 10.0,
+        urls: dict[str, str] | None = None,
+        language: str = "en",
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.api_key, self.timeout, self.urls, self.language, self._client = (
+            api_key,
+            timeout,
+            urls or {},
+            language,
+            client,
+        )
 
     async def _request(self, method: str, url: str, **kw: Any) -> httpx.Response:
         try:

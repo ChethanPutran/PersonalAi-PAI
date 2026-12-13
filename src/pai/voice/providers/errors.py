@@ -1,5 +1,9 @@
 """Errors raised by voice providers."""
+
 from __future__ import annotations
+
+from concurrent.futures import Future
+from typing import Any
 
 from pai.common.provider import ProviderError
 
@@ -15,6 +19,6 @@ class VoiceConfigurationError(VoiceProviderError):
 class VoiceModelPending(VoiceConfigurationError):
     """A local model is being downloaded in the background; voice becomes available when ``future`` finishes."""
 
-    def __init__(self, message: str, future) -> None:
+    def __init__(self, message: str, future: Future[Any]) -> None:
         super().__init__(message)
         self.future = future

@@ -1,3 +1,5 @@
+"""The tracer: spans, trace sessions and lifecycle traces, written through the ``TraceStore``."""
+
 from __future__ import annotations
 
 import hashlib
@@ -5,8 +7,9 @@ import json
 import time
 import uuid
 from collections import OrderedDict
-from contextvars import ContextVar
-from typing import Any, Dict, List, Optional
+from contextvars import ContextVar, Token
+from types import TracebackType
+from typing import Any
 
 from loguru import logger
 
@@ -17,24 +20,25 @@ from pai.observability.redact import redact, truncate
 from pai.observability.sensitive import mask_parameters, mask_result
 from pai.observability.store import TraceStore
 
+MAX_WASTE_TRACES = 256
+MAX_LOGGED_REPEATS = 500
+_current: ContextVar[_Ctx | None] = ContextVar("pai_trace", default=None)
 
-_current: ContextVar[Optional["_Ctx"]] = ContextVar("pai_trace", default=None)
 
-
-def current_trace_id() -> Optional[str]:
+def current_trace_id() -> str | None:
     """The id of the trace (one goal/request) the running code belongs to, if any."""
     ctx = _current.get()
     return ctx.trace_id if ctx is not None else None
 
 
-def current_span_id() -> Optional[str]:
+def current_span_id() -> str | None:
     """The id of the span the running code is inside (None outside a trace)."""
     ctx = _current.get()
     return ctx.span_id if ctx is not None else None
 
 
 # (trace id, attribute key) -> (digest of the value, id of the span that wrote it). Bounded: a trace lasts seconds.
-_written: "OrderedDict[tuple, tuple]" = OrderedDict()
+_written: OrderedDict[tuple[Any, ...], tuple[Any, ...]] = OrderedDict()
 _WRITTEN_MAX = 2048
 
 
@@ -54,12 +58,14 @@ def _remember(trace_id: str, key: str, digest: str, span_id: str) -> None:
 # `tracing.tool_results: full`, repeats private output too. Every span/event that is written with a large value
 # (>= _repeat_min_bytes) that ANOTHER span of the same trace already holds gets a `trace_warnings` entry, and the root
 # `trace.end` totals them. Only digests are kept here, never the values. Exact matches only.
-_repeat_min_bytes = 1500                  # 0 = off (tracing.warn_repeated_min_bytes)
-_content_seen: "OrderedDict[tuple, tuple]" = OrderedDict()     # (trace id, digest) -> (span id, span name, key)
-_waste: "OrderedDict[str, list]" = OrderedDict()               # trace id -> [repeated value count, repeated bytes]
-_logged_repeats: set = set()
+_repeat_min_bytes = 1500  # 0 = off (tracing.warn_repeated_min_bytes)
+_content_seen: OrderedDict[tuple[str, str], tuple[str, str, str]] = (
+    OrderedDict()
+)  # (trace id, digest) -> (span id, span name, key)
+_waste: OrderedDict[str, list[int]] = OrderedDict()  # trace id -> [repeated value count, repeated bytes]
+_logged_repeats: set[tuple[str, str]] = set()
 #: (span name, key) pairs that repeat ON PURPOSE (a reader depends on them): never warned about.
-ALLOWED_REPEATS: set = {("dag.execute", "tasks")}
+ALLOWED_REPEATS: set[tuple[str, str]] = {("dag.execute", "tasks")}
 
 
 def configure_repeat_warning(min_bytes: int) -> int:
@@ -82,13 +88,13 @@ def _size_of(value: Any) -> int:
     return 0
 
 
-def _repeat_warnings(trace_id: Optional[str], span_id: str, name: str, attrs: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _repeat_warnings(trace_id: str | None, span_id: str, name: str, attrs: dict[str, Any]) -> list[dict[str, Any]]:
     """Warnings for the large values in `attrs` that another span of this trace already holds (and remember the rest).
 
     Values are the ones already redacted and cut for the store, so what is compared is what would be written."""
     if _repeat_min_bytes <= 0 or not trace_id:
         return []
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for key, value in attrs.items():
         if key == "trace_warnings" or key.endswith("_same_as_span") or not isinstance(value, (str, dict, list, tuple)):
             continue
@@ -103,23 +109,35 @@ def _repeat_warnings(trace_id: Optional[str], span_id: str, name: str, attrs: Di
                 _content_seen.popitem(last=False)
             continue
         if first[0] == span_id or (name, key) in ALLOWED_REPEATS:
-            continue                      # the same span (its start and end events), or a repeat a reader needs
+            continue  # the same span (its start and end events), or a repeat a reader needs
         total = _waste.setdefault(trace_id, [0, 0])
         total[0] += 1
         total[1] += size
-        while len(_waste) > 256:
+        while len(_waste) > MAX_WASTE_TRACES:
             _waste.popitem(last=False)
-        out.append({"code": "repeated_value", "key": key, "bytes": size,
-                    "first_seen_in": {"span_id": first[0], "span": first[1], "key": first[2]},
-                    "hint": "write it once: observability.tracer.set_attribute_once, or record ids instead of a second copy"})
-        if (name, key) not in _logged_repeats and len(_logged_repeats) < 500:
+        out.append(
+            {
+                "code": "repeated_value",
+                "key": key,
+                "bytes": size,
+                "first_seen_in": {"span_id": first[0], "span": first[1], "key": first[2]},
+                "hint": "write it once: observability.tracer.set_attribute_once, or record ids instead of a second copy",
+            }
+        )
+        if (name, key) not in _logged_repeats and len(_logged_repeats) < MAX_LOGGED_REPEATS:
             _logged_repeats.add((name, key))
-            logger.warning("trace waste: span '{}' writes '{}' ({} bytes) that span '{}' already holds in the same trace; "
-                           "use set_attribute_once or record ids (logged once per span/key)", name, key, size, first[1])
+            logger.warning(
+                "trace waste: span '{}' writes '{}' ({} bytes) that span '{}' already holds in the same trace; "
+                "use set_attribute_once or record ids (logged once per span/key)",
+                name,
+                key,
+                size,
+                first[1],
+            )
     return out
 
 
-def _warn_repeats(trace_id: Optional[str], span_id: str, name: str, attrs: Dict[str, Any]) -> Dict[str, Any]:
+def _warn_repeats(trace_id: str | None, span_id: str, name: str, attrs: dict[str, Any]) -> dict[str, Any]:
     """`attrs` with a `trace_warnings` entry added when it repeats something (a copy is not needed: attrs is ours)."""
     warnings = _repeat_warnings(trace_id, span_id, name, attrs)
     if warnings:
@@ -156,8 +174,9 @@ def set_attribute_once(span: Any, key: str, value: Any) -> bool:
 
 
 class _Ctx:
-    __slots__ = ("trace_id", "span_id")
-    def __init__(self, trace_id: str, span_id: str):
+    __slots__ = ("span_id", "trace_id")
+
+    def __init__(self, trace_id: str, span_id: str) -> None:
         self.trace_id = trace_id
         self.span_id = span_id
 
@@ -183,20 +202,20 @@ class NoOpSpan:
         pass
 
     # Context-manager protocol
-    def __enter__(self) -> "NoOpSpan":
+    def __enter__(self) -> NoOpSpan:
         return self
 
     def __exit__(self, *_args: Any) -> None:
         pass
 
-    async def __aenter__(self) -> "NoOpSpan":
+    async def __aenter__(self) -> NoOpSpan:
         return self
 
     async def __aexit__(self, *_args: Any) -> None:
         pass
 
 
-def _clip(store: Optional[TraceStore], trace_id: Optional[str], value: Any, max_len: int = 4000) -> Any:
+def _clip(store: TraceStore | None, trace_id: str | None, value: Any, max_len: int = 4000) -> Any:
     """redact + truncate; the full text of a cut string is kept in the store so the viewer can show it complete."""
     value = redact(value)
     spill = (lambda text: store.put_blob(trace_id, text)) if store is not None and trace_id else None
@@ -211,18 +230,18 @@ def _plain(value: Any) -> str:
 class Span:
     """Span within an active trace. Silently no-ops if no trace is active."""
 
-    def __init__(self, store: TraceStore, name: str, attributes: Dict[str, Any]):
+    def __init__(self, store: TraceStore, name: str, attributes: dict[str, Any]) -> None:
         self.store = store
         self.name = name
         self.attributes = dict(attributes)
         self.span_id = uuid.uuid4().hex[:16]
-        self.parent_span_id: Optional[str] = None
+        self.parent_span_id: str | None = None
         self._t0 = 0.0
-        self._token = None
-        self._error: Optional[str] = None
+        self._token: Token[_Ctx | None] | None = None
+        self._error: str | None = None
         self._noop = False
 
-    def __enter__(self) -> "Span":
+    def __enter__(self) -> Span:
         parent = _current.get()
         if parent is None:
             self._noop = True
@@ -233,42 +252,52 @@ class Span:
         self._t0 = time.time()
         self._token = _current.set(_Ctx(parent.trace_id, self.span_id))
 
-        self.store.append(TraceEvent(
-            trace_id=parent.trace_id,
-            span_id=self.span_id,
-            parent_span_id=self.parent_span_id,
-            kind=EventKind.SPAN_START.value,
-            name=self.name,
-            timestamp=self._t0,
-            attributes=_clip(self.store, parent.trace_id, self.attributes),
-        ))
+        self.store.append(
+            TraceEvent(
+                trace_id=parent.trace_id,
+                span_id=self.span_id,
+                parent_span_id=self.parent_span_id,
+                kind=EventKind.SPAN_START.value,
+                name=self.name,
+                timestamp=self._t0,
+                attributes=_clip(self.store, parent.trace_id, self.attributes),
+            )
+        )
         return self
 
-    def __exit__(self, exc_type, exc_val, _tb) -> None:
+    def __exit__(
+        self, exc_type: type[BaseException] | None, exc_val: BaseException | None, _tb: TracebackType | None
+    ) -> None:
         if self._noop:
             return
         parent = _current.get()
         duration_ms = (time.time() - self._t0) * 1000
         if exc_val is not None:
-            self._error = f"{exc_type.__name__}: {exc_val}"
+            self._error = f"{type(exc_val).__name__}: {exc_val}"
             if "code_refs" not in self.attributes and "code_refs" not in (self.attributes.get("error_detail") or {}):
-                refs = code_refs(exc_val)               # where in PAI's source it was raised (admin AI follows this)
+                refs = code_refs(exc_val)  # where in PAI's source it was raised (admin AI follows this)
                 if refs:
                     self.attributes["error_origin"] = origin_text(refs)
                     self.attributes["code_refs"] = refs
 
-        self.store.append(TraceEvent(
-            trace_id=parent.trace_id if parent else "?",
-            span_id=self.span_id,
-            parent_span_id=self.parent_span_id,
-            kind=EventKind.SPAN_END.value,
-            name=self.name,
-            timestamp=time.time(),
-            duration_ms=duration_ms,
-            attributes=_warn_repeats(parent.trace_id if parent else None, self.span_id, self.name,
-                                     _clip(self.store, parent.trace_id if parent else None, self.attributes)),
-            error=self._error,
-        ))
+        self.store.append(
+            TraceEvent(
+                trace_id=parent.trace_id if parent else "?",
+                span_id=self.span_id,
+                parent_span_id=self.parent_span_id,
+                kind=EventKind.SPAN_END.value,
+                name=self.name,
+                timestamp=time.time(),
+                duration_ms=duration_ms,
+                attributes=_warn_repeats(
+                    parent.trace_id if parent else None,
+                    self.span_id,
+                    self.name,
+                    _clip(self.store, parent.trace_id if parent else None, self.attributes),
+                ),
+                error=self._error,
+            )
+        )
         if self._token is not None:
             _current.reset(self._token)
 
@@ -279,67 +308,88 @@ class Span:
     def set_error(self, error: str) -> None:
         self._error = error
 
-    async def __aenter__(self) -> "Span":
+    async def __aenter__(self) -> Span:
         return self.__enter__()
 
-    async def __aexit__(self, et, ev, tb) -> None:
+    async def __aexit__(
+        self, et: type[BaseException] | None, ev: BaseException | None, tb: TracebackType | None
+    ) -> None:
         self.__exit__(et, ev, tb)
 
 
 class TraceSession:
-    def __init__(self, store: TraceStore, trace_id: str, name: str, attributes: Dict[str, Any]):
+    def __init__(self, store: TraceStore, trace_id: str, name: str, attributes: dict[str, Any]) -> None:
         self.store = store
         self.trace_id = trace_id
         self.name = name
         self.attributes = dict(attributes)
         self._t0 = 0.0
-        self._token = None
+        self._token: Token[_Ctx | None] | None = None
         self._status = "completed"
-        self._error: Optional[str] = None
-        self._end_attributes: Dict[str, Any] = {}
+        self._error: str | None = None
+        self._end_attributes: dict[str, Any] = {}
 
-    def __enter__(self) -> "TraceSession":
+    def __enter__(self) -> TraceSession:
         self._t0 = time.time()
         self._token = _current.set(_Ctx(self.trace_id, "root"))
-        self.store.append(TraceEvent(
-            trace_id=self.trace_id,
-            span_id="root",
-            parent_span_id=None,
-            kind=EventKind.TRACE_START.value,
-            name=self.name,
-            timestamp=self._t0,
-            attributes=_clip(self.store, self.trace_id, self.attributes),
-        ))
+        self.store.append(
+            TraceEvent(
+                trace_id=self.trace_id,
+                span_id="root",
+                parent_span_id=None,
+                kind=EventKind.TRACE_START.value,
+                name=self.name,
+                timestamp=self._t0,
+                attributes=_clip(self.store, self.trace_id, self.attributes),
+            )
+        )
         return self
 
-    def __exit__(self, exc_type, exc_val, _tb) -> None:
+    def __exit__(
+        self, exc_type: type[BaseException] | None, exc_val: BaseException | None, _tb: TracebackType | None
+    ) -> None:
         duration_ms = (time.time() - self._t0) * 1000
         if exc_val is not None:
             self._status = "failed"
-            self._error = f"{exc_type.__name__}: {exc_val}"
-            self.store.append(TraceEvent(
-                trace_id=self.trace_id, span_id="root", parent_span_id=None,
-                kind=EventKind.ERROR.value, name="trace.error",
-                timestamp=time.time(), error=self._error,
-            ))
-        self.store.append(TraceEvent(
-            trace_id=self.trace_id, span_id="root", parent_span_id=None,
-            kind=EventKind.TRACE_END.value, name=self.name,
-            timestamp=time.time(), duration_ms=duration_ms,
-            attributes=_clip(self.store, self.trace_id, {**self._end_attributes, "status": self._status,
-                                                         **self._repeat_summary()}),
-            error=self._error,
-        ))
+            self._error = f"{type(exc_val).__name__}: {exc_val}"
+            self.store.append(
+                TraceEvent(
+                    trace_id=self.trace_id,
+                    span_id="root",
+                    parent_span_id=None,
+                    kind=EventKind.ERROR.value,
+                    name="trace.error",
+                    timestamp=time.time(),
+                    error=self._error,
+                )
+            )
+        self.store.append(
+            TraceEvent(
+                trace_id=self.trace_id,
+                span_id="root",
+                parent_span_id=None,
+                kind=EventKind.TRACE_END.value,
+                name=self.name,
+                timestamp=time.time(),
+                duration_ms=duration_ms,
+                attributes=_clip(
+                    self.store,
+                    self.trace_id,
+                    {**self._end_attributes, "status": self._status, **self._repeat_summary()},
+                ),
+                error=self._error,
+            )
+        )
         if self._token is not None:
             _current.reset(self._token)
 
-    def _repeat_summary(self) -> Dict[str, Any]:
+    def _repeat_summary(self) -> dict[str, Any]:
         """How much of this trace is the same large value written again (see `_repeat_warnings`); nothing when none."""
         count, size = _waste.pop(self.trace_id, (0, 0))
         _forget(self.trace_id)
         return {"repeated_value_count": count, "repeated_bytes": size} if count else {}
 
-    def set_status(self, status: str, *, error: Optional[str] = None, **end_attributes: Any) -> None:
+    def set_status(self, status: str, *, error: str | None = None, **end_attributes: Any) -> None:
         """The trace's outcome. A failed trace should say WHY here (`error`, and e.g. `failed_steps`): the root is what a
         reader (and `/why`) sees first, and "status: failed" alone sends them hunting through every span."""
         self._status = status
@@ -347,18 +397,23 @@ class TraceSession:
             self._error = str(error)[:500]
         self._end_attributes.update(end_attributes)
 
-    async def __aenter__(self): return self.__enter__()
-    async def __aexit__(self, et, ev, tb): self.__exit__(et, ev, tb)
+    async def __aenter__(self) -> TraceSession:
+        return self.__enter__()
+
+    async def __aexit__(
+        self, et: type[BaseException] | None, ev: BaseException | None, tb: TracebackType | None
+    ) -> None:
+        self.__exit__(et, ev, tb)
 
 
 class _Resume:
     """Makes `trace_id` the active trace for the code inside, without writing trace.start / trace.end."""
 
-    def __init__(self, trace_id: str, parent_span_id: str):
+    def __init__(self, trace_id: str, parent_span_id: str) -> None:
         self._ctx = _Ctx(trace_id, parent_span_id)
-        self._token = None
+        self._token: Token[_Ctx | None] | None = None
 
-    def __enter__(self) -> "_Resume":
+    def __enter__(self) -> _Resume:
         self._token = _current.set(self._ctx)
         return self
 
@@ -374,33 +429,58 @@ def lifecycle_trace_id(kind: str, entity_id: str) -> str:
 
 
 class Tracer:
-    def __init__(self, store: Optional[TraceStore] = None):
+    def __init__(self, store: TraceStore | None = None) -> None:
         self.store = store
 
     # -------- lifecycle traces (work that spans many requests) --------
 
-    def open_lifecycle(self, trace_id: str, name: str, attributes: Optional[Dict[str, Any]] = None) -> float:
+    def open_lifecycle(self, trace_id: str, name: str, attributes: dict[str, Any] | None = None) -> float:
         """Write `trace.start` for something that outlives a request. Returns the start time for `close_lifecycle`."""
         started = time.time()
         if self.store is not None:
-            self.store.append(TraceEvent(
-                trace_id=trace_id, span_id="root", parent_span_id=None, kind=EventKind.TRACE_START.value, name=name,
-                timestamp=started, attributes=_clip(self.store, trace_id, dict(attributes or {}))))
+            self.store.append(
+                TraceEvent(
+                    trace_id=trace_id,
+                    span_id="root",
+                    parent_span_id=None,
+                    kind=EventKind.TRACE_START.value,
+                    name=name,
+                    timestamp=started,
+                    attributes=_clip(self.store, trace_id, dict(attributes or {})),
+                )
+            )
         return started
 
-    def close_lifecycle(self, trace_id: str, name: str, *, status: str = "completed", started_at: Optional[float] = None,
-                        error: Optional[str] = None, attributes: Optional[Dict[str, Any]] = None) -> None:
+    def close_lifecycle(
+        self,
+        trace_id: str,
+        name: str,
+        *,
+        status: str = "completed",
+        started_at: float | None = None,
+        error: str | None = None,
+        attributes: dict[str, Any] | None = None,
+    ) -> None:
         """Write `trace.end` (`status`: completed | failed | cancelled)."""
         if self.store is None:
             return
         now = time.time()
         attrs = dict(attributes or {}, status=status)
-        self.store.append(TraceEvent(
-            trace_id=trace_id, span_id="root", parent_span_id=None, kind=EventKind.TRACE_END.value, name=name, timestamp=now,
-            duration_ms=(now - started_at) * 1000 if started_at else None,
-            attributes=_clip(self.store, trace_id, attrs), error=error))
+        self.store.append(
+            TraceEvent(
+                trace_id=trace_id,
+                span_id="root",
+                parent_span_id=None,
+                kind=EventKind.TRACE_END.value,
+                name=name,
+                timestamp=now,
+                duration_ms=(now - started_at) * 1000 if started_at else None,
+                attributes=_clip(self.store, trace_id, attrs),
+                error=error,
+            )
+        )
 
-    def resume(self, trace_id: str, parent_span_id: str = "root") -> "_Resume | NoOpSpan":
+    def resume(self, trace_id: str, parent_span_id: str = "root") -> _Resume | NoOpSpan:
         """`with tracer.resume(id):` runs the code inside an existing trace, so `tracer.span(...)` calls nest under it."""
         if self.store is None:
             return NoOpSpan()
@@ -412,18 +492,28 @@ class Tracer:
         self,
         name: str,
         *,
-        trace_id: Optional[str] = None,
-        attributes: Optional[Dict[str, Any]] = None,
+        trace_id: str | None = None,
+        attributes: dict[str, Any] | None = None,
     ) -> TraceSession | NoOpSpan:
         if self.store is None:
             return NoOpSpan()
         return TraceSession(
-            self.store, trace_id or uuid.uuid4().hex, name, attributes or {},
+            self.store,
+            trace_id or uuid.uuid4().hex,
+            name,
+            attributes or {},
         )
 
     def record_span(
-        self, trace_id: str, name: str, *, start: float, end: Optional[float] = None,
-        attributes: Optional[Dict[str, Any]] = None, error: Optional[str] = None, parent_span_id: str = "root",
+        self,
+        trace_id: str,
+        name: str,
+        *,
+        start: float,
+        end: float | None = None,
+        attributes: dict[str, Any] | None = None,
+        error: str | None = None,
+        parent_span_id: str = "root",
     ) -> None:
         """Record an already finished span under a trace by id, for work that happens outside the request's own
         task (voice speech-to-text before the turn starts, text-to-speech while it streams out)."""
@@ -432,11 +522,30 @@ class Tracer:
         end = time.time() if end is None else end
         span_id = uuid.uuid4().hex[:16]
         attrs = _clip(self.store, trace_id, dict(attributes or {}))
-        self.store.append(TraceEvent(trace_id=trace_id, span_id=span_id, parent_span_id=parent_span_id,
-                                     kind=EventKind.SPAN_START.value, name=name, timestamp=start, attributes=attrs))
-        self.store.append(TraceEvent(trace_id=trace_id, span_id=span_id, parent_span_id=parent_span_id,
-                                     kind=EventKind.SPAN_END.value, name=name, timestamp=end,
-                                     duration_ms=max(0.0, (end - start) * 1000), attributes=attrs, error=error))
+        self.store.append(
+            TraceEvent(
+                trace_id=trace_id,
+                span_id=span_id,
+                parent_span_id=parent_span_id,
+                kind=EventKind.SPAN_START.value,
+                name=name,
+                timestamp=start,
+                attributes=attrs,
+            )
+        )
+        self.store.append(
+            TraceEvent(
+                trace_id=trace_id,
+                span_id=span_id,
+                parent_span_id=parent_span_id,
+                kind=EventKind.SPAN_END.value,
+                name=name,
+                timestamp=end,
+                duration_ms=max(0.0, (end - start) * 1000),
+                attributes=attrs,
+                error=error,
+            )
+        )
 
     # -------- span --------
 
@@ -453,17 +562,17 @@ class Tracer:
         provider: LLMProviderName,
         model: LLMModel,
         prompt: str,
-        response: Optional[str] = None,
-        error: Optional[str] = None,
-        duration_ms: Optional[float] = None,
-        extra: Optional[Dict[str, Any]] = None,
-        prompt_tokens: Optional[int] = None,
-        completion_tokens: Optional[int] = None,
-        total_tokens: Optional[int] = None,
-        cost_usd: Optional[float] = None,
-        cost_source: Optional[str] = None,
-        route: Optional[str] = None,
-        prompt_breakdown: Optional[Dict[str, int]] = None,
+        response: str | None = None,
+        error: str | None = None,
+        duration_ms: float | None = None,
+        extra: dict[str, Any] | None = None,
+        prompt_tokens: int | None = None,
+        completion_tokens: int | None = None,
+        total_tokens: int | None = None,
+        cost_usd: float | None = None,
+        cost_source: str | None = None,
+        route: str | None = None,
+        prompt_breakdown: dict[str, int] | None = None,
     ) -> None:
         if self.store is None:
             return
@@ -473,41 +582,48 @@ class Tracer:
 
         # Enums are written as their plain string values (never "LLMProviderName.AIROUTER").
         provider, model = _plain(provider), _plain(model)
-        attrs: Dict[str, Any] = {
+        attrs: dict[str, Any] = {
             "provider": provider,
             "model": model,
             "prompt": _clip(self.store, ctx.trace_id, prompt, 6000),
         }
         # Tokens and cost are first-class, flat attributes (queryable/summable per event) rather than
         # buried in `extra`. Absent = not known for this event; cost_usd=None means "no price known".
-        for key, value in (("route", route), ("prompt_tokens", prompt_tokens),
-                           ("completion_tokens", completion_tokens), ("total_tokens", total_tokens),
-                           ("cost_usd", cost_usd), ("cost_source", cost_source),
-                           ("prompt_breakdown", prompt_breakdown)):
+        for key, value in (
+            ("route", route),
+            ("prompt_tokens", prompt_tokens),
+            ("completion_tokens", completion_tokens),
+            ("total_tokens", total_tokens),
+            ("cost_usd", cost_usd),
+            ("cost_source", cost_source),
+            ("prompt_breakdown", prompt_breakdown),
+        ):
             if value is not None:
                 attrs[key] = value
         if extra:
             attrs.update(_clip(self.store, ctx.trace_id, extra, 2000))
         if response is not None:
             attrs["response"] = _clip(self.store, ctx.trace_id, response, 6000)
-            _remember(ctx.trace_id, "response", _digest(response), ctx.span_id)    # a span that keeps the same text points here
+            _remember(
+                ctx.trace_id, "response", _digest(response), ctx.span_id
+            )  # a span that keeps the same text points here
 
         kind = (
-            EventKind.LLM_RESPONSE.value
-            if response is not None or error is not None
-            else EventKind.LLM_REQUEST.value
+            EventKind.LLM_RESPONSE.value if response is not None or error is not None else EventKind.LLM_REQUEST.value
         )
-        self.store.append(TraceEvent(
-            trace_id=ctx.trace_id,
-            span_id=ctx.span_id,
-            parent_span_id=None,
-            kind=kind,
-            name=f"llm:{provider}:{model}",
-            timestamp=time.time(),
-            duration_ms=duration_ms,
-            attributes=_warn_repeats(ctx.trace_id, ctx.span_id, f"llm:{provider}:{model}", attrs),
-            error=error,
-        ))
+        self.store.append(
+            TraceEvent(
+                trace_id=ctx.trace_id,
+                span_id=ctx.span_id,
+                parent_span_id=None,
+                kind=kind,
+                name=f"llm:{provider}:{model}",
+                timestamp=time.time(),
+                duration_ms=duration_ms,
+                attributes=_warn_repeats(ctx.trace_id, ctx.span_id, f"llm:{provider}:{model}", attrs),
+                error=error,
+            )
+        )
 
     # -------- tool --------
 
@@ -516,12 +632,12 @@ class Tracer:
         *,
         capability: str,
         plugin: str,
-        device_id: Optional[str] = None,
-        parameters: Optional[Dict[str, Any]] = None,
+        device_id: str | None = None,
+        parameters: dict[str, Any] | None = None,
         result: Any = None,
-        error: Optional[str] = None,
-        duration_ms: Optional[float] = None,
-        frame: Optional[Dict[str, Any]] = None,
+        error: str | None = None,
+        duration_ms: float | None = None,
+        frame: dict[str, Any] | None = None,
     ) -> None:
         if self.store is None:
             return
@@ -529,7 +645,7 @@ class Tracer:
         if ctx is None:
             return
 
-        attrs: Dict[str, Any] = {
+        attrs: dict[str, Any] = {
             "capability": capability,
             "plugin": plugin,
             "device_id": device_id,
@@ -542,22 +658,20 @@ class Tracer:
         if result is not None:
             attrs["result"] = _clip(self.store, ctx.trace_id, mask_result(capability, result), 4000)
 
-        kind = (
-            EventKind.TOOL_RESULT.value
-            if result is not None or error is not None
-            else EventKind.TOOL_CALL.value
+        kind = EventKind.TOOL_RESULT.value if result is not None or error is not None else EventKind.TOOL_CALL.value
+        self.store.append(
+            TraceEvent(
+                trace_id=ctx.trace_id,
+                span_id=ctx.span_id,
+                parent_span_id=None,
+                kind=kind,
+                name=f"tool:{capability}",
+                timestamp=time.time(),
+                duration_ms=duration_ms,
+                attributes=_warn_repeats(ctx.trace_id, ctx.span_id, f"tool:{capability}", attrs),
+                error=error,
+            )
         )
-        self.store.append(TraceEvent(
-            trace_id=ctx.trace_id,
-            span_id=ctx.span_id,
-            parent_span_id=None,
-            kind=kind,
-            name=f"tool:{capability}",
-            timestamp=time.time(),
-            duration_ms=duration_ms,
-            attributes=_warn_repeats(ctx.trace_id, ctx.span_id, f"tool:{capability}", attrs),
-            error=error,
-        ))
 
 
 # ---------------- module-level singleton ----------------

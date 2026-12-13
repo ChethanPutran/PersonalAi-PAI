@@ -6,10 +6,11 @@ every other step runs through the normal task path, so authorization, the confir
 exactly as for any request. Nothing is carried over from the interrupted run except those stored outputs: an approval
 the user gave before the restart does not exist any more.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from typing import Any
 
 
 class PlanResumeError(Exception):
@@ -20,7 +21,7 @@ class PlanResumeError(Exception):
         self.code, self.message, self.status = code, message, status
 
 
-def request_ids_of(rows: List[Dict[str, Any]], goal_id: str) -> List[str]:
+def request_ids_of(rows: list[dict[str, Any]], goal_id: str) -> list[str]:
     """Every request id that ran (part of) this goal: the original request and each resume's own."""
     ids = [goal_id]
     for r in rows:
@@ -33,9 +34,12 @@ def request_ids_of(rows: List[Dict[str, Any]], goal_id: str) -> List[str]:
 @dataclass
 class ResumeJob:
     """A resume that has been validated and CLAIMED (the interrupted plan is already ``superseded``), not yet run."""
-    row: Dict[str, Any]                  # the interrupted plan's record
-    plan: Any                            # the new Plan (parent = the interrupted one, version + 1)
-    specs: List[Any]
-    prior: Dict[str, Dict[str, Any]]     # step id -> stored output of a step that already completed
-    context: Any                         # ExecutionContext of the resumed run (fresh request id, no approvals)
-    adopted: Dict[str, str] = field(default_factory=dict)   # step id -> runtime task an earlier run still owns (joined, not re-sent)
+
+    row: dict[str, Any]  # the interrupted plan's record
+    plan: Any  # the new Plan (parent = the interrupted one, version + 1)
+    specs: list[Any]
+    prior: dict[str, dict[str, Any]]  # step id -> stored output of a step that already completed
+    context: Any  # ExecutionContext of the resumed run (fresh request id, no approvals)
+    adopted: dict[str, str] = field(
+        default_factory=dict
+    )  # step id -> runtime task an earlier run still owns (joined, not re-sent)

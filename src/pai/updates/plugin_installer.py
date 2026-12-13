@@ -10,13 +10,14 @@ A plugin release artifact is a ``registry.tar.gz`` holding exactly ``<plugin_id>
   becomes the latest again; it never touches anything an admin put there.
 * After a change the registry is re-scanned.
 """
+
 from __future__ import annotations
 
 import asyncio
 import shutil
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Awaitable, Callable, Dict, Optional, Set
 
 from packaging.version import InvalidVersion, Version
 
@@ -32,15 +33,15 @@ def plugin_id_of(component_id: str) -> str:
     return component_id.split(":", 1)[1]
 
 
-def installed_plugin_versions(registry_dir: Path) -> Dict[str, str]:
+def installed_plugin_versions(registry_dir: Path) -> dict[str, str]:
     """{plugin folder id: newest semver folder}; folders that are not versions are ignored."""
-    out: Dict[str, str] = {}
+    out: dict[str, str] = {}
     if not registry_dir.is_dir():
         return out
     for pdir in sorted(registry_dir.iterdir()):
         if not pdir.is_dir() or pdir.name.startswith("."):
             continue
-        best: Optional[Version] = None
+        best: Version | None = None
         for vdir in pdir.iterdir():
             if vdir.is_dir() and not vdir.name.startswith("."):
                 try:
@@ -58,19 +59,24 @@ class PluginRegistryInstaller(Installer):
     needs_download = True
     requires_restart = False
 
-    def __init__(self, registry_dir: Path, component_id: str, rescan: Callable[[], Awaitable[None]],
-                 validate: Optional[Callable[[Path], None]] = None) -> None:
+    def __init__(
+        self,
+        registry_dir: Path,
+        component_id: str,
+        rescan: Callable[[], Awaitable[None]],
+        validate: Callable[[Path], None] | None = None,
+    ) -> None:
         self.dir = Path(registry_dir)
         self.pid = plugin_id_of(component_id)
         self._rescan = rescan
         self._validate = validate
-        self._staged: Dict[str, Path] = {}
-        self._work: Optional[Path] = None
+        self._staged: dict[str, Path] = {}
+        self._work: Path | None = None
 
-    async def current_version(self) -> Optional[str]:
+    async def current_version(self) -> str | None:
         return installed_plugin_versions(self.dir).get(self.pid)
 
-    async def stage(self, release: ComponentRelease, artifact: Artifact, file: Optional[Path]) -> None:
+    async def stage(self, release: ComponentRelease, artifact: Artifact, file: Path | None) -> None:
         if file is None:
             raise InstallError("no downloaded file to install")
         if artifact.format != "registry.tar.gz":
@@ -80,7 +86,11 @@ class PluginRegistryInstaller(Installer):
             await asyncio.to_thread(safe_extract_tar, file, work)
             src = work / self.pid / release.version
             tops = {p.name for p in work.iterdir()}
-            if tops != {self.pid} or not src.is_dir() or {p.name for p in (work / self.pid).iterdir()} != {release.version}:
+            if (
+                tops != {self.pid}
+                or not src.is_dir()
+                or {p.name for p in (work / self.pid).iterdir()} != {release.version}
+            ):
                 raise InstallError(f"bundle must contain exactly {self.pid}/{release.version}")
             if not any(p.name == "manifest.json" for d in src.iterdir() if d.is_dir() for p in d.iterdir()):
                 raise InstallError("bundle has no platform manifest.json")
@@ -92,7 +102,7 @@ class PluginRegistryInstaller(Installer):
             shutil.rmtree(work, ignore_errors=True)
             raise
 
-    async def activate(self, release: ComponentRelease, previous: Optional[str]) -> None:
+    async def activate(self, release: ComponentRelease, previous: str | None) -> None:
         src = self._staged.pop(release.version, None)
         if src is None:
             raise InstallError("nothing staged")
@@ -100,9 +110,11 @@ class PluginRegistryInstaller(Installer):
         try:
             if dest.exists():
                 if _same_tree(src, dest):
-                    return                                   # already there, identical: nothing to do
-                raise InstallError(f"{self.pid} {release.version} already exists with different content "
-                                   f"(released versions are immutable; publish a new version)")
+                    return  # already there, identical: nothing to do
+                raise InstallError(
+                    f"{self.pid} {release.version} already exists with different content "
+                    f"(released versions are immutable; publish a new version)"
+                )
             dest.parent.mkdir(parents=True, exist_ok=True)
             (src / MARKER).write_text(release.version, encoding="utf-8")
             src.rename(dest)
@@ -119,14 +131,15 @@ class PluginRegistryInstaller(Installer):
     async def health(self, release: ComponentRelease) -> bool:
         return (self.dir / self.pid / release.version).is_dir()
 
-    async def cleanup(self, keep: Set[str]) -> None:
+    async def cleanup(self, keep: set[str]) -> None:
         for stale in self.dir.glob(".stage-*"):
-            shutil.rmtree(stale, ignore_errors=True)         # never touch version folders: they are history
+            shutil.rmtree(stale, ignore_errors=True)  # never touch version folders: they are history
 
 
-def _tree_files(root: Path) -> Dict[str, bytes]:
-    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*"))
-            if p.is_file() and p.name != MARKER}
+def _tree_files(root: Path) -> dict[str, bytes]:
+    return {
+        str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file() and p.name != MARKER
+    }
 
 
 def _same_tree(a: Path, b: Path) -> bool:

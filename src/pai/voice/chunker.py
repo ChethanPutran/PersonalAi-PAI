@@ -5,13 +5,34 @@ adds seconds of silence. So: release the FIRST segment early (first clause once 
 enough), then one segment per sentence. Also cleans text for the ear (no markdown, URLs,
 emoji, code) — the model is told not to produce them, this is the safety net.
 """
+
 from __future__ import annotations
 
 import re
-from typing import List
 
-_ABBREV = {"mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "inc", "ltd", "no",
-           "e.g", "i.e", "u.s", "u.k", "a.m", "p.m", "approx", "fig"}
+_ABBREV = {
+    "mr",
+    "mrs",
+    "ms",
+    "dr",
+    "prof",
+    "sr",
+    "jr",
+    "st",
+    "vs",
+    "etc",
+    "inc",
+    "ltd",
+    "no",
+    "e.g",
+    "i.e",
+    "u.s",
+    "u.k",
+    "a.m",
+    "p.m",
+    "approx",
+    "fig",
+}
 _SENTENCE_END = re.compile(r"([.!?…]+[\"')\]]*)(\s+|$)")
 _CLAUSE_END = re.compile(r"([,;:—–])(\s+)")
 _MAX_SEGMENT = 240
@@ -23,7 +44,7 @@ _URL = re.compile(r"https?://\S+|www\.\S+")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s*", re.M)
 _BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+", re.M)
 _EMPHASIS = re.compile(r"(\*\*|__|\*|_)(\S(?:.*?\S)?)\1")
-_EMOJI = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F000-\U0001F2FF️‍]")
+_EMOJI = re.compile("[\U0001f300-\U0001faff\U00002600-\U000027bf\U0001f000-\U0001f2ff️‍]")
 _WS = re.compile(r"\s+")
 
 
@@ -46,8 +67,8 @@ def _is_boundary_dot(buf: str, pos: int) -> bool:
     if buf[pos] != ".":
         return True
     before = re.search(r"([A-Za-z.]+)$", buf[:pos])
-    word = (before.group(1).lower() if before else "")
-    if word in _ABBREV or (len(word) == 1 and word.isalpha()):      # "Dr." / "U." (initials)
+    word = before.group(1).lower() if before else ""
+    if word in _ABBREV or (len(word) == 1 and word.isalpha()):  # "Dr." / "U." (initials)
         return False
     nxt = buf[pos + 1 : pos + 2]
     return not (nxt.isdigit() and pos > 0 and buf[pos - 1].isdigit())  # 3.5
@@ -62,9 +83,9 @@ class SpeechChunker:
         self._buf = ""
         self._emitted_any = False
 
-    def feed(self, delta: str) -> List[str]:
+    def feed(self, delta: str) -> list[str]:
         self._buf += delta
-        out: List[str] = []
+        out: list[str] = []
         while True:
             seg = self._take()
             if seg is None:
@@ -72,7 +93,7 @@ class SpeechChunker:
             out.append(seg)
         return out
 
-    def flush(self) -> List[str]:
+    def flush(self) -> list[str]:
         rest, self._buf = self._buf.strip(), ""
         if not rest:
             return []
@@ -80,18 +101,18 @@ class SpeechChunker:
         return [rest]
 
     # ------------------------------------------------------------------
-    def _take(self) -> "str | None":
+    def _take(self) -> str | None:
         buf = self._buf
         # 1. sentence end
         for m in _SENTENCE_END.finditer(buf):
             end = m.end(1)
             if m.end(2) == len(buf) and not buf.endswith(("\n", " ")) and m.group(2) == "":
-                continue                                   # '.' at the very end: more may follow ("3.5")
+                continue  # '.' at the very end: more may follow ("3.5")
             if not _is_boundary_dot(buf, m.start(1)):
                 continue
             seg = buf[:end].strip()
             if len(seg) < self.min_segment and m.end(2) < len(buf):
-                continue                                   # too short: merge with the next sentence
+                continue  # too short: merge with the next sentence
             return self._cut(m.end(2) if m.end(2) else end, seg)
         # a line break is always a boundary
         nl = buf.find("\n")
@@ -109,7 +130,7 @@ class SpeechChunker:
             return self._cut(cut, buf[:cut].strip())
         return None
 
-    def _cut(self, upto: int, segment: str) -> "str | None":
+    def _cut(self, upto: int, segment: str) -> str | None:
         self._buf = self._buf[upto:]
         if not segment:
             return self._take()

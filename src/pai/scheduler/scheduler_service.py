@@ -1,35 +1,38 @@
 """Scheduler loop — fires schedules into TaskManager."""
+
 from __future__ import annotations
 
 import asyncio
 import logging
 import math
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
 from pydantic import BaseModel
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pai.observability.tracer import get_tracer
+from pai.common.enums.permission import Origin
+from pai.common.enums.task import TaskType
 from pai.devices.manager import DeviceManager
 from pai.executors.manager import ExecutorManager
 from pai.notifications.push_service import PushService, PushTokenRepository
-from pai.storage.models import ScheduleModel
-from pai.storage.repositories.schedule import ScheduleRepository
-from pai.common.enums.permission import Origin
+from pai.observability.tracer import get_tracer
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.models import TaskSpec
 from pai.scheduler import consent as consent_mod
 from pai.scheduler.validation import (
-    REMINDER_CAPABILITY, ScheduleValidationError, ScheduleValidator,
+    REMINDER_CAPABILITY,
+    ScheduleValidationError,
+    ScheduleValidator,
 )
 from pai.security.audit.models import AuditEventType
+from pai.storage.models import ScheduleModel
+from pai.storage.repositories.schedule import ScheduleRepository
 from pai.tasks.manager import TaskManager
-from pai.tasks.models import LastRunStatus, TaskSource, TaskType
-
+from pai.tasks.models import LastRunStatus, Task, TaskSource
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +47,9 @@ _MAX_SCAN = 10_000
 
 def _utc(dt: datetime) -> datetime:
     """SQLite hands back naive datetimes; we always wrote UTC."""
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
 _AUDIT_FOR_STATUS = {
     "ok": AuditEventType.SCHEDULE_RUN,
     "skipped_no_consent": AuditEventType.SCHEDULE_SKIPPED,
@@ -57,6 +62,7 @@ _AUDIT_FOR_STATUS = {
 
 class FireJob(BaseModel):
     """Plain snapshot of a due schedule, safe to hand to a background task (no ORM row)."""
+
     schedule_id: str
     user_id: str
     title: str
@@ -75,19 +81,19 @@ class SchedulerService:
 
     def __init__(
         self,
-        session_factory: async_sessionmaker,
-        task_manager:TaskManager,
+        session_factory: async_sessionmaker[AsyncSession],
+        task_manager: TaskManager,
         executor: ExecutorManager,
         device_manager: DeviceManager,
         tick_seconds: int = 15,
         device_executor_name: str = "device_executor",
-        push_service: Optional[PushService] = None,
-        validator: Optional[ScheduleValidator] = None,
-        audit_logger: Optional[Any] = None,
+        push_service: PushService | None = None,
+        validator: ScheduleValidator | None = None,
+        audit_logger: Any | None = None,
     ) -> None:
         self.validator = validator
         self.audit_logger = audit_logger
-        self._bg: set[asyncio.Task] = set()
+        self._bg: set[asyncio.Task[Any]] = set()
         self.session_factory = session_factory
         self.task_manager = task_manager
         self.executor = executor
@@ -95,7 +101,7 @@ class SchedulerService:
         self.push_service = push_service
         self.tick_seconds = tick_seconds
         self.device_executor_name = device_executor_name
-        self._task: Optional[asyncio.Task] = None
+        self._task: asyncio.Task[None] | None = None
         self._stop = asyncio.Event()
         self._last_undeliverable: dict[str, str] = {}
 
@@ -116,8 +122,8 @@ class SchedulerService:
             self._task.cancel()
             try:
                 await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
+            except (asyncio.CancelledError, Exception) as exc:  # noqa: BLE001 - stopping: the loop's own failure was already logged
+                logger.debug("Scheduler loop ended with %r while stopping", exc)
             self._task = None
         for t in list(self._bg):
             t.cancel()
@@ -136,13 +142,14 @@ class SchedulerService:
                 logger.exception("Scheduler tick failed")
             try:
                 await asyncio.wait_for(
-                    self._stop.wait(), timeout=self.tick_seconds,
+                    self._stop.wait(),
+                    timeout=self.tick_seconds,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
     async def _tick(self) -> None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         async with self.session_factory() as session:
             repo = ScheduleRepository(session)
             due = await repo.find_due(now)
@@ -154,7 +161,8 @@ class SchedulerService:
                     await self._fire(sched, repo, now)
                 except Exception:
                     logger.exception(
-                        "Failed to fire schedule %s", sched.id,
+                        "Failed to fire schedule %s",
+                        sched.id,
                     )
             await session.commit()
 
@@ -190,39 +198,43 @@ class SchedulerService:
             return
         await self._dispatch(sched, repo, now)
 
-    async def _dispatch(self, sched, repo, now, due_at: Optional[datetime] = None) -> None:
+    async def _dispatch(
+        self, sched: ScheduleModel, repo: ScheduleRepository, now: datetime, due_at: datetime | None = None
+    ) -> None:
         if sched.capability == REMINDER_CAPABILITY:
-            await self._fire_reminder(sched, repo, now, due_at)    # the classic reminder, as before
+            await self._fire_reminder(sched, repo, now, due_at)  # the classic reminder, as before
         else:
-            await self._fire_action(sched, repo, now, due_at)      # a plugin/server/builtin action
+            await self._fire_action(sched, repo, now, due_at)  # a plugin/server/builtin action
 
-    async def _skip_missed(self, sched, repo, now, detail: str) -> None:
+    async def _skip_missed(self, sched: ScheduleModel, repo: ScheduleRepository, now: datetime, detail: str) -> None:
         """Too late to run: say so (status, audit) and move on to the next occurrence after now."""
         logger.warning("Schedule %s missed its fire time: %s", sched.id, detail)
         await self._record(sched, repo, now, "missed", error=f"missed: {detail}"[:500])
         await self._advance(sched, repo, now)
 
     def _plan_replay(
-        self, sched: ScheduleModel, now: datetime,
+        self,
+        sched: ScheduleModel,
+        now: datetime,
     ) -> tuple[int, bool, list[datetime]]:
         """Split the occurrences in [next_fire_at, now] into (stale_count, stale_truncated, fresh)."""
         first = _utc(sched.next_fire_at)
         grace = sched.misfire_grace_seconds
         cutoff = now - timedelta(seconds=grace) if grace is not None else None
         stale, truncated, fresh = 0, False, []
-        cur: Optional[datetime] = first
+        cur: datetime | None = first
         step = timedelta(seconds=sched.interval_seconds or 3600) if sched.kind == "interval" else None
 
-        def advance(t: datetime) -> Optional[datetime]:
+        def advance(t: datetime) -> datetime | None:
             return t + step if step else self._next_fire_at(sched, t)
 
         scanned = 0
         while cur is not None and cur <= now:
             if cutoff is not None and cur < cutoff:
-                if scanned >= _MAX_SCAN:          # a very long outage: jump straight to the window
+                if scanned >= _MAX_SCAN:  # a very long outage: jump straight to the window
                     truncated = True
                     if step:
-                        cur += step * math.ceil((cutoff - cur) / step)      # first run >= cutoff
+                        cur += step * math.ceil((cutoff - cur) / step)  # first run >= cutoff
                     else:
                         cur = self._next_fire_at(sched, cutoff - timedelta(microseconds=1))
                     scanned = 0
@@ -236,21 +248,26 @@ class SchedulerService:
             cur = advance(cur)
         return stale, truncated, fresh
 
-    async def _replay_missed(self, sched, repo, now) -> None:
+    async def _replay_missed(self, sched: ScheduleModel, repo: ScheduleRepository, now: datetime) -> None:
         stale, truncated, fresh = self._plan_replay(sched, now)
         if stale:
             n = f"{stale}+" if truncated else str(stale)
             logger.warning("Schedule %s: %s missed run(s) are older than the grace window", sched.id, n)
-            await self._record(sched, repo, now, "missed",
-                               error=f"missed: {n} run(s) older than the {sched.misfire_grace_seconds}s grace window")
+            await self._record(
+                sched,
+                repo,
+                now,
+                "missed",
+                error=f"missed: {n} run(s) older than the {sched.misfire_grace_seconds}s grace window",
+            )
         if not fresh:
-            await self._advance(sched, repo, now)       # nothing worth running: jump past now
+            await self._advance(sched, repo, now)  # nothing worth running: jump past now
             return
         logger.info("Schedule %s: replaying %d missed run(s)", sched.id, len(fresh))
         for occ in fresh:
-            marker = sched.next_fire_at = occ           # "first run not yet handled"
+            marker = sched.next_fire_at = occ  # "first run not yet handled"
             await self._dispatch(sched, repo, now, due_at=occ)
-            if sched.next_fire_at is marker:            # not advanced (e.g. device offline): retry next tick
+            if sched.next_fire_at is marker:  # not advanced (e.g. device offline): retry next tick
                 break
 
     async def _fire_reminder(
@@ -258,7 +275,7 @@ class SchedulerService:
         sched: ScheduleModel,
         repo: ScheduleRepository,
         now: datetime,
-        due_at: Optional[datetime] = None,
+        due_at: datetime | None = None,
     ) -> None:
         target_device = await self._resolve_device(sched)
         if target_device is None:
@@ -269,7 +286,7 @@ class SchedulerService:
         device_online = False
         try:
             device_online = await self.device_manager.is_connected(target_device)
-        except Exception:
+        except Exception:  # noqa: BLE001 - unknown presence means offline
             device_online = False
 
         has_push = False
@@ -286,13 +303,20 @@ class SchedulerService:
             delivery = "ws"
         else:
             await self._handle_undeliverable(
-                sched, repo, now, reason="device_offline_no_push", due_at=due_at,
+                sched,
+                repo,
+                now,
+                reason="device_offline_no_push",
+                due_at=due_at,
             )
             return
 
         logger.info(
             "Firing schedule %s (%s) on %s via %s",
-            sched.id, sched.title, target_device, delivery,
+            sched.id,
+            sched.title,
+            target_device,
+            delivery,
         )
 
         # 1. Create the task from a TaskSpec (the title is the task's name). submit() below
@@ -310,14 +334,14 @@ class SchedulerService:
                 "title": sched.title,
                 "body": sched.body or "",
             },
-            timeout=60.0,           # generous for slow devices
+            timeout=60.0,  # generous for slow devices
             retry_count=1,
         )
         try:
             task = await self.task_manager.create_task(
                 spec,
                 user_id=sched.user_id,
-                session_id=f"schedule:{sched.id}",       # ScheduleModel has no session of its own
+                session_id=f"schedule:{sched.id}",  # ScheduleModel has no session of its own
                 executor_id=self.device_executor_name,
                 device_id=target_device,
                 source=TaskSource.SCHEDULED,
@@ -332,7 +356,8 @@ class SchedulerService:
             )
         except Exception:
             logger.exception(
-                "Schedule %s: task creation failed", sched.id,
+                "Schedule %s: task creation failed",
+                sched.id,
             )
             await self._record(sched, repo, now, "failed", error="could not create the reminder task")
             await self._advance(sched, repo, now, due_at)
@@ -345,7 +370,7 @@ class SchedulerService:
         else:
             try:
                 await self.task_manager.submit(task.id, wait=False)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - a failed submit is logged; the schedule goes on
                 logger.warning("Schedule %s: submit failed: %s", sched.id, exc)
 
         await self._record(sched, repo, now, "ok", task_id=task.id)
@@ -356,8 +381,11 @@ class SchedulerService:
     # ------------------------------------------------------------------
 
     async def _fire_action(
-        self, sched: ScheduleModel, repo: ScheduleRepository, now: datetime,
-        due_at: Optional[datetime] = None,
+        self,
+        sched: ScheduleModel,
+        repo: ScheduleRepository,
+        now: datetime,
+        due_at: datetime | None = None,
     ) -> None:
         """Run a scheduled action — unattended, so every safety check is re-done NOW:
 
@@ -403,25 +431,46 @@ class SchedulerService:
             state = consent_mod.evaluate(sched, now)
             if not state.active:
                 first_time = sched.last_run_status != "skipped_no_consent"
-                await self._record(sched, repo, now, "skipped_no_consent",
-                                   error=f"needs your approval ({state.reason.value})",
-                                   plugin_id=ft.plugin_id, device_id=ft.device_id)
-                if first_time:                              # tell them once, not on every tick
+                await self._record(
+                    sched,
+                    repo,
+                    now,
+                    "skipped_no_consent",
+                    error=f"needs your approval ({state.reason.value})",
+                    plugin_id=ft.plugin_id,
+                    device_id=ft.device_id,
+                )
+                if first_time:  # tell them once, not on every tick
                     await self._notify_user(
-                        sched, "Scheduled action needs your approval",
-                        f"Scheduled action '{sched.title}' needs your approval. "
-                        "Open Reminders to approve it.")
+                        sched,
+                        "Scheduled action needs your approval",
+                        f"Scheduled action '{sched.title}' needs your approval. Open Reminders to approve it.",
+                    )
                 await self._advance(sched, repo, now, due_at)
                 return
             approved = True
 
         job = FireJob(
-            schedule_id=sched.id, user_id=sched.user_id, title=sched.title, kind=sched.kind,
-            capability=sched.capability, parameters=dict(sched.parameters or {}),
-            device_id=ft.device_id, plugin_id=ft.plugin_id, executor_id=ft.executor_id,
-            approved=approved, request_id=f"schedule:{sched.id}:{(due_at or now).isoformat()}")
-        logger.info("Firing scheduled action %s (%s) on %s via %s approved=%s",
-                    sched.id, sched.capability, ft.device_id, ft.executor_id, approved)
+            schedule_id=sched.id,
+            user_id=sched.user_id,
+            title=sched.title,
+            kind=sched.kind,
+            capability=sched.capability,
+            parameters=dict(sched.parameters or {}),
+            device_id=ft.device_id,
+            plugin_id=ft.plugin_id,
+            executor_id=ft.executor_id,
+            approved=approved,
+            request_id=f"schedule:{sched.id}:{(due_at or now).isoformat()}",
+        )
+        logger.info(
+            "Firing scheduled action %s (%s) on %s via %s approved=%s",
+            sched.id,
+            sched.capability,
+            ft.device_id,
+            ft.executor_id,
+            approved,
+        )
         # Background: a slow device must not stall every other due schedule.
         t = asyncio.create_task(self._execute_job(job), name=f"schedule-run:{sched.id}")
         self._bg.add(t)
@@ -430,40 +479,56 @@ class SchedulerService:
 
     async def _execute_job(self, job: FireJob) -> None:
         status: LastRunStatus = "ok"
-        error: Optional[str] = None
-        task_id: Optional[str] = None
+        error: str | None = None
+        task_id: str | None = None
         spec = TaskSpec(
-            id=f"schedule_{job.schedule_id}", name=job.title, input=job.title,
-            type=TaskType.ONE_SHOT, capability=job.capability, parameters=job.parameters,
-            preferred_device=job.device_id, timeout=60.0,
-            metadata={"source": "scheduler", "schedule_id": job.schedule_id,
-                      "schedule_kind": job.kind},
+            id=f"schedule_{job.schedule_id}",
+            name=job.title,
+            input=job.title,
+            type=TaskType.ONE_SHOT,
+            capability=job.capability,
+            parameters=job.parameters,
+            preferred_device=job.device_id,
+            timeout=60.0,
+            metadata={"source": "scheduler", "schedule_id": job.schedule_id, "schedule_kind": job.kind},
         )
         ctx = ExecutionContext(
-            user_id=job.user_id, session_id=f"schedule:{job.schedule_id}",
-            request_id=job.request_id, origin=Origin.SCHEDULED,
-            pre_approved=job.approved,       # server-decided, from a valid standing consent
-            metadata={"allowed_devices": [job.device_id]},   # the validated, user-owned target
+            user_id=job.user_id,
+            session_id=f"schedule:{job.schedule_id}",
+            request_id=job.request_id,
+            origin=Origin.SCHEDULED,
+            pre_approved=job.approved,  # server-decided, from a valid standing consent
+            metadata={"allowed_devices": [job.device_id]},  # the validated, user-owned target
         )
         # A scheduled run has no request to hang its work on: it gets its own trace (the id must be filesystem-safe,
         # so the readable `schedule:<id>:<due>` request id is an attribute).
         with get_tracer().start_trace(
-            "scheduler.run", trace_id=f"sched_{uuid.uuid4().hex[:24]}",
-            attributes={"user_id": job.user_id, "schedule_id": job.schedule_id, "schedule_kind": job.kind,
-                        "capability": job.capability, "device_id": job.device_id, "plugin_id": job.plugin_id,
-                        "executor_id": job.executor_id, "request_id": job.request_id, "approved": job.approved,
-                        "origin": "scheduled"},
+            "scheduler.run",
+            trace_id=f"sched_{uuid.uuid4().hex[:24]}",
+            attributes={
+                "user_id": job.user_id,
+                "schedule_id": job.schedule_id,
+                "schedule_kind": job.kind,
+                "capability": job.capability,
+                "device_id": job.device_id,
+                "plugin_id": job.plugin_id,
+                "executor_id": job.executor_id,
+                "request_id": job.request_id,
+                "approved": job.approved,
+                "origin": "scheduled",
+            },
         ) as trace:
             try:
                 result = await asyncio.wait_for(
-                    self.task_manager.run(spec, ctx, wait=True), timeout=spec.timeout + _RUN_GRACE_SECONDS)
+                    self.task_manager.run(spec, ctx, wait=True), timeout=spec.timeout + _RUN_GRACE_SECONDS
+                )
                 if result is not None and not result.success:
                     status, error = "failed", (result.error or "the action failed")[:500]
             except asyncio.CancelledError:
                 raise
             except PermissionError as exc:
                 status, error = "denied", str(exc)[:500]
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 status, error = "failed", "timed out"
             except Exception as exc:
                 logger.exception("Scheduled run %s failed", job.schedule_id)
@@ -472,25 +537,34 @@ class SchedulerService:
 
         try:
             existing = await self.task_manager.find_by_idempotency_key(
-                f"{job.request_id}:{spec.id}", user_id=ctx.user_id, session_id=ctx.session_id)
+                f"{job.request_id}:{spec.id}", user_id=ctx.user_id, session_id=ctx.session_id
+            )
             task_id = existing.id if existing else None
-        except Exception:
+        except Exception:  # noqa: BLE001 - no matching task is treated as none
             task_id = None
         try:
             async with self.session_factory() as session:
                 await ScheduleRepository(session).record_run(
-                    job.schedule_id, status=status, at=datetime.now(timezone.utc),
-                    error=error, task_id=task_id)
+                    job.schedule_id, status=status, at=datetime.now(UTC), error=error, task_id=task_id
+                )
                 await session.commit()
         except Exception:
             logger.exception("Could not record outcome of schedule %s", job.schedule_id)
-        self._audit(job.schedule_id, job.user_id, job.capability, status, error=error,
-                    task_id=task_id, plugin_id=job.plugin_id, device_id=job.device_id)
+        self._audit(
+            job.schedule_id,
+            job.user_id,
+            job.capability,
+            status,
+            error=error,
+            task_id=task_id,
+            plugin_id=job.plugin_id,
+            device_id=job.device_id,
+        )
 
     async def _device_connected(self, device_id: str) -> bool:
         try:
             return bool(await self.device_manager.is_connected(device_id))
-        except Exception:
+        except Exception:  # noqa: BLE001 - unknown presence means offline
             return False
 
     async def _notify_user(self, sched: ScheduleModel, title: str, body: str) -> None:
@@ -503,21 +577,37 @@ class SchedulerService:
             if self.push_service and self.push_service.enabled:
                 async with self.session_factory() as ps:
                     tokens = await PushTokenRepository(ps).get_for_device(device)
-                if tokens and await self.push_service.send(
-                    tokens=tokens, title=title, body=body,
-                    data={"type": "schedule_needs_approval", "schedule_id": sched.id},
-                ) > 0:
+                if (
+                    tokens
+                    and await self.push_service.send(
+                        tokens=tokens,
+                        title=title,
+                        body=body,
+                        data={"type": "schedule_needs_approval", "schedule_id": sched.id},
+                    )
+                    > 0
+                ):
                     return
             if await self._device_connected(device):
                 spec = TaskSpec(
-                    id=f"schedule_notice_{sched.id}", name=title, input=body, type=TaskType.ONE_SHOT,
-                    capability=REMINDER_CAPABILITY, parameters={"title": title, "body": body},
-                    timeout=60.0, retry_count=0)
+                    id=f"schedule_notice_{sched.id}",
+                    name=title,
+                    input=body,
+                    type=TaskType.ONE_SHOT,
+                    capability=REMINDER_CAPABILITY,
+                    parameters={"title": title, "body": body},
+                    timeout=60.0,
+                    retry_count=0,
+                )
                 task = await self.task_manager.create_task(
-                    spec, user_id=sched.user_id, session_id=f"schedule:{sched.id}",
-                    executor_id=self.device_executor_name, device_id=device,
+                    spec,
+                    user_id=sched.user_id,
+                    session_id=f"schedule:{sched.id}",
+                    executor_id=self.device_executor_name,
+                    device_id=device,
                     source=TaskSource.SCHEDULED,
-                    metadata={"source": "scheduler", "schedule_id": sched.id, "notice": True})
+                    metadata={"source": "scheduler", "schedule_id": sched.id, "notice": True},
+                )
                 await self.task_manager.submit(task.id, wait=False)
         except Exception:
             logger.exception("Schedule %s: could not notify the user", sched.id)
@@ -527,18 +617,40 @@ class SchedulerService:
     # ------------------------------------------------------------------
 
     async def _record(
-        self, sched: ScheduleModel, repo: ScheduleRepository, now: datetime, status: LastRunStatus,
-        *, error: Optional[str] = None, task_id: Optional[str] = None,
-        plugin_id: Optional[str] = None, device_id: Optional[str] = None,
+        self,
+        sched: ScheduleModel,
+        repo: ScheduleRepository,
+        now: datetime,
+        status: LastRunStatus,
+        *,
+        error: str | None = None,
+        task_id: str | None = None,
+        plugin_id: str | None = None,
+        device_id: str | None = None,
     ) -> None:
         await repo.record_run(sched.id, status=status, at=now, error=error, task_id=task_id)
-        self._audit(sched.id, sched.user_id, sched.capability, status, error=error, task_id=task_id,
-                    plugin_id=plugin_id, device_id=device_id or sched.target_device_id)
+        self._audit(
+            sched.id,
+            sched.user_id,
+            sched.capability,
+            status,
+            error=error,
+            task_id=task_id,
+            plugin_id=plugin_id,
+            device_id=device_id or sched.target_device_id,
+        )
 
     def _audit(
-        self, schedule_id: str, user_id: str, capability: str, status: str, *,
-        error: Optional[str], task_id: Optional[str], plugin_id: Optional[str] = None,
-        device_id: Optional[str] = None,
+        self,
+        schedule_id: str,
+        user_id: str,
+        capability: str,
+        status: str,
+        *,
+        error: str | None,
+        task_id: str | None,
+        plugin_id: str | None = None,
+        device_id: str | None = None,
     ) -> None:
         """Every firing decision (ran / skipped / denied / failed) goes to the security audit log."""
         logger.info("schedule %s fired: %s (%s)", schedule_id, status, error or "")
@@ -546,17 +658,22 @@ class SchedulerService:
             return
         try:
             self.audit_logger.record(
-                _AUDIT_FOR_STATUS[status], user_id=user_id, plugin_id=plugin_id,
-                capability=capability, allowed=status == "ok", reason=error or status,
-                device_id=device_id, task_id=task_id, metadata={"schedule_id": schedule_id})
+                _AUDIT_FOR_STATUS[status],
+                user_id=user_id,
+                plugin_id=plugin_id,
+                capability=capability,
+                allowed=status == "ok",
+                reason=error or status,
+                device_id=device_id,
+                task_id=task_id,
+                metadata={"schedule_id": schedule_id},
+            )
         except Exception:
             logger.exception("audit write failed for schedule %s", schedule_id)
 
-    async def _deliver_push(self, sched, task, target_device: str) -> None:
+    async def _deliver_push(self, sched: ScheduleModel, task: Task, target_device: str) -> None:
         """Try push, fall back to WS, fail only if both are unavailable."""
-        push_enabled = bool(
-            self.push_service and self.push_service.enabled
-        )
+        push_enabled = bool(self.push_service and self.push_service.enabled)
         had_tokens = False
 
         # ---- 1. Try push (send only — don't mutate task state here) ----
@@ -582,7 +699,9 @@ class SchedulerService:
                     )
                     logger.info(
                         "Schedule %s: push sent to %d/%d tokens",
-                        sched.id, sent, len(tokens),
+                        sched.id,
+                        sent,
+                        len(tokens),
                     )
             except Exception:
                 logger.exception("Schedule %s: push send threw", sched.id)
@@ -620,9 +739,11 @@ class SchedulerService:
             await self.task_manager.submit(task.id, wait=False)
             logger.info("Schedule %s: dispatched via WS fallback", sched.id)
             return
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - falls back to the next channel
             logger.warning(
-                "Schedule %s: WS fallback also failed: %s", sched.id, exc,
+                "Schedule %s: WS fallback also failed: %s",
+                sched.id,
+                exc,
             )
 
         # ---- 4. Both channels dead ----
@@ -637,39 +758,46 @@ class SchedulerService:
             },
         )
 
-    async def _handle_undeliverable(self, sched, repo, now, reason: str, due_at: Optional[datetime] = None):
+    async def _handle_undeliverable(
+        self, sched: ScheduleModel, repo: ScheduleRepository, now: datetime, reason: str, due_at: datetime | None = None
+    ) -> None:
         if self._last_undeliverable.get(sched.id) != reason:
             logger.warning(
                 "Schedule %s undeliverable (%s) — catch_up=%s",
-                sched.id, reason, sched.catch_up,
+                sched.id,
+                reason,
+                sched.catch_up,
             )
             self._last_undeliverable[sched.id] = reason
             await self._record(sched, repo, now, "device_offline", error=reason)
         else:
             logger.debug(
-                "Schedule %s still undeliverable (%s)", sched.id, reason,
+                "Schedule %s still undeliverable (%s)",
+                sched.id,
+                reason,
             )
         if sched.catch_up == "none":
             await self._advance(sched, repo, now, due_at)
 
-    async def _advance(self, sched, repo, now, due_at: Optional[datetime] = None):
+    async def _advance(
+        self, sched: ScheduleModel, repo: ScheduleRepository, now: datetime, due_at: datetime | None = None
+    ) -> None:
         """Move to the next occurrence after ``due_at`` (a replayed run) or after ``now``."""
         next_at = self._next_fire_at(sched, due_at or now)
         await repo.mark_fired(sched.id, fired_at=now, next_fire_at=next_at)
-        sched.last_fired_at, sched.next_fire_at = now, next_at      # keep the loaded row in step
+        sched.last_fired_at, sched.next_fire_at = now, next_at  # keep the loaded row in step
         if next_at is None:
             sched.enabled = False
 
-
-    async def _resolve_device(self, sched) -> Optional[str]:
+    async def _resolve_device(self, sched: ScheduleModel) -> str | None:
         if sched.target_device_id:
-            return sched.target_device_id          # trust the target, check connectivity later
+            return sched.target_device_id  # trust the target, check connectivity later
         try:
             devices = await self.device_manager.list_devices(sched.user_id)
-        except Exception:
+        except Exception:  # noqa: BLE001 - no device found means none
             return None
         # prefer a connected device, but fall back to any device the user owns
-        fallback = None
+        fallback: str | None = None
         for d in devices:
             dev_id = getattr(d, "id", None)
             if not dev_id:
@@ -684,10 +812,12 @@ class SchedulerService:
     # ------------------------------------------------------------------
 
     def _next_fire_at(
-        self, sched: ScheduleModel, after: datetime,
-    ) -> Optional[datetime]:
+        self,
+        sched: ScheduleModel,
+        after: datetime,
+    ) -> datetime | None:
         if sched.kind == "one_shot":
-            return None    # fires once, then disabled
+            return None  # fires once, then disabled
         if sched.kind == "interval":
             secs = sched.interval_seconds or 3600
             return after + timedelta(seconds=secs)
@@ -695,12 +825,13 @@ class SchedulerService:
             tz = ZoneInfo(sched.timezone or "UTC")
             local_after = after.astimezone(tz)
             itr = croniter(sched.cron, local_after)
-            return itr.get_next(datetime).astimezone(timezone.utc)
+            next_at: datetime = itr.get_next(datetime)
+            return next_at.astimezone(UTC)
         return None
 
-    def compute_initial_next(self, sched: ScheduleModel) -> Optional[datetime]:
+    def compute_initial_next(self, sched: ScheduleModel) -> datetime | None:
         """Called once at creation time."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if sched.kind == "one_shot":
             return sched.fire_at
         if sched.kind == "interval":
@@ -709,5 +840,6 @@ class SchedulerService:
         if sched.kind == "cron" and sched.cron:
             tz = ZoneInfo(sched.timezone or "UTC")
             itr = croniter(sched.cron, now.astimezone(tz))
-            return itr.get_next(datetime).astimezone(timezone.utc)
+            next_at: datetime = itr.get_next(datetime)
+            return next_at.astimezone(UTC)
         return None

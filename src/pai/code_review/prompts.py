@@ -1,7 +1,8 @@
 """The prompts. The reviewed code and the project's rules are DATA inside boundary markers; the model is told so."""
+
 from __future__ import annotations
 
-from typing import Iterable, List
+from collections.abc import Iterable
 
 from .files import mask_secrets
 from .models import Chunk, Finding, ReviewConfig
@@ -17,7 +18,7 @@ def escape(text: str) -> str:
 
 
 def number(text: str, start: int) -> str:
-    return "\n".join(f"{start + i}: {mask_secrets(l)[:LINE_CUT]}" for i, l in enumerate(text.split("\n")))
+    return "\n".join(f"{start + i}: {mask_secrets(ln)[:LINE_CUT]}" for i, ln in enumerate(text.split("\n")))
 
 
 REVIEW_SYSTEM = """You are a careful senior engineer reviewing source code for REAL defects. Reply with JSON only.
@@ -40,13 +41,30 @@ Reply with exactly: {"findings": [{"line": <line number from the prefix>, "sever
 
 
 def review_user(chunk: Chunk, config: ReviewConfig) -> str:
-    parts: List[str] = [f"File: {chunk.path}  (lines {chunk.start}-{chunk.end})",
-                        f"Report at most {config.max_findings_per_chunk} findings, in categories: {', '.join(config.categories)}."]
+    parts: list[str] = [
+        f"File: {chunk.path}  (lines {chunk.start}-{chunk.end})",
+        f"Report at most {config.max_findings_per_chunk} findings, in categories: {', '.join(config.categories)}.",
+    ]
     if config.rules.strip():
-        parts += ["The project's own rules (a violation is a finding):", BEGIN_RULES, escape(config.rules.strip()), END_RULES]
+        parts += [
+            "The project's own rules (a violation is a finding):",
+            BEGIN_RULES,
+            escape(config.rules.strip()),
+            END_RULES,
+        ]
     if chunk.context:
-        parts += ["Imports of this file (context only, do not review):", BEGIN, escape(mask_secrets(chunk.context)), END]
-    parts += ["Review this code (each line starts with its line number):", BEGIN, escape(number(chunk.text, chunk.start)), END]
+        parts += [
+            "Imports of this file (context only, do not review):",
+            BEGIN,
+            escape(mask_secrets(chunk.context)),
+            END,
+        ]
+    parts += [
+        "Review this code (each line starts with its line number):",
+        BEGIN,
+        escape(number(chunk.text, chunk.start)),
+        END,
+    ]
     return "\n".join(parts)
 
 
@@ -63,8 +81,23 @@ Reply with JSON only: {"verdict": "yes|no|unsure", "reason": "1-3 sentences", "f
 
 def verify_user(f: Finding, window: str, window_start: int, references: Iterable[str], tests_note: str) -> str:
     refs = "\n".join(f"- {r}" for r in references) or "- (no other use found)"
-    return "\n".join([
-        f"Suspected {f.category} ({f.severity}) in {f.path} near line {f.line}:", f"Claim: {f.claim}", f"Why: {f.why}",
-        f"Quoted code: {f.quote}", "", "Enclosing code (numbered):", BEGIN, escape(number(window, window_start)), END, "",
-        "Other places that use the same name (path:line text):", BEGIN, escape(refs), END, "", tests_note,
-    ])
+    return "\n".join(
+        [
+            f"Suspected {f.category} ({f.severity}) in {f.path} near line {f.line}:",
+            f"Claim: {f.claim}",
+            f"Why: {f.why}",
+            f"Quoted code: {f.quote}",
+            "",
+            "Enclosing code (numbered):",
+            BEGIN,
+            escape(number(window, window_start)),
+            END,
+            "",
+            "Other places that use the same name (path:line text):",
+            BEGIN,
+            escape(refs),
+            END,
+            "",
+            tests_note,
+        ]
+    )

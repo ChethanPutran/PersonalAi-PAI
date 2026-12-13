@@ -1,9 +1,11 @@
 """Ordered, bounded, never-raising shutdown with a final report."""
+
 from __future__ import annotations
 
 import asyncio
 import time
-from typing import Awaitable, Callable, List
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -17,8 +19,8 @@ class StepResult(BaseModel):
 
 
 class ShutdownReport(BaseModel):
-    steps: List[StepResult] = Field(default_factory=list)
-    leftover_tasks: List[str] = Field(default_factory=list)   # asyncio tasks still alive afterwards
+    steps: list[StepResult] = Field(default_factory=list)
+    leftover_tasks: list[str] = Field(default_factory=list)  # asyncio tasks still alive afterwards
 
     @property
     def clean(self) -> bool:
@@ -36,25 +38,31 @@ class ShutdownReport(BaseModel):
 
 
 async def run_step(
-    report: ShutdownReport, name: str, step: Callable[[], Awaitable[object]], *, timeout: float,
+    report: ShutdownReport,
+    name: str,
+    step: Callable[[], Awaitable[object]],
+    *,
+    timeout: float,
 ) -> None:
     """Run one shutdown step: bounded by ``timeout``; errors are recorded, never raised."""
     t0 = time.perf_counter()
     try:
         await asyncio.wait_for(step(), timeout=timeout)
         report.steps.append(StepResult(name=name, ok=True, seconds=time.perf_counter() - t0))
-    except asyncio.TimeoutError:
+    except TimeoutError:
         logger.error("shutdown step '{}' timed out after {}s", name, timeout)
-        report.steps.append(StepResult(name=name, ok=False, seconds=time.perf_counter() - t0,
-                                       error=f"timeout {timeout:g}s"))
+        report.steps.append(
+            StepResult(name=name, ok=False, seconds=time.perf_counter() - t0, error=f"timeout {timeout:g}s")
+        )
     except asyncio.CancelledError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - one failing step must not stop the rest of the shutdown
         logger.warning("shutdown step '{}' failed: {}: {}", name, type(exc).__name__, exc)
-        report.steps.append(StepResult(name=name, ok=False, seconds=time.perf_counter() - t0,
-                                       error=f"{type(exc).__name__}: {exc}"))
+        report.steps.append(
+            StepResult(name=name, ok=False, seconds=time.perf_counter() - t0, error=f"{type(exc).__name__}: {exc}")
+        )
 
 
-def leftover_task_names(ignore: "asyncio.Task | None" = None) -> List[str]:
+def leftover_task_names(ignore: asyncio.Task[Any] | None = None) -> list[str]:
     me = ignore or asyncio.current_task()
     return sorted(t.get_name() for t in asyncio.all_tasks() if t is not me and not t.done())

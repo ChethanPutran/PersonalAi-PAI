@@ -6,18 +6,21 @@
   A saved value that is no longer on offer is ignored, never an error.
 * A sample is only offered for the free local engines (Piper, eSpeak): playing a paid engine's voice would cost money per click.
 """
+
 from __future__ import annotations
 
 import io
 import time
 import wave
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pai.config.models.voice_catalog import espeak_voice_choices, openai_voice_choices, piper_voice_choices
 
 SAMPLE_TEXT = "Hi, this is how I sound. How can I help you today?"
-_SAMPLE_GAP_SECONDS = 1.5                   # one sample per user per this long
-_last_sample: Dict[str, float] = {}
+_MAX_TRACKED_USERS = 2000  # above this many users the table is pruned
+_FORGET_AFTER_SECONDS = 3600  # users idle this long are dropped when pruning
+_SAMPLE_GAP_SECONDS = 1.5  # one sample per user per this long
+_last_sample: dict[str, float] = {}
 
 
 def engine_of(service: Any) -> str:
@@ -27,10 +30,11 @@ def engine_of(service: Any) -> str:
 
 def default_voice(service: Any) -> str:
     cfg = service.config.text_to_speech
-    return {"piper": cfg.piper.voice, "espeak": cfg.espeak.voice, "openai": cfg.openai.voice}.get(engine_of(service), "")
+    voices: dict[str, str] = {"piper": cfg.piper.voice, "espeak": cfg.espeak.voice, "openai": cfg.openai.voice}
+    return voices.get(engine_of(service), "")
 
 
-def choices(service: Any) -> List[Dict[str, Any]]:
+def choices(service: Any) -> list[dict[str, Any]]:
     """[{value, label, installed}] the user may pick from ([] = no choice). The server's own voice is always listed first."""
     engine = engine_of(service)
     cfg = service.config.text_to_speech
@@ -39,7 +43,7 @@ def choices(service: Any) -> List[Dict[str, Any]]:
     base = {"piper": piper_voice_choices, "espeak": espeak_voice_choices, "openai": openai_voice_choices}.get(engine)
     if base is None:
         return []
-    out = [dict(c) for c in base()]
+    out: list[dict[str, Any]] = [dict(c) for c in base()]
     default = default_voice(service)
     if default and default not in {c["value"] for c in out}:
         out.insert(0, {"value": default, "label": f"Server default ({default})"})
@@ -49,24 +53,31 @@ def choices(service: Any) -> List[Dict[str, Any]]:
     return out
 
 
-def allowed(service: Any) -> set:
+def allowed(service: Any) -> set[str]:
     return {c["value"] for c in choices(service)}
 
 
-def usable_choice(service: Any, saved: Optional[str]) -> Optional[str]:
+def usable_choice(service: Any, saved: str | None) -> str | None:
     """The saved voice when it is still on offer, else None (= use the server's voice)."""
     return saved if saved and saved in allowed(service) else None
 
 
-def describe(service: Any, saved: Optional[str]) -> Dict[str, Any]:
+def describe(service: Any, saved: str | None) -> dict[str, Any]:
     engine = engine_of(service)
     options = choices(service)
     current = usable_choice(service, saved) or default_voice(service)
     tts = service.tts
     status = tts.status(current) if hasattr(tts, "status") and current else "ready"
-    return {"engine": engine, "can_choose": bool(options), "default": default_voice(service), "current": current,
-            "chosen": usable_choice(service, saved), "status": status, "voices": options,
-            "preview": engine in ("piper", "espeak")}
+    return {
+        "engine": engine,
+        "can_choose": bool(options),
+        "default": default_voice(service),
+        "current": current,
+        "chosen": usable_choice(service, saved),
+        "status": status,
+        "voices": options,
+        "preview": engine in ("piper", "espeak"),
+    }
 
 
 def too_soon(user_id: str) -> bool:
@@ -74,8 +85,8 @@ def too_soon(user_id: str) -> bool:
     if now - _last_sample.get(user_id, -1e9) < _SAMPLE_GAP_SECONDS:
         return True
     _last_sample[user_id] = now
-    if len(_last_sample) > 2000:                    # forget old users
-        for k in [k for k, t in _last_sample.items() if now - t > 3600]:
+    if len(_last_sample) > _MAX_TRACKED_USERS:  # forget old users
+        for k in [k for k, t in _last_sample.items() if now - t > _FORGET_AFTER_SECONDS]:
             _last_sample.pop(k, None)
     return False
 

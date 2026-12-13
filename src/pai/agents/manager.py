@@ -1,25 +1,29 @@
-from typing import Dict, Any, Optional
+"""Coordinates the stub agents: creates them, starts and stops them, and routes a goal to one by keyword."""
+
+from typing import Any
+
 from loguru import logger
+
 from pai.agents.base import BaseAgent
 from pai.agents.conversation import ConversationAgent
 from pai.agents.productivity import ProductivityAgent
 from pai.common.manager import Manager
 from pai.event_bus.bus import EventBus
 
-class AgentManager(  Manager):
+
+class AgentManager(Manager):
     """Manages lifecycle, coordination, and goal routing for all agents."""
+
     name = "agent_manager"
 
-    def __init__(self, event_bus:EventBus):
+    def __init__(self, event_bus: EventBus) -> None:
         super().__init__(event_bus=event_bus)
-        self._agents: Dict[str, BaseAgent] = {}
-        self._agent_capabilities: Dict[str, str] = {}  # capability -> agent_name
-    
+        self._agents: dict[str, BaseAgent] = {}
+        self._agent_capabilities: dict[str, str] = {}  # capability -> agent_name
+
     async def _on_initialize(self) -> None:
         # Instantiate all agents
-        agent_classes = [
-            ConversationAgent, ProductivityAgent
-        ]
+        agent_classes = [ConversationAgent, ProductivityAgent]
         for cls in agent_classes:
             agent = cls()
             await agent.initialize()
@@ -27,7 +31,7 @@ class AgentManager(  Manager):
             for cap in agent.get_capabilities():
                 self._agent_capabilities[cap] = agent.name
         logger.info(f"AgentManager initialized with {len(self._agents)} agents")
-    
+
     async def start(self) -> None:
         for agent in self._agents.values():
             await agent.start()
@@ -40,14 +44,14 @@ class AgentManager(  Manager):
     async def stop(self) -> None:
         for agent in self._agents.values():
             await agent.stop()
-    
-    async def send_goal(self, agent_name: str, goal: str, context: Dict[str, Any]) -> Dict[str, Any]:
+
+    async def send_goal(self, agent_name: str, goal: str, context: dict[str, Any]) -> dict[str, Any]:
         agent = self._agents.get(agent_name)
         if not agent:
             raise ValueError(f"Agent '{agent_name}' not found")
         return await agent.process_goal(goal, context)
-    
-    async def route_goal(self, goal: str, context: Dict[str, Any]) -> Dict[str, Any]:
+
+    async def route_goal(self, goal: str, context: dict[str, Any]) -> dict[str, Any]:
         """Automatically select the best agent for a goal."""
         goal_lower = goal.lower()
         if any(word in goal_lower for word in ["travel", "flight", "hotel", "taxi", "transport"]):
@@ -67,12 +71,12 @@ class AgentManager(  Manager):
         else:
             agent_name = "research_agent"  # default
         return await self.send_goal(agent_name, goal, context)
-    
-    async def handle_agent_event(self, event_type: str, data: Dict[str, Any]) -> None:
+
+    async def handle_agent_event(self, event_type: str, data: dict[str, Any]) -> None:
         for agent in self._agents.values():
             await agent.handle_event(event_type, data)
-    
-    async def get_agent_status(self, agent_name: Optional[str] = None) -> Dict[str, Any]:
+
+    async def get_agent_status(self, agent_name: str | None = None) -> dict[str, Any]:
         if agent_name:
             agent = self._agents.get(agent_name)
             return {agent_name: {"running": agent._running if agent else False}}

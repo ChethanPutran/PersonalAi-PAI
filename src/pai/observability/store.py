@@ -1,4 +1,5 @@
 """Trace store — ring buffer + JSONL persistence + live SSE subscribers."""
+
 from __future__ import annotations
 
 import asyncio
@@ -9,13 +10,12 @@ import shutil
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from loguru import logger
 
 from pai.observability.events import TraceEvent, TraceSummary
 from pai.observability.redact import redact_text
-
 
 # Cap the write queue so a slow disk can't grow memory unboundedly.
 # 5000 events is ~2-3 seconds of typical traffic, more than enough to
@@ -46,7 +46,7 @@ class TraceStore:
         *,
         max_traces: int = 500,
         max_events_per_trace: int = 2000,
-        persist_dir: Optional[str] = "data/traces",
+        persist_dir: str | None = "data/traces",
         retention_days: int = 7,
     ) -> None:
         self.max_traces = max_traces
@@ -55,16 +55,16 @@ class TraceStore:
         self.retention_days = retention_days
 
         self._last_sweep = 0.0
-        self._blob_cache: "OrderedDict[tuple[str, str], str]" = OrderedDict()
+        self._blob_cache: OrderedDict[tuple[str, str], str] = OrderedDict()
         self._blob_cache_bytes = 0
-        self._events: "OrderedDict[str, deque[TraceEvent]]" = OrderedDict()
-        self._summaries: Dict[str, TraceSummary] = {}
-        self._subs: List[asyncio.Queue] = []
+        self._events: OrderedDict[str, deque[TraceEvent]] = OrderedDict()
+        self._summaries: dict[str, TraceSummary] = {}
+        self._subs: list[asyncio.Queue[TraceEvent | None]] = []
 
-        self._write_queue: "asyncio.Queue[Optional[TraceEvent]]" = asyncio.Queue(
+        self._write_queue: asyncio.Queue[TraceEvent | None] = asyncio.Queue(
             maxsize=_WRITE_QUEUE_MAX,
         )
-        self._writer_task: Optional[asyncio.Task] = None
+        self._writer_task: asyncio.Task[None] | None = None
         self._shutdown_event = asyncio.Event()
 
         if self.persist_dir:
@@ -91,7 +91,8 @@ class TraceStore:
             await self._load_recent_files(days=self.retention_days)
 
         self._writer_task = asyncio.create_task(
-            self._writer_loop(), name="trace-store-writer",
+            self._writer_loop(),
+            name="trace-store-writer",
         )
         logger.info("TraceStore writer started → {}", self.persist_dir)
 
@@ -143,13 +144,13 @@ class TraceStore:
         # 4. Wait for the writer, bounded
         try:
             await asyncio.wait_for(self._writer_task, timeout=5.0)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning("TraceStore writer did not shut down cleanly")
             self._writer_task.cancel()
             try:
                 await self._writer_task
-            except (asyncio.CancelledError, Exception):
-                pass
+            except (asyncio.CancelledError, Exception) as exc:  # noqa: BLE001 - shutdown already warned above
+                logger.debug("TraceStore writer ended with {}: {}", type(exc).__name__, exc)
         finally:
             self._writer_task = None
 
@@ -187,7 +188,7 @@ class TraceStore:
                     if jsonl_file.stat().st_mtime < cutoff:
                         continue
 
-                    events: List[TraceEvent] = []
+                    events: list[TraceEvent] = []
                     for line in jsonl_file.read_text(
                         encoding="utf-8",
                     ).splitlines():
@@ -197,7 +198,8 @@ class TraceStore:
                         try:
                             data = json.loads(line)
                             events.append(TraceEvent(**data))
-                        except Exception:
+                        except Exception as exc:  # noqa: BLE001 - a corrupt line is skipped
+                            logger.debug("Skipping unreadable trace line in {}: {}", jsonl_file, exc)
                             continue
 
                     if not events:
@@ -207,9 +209,11 @@ class TraceStore:
                         self._replay(ev)
                     loaded += 1
 
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - one unreadable trace file must not stop the load
                     logger.warning(
-                        "Failed to load trace file {}: {}", jsonl_file, exc,
+                        "Failed to load trace file {}: {}",
+                        jsonl_file,
+                        exc,
                     )
 
             if loaded >= self.max_traces:
@@ -217,7 +221,8 @@ class TraceStore:
 
         logger.info(
             "TraceStore rehydrated {} trace(s) from disk ({} day window)",
-            loaded, days,
+            loaded,
+            days,
         )
 
     def _replay(self, event: TraceEvent) -> None:
@@ -229,7 +234,7 @@ class TraceStore:
     def append(self, event: TraceEvent) -> None:
         """Record a live event — in memory, to subscribers, and to disk."""
         if event.error:
-            event.error = redact_text(event.error)      # error text can carry tokens/passwords (ISS-0056)
+            event.error = redact_text(event.error)  # error text can carry tokens/passwords (ISS-0056)
         self._record_event(event, fan_out=True)
 
     def _record_event(self, event: TraceEvent, *, fan_out: bool) -> None:
@@ -254,7 +259,7 @@ class TraceStore:
             return
 
         # Live fan-out to SSE subscribers
-        dead: List[asyncio.Queue] = []
+        dead: list[asyncio.Queue[TraceEvent | None]] = []
         for q in self._subs:
             try:
                 q.put_nowait(event)
@@ -283,10 +288,7 @@ class TraceStore:
         if s is None:
             s = TraceSummary(
                 trace_id=event.trace_id,
-                name=(
-                    event.name if event.kind == "trace.start"
-                    else event.trace_id
-                ),
+                name=(event.name if event.kind == "trace.start" else event.trace_id),
                 user_id=event.attributes.get("user_id"),
                 started_at=event.timestamp,
                 ended_at=None,
@@ -300,7 +302,7 @@ class TraceStore:
             self._summaries[event.trace_id] = s
 
         if event.kind == "trace.start" and s.name == s.trace_id:
-            s.name = event.name                       # voice STT spans are recorded before the trace itself starts
+            s.name = event.name  # voice STT spans are recorded before the trace itself starts
         if event.kind == "trace.start" and not s.mode:
             s.mode = str(event.attributes.get("mode") or "")
             s.goal = str(event.attributes.get("goal") or "")[:200]
@@ -312,7 +314,7 @@ class TraceStore:
         if event.kind == "tool.call":
             s.has_tool = True
         if event.kind == "span.end" and event.name in ("voice.stt", "voice.tts"):
-            cost = event.attributes.get("cost_usd")          # speech is billed per second / character, not per token
+            cost = event.attributes.get("cost_usd")  # speech is billed per second / character, not per token
             if isinstance(cost, (int, float)):
                 s.cost_usd = round(s.cost_usd + float(cost), 8)
         if event.kind == "llm.response":
@@ -335,7 +337,7 @@ class TraceStore:
 
     # -------------------- retention --------------------
 
-    def sweep(self, today: Optional[float] = None) -> int:
+    def sweep(self, today: float | None = None) -> int:
         """Delete day folders (trace files and their full-value blobs) older than `retention_days`.
 
         Folders are named by UTC day (YYYY-MM-DD); anything else in `persist_dir` is left alone. Returns the
@@ -344,8 +346,9 @@ class TraceStore:
         self._last_sweep = time.monotonic()
         if not self.persist_dir or not self.persist_dir.exists():
             return 0
-        cutoff = time.strftime("%Y-%m-%d", time.gmtime((today if today is not None else time.time())
-                                                        - self.retention_days * 86400))
+        cutoff = time.strftime(
+            "%Y-%m-%d", time.gmtime((today if today is not None else time.time()) - self.retention_days * 86400)
+        )
         removed = 0
         for d in self.persist_dir.iterdir():
             if d.is_dir() and _DAY.fullmatch(d.name) and d.name < cutoff:
@@ -364,11 +367,11 @@ class TraceStore:
 
     # -------------------- full values ("view complete") --------------------
 
-    def put_blob(self, trace_id: str, text: str) -> Optional[str]:
+    def put_blob(self, trace_id: str, text: str) -> str | None:
         """Keep the complete text of a value the event stores cut; returns its reference (None if unsafe id)."""
         if not _SAFE.fullmatch(trace_id or ""):
             return None
-        text = redact_text(text[:_BLOB_MAX_CHARS])      # the tracer redacts first; this keeps a direct caller honest too
+        text = redact_text(text[:_BLOB_MAX_CHARS])  # the tracer redacts first; this keeps a direct caller honest too
         ref = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:16]
         key = (trace_id, ref)
         if key in self._blob_cache:
@@ -397,7 +400,7 @@ class TraceStore:
                 _write()
         return ref
 
-    def get_blob(self, trace_id: str, ref: str) -> Optional[str]:
+    def get_blob(self, trace_id: str, ref: str) -> str | None:
         if not _SAFE.fullmatch(trace_id or "") or not _REF.fullmatch(ref or ""):
             return None
         hit = self._blob_cache.get((trace_id, ref))
@@ -428,25 +431,27 @@ class TraceStore:
 
     # -------------------- query --------------------
 
-    def get_trace(self, trace_id: str) -> List[TraceEvent]:
+    def get_trace(self, trace_id: str) -> list[TraceEvent]:
         return list(self._events.get(trace_id, []))
 
-    def get_summary(self, trace_id: str) -> Optional[TraceSummary]:
+    def get_summary(self, trace_id: str) -> TraceSummary | None:
         return self._summaries.get(trace_id)
 
     def list_traces(
         self,
         *,
-        user_id: Optional[str] = None,
-        status: Optional[str] = None,
-        has_error: Optional[bool] = None,
-        has_llm: Optional[bool] = None,
-        has_tool: Optional[bool] = None,
+        user_id: str | None = None,
+        status: str | None = None,
+        has_error: bool | None = None,
+        has_llm: bool | None = None,
+        has_tool: bool | None = None,
         limit: int = 100,
         offset: int = 0,
-    ) -> List[TraceSummary]:
+    ) -> list[TraceSummary]:
         all_s = sorted(
-            self._summaries.values(), key=lambda s: s.started_at, reverse=True,
+            self._summaries.values(),
+            key=lambda s: s.started_at,
+            reverse=True,
         )
         if user_id:
             all_s = [s for s in all_s if s.user_id == user_id]
@@ -460,12 +465,12 @@ class TraceStore:
             all_s = [s for s in all_s if s.has_llm == has_llm]
         if has_tool is not None:
             all_s = [s for s in all_s if s.has_tool == has_tool]
-        return all_s[offset: offset + limit]
+        return all_s[offset : offset + limit]
 
     # -------------------- subscribers --------------------
 
-    def subscribe(self) -> asyncio.Queue:
-        q: asyncio.Queue = asyncio.Queue(maxsize=_SUBSCRIBER_QUEUE_MAX)
+    def subscribe(self) -> asyncio.Queue[TraceEvent | None]:
+        q: asyncio.Queue[TraceEvent | None] = asyncio.Queue(maxsize=_SUBSCRIBER_QUEUE_MAX)
         # If we're already shutting down, don't hand out a queue that
         # will never receive an event — the caller would block until
         # their timeout. Push the sentinel immediately.
@@ -477,7 +482,7 @@ class TraceStore:
         self._subs.append(q)
         return q
 
-    def unsubscribe(self, q: asyncio.Queue) -> None:
+    def unsubscribe(self, q: asyncio.Queue[TraceEvent | None]) -> None:
         try:
             self._subs.remove(q)
         except ValueError:
@@ -486,7 +491,7 @@ class TraceStore:
     # -------------------- persistence --------------------
 
     async def _writer_loop(self) -> None:
-        buffer: Dict[str, List[TraceEvent]] = {}
+        buffer: dict[str, list[TraceEvent]] = {}
         last_flush = time.perf_counter()
         FLUSH_INTERVAL = 2.0
         FLUSH_MAX = 200
@@ -500,17 +505,20 @@ class TraceStore:
             for tid, events in snapshot.items():
                 try:
                     await self._persist(tid, events)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - a failed write is logged; the other traces still flush
                     logger.warning(
-                        "Failed to persist trace {}: {}", tid, exc,
+                        "Failed to persist trace {}: {}",
+                        tid,
+                        exc,
                     )
 
         while True:
             try:
                 item = await asyncio.wait_for(
-                    self._write_queue.get(), timeout=FLUSH_INTERVAL,
+                    self._write_queue.get(),
+                    timeout=FLUSH_INTERVAL,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 await flush()
                 await self._maybe_sweep()
                 last_flush = time.perf_counter()
@@ -523,15 +531,15 @@ class TraceStore:
 
             buffer.setdefault(item.trace_id, []).append(item)
             total = sum(len(v) for v in buffer.values())
-            if total >= FLUSH_MAX or (
-                time.perf_counter() - last_flush
-            ) >= FLUSH_INTERVAL:
+            if total >= FLUSH_MAX or (time.perf_counter() - last_flush) >= FLUSH_INTERVAL:
                 await flush()
                 await self._maybe_sweep()
                 last_flush = time.perf_counter()
 
     async def _persist(
-        self, trace_id: str, events: List[TraceEvent],
+        self,
+        trace_id: str,
+        events: list[TraceEvent],
     ) -> None:
         if not self.persist_dir:
             return

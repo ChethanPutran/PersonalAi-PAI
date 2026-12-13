@@ -8,6 +8,7 @@ The DETECTION runs on the user's device (openWakeWord models); nothing here list
   done by a person (an admin) outside PAI; when the trained ``<id>.onnx`` / ``<id>.tflite`` is dropped into ``custom_dir`` the
   admin marks the request done and the word appears in everyone's list.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +18,7 @@ import re
 import time
 import uuid
 from pathlib import Path
-from typing import List, Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -34,11 +35,11 @@ class WakeWord(BaseModel):
     label: str
     phrase: str
     kind: Literal["builtin", "custom"]
-    formats: List[str] = []            # custom only: the model files the server can send
+    formats: list[str] = []  # custom only: the model files the server can send
 
 
 # openWakeWord's pretrained models (names as in its `openwakeword.MODELS`); the app downloads these from the library's release.
-BUILTIN: List[WakeWord] = [
+BUILTIN: list[WakeWord] = [
     WakeWord(id="alexa", label="Alexa", phrase="alexa", kind="builtin"),
     WakeWord(id="hey_mycroft", label="Hey Mycroft", phrase="hey mycroft", kind="builtin"),
     WakeWord(id="hey_jarvis", label="Hey Jarvis", phrase="hey jarvis", kind="builtin"),
@@ -48,7 +49,7 @@ BUILTIN: List[WakeWord] = [
 ]
 
 
-def custom_words(cfg: WakeWordConfig) -> List[WakeWord]:
+def custom_words(cfg: WakeWordConfig) -> list[WakeWord]:
     root = Path(cfg.custom_dir)
     found: dict[str, list[str]] = {}
     try:
@@ -59,15 +60,20 @@ def custom_words(cfg: WakeWordConfig) -> List[WakeWord]:
     except OSError:
         return []
     builtin = {b.id for b in BUILTIN}
-    return [WakeWord(id=i, label=i.replace("_", " ").title(), phrase=i.replace("_", " "), kind="custom", formats=sorted(fmts))
-            for i, fmts in sorted(found.items()) if i not in builtin]
+    return [
+        WakeWord(
+            id=i, label=i.replace("_", " ").title(), phrase=i.replace("_", " "), kind="custom", formats=sorted(fmts)
+        )
+        for i, fmts in sorted(found.items())
+        if i not in builtin
+    ]
 
 
-def all_words(cfg: WakeWordConfig) -> List[WakeWord]:
+def all_words(cfg: WakeWordConfig) -> list[WakeWord]:
     return [*BUILTIN, *custom_words(cfg)]
 
 
-def model_path(cfg: WakeWordConfig, word_id: str, fmt: str) -> Optional[Path]:
+def model_path(cfg: WakeWordConfig, word_id: str, fmt: str) -> Path | None:
     """The file of a CUSTOM word, or None. The id and format are matched against fixed patterns first, so a path never comes from the caller."""
     if not _ID.match(word_id or "") or fmt not in _FORMATS:
         return None
@@ -83,7 +89,7 @@ class WakeRequest(BaseModel):
     status: Literal["open", "done", "rejected"] = "open"
     created_at: float
     note: str = ""
-    word_id: Optional[str] = None
+    word_id: str | None = None
 
 
 class WakeRequestError(ValueError):
@@ -97,14 +103,14 @@ class WakeRequestStore:
         self._cfg = cfg
         self._lock = asyncio.Lock()
 
-    def _read(self) -> List[WakeRequest]:
+    def _read(self) -> list[WakeRequest]:
         try:
             raw = json.loads(Path(self._cfg.requests_file).read_text())
             return [WakeRequest.model_validate(r) for r in raw]
         except (OSError, ValueError):
             return []
 
-    def _write(self, items: List[WakeRequest]) -> None:
+    def _write(self, items: list[WakeRequest]) -> None:
         path = Path(self._cfg.requests_file)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
@@ -114,7 +120,7 @@ class WakeRequestStore:
     async def submit(self, user_id: str, phrase: str) -> WakeRequest:
         phrase = " ".join((phrase or "").split())
         if not _PHRASE.match(phrase):
-            raise WakeRequestError("Use 3 to 40 letters, numbers, spaces or apostrophes, e.g. \"Hey Nova\".")
+            raise WakeRequestError('Use 3 to 40 letters, numbers, spaces or apostrophes, e.g. "Hey Nova".')
         async with self._lock:
             items = self._read()
             mine = [r for r in items if r.user_id == user_id and r.status == "open"]
@@ -126,16 +132,17 @@ class WakeRequestStore:
             self._write([*items, req])
             return req
 
-    async def for_user(self, user_id: str) -> List[WakeRequest]:
+    async def for_user(self, user_id: str) -> list[WakeRequest]:
         async with self._lock:
             return [r for r in self._read() if r.user_id == user_id]
 
-    async def all(self) -> List[WakeRequest]:
+    async def all(self) -> list[WakeRequest]:
         async with self._lock:
             return self._read()
 
-    async def resolve(self, request_id: str, status: Literal["done", "rejected"], note: str = "",
-                      word_id: Optional[str] = None) -> WakeRequest:
+    async def resolve(
+        self, request_id: str, status: Literal["done", "rejected"], note: str = "", word_id: str | None = None
+    ) -> WakeRequest:
         async with self._lock:
             items = self._read()
             for r in items:

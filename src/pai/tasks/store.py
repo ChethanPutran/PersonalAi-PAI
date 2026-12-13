@@ -1,7 +1,10 @@
+"""Task persistence protocol and the errors a task store raises."""
+
 from __future__ import annotations
 
 import asyncio
-from typing import Dict, List, Optional, Protocol
+import builtins
+from typing import Protocol
 
 from pai.tasks.models import Task, TaskStatus
 
@@ -32,29 +35,36 @@ class DuplicateIdempotencyKey(Exception):
 
 FINAL_STORED_STATUSES = ("completed", "cancelled")
 
+
 class TaskStoreProtocol(Protocol):
     async def create(self, task: Task) -> Task: ...
     async def save(self, task: Task) -> Task: ...
     async def upsert(self, task: Task) -> Task: ...
-    async def get(self, task_id: str) -> Optional[Task]: ...
+    async def get(self, task_id: str) -> Task | None: ...
     async def require(self, task_id: str) -> Task: ...
     async def delete(self, task_id: str) -> bool: ...
     async def list(
         self,
         *,
-        status: Optional[TaskStatus] = None,
-        user_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-        limit: Optional[int] = None,
-    ) -> List[Task]: ...
+        status: TaskStatus | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
+        limit: int | None = None,
+    ) -> builtins.list[Task]: ...
     async def get_by_idempotency_key(
-        self, key: str, *, user_id: Optional[str] = None, session_id: Optional[str] = None,
-    ) -> Optional[Task]: ...
+        self,
+        key: str,
+        *,
+        user_id: str | None = None,
+        session_id: str | None = None,
+    ) -> Task | None: ...
     async def count(
         self,
-        *, status: Optional[TaskStatus] = None,
+        *,
+        status: TaskStatus | None = None,
     ) -> int: ...
     async def clear(self) -> None: ...
+
 
 class TaskStore:
     """
@@ -67,7 +77,7 @@ class TaskStore:
     """
 
     def __init__(self, max_history: int = 1000) -> None:
-        self._tasks: Dict[str, Task] = {}
+        self._tasks: dict[str, Task] = {}
         self._lock = asyncio.Lock()
         self.max_history = max_history
 
@@ -83,9 +93,7 @@ class TaskStore:
     async def create(self, task: Task) -> Task:
         async with self._lock:
             if task.id in self._tasks:
-                raise ValueError(
-                    f"Task already exists: {task.id}"
-                )
+                raise ValueError(f"Task already exists: {task.id}")
             if task.idempotency_key and any(t.idempotency_key == task.idempotency_key for t in self._tasks.values()):
                 raise DuplicateIdempotencyKey(task.idempotency_key)
 
@@ -98,8 +106,7 @@ class TaskStore:
             current = self._tasks.get(task.id)
             if current is None:
                 raise TaskNotFoundError(task.id)
-            if (current is not task and current.status.value in FINAL_STORED_STATUSES
-                    and task.status != current.status):
+            if current is not task and current.status.value in FINAL_STORED_STATUSES and task.status != current.status:
                 raise StaleTaskWrite(task.id)
 
             self._tasks[task.id] = task
@@ -111,7 +118,7 @@ class TaskStore:
             self._tasks[task.id] = task
             return task
 
-    async def get(self, task_id: str) -> Optional[Task]:
+    async def get(self, task_id: str) -> Task | None:
         async with self._lock:
             return self._tasks.get(task_id)
 
@@ -128,46 +135,41 @@ class TaskStore:
             return self._tasks.pop(task_id, None) is not None
 
     async def get_by_idempotency_key(
-        self, key: str, *, user_id: Optional[str] = None, session_id: Optional[str] = None,
-    ) -> Optional[Task]:
+        self,
+        key: str,
+        *,
+        user_id: str | None = None,
+        session_id: str | None = None,
+    ) -> Task | None:
         async with self._lock:
             for task in self._tasks.values():
-                if (task.idempotency_key == key and (user_id is None or task.user_id == user_id)
-                        and (session_id is None or task.session_id == session_id)):
+                if (
+                    task.idempotency_key == key
+                    and (user_id is None or task.user_id == user_id)
+                    and (session_id is None or task.session_id == session_id)
+                ):
                     return task
         return None
 
     async def list(
         self,
         *,
-        status: Optional[TaskStatus] = None,
-        user_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-        limit: Optional[int] = None,
-    ) -> List[Task]:
+        status: TaskStatus | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
+        limit: int | None = None,
+    ) -> builtins.list[Task]:
         async with self._lock:
             tasks = list(self._tasks.values())
 
         if status is not None:
-            tasks = [
-                task
-                for task in tasks
-                if task.status == status
-            ]
+            tasks = [task for task in tasks if task.status == status]
 
         if user_id is not None:
-            tasks = [
-                task
-                for task in tasks
-                if task.user_id == user_id
-            ]
+            tasks = [task for task in tasks if task.user_id == user_id]
 
         if session_id is not None:
-            tasks = [
-                task
-                for task in tasks
-                if task.session_id == session_id
-            ]
+            tasks = [task for task in tasks if task.session_id == session_id]
 
         tasks.sort(
             key=lambda task: task.created_at,
@@ -182,7 +184,7 @@ class TaskStore:
     async def count(
         self,
         *,
-        status: Optional[TaskStatus] = None,
+        status: TaskStatus | None = None,
     ) -> int:
         tasks = await self.list(status=status)
         return len(tasks)

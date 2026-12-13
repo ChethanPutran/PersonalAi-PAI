@@ -4,12 +4,13 @@ FakeSTT   scripted transcripts, optional partials, records the audio it was fed.
 FakeTTS   emits sine-tone PCM whose duration is proportional to the text length, records
           what was spoken / cancelled.
 """
+
 from __future__ import annotations
 
 import asyncio
-from typing import AsyncIterator, List, Optional, Sequence
+from collections.abc import AsyncIterator, Sequence
 
-from pai.voice.audio import frame_bytes, sine
+from pai.voice.audio import sine
 from pai.voice.protocols import TranscriptEvent
 
 
@@ -17,14 +18,14 @@ class FakeSTTStream:
     def __init__(self, transcript: str, *, sample_rate: int, partial_every_bytes: int, delay: float) -> None:
         self.transcript = transcript
         self.sample_rate = sample_rate
-        self.pushed: List[bytes] = []                  # every pcm chunk received
+        self.pushed: list[bytes] = []  # every pcm chunk received
         self.closed = False
         self.finished = False
         self._every = partial_every_bytes
         self._delay = delay
         self._bytes = 0
         self._emitted = 0
-        self._queue: "asyncio.Queue[Optional[TranscriptEvent]]" = asyncio.Queue()
+        self._queue: asyncio.Queue[TranscriptEvent | None] = asyncio.Queue()
 
     @property
     def audio(self) -> bytes:
@@ -64,24 +65,28 @@ class FakeSTTStream:
 
 class FakeSTT:
     """``script``: the transcript for each successive utterance (then '' once exhausted)."""
+
     name = "fake"
     supports_partials = True
 
     def __init__(
-        self, script: Sequence[str] = (), *, partial_every_bytes: int = 3200, finish_delay: float = 0.0,
+        self,
+        script: Sequence[str] = (),
+        *,
+        partial_every_bytes: int = 3200,
+        finish_delay: float = 0.0,
     ) -> None:
         self._script = list(script)
         self._every = partial_every_bytes
         self._delay = finish_delay
-        self.streams: List[FakeSTTStream] = []
+        self.streams: list[FakeSTTStream] = []
 
     def add(self, *transcripts: str) -> None:
         self._script.extend(transcripts)
 
-    async def open(self, *, sample_rate: int, language: Optional[str]) -> FakeSTTStream:
+    async def open(self, *, sample_rate: int, language: str | None) -> FakeSTTStream:
         transcript = self._script.pop(0) if self._script else ""
-        stream = FakeSTTStream(transcript, sample_rate=sample_rate,
-                               partial_every_bytes=self._every, delay=self._delay)
+        stream = FakeSTTStream(transcript, sample_rate=sample_rate, partial_every_bytes=self._every, delay=self._delay)
         self.streams.append(stream)
         return stream
 
@@ -95,26 +100,36 @@ class FakeTTS:
     ``calls`` — every text passed to synthesize; ``completed`` / ``cancelled`` — which of
     them finished vs. were abandoned (barge-in); ``chunk_delay`` simulates synthesis latency.
     """
+
     name = "fake"
 
     def __init__(
-        self, *, sample_rate: int = 24000, ms_per_char: int = 40, chunk_ms: int = 40,
-        chunk_delay: float = 0.0, first_chunk_delay: float = 0.0,
+        self,
+        *,
+        sample_rate: int = 24000,
+        ms_per_char: int = 40,
+        chunk_ms: int = 40,
+        chunk_delay: float = 0.0,
+        first_chunk_delay: float = 0.0,
     ) -> None:
         self.sample_rate = sample_rate
         self._ms_per_char = ms_per_char
         self._chunk_ms = chunk_ms
         self._chunk_delay = chunk_delay
         self._first_delay = first_chunk_delay
-        self.calls: List[str] = []
-        self.completed: List[str] = []
-        self.cancelled: List[str] = []
+        self.calls: list[str] = []
+        self.completed: list[str] = []
+        self.cancelled: list[str] = []
 
     def duration_ms(self, text: str) -> int:
         return max(self._chunk_ms, len(text.strip()) * self._ms_per_char)
 
     async def synthesize(
-        self, text: str, *, voice: Optional[str] = None, language: Optional[str] = None,
+        self,
+        text: str,
+        *,
+        voice: str | None = None,
+        language: str | None = None,
     ) -> AsyncIterator[bytes]:
         text = text.strip()
         if not text:

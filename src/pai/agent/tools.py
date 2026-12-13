@@ -4,12 +4,14 @@ A tool is a named, schema-described action. The agent never gets a tool the user
 already have: every tool is one of the user's own capabilities, run through the same
 orchestrator path (authorization, confirmation, audit, device selection) as any other request.
 """
+
 from __future__ import annotations
 
 import fnmatch
 import json
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional, Protocol, Sequence
+from typing import Any, Protocol
 
 import jsonschema
 
@@ -22,16 +24,21 @@ DENY_PREFIXES = ("agent.", "chat.", "watch.", "transfer.", "channel.")
 #: Names the loop itself handles; a capability can never shadow them.
 CONTROL_TOOLS = ("finish", "ask_user", "say")
 
-_CONTROL_SCHEMAS: Dict[str, Dict[str, Any]] = {
+_CONTROL_SCHEMAS: dict[str, dict[str, Any]] = {
     "finish": {"type": "object", "properties": {"result": {"type": "string", "minLength": 1}}, "required": ["result"]},
-    "ask_user": {"type": "object", "properties": {
-        "question": {"type": "string", "minLength": 1},
-        "options": {"type": "array", "items": {"type": "string"}}}, "required": ["question"]},
+    "ask_user": {
+        "type": "object",
+        "properties": {
+            "question": {"type": "string", "minLength": 1},
+            "options": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["question"],
+    },
     "say": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1}}, "required": ["text"]},
 }
 
 
-def control_schema(name: str) -> Dict[str, Any]:
+def control_schema(name: str) -> dict[str, Any]:
     return _CONTROL_SCHEMAS[name]
 
 
@@ -39,54 +46,69 @@ def control_schema(name: str) -> Dict[str, Any]:
 class ToolSpec:
     name: str
     description: str
-    parameters: Dict[str, Any]
+    parameters: dict[str, Any]
 
 
 @dataclass(frozen=True)
 class ToolContext:
     user_id: str
     agent_id: str
-    session_id: Optional[str]
+    session_id: str | None
     step: int
     #: Unique per call. The orchestrator de-duplicates identical actions within one request id,
     #: so reusing an id would replay an old result instead of acting again.
     call_id: str
-    device_id: Optional[str] = None
-    source_device_id: Optional[str] = None     # where the agent was asked for (approval prompts go there)
+    device_id: str | None = None
+    source_device_id: str | None = None  # where the agent was asked for (approval prompts go there)
 
 
 class Tool(Protocol):
     spec: ToolSpec
 
-    async def run(self, args: Dict[str, Any], ctx: ToolContext) -> Any: ...
+    async def run(self, args: dict[str, Any], ctx: ToolContext) -> Any: ...
 
 
 class CapabilitySource(Protocol):
     """Where an agent's tools come from (production: the orchestrator; tests: a fake)."""
 
-    async def describe(self, user_id: str) -> Dict[str, Dict[str, Any]]:
+    async def describe(self, user_id: str) -> dict[str, dict[str, Any]]:
         """capability id -> {"description": str, "parameters": JSON schema} for this user, live."""
 
-    async def execute(self, *, user_id: str, capability: str, params: Dict[str, Any],
-                      call_id: str, session_id: Optional[str], agent_id: str,
-                      device_id: Optional[str], source_device_id: Optional[str] = None) -> Dict[str, Any]: ...
+    async def execute(
+        self,
+        *,
+        user_id: str,
+        capability: str,
+        params: dict[str, Any],
+        call_id: str,
+        session_id: str | None,
+        agent_id: str,
+        device_id: str | None,
+        source_device_id: str | None = None,
+    ) -> dict[str, Any]: ...
 
 
 class CapabilityTool:
     """One user capability exposed as an agent tool."""
 
-    def __init__(self, source: CapabilitySource, capability: str, description: str,
-                 parameters: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(
+        self, source: CapabilitySource, capability: str, description: str, parameters: dict[str, Any] | None = None
+    ) -> None:
         self._source = source
-        self.spec = ToolSpec(capability, description or capability,
-                             parameters or {"type": "object", "properties": {}})
+        self.spec = ToolSpec(capability, description or capability, parameters or {"type": "object", "properties": {}})
 
-    async def run(self, args: Dict[str, Any], ctx: ToolContext) -> Any:
+    async def run(self, args: dict[str, Any], ctx: ToolContext) -> Any:
         out = await self._source.execute(
-            user_id=ctx.user_id, capability=self.spec.name, params=args, call_id=ctx.call_id,
-            session_id=ctx.session_id, agent_id=ctx.agent_id, device_id=ctx.device_id,
-            source_device_id=ctx.source_device_id)
-        if self.spec.name == OBSERVE_CAPABILITY:       # a screen tree: compact text, never raw JSON + base64
+            user_id=ctx.user_id,
+            capability=self.spec.name,
+            params=args,
+            call_id=ctx.call_id,
+            session_id=ctx.session_id,
+            agent_id=ctx.agent_id,
+            device_id=ctx.device_id,
+            source_device_id=ctx.source_device_id,
+        )
+        if self.spec.name == OBSERVE_CAPABILITY:  # a screen tree: compact text, never raw JSON + base64
             return format_observation(out)
         if isinstance(out, dict) and "result" in out:
             slim = {"status": out.get("status"), "result": out["result"]}
@@ -98,7 +120,7 @@ class CapabilityTool:
 
 class ToolRegistry:
     def __init__(self, tools: Iterable[Tool] = ()) -> None:
-        self._tools: Dict[str, Tool] = {}
+        self._tools: dict[str, Tool] = {}
         for t in tools:
             self.add(t)
 
@@ -107,10 +129,10 @@ class ToolRegistry:
             raise ValueError(f"{tool.spec.name!r} is reserved for the agent loop")
         self._tools[tool.spec.name] = tool
 
-    def get(self, name: str) -> Optional[Tool]:
+    def get(self, name: str) -> Tool | None:
         return self._tools.get(name)
 
-    def names(self) -> List[str]:
+    def names(self) -> list[str]:
         return sorted(self._tools)
 
     def render_catalog(self) -> str:
@@ -122,7 +144,7 @@ class ToolRegistry:
         return "\n".join(lines)
 
 
-def render_params(schema: Dict[str, Any]) -> str:
+def render_params(schema: dict[str, Any]) -> str:
     """{"lens": "front"|"back" (optional, default back), "outputPath": string}"""
     props = (schema or {}).get("properties") or {}
     if not props:
@@ -144,7 +166,7 @@ def render_params(schema: Dict[str, Any]) -> str:
     return "{" + ", ".join(parts) + "}"
 
 
-def resolve_tool_patterns(patterns: Sequence[str], available: Iterable[str]) -> List[str]:
+def resolve_tool_patterns(patterns: Sequence[str], available: Iterable[str]) -> list[str]:
     """Turn the requested tool names/globs into the exact capability ids to grant.
 
     Exact names must exist; globs ("browser.*") must match something. Denied prefixes are never
@@ -154,7 +176,7 @@ def resolve_tool_patterns(patterns: Sequence[str], available: Iterable[str]) -> 
     pool = sorted(set(available))
     grantable = [c for c in pool if not c.startswith(DENY_PREFIXES)]
     chosen: set[str] = set()
-    problems: List[str] = []
+    problems: list[str] = []
     for raw in patterns:
         p = (raw or "").strip()
         if not p:
@@ -178,16 +200,17 @@ def resolve_tool_patterns(patterns: Sequence[str], available: Iterable[str]) -> 
     return sorted(chosen)
 
 
-def validate_args(schema: Dict[str, Any], args: Any) -> Optional[str]:
+def validate_args(schema: dict[str, Any], args: Any) -> str | None:
     """None if ``args`` satisfies the JSON schema, else a short readable reason."""
     if not isinstance(args, dict):
         return "args must be a JSON object"
     try:
-        errors = sorted(jsonschema.Draft202012Validator(schema or {"type": "object"}).iter_errors(args),
-                        key=lambda e: list(e.absolute_path))
-    except Exception:                        # SchemaError, UnknownType, bad $ref...: a tool's own broken
-        return None                          # schema must never block (or crash) the agent
+        errors = sorted(
+            jsonschema.Draft202012Validator(schema or {"type": "object"}).iter_errors(args),
+            key=lambda e: list(e.absolute_path),
+        )
+    except Exception:  # noqa: BLE001 - SchemaError, UnknownType, bad $ref...: a tool's own broken
+        return None  # schema must never block (or crash) the agent
     if not errors:
         return None
-    return "; ".join(
-        f"{'.'.join(str(x) for x in e.absolute_path) or 'args'}: {e.message}" for e in errors[:3])
+    return "; ".join(f"{'.'.join(str(x) for x in e.absolute_path) or 'args'}: {e.message}" for e in errors[:3])

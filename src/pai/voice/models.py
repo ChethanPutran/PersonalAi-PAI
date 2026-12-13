@@ -11,10 +11,11 @@ Interruption: when the user speaks over the assistant (or sends `response.cancel
 server stops, sends `assistant.interrupted` and the client MUST drop any audio it has
 queued but not yet played.
 """
+
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated, Literal, Optional, Union
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
@@ -22,10 +23,10 @@ from pai.voice.vad_presets import VadPause, VadSensitivity
 
 
 class VoiceState(StrEnum):
-    IDLE = "idle"              # connected, nobody talking
-    LISTENING = "listening"    # user is speaking
-    THINKING = "thinking"      # transcript sent to the assistant, no audio yet
-    SPEAKING = "speaking"      # assistant audio is being streamed
+    IDLE = "idle"  # connected, nobody talking
+    LISTENING = "listening"  # user is speaking
+    THINKING = "thinking"  # transcript sent to the assistant, no audio yet
+    SPEAKING = "speaking"  # assistant audio is being streamed
 
 
 class InterruptReason(StrEnum):
@@ -35,6 +36,7 @@ class InterruptReason(StrEnum):
 
 
 # ------------------------------- client → server -----------------------------
+
 
 class _Msg(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -47,38 +49,40 @@ class ClientInfo(BaseModel):
 
 class SessionStart(_Msg):
     type: Literal["session.start"] = "session.start"
-    session_id: Optional[str] = None          # chat session to continue (history + memory)
-    device_id: Optional[str] = None
-    language: Optional[str] = None
-    voice: Optional[str] = None
-    input_sample_rate: Optional[int] = None
-    vad_sensitivity: Optional[VadSensitivity] = None   # low | normal | high (this user's choice for the session)
-    vad_pause: Optional[VadPause] = None               # quick | normal | relaxed
+    session_id: str | None = None  # chat session to continue (history + memory)
+    device_id: str | None = None
+    language: str | None = None
+    voice: str | None = None
+    input_sample_rate: int | None = None
+    vad_sensitivity: VadSensitivity | None = None  # low | normal | high (this user's choice for the session)
+    vad_pause: VadPause | None = None  # quick | normal | relaxed
     client: ClientInfo = Field(default_factory=ClientInfo)
 
 
 class SessionUpdate(_Msg):
     type: Literal["session.update"] = "session.update"
-    language: Optional[str] = None
-    voice: Optional[str] = None
-    vad_sensitivity: Optional[VadSensitivity] = None
-    vad_pause: Optional[VadPause] = None
+    language: str | None = None
+    voice: str | None = None
+    vad_sensitivity: VadSensitivity | None = None
+    vad_pause: VadPause | None = None
 
 
 class InputText(_Msg):
     """A typed message inside the voice session (answered with voice too)."""
+
     type: Literal["input.text"] = "input.text"
     text: str = Field(min_length=1, max_length=4000)
 
 
 class ResponseCancel(_Msg):
     """Manual interrupt (e.g. the user taps the orb)."""
+
     type: Literal["response.cancel"] = "response.cancel"
 
 
 class Ping(_Msg):
     type: Literal["ping"] = "ping"
-    id: Optional[str] = None
+    id: str | None = None
 
 
 class SessionEnd(_Msg):
@@ -86,13 +90,14 @@ class SessionEnd(_Msg):
 
 
 ClientMessage = Annotated[
-    Union[SessionStart, SessionUpdate, InputText, ResponseCancel, Ping, SessionEnd],
+    SessionStart | SessionUpdate | InputText | ResponseCancel | Ping | SessionEnd,
     Field(discriminator="type"),
 ]
-client_message_adapter: TypeAdapter = TypeAdapter(ClientMessage)
+client_message_adapter: TypeAdapter[Any] = TypeAdapter(ClientMessage)
 
 
 # ------------------------------- server → client -----------------------------
+
 
 class Limits(BaseModel):
     max_utterance_seconds: float
@@ -121,7 +126,7 @@ class SessionReady(_Msg):
 class StateChanged(_Msg):
     type: Literal["state"] = "state"
     state: VoiceState
-    turn_id: Optional[str] = None
+    turn_id: str | None = None
 
 
 class SpeechStarted(_Msg):
@@ -148,6 +153,7 @@ class TranscriptFinal(_Msg):
 
 class AssistantStatus(_Msg):
     """Progress while the assistant plans / runs tools (from chat.status events)."""
+
     type: Literal["assistant.status"] = "assistant.status"
     turn_id: str
     stage: str
@@ -158,18 +164,20 @@ class ApprovalRequested(_Msg):
     """A step of this voice conversation needs the user's approval. The page shows its approval dialog and the
     answer is a click on the page (the tasks API): nothing the user SAYS can approve it (Origin.VOICE). Carries only
     the server's masked summary, never the raw parameters."""
+
     type: Literal["approval.requested"] = "approval.requested"
     task_id: str
     capability: str = ""
     reason: str = ""
-    confirmation: Optional[dict] = None
+    confirmation: dict[str, Any] | None = None
 
 
 class ApprovalResolved(_Msg):
     """The prompt was answered (here or on another device): the page closes its dialog."""
+
     type: Literal["approval.resolved"] = "approval.resolved"
     task_id: str
-    outcome: str = ""            # approved | denied
+    outcome: str = ""  # approved | denied
 
 
 class AssistantTextDelta(_Msg):
@@ -200,9 +208,9 @@ class AssistantAudioEnd(_Msg):
 
 class AssistantInterrupted(_Msg):
     type: Literal["assistant.interrupted"] = "assistant.interrupted"
-    response_id: Optional[str] = None
+    response_id: str | None = None
     reason: InterruptReason
-    spoken_text: str = ""        # what had actually been sent to be spoken
+    spoken_text: str = ""  # what had actually been sent to be spoken
 
 
 class ErrorEvent(_Msg):
@@ -214,7 +222,7 @@ class ErrorEvent(_Msg):
 
 class Pong(_Msg):
     type: Literal["pong"] = "pong"
-    id: Optional[str] = None
+    id: str | None = None
 
 
 class SessionEnded(_Msg):
@@ -222,8 +230,22 @@ class SessionEnded(_Msg):
     reason: str
 
 
-ServerEvent = Union[
-    SessionReady, StateChanged, SpeechStarted, SpeechStopped, TranscriptPartial,
-    TranscriptFinal, AssistantStatus, ApprovalRequested, ApprovalResolved, AssistantTextDelta, AssistantTextDone,
-    AssistantAudioStart, AssistantAudioEnd, AssistantInterrupted, ErrorEvent, Pong, SessionEnded,
-]
+ServerEvent = (
+    SessionReady
+    | StateChanged
+    | SpeechStarted
+    | SpeechStopped
+    | TranscriptPartial
+    | TranscriptFinal
+    | AssistantStatus
+    | ApprovalRequested
+    | ApprovalResolved
+    | AssistantTextDelta
+    | AssistantTextDone
+    | AssistantAudioStart
+    | AssistantAudioEnd
+    | AssistantInterrupted
+    | ErrorEvent
+    | Pong
+    | SessionEnded
+)

@@ -1,4 +1,5 @@
 """Offline TTS fallback using the ``espeak`` binary (robotic, but needs no network or key)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -6,11 +7,13 @@ import contextlib
 import re
 import shutil
 import struct
-from typing import AsyncIterator, Optional
+from collections.abc import AsyncIterator
 
 from pai.voice.audio import frame_bytes, resample
 from pai.voice.providers.errors import VoiceProviderError
 
+_WAV_HEADER_BYTES = 12  # RIFF tag, size, WAVE tag
+_PCM_BITS = 16
 _MAX_INPUT_CHARS = 2000
 # espeak voice names look like "en", "en-us", "de", "en+f3"; OpenAI names ("alloy") do not.
 _VOICE_RE = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{1,8})?(\+[a-z0-9]{1,4})?$")
@@ -27,7 +30,7 @@ class _WavStream:
     def __init__(self) -> None:
         self._buf = b""
         self._in_data = False
-        self.rate: Optional[int] = None
+        self.rate: int | None = None
         self.channels = 1
         self.bits = 16
 
@@ -36,15 +39,15 @@ class _WavStream:
             return data
         self._buf += data
         buf = self._buf
-        if len(buf) < 12:
+        if len(buf) < _WAV_HEADER_BYTES:
             return b""
         if buf[:4] != b"RIFF" or buf[8:12] != b"WAVE":
             raise VoiceProviderError("espeak did not produce a WAV stream")
-        pos = 12
+        pos = _WAV_HEADER_BYTES
         while True:
             if len(buf) < pos + 8:
-                return b""                       # need more header bytes
-            cid, size = buf[pos:pos + 4], struct.unpack("<I", buf[pos + 4:pos + 8])[0]
+                return b""  # need more header bytes
+            cid, size = buf[pos : pos + 4], struct.unpack("<I", buf[pos + 4 : pos + 8])[0]
             body = pos + 8
             if cid == b"data":
                 self._in_data = True
@@ -53,12 +56,11 @@ class _WavStream:
             if len(buf) < body + size:
                 return b""
             if cid == b"fmt ":
-                _fmt, self.channels, self.rate, _br, _ba, self.bits = struct.unpack(
-                    "<HHIIHH", buf[body:body + 16])
+                _fmt, self.channels, self.rate, _br, _ba, self.bits = struct.unpack("<HHIIHH", buf[body : body + 16])
             pos = body + size + (size & 1)
 
 
-def _espeak_voice(voice: Optional[str], language: Optional[str], default: str) -> str:
+def _espeak_voice(voice: str | None, language: str | None, default: str) -> str:
     if voice and _VOICE_RE.match(voice.lower()):
         return voice.lower()
     if language and _LANG_RE.match(language):
@@ -89,7 +91,11 @@ class EspeakTTS:
         return shutil.which(binary) is not None
 
     async def synthesize(
-        self, text: str, *, voice: Optional[str] = None, language: Optional[str] = None,
+        self,
+        text: str,
+        *,
+        voice: str | None = None,
+        language: str | None = None,
     ) -> AsyncIterator[bytes]:
         text = (text or "").strip()[:_MAX_INPUT_CHARS]
         if not text:
@@ -100,8 +106,14 @@ class EspeakTTS:
         voice_name = _espeak_voice(voice, language, self._default_voice)
         # Text goes via stdin (never argv): no option injection from text starting with '-'.
         proc = await asyncio.create_subprocess_exec(
-            exe, "--stdout", "-v", voice_name, "-s", str(self._speed),
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            exe,
+            "--stdout",
+            "-v",
+            voice_name,
+            "-s",
+            str(self._speed),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
         try:
@@ -120,11 +132,10 @@ class EspeakTTS:
                 pcm = wav.feed(data)
                 if not pcm:
                     continue
-                if wav.bits != 16 or wav.channels != 1 or not wav.rate:
-                    raise VoiceProviderError(
-                        f"unsupported espeak output ({wav.channels}ch/{wav.bits}bit)")
+                if wav.bits != _PCM_BITS or wav.channels != 1 or not wav.rate:
+                    raise VoiceProviderError(f"unsupported espeak output ({wav.channels}ch/{wav.bits}bit)")
                 if out_chunk is None:
-                    out_chunk = frame_bytes(wav.rate, self._chunk_ms)    # source-rate bytes
+                    out_chunk = frame_bytes(wav.rate, self._chunk_ms)  # source-rate bytes
                 pending += pcm
                 while len(pending) >= out_chunk:
                     piece, pending = pending[:out_chunk], pending[out_chunk:]

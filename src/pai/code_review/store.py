@@ -1,4 +1,5 @@
 """One run on disk: append-only JSONL (a torn last line is ignored), atomic state file, reports written beside it."""
+
 from __future__ import annotations
 
 import json
@@ -8,8 +9,9 @@ import secrets
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Set
+from typing import Any
 
 from .models import SCHEMA_VERSION, Finding, ReviewConfig, ReviewError
 
@@ -35,7 +37,7 @@ class RunStore:
     def _path(self, name: str) -> Path:
         return self.dir / name
 
-    def _append(self, name: str, obj: Dict[str, Any]) -> None:
+    def _append(self, name: str, obj: dict[str, Any]) -> None:
         line = json.dumps(obj, ensure_ascii=False, default=str) + "\n"
         with self._lock:
             self.dir.mkdir(parents=True, exist_ok=True)
@@ -44,7 +46,7 @@ class RunStore:
                 fh.flush()
                 os.fsync(fh.fileno())
 
-    def _read(self, name: str) -> Iterator[Dict[str, Any]]:
+    def _read(self, name: str) -> Iterator[dict[str, Any]]:
         try:
             fh = open(self._path(name), encoding="utf-8", errors="replace")
         except FileNotFoundError:
@@ -54,7 +56,7 @@ class RunStore:
                 try:
                     obj = json.loads(raw)
                 except ValueError:
-                    continue                      # a torn or corrupt line: ignore it, keep the rest
+                    continue  # a torn or corrupt line: ignore it, keep the rest
                 if isinstance(obj, dict):
                     yield obj
 
@@ -76,8 +78,12 @@ class RunStore:
 
     # ------------------------------------------------------------------ config and state
     def init(self, config: ReviewConfig, *, owner: str = "") -> None:
-        self._write_atomic("config.json", json.dumps({"schema": SCHEMA_VERSION, "created": time.time(), "owner": owner,
-                                                      "config": config.to_json()}, indent=1))
+        self._write_atomic(
+            "config.json",
+            json.dumps(
+                {"schema": SCHEMA_VERSION, "created": time.time(), "owner": owner, "config": config.to_json()}, indent=1
+            ),
+        )
 
     def load_config(self) -> ReviewConfig:
         try:
@@ -88,17 +94,17 @@ class RunStore:
             raise ReviewError("this run was written by a newer version")
         return ReviewConfig.from_json(data.get("config") or {})
 
-    def meta(self) -> Dict[str, Any]:
+    def meta(self) -> dict[str, Any]:
         try:
             d = json.loads(self._path("config.json").read_text(encoding="utf-8"))
             return {"created": d.get("created"), "owner": d.get("owner", "")}
         except (OSError, ValueError):
             return {}
 
-    def save_state(self, state: Dict[str, Any]) -> None:
+    def save_state(self, state: dict[str, Any]) -> None:
         self._write_atomic("state.json", json.dumps(state, indent=1, default=str))
 
-    def load_state(self) -> Dict[str, Any]:
+    def load_state(self) -> dict[str, Any]:
         try:
             d = json.loads(self._path("state.json").read_text(encoding="utf-8"))
             return d if isinstance(d, dict) else {}
@@ -107,9 +113,12 @@ class RunStore:
 
     # ------------------------------------------------------------------ results
     def add_chunk(self, chunk_id: str, *, findings: int, ms: float, failed: str = "") -> None:
-        self._append("chunks.jsonl", {"id": chunk_id, "findings": findings, "ms": round(ms, 1), **({"failed": failed} if failed else {})})
+        self._append(
+            "chunks.jsonl",
+            {"id": chunk_id, "findings": findings, "ms": round(ms, 1), **({"failed": failed} if failed else {})},
+        )
 
-    def done_chunks(self) -> Set[str]:
+    def done_chunks(self) -> set[str]:
         """Chunks reviewed successfully. A chunk recorded as failed is NOT done: resume tries it again."""
         return {c["id"] for c in self._read("chunks.jsonl") if c.get("id") and not c.get("failed")}
 
@@ -117,11 +126,13 @@ class RunStore:
         self._append("findings.jsonl", f.to_json())
 
     def add_verdict(self, finding_id: str, verdict: str, reason: str, failing_input: str) -> None:
-        self._append("verdicts.jsonl", {"id": finding_id, "verdict": verdict, "reason": reason, "failing_input": failing_input})
+        self._append(
+            "verdicts.jsonl", {"id": finding_id, "verdict": verdict, "reason": reason, "failing_input": failing_input}
+        )
 
-    def findings(self) -> List[Finding]:
+    def findings(self) -> list[Finding]:
         """Findings with their latest verdict applied, in the order found."""
-        by_id: Dict[str, Finding] = {}
+        by_id: dict[str, Finding] = {}
         for raw in self._read("findings.jsonl"):
             try:
                 f = Finding.from_json(raw)
@@ -131,21 +142,25 @@ class RunStore:
         for v in self._read("verdicts.jsonl"):
             f = by_id.get(v.get("id"))
             if f is not None and v.get("verdict") in ("yes", "no", "unsure", "skipped"):
-                f.verdict, f.verdict_reason, f.failing_input = v["verdict"], str(v.get("reason") or ""), str(v.get("failing_input") or "")
+                f.verdict, f.verdict_reason, f.failing_input = (
+                    v["verdict"],
+                    str(v.get("reason") or ""),
+                    str(v.get("failing_input") or ""),
+                )
         return list(by_id.values())
 
     # ------------------------------------------------------------------ reports
     def write_report(self, name: str, text: str) -> None:
         self._write_atomic(name, text)
 
-    def read_report(self, name: str) -> Optional[str]:
+    def read_report(self, name: str) -> str | None:
         try:
             return self._path(name).read_text(encoding="utf-8")
         except OSError:
             return None
 
 
-def list_runs(base: Path) -> List[Dict[str, Any]]:
+def list_runs(base: Path) -> list[dict[str, Any]]:
     """Summaries of the runs under ``base``, newest first."""
     out = []
     try:

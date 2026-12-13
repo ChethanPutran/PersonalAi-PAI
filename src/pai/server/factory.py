@@ -1,5 +1,5 @@
-
 """Application composition root."""
+
 from __future__ import annotations
 
 from fastapi import FastAPI
@@ -9,8 +9,8 @@ from pai.config.app import Config
 from pai.config.loader import load_config
 from pai.observability.access_redact import install_access_log_redaction
 from pai.observability.logging import configure_logging
-from pai.utils.timezone import configure_timezone
 from pai.server.application import create_app
+from pai.utils.timezone import configure_timezone
 
 
 def create_application(config: Config | None = None) -> FastAPI:

@@ -71,7 +71,8 @@ Other languages/voices: set `voice.speech_to_text.vosk.model` / `voice.text_to_s
 Any other engine plugs in with one call and is then selected by name in the config:
 ```python
 from pai.voice.providers.factory import register_stt, register_tts
-register_tts("my_engine", lambda cfg: MyTTS(...))        # voice.text_to_speech.provider: my_engine
+
+register_tts("my_engine", lambda cfg: MyTTS(...))  # voice.text_to_speech.provider: my_engine
 ```
 `VoiceService.build` never raises: if nothing usable is configured the server still starts and
 voice reports `voice_unavailable` with the reason.

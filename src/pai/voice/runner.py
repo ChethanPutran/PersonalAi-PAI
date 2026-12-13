@@ -1,9 +1,10 @@
 """TurnRunner backed by the real orchestrator (planning, tools, memory, streamed reply)."""
+
 from __future__ import annotations
 
 import asyncio
 import contextlib
-from typing import Any, Optional
+from typing import Any
 
 from loguru import logger
 
@@ -28,8 +29,7 @@ class OrchestratorTurnRunner:
     async def ensure_chat_session(self, user_id: str, session_id: str) -> None:
         """Create/validate the chat session (raises PermissionError if it is someone else's)."""
         async with self.database.session() as db:
-            await ChatRepository(db).get_or_create_session(
-                user_id, session_id, title="Voice conversation")
+            await ChatRepository(db).get_or_create_session(user_id, session_id, title="Voice conversation")
             await db.commit()
 
     async def _append(self, session_id: str, role: str, content: str, **kw: Any) -> None:
@@ -37,14 +37,21 @@ class OrchestratorTurnRunner:
             async with self.database.session() as db:
                 await ChatRepository(db).append_message(session_id, role, content, **kw)
                 await db.commit()
-        except Exception as exc:                        # history is best-effort; never break the call
+        except Exception as exc:  # noqa: BLE001 - history is best-effort; never break the call
             logger.warning("voice: could not persist {} message: {}", role, exc)
 
     # --------------------------------------------------------------------- the turn
 
     async def run_turn(
-        self, *, user_id: str, session_id: str, device_id: Optional[str], text: str,
-        turn_id: str, sink: ReplySink, on_status: StatusCallback,
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        device_id: str | None,
+        text: str,
+        turn_id: str,
+        sink: ReplySink,
+        on_status: StatusCallback,
     ) -> TurnOutcome:
         await self._append(session_id, "user", text)
 
@@ -57,18 +64,22 @@ class OrchestratorTurnRunner:
         try:
             result = await asyncio.wait_for(
                 self.orchestrator.run(
-                    user_id=user_id, goal=text, session_id=session_id, source_device_id=device_id,
-                    request_id=turn_id, reply_sink=sink,
+                    user_id=user_id,
+                    goal=text,
+                    session_id=session_id,
+                    source_device_id=device_id,
+                    request_id=turn_id,
+                    reply_sink=sink,
                     context={"mode": "voice", "device_id": device_id},
                 ),
                 timeout=self.timeout,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             await self._append(session_id, "assistant", _TIMEOUT_REPLY, status="failed")
             return TurnOutcome(reply=_TIMEOUT_REPLY, status="failed")
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - turn failure is logged and answered with an error reply
             logger.exception("voice turn failed: {}", exc)
             await self._append(session_id, "assistant", _ERROR_REPLY, status="failed")
             return TurnOutcome(reply=_ERROR_REPLY, status="failed")
@@ -77,16 +88,24 @@ class OrchestratorTurnRunner:
                 await bus.unsubscribe(sub_id)
 
         status = str(result.get("status", "completed"))
-        replies = [r.get("reply") for r in (result.get("results") or [])
-                   if isinstance(r, dict) and r.get("reply")]
+        replies = [r["reply"] for r in (result.get("results") or []) if isinstance(r, dict) and r.get("reply")]
         reply = "\n".join(replies) or ("Done." if status == "completed" else "I couldn't complete that.")
         await self._append(session_id, "assistant", reply, status=status, plan_id=result.get("plan_id"))
         return TurnOutcome(reply=reply, status=status)
 
     async def on_interrupted(
-        self, *, user_id: str, session_id: str, turn_id: str, spoken_text: str,
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        turn_id: str,
+        spoken_text: str,
     ) -> None:
         """Cut off mid-reply: history keeps only what the user actually heard."""
         await self._append(
-            session_id, "assistant", spoken_text or "(interrupted)", status="interrupted",
-            metadata={"interrupted": True, "turn_id": turn_id})
+            session_id,
+            "assistant",
+            spoken_text or "(interrupted)",
+            status="interrupted",
+            metadata={"interrupted": True, "turn_id": turn_id},
+        )

@@ -6,6 +6,7 @@ multicast and reserved ranges are refused), at most MAX_REDIRECTS hops, a hard b
 by hand so each hop is checked. Known limit: DNS is resolved by the check and again by the HTTP client, so a hostile DNS
 server could still answer differently the second time; keep the backend's egress firewall as the second layer.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -14,13 +15,13 @@ import re
 import socket
 from dataclasses import dataclass, field
 from html import unescape
-from typing import Any, Dict, List, Optional
+from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from pai.observability.tracer import get_tracer
 from pai.observability.outbound import host_of
+from pai.observability.tracer import get_tracer
 
 MAX_REDIRECTS = 5
 MAX_BYTES = 512 * 1024
@@ -50,8 +51,9 @@ async def check_url(url: str) -> str:
         addrs = [str(literal)]
     except ValueError:
         try:
-            infos = await asyncio.get_running_loop().getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80),
-                                                                 type=socket.SOCK_STREAM)
+            infos = await asyncio.get_running_loop().getaddrinfo(
+                host, parts.port or (443 if parts.scheme == "https" else 80), type=socket.SOCK_STREAM
+            )
         except OSError:
             raise FetchError(f"The address '{host}' could not be found.") from None
         addrs = sorted({i[4][0] for i in infos})
@@ -64,14 +66,20 @@ async def check_url(url: str) -> str:
 class Fetched:
     final_url: str
     status: int
-    chain: List[Dict[str, Any]] = field(default_factory=list)       # [{url, status}] for every redirect hop
+    chain: list[dict[str, Any]] = field(default_factory=list)  # [{url, status}] for every redirect hop
     content_type: str = ""
     text: str = ""
     truncated: bool = False
 
 
-async def fetch(url: str, *, timeout: float = 10.0, max_bytes: int = MAX_BYTES, want_body: bool = True,
-                client: Optional[httpx.AsyncClient] = None) -> Fetched:
+async def fetch(
+    url: str,
+    *,
+    timeout: float = 10.0,
+    max_bytes: int = MAX_BYTES,
+    want_body: bool = True,
+    client: httpx.AsyncClient | None = None,
+) -> Fetched:
     async with get_tracer().span("web_fetch.fetch", host=host_of(url), want_body=want_body) as span:
         out = await _fetch(url, timeout=timeout, max_bytes=max_bytes, want_body=want_body, client=client)
         span.set_attribute("status_code", out.status)
@@ -82,11 +90,12 @@ async def fetch(url: str, *, timeout: float = 10.0, max_bytes: int = MAX_BYTES, 
         return out
 
 
-async def _fetch(url: str, *, timeout: float, max_bytes: int, want_body: bool,
-                 client: Optional[httpx.AsyncClient]) -> Fetched:
+async def _fetch(
+    url: str, *, timeout: float, max_bytes: int, want_body: bool, client: httpx.AsyncClient | None
+) -> Fetched:
     own = client is None
     client = client or httpx.AsyncClient(timeout=timeout, follow_redirects=False, headers={"User-Agent": USER_AGENT})
-    chain: List[Dict[str, Any]] = []
+    chain: list[dict[str, Any]] = []
     try:
         current = await check_url(url)
         for _ in range(MAX_REDIRECTS + 1):
@@ -104,7 +113,14 @@ async def _fetch(url: str, *, timeout: float, max_bytes: int, want_body: bool,
                             if len(body) >= max_bytes:
                                 body, truncated = body[:max_bytes], True
                                 break
-                    return Fetched(current, resp.status_code, chain, ctype, body.decode(resp.encoding or "utf-8", "replace"), truncated)
+                    return Fetched(
+                        current,
+                        resp.status_code,
+                        chain,
+                        ctype,
+                        body.decode(resp.encoding or "utf-8", "replace"),
+                        truncated,
+                    )
             except httpx.HTTPError as exc:
                 raise FetchError(f"The page could not be reached ({type(exc).__name__}).") from None
         raise FetchError(f"The link redirects more than {MAX_REDIRECTS} times.")
@@ -118,21 +134,29 @@ _ATTR = re.compile(r'([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
 _LINK = re.compile(r"<link\s+[^>]*>", re.I)
 
 
-def _attrs(tag: str) -> Dict[str, str]:
-    return {m.group(1).lower(): unescape(m.group(2) if m.group(2) is not None else m.group(3)) for m in _ATTR.finditer(tag)}
+def _attrs(tag: str) -> dict[str, str]:
+    return {
+        m.group(1).lower(): unescape(m.group(2) if m.group(2) is not None else m.group(3)) for m in _ATTR.finditer(tag)
+    }
 
 
-def parse_metadata(html: str, base_url: str) -> Dict[str, Any]:
+def parse_metadata(html: str, base_url: str) -> dict[str, Any]:
     """Title, description, canonical link, language, author, dates and Open Graph fields. Text only; nothing is executed."""
     head = html[:200_000]
-    meta: Dict[str, str] = {}
+    meta: dict[str, str] = {}
     for tag in _META.findall(head):
         a = _attrs(tag)
         key = (a.get("property") or a.get("name") or "").lower()
         if key and "content" in a:
             meta.setdefault(key, a["content"].strip())
-    canonical = next((a["href"] for a in (_attrs(t) for t in _LINK.findall(head))
-                      if "canonical" in a.get("rel", "").lower().split() and a.get("href")), "")
+    canonical = next(
+        (
+            a["href"]
+            for a in (_attrs(t) for t in _LINK.findall(head))
+            if "canonical" in a.get("rel", "").lower().split() and a.get("href")
+        ),
+        "",
+    )
     title_m = re.search(r"<title[^>]*>(.*?)</title>", head, re.I | re.S)
     lang_m = re.search(r"<html[^>]*\blang\s*=\s*[\"']([^\"']+)", head, re.I)
     out = {

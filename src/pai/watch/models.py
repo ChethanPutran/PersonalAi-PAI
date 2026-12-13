@@ -4,21 +4,24 @@ Deliberately small and declarative: no commands, only "is this process alive" an
 say". A pattern is a regular expression; the limits below keep a user (or a confused planner) from handing the
 device a pattern that burns a CPU core.
 """
+
 from __future__ import annotations
 
 import os
 import re
-from typing import Any, Dict, List, Optional
+from collections.abc import Iterable
+from typing import Any
 
-try:                                                       # Python 3.11+
-    import re._parser as _sre_parse
+try:  # Python 3.11+
     import re._constants as _sre_constants
-except ImportError:                                        # pragma: no cover
-    import sre_parse as _sre_parse
+    import re._parser as _sre_parse
+except ImportError:  # pragma: no cover
     import sre_constants as _sre_constants
+    import sre_parse as _sre_parse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+BIG_REPEAT = 20  # a repeat that can run more often than this counts as big
 MAX_PATTERNS = 10
 MAX_PATTERN_LEN = 200
 MIN_INTERVAL, MAX_INTERVAL = 5, 3600
@@ -36,22 +39,24 @@ DEFAULT_ERROR_PATTERNS = [
 ]
 
 
-def regex_danger(pattern: str) -> Optional[str]:
+def regex_danger(pattern: str) -> str | None:
     """Why a pattern may take exponential time on a backtracking engine, or None. Walks the PARSED pattern (so
     ``(a|aa)+$``, ``(a|a)*b`` and ``(a|a?)+$`` are seen, which a text match cannot do): a repeat that can run many
     times may not contain another repeat, an alternation, or a conditional group. Python's ``re`` cannot be
     interrupted (it holds the GIL), so patterns are refused up front; mirrored in pai_device.watch.checks."""
     try:
         parsed = _sre_parse.parse(pattern)
-    except Exception:
-        return None                                        # not a valid expression: the caller reports that
-    big = lambda hi: hi == _sre_constants.MAXREPEAT or hi > 20       # noqa: E731
+    except Exception:  # noqa: BLE001 - boundary: the parser may raise anything; None is the defined fallback
+        return None  # not a valid expression: the caller reports that
 
-    def walk(items, inside_big: bool) -> Optional[str]:
+    def big(hi: int) -> bool:
+        return hi == _sre_constants.MAXREPEAT or hi > BIG_REPEAT
+
+    def walk(items: Iterable[Any], inside_big: bool) -> str | None:
         for op, av in items:
             name = str(op)
             if name in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
-                lo, hi, body = av
+                _lo, hi, body = av
                 if inside_big and hi > 1:
                     return "a repeat inside a repeat"
                 found = walk(body, inside_big or (big(hi) and hi > 1))
@@ -84,7 +89,6 @@ def regex_danger(pattern: str) -> Optional[str]:
     return walk(list(parsed), False)
 
 
-
 def check_pattern(p: str) -> str:
     if not isinstance(p, str) or not p:
         raise ValueError("a pattern must be a non-empty string")
@@ -103,12 +107,14 @@ def check_pattern(p: str) -> str:
 class ProcessTarget(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    pid: Optional[int] = Field(default=None, ge=1)
-    name: Optional[str] = Field(default=None, min_length=1, max_length=100)            # the program's name (e.g. python3)
-    cmdline_contains: Optional[str] = Field(default=None, min_length=1, max_length=200)  # matched on the device, never sent back
+    pid: int | None = Field(default=None, ge=1)
+    name: str | None = Field(default=None, min_length=1, max_length=100)  # the program's name (e.g. python3)
+    cmdline_contains: str | None = Field(
+        default=None, min_length=1, max_length=200
+    )  # matched on the device, never sent back
 
     @model_validator(mode="after")
-    def _something(self) -> "ProcessTarget":
+    def _something(self) -> ProcessTarget:
         if self.pid is None and not self.name and not self.cmdline_contains:
             raise ValueError("a process watch needs a pid, a name or a part of the command line")
         return self
@@ -118,11 +124,11 @@ class LogTarget(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     path: str = Field(min_length=1, max_length=1024)
-    done_patterns: List[str] = Field(default_factory=list, max_length=MAX_PATTERNS)
-    error_patterns: List[str] = Field(default_factory=list, max_length=MAX_PATTERNS)
+    done_patterns: list[str] = Field(default_factory=list, max_length=MAX_PATTERNS)
+    error_patterns: list[str] = Field(default_factory=list, max_length=MAX_PATTERNS)
     # Named groups become the "progress" shown when the user asks: (?P<step>\d+)/(?P<total>\d+).*loss[= ](?P<loss>[\d.]+)
-    progress_pattern: Optional[str] = None
-    stall_seconds: Optional[int] = Field(default=None, ge=30, le=7 * 86400)            # no new log output for this long
+    progress_pattern: str | None = None
+    stall_seconds: int | None = Field(default=None, ge=30, le=7 * 86400)  # no new log output for this long
 
     @field_validator("path")
     @classmethod
@@ -135,12 +141,12 @@ class LogTarget(BaseModel):
 
     @field_validator("done_patterns", "error_patterns")
     @classmethod
-    def _patterns(cls, v: List[str]) -> List[str]:
+    def _patterns(cls, v: list[str]) -> list[str]:
         return [check_pattern(p) for p in v]
 
     @field_validator("progress_pattern")
     @classmethod
-    def _progress(cls, v: Optional[str]) -> Optional[str]:
+    def _progress(cls, v: str | None) -> str | None:
         if v is None:
             return v
         check_pattern(v)
@@ -152,8 +158,8 @@ class LogTarget(BaseModel):
 class WatchSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    process: Optional[ProcessTarget] = None
-    log: Optional[LogTarget] = None
+    process: ProcessTarget | None = None
+    log: LogTarget | None = None
     interval_seconds: int = Field(default=30, ge=MIN_INTERVAL, le=MAX_INTERVAL)
     notify_stall: bool = True
     expires_after_hours: int = Field(default=72, ge=1, le=24 * 30)
@@ -163,7 +169,7 @@ class WatchSpec(BaseModel):
     context_lines: int = Field(default=DEFAULT_CONTEXT_LINES, ge=1, le=MAX_CONTEXT_LINES)
 
     @model_validator(mode="after")
-    def _target(self) -> "WatchSpec":
+    def _target(self) -> WatchSpec:
         if self.context_on_failure and self.log is None:
             raise ValueError("failure context needs a log file to read the lines from")
         if self.process is None and self.log is None:
@@ -173,7 +179,7 @@ class WatchSpec(BaseModel):
         return self
 
     def describe(self) -> str:
-        bits: List[str] = []
+        bits: list[str] = []
         if self.process:
             p = self.process
             bits.append(f"process {p.pid or p.name or p.cmdline_contains!r}")

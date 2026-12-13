@@ -10,10 +10,10 @@ Tracing: registry operations are wrapped by `DeviceManager` spans
 (`device_manager.list_devices`, `device_manager.register`, etc.).
 Adding per-call spans here would just add nesting without new signal.
 """
+
 from __future__ import annotations
 
 import asyncio
-from typing import Dict, List, Optional
 
 from loguru import logger
 
@@ -25,12 +25,11 @@ from pai.devices.models import (
 from pai.devices.utils import _normalize_status, _utc_now
 
 
-
 class DeviceRegistry:
     """In-memory registry of known devices."""
 
     def __init__(self) -> None:
-        self._devices: Dict[str, DeviceInfo] = {}
+        self._devices: dict[str, DeviceInfo] = {}
         self._lock = asyncio.Lock()
 
     # ------------------------------------------------------------------
@@ -54,7 +53,9 @@ class DeviceRegistry:
             existing = self._devices.get(device.id) if device.id else None
             if existing is not None:
                 logger.info(
-                    "Updating device: {} ({})", existing.id, device.name,
+                    "Updating device: {} ({})",
+                    existing.id,
+                    device.name,
                 )
                 # Preserve the original registration timestamp
                 try:
@@ -66,7 +67,9 @@ class DeviceRegistry:
                 return device
 
             logger.info(
-                "Registering new device: {} ({})", device.id, device.name,
+                "Registering new device: {} ({})",
+                device.id,
+                device.name,
             )
             self._devices[device.id] = device
             return device
@@ -85,7 +88,7 @@ class DeviceRegistry:
     # Lookup
     # ------------------------------------------------------------------
 
-    async def get(self, device_id: str) -> Optional[DeviceInfo]:
+    async def get(self, device_id: str) -> DeviceInfo | None:
         async with self._lock:
             return self._devices.get(device_id)
 
@@ -95,7 +98,7 @@ class DeviceRegistry:
             raise KeyError(f"Device not found: {device_id}")
         return device
 
-    async def all(self, user_id: Optional[str] = None) -> List[DeviceInfo]:
+    async def all(self, user_id: str | None = None) -> list[DeviceInfo]:
         """
         Return devices, optionally filtered by owner.
 
@@ -116,41 +119,27 @@ class DeviceRegistry:
 
         return [d for d in devices if getattr(d, "user_id", None) == user_id]
 
-    async def find(self, device_filter: DeviceFilter) -> List[DeviceInfo]:
+    async def find(self, device_filter: DeviceFilter) -> list[DeviceInfo]:
         """Find devices matching a DeviceFilter."""
         devices = await self.all()
-        result: List[DeviceInfo] = []
+        result: list[DeviceInfo] = []
 
         for device in devices:
-            if (
-                device_filter.device_type is not None
-                and device.device_type != device_filter.device_type
+            if device_filter.device_type is not None and device.device_type != device_filter.device_type:
+                continue
+            if device_filter.status is not None and _normalize_status(device.status) != _normalize_status(
+                device_filter.status
             ):
                 continue
-            if (
-                device_filter.status is not None
-                and _normalize_status(device.status)
-                   != _normalize_status(device_filter.status)
-            ):
+            if device_filter.platform is not None and device.platform != device_filter.platform:
                 continue
-            if (
-                device_filter.platform is not None
-                and device.platform != device_filter.platform
-            ):
-                continue
-            if (
-                device_filter.capability is not None
-                and not device.has_capability(device_filter.capability)
-            ):
+            if device_filter.capability is not None and not device.has_capability(device_filter.capability):
                 continue
             if device_filter.tags:
                 device_tags = set(device.metadata.get("tags", []))
                 if not set(device_filter.tags).issubset(device_tags):
                     continue
-            if not all(
-                device.metadata.get(k) == v
-                for k, v in device_filter.metadata.items()
-            ):
+            if not all(device.metadata.get(k) == v for k, v in device_filter.metadata.items()):
                 continue
             result.append(device)
 
@@ -160,7 +149,7 @@ class DeviceRegistry:
     # State
     # ------------------------------------------------------------------
 
-    async def update_status(self, device_id: str, status) -> DeviceInfo:
+    async def update_status(self, device_id: str, status: DeviceStatus | str | None) -> DeviceInfo:
         async with self._lock:
             device = self._devices.get(device_id)
             if device is None:

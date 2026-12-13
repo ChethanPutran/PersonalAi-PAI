@@ -7,12 +7,13 @@ provider:
 
 Tool results come back to the model inside an explicit boundary marking them as DATA.
 """
+
 from __future__ import annotations
 
 import json
 import re
 from dataclasses import dataclass
-from typing import Any, Dict
+from typing import Any
 
 THOUGHT_MAX = 2000
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S | re.I)
@@ -25,7 +26,7 @@ class ProtocolError(ValueError):
 @dataclass(frozen=True)
 class ToolCall:
     tool: str
-    args: Dict[str, Any]
+    args: dict[str, Any]
     thought: str
 
 
@@ -54,7 +55,7 @@ def extract_json_object(text: str) -> str:
         elif c == "}":
             depth -= 1
             if depth == 0:
-                return t[start:i + 1]
+                return t[start : i + 1]
     raise ProtocolError("the JSON object is not closed (reply cut off?)")
 
 
@@ -66,7 +67,7 @@ def parse_reply(text: str) -> ToolCall:
     if not isinstance(obj, dict):
         raise ProtocolError("the reply must be a JSON object")
     action = obj.get("action")
-    if action is None and "tool" in obj:           # tolerate a missing wrapper
+    if action is None and "tool" in obj:  # tolerate a missing wrapper
         action = {"tool": obj["tool"], "args": obj.get("args", {})}
     if not isinstance(action, dict):
         raise ProtocolError('missing "action": {"tool": ..., "args": {...}}')
@@ -93,5 +94,8 @@ def wrap_observation(tool: str, body: str) -> str:
 
 def canonical_reply(call: ToolCall) -> str:
     """What goes back into the history as the assistant's turn (normalised, bounded)."""
-    return json.dumps({"thought": call.thought[:500], "action": {"tool": call.tool, "args": call.args}},
-                      ensure_ascii=False, default=str)
+    return json.dumps(
+        {"thought": call.thought[:500], "action": {"tool": call.tool, "args": call.args}},
+        ensure_ascii=False,
+        default=str,
+    )

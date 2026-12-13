@@ -3,22 +3,21 @@
 The planner can plan ``agent.start`` when a goal is open-ended and needs observe/act loops
 (browse for a playlist, fill in a web form). Spawned agents cannot call ``agent.*`` themselves.
 """
+
 from __future__ import annotations
 
-from typing import Any, Dict, List
-
-from dataclasses import replace
+from typing import Any
 
 from pai.agent.errors import AgentError
-from pai.agent.plugin import AGENT_PLUGIN_ID, agent_plugin_info
 from pai.agent.models import AgentLimits, AgentSpec, AgentState
+from pai.agent.plugin import agent_plugin_info
 from pai.agent.runtime import AgentRuntime
 from pai.common.ref_match import AmbiguousRef, resolve_ref
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 
 
-def _tools(value: Any) -> List[str]:
-    if isinstance(value, str):                      # planners sometimes emit "a.b, c.*"
+def _tools(value: Any) -> list[str]:
+    if isinstance(value, str):  # planners sometimes emit "a.b, c.*"
         value = [v for v in value.replace(",", " ").split() if v]
     if not isinstance(value, (list, tuple)):
         return []
@@ -26,47 +25,57 @@ def _tools(value: Any) -> List[str]:
 
 
 def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
-    async def _start(params: Dict[str, Any], *, user_id: str, task: Any = None, **_):
+    async def _start(params: dict[str, Any], *, user_id: str, task: Any = None, **_: Any) -> dict[str, Any]:
         goal = str(params.get("goal") or "").strip()
         if not goal:
             raise ValueError("agent.start needs a goal")
-        limits: Dict[str, Any] = {}
+        limits: dict[str, Any] = {}
         if params.get("max_steps") is not None:
             limits["max_steps"] = int(params["max_steps"])
         origin = (getattr(task, "metadata", None) or {}).get("source_device_id")
         try:
-            spec = AgentSpec(goal=goal, tools=_tools(params.get("tools")), name=params.get("name") or None,
-                             # a device named in the request wins; else the one the request came from (where the user is)
-                             device_id=params.get("device_id") or origin or None,
-                             origin_device_id=origin or None,
-                             limits=AgentLimits(**limits))
+            spec = AgentSpec(
+                goal=goal,
+                tools=_tools(params.get("tools")),
+                name=params.get("name") or None,
+                # a device named in the request wins; else the one the request came from (where the user is)
+                device_id=params.get("device_id") or origin or None,
+                origin_device_id=origin or None,
+                limits=AgentLimits(**limits),
+            )
         except Exception as exc:
             raise ValueError(f"invalid agent request: {exc}") from exc
         try:
             info = await runtime.spawn(user_id, spec, session_id=getattr(task, "session_id", None))
         except AgentError as exc:
             raise ValueError(str(exc)) from exc
-        return {"agent_id": info.id, "name": info.name, "state": info.state.value, "tools": info.tools,
-                "hint": "The agent works in the background. Follow it live in the app; send it a "
-                        "message with agent.message, stop it with agent.cancel."}
+        return {
+            "agent_id": info.id,
+            "name": info.name,
+            "state": info.state.value,
+            "tools": info.tools,
+            "hint": "The agent works in the background. Follow it live in the app; send it a "
+            "message with agent.message, stop it with agent.cancel.",
+        }
 
     def _aid(user_id: str, ref: Any) -> str:
         """An agent's id from its id or its name (the planner cannot know the generated id)."""
         try:
-            hit = resolve_ref(ref, runtime.list(user_id), id_of=lambda i: i.id, name_of=lambda i: i.name or "",
-                              noun="agent")
+            hit = resolve_ref(
+                ref, runtime.list(user_id), id_of=lambda i: i.id, name_of=lambda i: i.name or "", noun="agent"
+            )
         except AmbiguousRef as exc:
             raise ValueError(str(exc)) from exc
-        return hit.id if hit is not None else str(ref)       # unknown stays as given: the runtime says "not found"
+        return hit.id if hit is not None else str(ref)  # unknown stays as given: the runtime says "not found"
 
-    async def _message(params: Dict[str, Any], *, user_id: str, **_):
+    async def _message(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         try:
             await runtime.send(user_id, _aid(user_id, params["agent_id"]), str(params.get("text") or ""))
         except AgentError as exc:
             raise ValueError(str(exc)) from exc
         return {"delivered": True}
 
-    async def _status(params: Dict[str, Any], *, user_id: str, **_):
+    async def _status(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         try:
             run = runtime.get(user_id, _aid(user_id, params["agent_id"]))
         except AgentError as exc:
@@ -74,17 +83,21 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
         recent = [e.wire() for e in run.log.snapshot(limit=int(params.get("events", 10) or 10))]
         return {**run.info().model_dump(mode="json"), "recent_events": recent}
 
-    async def _cancel(params: Dict[str, Any], *, user_id: str, **_):
+    async def _cancel(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         try:
             info = await runtime.cancel(user_id, _aid(user_id, params["agent_id"]))
         except AgentError as exc:
             raise ValueError(str(exc)) from exc
         return {"agent_id": info.id, "state": info.state.value}
 
-    async def _list(params: Dict[str, Any], *, user_id: str, **_):
+    async def _list(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         state = AgentState(params["state"]) if params.get("state") else None
-        return {"agents": [i.model_dump(mode="json", include={"id", "name", "goal", "state", "steps", "created_at"})
-                           for i in runtime.list(user_id, state)]}
+        return {
+            "agents": [
+                i.model_dump(mode="json", include={"id", "name", "goal", "state", "steps", "created_at"})
+                for i in runtime.list(user_id, state)
+            ]
+        }
 
     agent_id = {"agent_id": {"type": "string", "description": "Id (from agent.list) or the agent's name."}}
     _s = {"type": "string"}
@@ -98,43 +111,95 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
                 "in `tools`. Use it for open-ended multi-step tasks that need observing and acting "
                 "in a loop, e.g. browsing a site for a specific playlist or filling in a web form. "
                 "The user can talk to the agent while it works. `tools` are capability ids or "
-                "prefix globs like 'browser.*' that the user actually has."),
-            parameters={"type": "object", "properties": {
-                "goal": {"type": "string", "description": "What the agent must achieve, in plain words."},
-                "tools": {"type": "array", "items": {"type": "string"},
-                          "description": "Capability ids or prefix globs the agent may use."},
-                "name": {"type": "string"},
-                "max_steps": {"type": "integer", "description": "Step budget (default 25, max 100)."},
-                "device_id": {"type": "string", "description": "Preferred device for the agent's actions."},
-            }, "required": ["goal", "tools"]},
-            output={"type": "object", "properties": {"agent_id": _s, "name": _s, "state": _s,
-                                                     "tools": {"type": "array", "items": _s}, "hint": _s}},
-            handler=_start),
+                "prefix globs like 'browser.*' that the user actually has."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "goal": {"type": "string", "description": "What the agent must achieve, in plain words."},
+                    "tools": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Capability ids or prefix globs the agent may use.",
+                    },
+                    "name": {"type": "string"},
+                    "max_steps": {"type": "integer", "description": "Step budget (default 25, max 100)."},
+                    "device_id": {"type": "string", "description": "Preferred device for the agent's actions."},
+                },
+                "required": ["goal", "tools"],
+            },
+            output={
+                "type": "object",
+                "properties": {
+                    "agent_id": _s,
+                    "name": _s,
+                    "state": _s,
+                    "tools": {"type": "array", "items": _s},
+                    "hint": _s,
+                },
+            },
+            handler=_start,
+        ),
         BuiltinCapability(
-            id="agent.message", description="Send a message to a running agent (answer its question or change its course).",
-            parameters={"type": "object", "properties": {**agent_id, "text": {"type": "string"}},
-                        "required": ["agent_id", "text"]},
-            output={"type": "object", "properties": {"delivered": {"type": "boolean"}}}, handler=_message),
+            id="agent.message",
+            description="Send a message to a running agent (answer its question or change its course).",
+            parameters={
+                "type": "object",
+                "properties": {**agent_id, "text": {"type": "string"}},
+                "required": ["agent_id", "text"],
+            },
+            output={"type": "object", "properties": {"delivered": {"type": "boolean"}}},
+            handler=_message,
+        ),
         BuiltinCapability(
-            id="agent.status", description="Show an agent's state, progress and most recent events.",
-            parameters={"type": "object", "properties": {**agent_id, "events": {"type": "integer", "default": 10}},
-                        "required": ["agent_id"]},
-            output={"type": "object", "additionalProperties": True,
-                    "properties": {**_info, "result": _s, "error": _s, "pending_question": _s,
-                                   "recent_events": {"type": "array"}}}, handler=_status),
+            id="agent.status",
+            description="Show an agent's state, progress and most recent events.",
+            parameters={
+                "type": "object",
+                "properties": {**agent_id, "events": {"type": "integer", "default": 10}},
+                "required": ["agent_id"],
+            },
+            output={
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    **_info,
+                    "result": _s,
+                    "error": _s,
+                    "pending_question": _s,
+                    "recent_events": {"type": "array"},
+                },
+            },
+            handler=_status,
+        ),
         BuiltinCapability(
-            id="agent.cancel", description="Stop a running agent.",
+            id="agent.cancel",
+            description="Stop a running agent.",
             parameters={"type": "object", "properties": agent_id, "required": ["agent_id"]},
-            output={"type": "object", "properties": {"agent_id": _s, "state": _s}}, handler=_cancel),
+            output={"type": "object", "properties": {"agent_id": _s, "state": _s}},
+            handler=_cancel,
+        ),
         BuiltinCapability(
-            id="agent.list", description="List the user's agents (running and recently finished).",
+            id="agent.list",
+            description="List the user's agents (running and recently finished).",
             parameters={"type": "object", "properties": {"state": {"type": "string"}}},
-            output={"type": "object", "properties": {"agents": {"type": "array", "items": {"type": "object", "properties": _info}}}},
-            handler=_list),
+            output={
+                "type": "object",
+                "properties": {"agents": {"type": "array", "items": {"type": "object", "properties": _info}}},
+            },
+            handler=_list,
+        ),
     ]
-    return caps       # the `agent` family is user-switched (PLUGIN.info): BuiltinPlugin.stamped marks them
+    return caps  # the `agent` family is user-switched (PLUGIN.info): BuiltinPlugin.stamped marks them
+
 
 from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (declared last: the factory is above)
 
-PLUGIN = BuiltinPlugin(id="agent", title="Agents", requires=("agent_runtime",), info=agent_plugin_info, keywords="agent background autonomous long running monitor watch keep working",
-                       build=lambda deps: build_agent_capabilities(deps["agent_runtime"]))
+PLUGIN = BuiltinPlugin(
+    id="agent",
+    title="Agents",
+    requires=("agent_runtime",),
+    info=agent_plugin_info,
+    keywords="agent background autonomous long running monitor watch keep working",
+    build=lambda deps: build_agent_capabilities(deps["agent_runtime"]),
+)

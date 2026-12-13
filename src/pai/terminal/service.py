@@ -12,28 +12,30 @@ Frames, backend -> viewer                    {"type": "ready"} {"type": "output"
 Frames, backend -> device                    terminal.open / terminal.input / terminal.resize / terminal.close
 Frames, device -> backend                    terminal.output / terminal.exit
 """
+
 from __future__ import annotations
 
 import asyncio
+import builtins
 import secrets
 import time
 from collections import defaultdict, deque
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional
+from typing import Any
 
 from loguru import logger
 
 from pai.channels.tickets import TicketStore
-
 from pai.observability.tracer import get_tracer, lifecycle_trace_id
 
 MAX_SESSIONS_PER_DEVICE = 3
 IDLE_TIMEOUT_S = 15 * 60
 MAX_SESSION_S = 8 * 60 * 60
 MAX_INPUT_BYTES = 16 * 1024
-MAX_OUTPUT_QUEUE = 256                       # frames waiting for a slow viewer; past this the session is ended
-PASSWORD_FAILURES = 5                        # wrong passwords allowed per user ...
-PASSWORD_WINDOW_S = 300                      # ... in this many seconds
+MAX_OUTPUT_QUEUE = 256  # frames waiting for a slow viewer; past this the session is ended
+PASSWORD_FAILURES = 5  # wrong passwords allowed per user ...
+PASSWORD_WINDOW_S = 300  # ... in this many seconds
 SESSION_ID_PREFIX = "trm_"
 
 
@@ -52,27 +54,29 @@ class Session:
     last_input: float
     attached: bool = False
     closed: bool = False
-    queue: "asyncio.Queue[Dict[str, Any]]" = field(default_factory=lambda: asyncio.Queue(MAX_OUTPUT_QUEUE))
+    queue: asyncio.Queue[dict[str, Any]] = field(default_factory=lambda: asyncio.Queue(MAX_OUTPUT_QUEUE))
 
 
 Audit = Callable[..., None]
-SendToDevice = Callable[[str, Dict[str, Any]], Awaitable[Any]]
+SendToDevice = Callable[[str, dict[str, Any]], Awaitable[Any]]
 
 
 class TerminalService:
-    def __init__(self, *, send_to_device: SendToDevice, audit: Audit,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self, *, send_to_device: SendToDevice, audit: Audit, clock: Callable[[], float] = time.monotonic
+    ) -> None:
         self._send = send_to_device
         self._audit = audit
         self._clock = clock
-        self._sessions: Dict[str, Session] = {}
+        self._sessions: dict[str, Session] = {}
         self._tickets = TicketStore(ttl_s=60.0)
-        self._failures: Dict[str, Deque[float]] = defaultdict(deque)
-        self._sweeper: Optional[asyncio.Task] = None
+        self._failures: dict[str, deque[float]] = defaultdict(deque)
+        self._sweeper: asyncio.Task[None] | None = None
+        self._end_tasks: set[asyncio.Task[None]] = set()  # strong refs so a pending end() is not garbage collected
         # Tracing: one trace per session. Only SIZES and COUNTS of what flows are kept; nothing typed or printed is ever
         # stored or logged (see this package's README), so no span or counter carries content.
-        self._trace_at: Dict[str, float] = {}
-        self._stats: Dict[str, Dict[str, int]] = {}
+        self._trace_at: dict[str, float] = {}
+        self._stats: dict[str, dict[str, int]] = {}
 
     @staticmethod
     def _trace_id(session_id: str) -> str:
@@ -115,39 +119,48 @@ class TerminalService:
         self._failures.pop(user_id, None)
 
     # ------------------------------------------------------------------ create / attach
-    def create(self, user_id: str, device_id: str) -> Dict[str, Any]:
+    def create(self, user_id: str, device_id: str) -> dict[str, Any]:
         """The caller has checked: owner, switch on, device connected, password. Returns the session and its ticket."""
         if sum(1 for s in self._sessions.values() if s.device_id == device_id) >= MAX_SESSIONS_PER_DEVICE:
-            raise TerminalError(f"this device already has {MAX_SESSIONS_PER_DEVICE} terminals open; close one first", 409)
+            raise TerminalError(
+                f"this device already has {MAX_SESSIONS_PER_DEVICE} terminals open; close one first", 409
+            )
         sid = SESSION_ID_PREFIX + secrets.token_hex(8)
         now = self._clock()
         self._sessions[sid] = Session(id=sid, user_id=user_id, device_id=device_id, created=now, last_input=now)
         self._audit("opened", user_id=user_id, device_id=device_id, session_id=sid)
         self._trace_at[sid] = get_tracer().open_lifecycle(
-            self._trace_id(sid), "terminal.run", {"user_id": user_id, "device_id": device_id, "session_id": sid})
+            self._trace_id(sid), "terminal.run", {"user_id": user_id, "device_id": device_id, "session_id": sid}
+        )
         self._stats[sid] = {"input_batches": 0, "input_bytes": 0, "output_frames": 0, "output_bytes": 0}
         return {"session_id": sid, "ticket": self._tickets.issue(user_id, sid), "expires_in": 60}
 
-    def new_ticket(self, user_id: str, session_id: str) -> Dict[str, Any]:
+    def new_ticket(self, user_id: str, session_id: str) -> dict[str, Any]:
         s = self._owned(user_id, session_id)
         if s.attached:
             raise TerminalError("this terminal already has a viewer", 409)
         return {"session_id": s.id, "ticket": self._tickets.issue(user_id, s.id), "expires_in": 60}
 
-    def redeem(self, ticket: str, session_id: str) -> Optional[str]:
+    def redeem(self, ticket: str, session_id: str) -> str | None:
         return self._tickets.redeem(ticket, session_id)
 
     def _owned(self, user_id: str, session_id: str) -> Session:
         s = self._sessions.get(session_id)
-        if s is None or s.user_id != user_id:                 # someone else's session is "not found", never "forbidden"
+        if s is None or s.user_id != user_id:  # someone else's session is "not found", never "forbidden"
             raise TerminalError("terminal not found", 404)
         return s
 
-    def list(self, user_id: str, device_id: Optional[str] = None) -> List[Dict[str, Any]]:
-        return [{"session_id": s.id, "device_id": s.device_id, "attached": s.attached,
-                 "age_s": int(self._clock() - s.created)}
-                for s in self._sessions.values()
-                if s.user_id == user_id and (device_id is None or s.device_id == device_id)]
+    def list(self, user_id: str, device_id: str | None = None) -> builtins.list[dict[str, Any]]:
+        return [
+            {
+                "session_id": s.id,
+                "device_id": s.device_id,
+                "attached": s.attached,
+                "age_s": int(self._clock() - s.created),
+            }
+            for s in self._sessions.values()
+            if s.user_id == user_id and (device_id is None or s.device_id == device_id)
+        ]
 
     async def attach(self, user_id: str, session_id: str, cols: int, rows: int) -> Session:
         s = self._owned(user_id, session_id)
@@ -158,16 +171,23 @@ class TerminalService:
         with tracer.resume(self._trace_id(s.id)):
             async with tracer.span("terminal.attach", device_id=s.device_id, session_id=s.id) as span:
                 try:
-                    await self._send(s.device_id, {"type": "terminal.open", "session_id": s.id,
-                                                   "cols": _clamp(cols, 20, 500, 80), "rows": _clamp(rows, 5, 200, 24)})
+                    await self._send(
+                        s.device_id,
+                        {
+                            "type": "terminal.open",
+                            "session_id": s.id,
+                            "cols": _clamp(cols, 20, 500, 80),
+                            "rows": _clamp(rows, 5, 200, 24),
+                        },
+                    )
                 except Exception as exc:
                     span.set_error(f"{type(exc).__name__}: the device could not be reached")
                     await self.end(s.id, "the device could not be reached")
-                    raise TerminalError("the device is not reachable", 409)
+                    raise TerminalError("the device is not reachable", 409) from exc
         return s
 
     # ------------------------------------------------------------------ viewer -> device
-    async def viewer_frame(self, session_id: str, frame: Dict[str, Any]) -> None:
+    async def viewer_frame(self, session_id: str, frame: dict[str, Any]) -> None:
         s = self._sessions.get(session_id)
         if s is None or s.closed:
             return
@@ -184,22 +204,34 @@ class TerminalService:
             await self._to_device(s, {"type": "terminal.input", "session_id": s.id, "data": data})
         elif kind == "resize":
             cols, rows = frame.get("cols"), frame.get("rows")
-            if isinstance(cols, int) and isinstance(rows, int) and not isinstance(cols, bool) and not isinstance(rows, bool):
-                await self._to_device(s, {"type": "terminal.resize", "session_id": s.id,
-                                          "cols": _clamp(cols, 20, 500, 80), "rows": _clamp(rows, 5, 200, 24)})
+            if (
+                isinstance(cols, int)
+                and isinstance(rows, int)
+                and not isinstance(cols, bool)
+                and not isinstance(rows, bool)
+            ):
+                await self._to_device(
+                    s,
+                    {
+                        "type": "terminal.resize",
+                        "session_id": s.id,
+                        "cols": _clamp(cols, 20, 500, 80),
+                        "rows": _clamp(rows, 5, 200, 24),
+                    },
+                )
         elif kind == "close":
             await self.end(s.id, "closed by the viewer")
 
-    async def _to_device(self, s: Session, frame: Dict[str, Any]) -> None:
+    async def _to_device(self, s: Session, frame: dict[str, Any]) -> None:
         try:
             await self._send(s.device_id, frame)
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary: logged/reported, defined fallback
             await self.end(s.id, "the device went offline")
 
     # ------------------------------------------------------------------ device -> viewer
-    async def on_device_frame(self, device_id: str, frame: Dict[str, Any]) -> None:
+    async def on_device_frame(self, device_id: str, frame: dict[str, Any]) -> None:
         s = self._sessions.get(str(frame.get("session_id")))
-        if s is None or s.device_id != device_id or s.closed:      # a device can only speak for its own sessions
+        if s is None or s.device_id != device_id or s.closed:  # a device can only speak for its own sessions
             return
         kind = frame.get("type")
         if kind == "terminal.output":
@@ -212,27 +244,37 @@ class TerminalService:
                 self._push(s, {"type": "output", "data": data})
         elif kind == "terminal.ready":
             now = time.time()
-            get_tracer().record_span(self._trace_id(s.id), "terminal.ready", start=now, end=now,
-                                     attributes={"device_id": s.device_id,
-                                                 "since_open_ms": round((self._clock() - s.created) * 1000, 1)})
+            get_tracer().record_span(
+                self._trace_id(s.id),
+                "terminal.ready",
+                start=now,
+                end=now,
+                attributes={"device_id": s.device_id, "since_open_ms": round((self._clock() - s.created) * 1000, 1)},
+            )
             self._push(s, {"type": "ready"})
         elif kind == "terminal.exit":
             code = frame.get("code")
             reason = str(frame.get("reason") or "the shell ended")[:200]
-            await self.end(s.id, reason, code=code if isinstance(code, int) and not isinstance(code, bool) else None,
-                           tell_device=False)
+            await self.end(
+                s.id,
+                reason,
+                code=code if isinstance(code, int) and not isinstance(code, bool) else None,
+                tell_device=False,
+            )
 
-    def _push(self, s: Session, frame: Dict[str, Any]) -> None:
+    def _push(self, s: Session, frame: dict[str, Any]) -> None:
         try:
             s.queue.put_nowait(frame)
-        except asyncio.QueueFull:                       # a viewer that cannot keep up: end it rather than buffer without bound
-            asyncio.create_task(self.end(s.id, "closed: the viewer could not keep up"))
+        except asyncio.QueueFull:  # a viewer that cannot keep up: end it rather than buffer without bound
+            end_task = asyncio.create_task(self.end(s.id, "closed: the viewer could not keep up"))
+            self._end_tasks.add(end_task)
+            end_task.add_done_callback(self._end_tasks.discard)
 
-    async def next_frame(self, s: Session) -> Dict[str, Any]:
+    async def next_frame(self, s: Session) -> dict[str, Any]:
         return await s.queue.get()
 
     # ------------------------------------------------------------------ ending
-    async def end(self, session_id: str, reason: str, *, code: Optional[int] = None, tell_device: bool = True) -> None:
+    async def end(self, session_id: str, reason: str, *, code: int | None = None, tell_device: bool = True) -> None:
         s = self._sessions.pop(session_id, None)
         if s is None or s.closed:
             return
@@ -241,8 +283,8 @@ class TerminalService:
         if tell_device:
             try:
                 await self._send(s.device_id, {"type": "terminal.close", "session_id": s.id})
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - boundary: best effort, device may be gone
+                logger.debug("terminal.close frame to device {} failed: {}", s.device_id, exc)
         # The exit frame must reach a viewer even if its queue is full: make room.
         while True:
             try:
@@ -253,15 +295,31 @@ class TerminalService:
                     s.queue.get_nowait()
                 except asyncio.QueueEmpty:
                     break
-        self._audit("closed", user_id=s.user_id, device_id=s.device_id, session_id=s.id, reason=reason,
-                    seconds=int(self._clock() - s.created))
-        failed = reason.startswith(("the device could not", "the device went offline", "closed: the viewer could not keep up"))
+        self._audit(
+            "closed",
+            user_id=s.user_id,
+            device_id=s.device_id,
+            session_id=s.id,
+            reason=reason,
+            seconds=int(self._clock() - s.created),
+        )
+        failed = reason.startswith(
+            ("the device could not", "the device went offline", "closed: the viewer could not keep up")
+        )
+        stats = self._stats.pop(s.id, None) or {}
         get_tracer().close_lifecycle(
-            self._trace_id(s.id), "terminal.run", started_at=self._trace_at.pop(s.id, None),
+            self._trace_id(s.id),
+            "terminal.run",
+            started_at=self._trace_at.pop(s.id, None),
             status="failed" if failed else "cancelled" if "turned terminal access off" in reason else "completed",
             error=reason if failed else None,
-            attributes={"reason": reason, "exit_code": code, "seconds": int(self._clock() - s.created),
-                        **(self._stats.pop(s.id, None) or {})})
+            attributes={
+                "reason": reason,
+                "exit_code": code,
+                "seconds": int(self._clock() - s.created),
+                **stats,
+            },
+        )
 
     async def detach(self, session_id: str) -> None:
         """The viewer's WebSocket ended: a shell nobody watches is closed."""

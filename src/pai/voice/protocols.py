@@ -1,7 +1,9 @@
 """Provider contracts. Concrete providers live in pai/voice/providers/."""
+
 from __future__ import annotations
 
-from typing import AsyncIterator, Optional, Protocol, runtime_checkable
+from collections.abc import AsyncIterator
+from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
@@ -34,7 +36,7 @@ class STTProvider(Protocol):
     name: str
     supports_partials: bool
 
-    async def open(self, *, sample_rate: int, language: Optional[str]) -> STTStream: ...
+    async def open(self, *, sample_rate: int, language: str | None) -> STTStream: ...
 
     async def aclose(self) -> None: ...
 
@@ -42,10 +44,14 @@ class STTProvider(Protocol):
 @runtime_checkable
 class TTSProvider(Protocol):
     name: str
-    sample_rate: int          # rate of the PCM it yields (already resampled)
+    sample_rate: int  # rate of the PCM it yields (already resampled)
 
     def synthesize(
-        self, text: str, *, voice: Optional[str], language: Optional[str],
+        self,
+        text: str,
+        *,
+        voice: str | None,
+        language: str | None,
     ) -> AsyncIterator[bytes]:
         """Yield PCM16LE mono chunks (~20–200 ms each) as soon as they exist.
         Must stop promptly (closing the HTTP stream / killing the process) when the

@@ -1,11 +1,12 @@
+"""Task lifecycle: the table of allowed status transitions and the rules that apply them."""
+
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Optional
+from typing import ClassVar
 
 from loguru import logger
 
-from pai.tasks.models import Task, TaskStatus, TaskResult
+from pai.tasks.models import Task, TaskResult, TaskStatus
 
 
 class InvalidTaskTransition(Exception):
@@ -36,7 +37,7 @@ class TaskLifecycle:
     It only controls state and records execution information.
     """
 
-    _TRANSITIONS = {
+    _TRANSITIONS: ClassVar[dict[TaskStatus, set[TaskStatus]]] = {
         TaskStatus.CREATED: {
             TaskStatus.INITIALIZED,
             TaskStatus.CANCELLED,
@@ -47,7 +48,7 @@ class TaskLifecycle:
         },
         TaskStatus.QUEUED: {
             TaskStatus.RUNNING,
-            TaskStatus.PAUSED,          # held before it starts
+            TaskStatus.PAUSED,  # held before it starts
             TaskStatus.CANCELLED,
         },
         TaskStatus.RUNNING: {
@@ -58,8 +59,8 @@ class TaskLifecycle:
         },
         TaskStatus.PAUSED: {
             TaskStatus.RUNNING,
-            TaskStatus.QUEUED,          # resume of a pause taken while queued
-            TaskStatus.RETRYING,        # resume of a pause taken while waiting to retry
+            TaskStatus.QUEUED,  # resume of a pause taken while queued
+            TaskStatus.RETRYING,  # resume of a pause taken while waiting to retry
             TaskStatus.COMPLETED,
             TaskStatus.FAILED,
             TaskStatus.CANCELLED,
@@ -71,7 +72,7 @@ class TaskLifecycle:
         TaskStatus.RETRYING: {
             TaskStatus.QUEUED,
             TaskStatus.RUNNING,
-            TaskStatus.PAUSED,          # held while waiting to retry
+            TaskStatus.PAUSED,  # held while waiting to retry
             TaskStatus.FAILED,
             TaskStatus.CANCELLED,
         },
@@ -93,17 +94,13 @@ class TaskLifecycle:
         task: Task,
         target: TaskStatus,
         *,
-        error: Optional[str] = None,
-        result: Optional[TaskResult] = None,
+        error: str | None = None,
+        result: TaskResult | None = None,
     ) -> Task:
         current = task.status
 
         if not cls.can_transition(current, target):
-            raise InvalidTaskTransition(
-                f"Invalid task transition: "
-                f"{current.value} -> {target.value} "
-                f"(task={task.id})"
-            )
+            raise InvalidTaskTransition(f"Invalid task transition: {current.value} -> {target.value} (task={task.id})")
 
         if target == TaskStatus.INITIALIZED:
             task.mark_initialized()
@@ -122,7 +119,7 @@ class TaskLifecycle:
                 error or "Task execution failed",
                 result,
             )
-        elif target == TaskStatus.PAUSED:             
+        elif target == TaskStatus.PAUSED:
             task.mark_paused()
 
         elif target == TaskStatus.CANCELLED:
@@ -132,9 +129,7 @@ class TaskLifecycle:
             task.mark_retrying()
 
         else:
-            raise InvalidTaskTransition(
-                f"Unsupported transition target: {target}"
-            )
+            raise InvalidTaskTransition(f"Unsupported transition target: {target}")
 
         logger.debug(
             "Task {} transitioned: {} -> {}",
@@ -150,15 +145,12 @@ class TaskLifecycle:
         cls,
         task: Task,
         *,
-        capability: Optional[str] = None,
-        device_id: Optional[str] = None,
-        executor_id: Optional[str] = None,
+        capability: str | None = None,
+        device_id: str | None = None,
+        executor_id: str | None = None,
     ) -> Task:
         if task.status != TaskStatus.CREATED:
-            raise InvalidTaskTransition(
-                f"Task {task.id} cannot be initialized "
-                f"from state {task.status.value}"
-            )
+            raise InvalidTaskTransition(f"Task {task.id} cannot be initialized from state {task.status.value}")
 
         task.mark_initialized(
             capability=capability,
@@ -184,10 +176,7 @@ class TaskLifecycle:
         ``started_at`` or count as another retry.
         """
         if task.status != TaskStatus.PAUSED:
-            raise InvalidTaskTransition(
-                f"Task {task.id} cannot be resumed "
-                f"from state {task.status.value}"
-            )
+            raise InvalidTaskTransition(f"Task {task.id} cannot be resumed from state {task.status.value}")
         target = task.paused_from or TaskStatus.RUNNING
         if not cls.can_transition(TaskStatus.PAUSED, target):
             raise InvalidTaskTransition(f"Task {task.id} cannot be resumed to {target.value}")
@@ -199,7 +188,7 @@ class TaskLifecycle:
     def complete(
         cls,
         task: Task,
-        result: Optional[TaskResult] = None,
+        result: TaskResult | None = None,
     ) -> Task:
         return cls.transition(
             task,
@@ -212,7 +201,7 @@ class TaskLifecycle:
         cls,
         task: Task,
         error: str,
-        result: Optional[TaskResult] = None,
+        result: TaskResult | None = None,
     ) -> Task:
         return cls.transition(
             task,
@@ -225,7 +214,7 @@ class TaskLifecycle:
     def cancel(
         cls,
         task: Task,
-        reason: Optional[str] = None,
+        reason: str | None = None,
     ) -> Task:
         if task.terminal:
             return task
@@ -239,18 +228,14 @@ class TaskLifecycle:
     @classmethod
     def retry(cls, task: Task) -> Task:
         if not task.can_retry:
-            raise InvalidTaskTransition(
-                f"Task {task.id} cannot be retried"
-            )
+            raise InvalidTaskTransition(f"Task {task.id} cannot be retried")
 
         return cls.transition(task, TaskStatus.RETRYING)
 
     @classmethod
     def reset(cls, task: Task) -> Task:
         if task.status not in {TaskStatus.FAILED, TaskStatus.CANCELLED}:
-            raise InvalidTaskTransition(
-                f"Task {task.id} cannot be reset from state {task.status.value}"
-            )
+            raise InvalidTaskTransition(f"Task {task.id} cannot be reset from state {task.status.value}")
 
         task.reset()
         return task
@@ -259,5 +244,5 @@ class TaskLifecycle:
     def pause(cls, task: Task) -> Task:
         came_from = task.status
         cls.transition(task, TaskStatus.PAUSED)
-        task.paused_from = came_from          # so resume goes back to the right place
+        task.paused_from = came_from  # so resume goes back to the right place
         return task

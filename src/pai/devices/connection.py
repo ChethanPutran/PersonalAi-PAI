@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from enum import Enum, StrEnum
-from typing import Any, Dict, Optional
+from enum import StrEnum
+from types import TracebackType
+from typing import Any, ClassVar
 
 import httpx
 from loguru import logger
@@ -30,7 +31,7 @@ class DeviceConnection(ABC):
     def __init__(
         self,
         device_id: str,
-        config: Optional[Dict[str, Any]] = None,
+        config: dict[str, Any] | None = None,
     ) -> None:
         self.device_id = device_id
         self.config = config or {}
@@ -58,8 +59,8 @@ class DeviceConnection(ABC):
     @abstractmethod
     async def send(
         self,
-        payload: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
         """
         Send a message to the device.
 
@@ -73,7 +74,7 @@ class DeviceConnection(ABC):
         try:
             await self.send({"type": "ping"})
             return True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a failed ping only means 'not alive'
             logger.debug(
                 "Device ping failed for {}: {}",
                 self.device_id,
@@ -81,15 +82,15 @@ class DeviceConnection(ABC):
             )
             return False
 
-    async def __aenter__(self) -> "DeviceConnection":
+    async def __aenter__(self) -> DeviceConnection:
         await self.connect()
         return self
 
     async def __aexit__(
         self,
-        exc_type,
-        exc_value,
-        traceback,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
     ) -> None:
         await self.disconnect()
 
@@ -110,12 +111,10 @@ class LocalDeviceConnection(DeviceConnection):
 
     async def send(
         self,
-        payload: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
         if not self.connected:
-            raise RuntimeError(
-                f"Device {self.device_id} is not connected"
-            )
+            raise RuntimeError(f"Device {self.device_id} is not connected")
 
         if payload.get("type") == "ping":
             return {
@@ -146,20 +145,15 @@ class HTTPDeviceConnection(DeviceConnection):
 
     async def send(
         self,
-        payload: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
         if not self.connected:
-            raise RuntimeError(
-                f"Device {self.device_id} is not connected"
-            )
+            raise RuntimeError(f"Device {self.device_id} is not connected")
 
         url = self.config.get("url")
 
         if not url:
-            raise RuntimeError(
-                f"No HTTP endpoint configured for "
-                f"device {self.device_id}"
-            )
+            raise RuntimeError(f"No HTTP endpoint configured for device {self.device_id}")
 
         async with httpx.AsyncClient() as client:
             response = await client.post(
@@ -171,13 +165,14 @@ class HTTPDeviceConnection(DeviceConnection):
             response.raise_for_status()
 
             return response.json()
-        
+
+
 class DeviceConnectionFactory:
     """Create connections from a connection type."""
 
-    _registry: Dict[str, type[DeviceConnection]] = {
+    _registry: ClassVar[dict[str, type[DeviceConnection]]] = {
         "local": LocalDeviceConnection,
-         "http": HTTPDeviceConnection,
+        "http": HTTPDeviceConnection,
     }
 
     @classmethod
@@ -193,14 +188,12 @@ class DeviceConnectionFactory:
         cls,
         connection_type: str,
         device_id: str,
-        config: Optional[Dict[str, Any]] = None,
+        config: dict[str, Any] | None = None,
     ) -> DeviceConnection:
         connection_class = cls._registry.get(connection_type)
 
         if connection_class is None:
-            raise ValueError(
-                f"Unknown connection type: {connection_type}"
-            )
+            raise ValueError(f"Unknown connection type: {connection_type}")
 
         return connection_class(
             device_id=device_id,
