@@ -58,6 +58,7 @@ Token not checked against the DB (deleted or demoted-to-nothing users keep a val
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial audit document | Design documentation pass |
+| 2026-12-13 | 1.1 | `GET /account/devices` now returns `AccountDevicesOut` (a Pydantic model, same keys as before) and each device carries `status` (`DeviceStatus`: online, offline, connecting, error, unknown) next to the boolean `connected`; additive, no key removed. Test: `tests/server/test_account_and_remote_access_api.py` (the status follows the device manager through register and 5 minutes of silence) | Home / Devices UI needs the real state (PAI-FE-008) |
 
 ## Deep audit 2026-12-11
 

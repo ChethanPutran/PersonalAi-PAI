@@ -235,39 +235,73 @@ async def my_usage(
 # ============================================================
 
 
+class AccountDeviceOut(BaseModel):
+    """One of the caller's devices: identity, live state and the owner's remote-access switches."""
+
+    id: str
+    name: str
+    platform: str
+    device_type: str
+    architecture: str
+    os_version: str | None = None
+    app_version: str | None = None
+    platform_version: str | None = None
+    runtime_version: str | None = None
+    hostname: str | None = None
+    registered_at: str | None = None
+    capability_count: int
+    status: DeviceStatus = Field(
+        description="What the device manager holds: online, offline, connecting, error or unknown."
+    )
+    connected: bool = Field(description="A live socket, or recent heartbeats for a device that has none (a browser).")
+    last_seen: str | None = None
+    allow_remote_install: bool
+    allow_remote_invoke: bool
+    allow_log_streaming: bool
+    allow_terminal: bool
+    allow_resource_reporting: bool
+
+
+class AccountDevicesOut(BaseModel):
+    """The caller's devices, connected ones first."""
+
+    devices: list[AccountDeviceOut]
+
+
 @router.get("/devices")
 async def my_devices(
     context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user)
-) -> dict[str, Any]:
+) -> AccountDevicesOut:
     dm = context.orchestrator.device_manager
-    out: list[dict[str, Any]] = []
+    out: list[AccountDeviceOut] = []
     for d in await dm.list_devices(user_id):
         out.append(
-            {
-                "id": d.id,
-                "name": d.name,
-                "platform": str(getattr(d.platform, "value", d.platform)),
-                "device_type": str(getattr(d.device_type, "value", d.device_type)),
-                "architecture": str(getattr(d.architecture, "value", d.architecture)),
-                "os_version": d.os_version,
-                "app_version": d.app_version,
-                "platform_version": d.platform_version,
-                "runtime_version": d.runtime_version,
-                "hostname": d.hostname,
-                "registered_at": d.registered_at.isoformat() if d.registered_at else None,
-                "capability_count": len(d.capabilities or []),
+            AccountDeviceOut(
+                id=d.id,
+                name=d.name,
+                platform=str(getattr(d.platform, "value", d.platform)),
+                device_type=str(getattr(d.device_type, "value", d.device_type)),
+                architecture=str(getattr(d.architecture, "value", d.architecture)),
+                os_version=d.os_version,
+                app_version=d.app_version,
+                platform_version=d.platform_version,
+                runtime_version=d.runtime_version,
+                hostname=d.hostname,
+                registered_at=d.registered_at.isoformat() if d.registered_at else None,
+                capability_count=len(d.capabilities or []),
+                status=d.status,
                 # Live socket, or (a browser has none) heartbeats recent enough that the manager still says online.
-                "connected": bool(await dm.is_connected(d.id)) or d.status == DeviceStatus.ONLINE,
-                "last_seen": d.last_seen.isoformat() if d.last_seen else None,
-                "allow_remote_install": bool(d.allow_remote_install),
-                "allow_remote_invoke": bool(d.allow_remote_invoke),
-                "allow_log_streaming": bool(d.allow_log_streaming),
-                "allow_terminal": bool(d.allow_terminal),
-                "allow_resource_reporting": bool(d.allow_resource_reporting),
-            }
+                connected=bool(await dm.is_connected(d.id)) or d.status == DeviceStatus.ONLINE,
+                last_seen=d.last_seen.isoformat() if d.last_seen else None,
+                allow_remote_install=bool(d.allow_remote_install),
+                allow_remote_invoke=bool(d.allow_remote_invoke),
+                allow_log_streaming=bool(d.allow_log_streaming),
+                allow_terminal=bool(d.allow_terminal),
+                allow_resource_reporting=bool(d.allow_resource_reporting),
+            )
         )
-    out.sort(key=lambda x: (not x["connected"], x["name"].lower()))
-    return {"devices": out}
+    out.sort(key=lambda x: (not x.connected, x.name.lower()))
+    return AccountDevicesOut(devices=out)
 
 
 # ============================================================

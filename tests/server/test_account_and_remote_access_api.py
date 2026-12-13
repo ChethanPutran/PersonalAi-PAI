@@ -227,9 +227,16 @@ def test_a_device_that_is_not_connected_does_not_stay_online(world):
     fresh = client.post("/api/v1/devices/register", json={"device": DEVICE}, headers=alice).json()["device_id"]
     assert status_of(fresh) == "online"  # just registered: its heartbeat is recent
 
+    def account_status(device_id):
+        listed = client.get("/api/v1/account/devices", headers=alice).json()["devices"]
+        return next(d["status"] for d in listed if d["id"] == device_id)
+
+    assert account_status(fresh) == "online"  # the same state the device manager holds, as the enum's wire value
+
     device = client.portal.call(dm.registry.get, fresh)
     device.last_seen = datetime.now(UTC) - timedelta(minutes=5)  # silent for 5 minutes, no socket
     assert status_of(fresh) == "offline"
+    assert account_status(fresh) == "offline"
     assert client.get("/api/v1/account/devices", headers=alice).json()["devices"]  # still listed, just offline
 
 
