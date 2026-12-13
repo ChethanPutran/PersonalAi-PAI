@@ -174,6 +174,13 @@ Source: a proposed "typed dataflow and artifact management" rewrite. We keep `$r
 - [ ] Export the presence and resource history (CSV or JSON, owner or admin).
 - [ ] Look at the admin Devices "Routing: resource scorer" card with real decisions (`orchestration.resource_routing: shadow`); it was restyled against mocked data only. Tune the green/amber cutoffs of its figure tiles (`kpis` tones in `static/js/shadow_routing.js`: agreement 80% and 50%, 25% missing data) once real figures exist.
 
+## Resource ordering (follow-ups of PAI-ORCH-026, `design_docs/01_orchestration/dag_planner/resource_locking.md`)
+Built: steps of ONE plan that touch the same file are ordered behind `orchestration.resource_locks` (off). These four are known gaps, not needed for it to work; each leaves the ordering incomplete, never wrong.
+- [ ] **Locking across requests.** Two requests of one user (a chat request and a schedule, say) can still race on one file. Needs a per-user, per-device lock table that outlives a run, plus deadlock handling and a rule for who waits. Build only if the race is seen in practice.
+- [ ] **Paths known only at run time.** A path that comes from a `$ref` (for example an entry of a `files.list`) has no key at plan time; only its `$ref` edge orders it. Cheap first step: treat two writers that take paths from the same listing as conflicting.
+- [ ] **Aliases and case.** Paths are compared as text: a symlink, bind mount, `~` or relative path can name a file the server treats as different, and `/Data/A` vs `/data/a` are not folded on Windows or default macOS. The device's folder rules stay the real boundary, so this affects ordering only. Needs the device to report a resolved path (or a per-platform case rule).
+- [ ] **Non-file resources.** Only `kind: path` exists. Notes, documents and schedules can race too; each needs its own declaration and key (`resources[].kind` is there so one can be added without a new mechanism).
+
 ## Context budget, prompt shrinking, rolling summary (follow-ups of PAI-LLM-009, PAI-MEM-007, PAI-MEM-008)
 - [ ] Device reconnects: device `f18f743e…` reconnected twice within a few milliseconds (the log line "socket closed during setup (replaced by a newer connection)" is the symptom; ISS-0211 only quieted it). Check the `pai-device` reconnect backoff if it keeps repeating.
 - [ ] Agent loop: it still trims history by characters (`HISTORY_CHAR_BUDGET`). Give it the token-based shrink (step 4 of PAI-MEM-007); it could reuse the summarizer later.
