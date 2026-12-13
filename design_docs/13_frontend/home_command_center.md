@@ -101,12 +101,15 @@ Home sections list only what the services return; a device pill shows the real s
 Goldens were not regenerated (the shell tests build their own destination lists, so no committed image shows a renamed label).
 The landing page was rewritten in T11; the web chat page gets the starter goals, saved prompts and blanks in T15 (PR #343), with device-plugin goals left to the app because the web page cannot tell what a device has.
 
+**Phone navigation (follow-up to T3, 2026-12-14).** Nine tabs in a phone's bottom bar were cluttered (a Material bar holds 3 to 5). `PaiTab.phonePrimary` marks the daily tabs (Home, Assistant, Activity, Devices); `PaiShell` shows those plus a **More** item whose sheet lists the rest (Agents, Notes, Capabilities, Automations, Settings), reports the tab's real index (so `PaiApp` is unchanged) and keeps More highlighted while a tab from it is open. Wide screens keep the full rail. Tests: `test/ui/more_menu_test.dart`. Decision D2 also wanted Agents INSIDE Automations; that fold is not built (Agents is its own entry in More; ISS-0288).
+
 **Reconciliation (T14).** Tasks T1 to T11, T13a, T13b, T13c and T15 are built; T12 was dropped by decision (D4, keep the existing theme); T14 is this record. Total 16 = 15 built + 1 dropped, none blocked. Reused as they were: `HudPanel`, `StatusChip`, `DeviceTile`, `ChatService`, the task SSE feed, `GET /plans/{id}/timeline`, `/account/plugins`, the schedule service. Extended: `Task` (request/step/stage), `DeviceInfo` (state), `GET /account/devices` (status), the task JSON (`step_id`, `stage`), `PaiTab`, the Plugins screen (outcome groups), `chat.html`, `home.html`. New: `HomeOverview`, `ChatHandoff`, `DeviceState`, `RequestTimeline`, `PluginAvailability`, the starter goals, `/saved-prompts`, `PromptTemplate`, `GET /devices/{id}/resources/latest`. What is left is in ISSUES (ISS-0279 to ISS-0283).
 
 ## 11. Change History
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-14 | 1.1 | Phone bottom bar: four tabs plus a More sheet |
 | 2026-12-13 | 1.0 | T13c: saved prompts with fill-in blanks |
 | 2026-12-13 | 0.9 | T13b: saved prompts (app) |
 | 2026-12-13 | 0.8 | T11 landing copy, T13a starter gallery |

@@ -4,10 +4,19 @@ import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 
 class PaiDestination {
-  const PaiDestination({required this.icon, required this.selectedIcon, required this.label});
+  const PaiDestination({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    this.primaryOnPhone = true,
+  });
   final IconData icon;
   final IconData selectedIcon;
   final String label;
+
+  /// Whether the phone's bottom bar shows this destination itself. The others sit behind a "More" item, so the bar
+  /// keeps the 3 to 5 entries a Material navigation bar is meant for. The wide-screen rail always lists everything.
+  final bool primaryOnPhone;
 }
 
 /// Wordmark: a tiny reactor glyph + "PAI" in the display font.
@@ -47,7 +56,8 @@ class PaiBrandMark extends StatelessWidget {
 }
 
 /// App frame: HUD backdrop + adaptive navigation.
-///  * width < 720   : top bar + bottom NavigationBar
+///  * width < 720   : bottom NavigationBar with the [PaiDestination.primaryOnPhone] destinations and, when there are
+///                    others, a "More" item that opens a sheet listing them
 ///  * width >= 720  : NavigationRail (brand on top, sign-out at the bottom) + content
 ///  * width >= 1100 : the rail is extended (labels beside the icons)
 ///  * content never grows past [PaiBreakpoints.contentMaxWidth]; it is centred on larger windows
@@ -77,6 +87,12 @@ class PaiShell extends StatelessWidget {
     // actions), so the shell adds only navigation. Sign-out lives in the rail on wide screens
     // and on the Settings tab on phones.
     if (!wide) {
+      // Indices into [destinations] of what the bar shows, and of what More holds.
+      final primary = [for (var i = 0; i < destinations.length; i++) if (destinations[i].primaryOnPhone) i];
+      final more = [for (var i = 0; i < destinations.length; i++) if (!destinations[i].primaryOnPhone) i];
+      final hasMore = more.isNotEmpty;
+      // On a tab that lives in More, the More item is the highlighted one.
+      final selected = primary.contains(index) ? primary.indexOf(index) : (hasMore ? primary.length : 0);
       return HudBackground(
         animate: animateBackground,
         child: HudBackdropScope(
@@ -88,12 +104,29 @@ class PaiShell extends StatelessWidget {
                 border: Border(top: BorderSide(color: PaiColors.border)),
               ),
               child: NavigationBar(
-                selectedIndex: index,
-                onDestinationSelected: onSelect,
+                selectedIndex: selected,
+                onDestinationSelected: (i) {
+                  if (i < primary.length) {
+                    onSelect(primary[i]);
+                  } else {
+                    _openMore(context, more);
+                  }
+                },
                 labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
                 destinations: [
-                  for (final d in destinations)
-                    NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selectedIcon), label: d.label),
+                  for (final i in primary)
+                    NavigationDestination(
+                      icon: Icon(destinations[i].icon),
+                      selectedIcon: Icon(destinations[i].selectedIcon),
+                      label: destinations[i].label,
+                    ),
+                  if (hasMore)
+                    const NavigationDestination(
+                      key: Key('nav-more'),
+                      icon: Icon(Icons.apps_outlined),
+                      selectedIcon: Icon(Icons.apps),
+                      label: 'More',
+                    ),
                 ],
               ),
             ),
@@ -160,6 +193,33 @@ class PaiShell extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// The sheet behind the phone bar's "More" item: every destination the bar does not show, current one marked.
+  Future<void> _openMore(BuildContext context, List<int> more) {
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          key: const Key('more-sheet'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final i in more)
+              ListTile(
+                key: Key('more-${destinations[i].label}'),
+                leading: Icon(i == index ? destinations[i].selectedIcon : destinations[i].icon),
+                title: Text(destinations[i].label),
+                selected: i == index,
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  onSelect(i);
+                },
+              ),
+          ],
         ),
       ),
     );

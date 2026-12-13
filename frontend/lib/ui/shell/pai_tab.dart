@@ -9,26 +9,28 @@ import 'pai_shell.dart';
 /// type), so a tab is added, moved or renamed here and nowhere else. [test] stays last: it only exists in debug
 /// builds, so every other tab keeps the same index in release and debug.
 enum PaiTab {
-  home('Home', Icons.home_outlined, Icons.home),
-  chat('Assistant', Icons.forum_outlined, Icons.forum),
-  tasks('Activity', Icons.checklist_rtl_outlined, Icons.checklist_rtl),
+  home('Home', Icons.home_outlined, Icons.home, phonePrimary: true),
+  chat('Assistant', Icons.forum_outlined, Icons.forum, phonePrimary: true),
+  tasks('Activity', Icons.checklist_rtl_outlined, Icons.checklist_rtl, phonePrimary: true),
   agents('Agents', Icons.smart_toy_outlined, Icons.smart_toy),
   notes('Notes', Icons.sticky_note_2_outlined, Icons.sticky_note_2),
-  devices('Devices', Icons.devices_other_outlined, Icons.devices_other),
+  devices('Devices', Icons.devices_other_outlined, Icons.devices_other, phonePrimary: true),
   plugins('Capabilities', Icons.extension_outlined, Icons.extension),
   reminders('Automations', Icons.alarm_outlined, Icons.alarm),
   profile('Settings', Icons.person_outline, Icons.person),
   test('Test', Icons.bug_report_outlined, Icons.bug_report);
 
-  const PaiTab(this.label, this.icon, this.selectedIcon);
+  /// [phonePrimary] tabs get their own slot in the phone's bottom bar; the others are listed under its "More" item.
+  const PaiTab(this.label, this.icon, this.selectedIcon, {this.phonePrimary = false});
 
   /// Text under the icon in the navigation bar and rail.
   final String label;
   final IconData icon;
   final IconData selectedIcon;
+  final bool phonePrimary;
 
   /// The navigation entry for this tab.
-  PaiDestination get destination => PaiDestination(icon: icon, selectedIcon: selectedIcon, label: label);
+  PaiDestination get destination => PaiDestination(icon: icon, selectedIcon: selectedIcon, label: label, primaryOnPhone: phonePrimary);
 
   /// The tabs this build shows, in order; the debug-only [test] tab is left out of release builds.
   static List<PaiTab> get visible => [
