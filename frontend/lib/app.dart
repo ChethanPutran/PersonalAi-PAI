@@ -60,6 +60,7 @@ import 'chat/chat_service.dart';
 import 'chat/chat_handoff.dart';
 import 'home/home_overview.dart';
 import 'home/plugin_availability.dart';
+import 'home/saved_prompts_controller.dart';
 
 import 'plugins/permission_reporter.dart';
 import 'plugins/plugin_manager.dart';
@@ -179,6 +180,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
 
   /// What Home lists besides its input; built once the services exist and dropped on sign-out.
   HomeOverview? _homeOverview;
+  SavedPromptsController? _savedPrompts;
 
   int page = 0;
 
@@ -1257,6 +1259,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     _testTaskRunner = null;
     _homeOverview?.dispose();
     _homeOverview = null;
+    _savedPrompts?.dispose();
+    _savedPrompts = null;
     _pluginManager = null;
     _dispatcher = null;
     _chatService = null;
@@ -1348,6 +1352,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     _settingsService.removeListener(_onSettingsChanged);
     _handoff.dispose();
     _homeOverview?.dispose();
+    _savedPrompts?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _overlay?.stop();
     _stopDocumentIndexing();
@@ -1492,6 +1497,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         onOpenSchedules: () => setState(() => page = PaiTab.reminders.index),
         availability: PluginAvailability(builtin: _builtinPlugins, manager: _pluginManager),
         onOpenCapabilities: () => setState(() => page = PaiTab.plugins.index),
+        savedPrompts: _savedPrompts ??= SavedPromptsController(api: api)..load(),
       ),
       PaiTab.chat: ChatScreen(
         service: _chatService!,
