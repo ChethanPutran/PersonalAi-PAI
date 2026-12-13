@@ -6,6 +6,7 @@ import 'package:pai_mobile/plugins/models/permission_consent_handler.dart';
 
 import '../core/api/api_client.dart';
 import '../core/app_version.dart';
+import 'device_capabilities.dart';
 import 'models/catalog_response.dart';
 import 'models/plugin_update.dart';
 import 'models/plugin_capability.dart';
@@ -224,6 +225,32 @@ class PluginManager extends ChangeNotifier {
   /// version): what the plugin can do on this device right now.
   List<String>? installedCapabilities(String pluginId) =>
       service.registry.byId(pluginId)?.capabilities.map((c) => c.id).toList(growable: false);
+
+  /// What the plugins installed on [targetDeviceId] can do, one entry per plugin, sorted by name.
+  ///
+  /// For another device this first reads its plugin list from the backend (`GET /plugins/device/{id}/installed`), the
+  /// same source the Capabilities tab uses; the device record's own capability list is a different thing and is not
+  /// where plugin capabilities come from.
+  Future<List<DevicePluginCapabilities>> capabilitiesOnDevice(String targetDeviceId) async {
+    if (targetDeviceId != deviceId) await refreshDevicePlugins(targetDeviceId);
+    final ids = targetDeviceId == deviceId
+        ? _localInstalledIds.toList()
+        : [
+            for (final e in (_devicePluginStates[targetDeviceId] ?? const <String, DevicePluginState>{}).entries)
+              if (e.value.installed) e.key,
+          ];
+    final out = [
+      for (final id in ids)
+        DevicePluginCapabilities(
+          pluginId: id,
+          name: _plugins[id]?.name ?? id,
+          enabled: isEnabledOnDevice(id, targetDeviceId),
+          capabilities: (targetDeviceId == deviceId ? installedCapabilities(id) : null) ?? _plugins[id]?.capabilities ?? const [],
+        ),
+    ];
+    out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return out;
+  }
 
   /// Version installed on this device, or null.
   String? installedVersion(String pluginId) => _localVersions[pluginId];

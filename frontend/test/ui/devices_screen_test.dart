@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pai_mobile/device/repositories/device_repository.dart';
 import 'package:pai_mobile/home/home_overview.dart';
 import 'package:pai_mobile/models/device.dart';
+import 'package:pai_mobile/plugins/device_capabilities.dart';
 import 'package:pai_mobile/tasks/task.dart';
 import 'package:pai_mobile/ui/devices/devices_screen.dart';
 
@@ -20,7 +23,12 @@ class _Devices extends DeviceRepository {
 void main() {
   setUpAll(loadPaiFonts);
 
-  Future<List<String>> open(WidgetTester t, List<DeviceInfo> devices, {List<Task> tasks = const []}) async {
+  Future<List<String>> open(
+    WidgetTester t,
+    List<DeviceInfo> devices, {
+    List<Task> tasks = const [],
+    DeviceCapabilitiesLoader? loadCapabilities,
+  }) async {
     final calls = <String>[];
     final overview = HomeOverview(
       loadTasks: () async => tasks,
@@ -32,7 +40,12 @@ void main() {
     await overview.refresh();
     await pumpHud(
       t,
-      DevicesScreen(repository: _Devices(devices), overview: overview, onManage: () => calls.add('manage')),
+      DevicesScreen(
+        repository: _Devices(devices),
+        overview: overview,
+        onManage: () => calls.add('manage'),
+        loadCapabilities: loadCapabilities,
+      ),
     );
     return calls;
   }
@@ -89,5 +102,78 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const Key('device-no-capabilities')), findsOneWidget);
     expect(find.byKey(const Key('device-no-tasks')), findsOneWidget);
+  });
+
+  group('plugin capabilities on the detail page', () {
+    Future<void> openDetail(WidgetTester t, DeviceCapabilitiesLoader loader) async {
+      await open(t, [device('phone', 'Phone', 'android')], loadCapabilities: loader);
+      await t.tap(find.byKey(const Key('device-card-phone')));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('lists every installed plugin with its capability ids, and marks a disabled one OFF', (t) async {
+      String? asked;
+      await openDetail(t, (id) async {
+        asked = id;
+        return const [
+          DevicePluginCapabilities(
+            pluginId: 'contacts',
+            name: 'Contacts',
+            enabled: true,
+            capabilities: ['contacts.search', 'contacts.get'],
+          ),
+          DevicePluginCapabilities(
+            pluginId: 'camera',
+            name: 'Camera',
+            enabled: false,
+            capabilities: ['camera.capture'],
+          ),
+        ];
+      });
+      expect(asked, 'phone');
+      expect(find.text('Contacts'), findsOneWidget);
+      expect(find.text('contacts.search'), findsOneWidget);
+      expect(find.text('contacts.get'), findsOneWidget);
+      expect(find.text('camera.capture'), findsOneWidget);
+      expect(find.byKey(const Key('device-plugin-off-camera')), findsOneWidget);
+      expect(find.byKey(const Key('device-plugin-off-contacts')), findsNothing);
+      expect(find.byKey(const Key('device-no-capabilities')), findsNothing);
+    });
+
+    testWidgets('no plugins installed says so and points to Capabilities', (t) async {
+      await openDetail(t, (_) async => const []);
+      expect(find.byKey(const Key('device-no-capabilities')), findsOneWidget);
+      expect(find.textContaining('No plugins are installed'), findsOneWidget);
+    });
+
+    testWidgets('shows a loading line while the plugins are being read', (t) async {
+      final never = Completer<List<DevicePluginCapabilities>>();
+      await open(t, [device('phone', 'Phone', 'android')], loadCapabilities: (_) => never.future);
+      await t.tap(find.byKey(const Key('device-card-phone')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('device-capabilities-loading')), findsOneWidget);
+    });
+
+    testWidgets('a failed read says so and Retry asks again', (t) async {
+      var calls = 0;
+      await openDetail(t, (_) async {
+        calls++;
+        if (calls == 1) throw StateError('offline');
+        return const [
+          DevicePluginCapabilities(pluginId: 'notes', name: 'Notes', enabled: true, capabilities: ['notes.create']),
+        ];
+      });
+      expect(find.byKey(const Key('device-capabilities-error')), findsOneWidget);
+      await t.tap(find.text('Retry'));
+      await t.pumpAndSettle();
+      expect(calls, 2);
+      expect(find.text('notes.create'), findsOneWidget);
+    });
+
+    testWidgets('the device card no longer claims a count taken from the empty device record', (t) async {
+      await open(t, [device('phone', 'Phone', 'android')]);
+      expect(find.textContaining('capabilities'), findsNothing);
+    });
   });
 }

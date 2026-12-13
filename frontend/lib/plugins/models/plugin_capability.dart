@@ -36,7 +36,8 @@ class PluginCapability {
     final rawParameters = json['parameters'];
 
     return PluginCapability(
-      id: json['id']?.toString() ?? '',
+      // A device record's own capabilities (DeviceCapability on the server) call it `name`.
+      id: json['id']?.toString() ?? json['name']?.toString() ?? '',
       description: json['description']?.toString() ?? '',
       requireConfirmation: json['requireConfirmation'] == true || json['require_confirmation'] == true,
       confirmationReason: json['confirmationReason']?.toString() ?? json['confirmation_reason']?.toString(),
