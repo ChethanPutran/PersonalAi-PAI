@@ -372,3 +372,62 @@ deliberately left out, each with why and what would be needed. Nothing here is a
 - [ ] The planner's `chat.ask` question can leak an internal capability id to the user (seen live: "What path should I use for files.delete? ..."). Tighten the `chat.ask` rule in the planning prompt (new version) and add a live assertion.
 - [ ] The device outbox skips a result larger than 256 KiB (`pai_device/outbox.py`), so a big result lost on a dropped connection is not resent. Either spill it to a file and send a reference, or accept and document the limit in the capability docs.
 - [ ] A `result_ack`-less (older) backend leaves every result in the device outbox until the 24 h limit and resends them on each reconnect (bounded at 50). Harmless; version the frame or skip the outbox when the `connected` frame does not announce acknowledgements.
+
+## Remaining work from the row-by-row audit of `problems.md` (2026-12-13)
+
+Every row of `problems.md` was checked against the CODE and tests by four read-only passes (goals/DAG/lifecycle, device/server, resources/security/UX, scenarios/principles). Rows not listed here are COVERED. Several rows rest on targeted greps, not a full trace: check the code before you build. Already tracked elsewhere in this file: resource-lock follow-ups, restart reconciler, auto-resume device check (see their sections). Order inside a group is rough priority.
+
+### A. Goal change during execution (the largest gap: sections 1, 5; scenarios 3, 13, 14; item 6 only did whole-plan cancel/resume)
+- [ ] Goal entity and immutable versions (today `goal_id` = request id, no version, no change record; scenario 3 PARTIAL).
+- [ ] Goal interpreter: classify a new message against the active goal as new / modify / clarify / cancel (`fast_route.py` and `pending_question.py` exist, no classifier against the active goal).
+- [ ] Goal-diff and plan reconciliation: map the old DAG onto the new goal (keep / cancel / invalidate / reassign / regenerate); change of output format, one step, device, priority.
+- [ ] Execution impact analysis with interruptibility classes: stop now, stop at a checkpoint, cannot interrupt, already irreversible (today: hard cancel, `sideEffects: irreversible` used only by auto-resume).
+- [ ] Publish the reconciled plan to the scheduler and devices; states intent received / interpreted / accepted / reconciled / applied.
+- [ ] Extend or prune a running DAG from a user message (today only while PLANNING, `busy_session_policy` default "allow"); goal-driven pruning (only manual per-task cancel).
+- [ ] Conflicting goals detection; persistent goal constraints across turns (context loss is PARTIAL).
+- [ ] Workflow entity grouping goals; separate workflows within one session (scenario 13 PARTIAL).
+- [ ] Goal prioritization and rescheduling: `TaskPriority` is stored and never used for scheduling; no priority inversion handling, preemption or fair queue / aging (also 4.1).
+- [ ] Version-aware invalidation: when an input changes, mark dependent outputs stale (MISSING). Replan does not dedup against completed work (only against identical failed calls); stable task ids across revisions by semantic match.
+- [ ] Planner: explicit hierarchy / task-count budget (overplanning); semantic completeness check beyond the keyword rules in `coverage.py`; ambiguity detector (clarification is planner-driven only). Voice partial vs final utterances were not audited.
+
+### B. Resources and scheduling (sections 2, 4.1, 6; scenarios 8, 11, 14)
+- [ ] Cross-goal / cross-request / cross-device locks and shared vs exclusive modes (extends the resource-ordering section above); lock kinds beyond files: browser profile, camera, microphone, desktop session, shell session ownership, repository workspace isolation.
+- [ ] GPU reservation and CPU capacity allocation per task; resource-aware ADMISSION (the scorer only reranks, `resource_routing` is off by default and never refuses or defers a task); storage and GPU-occupied hard checks.
+- [ ] Server-wide queue depth limit and backpressure; per-device and per-user caps are OFF by default (`max_in_flight_per_device` 0, `max_parallel_steps_per_user` 0 in code).
+- [ ] Live availability check at dispatch time (the router filters offline devices at resolve time only); cross-instance atomic task claiming (today single process).
+- [ ] General artifact registry: versions, ACL, transfer state, validity, non-file outputs (only `FileHandle` for files and the transfer feature).
+- [ ] Test for the out-of-memory then reschedule path (scenario 11): `RESOURCE_EXHAUSTED` is classified, only retries.
+
+### C. Device side (section 3; scenarios 12, 17)
+- [ ] Kill a blocked plugin: invokes run as asyncio tasks in-process, only a timeout reports failure; plugin process isolation (CPU / memory); process-id tracking and `killpg` beyond the terminal.
+- [ ] Per-task resource monitoring and stdout / stderr capture.
+- [ ] Mid-step checkpoints (MISSING) and device crash reconcile: in-flight invokes are lost on restart, the dedup table is in memory only (`invoke_guard.py`).
+- [ ] Wire in or delete `sandbox/sandbox_host.py` and `sandbox_child.py` (dead code, hard-coded `/tmp/pai-sandbox`, a module path that does not resolve).
+- [ ] Fencing tokens / lease epochs and an attempt id on result frames: a lease is only the heartbeat task report; `_reselect_device` re-sends without cancelling the old device first, so the old device can still run it; protection today is device id + final status.
+- [ ] Device removed: reassign or cancel its queued tasks (revoke only stops running ones); suspend detection (only the 90 s presence expiry); live capability registry with timestamps / expiry (capabilities are static names); pause-and-wait for a disconnected device instead of failing after the 30 s grace.
+- [ ] Atomic writes and integrity for a plugin's OWN file writes (only the transfer feature is checked); detect a file changed later or at a different path (sync acknowledgements).
+
+### D. Messaging and durable state (section 4.2 to 4.4; items 7, 13)
+- [ ] Event ids, sequence numbers and plan version on device frames (`attempt` is a hint only); out-of-order TASK_STARTED / COMPLETED protection; server-side event dedup (item 13 was skipped on purpose; revisit with the fencing work).
+- [ ] Durable server-to-device dispatch (only recovery re-sends); durable event log with named events and rebuild-from-events (the in-memory default resets on restart; 5.1 compose service and health report); persist retry counts and cancellation requests.
+- [ ] Reconciliation that compares states and checkpoints, not only existence; explicitly kill a cancelled task still running on a reconnected device.
+- [ ] Spill of values over 64 KiB (ISS-0001).
+
+### E. Security (section 7)
+- [ ] Server-to-device authentication and signed task envelopes with nonce / expiry (replay: today only the idempotency key; a compromised server can send anything to every device); device keypair or mTLS instead of a JWT in the WebSocket query string; the WebSocket auto-registers an unknown device for any valid JWT.
+- [ ] Short-lived execution credential: `security/tokens/issuer.py` (HMAC, 300 s) is not sent in the device invoke frame and the device does not validate it.
+- [ ] Durable audit store (today in memory, 10 000 events, lost on restart); secret vault or keyring (only redaction).
+- [ ] Per-invoke revocation check (today at WebSocket connect, plus the new stop-on-revoke hooks); a policy blocking private phone-to-server transfers (not verified); strict data / instruction separation beyond pattern guards.
+
+### F. Observability and UX (section 8)
+- [ ] Flutter goal / plan page: nothing in `frontend/lib` calls `GET /plans/{goal_id}/timeline`. It should show goal and version, DAG, live task statuses, device per step, resource use, outputs and artifacts, logs and errors, retries and recovery, goal-change history and pending approvals.
+- [ ] Timeline API: add device per step, live task state (it is derived from outcome lists), resource figures, outputs / artifact references, errors, pending approvals; a merged server and device event timeline.
+- [ ] UI: per-plan progress, "device offline, will resume" state (temporary vs permanent disconnect), skip or edit a step in a running plan, "partially completed" wording checked everywhere, duplicate in-app / channel notifications (only push dedup was checked).
+
+### G. Tests (section 9)
+- [ ] Missing or weak scenario tests: 3 (goal change), 8 (conflicting writes: flag off, per plan), 9 (output file vanished later), 11 (OOM reschedule), 12 (plugin crash isolation), 13 and 14 (second goal / shared resource), 16 (plan identity after retry), 17 (fencing).
+- [ ] Not tested at all: clock differences between devices (`time.monotonic`, no skew handling), network partitions (no both-sides-keep-working test), kill-mid-write, DB-down-mid-run, running a plugin with an incompatible version.
+
+### H. Saga (section 12)
+- [ ] Compensation executor and ledger: only the manifest `undoHint` text exists (`_add_undo_hints`); nothing runs a compensating action.
+
