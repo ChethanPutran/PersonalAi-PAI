@@ -1,0 +1,130 @@
+import 'package:flutter/material.dart';
+
+import '../theme/theme.dart';
+import '../widgets/hud/hud.dart';
+
+/// Example requests shown under the input; tapping one fills the input, it is never sent by itself.
+const List<String> kHomeExamples = [
+  'Build me a website.',
+  'Control my phone.',
+  'Run code on my server.',
+  'Find something in my files.',
+  'Research a topic and prepare a report.',
+  'Automate my daily workflow.',
+];
+
+/// The Home tab: one input that takes any request.
+///
+/// It only collects the text and calls [onSubmit]; the app hands it to the Assistant, which plans and runs it. Nothing
+/// here chooses a plugin, a tool or a device.
+class HomeScreen extends StatefulWidget {
+  /// Creates the Home screen.
+  const HomeScreen({super.key, required this.onSubmit, this.examples = kHomeExamples});
+
+  /// Called with the trimmed request when the user sends it.
+  final ValueChanged<String> onSubmit;
+
+  /// Example requests offered as chips.
+  final List<String> examples;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    _controller.clear();
+    widget.onSubmit(text);
+  }
+
+  void _useExample(String text) {
+    _controller.text = text;
+    _controller.selection = TextSelection.collapsed(offset: text.length);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return HudScaffold(
+      appBar: const HudAppBar(title: 'Home', automaticallyImplyLeading: false),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(PaiSpacing.xl),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const ArcReactorOrb(state: OrbState.idle, size: 96),
+                const SizedBox(height: PaiSpacing.lg),
+                Text(
+                  'ALL YOU NEED IS ONE.',
+                  textAlign: TextAlign.center,
+                  style: textTheme.titleLarge?.copyWith(color: scheme.primary, letterSpacing: 4),
+                ),
+                const SizedBox(height: PaiSpacing.sm),
+                Text('Just ask. PAI makes it happen.', textAlign: TextAlign.center, style: textTheme.titleMedium),
+                const SizedBox(height: PaiSpacing.xs),
+                Text(
+                  'Your AI assistant across every device, application and environment.',
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: PaiSpacing.xl),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('home-input'),
+                        controller: _controller,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _submit(),
+                        style: textTheme.bodyLarge,
+                        decoration: InputDecoration(
+                          hintText: 'What would you like me to do?',
+                          prefixIcon: Icon(Icons.chevron_right, color: scheme.primary),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: PaiSpacing.sm),
+                    HudIconButton(
+                      key: const Key('home-send'),
+                      tooltip: 'Send',
+                      icon: Icons.arrow_upward_rounded,
+                      onPressed: _submit,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: PaiSpacing.lg),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: PaiSpacing.sm,
+                  runSpacing: PaiSpacing.sm,
+                  children: [
+                    for (final text in widget.examples)
+                      ActionChip(
+                        label: Text(text),
+                        avatar: Icon(Icons.north_east, size: 14, color: scheme.primary),
+                        onPressed: () => _useExample(text),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

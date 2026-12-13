@@ -33,7 +33,7 @@ SSE and WebSocket API. It does not decide routing or authorization (modules 01 a
 | [testing_and_goldens.md](testing_and_goldens.md) | PAI-FE-005 | Test layout, goldens, run results | Approved (as built) | Partially Implemented (1108 pass, 28 golden pixel failures) |
 | [android_native_audit.md](android_native_audit.md) | PAI-FE-006 | Manifest, accessibility/overlay, plugin host, JNI, updater, Linux runner | Approved (as built) | Partially Implemented (read, never run) |
 | [client_security_review.md](client_security_review.md) | PAI-FE-007 | Token storage, WS tokens, approvals, path_jail, update crypto | Approved (as built) | Partially Implemented (path_jail and suite run) |
-| [home_command_center.md](home_command_center.md) | PAI-FE-008 | Home, Devices, live request view, capability groups, workflows | Approved | Partially Implemented (T1 to T3) |
+| [home_command_center.md](home_command_center.md) | PAI-FE-008 | Home, Devices, live request view, capability groups, workflows | Approved | Partially Implemented (T1 to T4) |
 
 None is marked Verified: the full Dart suite was run (1108 passed, 28 golden failures) and `path_jail` was exercised, but nothing ran on a device.
 

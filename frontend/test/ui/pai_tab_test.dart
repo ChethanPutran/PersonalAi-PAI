@@ -4,6 +4,7 @@ import 'package:pai_mobile/ui/shell/pai_tab.dart';
 void main() {
   test('tabs keep the order the navigation had before the enum existed', () {
     expect(PaiTab.values.map((t) => t.name), [
+      'home',
       'chat',
       'tasks',
       'agents',
@@ -20,12 +21,13 @@ void main() {
     expect(PaiTab.visible.take(PaiTab.values.length - 1), PaiTab.values.take(PaiTab.values.length - 1));
   });
 
-  test('a notification tap lands on the Automations tab (index 5, as before)', () {
-    expect(PaiTab.reminders.index, 5);
+  test('a notification tap lands on the Automations tab (index 6 now that Home is first)', () {
+    expect(PaiTab.reminders.index, 6);
     expect(PaiTab.visible[PaiTab.reminders.index], PaiTab.reminders);
   });
 
   test('labels follow the product names where the screen already matches, and are unique', () {
+    expect(PaiTab.home.label, 'Home');
     expect(PaiTab.chat.label, 'Assistant');
     expect(PaiTab.reminders.label, 'Automations');
     expect(PaiTab.profile.label, 'Settings');

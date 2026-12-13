@@ -8,7 +8,7 @@
 | Title | Home and Command Center |
 | Module | [13 Frontend](README.md) |
 | Status | Approved |
-| Implementation status | Partially Implemented (T1 to T3 done; see section 8) |
+| Implementation status | Partially Implemented (T1 to T4 done; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-13 / 2026-12-13 |
 | Version | 0.1 |
@@ -74,14 +74,17 @@ workflows; T15 web parity. One branch and PR per task.
 | T1 audit of device states, DAG payload, task device ids | Done |
 | T2 `DeviceTile` moved to `ui/devices/` (PR #316) | Done |
 | T3 `PaiTab` enum, Assistant / Automations / Settings labels | Done |
-| T4 onward | Not started |
+| T4 Home tab (first tab) with the input, handed to the Assistant through `PendingPrompt`; `ChatScreen` sends it via its own `_send` | Done |
+| T5 onward | Not started |
 
 ## 9. Testing and Validation
 
-`test/ui/pai_tab_test.dart` (order, debug-only tab last, reminders index, labels, destinations). Full local run through
-`scripts/run_tests_parallel.py`: 5630 passed, 0 failed. Goldens are skipped in CI and differ locally by SDK; none were changed.
+`test/ui/pai_tab_test.dart` (order, debug-only tab last, reminders index, labels, destinations), `test/ui/home_screen_test.dart` (text, trimmed send, keyboard send, blank, examples fill but do not send, small and large windows), `test/chat/pending_prompt_test.dart`, `test/chat/chat_pending_prompt_test.dart` (a Home request is sent through `_send`; a draft or attached files are never mixed in, the request goes to the composer instead; a request waits while a reply is written). Full local run through
+`scripts/run_tests_parallel.py`: see the PR. Goldens are skipped in CI and differ locally by SDK; none were changed.
 
 ## 10. Known Limitations and Future Work
+
+Home (T4) takes text only: attachments and voice are used on the Assistant tab it hands over to. The app now opens on Home, not on Chat.
 
 Goldens were not regenerated (the shell tests build their own destination lists, so no committed image shows a renamed label).
 The web chat and landing page get the same changes in T11 and T15.
@@ -91,6 +94,7 @@ The web chat and landing page get the same changes in T11 and T15.
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-13 | 0.1 | Created with T1 to T3 |
+| 2026-12-13 | 0.2 | T4: Home tab and the hand-off to the Assistant |
 
 ## 12. References
 

@@ -12,6 +12,7 @@ import 'package:pai_mobile/ui/plugins/permissions/confirmation_dialog.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../chat/chat_service.dart';
+import '../../chat/pending_prompt.dart';
 import '../../chat/chat_attachments.dart';
 import '../../chat/chat_stream.dart';
 import '../../chat/request_progress.dart';
@@ -40,6 +41,7 @@ class ChatScreen extends StatefulWidget {
     this.dictation,
     this.uploads,
     this.pickAttachment = browseForDocument,
+    this.pendingPrompt,
   });
 
   /// Speech-to-text for the mic button. Null uses the device's own recogniser; tests inject a fake.
@@ -47,6 +49,9 @@ class ChatScreen extends StatefulWidget {
 
   /// Where attached files are uploaded first (`POST /documents/uploads`). Null hides the attach button.
   final DocumentUploadsApi? uploads;
+
+  /// Requests typed on Home, sent here through the normal path. Null when nothing hands requests over.
+  final PendingPrompt? pendingPrompt;
 
   /// Opens the file browser for one attachment (a fake in tests).
   final Future<PickedUpload?> Function() pickAttachment;
@@ -93,6 +98,7 @@ class _ChatScreenState extends State<ChatScreen> {
     // _initStatusService becomes a no-op.
     _bootstrap();
     controller.addListener(_onInputChanged);
+    widget.pendingPrompt?.addListener(_sendPendingPrompt);
     final up = widget.uploads;
     if (up != null) {
       _attachments = ChatAttachmentController(up)..addListener(_onInputChanged);
@@ -140,6 +146,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _authListener?.removeListener(_onAuthChanged);
+    widget.pendingPrompt?.removeListener(_sendPendingPrompt);
     _statusService?.dispose();
     _confirmationService?.removeListener(_onConfirmationChanged);
     _confirmationService?.dispose();
@@ -383,7 +390,25 @@ class _ChatScreenState extends State<ChatScreen> {
       _scrollToBottom();
     } finally {
       if (mounted) setState(() => loading = false);
+      _sendPendingPrompt();
     }
+  }
+
+  /// Sends the request Home queued, once no reply is being written.
+  ///
+  /// It goes out through [_send], like anything typed here. If the composer holds a draft or attached files they must not
+  /// be mixed into a request the user wrote elsewhere, so then the request is placed in the composer for review instead.
+  void _sendPendingPrompt() {
+    final text = widget.pendingPrompt?.hasPrompt == true && mounted && !loading ? widget.pendingPrompt?.take() : null;
+    if (text == null) return;
+    final draft = controller.text.trim();
+    final hasFiles = _attachments != null && !_attachments!.isEmpty;
+    if (draft.isNotEmpty || hasFiles) {
+      controller.text = draft.isEmpty ? text : '$draft\n$text';
+      return;
+    }
+    controller.text = text;
+    unawaited(_send());
   }
 
   /// Sends [text] and renders the assistant reply as it streams in.
