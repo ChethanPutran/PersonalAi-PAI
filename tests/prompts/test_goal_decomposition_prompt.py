@@ -81,3 +81,9 @@ def test_agent_choice_is_a_judgment_call_and_followups_resume_earlier_requests()
     assert "FIXED PLAN OR AGENT" in out and "agent.start" in out
     assert "not from how it is worded" in out         # no keyword rule
     assert "WHAT THE USER MEANS" in out
+
+
+def test_rule_4_says_tasks_that_write_a_shared_file_are_not_independent():
+    out = _render_current()
+    assert "NOT\n   independent when at least one of them writes" in out
+    assert "Two tasks that only read the same file stay independent." in out

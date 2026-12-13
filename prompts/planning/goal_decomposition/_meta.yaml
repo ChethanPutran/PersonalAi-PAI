@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.8
+current: v1.3.9
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -177,4 +177,10 @@ versions:
       and, with task_references on, a paragraph says to pass a value on as a `$ref` instead of retyping a cut value
       (not through depends_on: the step already ran). Rule 2 also asks for an optional `milestone` label. With
       stage_results absent the prompt renders as v1.3.7 does apart from the milestone sentence.
-
+  v1.3.9:
+    created_at: "2026-12-13"
+    notes: >
+      Rule 4 says that tasks using the same file or folder are not independent when one of them writes, moves,
+      deletes or creates it: the one that must happen first is listed earlier and the other depends on it. Two
+      readers stay independent. (The scheduler also orders such pairs when orchestration.resource_locks is on;
+      this tells the planner to get it right itself.) Everything else as v1.3.8.
