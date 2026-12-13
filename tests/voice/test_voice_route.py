@@ -1,4 +1,6 @@
 """The real /voice/stream WebSocket route over a real (Starlette) websocket."""
+
+import asyncio
 import json
 import time
 from types import SimpleNamespace
@@ -6,10 +8,13 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from pai.api.routes import voice as voice_routes
 from pai.config.models.voice import VADConfig, VoiceConfig, VoiceLimits
+from pai.orchestration.streaming import QueueReplySink
 from pai.security.tokens.auth import create_access_token
+from pai.voice import runner as runner_mod
 from pai.voice.audio import sine
 from pai.voice.providers.fake import FakeSTT, FakeTTS
 from pai.voice.service import VoiceService
@@ -19,35 +24,46 @@ RATE = 16000
 
 
 class Runner:
-    def __init__(self): self.sessions, self.calls = [], []
+    def __init__(self):
+        self.sessions, self.calls = [], []
+
     async def ensure_chat_session(self, user_id, session_id):
         if session_id == "not-yours":
             raise PermissionError("nope")
         self.sessions.append((user_id, session_id))
+
     async def run_turn(self, *, user_id, session_id, device_id, text, turn_id, sink, on_status):
         self.calls.append((user_id, session_id, text))
         await on_status("planning", "Understanding your request...")
         for piece in ("Hello there. ", "How can I help?"):
             await sink.on_delta(piece)
         return TurnOutcome(reply="Hello there. How can I help?")
+
     async def on_interrupted(self, **kw): ...
 
 
 def make_app(**cfg_kw):
     cfg = VoiceConfig(
         vad=VADConfig(min_speech_ms=60, end_silence_ms=200, pre_roll_ms=60, energy_threshold=0.02),
-        limits=VoiceLimits(max_sessions_per_user=1), **cfg_kw)
+        limits=VoiceLimits(max_sessions_per_user=1),
+        **cfg_kw,
+    )
     runner = Runner()
-    svc = VoiceService(cfg, stt=FakeSTT(["turn the lights on"]), tts=FakeTTS(ms_per_char=10, chunk_ms=40),
-                       runner=runner)
+    svc = VoiceService(
+        cfg, stt=FakeSTT(["turn the lights on"]), tts=FakeTTS(ms_per_char=10, chunk_ms=40), runner=runner
+    )
     app = FastAPI()
     app.include_router(voice_routes.router)
     app.state.context = SimpleNamespace(voice=svc)
     return app, svc, runner
 
 
-def url(token=None): return "/voice/stream" + (f"?token={token}" if token else "")
-def start_msg(**kw): return json.dumps({"type": "session.start", "client": {"name": "test"}, **kw})
+def url(token=None):
+    return "/voice/stream" + (f"?token={token}" if token else "")
+
+
+def start_msg(**kw):
+    return json.dumps({"type": "session.start", "client": {"name": "test"}, **kw})
 
 
 def recv_until(ws, predicate, limit=200):
@@ -72,7 +88,7 @@ def test_rejects_missing_or_bad_token():
     app, *_ = make_app()
     with TestClient(app) as c:
         for u in (url(), url("garbage")):
-            with pytest.raises(Exception):
+            with pytest.raises(WebSocketDisconnect):
                 with c.websocket_connect(u) as ws:
                     ws.receive()
 
@@ -90,14 +106,20 @@ def test_full_voice_conversation_over_the_wire():
         # stream microphone audio as binary frames: 0.5s of speech then silence
         speech = sine(300.0, 500, RATE, amplitude=0.5)
         for i in range(0, len(speech), 640):
-            ws.send_bytes(speech[i:i + 640])
+            ws.send_bytes(speech[i : i + 640])
         for _ in range(20):
             ws.send_bytes(b"\x00" * 640)
 
-        events, audio = recv_until(ws, lambda e: e["type"] == "assistant.text.done")
+        events, _audio = recv_until(ws, lambda e: e["type"] == "assistant.text.done")
         types = [e["type"] for e in events]
-        for needed in ("speech.started", "speech.stopped", "transcript.final", "assistant.status",
-                       "assistant.text.delta", "assistant.audio.start"):
+        for needed in (
+            "speech.started",
+            "speech.stopped",
+            "transcript.final",
+            "assistant.status",
+            "assistant.text.delta",
+            "assistant.audio.start",
+        ):
             assert needed in types, (needed, types)
         assert next(e for e in events if e["type"] == "transcript.final")["text"] == "turn the lights on"
         assert types.index("assistant.audio.start") < types.index("assistant.text.delta") + 6
@@ -110,7 +132,7 @@ def test_full_voice_conversation_over_the_wire():
         ended, _ = recv_until(ws, lambda e: e["type"] == "session.ended")
         assert ended[-1]["reason"] == "client_ended"
     assert runner.calls == [("alice", "chat-1", "turn the lights on")]
-    assert svc._active == {}                       # slot released
+    assert svc._active == {}  # slot released
 
 
 def test_binary_audio_is_returned_at_the_announced_rate_and_sample_aligned():
@@ -125,7 +147,7 @@ def test_binary_audio_is_returned_at_the_announced_rate_and_sample_aligned():
 
 
 def test_second_concurrent_session_for_a_user_is_refused_and_slot_is_reusable():
-    app, svc, _ = make_app()
+    app, _svc, _ = make_app()
     token = create_access_token("carol")
     with TestClient(app) as c:
         with c.websocket_connect(url(token)) as first:
@@ -135,7 +157,7 @@ def test_second_concurrent_session_for_a_user_is_refused_and_slot_is_reusable():
                 err = json.loads(second.receive_text())
                 assert err["type"] == "error" and err["code"] == "too_many_sessions" and err["fatal"]
         time.sleep(0.2)
-        with c.websocket_connect(url(token)) as again:       # first one closed -> slot free
+        with c.websocket_connect(url(token)) as again:  # first one closed -> slot free
             again.send_text(start_msg())
             recv_until(again, lambda e: e["type"] == "session.ready")
 
@@ -147,11 +169,11 @@ def test_protocol_errors_are_reported_without_killing_the_session():
         recv_until(ws, lambda e: e["type"] == "session.ready")
         ws.send_text("not json")
         ws.send_text(json.dumps({"type": "bogus"}))
-        ws.send_text(start_msg())                              # second start
+        ws.send_text(start_msg())  # second start
         errs, _ = recv_until(ws, lambda e: e["type"] == "error" and e["code"] == "already_started")
         assert [e["code"] for e in errs if e["type"] == "error"] == ["bad_message", "bad_message", "already_started"]
         ws.send_text(json.dumps({"type": "ping"}))
-        recv_until(ws, lambda e: e["type"] == "pong")          # still alive
+        recv_until(ws, lambda e: e["type"] == "pong")  # still alive
 
 
 def test_first_frame_must_be_session_start_and_foreign_sessions_are_forbidden():
@@ -168,8 +190,9 @@ def test_first_frame_must_be_session_start_and_foreign_sessions_are_forbidden():
 
 def test_voice_unavailable_is_reported_cleanly():
     app, *_ = make_app()
-    app.state.context = SimpleNamespace(voice=VoiceService(
-        VoiceConfig(), stt=None, tts=None, runner=None, unavailable_reason="no API key"))
+    app.state.context = SimpleNamespace(
+        voice=VoiceService(VoiceConfig(), stt=None, tts=None, runner=None, unavailable_reason="no API key")
+    )
     with TestClient(app) as c, c.websocket_connect(url(create_access_token("fay"))) as ws:
         err = json.loads(ws.receive_text())
         assert err["code"] == "voice_unavailable" and "no API key" in err["message"] and err["fatal"]
@@ -182,18 +205,17 @@ def test_service_build_never_raises_and_falls_back_to_free_engines_without_a_key
     assert not svc.available and "API key" in svc.unavailable_reason and "vosk" in svc.unavailable_reason
     # Default "auto" with no key: the free local engines take over (when installed + models present).
     svc = VoiceService.build(
-        VoiceConfig(speech_to_text={"provider": "fake"}, text_to_speech={"provider": "fake"}), runner=object())
+        VoiceConfig(speech_to_text={"provider": "fake"}, text_to_speech={"provider": "fake"}), runner=object()
+    )
     assert svc.available
     # Nothing usable at all (missing models, downloads off): still no exception.
-    svc = VoiceService.build(VoiceConfig(local_models={"directory": str(tmp_path), "auto_download": False}), runner=object())
+    svc = VoiceService.build(
+        VoiceConfig(local_models={"directory": str(tmp_path), "auto_download": False}), runner=object()
+    )
     assert not svc.available and svc.unavailable_reason
 
 
 # ------------------------- OrchestratorTurnRunner ----------------------------
-import asyncio
-
-from pai.orchestration.streaming import QueueReplySink
-from pai.voice import runner as runner_mod
 
 
 class FakeRepoStore:
@@ -205,26 +227,37 @@ class FakeChatRepo:
     async def get_or_create_session(self, user_id, session_id, *, title=None):
         if session_id == "foreign":
             raise PermissionError("no")
+
     async def append_message(self, session_id, role, content, **kw):
         FakeRepoStore.messages.append((session_id, role, content, kw.get("status")))
 
 
 class FakeDB:
-    def session(self): return self
-    async def __aenter__(self): return self
+    def session(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
     async def __aexit__(self, *a): ...
     async def commit(self): ...
 
 
 class FakeBus:
-    def __init__(self): self.handlers = []
-    async def subscribe(self, p, h): self.handlers.append(h); return len(self.handlers) - 1
+    def __init__(self):
+        self.handlers = []
+
+    async def subscribe(self, p, h):
+        self.handlers.append(h)
+        return len(self.handlers) - 1
+
     async def unsubscribe(self, i): ...
 
 
 class FakeOrchestrator:
     def __init__(self, behaviour="ok"):
         self.event_bus, self.behaviour, self.seen = FakeBus(), behaviour, {}
+
     async def run(self, *, user_id, goal, session_id, source_device_id, request_id, reply_sink, context):
         self.seen = dict(goal=goal, request_id=request_id, context=context)
         for h in self.event_bus.handlers:
@@ -242,9 +275,12 @@ async def test_orchestrator_runner_passes_voice_mode_streams_status_and_persists
     r = runner_mod.OrchestratorTurnRunner(orch, FakeDB())
     statuses, sink = [], QueueReplySink()
 
-    async def on_status(stage, message): statuses.append((stage, message))
-    out = await r.run_turn(user_id="u", session_id="s", device_id="d", text="weather?",
-                           turn_id="t1", sink=sink, on_status=on_status)
+    async def on_status(stage, message):
+        statuses.append((stage, message))
+
+    out = await r.run_turn(
+        user_id="u", session_id="s", device_id="d", text="weather?", turn_id="t1", sink=sink, on_status=on_status
+    )
     assert out.reply == "It is sunny." and out.status == "completed"
     assert orch.seen["context"]["mode"] == "voice" and orch.seen["request_id"] == "t1"
     assert statuses == [("executing", "Running…")]
@@ -255,8 +291,15 @@ async def test_runner_times_out_gracefully_and_interrupt_keeps_only_spoken_text(
     monkeypatch.setattr(runner_mod, "ChatRepository", FakeChatRepo)
     FakeRepoStore.messages.clear()
     r = runner_mod.OrchestratorTurnRunner(FakeOrchestrator("hang"), FakeDB(), timeout=0.05)
-    out = await r.run_turn(user_id="u", session_id="s", device_id=None, text="x", turn_id="t",
-                           sink=QueueReplySink(), on_status=lambda *a: asyncio.sleep(0))
+    out = await r.run_turn(
+        user_id="u",
+        session_id="s",
+        device_id=None,
+        text="x",
+        turn_id="t",
+        sink=QueueReplySink(),
+        on_status=lambda *a: asyncio.sleep(0),
+    )
     assert out.status == "failed" and "taking too long" in out.reply
     await r.on_interrupted(user_id="u", session_id="s", turn_id="t", spoken_text="Well, the first part")
     assert FakeRepoStore.messages[-1] == ("s", "assistant", "Well, the first part", "interrupted")
@@ -265,8 +308,9 @@ async def test_runner_times_out_gracefully_and_interrupt_keeps_only_spoken_text(
 
 
 def test_real_speech_audio_flows_over_the_wire_with_espeak():
-    from pai.voice.audio import pcm_to_float, rms
+    from pai.voice.audio import rms
     from pai.voice.providers.espeak_tts import EspeakTTS
+
     if not EspeakTTS.available():
         pytest.skip("espeak not installed")
     app, svc, _ = make_app()
@@ -284,6 +328,6 @@ def test_real_speech_audio_flows_over_the_wire_with_espeak():
                 break
     pcm = b"".join(chunks)
     seconds = len(pcm) / 2 / 24000
-    assert seconds > 1.0, seconds                      # "Hello there. How can I help?" spoken for real
-    assert rms(pcm) > 0.01                             # actual speech energy, not silence
-    assert len(chunks) > 5                             # arrived as a stream of chunks, not one blob
+    assert seconds > 1.0, seconds  # "Hello there. How can I help?" spoken for real
+    assert rms(pcm) > 0.01  # actual speech energy, not silence
+    assert len(chunks) > 5  # arrived as a stream of chunks, not one blob

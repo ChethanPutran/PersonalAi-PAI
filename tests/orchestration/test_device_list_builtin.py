@@ -1,4 +1,5 @@
 """device.list: the user's own devices, online first, nobody else's."""
+
 from types import SimpleNamespace as NS
 
 import pytest
@@ -20,13 +21,24 @@ class FakeDM:
 
 
 def dev(id, name, status="offline"):
-    return NS(id=id, name=name, status=status, platform="android", device_type="phone",
-              os_version="14", app_version="1.0", last_seen=None, capabilities=[1, 2])
+    return NS(
+        id=id,
+        name=name,
+        status=status,
+        platform="android",
+        device_type="phone",
+        os_version="14",
+        app_version="1.0",
+        last_seen=None,
+        capabilities=[1, 2],
+    )
 
 
 @pytest.mark.asyncio
 async def test_lists_online_first_and_counts():
-    dm = FakeDM([dev("a", "Zed phone"), dev("b", "Alpha laptop"), dev("c", "Browser", status="online")], connected={"b"})
+    dm = FakeDM(
+        [dev("a", "Zed phone"), dev("b", "Alpha laptop"), dev("c", "Browser", status="online")], connected={"b"}
+    )
     (cap,) = build_device_capabilities(dm)
     out = await cap.handler({}, user_id="u1")
     assert dm.asked == "u1"

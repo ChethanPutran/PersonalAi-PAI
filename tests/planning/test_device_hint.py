@@ -1,8 +1,9 @@
 """A goal that says where the work runs ("On my server") pins tasks to that device when the model forgot."""
+
 import pytest
 
 from pai.planning.device_hint import device_named_in
-from pai.planning.goal_decomposer import GoalDecomposer
+from pai.planning.goal_decomposer import GoalDecomposer, PlanValidationError
 
 LAPTOP = {"id": "dev-laptop", "name": "Laptop", "type": "desktop"}
 CAT = {"id": "dev-cat", "name": "catanzaro", "type": "server"}
@@ -10,15 +11,18 @@ PHONE = {"id": "dev-phone", "name": "Pixel", "type": "mobile"}
 DEVICES = [LAPTOP, CAT]
 
 
-@pytest.mark.parametrize("goal,expected", [
-    ("On my server, find the 3 largest log files", "dev-cat"),
-    ("list the logs on the cloud server", "dev-cat"),
-    ("check disk space in my laptop", "dev-laptop"),
-    ("send the report to my phone", None),                         # a destination, not where the work runs
-    ("On my server, then on my laptop, do x", None),               # two kinds: no guess
-    ("find the big logs", None),
-    ("", None),
-])
+@pytest.mark.parametrize(
+    "goal,expected",
+    [
+        ("On my server, find the 3 largest log files", "dev-cat"),
+        ("list the logs on the cloud server", "dev-cat"),
+        ("check disk space in my laptop", "dev-laptop"),
+        ("send the report to my phone", None),  # a destination, not where the work runs
+        ("On my server, then on my laptop, do x", None),  # two kinds: no guess
+        ("find the big logs", None),
+        ("", None),
+    ],
+)
 def test_the_kind_the_goal_says_the_work_runs_on(goal, expected):
     assert device_named_in(goal, DEVICES) == expected
 
@@ -32,24 +36,37 @@ def test_it_needs_exactly_one_online_device_of_that_kind():
 
 def caps():
     obj = {"type": "object", "properties": {"path": {"type": "string"}}, "required": []}
-    t = lambda *ids: [{"device_id": i, "plugin_id": "p", "executor_id": "device_executor", "device_type": "x"} for i in ids]
+
+    def t(*ids):
+        return [{"device_id": i, "plugin_id": "p", "executor_id": "device_executor", "device_type": "x"} for i in ids]
+
     return {
         "files.list": {"description": "l", "parameters": obj, "targets": t("dev-laptop", "dev-cat")},
         "browser.navigate": {"description": "b", "parameters": obj, "targets": t("dev-laptop")},
-        "time.now": {"description": "t", "parameters": {"type": "object", "properties": {}},
-                     "targets": [{"device_id": "self", "plugin_id": "builtin", "executor_id": "builtin_executor"}]},
+        "time.now": {
+            "description": "t",
+            "parameters": {"type": "object", "properties": {}},
+            "targets": [{"device_id": "self", "plugin_id": "builtin", "executor_id": "builtin_executor"}],
+        },
         "chat.reply": {"description": "reply", "parameters": {"type": "object", "properties": {}}},
     }
 
 
 def run(raw, default_device="dev-cat"):
-    return {t.capability: t for t in GoalDecomposer._normalize_tasks(raw, caps(), devices=DEVICES, default_device=default_device)}
+    return {
+        t.capability: t
+        for t in GoalDecomposer._normalize_tasks(raw, caps(), devices=DEVICES, default_device=default_device)
+    }
 
 
 def test_tasks_without_a_device_go_to_the_named_one_when_it_can_run_them():
-    out = run([{"id": "a", "capability": "files.list", "parameters": {"path": "/x"}},
-               {"id": "b", "capability": "browser.navigate", "parameters": {}},      # the server cannot: left to the router
-               {"id": "c", "capability": "time.now", "parameters": {}}])               # built-in: runs on the backend
+    out = run(
+        [
+            {"id": "a", "capability": "files.list", "parameters": {"path": "/x"}},
+            {"id": "b", "capability": "browser.navigate", "parameters": {}},  # the server cannot: left to the router
+            {"id": "c", "capability": "time.now", "parameters": {}},
+        ]
+    )  # built-in: runs on the backend
     assert out["files.list"].preferred_device == "dev-cat"
     assert out["browser.navigate"].preferred_device is None
     assert out["time.now"].preferred_device is None
@@ -58,13 +75,18 @@ def test_tasks_without_a_device_go_to_the_named_one_when_it_can_run_them():
 def test_the_models_own_device_wins_and_no_hint_changes_nothing():
     out = run([{"id": "a", "capability": "files.list", "parameters": {"path": "/x"}, "device": "Laptop"}])
     assert out["files.list"].preferred_device == "dev-laptop"
-    assert run([{"id": "a", "capability": "files.list", "parameters": {"path": "/x"}}], default_device=None)["files.list"].preferred_device is None
+    assert (
+        run([{"id": "a", "capability": "files.list", "parameters": {"path": "/x"}}], default_device=None)[
+            "files.list"
+        ].preferred_device
+        is None
+    )
 
 
 def test_a_chat_step_ignores_a_device_the_model_pinned_on_it():
     """ISS-0248: the model pinned `chat.reply` to a device, which fails the whole plan ('does not offer chat.reply')."""
-    entry = {"targets": [{"device_id": "dev-laptop"}]}                # chat.reply is not offered by the server device
+    entry = {"targets": [{"device_id": "dev-laptop"}]}  # chat.reply is not offered by the server device
     assert GoalDecomposer._resolve_device("t1", "chat.reply", "catanzaro", entry, DEVICES) is None
     # a real device capability still validates the hint
-    with pytest.raises(Exception):
+    with pytest.raises(PlanValidationError):
         GoalDecomposer._resolve_device("t1", "files.list", "catanzaro", entry, DEVICES)

@@ -1,4 +1,5 @@
 """The confirmation gate shows up in the trace: how it was resolved and how long the person took."""
+
 import asyncio
 from types import SimpleNamespace
 
@@ -18,10 +19,12 @@ def _restore_tracer():
 
 
 class _Store:
-    async def save(self, task): return task
+    async def save(self, task):
+        return task
 
 
-async def _none(*a, **k): return None
+async def _none(*a, **k):
+    return None
 
 
 def _manager(**auth):
@@ -64,7 +67,11 @@ async def test_a_pre_approval_is_recorded_as_such():
     with get_tracer().start_trace("run", trace_id="tr"):
         await _manager()._confirm_if_needed(_task(pre_approved=True), asyncio.Event())
     (ev,) = _confirm(store)
-    assert ev.attributes["outcome"] == "pre_approved" and ev.attributes["capability"] == "camera.capture" and ev.error is None
+    assert (
+        ev.attributes["outcome"] == "pre_approved"
+        and ev.attributes["capability"] == "camera.capture"
+        and ev.error is None
+    )
 
 
 async def test_a_standing_grant_is_recorded_with_its_id():
@@ -76,7 +83,8 @@ async def test_a_standing_grant_is_recorded_with_its_id():
     assert ev.attributes["outcome"] == "grant" and ev.attributes["grant_id"] == "g1"
 
 
-async def _value(v): return v
+async def _value(v):
+    return v
 
 
 async def test_asking_the_person_records_the_wait_and_the_approval():
@@ -87,6 +95,7 @@ async def test_asking_the_person_records_the_wait_and_the_approval():
     async def person():
         await asyncio.sleep(0.05)
         ev_.set()
+
     with get_tracer().start_trace("run", trace_id="tr"):
         await asyncio.gather(m._confirm_if_needed(_task(), ev_), person())
     (ev,) = _confirm(store)
@@ -118,6 +127,7 @@ async def test_answering_announces_that_the_prompt_is_resolved_so_other_screens_
     async def person():
         await asyncio.sleep(0.02)
         ev_.set()
+
     await asyncio.gather(m._confirm_if_needed(task, ev_), person())
     kinds = [k for k, _ in sent]
     assert kinds == ["task.confirmation_requested", "task.confirmation_resolved"]

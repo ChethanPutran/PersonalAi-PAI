@@ -1,4 +1,5 @@
 """Declared output shapes (planning/output_shapes.py, GoalDecomposer, manifest `outputSchema`, built-in `output`)."""
+
 import json
 from pathlib import Path
 
@@ -19,6 +20,7 @@ def ref(task, path=""):
 
 # ---------------------------------------------------------------- the helpers
 
+
 def test_a_path_must_exist_in_the_declared_shape():
     assert resolve_shape(TIME, "/iso") == (True, {"type": "string"})
     assert resolve_shape(TIME, "")[0] and resolve_shape(LIST, "/results/0/iso") == (True, {"type": "string"})
@@ -30,24 +32,31 @@ def test_star_follows_items_and_reports_an_array_of_the_field_type():
     assert resolve_shape(LIST, "/results/*/iso") == (True, {"type": "array", "items": {"type": "string"}})
     assert resolve_shape(LIST, "/results/*")[1] == {"type": "array", "items": TIME}
     assert not resolve_shape(LIST, "/results/*/nope")[0]
-    assert not resolve_shape(TIME, "/iso/*")[0]                         # `*` on a string cannot exist
-    assert resolve_shape({"type": "object", "properties": {"r": {"type": "array"}}}, "/r/*/x") == (True, None)  # items undeclared
+    assert not resolve_shape(TIME, "/iso/*")[0]  # `*` on a string cannot exist
+    assert resolve_shape({"type": "object", "properties": {"r": {"type": "array"}}}, "/r/*/x") == (
+        True,
+        None,
+    )  # items undeclared
     assert output_reference_problem(LIST, "/results/*/iso", "array") is None
     assert "string" not in (output_reference_problem(LIST, "/results/*/iso", "array") or "")
-    assert output_reference_problem(LIST, "/results/*/iso", "string")   # an array does not fit a string parameter
-    assert output_reference_problem(LIST, "/results/*/nope", "array")   # the field is not declared
+    assert output_reference_problem(LIST, "/results/*/iso", "string")  # an array does not fit a string parameter
+    assert output_reference_problem(LIST, "/results/*/nope", "array")  # the field is not declared
 
 
 def test_an_undeclared_shape_or_an_open_object_accepts_any_path():
     assert output_reference_problem(None, "/anything") is None
-    assert output_reference_problem({"type": "object"}, "/anything") is None                       # no properties declared
-    assert output_reference_problem({"type": "object", "properties": {"a": {"type": "string"}}, "additionalProperties": True},
-                                    "/b") is None
+    assert output_reference_problem({"type": "object"}, "/anything") is None  # no properties declared
+    assert (
+        output_reference_problem(
+            {"type": "object", "properties": {"a": {"type": "string"}}, "additionalProperties": True}, "/b"
+        )
+        is None
+    )
 
 
 def test_the_type_at_the_path_must_fit_the_parameter():
     assert output_reference_problem(TIME, "/iso", "string") is None
-    assert output_reference_problem(TIME, "/offset", "number") is None                             # an integer is a number
+    assert output_reference_problem(TIME, "/offset", "number") is None  # an integer is a number
     assert "needs string" in output_reference_problem(TIME, "/offset", "string")
     assert "needs array" in output_reference_problem(TIME, "/iso", "array")
     assert "no '/nope'" in output_reference_problem(TIME, "/nope", "string")
@@ -63,17 +72,28 @@ def test_the_shape_is_shown_in_one_line():
 
 AVAILABLE = {
     "time.now": {"output": TIME, "parameters": {"type": "object", "properties": {}}},
-    "calc.eval": {"parameters": {"type": "object", "properties": {"expression": {"type": "string"}}}},   # declares nothing
-    "files.write": {"parameters": {"type": "object", "required": ["path", "content"], "properties": {
-        "path": {"type": "string"}, "content": {"type": "string"}}}},
+    "calc.eval": {
+        "parameters": {"type": "object", "properties": {"expression": {"type": "string"}}}
+    },  # declares nothing
+    "files.write": {
+        "parameters": {
+            "type": "object",
+            "required": ["path", "content"],
+            "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+        }
+    },
 }
 
 
 def _plan(path, producer="time.now"):
     return GoalDecomposer._normalize_tasks(
-        [{"id": "t1", "capability": producer, "parameters": {}},
-         {"id": "t2", "capability": "files.write", "parameters": {"path": "/p", "content": ref("t1", path)}}],
-        AVAILABLE, allow_references=True)
+        [
+            {"id": "t1", "capability": producer, "parameters": {}},
+            {"id": "t2", "capability": "files.write", "parameters": {"path": "/p", "content": ref("t1", path)}},
+        ],
+        AVAILABLE,
+        allow_references=True,
+    )
 
 
 def test_a_path_in_the_declared_shape_is_accepted():
@@ -81,7 +101,7 @@ def test_a_path_in_the_declared_shape_is_accepted():
 
 
 def test_a_path_that_does_not_exist_is_rejected_while_planning():
-    with pytest.raises(ValueError, match="no '/timezone'.*{iso: string, offset: integer}"):
+    with pytest.raises(ValueError, match=r"no '/timezone'.*{iso: string, offset: integer}"):
         _plan("/timezone")
 
 
@@ -97,10 +117,11 @@ def test_a_producer_that_declares_nothing_is_not_checked():
 def test_the_capability_list_shows_the_result_line():
     text = GoalDecomposer._render_capabilities(AVAILABLE)
     assert "result: {iso: string, offset: integer}" in text
-    assert text.count("result:") == 1                                        # only the capability that declares one
+    assert text.count("result:") == 1  # only the capability that declares one
 
 
 # ---------------------------------------------------------------- manifests and built-ins
+
 
 def _manifest(extra):
     path = next(Path("plugin_registry/plugins/files_server").glob("*/*/manifest.json"))
@@ -123,30 +144,39 @@ def test_the_time_and_calc_builtins_declare_their_results():
 
 # ---------------------------------------------------------------- the shipped plugins
 
+
 def _shape(plugin_dir, capability):
-    paths = sorted(Path("plugin_registry/plugins", plugin_dir).glob("*/*/manifest.json"),
-                   key=lambda p: tuple(int(x) for x in p.parent.parent.name.split(".")))
+    paths = sorted(
+        Path("plugin_registry/plugins", plugin_dir).glob("*/*/manifest.json"),
+        key=lambda p: tuple(int(x) for x in p.parent.parent.name.split(".")),
+    )
     # the newest version of the first platform listed is the one that declares the shapes
-    manifests = [PluginManifest.model_validate(json.loads(p.read_text())) for p in paths
-                 if p.parent.parent.name == paths[-1].parent.parent.name]
+    manifests = [
+        PluginManifest.model_validate(json.loads(p.read_text()))
+        for p in paths
+        if p.parent.parent.name == paths[-1].parent.parent.name
+    ]
     return [m.capability_schemas[capability].get("output") for m in manifests if capability in m.capability_schemas]
 
 
-@pytest.mark.parametrize("plugin,capability,good,bad", [
-    ("files_server", "files.read", "/content", "/text"),
-    ("files_server", "files.list", "/entries", "/files"),
-    ("files_server", "files.stat", "/size", "/length"),
-    ("device_info", "device.info", "/battery/percent", "/battery/level"),
-    ("location", "location.get", "/latitude", "/lat"),
-    ("browser", "browser.navigate", "/text", "/body"),
-    ("camera", "camera.capture", "/path", "/file"),
-    ("camera", "camera.record", "/duration_ms", "/duration"),
-    ("contacts", "contacts.search", "/contacts/0/name", "/contacts/0/phone"),
-    ("contacts", "contacts.get", "/emails/0", "/email"),
-    ("phone", "clipboard.read", "/text", "/content"),
-    ("phone", "app.list", "/apps/0/name", "/apps/0/title"),
-    ("phone", "app.launch", "/launched/id", "/launched/package"),
-])
+@pytest.mark.parametrize(
+    "plugin,capability,good,bad",
+    [
+        ("files_server", "files.read", "/content", "/text"),
+        ("files_server", "files.list", "/entries", "/files"),
+        ("files_server", "files.stat", "/size", "/length"),
+        ("device_info", "device.info", "/battery/percent", "/battery/level"),
+        ("location", "location.get", "/latitude", "/lat"),
+        ("browser", "browser.navigate", "/text", "/body"),
+        ("camera", "camera.capture", "/path", "/file"),
+        ("camera", "camera.record", "/duration_ms", "/duration"),
+        ("contacts", "contacts.search", "/contacts/0/name", "/contacts/0/phone"),
+        ("contacts", "contacts.get", "/emails/0", "/email"),
+        ("phone", "clipboard.read", "/text", "/content"),
+        ("phone", "app.list", "/apps/0/name", "/apps/0/title"),
+        ("phone", "app.launch", "/launched/id", "/launched/package"),
+    ],
+)
 def test_the_shipped_plugins_declare_shapes_that_the_planner_can_check(plugin, capability, good, bad):
     shapes = _shape(plugin, capability)
     assert shapes and all(shapes)
@@ -158,7 +188,9 @@ def test_the_shipped_plugins_declare_shapes_that_the_planner_can_check(plugin, c
 def test_the_android_files_plugin_reads_text_not_content():
     # The two Files plugins differ here (android: `text`, server/linux: `content`); each declares what it returns.
     android = Path("plugin_registry/plugins/files")
-    versions = [p for p in android.iterdir() if (p / "android" / "manifest.json").exists()]     # a version may be Linux-only
+    versions = [
+        p for p in android.iterdir() if (p / "android" / "manifest.json").exists()
+    ]  # a version may be Linux-only
     newest = sorted(versions, key=lambda p: tuple(int(x) for x in p.name.split(".")))[-1]
     droid = PluginManifest.model_validate(json.loads((newest / "android" / "manifest.json").read_text()))
     shape = droid.capability_schemas["files.read"]["output"]
@@ -166,33 +198,51 @@ def test_the_android_files_plugin_reads_text_not_content():
     assert output_reference_problem(shape, "/content") is not None
 
 
-@pytest.mark.parametrize("plugin,capability,field", [
-    ("desktop", "clipboard.read", "/content"), ("desktop", "notifications.read", "/notifications"),
-    ("shell", "shell.exec", "/stdout"), ("screen", "screen.capture", "/path"),
-    ("computer_control", "computer.observe", "/observation_id"), ("computer_control", "computer.apps.foreground", "/title"),
-])
+@pytest.mark.parametrize(
+    "plugin,capability,field",
+    [
+        ("desktop", "clipboard.read", "/content"),
+        ("desktop", "notifications.read", "/notifications"),
+        ("shell", "shell.exec", "/stdout"),
+        ("screen", "screen.capture", "/path"),
+        ("computer_control", "computer.observe", "/observation_id"),
+        ("computer_control", "computer.apps.foreground", "/title"),
+    ],
+)
 def test_a_native_plugin_that_returns_text_declares_its_text_fields_and_stays_open(plugin, capability, field):
-    shapes = _shape(plugin, capability)                                        # one per platform
+    shapes = _shape(plugin, capability)  # one per platform
     assert shapes
     for shape in shapes:
         assert shape["additionalProperties"] is True
         assert output_reference_problem(shape, field, "string") is None
-        assert output_reference_problem(shape, field, "array") is not None      # the text is not a list
-        assert output_reference_problem(shape, field + "/0") is not None        # and has nothing inside
-        assert output_reference_problem(shape, "/exit_code") is None            # a field it returns but does not list
+        assert output_reference_problem(shape, field, "array") is not None  # the text is not a list
+        assert output_reference_problem(shape, field + "/0") is not None  # and has nothing inside
+        assert output_reference_problem(shape, "/exit_code") is None  # a field it returns but does not list
 
 
 def test_the_builtins_declare_their_results():
     from types import SimpleNamespace
+
     from pai.orchestration.builtins.devices import build_device_capabilities
+
     caps = {c.id: c for c in build_device_capabilities(SimpleNamespace())}
     assert output_reference_problem(caps["device.list"].output, "/devices/0/name", "string") is None
     assert output_reference_problem(caps["device.list"].output, "/devices/0/model") is not None
     assert output_reference_problem(caps["device.list"].output, "/online", "integer") is None
-    declared = {"plugin.list": "/plugins/0/id", "capability.list": "/count", "account.activity": "/operations/0/status",
-                "usage.get": "/anything", "memory.search": "/results/0/text"}
-    shapes = {"plugin.list": assist._PLUGIN_LIST, "capability.list": assist._CAPABILITY_LIST, "account.activity": assist._ACTIVITY,
-              "usage.get": assist._USAGE, "memory.search": assist._MEMORY}
+    declared = {
+        "plugin.list": "/plugins/0/id",
+        "capability.list": "/count",
+        "account.activity": "/operations/0/status",
+        "usage.get": "/anything",
+        "memory.search": "/results/0/text",
+    }
+    shapes = {
+        "plugin.list": assist._PLUGIN_LIST,
+        "capability.list": assist._CAPABILITY_LIST,
+        "account.activity": assist._ACTIVITY,
+        "usage.get": assist._USAGE,
+        "memory.search": assist._MEMORY,
+    }
     for cap, path in declared.items():
         assert output_reference_problem(shapes[cap], path) is None, cap
     assert output_reference_problem(assist._MEMORY, "/results/0/text", "string") is None
@@ -207,35 +257,54 @@ def test_request_diagnose_declares_its_result():
     assert output_reference_problem(shape, "/proposals/0/needs", "string") is None
     assert output_reference_problem(shape, "/root_cause") is not None
 
+
 def test_task_schedule_agent_and_watch_builtins_declare_their_results():
     from pai.agent.builtins import build_agent_capabilities
     from pai.orchestration.builtins.schedule import build_schedule_capabilities
     from pai.orchestration.builtins.tasks import build_task_capabilities
     from pai.watch.builtins import build_watch_capabilities
+
     caps = {}
-    for built in (build_task_capabilities(None), build_schedule_capabilities(None, None),
-                  build_agent_capabilities(None), build_watch_capabilities(None)):
+    for built in (
+        build_task_capabilities(None),
+        build_schedule_capabilities(None, None),
+        build_agent_capabilities(None),
+        build_watch_capabilities(None),
+    ):
         caps.update({c.id: c for c in built})
-    ok = {"task.list": "/tasks/0/status", "task.get": "/status", "schedule.create": "/next_fire_at",
-          "schedule.list": "/schedules/0/id", "schedule.delete": "/deleted", "agent.start": "/agent_id",
-          "agent.status": "/result", "agent.cancel": "/state", "agent.list": "/agents/0/goal",
-          "agent.message": "/delivered", "watch.create": "/id", "watch.status": "/watches/0/summary",
-          "watch.list": "/watches/0/status", "watch.stop": "/status"}
+    ok = {
+        "task.list": "/tasks/0/status",
+        "task.get": "/status",
+        "schedule.create": "/next_fire_at",
+        "schedule.list": "/schedules/0/id",
+        "schedule.delete": "/deleted",
+        "agent.start": "/agent_id",
+        "agent.status": "/result",
+        "agent.cancel": "/state",
+        "agent.list": "/agents/0/goal",
+        "agent.message": "/delivered",
+        "watch.create": "/id",
+        "watch.status": "/watches/0/summary",
+        "watch.list": "/watches/0/status",
+        "watch.stop": "/status",
+    }
     for cap, path in ok.items():
         assert caps[cap].output is not None, cap
         assert output_reference_problem(caps[cap].output, path) is None, (cap, path)
-    assert output_reference_problem(caps["task.list"].output, "/tasks/0/owner") is not None      # closed rows
+    assert output_reference_problem(caps["task.list"].output, "/tasks/0/owner") is not None  # closed rows
     assert output_reference_problem(caps["schedule.list"].output, "/schedules/0/body") is not None
     assert output_reference_problem(caps["agent.start"].output, "/steps") is not None
-    assert output_reference_problem(caps["task.get"].output, "/parameters/x") is None            # open: a task record
+    assert output_reference_problem(caps["task.get"].output, "/parameters/x") is None  # open: a task record
     assert output_reference_problem(caps["watch.status"].output, "/progress/loss") is None
+
 
 def test_transfer_builtins_declare_their_results():
     from pai.transfer.builtins import build_transfer_capabilities
+
     caps = {c.id: c for c in build_transfer_capabilities(None, None)}
     for cap in ("transfer.send", "transfer.stage", "transfer.cancel", "transfer.status"):
         assert output_reference_problem(caps[cap].output, "/status", "string") is None, cap
         assert output_reference_problem(caps[cap].output, "/saved_as") is None, cap
         assert output_reference_problem(caps[cap].output, "/size", "string") is not None, cap
     assert output_reference_problem(caps["transfer.status"].output, "/transfers/0/summary", "string") is None
-    assert output_reference_problem(caps["transfer.send"].output, "/transfers") is None      # open view
+    assert output_reference_problem(caps["transfer.send"].output, "/transfers") is None  # open view

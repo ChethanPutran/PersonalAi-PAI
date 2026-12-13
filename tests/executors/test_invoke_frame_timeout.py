@@ -1,4 +1,5 @@
 """The invoke frame tells the device the time limit, so it can stop the plugin instead of leaving it running unseen."""
+
 import pytest
 
 from pai.executors.device import DeviceExecutor
@@ -6,9 +7,14 @@ from pai.tasks.models import Task, TaskType
 
 
 class _DM:
-    def __init__(self): self.sent = []
-    def note_activity(self, *_a): pass
-    async def send(self, device_id, payload, **_k): self.sent.append(payload)
+    def __init__(self):
+        self.sent = []
+
+    def note_activity(self, *_a):
+        pass
+
+    async def send(self, device_id, payload, **_k):
+        self.sent.append(payload)
 
 
 async def _sent_frame(task_type, **kw):
@@ -30,6 +36,7 @@ async def test_a_one_shot_call_carries_its_time_limit():
 @pytest.mark.asyncio
 async def test_a_long_running_call_has_no_limit():
     import asyncio
+
     dm = _DM()
     ex = DeviceExecutor(device_manager=dm)
     await ex.start()

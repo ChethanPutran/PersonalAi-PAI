@@ -11,6 +11,7 @@ they are snapshotted here. Re-run after adding or changing a built-in capability
 It must run in a scratch copy (the app context opens its data folders relative to the current directory), never in
 the folder the live server uses.
 """
+
 from __future__ import annotations
 
 import json
@@ -25,8 +26,10 @@ def main(out_path: str) -> None:
     registry = ctx.orchestrator.capability_router.builtin_registry
     caps = registry.describe_with_schema()
     for entry in caps.values():
-        entry.pop("targets", None)                 # the live tests supply their own device layout
-    meta = {c.id: {"plugin_id": c.plugin_id, "requires_confirmation": c.requires_confirmation} for c in registry.list_all()}
+        entry.pop("targets", None)  # the live tests supply their own device layout
+    meta = {
+        c.id: {"plugin_id": c.plugin_id, "requires_confirmation": c.requires_confirmation} for c in registry.list_all()
+    }
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump({"capabilities": caps, "meta": meta}, fh, indent=1, sort_keys=True, default=str)
     print(f"{len(caps)} built-in capabilities -> {out_path}")

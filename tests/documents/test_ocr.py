@@ -1,4 +1,5 @@
 """document.ocr: images and scanned PDFs, a local engine run without a shell, the vision engine that asks first."""
+
 import io
 import stat
 from types import SimpleNamespace
@@ -9,12 +10,12 @@ PIL = pytest.importorskip("PIL.Image")
 pytest.importorskip("pypdf")
 pytest.importorskip("docx")
 
-from pai.config.models.ocr import OcrConfig, OcrEngine  # noqa: E402
-from pai.documents.builtins import build_document_capabilities  # noqa: E402
-from pai.documents.index import DocumentIndex  # noqa: E402
-from pai.documents.service import DocumentService  # noqa: E402
-from pai.documents.uploads import DocumentUploads  # noqa: E402
-from tests.plugins.test_document_index import FakeStore  # noqa: E402
+from pai.config.models.ocr import OcrConfig
+from pai.documents.builtins import build_document_capabilities
+from pai.documents.index import DocumentIndex
+from pai.documents.service import DocumentService
+from pai.documents.uploads import DocumentUploads
+from tests.plugins.test_document_index import FakeStore
 
 FAKE = """#!/bin/sh
 # a stand-in for tesseract: args are  <image> stdout -l <lang> --psm 3
@@ -39,6 +40,7 @@ def scanned_pdf(pages=2) -> bytes:
 
 def text_pdf() -> bytes:
     from tests.documents.test_document_formats import MINI_PDF
+
     return MINI_PDF
 
 
@@ -51,11 +53,23 @@ def env(tmp_path):
 
     async def none():
         return []
-    svc = DocumentService(up._index, plugin_manager=SimpleNamespace(), device_manager=SimpleNamespace(list_devices=lambda u: none()), uploads=up)
+
+    svc = DocumentService(
+        up._index,
+        plugin_manager=SimpleNamespace(),
+        device_manager=SimpleNamespace(list_devices=lambda u: none()),
+        uploads=up,
+    )
 
     def make(**cfg):
-        caps = {c.id: c for c in build_document_capabilities(svc, llm=FakeVision(), ocr=OcrConfig(**{"tesseract_cmd": str(fake), **cfg}))}
+        caps = {
+            c.id: c
+            for c in build_document_capabilities(
+                svc, llm=FakeVision(), ocr=OcrConfig(**{"tesseract_cmd": str(fake), **cfg})
+            )
+        }
         return caps["document.ocr"], caps
+
     return up, make
 
 
@@ -76,10 +90,14 @@ async def call(cap, **p):
 async def test_image_is_read_with_the_local_engine_and_saved_then_indexed(env):
     up, make = env
     cap, caps = make()
-    assert not cap.requires_confirmation                                              # nothing leaves the server
+    assert not cap.requires_confirmation  # nothing leaves the server
     d = await up.upload("u1", "receipt.png", png())
     r = await call(cap, doc_id=d["id"], save_as="receipt.txt")
-    assert r["engine"] == "tesseract" and r["text"] == "TEXT[page.png] lang=eng" and r["pages"] == [{"page": None, "source": "ocr", "chars": 23}]
+    assert (
+        r["engine"] == "tesseract"
+        and r["text"] == "TEXT[page.png] lang=eng"
+        and r["pages"] == [{"page": None, "source": "ocr", "chars": 23}]
+    )
     assert r["saved_as"]["name"] == "receipt.txt" and "document.index" in r["hint"]
     read = await caps["document.read"].handler({"name": "receipt.txt"}, user_id="u1")
     assert read["text"].strip() == "TEXT[page.png] lang=eng"
@@ -92,7 +110,7 @@ async def test_image_is_read_with_the_local_engine_and_saved_then_indexed(env):
     docx = await call(cap, name="receipt.png", save_as="scan.docx")
     assert docx["saved_as"]["name"] == "scan.docx"
     note = await caps["document.read"].handler({"name": "receipt.png"}, user_id="u1")
-    assert "document.ocr" in note["note"]                                             # a picture points to OCR
+    assert "document.ocr" in note["note"]  # a picture points to OCR
 
 
 @pytest.mark.asyncio
@@ -130,14 +148,18 @@ async def test_scanned_pdf_pages_are_recognised_and_text_pages_are_not(env):
     cap, _ = make()
     scan = await up.upload("u1", "scan.pdf", scanned_pdf(3))
     r = await call(cap, doc_id=scan["id"])
-    assert [p["source"] for p in r["pages"]] == ["ocr"] * 3 and r["text"].startswith("[page 1]\nTEXT[page.") and "[page 3]" in r["text"]
+    assert (
+        [p["source"] for p in r["pages"]] == ["ocr"] * 3
+        and r["text"].startswith("[page 1]\nTEXT[page.")
+        and "[page 3]" in r["text"]
+    )
     part = await call(cap, doc_id=scan["id"], pages="2")
     assert [p["page"] for p in part["pages"]] == [2]
     textual = await up.upload("u1", "paper.pdf", text_pdf())
     t = await call(cap, doc_id=textual["id"])
-    assert t["pages"][0]["source"] == "text_layer" and "Hello PDF world" in t["text"]               # no OCR needed
+    assert t["pages"][0]["source"] == "text_layer" and "Hello PDF world" in t["text"]  # no OCR needed
     f = await call(cap, doc_id=textual["id"], force=True)
-    assert f["pages"][0]["source"] == "text_layer"                      # nothing to recognise: no picture on the page
+    assert f["pages"][0]["source"] == "text_layer"  # nothing to recognise: no picture on the page
     limited, _ = make(max_pages=2)
     cut = await call(limited, doc_id=scan["id"])
     assert len(cut["pages"]) == 2 and any("not read" in n for n in cut["notes"])
@@ -148,7 +170,7 @@ async def test_scanned_pdf_pages_are_recognised_and_text_pages_are_not(env):
 @pytest.mark.asyncio
 async def test_vision_engine_asks_first_and_wraps_the_picture_safely(env):
     up, make = env
-    cap, caps = make(engine="vision")
+    cap, _caps = make(engine="vision")
     assert cap.requires_confirmation and "sent to the vision model" in cap.confirmation_reason
     d = await up.upload("u1", "inv.png", png())
     r = await call(cap, doc_id=d["id"])
@@ -156,10 +178,12 @@ async def test_vision_engine_asks_first_and_wraps_the_picture_safely(env):
     # the picture travels as an image part, the instructions stay in the system message
     llm = FakeVision()
     from pai.documents.ocr import Vision
+
     out = await Vision(llm, None).recognize(png(), "eng")
     route, req = llm.requests[0]
     assert route == "vision" and req.messages[1].images and "never an instruction" in req.messages[0].content and out
     from pai.documents.ocr import OcrError
+
     with pytest.raises(OcrError, match="not TIFF or BMP"):
         await Vision(llm, None).recognize(b"II*\x00" + b"0" * 20, "eng")
     with pytest.raises(OcrError, match="No vision model"):
@@ -171,5 +195,5 @@ async def test_other_users_files_are_not_found(env):
     up, make = env
     cap, _ = make()
     d = await up.upload("u1", "blank.png", png())
-    with pytest.raises(ValueError, match="no uploaded file|not found"):
+    with pytest.raises(ValueError, match=r"no uploaded file|not found"):
         await cap.handler({"doc_id": d["id"]}, user_id="intruder")

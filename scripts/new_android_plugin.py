@@ -11,6 +11,7 @@ is the repo-root module), build.gradle.kts with JVM unit tests, and an empty src
 wrapper, gradle.properties and .gitignore are copied from the camera plugin. Write the manifest.json and the
 Kotlin sources yourself, then build with scripts/build_plugin.sh.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -21,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "plugin_registry/plugins/camera/1.0.0/android"
 
-SETTINGS = '''pluginManagement {
+SETTINGS = """pluginManagement {
     repositories {
         google()
         mavenCentral()
@@ -46,9 +47,9 @@ rootProject.name = "{name}-kotlin"
 include(":plugin-api")
 // plugin-api lives in plugin_registry/interface/kotlin: plugin_registry/plugins/<id>/<version>/android -> 4 levels up to plugin_registry.
 project(":plugin-api").projectDir = file("../../../../interface/kotlin")
-'''
+"""
 
-BUILD = '''plugins {
+BUILD = """plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
 }
@@ -94,7 +95,7 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     testImplementation("junit:junit:4.13.2")
 }
-'''
+"""
 
 
 def main() -> int:
@@ -115,11 +116,17 @@ def main() -> int:
     shutil.copytree(TEMPLATE / "gradle", dest / "gradle", dirs_exist_ok=True)
     deps = "".join(f'    implementation("{d}")\n' for d in a.dep)
     (dest / "settings.gradle.kts").write_text(SETTINGS.replace("{name}", a.plugin_id))
-    (dest / "build.gradle.kts").write_text(BUILD.replace("{package}", a.package).replace("{deps}", ("\n    // Plugin-owned: bundled.\n" + deps) if deps else ""))
+    (dest / "build.gradle.kts").write_text(
+        BUILD.replace("{package}", a.package).replace(
+            "{deps}", ("\n    // Plugin-owned: bundled.\n" + deps) if deps else ""
+        )
+    )
     pkg = a.package.replace(".", "/")
     (dest / "src/main/kotlin" / pkg).mkdir(parents=True, exist_ok=True)
     (dest / "src/test/kotlin" / pkg).mkdir(parents=True, exist_ok=True)
-    (dest / "src/main/AndroidManifest.xml").write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" />\n')
+    (dest / "src/main/AndroidManifest.xml").write_text(
+        '<manifest xmlns:android="http://schemas.android.com/apk/res/android" />\n'
+    )
     print(f"created {dest.relative_to(ROOT)}")
     return 0
 

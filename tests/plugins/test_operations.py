@@ -1,4 +1,5 @@
 """Remote install operations: forward-only status, push to the owner's devices, failure text, watchdog."""
+
 import asyncio
 from types import SimpleNamespace
 
@@ -33,6 +34,7 @@ def make(session_factory):
         ops.TICK_SECONDS = 0.02
         made.append(ops)
         return ops
+
     yield _make
 
 
@@ -40,15 +42,16 @@ def make(session_factory):
 async def test_progress_moves_forward_is_pushed_to_every_connected_device_and_finishes_once(make):
     devices = FakeDevices(["A", "B"], connected=["A", "B"])
     ops = make(devices)
-    op = await ops.create(user_id="u1", device_id="B", plugin_id="camera", version="1.0.0",
-                          kind="install", requested_by_device="A")
+    op = await ops.create(
+        user_id="u1", device_id="B", plugin_id="camera", version="1.0.0", kind="install", requested_by_device="A"
+    )
     assert op["status"] == "requested" and not op["terminal"]
-    assert {d for d, _ in devices.sent} == {"A", "B"}            # owner's devices are told, no polling
+    assert {d for d, _ in devices.sent} == {"A", "B"}  # owner's devices are told, no polling
     assert devices.sent[0][1]["type"] == "plugin.operation"
 
     for status in ("delivered", "downloading", "verifying", "installing"):
         assert (await ops.progress(op["id"], device_id="B", status=status))["status"] == status
-    assert await ops.progress(op["id"], device_id="B", status="delivered") is None   # never backwards
+    assert await ops.progress(op["id"], device_id="B", status="delivered") is None  # never backwards
 
     done = await ops.progress(op["id"], device_id="B", status="succeeded", version="1.0.0")
     assert done["terminal"] and done["status"] == "succeeded" and done["error"] is None
@@ -71,11 +74,12 @@ async def test_only_the_target_device_can_report_and_only_the_owner_can_read(mak
 async def test_failure_shows_plain_words_a_code_and_a_hint_never_the_raw_text(make):
     ops = make(FakeDevices(["B"], connected=["B"]))
     op = await ops.create(user_id="u1", device_id="B", plugin_id="camera", version="1", kind="install")
-    failed = await ops.progress(op["id"], device_id="B", status="failed",
-                                error="SHA256 mismatch: expected sha256:aa, got bb")
+    failed = await ops.progress(
+        op["id"], device_id="B", status="failed", error="SHA256 mismatch: expected sha256:aa, got bb"
+    )
     err = failed["error"]
     assert err["code"] == "sha_mismatch" and "checksum" in err["message"] and err["hint"]
-    assert "expected" not in str(failed)                          # raw device text stays server-side
+    assert "expected" not in str(failed)  # raw device text stays server-side
     await ops.stop()
 
 
@@ -91,7 +95,7 @@ async def test_newer_request_supersedes_an_open_one_for_the_same_target(make):
 
 @pytest.mark.asyncio
 async def test_watchdog_fails_an_operation_whose_device_went_offline(make):
-    devices = FakeDevices(["B"], connected=[])                    # never connected
+    devices = FakeDevices(["B"], connected=[])  # never connected
     ops = make(devices)
     ops.OFFLINE_GRACE_SECONDS = 0.05
     op = await ops.create(user_id="u1", device_id="B", plugin_id="camera", version="1", kind="install")
@@ -117,7 +121,7 @@ async def test_watchdog_fails_a_silent_device_and_leaves_no_task_behind(make):
         await asyncio.sleep(0.02)
     assert cur["error"]["code"] == "device_unresponsive"
     await asyncio.sleep(0.05)
-    assert not ops._watchers                                      # no leaked background task
+    assert not ops._watchers  # no leaked background task
     await ops.stop()
 
 
@@ -125,7 +129,7 @@ async def test_watchdog_fails_a_silent_device_and_leaves_no_task_behind(make):
 async def test_operations_left_by_a_previous_run_are_closed_on_start(make):
     ops = make(FakeDevices(["B"], connected=["B"]))
     op = await ops.create(user_id="u1", device_id="B", plugin_id="camera", version="1", kind="install")
-    await ops.stop()                                              # "the process died"
+    await ops.stop()  # "the process died"
     fresh = make(FakeDevices(["B"], connected=["B"]))
     await fresh.start()
     cur = await fresh.get(op["id"], user_id="u1")
@@ -142,6 +146,7 @@ async def _sender(log, name, fail=False):
         if fail:
             raise RuntimeError("device gone")
         log.append(name)
+
     return send
 
 
@@ -155,17 +160,17 @@ async def test_a_second_install_on_the_same_device_is_queued_and_sent_when_the_f
     assert (first["status"], second["status"], third["status"]) == ("requested", "queued", "queued")
     ops.hold(second["id"], await _sender(sent, "files"))
     ops.hold(third["id"], await _sender(sent, "shell"))
-    assert sent == []                                                  # nothing sent yet
+    assert sent == []  # nothing sent yet
 
     # a device cannot move a queued operation, and a queued one is not "the open operation" of its plugin
     assert await ops.progress(second["id"], device_id="B", status="downloading") is None
     assert await ops.active_for("B", "files") is None
 
     await ops.progress(first["id"], device_id="B", status="succeeded")
-    assert sent == ["files"]                                           # the oldest queued one, in order
+    assert sent == ["files"]  # the oldest queued one, in order
     assert (await ops.get(second["id"], user_id="u1"))["status"] == "delivered"
     assert (await ops.get(third["id"], user_id="u1"))["status"] == "queued"
-    await ops.progress(second["id"], device_id="B", status="failed", error="boom")   # a failure also frees the device
+    await ops.progress(second["id"], device_id="B", status="failed", error="boom")  # a failure also frees the device
     assert sent == ["files", "shell"] and (await ops.get(third["id"], user_id="u1"))["status"] == "delivered"
     await ops.stop()
 
@@ -175,7 +180,7 @@ async def test_other_devices_are_not_held_up_and_a_dead_queued_send_moves_on(mak
     ops = make(FakeDevices(["A", "B"], connected=["A", "B"]))
     a = await ops.create(user_id="u1", device_id="A", plugin_id="camera", version="1", kind="install")
     b = await ops.create(user_id="u1", device_id="B", plugin_id="camera", version="1", kind="install")
-    assert a["status"] == b["status"] == "requested"                   # different devices: both run
+    assert a["status"] == b["status"] == "requested"  # different devices: both run
 
     sent = []
     q1 = await ops.create(user_id="u1", device_id="A", plugin_id="files", version="1", kind="install")
@@ -196,7 +201,7 @@ async def test_a_queued_operation_does_not_time_out_while_it_waits(make):
     first = await ops.create(user_id="u1", device_id="B", plugin_id="camera", version="1", kind="install")
     queued = await ops.create(user_id="u1", device_id="B", plugin_id="files", version="1", kind="install")
     ops.hold(queued["id"], await _sender([], "files"))
-    ops._watchers[first["id"]].cancel()                   # only the queued one is watched: the running one stays "running"
-    await asyncio.sleep(0.4)                              # four times the stall limit, silent the whole time
+    ops._watchers[first["id"]].cancel()  # only the queued one is watched: the running one stays "running"
+    await asyncio.sleep(0.4)  # four times the stall limit, silent the whole time
     assert (await ops.get(queued["id"], user_id="u1"))["status"] == "queued"
     await ops.stop()

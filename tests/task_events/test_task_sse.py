@@ -1,4 +1,5 @@
 """SSE twin of the task-status WebSocket: stream framing, access rules, auth scoping."""
+
 import asyncio
 import json
 from types import SimpleNamespace
@@ -42,6 +43,7 @@ async def gone_after(n: int):
     async def is_disconnected():
         calls["n"] += 1
         return calls["n"] > n
+
     return is_disconnected
 
 
@@ -49,14 +51,14 @@ async def test_stream_frames_ids_filtering_and_cleanup(bus):
     stream = SessionEventStream(bus, "s1")
     async with stream:
         await bus.publish("task.started", {"session_id": "s1", "task_id": "t1"})
-        await bus.publish("task.started", {"session_id": "OTHER", "task_id": "x"})   # other session: filtered
+        await bus.publish("task.started", {"session_id": "OTHER", "task_id": "x"})  # other session: filtered
         await bus.publish("dag.task_finished", {"session_id": "s1", "task_id": "a", "status": "completed"})
-        await bus.publish("chat.status", {"session_id": "s1"})                       # not task./dag.: ignored
-        await asyncio.sleep(.1)
+        await bus.publish("chat.status", {"session_id": "s1"})  # not task./dag.: ignored
+        await asyncio.sleep(0.1)
 
         chunks = []
         is_disc = await gone_after(2)
-        async for c in sse_events(stream, session_id="s1", is_disconnected=is_disc, heartbeat_seconds=.05):
+        async for c in sse_events(stream, session_id="s1", is_disconnected=is_disc, heartbeat_seconds=0.05):
             chunks.append(c)
 
     assert chunks[0].startswith("retry: ") and chunks[1].startswith(": connected session=s1")
@@ -72,7 +74,7 @@ async def test_heartbeat_comments_when_idle(bus):
     stream = SessionEventStream(bus, "s1")
     async with stream:
         is_disc = await gone_after(3)
-        chunks = [c async for c in sse_events(stream, session_id="s1", is_disconnected=is_disc, heartbeat_seconds=.03)]
+        chunks = [c async for c in sse_events(stream, session_id="s1", is_disconnected=is_disc, heartbeat_seconds=0.03)]
     assert chunks.count(": keep-alive\n\n") >= 2
     assert not any(c.startswith("id:") for c in chunks)
 
@@ -80,9 +82,9 @@ async def test_heartbeat_comments_when_idle(bus):
 async def test_stream_ends_when_client_disconnects(bus):
     stream = SessionEventStream(bus, "s1")
     async with stream:
-        it = sse_events(stream, session_id="s1", is_disconnected=await gone_after(0), heartbeat_seconds=.02)
+        it = sse_events(stream, session_id="s1", is_disconnected=await gone_after(0), heartbeat_seconds=0.02)
         got = [c async for c in it]
-    assert got[:2] and all(not c.startswith("id:") for c in got)      # ended promptly, no events
+    assert got[:2] and all(not c.startswith("id:") for c in got)  # ended promptly, no events
 
 
 async def test_slow_consumer_drops_oldest_not_blocks(bus):
@@ -90,26 +92,37 @@ async def test_slow_consumer_drops_oldest_not_blocks(bus):
     async with stream:
         for i in range(10):
             await bus.publish("task.updated", {"session_id": "s1", "n": i})
-        await asyncio.sleep(.2)
+        await asyncio.sleep(0.2)
         seen = []
-        while (ev := await stream.next_or_none(.05)) is not None:
+        while (ev := await stream.next_or_none(0.05)) is not None:
             seen.append(ev.data["n"])
     assert seen == [7, 8, 9]
 
 
 # ───────────────────────── the route ─────────────────────────
 
+
 class _Row:
-    def __init__(self, user_id): self.user_id = user_id
+    def __init__(self, user_id):
+        self.user_id = user_id
 
 
 class _FakeDB:
-    def __init__(self, owner): self.owner = owner
-    def session(self): return self
-    async def __aenter__(self): return self
+    def __init__(self, owner):
+        self.owner = owner
+
+    def session(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
     async def __aexit__(self, *a): ...
-    async def execute(self, stmt): return self
-    def scalar_one_or_none(self): return None if self.owner is None else _Row(self.owner)
+    async def execute(self, stmt):
+        return self
+
+    def scalar_one_or_none(self):
+        return None if self.owner is None else _Row(self.owner)
 
 
 def ctx(bus, owner=None):
@@ -117,7 +130,8 @@ def ctx(bus, owner=None):
 
 
 class FakeRequest:
-    async def is_disconnected(self): return False
+    async def is_disconnected(self):
+        return False
 
 
 async def test_route_streams_events_with_sse_headers(bus):
@@ -146,6 +160,7 @@ async def test_route_new_session_allowed_other_users_session_forbidden_no_bus_un
 
 # ───────────────────────── auth middleware scoping ─────────────────────────
 
+
 @pytest_asyncio.fixture
 async def authed_client():
     app = FastAPI()
@@ -166,10 +181,14 @@ async def authed_client():
 async def test_query_token_accepted_only_on_the_sse_path(authed_client):
     tok = create_access_token("u1")
     ev = f"{API_PREFIX}/tasks/s1/events"
-    assert (await authed_client.get(ev)).status_code == 401                              # no token
-    r = await authed_client.get(ev, params={"token": tok}); assert r.status_code == 200 and r.json() == {"user": "u1"}
-    r = await authed_client.get(ev, headers={"Authorization": f"Bearer {tok}"}); assert r.status_code == 200
+    assert (await authed_client.get(ev)).status_code == 401  # no token
+    r = await authed_client.get(ev, params={"token": tok})
+    assert r.status_code == 200 and r.json() == {"user": "u1"}
+    r = await authed_client.get(ev, headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 200
     assert (await authed_client.get(ev, params={"token": "garbage"})).status_code == 401
     # a query token must NOT work anywhere else
     assert (await authed_client.get(f"{API_PREFIX}/tasks", params={"token": tok})).status_code == 401
-    assert (await authed_client.get(f"{API_PREFIX}/tasks", headers={"Authorization": f"Bearer {tok}"})).status_code == 200
+    assert (
+        await authed_client.get(f"{API_PREFIX}/tasks", headers={"Authorization": f"Bearer {tok}"})
+    ).status_code == 200

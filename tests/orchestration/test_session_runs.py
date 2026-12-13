@@ -1,4 +1,5 @@
 """A new message while an earlier goal of the same session is running: amend (planning) or wait (acting)."""
+
 import asyncio
 
 import pytest
@@ -19,7 +20,7 @@ def test_message_while_planning_supersedes_and_merges():
     second, goal = reg.enter("u", "s", "for 4 people")
     assert first.superseded.is_set() and not second.superseded.is_set()
     assert goal == merge_goals("book a table", "for 4 people") and "for 4 people" in goal and "book a table" in goal
-    third, goal3 = reg.enter("u", "s", "at 8pm")
+    _third, goal3 = reg.enter("u", "s", "at 8pm")
     assert second.superseded.is_set() and "book a table" in goal3 and "at 8pm" in goal3
 
 
@@ -80,6 +81,7 @@ async def test_planner_result_is_returned_when_nothing_replaces_it():
 
     async def planner():
         return "plan"
+
     assert await o._until_superseded(run, planner()) == "plan"
     assert await o._until_superseded(None, planner()) == "plan"
 
@@ -101,7 +103,7 @@ async def test_waiting_run_proceeds_when_the_acting_run_finishes_and_stops_when_
     y, _ = o.session_runs.enter("u", "t", "b")
     waiter = asyncio.ensure_future(o._wait_behind(y))
     await asyncio.sleep(0.01)
-    o.session_runs.enter("u", "t", "c")                              # replaces the waiting one
+    o.session_runs.enter("u", "t", "c")  # replaces the waiting one
     assert await asyncio.wait_for(waiter, 2) is False
 
 
@@ -111,7 +113,7 @@ async def test_wait_is_bounded():
     first, _ = o.session_runs.enter("u", "s", "a")
     first.phase = Phase.ACTING
     second, _ = o.session_runs.enter("u", "s", "b")
-    assert await asyncio.wait_for(o._wait_behind(second), 2) is True     # goes ahead after the limit
+    assert await asyncio.wait_for(o._wait_behind(second), 2) is True  # goes ahead after the limit
 
 
 class _Cmds:
@@ -127,6 +129,7 @@ def _wired(policy):
 
     async def fake_run(*, user_id, goal, session_id=None, request_id=None, **kw):
         from pai.orchestration.orchestrator import _RUN_HANDLE
+
         seen.append(goal)
         plan = await o._until_superseded(_RUN_HANDLE.get(None), asyncio.sleep(0.3, result="plan"))
         if plan is None:
@@ -135,6 +138,7 @@ def _wired(policy):
             _RUN_HANDLE.get().phase = Phase.ACTING
         await asyncio.sleep(0.05)
         return {"status": "completed", "request_id": request_id}
+
     o._run = fake_run
     return o, seen
 
@@ -155,10 +159,10 @@ async def test_run_amends_a_goal_that_is_still_being_planned():
 async def test_run_queues_a_message_behind_an_acting_goal():
     o, seen = _wired("amend")
     first = asyncio.ensure_future(o.run(user_id="u", goal="a", session_id="s", request_id="r1"))
-    await asyncio.sleep(0.34)                                    # planning done, acting
+    await asyncio.sleep(0.34)  # planning done, acting
     second = asyncio.ensure_future(o.run(user_id="u", goal="b", session_id="s", request_id="r2"))
     await asyncio.sleep(0.01)
-    assert not second.done() and seen == ["a"]                  # held, not run concurrently
+    assert not second.done() and seen == ["a"]  # held, not run concurrently
     assert (await first)["status"] == "completed"
     assert (await second)["status"] == "completed" and seen == ["a", "b"]
 

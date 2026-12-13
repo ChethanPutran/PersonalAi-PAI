@@ -1,4 +1,5 @@
 """Task references, Phase 2: file handles (planning/artifacts.py, DAGScheduler, TaskManager device check)."""
+
 import asyncio
 import uuid
 
@@ -19,17 +20,22 @@ def ref(task, path=""):
 
 
 class Bus:
-    async def publish(self, *a, **k): pass
+    async def publish(self, *a, **k):
+        pass
 
 
 class TM:
     def __init__(self, outputs, device="phone"):
         self.outputs, self.device, self.ran = outputs, device, {}
-    def is_initialized(self): return True
+
+    def is_initialized(self):
+        return True
+
     async def run(self, spec, context, wait=True):
         self.ran[spec.id] = spec
-        return TaskResult(task_id=str(uuid.uuid4()), success=True, output=self.outputs.get(spec.id),
-                          device_id=self.device)
+        return TaskResult(
+            task_id=str(uuid.uuid4()), success=True, output=self.outputs.get(spec.id), device_id=self.device
+        )
 
 
 def go(specs, tm):
@@ -101,15 +107,19 @@ def _clean_registry():
 
 def test_a_manifest_can_declare_a_file_parameter():
     from pai.plugins.manifest_models import CapabilityParameter
+
     p = CapabilityParameter.model_validate({"type": "string", "x-pai-kind": "file"})
     assert p.pai_kind == "file"
 
-    class Cap:                                   # what load_manifest reads
+    class Cap:  # what load_manifest reads
         id = "photos.upload"
+
         class parameters:
             properties = {"image": p, "caption": CapabilityParameter(type="string")}
+
     class M:
         capabilities = [Cap]
+
     assert artifacts.load_manifest(M) == 1
     assert is_file_param("photos.upload", "image") and not is_file_param("photos.upload", "caption")
     assert file_reference_problem("camera.capture", "photos.upload", "image", "") is None
@@ -133,14 +143,23 @@ AVAIL = {
 
 def test_the_planner_accepts_a_photo_for_a_file_parameter_and_rejects_text():
     ok = GoalDecomposer._normalize_tasks(
-        [{"id": "t1", "capability": "camera.capture", "parameters": {}},
-         {"id": "t2", "capability": "files.stat", "parameters": {"path": ref("t1")}}], AVAIL, allow_references=True)
+        [
+            {"id": "t1", "capability": "camera.capture", "parameters": {}},
+            {"id": "t2", "capability": "files.stat", "parameters": {"path": ref("t1")}},
+        ],
+        AVAIL,
+        allow_references=True,
+    )
     assert ok[1].depends_on == ["t1"]
     with pytest.raises(ValueError, match="takes a file"):
         GoalDecomposer._normalize_tasks(
-            [{"id": "t1", "capability": "web.search", "parameters": {"query": "q"}},
-             {"id": "t2", "capability": "files.stat", "parameters": {"path": ref("t1", "/text")}}],
-            AVAIL, allow_references=True)
+            [
+                {"id": "t1", "capability": "web.search", "parameters": {"query": "q"}},
+                {"id": "t2", "capability": "files.stat", "parameters": {"path": ref("t1", "/text")}},
+            ],
+            AVAIL,
+            allow_references=True,
+        )
 
 
 def test_the_verifier_applies_the_same_rule():
@@ -157,30 +176,67 @@ LISTING = {"ok": True, "path": "/data/pai", "entries": ["a.log", "b.log", "c.log
 def test_a_listing_entry_becomes_a_path_on_the_device_that_listed():
     tm = TM({"a": LISTING}, device="srv")
     specs = [TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"})]
-    specs += [TaskSpec(id=f"g{i}", capability="files.grep", depends_on=["a"],
-                       parameters={"path": ref("a", f"/entries/{i}"), "pattern": "error"}) for i in range(3)]
+    specs += [
+        TaskSpec(
+            id=f"g{i}",
+            capability="files.grep",
+            depends_on=["a"],
+            parameters={"path": ref("a", f"/entries/{i}"), "pattern": "error"},
+        )
+        for i in range(3)
+    ]
     out = go(specs, tm)
     assert out.status == "completed"
-    assert [tm.ran[f"g{i}"].parameters["path"] for i in range(3)] == ["/data/pai/a.log", "/data/pai/b.log", "/data/pai/c.log"]
+    assert [tm.ran[f"g{i}"].parameters["path"] for i in range(3)] == [
+        "/data/pai/a.log",
+        "/data/pai/b.log",
+        "/data/pai/c.log",
+    ]
     assert all(tm.ran[f"g{i}"].preferred_device == "srv" for i in range(3))
 
 
 @pytest.mark.parametrize("pointer", ["", "/entries", "/path", "/entries/7"])
 def test_the_listing_itself_or_a_missing_entry_is_not_a_file(pointer):
     tm = TM({"a": LISTING}, device="srv")
-    out = go([TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"}),
-              TaskSpec(id="g", capability="files.grep", depends_on=["a"],
-                       parameters={"path": ref("a", pointer), "pattern": "x"})], tm)
+    out = go(
+        [
+            TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"}),
+            TaskSpec(
+                id="g",
+                capability="files.grep",
+                depends_on=["a"],
+                parameters={"path": ref("a", pointer), "pattern": "x"},
+            ),
+        ],
+        tm,
+    )
     assert out.status != "completed" and "g" not in tm.ran
 
 
 def test_a_listing_entry_is_plain_text_for_a_text_parameter_and_refused_for_a_path_parameter():
     tm = TM({"a": LISTING}, device="srv")
-    out = go([TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"}),
-              TaskSpec(id="s", capability="text.summarize", depends_on=["a"], parameters={"text": ref("a", "/entries/0")})], tm)
+    out = go(
+        [
+            TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"}),
+            TaskSpec(
+                id="s", capability="text.summarize", depends_on=["a"], parameters={"text": ref("a", "/entries/0")}
+            ),
+        ],
+        tm,
+    )
     assert out.status == "completed" and tm.ran["s"].parameters == {"text": "a.log"}
-    out = go([TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"}),
-              TaskSpec(id="w", capability="files.write", depends_on=["a"], parameters={"path": ref("a", "/entries/0"), "content": "x"})], TM({"a": LISTING}, device="srv"))
+    out = go(
+        [
+            TaskSpec(id="a", capability="files.list", parameters={"path": "/data/pai"}),
+            TaskSpec(
+                id="w",
+                capability="files.write",
+                depends_on=["a"],
+                parameters={"path": ref("a", "/entries/0"), "content": "x"},
+            ),
+        ],
+        TM({"a": LISTING}, device="srv"),
+    )
     assert out.status != "completed"
 
 
@@ -199,13 +255,14 @@ def test_a_files_create_file_goes_straight_to_transfer_send_and_always_asks(poin
     assert out.status == "completed"
     s = tm.ran["s"]
     assert s.parameters == {"path": ART, "from_device": "server", "to_device": "phone"}
-    assert s.metadata.get("tainted_inputs") == ["path"]       # once-only approval, no remembered grant
+    assert s.metadata.get("tainted_inputs") == ["path"]  # once-only approval, no remembered grant
     assert FILE_REFS_KEY not in (s.metadata or {})
 
 
 def test_transfer_send_takes_no_other_reference():
     from pai.planning.artifacts import file_reference_problem
     from pai.planning.references import ref_denied
+
     assert ref_denied("transfer.send", "path", producer="artifact.create", pointer="/file") is None
     assert ref_denied("transfer.send", "path", producer="camera.capture", pointer="") is not None
     assert ref_denied("transfer.send", "to_device", producer="artifact.create", pointer="/file") is not None
@@ -217,14 +274,23 @@ def test_transfer_send_takes_no_other_reference():
 
 # Trace 194f5523: pai-device wraps every plugin result as {"ok": true, "data": {...}}. The handle code read the top level,
 # found no `path`/`entries`, made no handle, and files.grep's `path` ref failed with reference_not_allowed.
-SERVER_LIST = {"ok": True, "data": {"ok": True, "path": "/data/pai", "count": 3, "truncated": True,
-               "entries": ["/data/pai/app/server.log", "/data/pai/app/worker.log", "/data/pai/db/postgres.log"]}}
+SERVER_LIST = {
+    "ok": True,
+    "data": {
+        "ok": True,
+        "path": "/data/pai",
+        "count": 3,
+        "truncated": True,
+        "entries": ["/data/pai/app/server.log", "/data/pai/app/worker.log", "/data/pai/db/postgres.log"],
+    },
+}
 
 
 def test_handles_are_found_inside_the_device_envelope():
     h = file_from_output("files.list", SERVER_LIST, "srv", "task_1")
     assert h is not None and h.path == "/data/pai" and h.device_id == "srv"
     from pai.planning.artifacts import listing_entry_handle
+
     assert listing_entry_handle(h, SERVER_LIST, "/entries/2").path == "/data/pai/db/postgres.log"
     assert file_from_output("camera.capture", {"ok": True, "data": {"path": PHOTO}}, "pc", "a").path == PHOTO
 
@@ -232,12 +298,22 @@ def test_handles_are_found_inside_the_device_envelope():
 def test_files_grep_takes_each_entry_of_an_enveloped_files_list():
     tm = TM({"task_1": SERVER_LIST}, device="srv")
     specs = [TaskSpec(id="task_1", capability="files.list", parameters={"path": "/data/pai"})] + [
-        TaskSpec(id=f"task_{i + 2}", capability="files.grep", depends_on=["task_1"], preferred_device="srv",
-                 parameters={"pattern": "error", "path": ref("task_1", f"/entries/{i}")}) for i in range(3)]
+        TaskSpec(
+            id=f"task_{i + 2}",
+            capability="files.grep",
+            depends_on=["task_1"],
+            preferred_device="srv",
+            parameters={"pattern": "error", "path": ref("task_1", f"/entries/{i}")},
+        )
+        for i in range(3)
+    ]
     out = go(specs, tm)
     assert out.status == "completed", out
     assert [tm.ran[f"task_{i}"].parameters["path"] for i in (2, 3, 4)] == [
-        "/data/pai/app/server.log", "/data/pai/app/worker.log", "/data/pai/db/postgres.log"]
+        "/data/pai/app/server.log",
+        "/data/pai/app/worker.log",
+        "/data/pai/db/postgres.log",
+    ]
 
 
 @pytest.mark.parametrize("pointer", ["/entries", "/details", "/entries/*/x"])
@@ -245,7 +321,9 @@ def test_a_whole_listing_for_read_many_gets_a_hint_that_names_what_works(pointer
     """Trace 6faad075: files.read_many with paths = /entries was refused with a generic 'not text' message."""
     msg = file_reference_problem("files.list", "files.read_many", "paths", pointer)
     assert msg and "files.grep" in msg and "/entries/0" in msg and "max_files" in msg
-    assert "names a file, so it takes a file from an earlier task" not in msg   # not the ask-the-user path of the planner
+    assert (
+        "names a file, so it takes a file from an earlier task" not in msg
+    )  # not the ask-the-user path of the planner
 
 
 def test_one_entry_of_a_listing_is_still_accepted_for_a_file_parameter():
@@ -254,22 +332,34 @@ def test_one_entry_of_a_listing_is_still_accepted_for_a_file_parameter():
 
 # ---- `/entries/*`: every entry of a listing, for a parameter that takes a LIST of files (files.read_many paths)
 
+
 def test_all_entries_is_accepted_only_for_a_list_file_parameter():
     assert file_reference_problem("files.list", "files.read_many", "paths", "/entries/*") is None
     for consumer, param in (("files.read", "path"), ("files.grep", "path"), ("files.write", "path")):
-        assert file_reference_problem("files.list", consumer, param, "/entries/*")            # a one-file parameter: refused
-    assert file_reference_problem("document.search", "files.read_many", "paths", "/entries/*")   # not a files.list
+        assert file_reference_problem("files.list", consumer, param, "/entries/*")  # a one-file parameter: refused
+    assert file_reference_problem("document.search", "files.read_many", "paths", "/entries/*")  # not a files.list
 
 
 def test_files_read_many_takes_every_entry_of_a_listing_on_the_listing_device():
     tm = TM({"task_1": SERVER_LIST}, device="srv")
-    specs = [TaskSpec(id="task_1", capability="files.list", parameters={"path": "/data/pai"}),
-             TaskSpec(id="task_2", capability="files.read_many", depends_on=["task_1"], preferred_device="srv",
-                      parameters={"paths": ref("task_1", "/entries/*")})]
+    specs = [
+        TaskSpec(id="task_1", capability="files.list", parameters={"path": "/data/pai"}),
+        TaskSpec(
+            id="task_2",
+            capability="files.read_many",
+            depends_on=["task_1"],
+            preferred_device="srv",
+            parameters={"paths": ref("task_1", "/entries/*")},
+        ),
+    ]
     out = go(specs, tm)
     assert out.status == "completed", out
     ran = tm.ran["task_2"]
-    assert ran.parameters["paths"] == ["/data/pai/app/server.log", "/data/pai/app/worker.log", "/data/pai/db/postgres.log"]
+    assert ran.parameters["paths"] == [
+        "/data/pai/app/server.log",
+        "/data/pai/app/worker.log",
+        "/data/pai/db/postgres.log",
+    ]
     assert ran.preferred_device == "srv" and ran.metadata["file_list_refs"] == {"paths": "srv"}
 
 
@@ -277,9 +367,16 @@ def test_an_empty_or_unusable_listing_is_refused_not_passed_as_an_empty_or_parti
     for entries in ([], ["a.log", "../../etc/passwd"], ["a.log", ""]):
         listing = {"ok": True, "data": {"path": "/data/pai", "entries": entries}}
         tm = TM({"task_1": listing}, device="srv")
-        specs = [TaskSpec(id="task_1", capability="files.list", parameters={"path": "/data/pai"}),
-                 TaskSpec(id="task_2", capability="files.read_many", depends_on=["task_1"], preferred_device="srv",
-                          parameters={"paths": ref("task_1", "/entries/*")})]
+        specs = [
+            TaskSpec(id="task_1", capability="files.list", parameters={"path": "/data/pai"}),
+            TaskSpec(
+                id="task_2",
+                capability="files.read_many",
+                depends_on=["task_1"],
+                preferred_device="srv",
+                parameters={"paths": ref("task_1", "/entries/*")},
+            ),
+        ]
         out = go(specs, tm)
         assert "task_2" not in tm.ran, entries
         assert out.status != "completed"
@@ -287,17 +384,31 @@ def test_an_empty_or_unusable_listing_is_refused_not_passed_as_an_empty_or_parti
 
 def test_a_task_pinned_to_another_device_than_the_listing_is_refused():
     tm = TM({"task_1": SERVER_LIST}, device="srv")
-    specs = [TaskSpec(id="task_1", capability="files.list", parameters={"path": "/data/pai"}),
-             TaskSpec(id="task_2", capability="files.read_many", depends_on=["task_1"], preferred_device="laptop",
-                      parameters={"paths": ref("task_1", "/entries/*")})]
+    specs = [
+        TaskSpec(id="task_1", capability="files.list", parameters={"path": "/data/pai"}),
+        TaskSpec(
+            id="task_2",
+            capability="files.read_many",
+            depends_on=["task_1"],
+            preferred_device="laptop",
+            parameters={"paths": ref("task_1", "/entries/*")},
+        ),
+    ]
     out = go(specs, tm)
     assert "task_2" not in tm.ran and out.status != "completed"
 
 
 def test_the_stager_never_copies_a_listing_to_another_device():
     from pai.transfer.staging import FileStager, StagingError
-    spec = TaskSpec(id="t", capability="files.read_many", parameters={"paths": ["/data/pai/a.log"]},
-                    metadata={"file_list_refs": {"paths": "srv"}})
+
+    spec = TaskSpec(
+        id="t",
+        capability="files.read_many",
+        parameters={"paths": ["/data/pai/a.log"]},
+        metadata={"file_list_refs": {"paths": "srv"}},
+    )
     with pytest.raises(StagingError, match="listing on another device"):
         asyncio.run(FileStager(service=None, run_task=None).stage(spec, "laptop", None))
-    assert asyncio.run(FileStager(service=None, run_task=None).stage(spec, "srv", None)).parameters["paths"] == ["/data/pai/a.log"]
+    assert asyncio.run(FileStager(service=None, run_task=None).stage(spec, "srv", None)).parameters["paths"] == [
+        "/data/pai/a.log"
+    ]

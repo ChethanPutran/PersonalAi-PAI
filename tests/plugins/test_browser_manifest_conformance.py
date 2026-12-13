@@ -1,5 +1,6 @@
 """ISS-0028: every parameter the browser_linux manifest declares is read by the code (camelCase in the manifest,
 snake_case inside the plugin used to disagree: book returned missing_required_param, submit never clicked)."""
+
 import asyncio
 import importlib.util
 import json
@@ -32,14 +33,19 @@ class Page:
                 return SimpleNamespace(status=200)
             if name in ("title", "inner_text"):
                 return "t"
+
         return rec
 
     def expect_navigation(self, **k):
         page = self
 
         class Ctx:
-            async def __aenter__(self): page.calls.append(("expect_navigation", (), k))
-            async def __aexit__(self, *a): return False
+            async def __aenter__(self):
+                page.calls.append(("expect_navigation", (), k))
+
+            async def __aexit__(self, *a):
+                return False
+
         return Ctx()
 
 
@@ -48,11 +54,18 @@ def plugin(page, tmp_path):
     p = mod.BrowserPlugin({"output_dir": str(tmp_path)})
 
     class Ctx:
-        async def new_page(self): return page
-        async def close(self): pass
+        async def new_page(self):
+            return page
 
-    async def ensure(): p._browser = SimpleNamespace(new_context=lambda **k: _a(Ctx()))
-    async def save(ctx, user): pass
+        async def close(self):
+            pass
+
+    async def ensure():
+        p._browser = SimpleNamespace(new_context=lambda **k: _a(Ctx()))
+
+    async def save(ctx, user):
+        pass
+
     p._ensure_browser, p._save_state = ensure, save
     return p
 
@@ -75,8 +88,11 @@ def test_navigate_reads_url_and_waitUntil(tmp_path):
 def test_fillForm_reads_fields_submitSelector_and_screenshot(tmp_path):
     assert set(caps()["browser.fillForm"]) == {"url", "fields", "submitSelector", "screenshot"}
     page = Page()
-    out = run(plugin(page, tmp_path), "browser.fillForm",
-              {"url": "https://x.test/", "fields": {"#a": "1"}, "submitSelector": "#go", "screenshot": True})
+    out = run(
+        plugin(page, tmp_path),
+        "browser.fillForm",
+        {"url": "https://x.test/", "fields": {"#a": "1"}, "submitSelector": "#go", "screenshot": True},
+    )
     names = [c[0] for c in page.calls]
     assert out["ok"] and ("click", ("#go",), {}) in page.calls and "fill" in names and "screenshot" in names
     assert out["submit"]["clicked"] is True
@@ -88,9 +104,14 @@ def test_book_reads_startUrl_and_every_step_field_and_action(tmp_path):
     step = props["steps"]["items"]["properties"]
     assert set(step) == {"action", "selector", "value", "url", "ms"}
     page = Page()
-    steps = [{"action": "navigate", "url": "https://y.test/"}, {"action": "fill", "selector": "#q", "value": "v"},
-             {"action": "click", "selector": "#b"}, {"action": "select", "selector": "#s", "value": "o"},
-             {"action": "wait", "ms": 10}, {"action": "screenshot"}]
+    steps = [
+        {"action": "navigate", "url": "https://y.test/"},
+        {"action": "fill", "selector": "#q", "value": "v"},
+        {"action": "click", "selector": "#b"},
+        {"action": "select", "selector": "#s", "value": "o"},
+        {"action": "wait", "ms": 10},
+        {"action": "screenshot"},
+    ]
     assert {s["action"] for s in steps} == set(step["action"]["enum"])
     out = run(plugin(page, tmp_path), "browser.book", {"startUrl": "https://x.test/", "steps": steps})
     assert out["ok"], out
@@ -102,9 +123,12 @@ def test_book_reads_startUrl_and_every_step_field_and_action(tmp_path):
 
 def test_wait_ms_is_milliseconds(tmp_path):
     import time
+
     page = Page()
     t = time.monotonic()
-    run(plugin(page, tmp_path), "browser.book", {"startUrl": "https://x.test/", "steps": [{"action": "wait", "ms": 50}]})
+    run(
+        plugin(page, tmp_path), "browser.book", {"startUrl": "https://x.test/", "steps": [{"action": "wait", "ms": 50}]}
+    )
     assert time.monotonic() - t < 1.0
 
 

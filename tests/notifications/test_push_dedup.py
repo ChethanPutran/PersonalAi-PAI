@@ -1,4 +1,5 @@
 """A repeated notification is pushed once per window and carries a collapse key."""
+
 from __future__ import annotations
 
 import sys
@@ -10,7 +11,8 @@ from pai.notifications.push_service import PushService, collapse_key
 
 
 class _Resp:
-    def __init__(self, n): self.success_count = n
+    def __init__(self, n):
+        self.success_count = n
 
 
 @pytest.fixture
@@ -20,7 +22,8 @@ def fcm(monkeypatch):
         AndroidConfig=lambda **kw: types.SimpleNamespace(**kw),
         AndroidNotification=lambda **kw: kw,
         APNSConfig=lambda **kw: types.SimpleNamespace(**kw),
-        APNSPayload=lambda **kw: kw, Aps=lambda **kw: kw,
+        APNSPayload=lambda **kw: kw,
+        Aps=lambda **kw: kw,
         Notification=lambda **kw: kw,
         MulticastMessage=lambda **kw: types.SimpleNamespace(**kw),
     )
@@ -44,7 +47,7 @@ async def test_same_event_is_sent_once(fcm):
     svc, sent, _ = fcm
     data = {"type": "task_done", "task_id": "t1", "status": "completed"}
     assert await svc.send(["a", "b"], "Done", "ok", data) == 2
-    assert await svc.send(["b", "a"], "Done", "ok", data) == 2     # duplicate: reported delivered, not resent
+    assert await svc.send(["b", "a"], "Done", "ok", data) == 2  # duplicate: reported delivered, not resent
     assert len(sent) == 1
 
 

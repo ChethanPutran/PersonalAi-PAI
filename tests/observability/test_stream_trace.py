@@ -1,5 +1,4 @@
 """A streamed reply is traced: model, time to first token, tokens and cost, and an early stop is visible."""
-import asyncio
 
 import pytest
 
@@ -45,7 +44,8 @@ def _spans(store):
 
 async def _setup_and_run(provider, consume=None):
     store = TraceStore(persist_dir=None)
-    tracer = Tracer(store); set_tracer(tracer)
+    tracer = Tracer(store)
+    set_tracer(tracer)
     with tracer.start_trace("run", trace_id="tr"):
         async with tracer.span("orchestrator.chat_reply") as parent:
             stream = _router(provider).stream_request(_req())
@@ -67,7 +67,11 @@ async def _enumerate(stream):
 
 async def test_a_streamed_reply_records_model_first_token_chunks_and_usage_under_the_calling_span():
     usage = LLMUsage(prompt_tokens=10, completion_tokens=4, total_tokens=14, cost_usd=0.0002, cost_source="configured")
-    chunks = [LLMStreamChunk(delta="Hel"), LLMStreamChunk(delta="lo"), LLMStreamChunk(finish_reason="stop", usage=usage)]
+    chunks = [
+        LLMStreamChunk(delta="Hel"),
+        LLMStreamChunk(delta="lo"),
+        LLMStreamChunk(finish_reason="stop", usage=usage),
+    ]
     store, parent = await _setup_and_run(FakeProvider(chunks))
     (ev,) = _spans(store)
     a = ev.attributes
@@ -85,7 +89,8 @@ async def test_a_consumer_that_stops_early_leaves_a_cancelled_span_not_an_error(
 
 async def test_a_provider_failure_marks_the_span_failed():
     store = TraceStore(persist_dir=None)
-    tracer = Tracer(store); set_tracer(tracer)
+    tracer = Tracer(store)
+    set_tracer(tracer)
     with tracer.start_trace("run", trace_id="tr"):
         with pytest.raises(RuntimeError):
             async for _ in _router(FakeProvider([LLMStreamChunk(delta="a")], boom=True)).stream_request(_req()):
@@ -99,4 +104,3 @@ async def test_outside_a_trace_nothing_is_recorded_and_the_stream_still_works():
     set_tracer(Tracer(store))
     got = [c async for c in _router(FakeProvider([LLMStreamChunk(delta="x")])).stream_request(_req())]
     assert [c.delta for c in got] == ["x"] and store.get_trace("tr") == []
-

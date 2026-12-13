@@ -11,6 +11,7 @@ The version lives in two places (directory name + manifest.version).
 This script keeps them in sync and preserves the old version on disk
 so devices can pin/roll back via `/artifact/{id}/{old_version}/...`.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -50,9 +51,7 @@ def find_current(plugin_dir: Path) -> tuple[str, Path]:
         if d.is_dir() and SEMVER_RE.match(d.name):
             versions.append((d.name, d))
     if not versions:
-        raise FileNotFoundError(
-            f"No semver directories under {plugin_dir}"
-        )
+        raise FileNotFoundError(f"No semver directories under {plugin_dir}")
     versions.sort(key=lambda t: parse_semver(t[0]), reverse=True)
     return versions[0][0], versions[0][1]
 
@@ -92,8 +91,7 @@ def reload_backend() -> int:
         password = os.environ.get("PAI_PASSWORD")
         if not email or not password:
             print(
-                "  reload skipped: set PAI_ADMIN_TOKEN, or "
-                "PAI_EMAIL + PAI_PASSWORD",
+                "  reload skipped: set PAI_ADMIN_TOKEN, or PAI_EMAIL + PAI_PASSWORD",
                 file=sys.stderr,
             )
             return -1
@@ -129,7 +127,7 @@ def reload_backend() -> int:
     if r.is_success:
         try:
             count = r.json().get("plugin_count", "?")
-        except Exception:
+        except (ValueError, AttributeError):  # body is not JSON, or JSON that is not an object
             count = "?"
         print(f"  backend reloaded ({r.status_code}, {count} plugins)")
     else:
@@ -144,33 +142,40 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("plugin", nargs="?", help="plugin id, e.g. browser")
     p.add_argument(
-        "target", nargs="?",
+        "target",
+        nargs="?",
         help="patch|minor|major|<explicit-version>",
     )
     p.add_argument(
-        "--registry", default="plugin_registry",
+        "--registry",
+        default="plugin_registry",
         help="plugin registry root (default: ./plugin_registry)",
     )
     p.add_argument(
-        "--delete-old", action="store_true",
+        "--delete-old",
+        action="store_true",
         help="remove the previous version directory after bump",
     )
     p.add_argument(
-        "--dry-run", action="store_true",
+        "--dry-run",
+        action="store_true",
         help="show what would happen; no writes",
     )
     p.add_argument(
-        "--commit", action="store_true",
+        "--commit",
+        action="store_true",
         help="git add + commit the bump (requires git repo)",
     )
     p.add_argument(
-        "--reload-backend", action="store_true",
+        "--reload-backend",
+        action="store_true",
         help="call POST /plugins/system/reload after bumping "
-             "(needs PAI_BACKEND_URL + PAI_ADMIN_TOKEN, or "
-             "PAI_EMAIL + PAI_PASSWORD)",
+        "(needs PAI_BACKEND_URL + PAI_ADMIN_TOKEN, or "
+        "PAI_EMAIL + PAI_PASSWORD)",
     )
     p.add_argument(
-        "--list", action="store_true",
+        "--list",
+        action="store_true",
         help="list every plugin and its current version",
     )
     args = p.parse_args()
@@ -219,8 +224,8 @@ def main() -> int:
 
     if parse_semver(new_version) <= parse_semver(current_version):
         print(
-            f"error: new version {new_version} is not greater than "
-            f"current {current_version}", file=sys.stderr,
+            f"error: new version {new_version} is not greater than current {current_version}",
+            file=sys.stderr,
         )
         return 1
 
@@ -259,11 +264,7 @@ def main() -> int:
 
     # 4. Optionally commit
     if args.commit:
-        msg = (
-            f"{args.plugin}: {current_version} → {new_version}\n"
-            f"\n"
-            f"Bumped plugin registry version."
-        )
+        msg = f"{args.plugin}: {current_version} → {new_version}\n\nBumped plugin registry version."
         subprocess.run(
             ["git", "add", "-A", str(new_dir.parent)],
             check=True,
@@ -282,7 +283,7 @@ def main() -> int:
                 file=sys.stderr,
             )
 
-    print(f"\nnext steps:")
+    print("\nnext steps:")
     print(f"  server-cli install {args.plugin} --watch")
     return 0
 

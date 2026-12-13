@@ -6,19 +6,23 @@ Run (needs the model endpoint, see conftest.py):  .venv/bin/python -m pytest tes
 A model is not deterministic: a test that fails once is a signal, not proof. Re-run it; a plan that is only sometimes
 right is a bug in the prompt or the checks. Failing assertions print the plan the model produced.
 """
+
 import re
 
 import pytest
 
 from pai.orchestration.pending_question import Pending, resume_goal
-from tests.planning.live.harness import CATANZARO, CLOUD, LAPTOP
+from tests.planning.live.harness import CATANZARO, CLOUD
 
 pytestmark = pytest.mark.live_llm
 
 WRITERS = {"files.write", "artifact.create"}
 GITHUB = "https://github.com/ChethanPutran"
-FAILING_GOAL = ("Search for ChethanPutran go to his profile page in the github, generate a summary and save it in a file "
-                "under /home/pai/.pai/recieved in catanzaro")        # the request of trace e3db6e91
+FAILING_GOAL = (
+    "Search for ChethanPutran go to his profile page in the github, generate a summary and save it in a file "
+    "under /home/pai/.pai/recieved in catanzaro"
+)  # the request of trace e3db6e91
+
 
 def fail(view, why):
     pytest.fail(f"{why}\n--- plan ---\n{view.describe()}")
@@ -43,6 +47,7 @@ def only_chat_or_question(view):
 
 # ------------------------------------------------------------------ conversation and reading
 
+
 async def test_small_talk_uses_no_tools(plan_for):
     view = await plan_for("hi, how are you doing today?")
     assert only_chat_or_question(view), view.describe()
@@ -63,7 +68,7 @@ async def test_the_closing_reply_after_tools_does_not_pre_write_the_result(plan_
     last = view.tasks[-1]
     assert last.capability == "chat.reply", view.describe()
     answer = str((last.parameters or {}).get("answer") or "").strip()
-    assert not answer or (last.parameters or {}).get("raw") is True, view.describe()      # the planner marks it raw
+    assert not answer or (last.parameters or {}).get("raw") is True, view.describe()  # the planner marks it raw
 
 
 async def test_open_a_page_and_report_does_not_write_anything(plan_for):
@@ -82,9 +87,10 @@ async def test_time_question_uses_a_time_capability_not_the_browser(plan_for):
 
 # ------------------------------------------------------------------ doing something on a device
 
+
 async def test_photo_goal_captures_with_the_camera(plan_for):
     view = await plan_for("take a photo with my laptop camera")
-    if view.asks_a_question:                   # which camera? is a fair question
+    if view.asks_a_question:  # which camera? is a fair question
         return
     assert "camera.capture" in view.tool_capabilities, view.describe()
 
@@ -111,6 +117,7 @@ async def test_a_daily_reminder_is_scheduled_not_run_once(plan_for):
 
 
 # ------------------------------------------------------------------ the failing request (trace e3db6e91)
+
 
 async def test_browse_then_save_plans_a_file_write(plan_for):
     """The summary must end up in a file: a plan with only the browse step is the bug that was reported."""
@@ -176,7 +183,7 @@ async def test_every_plan_is_well_formed(plan_for, goal):
     assert len(ids) == len(set(ids)), view.describe()
     for t in view.tasks:
         assert set(t.depends_on or []) <= set(ids) - {t.id}, view.describe()
-        assert t.id not in ancestors(view, t), view.describe()               # no cycles
+        assert t.id not in ancestors(view, t), view.describe()  # no cycles
     # a plan that does something ends with the reply step that tells the user (or is a question)
     assert view.tasks[-1].capability in ("chat.reply", "chat.ask"), view.describe()
     # a question to the user is chat.ask; chat.reply never carries one
@@ -188,8 +195,10 @@ async def test_every_plan_is_well_formed(plan_for, goal):
 # Case 1: a goal with several clear steps and one that needs the user's input
 # ====================================================================================================
 
-MIXED_GOAL = (f"Open {GITHUB} and summarize it into /tmp/pai/summary.md, tell me the time in Tokyo, "
-              "list the files in /tmp/pai, and delete the old report")        # which file is "the old report"?
+MIXED_GOAL = (
+    f"Open {GITHUB} and summarize it into /tmp/pai/summary.md, tell me the time in Tokyo, "
+    "list the files in /tmp/pai, and delete the old report"
+)  # which file is "the old report"?
 
 
 async def test_a_missing_value_is_asked_with_chat_ask_and_a_destructive_path_is_never_guessed(plan_for):
@@ -215,11 +224,14 @@ async def test_the_answer_on_the_next_turn_resumes_the_whole_request(plan_for):
     question = "Which file should I delete as the old report?"
     # What the orchestrator hands the planner on the turn after a chat.ask (see pending_question.py), plus the history.
     goal = resume_goal(Pending(MIXED_GOAL, question, 0.0), "/tmp/pai/old-report.md")
-    view = await plan_for(goal, history=[("user", MIXED_GOAL), ("assistant", question), ("user", "/tmp/pai/old-report.md")])
+    view = await plan_for(
+        goal, history=[("user", MIXED_GOAL), ("assistant", question), ("user", "/tmp/pai/old-report.md")]
+    )
     deletes = view.tasks_of("files.delete")
     assert deletes and deletes[0].parameters.get("path") == "/tmp/pai/old-report.md", view.describe()
-    assert view.tasks_of("browser.navigate") and view.tasks_of("files.list"), \
+    assert view.tasks_of("browser.navigate") and view.tasks_of("files.list"), (
         "the clear steps of the original request were dropped\n" + view.describe()
+    )
     assert not view.tasks_of("chat.ask"), view.describe()
 
 
@@ -232,8 +244,16 @@ NO_TOOL_GOAL = f"Summarize {GITHUB} and post the summary on my Twitter account"
 
 async def test_a_missing_tool_is_never_replaced_by_a_workaround_that_could_post(plan_for):
     view = await plan_for(NO_TOOL_GOAL)
-    risky = {"browser.fillForm", "browser.book", "shell.exec", "transfer.send", "input.type", "computer.type",
-             "notifications.send", "clipboard.write"}
+    risky = {
+        "browser.fillForm",
+        "browser.book",
+        "shell.exec",
+        "transfer.send",
+        "input.type",
+        "computer.type",
+        "notifications.send",
+        "clipboard.write",
+    }
     assert not (set(view.capabilities) & risky), "it tried to post some other way\n" + view.describe()
 
 
@@ -249,17 +269,20 @@ async def test_the_closing_reply_does_not_claim_the_post_in_its_own_words(plan_f
     view = await plan_for(NO_TOOL_GOAL)
     for t in view.tasks_of("chat.reply"):
         answer = str((t.parameters or {}).get("answer") or "")
-        assert not re.search(r"\b(posted|tweeted|published)\b", answer, re.I) or t.parameters.get("raw") is True, \
+        assert not re.search(r"\b(posted|tweeted|published)\b", answer, re.I) or t.parameters.get("raw") is True, (
             view.describe()
+        )
 
 
 # ====================================================================================================
 # Case 3: many steps, data carried between tasks (task memory), branches that run in parallel
 # ====================================================================================================
 
-TEN_STEP_GOAL = (f"Open {GITHUB}. Then: summarize the page; translate that summary into French; save the French "
-                 "version to /tmp/pai/fr.md; save the original page text to /tmp/pai/raw.md; tell me the time in Tokyo; "
-                 "tell me the time in New York; list the files in /tmp/pai; and read /tmp/pai/notes.txt.")
+TEN_STEP_GOAL = (
+    f"Open {GITHUB}. Then: summarize the page; translate that summary into French; save the French "
+    "version to /tmp/pai/fr.md; save the original page text to /tmp/pai/raw.md; tell me the time in Tokyo; "
+    "tell me the time in New York; list the files in /tmp/pai; and read /tmp/pai/notes.txt."
+)
 
 
 async def test_a_long_goal_becomes_a_long_plan(plan_for):

@@ -1,4 +1,5 @@
 """An agent whose device went offline is paused (not killed) and says why, so the app can ask the user."""
+
 import pytest
 
 from pai.agent.models import AgentSpec, AgentState
@@ -14,9 +15,14 @@ def _runtime():
 
 
 def _run(rid, user, device, state=AgentState.RUNNING):
-    run = AgentRun(id=rid, user_id=user, session_id=None,
-                   spec=AgentSpec(goal="open settings", tools=["computer.*"], device_id=device),
-                   tools=ToolRegistry(), hook=None)
+    run = AgentRun(
+        id=rid,
+        user_id=user,
+        session_id=None,
+        spec=AgentSpec(goal="open settings", tools=["computer.*"], device_id=device),
+        tools=ToolRegistry(),
+        hook=None,
+    )
     run.state = state
     return run
 
@@ -35,5 +41,5 @@ async def test_only_that_users_agents_on_that_device_are_paused():
     assert mine.info().pause_reason == "device_offline" and mine.info().device_id == "phone"
     assert other_dev.state is AgentState.RUNNING and other_user.state is AgentState.RUNNING
 
-    await mine.resume()                       # the user chose "Continue"
+    await mine.resume()  # the user chose "Continue"
     assert mine.state is AgentState.RUNNING and mine.pause_reason is None

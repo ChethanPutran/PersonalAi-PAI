@@ -1,10 +1,10 @@
 """PAI-MEM-008 wiring: the chat route asks for a fold after a reply, and the planner and the reply read the summary."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
 
 import httpx
-import pytest
 from fastapi import FastAPI
 
 import pai.orchestration.builtin_plugin_list  # noqa: F401
@@ -40,14 +40,20 @@ class _Summarizer:
 
 # ── the route ───────────────────────────────────────────────────────────────
 
+
 class _Orch:
     def __init__(self, summarizer):
         self.idempotency = IdempotencyRegistry()
         self.session_summarizer = summarizer
 
     async def run(self, *, user_id, goal, session_id, source_device_id, context, request_id=None, reply_sink=None):
-        return {"status": "completed", "request_id": "r", "plan_id": "p",
-                "results": [{"task_id": "t", "status": "completed", "reply": "hello"}], "failed": []}
+        return {
+            "status": "completed",
+            "request_id": "r",
+            "plan_id": "p",
+            "results": [{"task_id": "t", "status": "completed", "reply": "hello"}],
+            "failed": [],
+        }
 
 
 async def test_the_route_asks_for_a_fold_after_the_reply_is_stored(session_factory):
@@ -69,6 +75,7 @@ async def test_the_route_asks_for_a_fold_after_the_reply_is_stored(session_facto
 
 # ── the planner ─────────────────────────────────────────────────────────────
 
+
 class _Span:
     def set_attribute(self, *a): ...
     def set_error(self, *a): ...
@@ -77,8 +84,12 @@ class _Span:
 class _Tracer:
     def span(self, *a, **k):
         class C:
-            async def __aenter__(s): return _Span()
-            async def __aexit__(s, *e): return False
+            async def __aenter__(s):
+                return _Span()
+
+            async def __aexit__(s, *e):
+                return False
+
         return C()
 
 
@@ -88,28 +99,51 @@ def _planner(monkeypatch, summarizer):
     class LLM:
         async def generate_request(self, req, route=None):
             prompts.append(req.messages[0].content)
-            return SimpleNamespace(content='[{"id":"task_1","name":"x","capability":"files.list","type":"one_shot","parameters":{}}]',
-                                   finish_reason="stop", metadata={})
+            return SimpleNamespace(
+                content='[{"id":"task_1","name":"x","capability":"files.list","type":"one_shot","parameters":{}}]',
+                finish_reason="stop",
+                metadata={},
+            )
 
     class Router:
         async def describe_capabilities_with_schema(self, user_id):
-            return {"files.list": {"description": "List directory contents", "parameters": {"type": "object", "properties": {}}}}
+            return {
+                "files.list": {
+                    "description": "List directory contents",
+                    "parameters": {"type": "object", "properties": {}},
+                }
+            }
 
     class Guard:
-        def __init__(self): self.real = PromptGuard(PromptsGuardConfig())
-        def inspect_request(self, **kw): return self.real.inspect_request(**kw)
-        def sanitize_response(self, raw_text, **kw): return SimpleNamespace(clean_text=raw_text)
+        def __init__(self):
+            self.real = PromptGuard(PromptsGuardConfig())
+
+        def inspect_request(self, **kw):
+            return self.real.inspect_request(**kw)
+
+        def sanitize_response(self, raw_text, **kw):
+            return SimpleNamespace(clean_text=raw_text)
 
     class Tracker:
         async def record(self, **kw): ...
 
     class Repo:
         async def recent_messages(self, session_id, user_id=None, limit=10):
-            return [SimpleNamespace(role="user", content="recent question"), SimpleNamespace(role="assistant", content="recent answer")]
+            return [
+                SimpleNamespace(role="user", content="recent question"),
+                SimpleNamespace(role="assistant", content="recent answer"),
+            ]
 
     monkeypatch.setattr(gd, "get_tracer", lambda: _Tracer())
-    d = GoalDecomposer(LLM(), Router(), None, Repo(), PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)),
-                       Tracker(), Guard())
+    d = GoalDecomposer(
+        LLM(),
+        Router(),
+        None,
+        Repo(),
+        PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)),
+        Tracker(),
+        Guard(),
+    )
     d.session_summarizer = summarizer
     return d, prompts
 
@@ -130,6 +164,7 @@ async def test_without_a_summary_the_planner_prompt_has_no_summary_section(monke
 
 
 # ── the reply ───────────────────────────────────────────────────────────────
+
 
 async def test_the_reply_sees_the_summary_ahead_of_the_recent_messages():
     seen = []
@@ -159,8 +194,11 @@ async def test_the_reply_sees_the_summary_ahead_of_the_recent_messages():
     o.session_summarizer = _Summarizer()
 
     async def _publish(*a, **k): ...
+
     o._publish = _publish
     task = TaskSpec(id="t", name="chat", input="hi", type="one_shot", capability="chat.reply")
-    await o._chat_reply(goal="what next?", task=task, context=ExecutionContext(user_id="u", session_id="s"), prior_results=[])
+    await o._chat_reply(
+        goal="what next?", task=task, context=ExecutionContext(user_id="u", session_id="s"), prior_results=[]
+    )
     p = seen[0]
     assert SUMMARY in p and p.index(SUMMARY_HEADER) < p.index(RECENT_HEADER) < p.index("recent question")

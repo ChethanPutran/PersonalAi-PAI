@@ -5,6 +5,7 @@
 Used by the real-HTTP test and by the screenshot tool. Prints "READY <port>" once listening.
 Nothing here touches ./data. The admin account is admin@example.com / password123.
 """
+
 import argparse
 import os
 import sys
@@ -14,10 +15,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 os.environ.setdefault("PAI_ADMIN_EMAILS", "admin@example.com")
 
-import uvicorn  # noqa: E402
+import uvicorn
+from admin_helpers import isolated_config, seed_traces
 
-from admin_helpers import isolated_config, seed_traces  # noqa: E402
-from pai.server.factory import create_application  # noqa: E402
+from pai.server.factory import create_application
 
 
 def main() -> None:
@@ -39,8 +40,10 @@ def main() -> None:
         await original_startup(sockets)
         if not a.no_seed_traces:
             from pai.observability.tracer import get_tracer
+
             seed_traces(get_tracer().store)
         print(f"READY {a.port}", flush=True)
+
     server.startup = startup
     server.run()
 

@@ -1,10 +1,11 @@
 """Artifacts survive a server restart for as long as their TTL allows (PAI-ORCH-025, ISS-0002)."""
+
 import hashlib
 import json
 
 import pytest
 
-from pai.transfer.artifacts import ArtifactError, ArtifactStore, MAX_PER_USER
+from pai.transfer.artifacts import MAX_PER_USER, ArtifactError, ArtifactStore
 
 USER, OTHER = "u1", "u2"
 
@@ -24,7 +25,11 @@ def test_an_artifact_survives_a_restart_with_owner_content_and_origin(tmp_path):
     a = store(tmp_path, now).create(USER, b"hello world", name="r.txt", origin={"capability": "artifact.create"})
     s2 = restart(tmp_path, now)
     got = s2.get(USER, a.id)
-    assert got.path.read_bytes() == b"hello world" and got.name == "r.txt" and got.origin == {"capability": "artifact.create"}
+    assert (
+        got.path.read_bytes() == b"hello world"
+        and got.name == "r.txt"
+        and got.origin == {"capability": "artifact.create"}
+    )
     assert got.sha256 == hashlib.sha256(b"hello world").hexdigest() and got.media_type == "text/plain"
 
 
@@ -62,8 +67,8 @@ def test_orphans_and_unreadable_sidecars_are_removed(tmp_path):
     s = store(tmp_path, now)
     keep = s.create(USER, b"keep", name="k.txt")
     d = tmp_path / "art"
-    (d / "art_0123456789abcdef").write_bytes(b"data without a sidecar")             # crash between data and sidecar
-    (d / "art_fedcba9876543210.json").write_text("{not json")                       # sidecar without data / corrupt
+    (d / "art_0123456789abcdef").write_bytes(b"data without a sidecar")  # crash between data and sidecar
+    (d / "art_fedcba9876543210.json").write_text("{not json")  # sidecar without data / corrupt
     (d / "art_tmp_aaaaaaaaaaaaaaaa").write_bytes(b"temp")
     (d / "art_tmp_bbbbbbbbbbbbbbbb.json").write_text("{}")
     s2 = restart(tmp_path, now)
@@ -71,10 +76,19 @@ def test_orphans_and_unreadable_sidecars_are_removed(tmp_path):
     assert [i["id"] for i in s2.snapshot()] == [keep.id]
 
 
-@pytest.mark.parametrize("tamper", [
-    lambda m: m.update(user_id=""), lambda m: m.update(sha256="zz"), lambda m: m.update(size=999),
-    lambda m: m.update(id="art_ffffffffffffffff"), lambda m: m.update(v=2), lambda m: m.update(expires_at="soon"),
-    lambda m: m.update(origin="str"), lambda m: m.update(name="x" * 600)])
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        lambda m: m.update(user_id=""),
+        lambda m: m.update(sha256="zz"),
+        lambda m: m.update(size=999),
+        lambda m: m.update(id="art_ffffffffffffffff"),
+        lambda m: m.update(v=2),
+        lambda m: m.update(expires_at="soon"),
+        lambda m: m.update(origin="str"),
+        lambda m: m.update(name="x" * 600),
+    ],
+)
 def test_a_tampered_sidecar_is_dropped_with_its_file(tmp_path, tamper):
     now = [1000.0]
     a = store(tmp_path, now).create(USER, b"abc", name="a.txt")
@@ -102,7 +116,7 @@ def test_a_path_in_the_sidecar_is_never_used(tmp_path):
 def test_a_changed_file_fails_the_checksum_on_first_read_and_is_removed(tmp_path):
     now = [1000.0]
     a = store(tmp_path, now).create(USER, b"abc", name="a.txt")
-    (tmp_path / "art" / a.id).write_bytes(b"xyz")                                    # same size, other bytes
+    (tmp_path / "art" / a.id).write_bytes(b"xyz")  # same size, other bytes
     s2 = restart(tmp_path, now)
     with pytest.raises(ArtifactError):
         s2.get(USER, a.id)

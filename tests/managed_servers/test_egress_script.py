@@ -1,4 +1,5 @@
 """docker/managed-servers-egress.sh: parses, prints one rule list, never touches iptables unless asked as root."""
+
 import os
 import subprocess
 from pathlib import Path
@@ -22,8 +23,8 @@ def test_print_lists_the_policy_without_changing_anything():
     assert all(r.startswith("iptables -I ") and "--comment pai-managed-servers" in r for r in rules)
     text = out.stdout
     for dest in ("169.254.0.0/16", "10.0.0.0/8", "192.168.0.0/16", "100.64.0.0/10", "-d 172.30.0.0/24"):
-        assert f"-d {dest.removeprefix('-d ')} -j DROP" in text, dest              # LAN, metadata, other servers
-    assert "-p tcp --dport 8123 -j ACCEPT" in text                                 # only the backend port on the host
+        assert f"-d {dest.removeprefix('-d ')} -j DROP" in text, dest  # LAN, metadata, other servers
+    assert "-p tcp --dport 8123 -j ACCEPT" in text  # only the backend port on the host
     assert rules[-1].startswith("iptables -I INPUT") and "-j DROP" in rules[-1]
 
 

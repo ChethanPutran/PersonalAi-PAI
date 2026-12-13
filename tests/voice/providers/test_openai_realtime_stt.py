@@ -1,10 +1,10 @@
 """OpenAIRealtimeSTT against a local WebSocket server that emulates the realtime
 transcription protocol (as understood from the OpenAI docs; NOT the live API)."""
+
 import asyncio
 import base64
 import json
 from dataclasses import dataclass, field
-from typing import List
 
 import pytest
 from websockets.asyncio.server import serve
@@ -18,8 +18,8 @@ DELTAS = ["hello ", "wor", "ld"]
 
 @dataclass
 class Server:
-    mode: str = "normal"            # normal | silent | error
-    received: List[dict] = field(default_factory=list)
+    mode: str = "normal"  # normal | silent | error
+    received: list[dict] = field(default_factory=list)
     headers: object = None
     path: str = ""
     closed: asyncio.Event = field(default_factory=asyncio.Event)
@@ -36,7 +36,7 @@ async def server():
 
     async def handler(ws):
         s.path = ws.request.path
-        s.headers = ws.request.headers      # case-insensitive mapping
+        s.headers = ws.request.headers  # case-insensitive mapping
         appended = 0
         try:
             async for raw in ws:
@@ -44,17 +44,24 @@ async def server():
                 s.received.append(msg)
                 if msg["type"] == "input_audio_buffer.append":
                     if s.mode != "silent" and appended < len(DELTAS):
-                        await ws.send(json.dumps({
-                            "type": "conversation.item.input_audio_transcription.delta",
-                            "delta": DELTAS[appended]}))
+                        await ws.send(
+                            json.dumps(
+                                {"type": "conversation.item.input_audio_transcription.delta", "delta": DELTAS[appended]}
+                            )
+                        )
                     appended += 1
                 elif msg["type"] == "input_audio_buffer.commit":
                     if s.mode == "error":
                         await ws.send(json.dumps({"type": "error", "error": {"message": "boom"}}))
                     elif s.mode == "normal":
-                        await ws.send(json.dumps({
-                            "type": "conversation.item.input_audio_transcription.completed",
-                            "transcript": "hello world"}))
+                        await ws.send(
+                            json.dumps(
+                                {
+                                    "type": "conversation.item.input_audio_transcription.completed",
+                                    "transcript": "hello world",
+                                }
+                            )
+                        )
         finally:
             s.closed.set()
 
@@ -78,13 +85,16 @@ async def test_streams_partials_then_final_and_speaks_the_protocol(server):
 
     collector = asyncio.create_task(collect())
     for _ in range(3):
-        await stream.push(sine(300, 10, 16000))          # 160 samples @16k = 320 bytes
+        await stream.push(sine(300, 10, 16000))  # 160 samples @16k = 320 bytes
     final = await stream.finish()
     await asyncio.wait_for(collector, 2)
 
     assert final == "hello world"
-    assert [e.text for e in seen] == ["hello", "hello wor", "hello world"] or \
-           [e.text for e in seen] == ["hello ", "hello wor", "hello world"]
+    assert [e.text for e in seen] == ["hello", "hello wor", "hello world"] or [e.text for e in seen] == [
+        "hello ",
+        "hello wor",
+        "hello world",
+    ]
     assert all(not e.final for e in seen)
 
     assert server.path == "/v1/realtime?intent=transcription"
@@ -96,14 +106,14 @@ async def test_streams_partials_then_final_and_speaks_the_protocol(server):
     sess = first["session"]
     assert sess["input_audio_format"] == "pcm16"
     assert sess["input_audio_transcription"] == {"model": "gpt-4o-transcribe", "language": "en"}
-    assert "turn_detection" in sess and sess["turn_detection"] is None        # server VAD off
+    assert "turn_detection" in sess and sess["turn_detection"] is None  # server VAD off
 
     appends = [m for m in server.received if m["type"] == "input_audio_buffer.append"]
     assert len(appends) == 3
     # 16 kHz -> 24 kHz: 160 samples become 240 samples = 480 bytes
     assert all(len(base64.b64decode(m["audio"])) == 480 for m in appends)
     assert server.received[-1]["type"] == "input_audio_buffer.commit"
-    await asyncio.wait_for(server.closed.wait(), 2)                            # connection released
+    await asyncio.wait_for(server.closed.wait(), 2)  # connection released
 
 
 async def test_language_is_omitted_when_not_given(server):
@@ -142,7 +152,7 @@ async def test_aclose_mid_stream_closes_connection_and_ends_partials(server):
     await stream.push(sine(300, 20, 16000))
     ended = asyncio.create_task(_drain(stream))
     await stream.aclose()
-    await stream.aclose()                                  # idempotent
+    await stream.aclose()  # idempotent
     await asyncio.wait_for(server.closed.wait(), 2)
     await asyncio.wait_for(ended, 2)
     assert await stream.finish() == ""

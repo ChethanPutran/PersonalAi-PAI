@@ -1,14 +1,15 @@
 """Fixtures for the admin tests. Helpers live in admin_helpers.py (a unique module name: several
 test directories have a conftest.py, and `from conftest import ...` would pick the wrong one)."""
+
 from __future__ import annotations
 
 import os
-from typing import Iterator
+from collections.abc import Iterator
 
 import pytest
+from admin_helpers import ADMIN_EMAIL, AdminHarness, isolated_config
 from fastapi.testclient import TestClient
 
-from admin_helpers import ADMIN_EMAIL, AdminHarness, isolated_config
 from pai.server.factory import create_application
 
 

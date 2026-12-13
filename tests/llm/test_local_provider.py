@@ -1,5 +1,6 @@
 """The `local` provider: an OpenAI-compatible server on this machine (vLLM, Ollama). No API key needed.
 Hermetic (httpx MockTransport)."""
+
 from __future__ import annotations
 
 import httpx
@@ -8,12 +9,22 @@ import pytest
 from pai.common.enums.llm import LLMProviderName
 from pai.config.models.llm import LLMProviderConfig
 from pai.llm.models import LLMMessage, LLMRequest
-from pai.llm.provider import (LLM_PROVIDER_CLASSES, AIRouterProvider, LLMConfigurationError, LocalProvider,
-                              create_provider)
+from pai.llm.provider import (
+    LLM_PROVIDER_CLASSES,
+    AIRouterProvider,
+    LLMConfigurationError,
+    LocalProvider,
+    create_provider,
+)
 
-OK = httpx.Response(200, json={
-    "id": "c1", "choices": [{"message": {"content": "hello"}, "finish_reason": "stop"}],
-    "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4}})
+OK = httpx.Response(
+    200,
+    json={
+        "id": "c1",
+        "choices": [{"message": {"content": "hello"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
+    },
+)
 
 
 def make(**kw) -> LocalProvider:
@@ -80,12 +91,14 @@ async def test_connection_refused_is_a_provider_error_not_a_crash():
 
     p._http = httpx.AsyncClient(transport=httpx.MockTransport(boom))
     from pai.llm.provider import LLMProviderError
+
     with pytest.raises(LLMProviderError):
         await p.generate(req())
 
 
 def body(seen) -> dict:
     import json
+
     return json.loads(seen[0].content)
 
 
@@ -109,16 +122,21 @@ async def test_thinking_setting_turns_it_on():
 async def test_a_request_can_override_the_setting_through_extra():
     p = make(thinking=False)
     seen = attach(p)
-    await p.generate(LLMRequest(messages=[LLMMessage(role="user", content="hi")],
-                                extra={"chat_template_kwargs": {"enable_thinking": True}}))
+    await p.generate(
+        LLMRequest(
+            messages=[LLMMessage(role="user", content="hi")], extra={"chat_template_kwargs": {"enable_thinking": True}}
+        )
+    )
     assert body(seen)["chat_template_kwargs"] == {"enable_thinking": True}
 
 
 @pytest.mark.asyncio
 async def test_stream_sends_it_too():
     p = make()
-    sse = (b'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":null}]}\n\n'
-           b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
+    sse = (
+        b'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":null}]}\n\n'
+        b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+    )
     seen = attach(p, httpx.Response(200, content=sse, headers={"content-type": "text/event-stream"}))
     chunks = [c async for c in p.stream(req())]
     assert "".join(c.delta for c in chunks) == "hi"
@@ -136,6 +154,7 @@ async def test_hosted_providers_do_not_get_the_field():
 @pytest.mark.asyncio
 async def test_wire_capture_holds_the_real_body_and_raw_reply_but_no_key():
     from pai.llm.provider import wire_capture
+
     p = make(api_key="secret")
     attach(p)
     cap: dict = {}
@@ -153,6 +172,7 @@ async def test_wire_capture_holds_the_real_body_and_raw_reply_but_no_key():
 @pytest.mark.asyncio
 async def test_without_a_capture_nothing_is_stored():
     from pai.llm.provider import wire_capture
+
     p = make()
     attach(p)
     await p.generate(req())

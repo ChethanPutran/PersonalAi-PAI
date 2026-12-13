@@ -1,12 +1,14 @@
-from pai.observability.tracer import Tracer
 from pai.observability.store import TraceStore
+from pai.observability.tracer import Tracer
 from pai.observability.views import error_view, plan_view, task_result_view, task_spec_view
 from pai.planning.models import Plan, TaskSpec
 from pai.tasks.models import TaskResult
 
 
 def _plan():
-    a = TaskSpec(id="t1", capability="camera.capture", parameters={"facing": "back", "api_key": "sk-abcdefghijklmnopqrstuv"})
+    a = TaskSpec(
+        id="t1", capability="camera.capture", parameters={"facing": "back", "api_key": "sk-abcdefghijklmnopqrstuv"}
+    )
     b = TaskSpec(id="t2", capability="chat.reply", depends_on=["t1"])
     return Plan(goal="take a photo", tasks=[a, b])
 

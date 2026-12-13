@@ -1,9 +1,9 @@
 # tests/prompts/test_goal_decomposition_prompt.py
-from pathlib import Path
 
 import pytest
-from pai.prompts.registry import PromptRegistry
+
 from pai.config.models.prompts import PromptRegistryConfig
+from pai.prompts.registry import PromptRegistry
 
 
 def _registry() -> PromptRegistry:
@@ -21,21 +21,28 @@ def test_current_version_renders():
         is_retry=False,
         user_tz="Asia/Kolkata",
         current_time="2026-11-14T10:00:00+00:00",
-        chat_capability_id="chat.reply", chat_ask_capability_id="chat.ask",
+        chat_capability_id="chat.reply",
+        chat_ask_capability_id="chat.ask",
         source_device="dev-1",
     )
     assert "remind me at 3pm" in out
     assert "Asia/Kolkata" in out
-    assert "RETRYING" not in out         # is_retry=False
+    assert "RETRYING" not in out  # is_retry=False
 
 
 def test_retry_rule_appears_only_when_is_retry():
     registry = _registry()
     t = registry.get("planning.goal_decomposition")
     base = dict(
-        goal="x", capabilities_block="", memory_block="",
-        history_block="", user_tz="UTC",
-        current_time="…", chat_capability_id="chat.reply", chat_ask_capability_id="chat.ask", source_device="",
+        goal="x",
+        capabilities_block="",
+        memory_block="",
+        history_block="",
+        user_tz="UTC",
+        current_time="…",
+        chat_capability_id="chat.reply",
+        chat_ask_capability_id="chat.ask",
+        source_device="",
     )
     assert "RETRYING" not in t.render(is_retry=False, **base)
     assert "RETRYING" in t.render(is_retry=True, **base)
@@ -45,14 +52,21 @@ def test_missing_variable_raises_clearly():
     registry = _registry()
     t = registry.get("planning.goal_decomposition")
     with pytest.raises(ValueError, match="missing variable"):
-        t.render(goal="x")   # deliberately missing everything else
+        t.render(goal="x")  # deliberately missing everything else
 
 
 def _render_current(**over):
     base = dict(
-        goal="take a photo", capabilities_block="- camera.capture", memory_block="",
-        history_block="", is_retry=False, user_tz="UTC", current_time="2026-11-24T00:00:00+00:00",
-        chat_capability_id="chat.reply", chat_ask_capability_id="chat.ask", source_device="",
+        goal="take a photo",
+        capabilities_block="- camera.capture",
+        memory_block="",
+        history_block="",
+        is_retry=False,
+        user_tz="UTC",
+        current_time="2026-11-24T00:00:00+00:00",
+        chat_capability_id="chat.reply",
+        chat_ask_capability_id="chat.ask",
+        source_device="",
     )
     base.update(over)
     return _registry().get("planning.goal_decomposition").render(**base)
@@ -75,11 +89,19 @@ def test_untrusted_blocks_are_spotlighted():
 def test_agent_choice_is_a_judgment_call_and_followups_resume_earlier_requests():
     t = _registry().get("planning.goal_decomposition")
     out = t.render(
-        goal="x", capabilities_block="", memory_block="", history_block="", is_retry=False,
-        user_tz="UTC", current_time="…", chat_capability_id="chat.reply", chat_ask_capability_id="chat.ask", source_device="",
+        goal="x",
+        capabilities_block="",
+        memory_block="",
+        history_block="",
+        is_retry=False,
+        user_tz="UTC",
+        current_time="…",
+        chat_capability_id="chat.reply",
+        chat_ask_capability_id="chat.ask",
+        source_device="",
     )
     assert "FIXED PLAN OR AGENT" in out and "agent.start" in out
-    assert "not from how it is worded" in out         # no keyword rule
+    assert "not from how it is worded" in out  # no keyword rule
     assert "WHAT THE USER MEANS" in out
 
 

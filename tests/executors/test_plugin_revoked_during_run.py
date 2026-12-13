@@ -1,4 +1,5 @@
 """A plugin turned off, or a permission taken back, while its task runs: that task is stopped (ISS-0273)."""
+
 import asyncio
 from types import SimpleNamespace
 
@@ -14,13 +15,21 @@ from pai.tasks.models import Task, TaskType
 class _DM:
     def __init__(self):
         self.sent, self.plugin_hooks = [], []
-    def note_activity(self, *_a): pass
-    async def send(self, device_id, payload, **_k): self.sent.append(payload)
-    def on_plugin_access_revoked(self, hook): self.plugin_hooks.append(hook)
+
+    def note_activity(self, *_a):
+        pass
+
+    async def send(self, device_id, payload, **_k):
+        self.sent.append(payload)
+
+    def on_plugin_access_revoked(self, hook):
+        self.plugin_hooks.append(hook)
 
 
 def _task(plugin="camera", capability="camera.capture", device="d1", user="u1"):
-    return Task(name="t", type=TaskType.LONG_RUNNING, capability=capability, plugin=plugin, device_id=device, user_id=user)
+    return Task(
+        name="t", type=TaskType.LONG_RUNNING, capability=capability, plugin=plugin, device_id=device, user_id=user
+    )
 
 
 async def _start(ex, task):
@@ -48,7 +57,7 @@ async def test_disabling_the_plugin_for_the_user_stops_their_running_task_only()
     res = await asyncio.wait_for(runs[0], 2)
     assert res.success is False and "turned off" in res.error and res.retryable is False
     await asyncio.sleep(0.05)
-    assert not runs[1].done() and not runs[2].done()                # someone else's, and another plugin's
+    assert not runs[1].done() and not runs[2].done()  # someone else's, and another plugin's
     assert any(getattr(m, "operation", None) and m.operation.value == "cancel" for m in dm.sent)
     for r in runs[1:]:
         r.cancel()
@@ -80,10 +89,16 @@ async def test_a_revoked_permission_stops_only_the_capabilities_that_need_it():
 
 # ---- the plugin manager decides when to tell the executor ------------------------------------------------------
 
+
 class _Repo:
     store = {}
-    def __init__(self, session): pass
-    async def get(self, device_id, plugin_id): return self.store.get((device_id, plugin_id))
+
+    def __init__(self, session):
+        pass
+
+    async def get(self, device_id, plugin_id):
+        return self.store.get((device_id, plugin_id))
+
     async def set_permissions(self, device_id, plugin_id, perms):
         self.store[(device_id, plugin_id)].permissions = dict(perms)
         return True
@@ -98,7 +113,10 @@ def _manager(monkeypatch, before):
     m = PluginManager.__new__(PluginManager)
     m.registry = SimpleNamespace(get_manifest=lambda pid, version=None: manifest)
     m._invalidate, m._emit = lambda *a, **k: None, lambda *a, **k: None
-    async def with_session(fn): return await fn(None)
+
+    async def with_session(fn):
+        return await fn(None)
+
     m._with_session = with_session
     dm = DeviceManager.__new__(DeviceManager)
     dm._plugin_revoked_hooks, calls = [], []
@@ -129,14 +147,25 @@ async def test_disable_and_device_disable_notify_and_enable_does_not(monkeypatch
     m.require_plugin = lambda pid: None
 
     class _UP:
-        def __init__(self, s): pass
-        async def set_enabled(self, *a): pass
+        def __init__(self, s):
+            pass
+
+        async def set_enabled(self, *a):
+            pass
+
     class _DP:
-        def __init__(self, s): pass
-        async def set_device_enabled(self, *a): pass
+        def __init__(self, s):
+            pass
+
+        async def set_device_enabled(self, *a):
+            pass
+
     monkeypatch.setattr(pm_module, "UserPluginRepository", _UP)
     monkeypatch.setattr(pm_module, "DevicePluginRepository", _DP)
-    async def publish(*a, **k): pass
+
+    async def publish(*a, **k):
+        pass
+
     m._publish = publish
     await m.disable("u1", "camera")
     await m.set_device_enabled("d1", "camera", False)

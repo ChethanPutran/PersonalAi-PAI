@@ -1,5 +1,6 @@
 """Built-in plugins (agent, web_search, maps, notes, documents) are switched per USER: enabling from any device (or the
 web) turns them on for all the user's devices, the per-device remote switches do not apply, and they cannot be installed."""
+
 import sys
 from pathlib import Path
 
@@ -7,10 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
-from helpers import isolated_config  # noqa: E402
+from helpers import isolated_config
 
-from pai.server.factory import create_application  # noqa: E402
-from tests.server.test_account_and_remote_access_api import add_device, signup  # noqa: E402
+from pai.server.factory import create_application
+from tests.server.test_account_and_remote_access_api import add_device, signup
 
 BUILTINS = ("agent", "web_search", "maps", "notes", "documents")
 
@@ -38,12 +39,12 @@ def test_builtins_are_listed_per_user_and_off_by_default(world):
 
 @pytest.mark.parametrize("pid", BUILTINS)
 def test_enable_from_one_device_applies_to_every_device(world, pid):
-    client, h, dev_a, dev_b, app = world
+    client, h, dev_a, dev_b, _app = world
     # dev_a is the *target* but the request comes from nowhere in particular: the remote switches are off (default),
     # which would be a 403 for a real device plugin. For a built-in it must just work.
     r = client.post(f"/api/v1/plugins/{pid}/enable", json={"device_id": dev_a}, headers={**h, "X-PAI-Device-Id": dev_b})
     assert r.status_code == 200, r.text
-    assert _account_plugins(client, h)[pid]["enabled"]   # user-level: same for every device
+    assert _account_plugins(client, h)[pid]["enabled"]  # user-level: same for every device
     r = client.post(f"/api/v1/plugins/{pid}/disable", json={"device_id": dev_b}, headers=h)
     assert r.status_code == 200, r.text
     assert not _account_plugins(client, h)[pid]["enabled"]

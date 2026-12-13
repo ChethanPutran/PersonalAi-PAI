@@ -1,8 +1,7 @@
 """One-time tickets and the bounded subscriber queue."""
+
 import asyncio
 import threading
-
-import pytest
 
 from pai.channels.models import Closed, CloseReason, DataOut, EventOut, Gap, StateOut
 from pai.channels.tickets import MAX_OUTSTANDING_PER_USER, TicketStore
@@ -23,9 +22,9 @@ class Clock:
 def test_a_ticket_works_once_for_its_channel_and_returns_the_owner():
     s = TicketStore()
     t = s.issue("alice", CID)
-    assert len(t) >= 43                                       # 256 random bits, url-safe
+    assert len(t) >= 43  # 256 random bits, url-safe
     assert s.redeem(t, CID) == "alice"
-    assert s.redeem(t, CID) is None                           # used up
+    assert s.redeem(t, CID) is None  # used up
 
 
 def test_a_ticket_expires_after_its_lifetime():
@@ -43,7 +42,7 @@ def test_a_ticket_is_bound_to_its_channel_and_burnt_by_a_wrong_use():
     s = TicketStore()
     t = s.issue("alice", CID)
     assert s.redeem(t, OTHER) is None
-    assert s.redeem(t, CID) is None                           # presenting it elsewhere burns it
+    assert s.redeem(t, CID) is None  # presenting it elsewhere burns it
 
 
 def test_garbage_tickets_are_rejected():
@@ -66,7 +65,7 @@ def test_two_threads_racing_with_one_ticket_exactly_one_wins():
         t = s.issue("alice", CID)
         out, gate = [], threading.Barrier(8)
 
-        def go():
+        def go(gate=gate, out=out, s=s, t=t):
             gate.wait()
             out.append(s.redeem(t, CID))
 
@@ -136,8 +135,8 @@ def test_the_queue_never_grows_past_its_capacity_and_a_gap_names_exactly_what_wa
             skipped |= set(range(f.from_seq, f.to_seq + 1))
         else:
             kept |= {f.first_seq + k for k in range(len(f.items))}
-    assert skipped.isdisjoint(kept) and skipped | kept == set(range(1, 101))        # nothing lost silently, nothing both
-    assert [f for f in out if isinstance(f, Gap)] and out[-1].first_seq == 100          # the newest data survives
+    assert skipped.isdisjoint(kept) and skipped | kept == set(range(1, 101))  # nothing lost silently, nothing both
+    assert [f for f in out if isinstance(f, Gap)] and out[-1].first_seq == 100  # the newest data survives
 
 
 def test_state_event_and_closed_frames_are_never_dropped_by_overflow():
@@ -175,13 +174,13 @@ def test_occasional_overflow_outside_the_window_does_not_close_it():
     c = Clock()
     s = Subscriber("u", capacity=8, overflow_limit=3, window_s=30, clock=c)
     n = 0
-    for burst in range(10):
+    for _burst in range(10):
         for _ in range(8):
             n += 1
             s.push(d(n))
         n += 1
-        s.push(d(n))                                      # one overflow
-        c.t += 31                                         # long quiet time, then it drains
+        s.push(d(n))  # one overflow
+        c.t += 31  # long quiet time, then it drains
         s.drain()
     assert not s.too_slow
 

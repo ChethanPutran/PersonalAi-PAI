@@ -1,4 +1,5 @@
 """GET /chat/search on the real app: finds your own conversations, never anyone else's, validates input."""
+
 import sys
 from pathlib import Path
 
@@ -6,9 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
-from helpers import isolated_config  # noqa: E402
+from helpers import isolated_config
 
-from pai.server.factory import create_application  # noqa: E402
+from pai.server.factory import create_application
 
 API = "/api/v1"
 
@@ -26,8 +27,22 @@ def world(tmp_path_factory):
         alice, bob = signup(client, "alice@example.com"), signup(client, "bob@example.com")
         # /usage is a slash command: answered without a model, stored in the chat, so it is searchable text
         for who, sid in ((alice, "alice-1"), (bob, "bob-1")):
-            web = client.post(f"{API}/devices/register", json={"device": {"name": "Web", "device_type": "desktop", "app_version": "1.0.0", "runtime_version": "1.0.0",
-          "platform": "linux", "platform_version": "6", "os_version": "6.1", "architecture": "x86_64"}}, headers=who).json()["device_id"]
+            web = client.post(
+                f"{API}/devices/register",
+                json={
+                    "device": {
+                        "name": "Web",
+                        "device_type": "desktop",
+                        "app_version": "1.0.0",
+                        "runtime_version": "1.0.0",
+                        "platform": "linux",
+                        "platform_version": "6",
+                        "os_version": "6.1",
+                        "architecture": "x86_64",
+                    }
+                },
+                headers=who,
+            ).json()["device_id"]
             r = client.post(f"{API}/chat", json={"device_id": web, "session_id": sid, "message": "/time"}, headers=who)
             assert r.status_code == 200, r.text
         yield client, alice, bob
@@ -42,7 +57,9 @@ def test_finds_your_conversation_by_message_text(world):
 
 def test_other_accounts_never_show_up(world):
     client, alice, bob = world
-    assert [h["session"]["id"] for h in client.get(f"{API}/chat/search", params={"q": "time"}, headers=bob).json()] == ["bob-1"]
+    assert [h["session"]["id"] for h in client.get(f"{API}/chat/search", params={"q": "time"}, headers=bob).json()] == [
+        "bob-1"
+    ]
     assert client.get(f"{API}/chat/search", params={"q": "zzz-nothing"}, headers=alice).json() == []
 
 

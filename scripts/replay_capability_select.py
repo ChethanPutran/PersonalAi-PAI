@@ -6,24 +6,42 @@ plugin manifests under plugin_registry/ plus the capability ids in the trace.
 
     .venv/bin/python scripts/replay_capability_select.py [--top-families 10]
 """
+
 from __future__ import annotations
 
 import argparse
 import glob
 import json
 from pathlib import Path
+from typing import Any
 
 from pai.planning.capability_select import select_capabilities
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _parse_json(text: str) -> Any:
+    """Parse JSON text; None when it is not valid JSON (the file is skipped or the line ignored)."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
+
+
+def _load_json_file(path: str) -> Any:
+    """Read and parse one JSON file; None when it cannot be read or parsed."""
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
 def manifest_caps() -> dict:
     caps: dict = {}
     for f in sorted(glob.glob(str(ROOT / "plugin_registry/plugins/*/*/*/manifest.json"))):
-        try:
-            m = json.load(open(f))
-        except Exception:
+        m = _load_json_file(f)
+        if m is None:
             continue
         for c in m.get("capabilities", []):
             caps[c["id"]] = {"description": c.get("description", ""), "parameters": c.get("parameters") or {}}
@@ -40,9 +58,8 @@ def main() -> None:
     sizes = []
     for f in sorted(glob.glob(str(ROOT / "data/traces/*/*.jsonl"))):
         for line in open(f):
-            try:
-                r = json.loads(line)
-            except Exception:
+            r = _parse_json(line)
+            if r is None:
                 continue
             if r.get("name") != "decomposer.decompose" or r.get("kind") != "span.end":
                 continue

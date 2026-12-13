@@ -1,5 +1,6 @@
 """The real sender and receiver from pai-device talking to the real TransferService (no HTTP in between):
 the whole path a file takes, and what happens when either end says no."""
+
 import asyncio
 import hashlib
 from types import SimpleNamespace
@@ -7,16 +8,16 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip("pai_device")
-from pai_device.transfer.handler import TransferHandler                      # noqa: E402
+from pai.transfer.service import TransferService
+from pai_device.transfer.handler import TransferHandler
 
-from pai.transfer.service import TransferService                              # noqa: E402
-
-DATA = (bytes(range(256)) * 4096)         # 1 MiB
+DATA = bytes(range(256)) * 4096  # 1 MiB
 USER = "u1"
 
 
 class Adapter:
     """What TransferClient does over HTTP, done by calling the service directly."""
+
     def __init__(self, svc, device):
         self.svc, self.device = svc, device
 
@@ -51,6 +52,7 @@ class Adapter:
 
 class Fleet:
     """Devices manager whose send() delivers the frame to that device's real handler."""
+
     def __init__(self):
         self.handlers = {}
         self.table = {
@@ -59,21 +61,35 @@ class Fleet:
         }
         self.frames = []
         self.all_frames = []
+        self._tasks: set[asyncio.Task] = set()
 
-    async def get(self, i): return self.table.get(i)
-    async def is_connected(self, i): return i in self.handlers
-    async def list_devices(self, u): return list(self.table.values())
+    async def get(self, i):
+        return self.table.get(i)
+
+    async def is_connected(self, i):
+        return i in self.handlers
+
+    async def list_devices(self, u):
+        return list(self.table.values())
 
     async def send(self, did, frame):
         self.all_frames.append((did, frame))
-        if frame["type"] in ("transfer.upload", "transfer.download"):       # progress frames are for the app, not the file handler
+        if frame["type"] in (
+            "transfer.upload",
+            "transfer.download",
+        ):  # progress frames are for the app, not the file handler
             self.frames.append((did, frame["type"]))
-            asyncio.create_task(self.handlers[did].handle(frame))
+            task = asyncio.create_task(self.handlers[did].handle(frame))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
 
 
 class Notifier:
-    def __init__(self): self.sent = []
-    async def notify(self, user_id, title, body, data): self.sent.append((title, body))
+    def __init__(self):
+        self.sent = []
+
+    async def notify(self, user_id, title, body, data):
+        self.sent.append((title, body))
 
 
 async def until(svc, tid, states, timeout=5.0):
@@ -93,8 +109,10 @@ def world(tmp_path):
     fleet, note = Fleet(), Notifier()
     svc = TransferService(directory=tmp_path / "relay", devices=fleet, notifier=note, max_bytes=10 * 1024 * 1024)
     (tmp_path / "relay").mkdir()
-    values = {"srv": {"allowedPaths": [str(src)], "deniedPaths": [], "readOnly": False},
-              "phone": {"allowedPaths": [str(dst)], "deniedPaths": [], "readOnly": False}}
+    values = {
+        "srv": {"allowedPaths": [str(src)], "deniedPaths": [], "readOnly": False},
+        "phone": {"allowedPaths": [str(dst)], "deniedPaths": [], "readOnly": False},
+    }
     for dev in ("srv", "phone"):
         fleet.handlers[dev] = TransferHandler(Adapter(svc, dev), lambda d=dev: values[d])
     return SimpleNamespace(svc=svc, fleet=fleet, note=note, src=src, dst=dst, values=values, relay=tmp_path / "relay")
@@ -104,8 +122,14 @@ def world(tmp_path):
 async def test_a_file_goes_from_one_device_to_another_and_the_relay_copy_is_gone(world):
     f = world.src / "model.bin"
     f.write_bytes(DATA)
-    v = await world.svc.create(USER, from_device="srv", to_device="phone", path=str(f), dest_path=str(world.dst) + "/",
-                               source_device_id="phone")
+    v = await world.svc.create(
+        USER,
+        from_device="srv",
+        to_device="phone",
+        path=str(f),
+        dest_path=str(world.dst) + "/",
+        source_device_id="phone",
+    )
     done = await until(world.svc, v["id"], ("done", "failed"))
     assert done["status"] == "done", done
     assert (world.dst / "model.bin").read_bytes() == DATA
@@ -118,7 +142,7 @@ async def test_a_file_goes_from_one_device_to_another_and_the_relay_copy_is_gone
 @pytest.mark.asyncio
 async def test_a_source_that_refuses_fails_the_transfer_and_the_destination_is_never_bothered(world):
     outside = world.src.parent / "secret.txt"
-    outside.write_text("x")                                           # not inside the source's allowed folder
+    outside.write_text("x")  # not inside the source's allowed folder
     v = await world.svc.create(USER, from_device="srv", to_device="phone", path=str(outside), source_device_id="phone")
     done = await until(world.svc, v["id"], ("done", "failed"))
     assert done["status"] == "failed" and "will not send" in done["error"]
@@ -130,9 +154,15 @@ async def test_a_source_that_refuses_fails_the_transfer_and_the_destination_is_n
 async def test_a_destination_that_refuses_fails_the_transfer_and_the_relay_copy_is_deleted(world):
     f = world.src / "model.bin"
     f.write_bytes(DATA)
-    world.values["phone"]["readOnly"] = True                          # the phone's owner made it read-only
-    v = await world.svc.create(USER, from_device="srv", to_device="phone", path=str(f), dest_path=str(world.dst) + "/",
-                               source_device_id="phone")
+    world.values["phone"]["readOnly"] = True  # the phone's owner made it read-only
+    v = await world.svc.create(
+        USER,
+        from_device="srv",
+        to_device="phone",
+        path=str(f),
+        dest_path=str(world.dst) + "/",
+        source_device_id="phone",
+    )
     done = await until(world.svc, v["id"], ("done", "failed"))
     assert done["status"] == "failed" and "will not save a file there" in done["error"]
     assert not list(world.dst.iterdir()) and not list(world.relay.glob("*.part"))

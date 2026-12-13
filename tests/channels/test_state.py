@@ -1,12 +1,21 @@
 """The channel state machine is data: every valid transition is listed here, and everything else must be refused."""
+
 import itertools
 
 import pytest
 
 from pai.channels.models import ChannelState as S
 from pai.channels.models import CloseReason as R
-from pai.channels.state import (NON_TERMINAL, TERMINATING, TRANSITIONS, InvalidTransition, Trigger, allowed,
-                                is_terminal, transition)
+from pai.channels.state import (
+    NON_TERMINAL,
+    TERMINATING,
+    TRANSITIONS,
+    InvalidTransition,
+    Trigger,
+    allowed,
+    is_terminal,
+    transition,
+)
 
 # The table from docs/channels-design.md section 7, written out independently of the implementation.
 EXPECTED = {
@@ -24,8 +33,12 @@ EXPECTED = {
     (S.FAILED, Trigger.FAILURE_DELIVERED): (S.CLOSED, R.SOURCE_ERROR),
 }
 for _s in (S.REQUESTED, S.OPENING, S.LIVE, S.SOURCE_LOST, S.FAILED):
-    for _t, _r in ((Trigger.DELETE, R.USER_CLOSED), (Trigger.LIFETIME, R.EXPIRED),
-                   (Trigger.SWITCH_OFF, R.STREAMING_DISABLED), (Trigger.SERVER_STOPPING, R.SERVER_STOPPING)):
+    for _t, _r in (
+        (Trigger.DELETE, R.USER_CLOSED),
+        (Trigger.LIFETIME, R.EXPIRED),
+        (Trigger.SWITCH_OFF, R.STREAMING_DISABLED),
+        (Trigger.SERVER_STOPPING, R.SERVER_STOPPING),
+    ):
         EXPECTED[(_s, _t)] = (S.CLOSED, _r)
 
 
@@ -65,9 +78,14 @@ def test_closing_always_carries_a_reason_and_non_closing_transitions_never_do():
 
 def test_the_happy_path_and_the_reconnect_path():
     s = S.REQUESTED
-    for trig, want in [(Trigger.ATTACH, S.OPENING), (Trigger.SOURCE_FIRST_FRAME, S.LIVE),
-                       (Trigger.SOURCE_LOST, S.SOURCE_LOST), (Trigger.SOURCE_RETURNED, S.OPENING),
-                       (Trigger.SOURCE_FIRST_FRAME, S.LIVE), (Trigger.NO_SUBSCRIBERS_TIMEOUT, S.CLOSED)]:
+    for trig, want in [
+        (Trigger.ATTACH, S.OPENING),
+        (Trigger.SOURCE_FIRST_FRAME, S.LIVE),
+        (Trigger.SOURCE_LOST, S.SOURCE_LOST),
+        (Trigger.SOURCE_RETURNED, S.OPENING),
+        (Trigger.SOURCE_FIRST_FRAME, S.LIVE),
+        (Trigger.NO_SUBSCRIBERS_TIMEOUT, S.CLOSED),
+    ]:
         s = transition(s, trig).state
         assert s == want
 

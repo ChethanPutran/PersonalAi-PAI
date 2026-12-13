@@ -1,4 +1,5 @@
 """document.list on the REAL app: what a user uploads over HTTP is what the capability lists (and nobody else's)."""
+
 import base64
 import json
 import sys
@@ -8,10 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
-from helpers import isolated_config  # noqa: E402
+from helpers import isolated_config
 
-from pai.server.factory import create_application  # noqa: E402
-from tests.server.test_account_and_remote_access_api import signup  # noqa: E402
+from pai.server.factory import create_application
+from tests.server.test_account_and_remote_access_api import signup
 
 
 def _uid(headers):
@@ -23,7 +24,9 @@ def _uid(headers):
 async def test_listed_documents_match_the_uploads_api(tmp_path_factory):
     app = create_application(isolated_config(tmp_path_factory.mktemp("docapp")))
     with TestClient(app) as client:
-        app.state.context.orchestrator.documents.uploads._dir = tmp_path_factory.mktemp("uploaded")   # not the repo's data/
+        app.state.context.orchestrator.documents.uploads._dir = tmp_path_factory.mktemp(
+            "uploaded"
+        )  # not the repo's data/
         alice, bob = signup(client, "alice2@example.com"), signup(client, "bob2@example.com")
         for h, name in ((alice, "notes.txt"), (alice, "budget.csv"), (bob, "bobs.txt")):
             r = client.post(f"/api/v1/documents/uploads?filename={name}", content=b"a,b\n1,2\n", headers=h)
@@ -40,9 +43,14 @@ def test_download_is_owner_only_and_never_rendered(tmp_path_factory):
     with TestClient(app) as client:
         app.state.context.orchestrator.documents.uploads._dir = tmp_path_factory.mktemp("uploaded2")
         alice, bob = signup(client, "alice3@example.com"), signup(client, "bob3@example.com")
-        doc = client.post("/api/v1/documents/uploads?filename=l%C3%B6g.csv", content=b"a,b\n1,2\n", headers=alice).json()
+        doc = client.post(
+            "/api/v1/documents/uploads?filename=l%C3%B6g.csv", content=b"a,b\n1,2\n", headers=alice
+        ).json()
         r = client.get(f"/api/v1/documents/uploads/{doc['id']}/download", headers=alice)
         assert r.status_code == 200 and r.content == b"a,b\n1,2\n"
-        assert r.headers["content-disposition"].startswith("attachment;") and r.headers["x-content-type-options"] == "nosniff"
+        assert (
+            r.headers["content-disposition"].startswith("attachment;")
+            and r.headers["x-content-type-options"] == "nosniff"
+        )
         assert client.get(f"/api/v1/documents/uploads/{doc['id']}/download", headers=bob).status_code == 404
         assert client.get(f"/api/v1/documents/uploads/{doc['id']}/download").status_code in (401, 403)

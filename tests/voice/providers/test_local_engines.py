@@ -1,4 +1,5 @@
 """The FREE engines (Vosk STT, Piper TTS), for real — no mocks, no network, no API key."""
+
 import asyncio
 import time
 import zipfile
@@ -22,8 +23,12 @@ pytestmark = pytest.mark.skipif(not (have_vosk and have_piper), reason="local vo
 
 
 def local_cfg(**kw) -> VoiceConfig:
-    return VoiceConfig(speech_to_text={"provider": "vosk"}, text_to_speech={"provider": "piper"},
-                       local_models={"directory": str(MODELS), "auto_download": False}, **kw)
+    return VoiceConfig(
+        speech_to_text={"provider": "vosk"},
+        text_to_speech={"provider": "piper"},
+        local_models={"directory": str(MODELS), "auto_download": False},
+        **kw,
+    )
 
 
 async def synth_16k(tts, text: str) -> bytes:
@@ -41,15 +46,17 @@ async def test_piper_to_vosk_roundtrip_streams_partials_then_final():
     async def collect():
         async for ev in stream.partials():
             partials.append(ev.text)
+
     collector = asyncio.create_task(collect())
-    for i in range(0, len(audio), 3200):                      # 100 ms frames, as a live mic would
-        await stream.push(audio[i:i + 3200])
+    for i in range(0, len(audio), 3200):  # 100 ms frames, as a live mic would
+        await stream.push(audio[i : i + 3200])
     text = await stream.finish()
     await asyncio.wait_for(collector, 2)
     assert "hello world" in text and "kitchen lights" in text, text
-    assert len(partials) >= 3 and "hello" in partials[0]       # partials arrived while audio was still coming
+    assert len(partials) >= 3 and "hello" in partials[0]  # partials arrived while audio was still coming
     assert partials == sorted(partials, key=len) or len(set(partials)) > 1
-    await stt.aclose(); await tts.aclose()
+    await stt.aclose()
+    await tts.aclose()
 
 
 async def test_piper_streams_in_chunks_and_first_audio_comes_early():
@@ -61,7 +68,7 @@ async def test_piper_streams_in_chunks_and_first_audio_comes_early():
         first_at = first_at or time.perf_counter() - t0
         assert len(c) % 2 == 0
     total = time.perf_counter() - t0
-    assert chunks > 10 and first_at < total          # a stream of small chunks, not one blob
+    assert chunks > 10 and first_at < total  # a stream of small chunks, not one blob
     await tts.aclose()
 
 
@@ -70,12 +77,13 @@ async def test_closing_piper_early_stops_synthesis_promptly():
     gen = tts.synthesize("Sentence one is here. " * 40)
     await gen.__anext__()
     t0 = time.perf_counter()
-    await gen.aclose()                                # barge-in
+    await gen.aclose()  # barge-in
     assert time.perf_counter() - t0 < 1.0
     await tts.aclose()
 
 
 # ------------------------------- model management ---------------------------------
+
 
 def test_model_names_are_validated_not_trusted_as_paths(tmp_path):
     for bad in ("../etc/passwd", "a/b", "..", "x"):
@@ -89,15 +97,17 @@ def test_model_names_are_validated_not_trusted_as_paths(tmp_path):
 
 def test_download_is_restricted_to_known_hosts_and_zip_slip_is_blocked(tmp_path, monkeypatch):
     from pai.voice.providers import local_models
+
     with pytest.raises(VoiceConfigurationError, match="refusing"):
         local_models._download("https://evil.example/x.zip", tmp_path / "x.zip")
     with pytest.raises(VoiceConfigurationError, match="refusing"):
         local_models._download("http://alphacephei.com/x.zip", tmp_path / "x.zip")
 
-    def evil_download(url, dest):                      # an archive that tries to escape the models dir
+    def evil_download(url, dest):  # an archive that tries to escape the models dir
         dest.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(dest, "w") as z:
             z.writestr("../escaped.txt", "pwned")
+
     monkeypatch.setattr(local_models, "_download", evil_download)
     with pytest.raises(VoiceConfigurationError, match="unsafe"):
         local_models._fetch_vosk(str(tmp_path / "models"), "vosk-model-evil-0.1")
@@ -106,9 +116,10 @@ def test_download_is_restricted_to_known_hosts_and_zip_slip_is_blocked(tmp_path,
 
 # ----------------------------- provider selection (config) --------------------------
 
+
 def test_auto_uses_the_free_local_engines_without_an_api_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    cfg = VoiceConfig(local_models={"directory": str(MODELS), "auto_download": False})          # defaults = auto
+    cfg = VoiceConfig(local_models={"directory": str(MODELS), "auto_download": False})  # defaults = auto
     assert (cfg.speech_to_text.provider, cfg.text_to_speech.provider) == (STTProviderName.AUTO, TTSProviderName.AUTO)
     stt, tts = factory.create_stt(cfg), factory.create_tts(cfg)
     assert (stt.name, tts.name) == ("vosk", "piper") and stt.supports_partials
@@ -125,7 +136,7 @@ def test_explicit_choice_is_honoured_and_openai_without_key_explains_the_free_op
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(VoiceConfigurationError, match="vosk"):
         factory.create_stt(VoiceConfig(speech_to_text={"provider": "openai_realtime"}))
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")                                # key present, still local
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")  # key present, still local
     assert factory.create_stt(local_cfg()).name == "vosk"
     assert factory.create_tts(VoiceConfig(text_to_speech={"provider": "espeak"})).name == "espeak"
 
@@ -133,11 +144,14 @@ def test_explicit_choice_is_honoured_and_openai_without_key_explains_the_free_op
 def test_any_other_engine_can_be_plugged_in_by_name():
     class MyTTS:
         name, sample_rate = "mine", 24000
+
         async def synthesize(self, text, *, voice=None, language=None):
             yield b"\x00\x00"
+
         async def aclose(self): ...
+
     factory.register_tts("mine", lambda cfg: MyTTS())
-    cfg = VoiceConfig.model_construct(tts="mine", stt="fake")     # a name the enums do not list
+    cfg = VoiceConfig.model_construct(tts="mine", stt="fake")  # a name the enums do not list
     assert factory.create_tts(cfg).name == "mine"
     with pytest.raises(VoiceConfigurationError, match="unknown TTS"):
         factory.create_tts(VoiceConfig.model_construct(tts="nope"))

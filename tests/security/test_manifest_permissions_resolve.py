@@ -1,5 +1,6 @@
 """Every permission a shipped manifest declares must resolve to a registered permission
 whose action the role policy understands - otherwise the capability is denied for everyone."""
+
 import glob
 import json
 

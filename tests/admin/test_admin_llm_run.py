@@ -1,4 +1,5 @@
 """The admin "LLM test" window: GET /admin/test/llm/info and POST /admin/test/llm/run."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -27,13 +28,24 @@ class FakeRouter:
         self.calls.append((request, route, current_user.get()))
         cap = wire_capture.get()
         if cap is not None:
-            cap["request"] = {"url": "http://llm/v1/chat/completions", "body": {"model": "m", "messages": [], "secret_free": True}}
+            cap["request"] = {
+                "url": "http://llm/v1/chat/completions",
+                "body": {"model": "m", "messages": [], "secret_free": True},
+            }
         if self.fail:
             raise RuntimeError("provider exploded")
         if cap is not None:
-            cap["response"] = {"status": 200, "body": {"choices": [{"message": {"content": "hello", "reasoning_content": "hmm"}}]}}
-        return LLMResponse(content="hello", provider="local", model="Qwen/Qwen3-32B-AWQ", finish_reason="stop",
-                           usage=LLMUsage(prompt_tokens=3, completion_tokens=1, total_tokens=4))
+            cap["response"] = {
+                "status": 200,
+                "body": {"choices": [{"message": {"content": "hello", "reasoning_content": "hmm"}}]},
+            }
+        return LLMResponse(
+            content="hello",
+            provider="local",
+            model="Qwen/Qwen3-32B-AWQ",
+            finish_reason="stop",
+            usage=LLMUsage(prompt_tokens=3, completion_tokens=1, total_tokens=4),
+        )
 
 
 def with_router(harness, router):
@@ -50,15 +62,30 @@ def test_info_lists_each_role_with_provider_model_and_the_thinking_switch(harnes
     finally:
         planner.llm = real
     assert set(roles) == {"default", "planner", "chat", "agent", "vision"}
-    assert roles["planner"] == {"role": "planner", "provider": "local", "model": "Qwen/Qwen3-32B-AWQ", "thinking": False}
-    assert roles["agent"]["provider"] == "airouter" and roles["agent"]["thinking"] is None      # only local has the switch
+    assert roles["planner"] == {
+        "role": "planner",
+        "provider": "local",
+        "model": "Qwen/Qwen3-32B-AWQ",
+        "thinking": False,
+    }
+    assert roles["agent"]["provider"] == "airouter" and roles["agent"]["thinking"] is None  # only local has the switch
 
 
 def test_run_returns_request_response_wire_and_timing_and_runs_as_the_admin(harness):
     router = FakeRouter()
     planner, real = with_router(harness, router)
     try:
-        r = harness.post("/test/llm/run", json={"role": "planner", "system": "be brief", "prompt": "hi", "temperature": 0, "max_tokens": 64, "thinking": True})
+        r = harness.post(
+            "/test/llm/run",
+            json={
+                "role": "planner",
+                "system": "be brief",
+                "prompt": "hi",
+                "temperature": 0,
+                "max_tokens": 64,
+                "thinking": True,
+            },
+        )
     finally:
         planner.llm = real
     assert r.status_code == 200, r.text
@@ -71,8 +98,8 @@ def test_run_returns_request_response_wire_and_timing_and_runs_as_the_admin(harn
     assert d["elapsed_ms"] >= 0
     request, route, user = router.calls[0]
     assert route == "planner" and request.temperature == 0 and request.max_tokens == 64
-    assert user                                                       # the call is attributed to the admin (usage and limits)
-    assert current_user.get() is None and wire_capture.get() is None   # nothing leaks out of the request
+    assert user  # the call is attributed to the admin (usage and limits)
+    assert current_user.get() is None and wire_capture.get() is None  # nothing leaks out of the request
     assert any(e.metadata.get("action") == "test_llm_run" for e in harness.audit_events())
 
 
@@ -80,8 +107,8 @@ def test_thinking_is_only_sent_to_the_local_provider_and_only_when_chosen(harnes
     router = FakeRouter()
     planner, real = with_router(harness, router)
     try:
-        harness.post("/test/llm/run", json={"role": "agent", "prompt": "x", "thinking": True})       # airouter: not sent
-        harness.post("/test/llm/run", json={"prompt": "x"})                                           # local, not chosen: the setting decides
+        harness.post("/test/llm/run", json={"role": "agent", "prompt": "x", "thinking": True})  # airouter: not sent
+        harness.post("/test/llm/run", json={"prompt": "x"})  # local, not chosen: the setting decides
     finally:
         planner.llm = real
     assert router.calls[0][0].extra == {} and router.calls[1][0].extra == {}

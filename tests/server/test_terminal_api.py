@@ -1,5 +1,6 @@
 """The live terminal on the real app with a real device socket: the switch, the password gate, tickets, the relay in both
 directions, and every way a session must end."""
+
 import base64
 import sys
 from pathlib import Path
@@ -9,12 +10,12 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
-from helpers import isolated_config  # noqa: E402
+from helpers import isolated_config
 
-from pai.server.factory import create_application  # noqa: E402
+from pai.server.factory import create_application
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_channels_api import API, add_device, recv_until, signup  # noqa: E402
+from test_channels_api import API, add_device, recv_until, signup
 
 PASSWORD = "correct-horse-1"
 
@@ -42,7 +43,10 @@ def test_switch_is_off_by_default_owner_only_and_pushed_to_the_device(world):
     client, alice, atoken, mallory, dev = world
     assert client.get(f"{API}/devices/{dev}/terminal-access", headers=alice).json()["allow_terminal"] is False
     assert client.get(f"{API}/devices/{dev}/terminal-access", headers=mallory).status_code == 404
-    assert client.put(f"{API}/devices/{dev}/terminal-access", json={"allow_terminal": True}, headers=mallory).status_code == 404
+    assert (
+        client.put(f"{API}/devices/{dev}/terminal-access", json={"allow_terminal": True}, headers=mallory).status_code
+        == 404
+    )
     assert client.put(f"{API}/devices/{dev}/terminal-access", json={"allow_terminal": True}).status_code == 401
     with client.websocket_connect(f"{API}/devices/{dev}/ws?token={atoken}") as ws:
         assert recv_until(ws, "connected")["device_switches"]["allow_terminal"] is False
@@ -52,11 +56,11 @@ def test_switch_is_off_by_default_owner_only_and_pushed_to_the_device(world):
 
 def test_opening_needs_the_switch_the_password_and_ownership(world):
     client, alice, atoken, mallory, dev = world
-    assert open_session(client, alice, dev).status_code == 403                      # switch off
-    assert open_session(client, mallory, dev).status_code == 404                    # not yours: looks like it does not exist
+    assert open_session(client, alice, dev).status_code == 403  # switch off
+    assert open_session(client, mallory, dev).status_code == 404  # not yours: looks like it does not exist
     assert client.post(f"{API}/terminal/sessions", json={"device_id": dev, "password": "x"}).status_code == 401
     switch(client, alice, dev, True)
-    assert open_session(client, alice, dev).status_code == 409                      # offline
+    assert open_session(client, alice, dev).status_code == 409  # offline
     with client.websocket_connect(f"{API}/devices/{dev}/ws?token={atoken}") as ws:
         recv_until(ws, "connected")
         r = open_session(client, alice, dev, "wrong-password")
@@ -71,7 +75,7 @@ def test_too_many_wrong_passwords_lock_the_account_for_a_while(world):
         recv_until(ws, "connected")
         codes = [open_session(client, alice, dev, "nope").status_code for _ in range(5)]
         assert codes == [403] * 5
-        assert open_session(client, alice, dev).status_code == 429                  # even the right password now
+        assert open_session(client, alice, dev).status_code == 429  # even the right password now
 
 
 def test_relay_both_ways_and_it_ends_when_the_shell_exits(world):
@@ -152,6 +156,6 @@ def test_a_viewer_that_leaves_closes_the_shell(world):
         with client.websocket_connect(f"{API}/terminal/{made['session_id']}/stream?ticket={made['ticket']}") as vws:
             recv_until(dws, "terminal.open")
             dws.send_json({"type": "terminal.ready", "session_id": made["session_id"]})
-            assert vws.receive_json() == {"type": "ready"}            # the viewer is fully attached
+            assert vws.receive_json() == {"type": "ready"}  # the viewer is fully attached
         assert recv_until(dws, "terminal.close")["session_id"] == made["session_id"]
         assert client.get(f"{API}/terminal/sessions", headers=alice).json()["sessions"] == []

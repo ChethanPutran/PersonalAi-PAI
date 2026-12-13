@@ -1,4 +1,5 @@
 """ServerExecutor never reports success for something it did not run."""
+
 from __future__ import annotations
 
 import pytest
@@ -7,10 +8,13 @@ from pai.executors.server import ServerExecutor
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("task", [
-    {"type": "one_shot", "capability": "mystery.thing"},
-    {"type": "one_shot", "capability": "browser.navigate", "plugin": "browser_linux"},   # a device plugin, not ours
-])
+@pytest.mark.parametrize(
+    "task",
+    [
+        {"type": "one_shot", "capability": "mystery.thing"},
+        {"type": "one_shot", "capability": "browser.navigate", "plugin": "browser_linux"},  # a device plugin, not ours
+    ],
+)
 async def test_a_capability_with_no_handler_fails_instead_of_faking_success(task):
     ex = ServerExecutor(device_manager=None)
     await ex.start()
@@ -38,10 +42,13 @@ async def _run(llm, task):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("llm,params", [
-    (_Llm(), {}),                          # no prompt: the same call can never work
-    (None, {"prompt": "hi"}),              # no LLM service wired
-])
+@pytest.mark.parametrize(
+    "llm,params",
+    [
+        (_Llm(), {}),  # no prompt: the same call can never work
+        (None, {"prompt": "hi"}),  # no LLM service wired
+    ],
+)
 async def test_a_deterministic_failure_is_not_retryable(llm, params):
     r = await _run(llm, {"type": "llm_reason", "capability": "llm_reason", "parameters": params})
     assert r["status"] == "failed" and r["retryable"] is False
@@ -58,7 +65,7 @@ async def test_a_transient_model_failure_stays_retryable(error):
 async def test_search_is_not_faked_as_an_empty_success():
     r = await _run(None, {"type": "search", "capability": "search", "parameters": {"query": "cats"}})
     assert r["status"] == "failed" and r["retryable"] is False
-    assert "web_search" in r["error"]                      # points at the plugin that really searches
+    assert "web_search" in r["error"]  # points at the plugin that really searches
 
 
 @pytest.mark.asyncio

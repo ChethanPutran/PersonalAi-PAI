@@ -1,10 +1,12 @@
 """Fakes for the agent tests: a scripted LLM and a recording capability source."""
+
 from __future__ import annotations
 
 import asyncio
 import inspect
 import json
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
 from pai.agent.runtime import AgentRuntime, RuntimeLimits
 from pai.config.models.prompts import PromptRegistryConfig
@@ -25,9 +27,9 @@ class ScriptedLLM:
 
     def __init__(self, *replies: Any) -> None:
         self.replies = list(replies)
-        self.calls: List[List[LLMMessage]] = []
+        self.calls: list[list[LLMMessage]] = []
 
-    async def complete(self, messages: List[LLMMessage], *, temperature: float, max_tokens: int) -> str:
+    async def complete(self, messages: list[LLMMessage], *, temperature: float, max_tokens: int) -> str:
         self.calls.append(list(messages))
         if not self.replies:
             raise AssertionError("the LLM was called more times than the test scripted")
@@ -44,30 +46,45 @@ class ScriptedLLM:
         return "\n".join(m.content for m in self.calls[-1] if m.role == "user")
 
 
-CAPS: Dict[str, Dict[str, Any]] = {
-    "browser.open": {"description": "Open a web page.", "parameters": {
-        "type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
+CAPS: dict[str, dict[str, Any]] = {
+    "browser.open": {
+        "description": "Open a web page.",
+        "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]},
+    },
     "browser.read": {"description": "Read the page text.", "parameters": {"type": "object", "properties": {}}},
-    "files.read": {"description": "Read a file.", "parameters": {
-        "type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
+    "files.read": {
+        "description": "Read a file.",
+        "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
+    },
     "agent.start": {"description": "spawn", "parameters": {"type": "object", "properties": {}}},
     "chat.reply": {"description": "chat", "parameters": {"type": "object", "properties": {}}},
 }
 
 
 class FakeSource:
-    def __init__(self, handler: Optional[Callable[..., Any]] = None, caps: Optional[dict] = None) -> None:
+    def __init__(self, handler: Callable[..., Any] | None = None, caps: dict | None = None) -> None:
         self.caps = caps if caps is not None else dict(CAPS)
         self.handler = handler or (lambda capability, params: {"ok": True, "echo": params})
-        self.calls: List[Dict[str, Any]] = []
+        self.calls: list[dict[str, Any]] = []
 
-    async def describe(self, user_id: str) -> Dict[str, Dict[str, Any]]:
+    async def describe(self, user_id: str) -> dict[str, dict[str, Any]]:
         return self.caps
 
-    async def execute(self, *, user_id, capability, params, call_id, session_id, agent_id, device_id, source_device_id=None):
-        self.calls.append(dict(user_id=user_id, capability=capability, params=params, call_id=call_id,
-                               session_id=session_id, agent_id=agent_id, device_id=device_id,
-                               source_device_id=source_device_id))
+    async def execute(
+        self, *, user_id, capability, params, call_id, session_id, agent_id, device_id, source_device_id=None
+    ):
+        self.calls.append(
+            dict(
+                user_id=user_id,
+                capability=capability,
+                params=params,
+                call_id=call_id,
+                session_id=session_id,
+                agent_id=agent_id,
+                device_id=device_id,
+                source_device_id=source_device_id,
+            )
+        )
         out = self.handler(capability, params)
         if inspect.isawaitable(out):
             out = await out
@@ -78,12 +95,18 @@ async def _no_sleep(_: float) -> None:
     return None
 
 
-def make_runtime(llm: ScriptedLLM, source: Optional[FakeSource] = None, limits: Optional[RuntimeLimits] = None,
-                 **kw: Any) -> AgentRuntime:
+def make_runtime(
+    llm: ScriptedLLM, source: FakeSource | None = None, limits: RuntimeLimits | None = None, **kw: Any
+) -> AgentRuntime:
     registry = PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True))
-    return AgentRuntime(capability_source=source or FakeSource(), llm=llm,
-                        prompt=lambda: registry.get("agent.react"),
-                        limits=limits or RuntimeLimits(), sleep=_no_sleep, **kw)
+    return AgentRuntime(
+        capability_source=source or FakeSource(),
+        llm=llm,
+        prompt=lambda: registry.get("agent.react"),
+        limits=limits or RuntimeLimits(),
+        sleep=_no_sleep,
+        **kw,
+    )
 
 
 async def finished(runtime: AgentRuntime, user: str, agent_id: str, timeout: float = 5.0):

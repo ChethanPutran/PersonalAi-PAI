@@ -1,19 +1,21 @@
 """The native (C++) Files plugin for Linux desktops, loaded through the device agent's own ctypes adapter."""
+
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import shutil
+from ctypes import CFUNCTYPE, POINTER, Structure, c_char_p, c_int, c_size_t, c_void_p
 from pathlib import Path
 
 import pytest
 
-import ctypes
-from ctypes import CFUNCTYPE, POINTER, Structure, c_char_p, c_int, c_size_t, c_void_p
-
 DIR = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "files"
 LIB = DIR / "1.2.1" / "linux" / "artifact" / "libpai_files.so"
-pytestmark = pytest.mark.skipif(not LIB.exists(), reason="libpai_files.so 1.2.1 is not built (plugin_registry/shared/build_linux.sh files@1.2.1)")
+pytestmark = pytest.mark.skipif(
+    not LIB.exists(), reason="libpai_files.so 1.2.1 is not built (plugin_registry/shared/build_linux.sh files@1.2.1)"
+)
 
 
 class _KV(Structure):
@@ -69,6 +71,7 @@ def box(tmp_path, monkeypatch):
 
     def call(cap, **params):
         return plugin.invoke(cap, {k: (str(v).lower() if isinstance(v, bool) else str(v)) for k, v in params.items()})
+
     call.root = root
     return call
 
@@ -86,8 +89,11 @@ def logfile(box, name, lines):
 def test_the_manifest_matches_what_the_library_offers():
     m = json.loads((DIR / "1.2.1" / "linux" / "manifest.json").read_text())
     ids = {c["id"] for c in m["capabilities"]}
-    assert m["version"] == "1.2.1" and {"files.grep", "files.du", "files.hash", "files.diff", "files.mkdir",
-                                         "files.archive", "files.extract"} <= ids
+    assert (
+        m["version"] == "1.2.1"
+        and {"files.grep", "files.du", "files.hash", "files.diff", "files.mkdir", "files.archive", "files.extract"}
+        <= ids
+    )
     src = (DIR / "1.2.1" / "linux" / "src" / "files_plugin.cpp").read_text()
     for cid in ids:
         assert f'"{cid}"' in src, cid
@@ -111,7 +117,7 @@ def test_list_sorts_filters_and_reports_time(box):
     assert box("files.list", path=p, sort="colour")["error"] == "bad_parameter"
     assert box("files.list", path=p, modified_after="last tuesday")["error"] == "bad_parameter"
     assert box("files.list", path=p, sort="name")["entries"].splitlines()[0].split("\t")[3].endswith("Z")
-    assert names(box("files.list", path=p, limit=2)) == ["a.log", "b.log"]                       # by name, stops at the limit
+    assert names(box("files.list", path=p, limit=2)) == ["a.log", "b.log"]  # by name, stops at the limit
 
 
 def test_read_tail_head_and_byte_range(box):
@@ -134,7 +140,14 @@ def test_grep_finds_lines_in_a_file_and_across_a_folder(box):
     many = box("files.grep", path=str(box.root), pattern="error", ignore_case=True, glob="*.log")
     assert (str(many["matches"]), str(many["files_with_matches"])) == ("3", "2")
     assert str(box("files.grep", path=str(box.root), pattern="ERROR")["files_skipped"]) == "1"
-    assert str(box("files.grep", path=str(box.root), pattern=r"ERR[A-Z]+ (disk|again)", regex=True, glob="*.log")["matches"]) == "2"
+    assert (
+        str(
+            box("files.grep", path=str(box.root), pattern=r"ERR[A-Z]+ (disk|again)", regex=True, glob="*.log")[
+                "matches"
+            ]
+        )
+        == "2"
+    )
     assert box("files.grep", path=str(box.root), pattern="(", regex=True)["error"] == "bad_parameter"
     capped = box("files.grep", path=str(box.root), pattern="ERROR", ignore_case=True, max_matches=1)
     assert str(capped["matches"]) == "1" and truthy(capped["truncated"])
@@ -142,8 +155,11 @@ def test_grep_finds_lines_in_a_file_and_across_a_folder(box):
 
 def test_mkdir_hash_diff_du_and_stat_extras(box):
     import hashlib
+
     d = box.root / "x" / "y"
-    assert truthy(box("files.mkdir", path=str(d))["ok"]) and d.is_dir() and truthy(box("files.mkdir", path=str(d))["ok"])
+    assert (
+        truthy(box("files.mkdir", path=str(d))["ok"]) and d.is_dir() and truthy(box("files.mkdir", path=str(d))["ok"])
+    )
     assert box("files.mkdir", path=str(box.root / "p" / "q"), parents="false")["error"] == "file_not_found"
     a, b = logfile(box, "a.txt", ["one", "two", "three"]), logfile(box, "b.txt", ["one", "TWO", "three"])
     big = box.root / "big.bin"
@@ -159,7 +175,7 @@ def test_mkdir_hash_diff_du_and_stat_extras(box):
     (box.root / "sub").mkdir()
     (box.root / "sub" / "f").write_text("x" * 100)
     du = box("files.du", path=str(box.root))
-    assert int(du["total_bytes"]) >= 100 and any(l.startswith("sub\tdir\t100\t1") for l in du["entries"].splitlines())
+    assert int(du["total_bytes"]) >= 100 and any(ln.startswith("sub\tdir\t100\t1") for ln in du["entries"].splitlines())
     st = box("files.stat", path=str(a))
     assert st["media_type"] == "text/plain" and st["mode"].startswith("0o") and st["modified"].endswith("Z")
 
@@ -168,6 +184,7 @@ def test_mkdir_hash_diff_du_and_stat_extras(box):
 def test_archive_and_extract_tar_gz_and_refuse_unsafe_members(box, tmp_path):
     import io
     import tarfile
+
     src = box.root / "proj"
     (src / "sub").mkdir(parents=True)
     (src / "a.txt").write_text("A")
@@ -180,7 +197,7 @@ def test_archive_and_extract_tar_gz_and_refuse_unsafe_members(box, tmp_path):
     assert str(done["extracted"]) == "2" and (box.root / "un" / "proj" / "sub" / "b.txt").read_text() == "B"
     (box.root / "un" / "proj" / "a.txt").write_text("CHANGED")
     box("files.extract", source=str(box.root / "out.tar.gz"), destination=str(box.root / "un"))
-    assert (box.root / "un" / "proj" / "a.txt").read_text() == "CHANGED"                 # never overwrites
+    assert (box.root / "un" / "proj" / "a.txt").read_text() == "CHANGED"  # never overwrites
     for name, kind in (("../escape.txt", "file"), ("/abs.txt", "file"), ("ln", "link")):
         bad = box.root / f"bad_{kind}_{abs(hash(name))}.tar.gz"
         with tarfile.open(bad, "w:gz") as t:
@@ -195,7 +212,10 @@ def test_archive_and_extract_tar_gz_and_refuse_unsafe_members(box, tmp_path):
         out = box("files.extract", source=str(bad), destination=str(box.root / f"safe_{kind}"))
         assert out["error"] == "unsafe_archive", name
     assert not (box.root / "escape.txt").exists()
-    assert box("files.extract", source=str(box.root / "proj" / "a.txt"), destination=str(box.root / "z"))["error"] == "bad_parameter"
+    assert (
+        box("files.extract", source=str(box.root / "proj" / "a.txt"), destination=str(box.root / "z"))["error"]
+        == "bad_parameter"
+    )
 
 
 def test_grep_can_choose_the_biggest_or_newest_files_in_one_call(box):
@@ -205,10 +225,17 @@ def test_grep_can_choose_the_biggest_or_newest_files_in_one_call(box):
         os.utime(f, (mtime, mtime))
     p = str(box.root)
     big = box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="size", max_files=2)
-    assert str(big["files_scanned"]) == "2" and big["searched"].splitlines() == [str(box.root / "b.log"), str(box.root / "c.log")]
-    assert [l.split(":")[0] for l in big["text"].splitlines()] == [str(box.root / "b.log"), str(box.root / "c.log")]
-    assert box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="modified", max_files=1)["searched"].splitlines() == [str(box.root / "a.log")]
-    assert box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="size", order="asc", max_files=1)["searched"].splitlines() == [str(box.root / "a.log")]
+    assert str(big["files_scanned"]) == "2" and big["searched"].splitlines() == [
+        str(box.root / "b.log"),
+        str(box.root / "c.log"),
+    ]
+    assert [ln.split(":")[0] for ln in big["text"].splitlines()] == [str(box.root / "b.log"), str(box.root / "c.log")]
+    assert box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="modified", max_files=1)[
+        "searched"
+    ].splitlines() == [str(box.root / "a.log")]
+    assert box("files.grep", path=p, pattern="ERROR", glob="*.log", sort="size", order="asc", max_files=1)[
+        "searched"
+    ].splitlines() == [str(box.root / "a.log")]
     assert str(box("files.grep", path=p, pattern="ERROR", glob="*.log", max_files=1)["files_scanned"]) == "1"
     assert box("files.grep", path=p, pattern="ERROR", sort="colour")["error"] == "bad_parameter"
     assert box("files.grep", path=p, pattern="ERROR", max_files="many")["error"] == "bad_parameter"

@@ -1,4 +1,5 @@
 """The OCR vision engine goes through the shared guarded call (no PIL needed)."""
+
 import asyncio
 from types import SimpleNamespace
 
@@ -10,15 +11,19 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 
 
 class LLM:
-    def __init__(self, text="  hello  ", boom=None): self.text, self.boom, self.seen = text, boom, []
+    def __init__(self, text="  hello  ", boom=None):
+        self.text, self.boom, self.seen = text, boom, []
+
     async def generate_request(self, request, route=None):
         self.seen.append((request, route))
-        if self.boom: raise self.boom
+        if self.boom:
+            raise self.boom
         return SimpleNamespace(content=self.text, model="m")
 
 
 class Guard:
-    def sanitize_response(self, raw_text): return SimpleNamespace(clean_text=raw_text + "!")
+    def sanitize_response(self, raw_text):
+        return SimpleNamespace(clean_text=raw_text + "!")
 
 
 def test_the_picture_is_sent_to_the_vision_route_and_the_text_is_guarded():

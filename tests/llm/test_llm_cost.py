@@ -1,5 +1,6 @@
 """Token + cost accounting: price per million tokens -> cost per call, running totals per provider/model/route,
 a restart-proof ledger, and tokens/cost in the trace. Hermetic (httpx MockTransport)."""
+
 from __future__ import annotations
 
 import json
@@ -7,13 +8,14 @@ import random
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from pai.config.models.llm import LLMProviderConfig, ModelPrice
 from pai.llm.cost import CostTracker, PriceBook, as_cost, compute_cost
 from pai.llm.models import LLMMessage, LLMRequest
+from pai.llm.provider import LLMProviderError
 from pai.llm.router import LLMRouter
-from pai.observability import TraceStore, Tracer, set_tracer
-from pai.observability.tracer import get_tracer
+from pai.observability import Tracer, TraceStore, set_tracer
 
 
 @pytest.fixture(autouse=True)
@@ -36,8 +38,14 @@ def sse(prompt=1000, completion=500, cost=None) -> httpx.Response:
     u = {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}
     if cost is not None:
         u["total_cost"] = cost
-    text = "\n".join(["data: " + json.dumps({"choices": [{"delta": {"content": "x"}, "finish_reason": "stop"}]}),
-                      "data: " + json.dumps({"choices": [], "usage": u}), "data: [DONE]", ""])
+    text = "\n".join(
+        [
+            "data: " + json.dumps({"choices": [{"delta": {"content": "x"}, "finish_reason": "stop"}]}),
+            "data: " + json.dumps({"choices": [], "usage": u}),
+            "data: [DONE]",
+            "",
+        ]
+    )
     return httpx.Response(200, content=text.encode(), headers={"content-type": "text/event-stream"})
 
 
@@ -56,11 +64,14 @@ def wire(r: LLMRouter, *responses):
     return p
 
 
-PRICES = {"anthropic/claude-haiku-5.5": ModelPrice(input_per_million=1.0, output_per_million=5.0),
-          "anthropic/claude-sonnet-5.5": ModelPrice(input_per_million=3.0, output_per_million=15.0)}
+PRICES = {
+    "anthropic/claude-haiku-5.5": ModelPrice(input_per_million=1.0, output_per_million=5.0),
+    "anthropic/claude-sonnet-5.5": ModelPrice(input_per_million=3.0, output_per_million=15.0),
+}
 
 
 # ── arithmetic ──────────────────────────────────────────────────────────────
+
 
 def test_cost_is_tokens_over_a_million_times_the_price_input_and_output_separately():
     assert compute_cost(1_000_000, 0, ModelPrice(input_per_million=3, output_per_million=15)) == 3.0
@@ -75,25 +86,28 @@ def test_reported_cost_parsing_never_raises():
 
 
 def test_price_book_prefers_the_model_entry_then_the_provider_default():
-    pb = PriceBook({"a/b": ModelPrice(input_per_million=1, output_per_million=2)},
-                   ModelPrice(input_per_million=9, output_per_million=9))
+    pb = PriceBook(
+        {"a/b": ModelPrice(input_per_million=1, output_per_million=2)},
+        ModelPrice(input_per_million=9, output_per_million=9),
+    )
     assert pb.price_for("a/b").input_per_million == 1 and pb.price_for("other").input_per_million == 9
     assert PriceBook().price_for("a/b") is None
 
 
 def test_negative_prices_are_rejected_by_config():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         ModelPrice(input_per_million=-1)
 
 
 # ── per-request cost, totals, routes ────────────────────────────────────────
 
+
 async def test_each_request_is_costed_with_its_models_price_and_totals_keep_running():
     t = CostTracker()
     r = router(PRICES, t)
     wire(r, httpx.Response(200, json=body(1000, 500)), httpx.Response(200, json=body(2000, 100)))
-    a = await r.generate_request(req(), route="planner")          # sonnet: 3/15
-    b = await r.generate_request(req())                           # haiku : 1/5
+    a = await r.generate_request(req(), route="planner")  # sonnet: 3/15
+    b = await r.generate_request(req())  # haiku : 1/5
     assert a.usage.cost_usd == pytest.approx(1000 * 3e-6 + 500 * 15e-6) and a.usage.cost_source == "configured"
     assert b.usage.cost_usd == pytest.approx(2000 * 1e-6 + 100 * 5e-6)
     s = t.summary()
@@ -117,7 +131,7 @@ async def test_streaming_calls_are_costed_once_with_their_route():
 
 async def test_configured_price_wins_but_the_gateway_reported_cost_is_the_fallback():
     t = CostTracker()
-    r = router(None, t)                                            # no price configured
+    r = router(None, t)  # no price configured
     wire(r, httpx.Response(200, json=body(1000, 500, cost=0.0123)))
     resp = await r.generate_request(req())
     assert resp.usage.cost_usd == 0.0123 and resp.usage.cost_source == "provider"
@@ -149,11 +163,11 @@ async def test_failed_calls_are_not_counted_and_a_call_is_never_counted_twice():
     t = CostTracker()
     r = router(PRICES, t)
     p = wire(r, httpx.Response(401, json={"error": {"message": "bad", "type": "auth_error"}}))
-    with pytest.raises(Exception):
+    with pytest.raises(LLMProviderError):
         await r.generate_request(req())
     assert t.summary()["total"]["calls"] == 0
     usage = (await _ok(r, p)).usage
-    p._account("anthropic/claude-haiku-5.5", usage)                # a second trace of the same usage
+    p._account("anthropic/claude-haiku-5.5", usage)  # a second trace of the same usage
     assert t.summary()["total"]["calls"] == 1
 
 
@@ -164,6 +178,7 @@ async def _ok(r, p):
 
 # ── ledger ──────────────────────────────────────────────────────────────────
 
+
 async def test_totals_survive_a_restart_via_the_ledger_and_bad_lines_are_skipped(tmp_path):
     ledger = tmp_path / "d" / "usage.jsonl"
     t = CostTracker(ledger_path=ledger)
@@ -173,7 +188,7 @@ async def test_totals_survive_a_restart_via_the_ledger_and_bad_lines_are_skipped
     await r.generate_request(req())
     before = t.summary()["total"]
     with ledger.open("a") as f:
-        f.write("not json\n{\"ts\": 1}\n")                         # corrupt lines
+        f.write('not json\n{"ts": 1}\n')  # corrupt lines
     again = CostTracker(ledger_path=ledger).summary()
     assert again["total"] == before and again["by_route"]["planner"]["calls"] == 1
 
@@ -181,13 +196,22 @@ async def test_totals_survive_a_restart_via_the_ledger_and_bad_lines_are_skipped
 def test_an_unwritable_ledger_never_breaks_accounting(tmp_path):
     blocker = tmp_path / "file"
     blocker.write_text("x")
-    t = CostTracker(ledger_path=blocker / "usage.jsonl")           # parent is a file -> OSError
-    t.record(provider="p", model="m", prompt_tokens=1, completion_tokens=1, total_tokens=2,
-             cost_usd=0.1, cost_source="configured", route="r")
+    t = CostTracker(ledger_path=blocker / "usage.jsonl")  # parent is a file -> OSError
+    t.record(
+        provider="p",
+        model="m",
+        prompt_tokens=1,
+        completion_tokens=1,
+        total_tokens=2,
+        cost_usd=0.1,
+        cost_source="configured",
+        route="r",
+    )
     assert t.summary()["total"]["calls"] == 1
 
 
 # ── tracing ─────────────────────────────────────────────────────────────────
+
 
 async def test_the_documented_airouter_usage_payload_is_read_for_both_generate_and_stream():
     """AIRouter reports `usage.total_cost` in USD (https://www.airouter.in/docs/api-reference#cost-reporting)."""
@@ -223,6 +247,8 @@ async def test_trace_events_and_summary_carry_tokens_cost_source_and_route():
     assert a["cost_usd"] == pytest.approx(0.0105) and a["cost_source"] == "configured" and a["route"] == "planner"
     assert llm[1].attributes["route"] == "default"
     ends = [e for e in events if e.name == "router.generate_request" and e.kind == "span.end"]
-    assert ends and ends[0].attributes["total_tokens"] == 1500 and ends[0].attributes["cost_usd"] == pytest.approx(0.0105)
+    assert (
+        ends and ends[0].attributes["total_tokens"] == 1500 and ends[0].attributes["cost_usd"] == pytest.approx(0.0105)
+    )
     assert summary.total_tokens == 1700 and summary.cost_usd == pytest.approx(0.0105 + 100e-6 + 500e-6)
     assert "total_tokens" in summary.to_dict() and "cost_usd" in summary.to_dict()

@@ -4,6 +4,7 @@ REAL: SecurityManager authorization pipeline (policies, risk, consent manager, a
 grant repository over a file SQLite, the TaskManager and its confirmation gate, the real routes.
 FAKE: the plugin manifest lookup and the device socket (replies to INVOKE frames).
 """
+
 import asyncio
 import sys
 from pathlib import Path
@@ -15,53 +16,73 @@ import pytest_asyncio
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from rig import DEVICE, FakeSelector, device_sends, fake_device, frame_dict, rig  # noqa: E402,F401
+from consent_kit import OTHER, USER  # noqa: F401
+from rig import DEVICE, FakeSelector, device_sends, fake_device, frame_dict, rig  # noqa: F401
 
-from pai.common.enums.permission import Origin  # noqa: E402
-from pai.config.models.database import DatabaseConfig  # noqa: E402
-from pai.orchestration.execution_context import ExecutionContext  # noqa: E402
-from pai.planning.models import TaskSpec  # noqa: E402
-from pai.plugins.manifest_install import load_manifest_file  # noqa: E402
-from pai.plugins.manifest_models import CapabilitySpec  # noqa: E402
-from pai.security.consent.models import GrantRequest  # noqa: E402
-from pai.security.consent.repository import SqlConsentGrantRepository  # noqa: E402
-from pai.security.manager import (SecurityManager, always_approve_from_config,  # noqa: E402
-                                   build_authorization_manager)
-from pai.security.tokens.validator import TokenValidator  # noqa: E402
-from pai.storage.database import Database  # noqa: E402
-from pai.tasks.models import TaskStatus  # noqa: E402
-
-from consent_kit import OTHER, USER  # noqa: E402,F401
+from pai.common.enums.permission import Origin
+from pai.config.models.database import DatabaseConfig
+from pai.orchestration.execution_context import ExecutionContext
+from pai.planning.models import TaskSpec
+from pai.plugins.manifest_install import load_manifest_file
+from pai.plugins.manifest_models import CapabilitySpec
+from pai.security.consent.models import GrantRequest
+from pai.security.consent.repository import SqlConsentGrantRepository
+from pai.security.manager import SecurityManager, always_approve_from_config, build_authorization_manager
+from pai.security.tokens.validator import TokenValidator
+from pai.storage.database import Database
+from pai.tasks.models import TaskStatus
 
 
 def cap(id_, perms=(), *, risk="low", confirm=True, max_scope=None):
-    return CapabilitySpec(id=id_, description=id_, permissions=list(perms), requireConfirmation=confirm,
-                          risk=risk, maxGrantScope=max_scope)
+    return CapabilitySpec(
+        id=id_,
+        description=id_,
+        permissions=list(perms),
+        requireConfirmation=confirm,
+        risk=risk,
+        maxGrantScope=max_scope,
+    )
 
 
-CAPS = {c.id: c for c in [
-    cap("act.low"), cap("act.med", risk="medium"), cap("act.high", risk="high"),
-    cap("act.crit", risk="critical"), cap("act.capped", max_scope="session"),
-    cap("act.free", confirm=False),
-    cap("camera.snap", ["camera"], risk="medium"),         # ApprovalPolicy always-approve -> once only
-    cap("input.silent", ["input"], risk="high", confirm=False),  # declares input but never asks (the policy must still gate it)
-    cap("danger.exec", ["system"], risk="critical"),          # blocked by system restrictions (DENY)
-]}
+CAPS = {
+    c.id: c
+    for c in [
+        cap("act.low"),
+        cap("act.med", risk="medium"),
+        cap("act.high", risk="high"),
+        cap("act.crit", risk="critical"),
+        cap("act.capped", max_scope="session"),
+        cap("act.free", confirm=False),
+        cap("camera.snap", ["camera"], risk="medium"),  # ApprovalPolicy always-approve -> once only
+        cap(
+            "input.silent", ["input"], risk="high", confirm=False
+        ),  # declares input but never asks (the policy must still gate it)
+        cap("danger.exec", ["system"], risk="critical"),  # blocked by system restrictions (DENY)
+    ]
+}
 # The input plugin's capabilities exactly as shipped (real risk / confirmation / permissions), so the tests
 # cannot drift from the manifest.
-_INPUT_MANIFEST = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "input" / "1.0.0" / "linux" / "manifest.json"
+_INPUT_MANIFEST = (
+    Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "input" / "1.0.0" / "linux" / "manifest.json"
+)
 INPUT_CAPS = {c.id: c for c in load_manifest_file(_INPUT_MANIFEST).capabilities}
 CAPS.update(INPUT_CAPS)
-_SCREEN_MANIFEST = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "screen" / "1.1.0" / "linux" / "manifest.json"
+_SCREEN_MANIFEST = (
+    Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "screen" / "1.1.0" / "linux" / "manifest.json"
+)
 CAPS.update({c.id: c for c in load_manifest_file(_SCREEN_MANIFEST).capabilities})
 # The shell plugin exactly as shipped (risk comes from the pipeline; the manifest only asks for confirmation).
-_SHELL_MANIFEST = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "shell" / "1.0.0" / "linux" / "manifest.json"
+_SHELL_MANIFEST = (
+    Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "shell" / "1.0.0" / "linux" / "manifest.json"
+)
 CAPS.update({c.id: c for c in load_manifest_file(_SHELL_MANIFEST).capabilities})
 MANIFEST = SimpleNamespace(get_capability=lambda c: CAPS.get(c))
 
 
 class Resolver:
-    def is_initialized(self): return True
+    def is_initialized(self):
+        return True
+
     async def resolve(self, spec, user_id):
         return SimpleNamespace(capability=spec.capability, plugin_id="p1", plugin_manifest=MANIFEST, targets=[])
 
@@ -80,7 +101,7 @@ async def db(tmp_path):
 
 def make_security(monkeypatch, db, authz_config=None) -> SecurityManager:
     sm = SecurityManager.__new__(SecurityManager)
-    sm.always_approve = always_approve_from_config(authz_config)      # as SecurityManager.__init__ does
+    sm.always_approve = always_approve_from_config(authz_config)  # as SecurityManager.__init__ does
     sm.authorization = build_authorization_manager(authz_config, SqlConsentGrantRepository(db.sessionmaker))
     sm.audit_logger = sm.authorization.audit_logger
     sm.token_issuer = sm.authorization.token_issuer
@@ -93,7 +114,9 @@ def make_security(monkeypatch, db, authz_config=None) -> SecurityManager:
 
     class Repo:
         def __init__(self, s): ...
-        async def is_enabled(self, u, p): return True
+        async def is_enabled(self, u, p):
+            return True
+
     monkeypatch.setattr(m, "UserPluginRepository", Repo)
     return sm
 
@@ -111,17 +134,39 @@ def sec(monkeypatch, db, authz_config):
 
 class Kit:
     """Runs capabilities through the real TaskManager with a fake device that answers INVOKEs."""
+
     def __init__(self, rig, tm, sec):
         self.rig, self.tm, self.sec = rig, tm, sec
-        self.manifest = MANIFEST            # tests take it from the kit: `import conftest` finds the wrong module in a full run
+        self.manifest = MANIFEST  # tests take it from the kit: `import conftest` finds the wrong module in a full run
         self.invokes = []
 
-    async def run(self, capability, params=None, *, session="s1", user=USER, pre_approved=False,
-                  origin=Origin.USER_DIRECT, settle=3.0):
-        ctx = ExecutionContext(user_id=user, session_id=session, origin=origin, pre_approved=pre_approved,
-                               metadata={"allowed_devices": [DEVICE]})
-        spec = TaskSpec(id=f"t_{len(self.invokes)}_{capability}", name=capability, capability=capability,
-                        parameters=dict(params or {}), preferred_device=DEVICE, timeout=5, retry_count=0)
+    async def run(
+        self,
+        capability,
+        params=None,
+        *,
+        session="s1",
+        user=USER,
+        pre_approved=False,
+        origin=Origin.USER_DIRECT,
+        settle=3.0,
+    ):
+        ctx = ExecutionContext(
+            user_id=user,
+            session_id=session,
+            origin=origin,
+            pre_approved=pre_approved,
+            metadata={"allowed_devices": [DEVICE]},
+        )
+        spec = TaskSpec(
+            id=f"t_{len(self.invokes)}_{capability}",
+            name=capability,
+            capability=capability,
+            parameters=dict(params or {}),
+            preferred_device=DEVICE,
+            timeout=5,
+            retry_count=0,
+        )
         try:
             await self.tm.run(spec, ctx, wait=False)
         except PermissionError:
@@ -140,8 +185,9 @@ class Kit:
             await asyncio.sleep(0.02)
 
     async def confirm(self, task, scope="once", mode="exact", keys=(), days=None, user=None):
-        req = GrantRequest.model_validate({"scope": scope, "binding": {"mode": mode, "keys": list(keys)},
-                                           **({"days": days} if days else {})})
+        req = GrantRequest.model_validate(
+            {"scope": scope, "binding": {"mode": mode, "keys": list(keys)}, **({"days": days} if days else {})}
+        )
         grant = await self.sec.grant_from_confirmation(task, user_id=user or task.user_id, request=req)
         await self.tm.resume(task.id)
         return grant, await self.settle(task.id)
@@ -158,6 +204,7 @@ async def kit(rig, sec):
         if f["type"] == "invoke":
             k.invokes.append(f)
             await device_sends(rig, type="result", request_id=f["request_id"], result={"ok": True})
+
     dev = asyncio.create_task(fake_device(rig, handler, stop))
     yield k
     stop.set()

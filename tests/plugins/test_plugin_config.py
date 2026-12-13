@@ -1,4 +1,5 @@
 """Per-device plugin CONFIGURATION (manifest configSchema): validation, storage, enforcement."""
+
 from __future__ import annotations
 
 import json
@@ -14,16 +15,24 @@ from pai.security.scopes.filesystem import FilesystemScope
 from pai.storage.models import DeviceModel
 from pai.storage.repositories.device_plugin import DevicePluginRepository
 
-SCHEMA = {"type": "object", "properties": {
-    "allowedPaths": {"type": "array", "items": {"type": "string"}, "default": ["/data/pai"],
-                     "x-pai": {"widget": "paths"}},
-    "deniedPaths": {"type": "array", "items": {"type": "string"}, "x-pai": {"widget": "paths"}},
-    "readOnly": {"type": "boolean", "default": False},
-    "maxMb": {"type": "integer", "minimum": 1, "maximum": 10},
-}}
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "allowedPaths": {
+            "type": "array",
+            "items": {"type": "string"},
+            "default": ["/data/pai"],
+            "x-pai": {"widget": "paths"},
+        },
+        "deniedPaths": {"type": "array", "items": {"type": "string"}, "x-pai": {"widget": "paths"}},
+        "readOnly": {"type": "boolean", "default": False},
+        "maxMb": {"type": "integer", "minimum": 1, "maximum": 10},
+    },
+}
 
 
 # ── validation ──────────────────────────────────────────────────────────────
+
 
 def test_paths_are_normalised_deduplicated_and_must_be_absolute():
     out = cs.validate(SCHEMA, {"allowedPaths": ["/storage/emulated/0/DCIM/", "/storage/emulated/0/DCIM", "~/Pictures"]})
@@ -46,9 +55,13 @@ def test_effective_overlays_saved_on_defaults_and_none_resets():
 
 # ── enforcement: denied folders win even inside an allowed root ───────────────
 
+
 def _req(path, roots, denied=()):
-    return SimpleNamespace(parameters={"path": path}, resource=SimpleNamespace(id=None),
-                           context={"filesystem_roots": roots, "filesystem_denied": list(denied)})
+    return SimpleNamespace(
+        parameters={"path": path},
+        resource=SimpleNamespace(id=None),
+        context={"filesystem_roots": roots, "filesystem_denied": list(denied)},
+    )
 
 
 def test_denied_folder_is_refused_inside_an_allowed_root_and_siblings_still_work():
@@ -62,6 +75,7 @@ def test_denied_folder_is_refused_inside_an_allowed_root_and_siblings_still_work
 
 # ── storage through the manager ──────────────────────────────────────────────
 
+
 @pytest.fixture
 def make_manager(tmp_path):
     async def make(session_factory) -> PluginManager:
@@ -69,22 +83,44 @@ def make_manager(tmp_path):
         d = plugins / "files" / "1.0.0" / "linux"
         (d / "artifact").mkdir(parents=True, exist_ok=True)
         (d / "artifact" / "libf.so").write_bytes(b"x")
-        (d / "manifest.json").write_text(json.dumps({
-            "schemaVersion": 1, "id": "files", "name": "Files", "type": "native", "version": "1.0.0",
-            "author": "PAI", "license": "MIT", "runtime": {"kind": "device", "nativeModule": "pai.files"},
-            "platforms": {"linux": {"artifact": "linux/libf.so", "entrypoint": "create"}},
-            "architectures": ["x86_64"], "deviceTypes": ["desktop"], "permissions": ["filesystem"],
-            "configSchema": SCHEMA,
-            "capabilities": [{"id": "files.read", "description": "x"}]}))
+        (d / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "id": "files",
+                    "name": "Files",
+                    "type": "native",
+                    "version": "1.0.0",
+                    "author": "PAI",
+                    "license": "MIT",
+                    "runtime": {"kind": "device", "nativeModule": "pai.files"},
+                    "platforms": {"linux": {"artifact": "linux/libf.so", "entrypoint": "create"}},
+                    "architectures": ["x86_64"],
+                    "deviceTypes": ["desktop"],
+                    "permissions": ["filesystem"],
+                    "configSchema": SCHEMA,
+                    "capabilities": [{"id": "files.read", "description": "x"}],
+                }
+            )
+        )
         pkgs.mkdir(exist_ok=True)
-        pm = PluginManager(event_bus=None, plugin_registry_dir=plugins, artifact_store=LocalArtifactStore(pkgs),
-                           packager=PluginPackager(pkgs), session_factory=session_factory)
+        pm = PluginManager(
+            event_bus=None,
+            plugin_registry_dir=plugins,
+            artifact_store=LocalArtifactStore(pkgs),
+            packager=PluginPackager(pkgs),
+            session_factory=session_factory,
+        )
         await pm.registry.initialize()
         pm._invalidate = lambda user_id=None: None
         pm._emit = lambda *a, **k: None
-        async def _noop(*a, **k): return None
+
+        async def _noop(*a, **k):
+            return None
+
         pm._publish = _noop
         return pm
+
     return make
 
 

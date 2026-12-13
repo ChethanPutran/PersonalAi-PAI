@@ -1,4 +1,5 @@
 """Files uploaded to the backend: list, upload, index / stop / cancel, remove from index, delete, isolation."""
+
 from __future__ import annotations
 
 import asyncio
@@ -49,8 +50,12 @@ def test_chunker_bounds_and_overlap():
 
 async def test_upload_validates(env):
     up, _ = env
-    for name, data, status in [("a.exe", b"x", 415), ("a.txt", b"", 400), ("a.pdf", b"not a pdf", 415),
-                               ("a.docx", b"not zip", 415)]:
+    for name, data, status in [
+        ("a.exe", b"x", 415),
+        ("a.txt", b"", 400),
+        ("a.pdf", b"not a pdf", 415),
+        ("a.docx", b"not zip", 415),
+    ]:
         with pytest.raises(UploadError) as e:
             await up.upload("u", name, data)
         assert e.value.status == status
@@ -58,7 +63,7 @@ async def test_upload_validates(env):
     with pytest.raises(UploadError) as e:
         await small.upload("u", "a.txt", b"x" * 11)
     assert e.value.status == 413
-    v = await up.upload("u", "../../etc/notes.txt", b"hello")          # a path in the name is just a name
+    v = await up.upload("u", "../../etc/notes.txt", b"hello")  # a path in the name is just a name
     assert v["filename"] == "notes.txt" and v["status"] == "uploaded" and v["indexed"] is False
 
 
@@ -70,11 +75,11 @@ async def test_index_then_search_then_unindex_then_delete(env):
     assert done["status"] == "indexed" and done["chunks"] >= 1 and done["indexed_at"]
     hits = await idx.search("u", "flood", policies={SERVER_DEVICE_ID: {}})
     assert hits and hits[0]["path"].endswith("plan.docx")
-    assert await idx.search("other", "flood", policies={SERVER_DEVICE_ID: {}}) == []     # per user
+    assert await idx.search("other", "flood", policies={SERVER_DEVICE_ID: {}}) == []  # per user
 
     back = await up.unindex("u", v["id"])
     assert back["status"] == "uploaded" and await idx.count("u") == 0
-    assert (up._blob(up._recs[v["id"]])).exists()                                         # the file stays
+    assert (up._blob(up._recs[v["id"]])).exists()  # the file stays
 
     await up.start("u", v["id"])
     await _wait(up, "u", v["id"], "indexed")
@@ -86,14 +91,14 @@ async def test_index_then_search_then_unindex_then_delete(env):
 
 async def test_stop_keeps_partial_cancel_removes_it(env, monkeypatch):
     up, idx = env
-    big = ("\n\n".join("sentence number %d " % i + "filler " * 60 for i in range(400))).encode()
-    gate = asyncio.Event()
+    big = ("\n\n".join(f"sentence number {i} " + "filler " * 60 for i in range(400))).encode()
     real = idx.append_chunks
 
     async def slow(*a, **k):
         r = await real(*a, **k)
         await asyncio.sleep(0.02)
         return r
+
     monkeypatch.setattr(idx, "append_chunks", slow)
 
     v = await up.upload("u", "big.txt", big)
@@ -103,13 +108,13 @@ async def test_stop_keeps_partial_cancel_removes_it(env, monkeypatch):
     stopped = await up.stop("u", v["id"])
     assert stopped["status"] == "stopped"
     kept = await idx.count("u")
-    assert 0 < kept < up._recs[v["id"]]["chunks_total"]                                  # partial stays
+    assert 0 < kept < up._recs[v["id"]]["chunks_total"]  # partial stays
 
     await up.start("u", v["id"])
     await _wait(up, "u", v["id"], "indexing")
     await asyncio.sleep(0.05)
     cancelled = await up.cancel("u", v["id"])
-    assert cancelled["status"] == "uploaded" and await idx.count("u") == 0              # partial removed
+    assert cancelled["status"] == "uploaded" and await idx.count("u") == 0  # partial removed
     with pytest.raises(UploadError) as e:
         await up.cancel("u", v["id"])
     assert e.value.status == 409
@@ -133,7 +138,7 @@ async def test_other_users_files_are_not_found_and_restart_marks_interrupted(env
         up.get("bob", "../../x")
     up._recs[v["id"]]["status"] = "indexing"
     up._save(up._recs[v["id"]])
-    fresh = DocumentUploads(up._dir, idx)                                                # a restart
+    fresh = DocumentUploads(up._dir, idx)  # a restart
     assert fresh.get("alice", v["id"])["status"] == "stopped" and "restart" in fresh.get("alice", v["id"])["error"]
 
 
@@ -164,6 +169,7 @@ def test_http_surface(tmp_path):
         assert c.post(f"/api/v1/documents/uploads/{doc}/stop", headers=h).status_code == 409
         assert c.post(f"/api/v1/documents/uploads/{doc}/index", headers=h).status_code == 200
         import time
+
         for _ in range(100):
             if c.get(f"/api/v1/documents/uploads/{doc}", headers=h).json()["status"] == "indexed":
                 break
@@ -176,8 +182,12 @@ def test_http_surface(tmp_path):
 
 async def test_search_includes_server_uploads(env):
     up, idx = env
-    svc = DocumentService(idx, plugin_manager=SimpleNamespace(), device_manager=SimpleNamespace(
-        list_devices=lambda u: _none()), uploads=up)
+    svc = DocumentService(
+        idx,
+        plugin_manager=SimpleNamespace(),
+        device_manager=SimpleNamespace(list_devices=lambda u: _none()),
+        uploads=up,
+    )
     v = await up.upload("u", "n.txt", b"the warranty covers flood damage")
     await up.start("u", v["id"])
     await _wait(up, "u", v["id"], "indexed")

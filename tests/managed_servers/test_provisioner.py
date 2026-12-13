@@ -1,4 +1,5 @@
 """The provisioner sidecar: auth, policy (what a container may look like) and the RemoteProvider that talks to it."""
+
 import asyncio
 
 import httpx
@@ -41,9 +42,22 @@ class Recorder:
 
 
 def body(**kw):
-    base = {"name": NAME, "volume": VOLUME, "image": IMAGE, "cpus": 2, "memory_mb": 4096, "disk_gb": 20, "pids": 512,
-            "env": {"PAI_BACKEND_URL": "http://pai-api:8000", "PAI_ENROLL_TOKEN": "pai_enr_x", "PAI_DEVICE_TYPE": "server",
-                    "PAI_DEVICE_NAME": "box"}, "labels": {"pai.server": "ab" * 16}}
+    base = {
+        "name": NAME,
+        "volume": VOLUME,
+        "image": IMAGE,
+        "cpus": 2,
+        "memory_mb": 4096,
+        "disk_gb": 20,
+        "pids": 512,
+        "env": {
+            "PAI_BACKEND_URL": "http://pai-api:8000",
+            "PAI_ENROLL_TOKEN": "pai_enr_x",
+            "PAI_DEVICE_TYPE": "server",
+            "PAI_DEVICE_NAME": "box",
+        },
+        "labels": {"pai.server": "ab" * 16},
+    }
     base.update(kw)
     return base
 
@@ -71,15 +85,31 @@ def test_refuses_to_start_without_a_strong_token():
             create_provisioner_app(Recorder(), ProvisionerPolicy(image=IMAGE), bad)
 
 
-@pytest.mark.parametrize("change", [
-    {"image": "evil:latest"}, {"cpus": 64}, {"cpus": 0}, {"memory_mb": 10**7}, {"memory_mb": 10}, {"disk_gb": 5000},
-    {"pids": 10**6}, {"name": "postgres"}, {"name": "pai-srv-../../x"}, {"volume": "/etc"},
-    {"volume": "pai-srv-ffffffffffffffff-data"},                          # a volume that is not this container's
-    {"env": {"LD_PRELOAD": "/x"}}, {"env": {"PAI_ENROLL_TOKEN": "a", "DOCKER_HOST": "tcp://x"}},
-    {"env": {"PAI_BACKEND_URL": "file:///etc/passwd"}},
-    {"env": {"PAI_LOG_LEVEL": "LOUD"}}, {"env": {"PAI_HEARTBEAT_INTERVAL": "1"}}, {"env": {"PAI_RECONCILE_INTERVAL": "1"}},
-    {"env": {"PAI_HOME": "/"}}, {"env": {"PAI_LOG_DIR": "/etc"}}, {"labels": {"pai.server": "../x"}},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"image": "evil:latest"},
+        {"cpus": 64},
+        {"cpus": 0},
+        {"memory_mb": 10**7},
+        {"memory_mb": 10},
+        {"disk_gb": 5000},
+        {"pids": 10**6},
+        {"name": "postgres"},
+        {"name": "pai-srv-../../x"},
+        {"volume": "/etc"},
+        {"volume": "pai-srv-ffffffffffffffff-data"},  # a volume that is not this container's
+        {"env": {"LD_PRELOAD": "/x"}},
+        {"env": {"PAI_ENROLL_TOKEN": "a", "DOCKER_HOST": "tcp://x"}},
+        {"env": {"PAI_BACKEND_URL": "file:///etc/passwd"}},
+        {"env": {"PAI_LOG_LEVEL": "LOUD"}},
+        {"env": {"PAI_HEARTBEAT_INTERVAL": "1"}},
+        {"env": {"PAI_RECONCILE_INTERVAL": "1"}},
+        {"env": {"PAI_HOME": "/"}},
+        {"env": {"PAI_LOG_DIR": "/etc"}},
+        {"labels": {"pai.server": "../x"}},
+    ],
+)
 def test_policy_refuses(kit, change):
     rec, _, c, ok = kit
     r = c.post("/v1/containers", json=body(**change), headers=ok)
@@ -113,7 +143,10 @@ def test_only_pai_managed_container_names_are_ever_touched(kit):
 
 def test_destroy_only_removes_the_containers_own_volume(kit):
     rec, _, c, ok = kit
-    assert c.delete(f"/v1/containers/{NAME}", params={"volume": "pai-srv-ffffffffffffffff-data"}, headers=ok).status_code == 422
+    assert (
+        c.delete(f"/v1/containers/{NAME}", params={"volume": "pai-srv-ffffffffffffffff-data"}, headers=ok).status_code
+        == 422
+    )
     assert c.delete(f"/v1/containers/{NAME}", params={"volume": "important-data"}, headers=ok).status_code == 422
     assert rec.calls == []
     assert c.delete(f"/v1/containers/{NAME}", params={"volume": VOLUME}, headers=ok).status_code == 200
@@ -134,8 +167,17 @@ def test_the_api_is_not_self_documenting(kit):
 
 # ---------------------------------------------------------------- RemoteProvider <-> provisioner
 def spec():
-    return ContainerSpec(name=NAME, volume=VOLUME, image=IMAGE, env=body()["env"], cpus=2, memory_mb=4096,
-                         disk_gb=20, pids=512, labels={"pai.server": "ab" * 16})
+    return ContainerSpec(
+        name=NAME,
+        volume=VOLUME,
+        image=IMAGE,
+        env=body()["env"],
+        cpus=2,
+        memory_mb=4096,
+        disk_gb=20,
+        pids=512,
+        labels={"pai.server": "ab" * 16},
+    )
 
 
 def remote(app, token=TOKEN):
@@ -153,6 +195,7 @@ def test_remote_provider_round_trip(kit):
         assert await p.logs(NAME, 5) == "hello"
         await p.stop(NAME)
         await p.destroy(NAME, VOLUME)
+
     asyncio.run(go())
     assert [c[0] for c in rec.calls] == ["start", "state", "logs", "stop", "destroy"]
     assert rec.calls[0][1].env["PAI_ENROLL_TOKEN"] == "pai_enr_x"
@@ -166,15 +209,19 @@ def test_remote_provider_surfaces_policy_refusals_and_bad_tokens(kit):
             await remote(app).start(ContainerSpec(**{**spec().__dict__, "image": "evil"}))
         with pytest.raises(ProviderError, match="invalid provisioner token"):
             await remote(app, "x" * 40).stop(NAME)
+
     asyncio.run(go())
 
 
 def test_remote_provider_says_so_when_the_provisioner_is_down_and_needs_a_token():
     async def go():
-        client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: (_ for _ in ()).throw(httpx.ConnectError("x"))),
-                                   base_url="http://nowhere")
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda r: (_ for _ in ()).throw(httpx.ConnectError("x"))),
+            base_url="http://nowhere",
+        )
         with pytest.raises(ProviderError, match="not reachable"):
             await RemoteProvider("http://nowhere", TOKEN, client=client).state(NAME)
+
     asyncio.run(go())
     with pytest.raises(ProviderError):
         RemoteProvider("http://x", "")
@@ -186,6 +233,7 @@ def test_info_reports_the_verified_sandbox_and_needs_the_token(kit):
 
     async def sandbox():
         return "runsc"
+
     rec.sandbox = sandbox
     assert c.get("/v1/info", headers=ok).json() == {"sandbox": "runsc"}
 

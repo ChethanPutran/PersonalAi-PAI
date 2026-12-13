@@ -1,12 +1,16 @@
 """`~` in a device's allowed folders is the DEVICE's home, never the backend's."""
+
 from types import SimpleNamespace
 
 from pai.security.scopes.filesystem import FilesystemScope, infer_device_home
 
 
 def _eval(path, roots, denied=(), **ctx):
-    req = SimpleNamespace(parameters={"path": path}, resource=SimpleNamespace(id=path),
-                          context={"filesystem_roots": list(roots), "filesystem_denied": list(denied), **ctx})
+    req = SimpleNamespace(
+        parameters={"path": path},
+        resource=SimpleNamespace(id=path),
+        context={"filesystem_roots": list(roots), "filesystem_denied": list(denied), **ctx},
+    )
     return FilesystemScope.evaluate(req, None)
 
 

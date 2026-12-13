@@ -10,6 +10,7 @@ def _client(installed, calls):
         if req.method == "GET":
             return httpx.Response(200, json={"data": [{"id": m} for m in installed]})
         return httpx.Response(201, json={})
+
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
@@ -31,5 +32,6 @@ async def test_missing_model_is_installed():
 async def test_unreachable_server_reports_failure():
     def boom(req):
         raise httpx.ConnectError("down")
+
     c = httpx.AsyncClient(transport=httpx.MockTransport(boom))
     assert (await ensure_whisper_model("http://w/v1", "a/b", client=c)).startswith("failed")

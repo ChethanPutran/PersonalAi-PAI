@@ -1,24 +1,32 @@
 """Crash reports: redacted and bounded on the way in, kept per device for a while, shown to the owner only."""
-import json
 
-from pai.devices.crash_reports import (MAX_TRACEBACK_CHARS, CrashReportStore, clean_report, redact)
+from pai.devices.crash_reports import MAX_TRACEBACK_CHARS, CrashReportStore, clean_report, redact
 from pai.security.tokens.device_scope import device_path_allowed
 
-TB = ('Traceback (most recent call last):\n  File "/home/alice/.pai/agent.py", line 9, in run\n'
-      'RuntimeError: login failed for alice@example.com password=hunter2 Authorization: Bearer abcdefghijklmnop\n')
+TB = (
+    'Traceback (most recent call last):\n  File "/home/alice/.pai/agent.py", line 9, in run\n'
+    "RuntimeError: login failed for alice@example.com password=hunter2 Authorization: Bearer abcdefghijklmnop\n"
+)
 
 
 def test_redaction_removes_paths_users_tokens_passwords_and_emails():
     out = redact(TB + "token eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.c2lnbmF0dXJl and pai_enr_abc123DEF")
     assert "alice" not in out and "hunter2" not in out and "abcdefghijklmnop" not in out
     assert "eyJhbGci" not in out and "pai_enr_abc" not in out
-    assert "~/.pai/agent.py" in out and "RuntimeError" in out and "line 9" in out       # the useful part stays
+    assert "~/.pai/agent.py" in out and "RuntimeError" in out and "line 9" in out  # the useful part stays
     assert redact("C:\\Users\\Bob\\x.py /Users/carol/y.py") == "~\\x.py ~/y.py"
 
 
 def test_a_report_keeps_only_known_fields_bounded_and_the_end_of_a_long_traceback():
-    clean = clean_report({"kind": "crash", "summary": "x" * 999, "traceback": "a" * 50_000 + "THE END", "evil": "drop me",
-                          "version": {"nested": 1}})
+    clean = clean_report(
+        {
+            "kind": "crash",
+            "summary": "x" * 999,
+            "traceback": "a" * 50_000 + "THE END",
+            "evil": "drop me",
+            "version": {"nested": 1},
+        }
+    )
     assert set(clean) == {"kind", "summary", "version", "python", "platform", "occurred_at", "traceback"}
     assert len(clean["summary"]) == 300 and clean["version"] == ""
     assert clean["traceback"].endswith("THE END") and len(clean["traceback"]) <= MAX_TRACEBACK_CHARS + 20
@@ -60,6 +68,6 @@ def test_a_damaged_file_is_dropped_not_fatal(tmp_path):
 
 def test_a_device_credential_may_post_its_own_report_but_not_read_or_clear_them():
     assert device_path_allowed("POST", "/api/v1/devices/d1/crash-report", "d1")
-    assert not device_path_allowed("POST", "/api/v1/devices/d2/crash-report", "d1")      # another device
+    assert not device_path_allowed("POST", "/api/v1/devices/d2/crash-report", "d1")  # another device
     assert not device_path_allowed("GET", "/api/v1/devices/d1/crash-reports", "d1")
     assert not device_path_allowed("DELETE", "/api/v1/devices/d1/crash-reports", "d1")

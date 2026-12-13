@@ -15,9 +15,11 @@ Design notes:
   * Async fixtures use `@pytest_asyncio.fixture`.
   * Stubs are deliberately small — add only what the code under test calls.
 """
+
 from __future__ import annotations
 
-from typing import Any, AsyncGenerator, cast
+from collections.abc import AsyncGenerator
+from typing import Any, cast
 
 import pytest
 import pytest_asyncio
@@ -46,7 +48,6 @@ from pai.security.authorization.decision import AuthorizationDecision, DecisionE
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import TaskRetryPolicy
 from pai.tasks.store import TaskStore
-
 
 # ═══════════════════════════════════════════════════════════════════
 # STUBS — no DB, no network, no plugin files
@@ -235,8 +236,11 @@ async def task_manager(
     await resolver.initialize()
     await selector.initialize()
     scheduler = ExecutorScheduler(
-        llm_service=None, plugin_manager=None, manager=executor_manager,
-        device_manager=StubDeviceManager(), register_defaults=False,
+        llm_service=None,
+        plugin_manager=None,
+        manager=executor_manager,
+        device_manager=StubDeviceManager(),
+        register_defaults=False,
     )
     tm = TaskManager(
         store=TaskStore(),
@@ -258,7 +262,9 @@ async def task_manager(
 def app_context() -> ExecutionContext:
     """The ExecutionContext handed to TaskManager.run()."""
     return ExecutionContext(
-        user_id="test-user", session_id="test-session", request_id="test-request",
+        user_id="test-user",
+        session_id="test-session",
+        request_id="test-request",
     )
 
 
@@ -268,9 +274,7 @@ def app_context() -> ExecutionContext:
 
 
 @pytest_asyncio.fixture
-async def session_factory() -> AsyncGenerator[
-    async_sessionmaker[AsyncSession], None
-]:
+async def session_factory() -> AsyncGenerator[async_sessionmaker[AsyncSession], None]:
     """In-memory SQLite with the full schema created.
 
     StaticPool is mandatory — without it, each `session_factory()` call
@@ -281,8 +285,8 @@ async def session_factory() -> AsyncGenerator[
     registers an ORM class on `Base.metadata` when its module is
     imported. Without it, `create_all` silently creates an empty DB.
     """
+    from pai.storage import models  # noqa: F401
     from pai.storage.database import Base
-    from pai.storage import models  # noqa: F401 — registers TaskModel, etc.
 
     engine = create_async_engine(
         "sqlite+aiosqlite:///:memory:",
@@ -338,5 +342,6 @@ def _tool_result_mode_does_not_leak():
     """`tracing.tool_results` is one process-wide setting that every `create_app` lifespan sets. Put it back to the test
     default (`declared`, what `sensitive.reset()` uses) so a test does not depend on which app ran before it (ISS-0208)."""
     from pai.observability.sensitive import configure_result_capture
+
     yield
     configure_result_capture("declared")

@@ -1,5 +1,6 @@
 """Declared output shapes of the document capabilities are promises the planner relies on: run the real handlers on
 text and csv files (no optional libraries needed) and validate each result against its shape."""
+
 from types import SimpleNamespace
 
 import jsonschema
@@ -37,7 +38,12 @@ async def _none():
 async def test_every_document_capability_returns_what_its_declared_output_says(tmp_path):
     idx = DocumentIndex(FakeStore())
     up = DocumentUploads(tmp_path / "docs", idx)
-    svc = DocumentService(idx, plugin_manager=SimpleNamespace(), device_manager=SimpleNamespace(list_devices=lambda u: _none()), uploads=up)
+    svc = DocumentService(
+        idx,
+        plugin_manager=SimpleNamespace(),
+        device_manager=SimpleNamespace(list_devices=lambda u: _none()),
+        uploads=up,
+    )
     caps = {c.id: c for c in build_document_capabilities(svc, llm=FakeLLM(), generation=FakeGen())}
     assert set(OUTPUTS) <= set(caps) and all(caps[i].output == OUTPUTS[i] for i in OUTPUTS)
 

@@ -1,4 +1,5 @@
 """resolve_ref: an id, else the one item with that name; agents and watches use it for their id parameters."""
+
 import pytest
 
 from pai.common.ref_match import AmbiguousRef, norm, resolve_ref
@@ -17,7 +18,7 @@ def test_id_wins_then_a_single_name_then_nothing():
 
 
 def test_two_items_with_the_same_name_are_ambiguous_and_listed():
-    with pytest.raises(AmbiguousRef, match="b2.*c3"):
+    with pytest.raises(AmbiguousRef, match=r"b2.*c3"):
         _r("backup")
 
 
@@ -27,6 +28,7 @@ def test_norm():
 
 async def test_agent_and_watch_capabilities_accept_the_name():
     from types import SimpleNamespace
+
     from pai.agent.builtins import build_agent_capabilities
     from pai.watch.builtins import build_watch_capabilities
 

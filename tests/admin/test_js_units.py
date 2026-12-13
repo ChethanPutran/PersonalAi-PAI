@@ -1,4 +1,5 @@
 """Run the admin UI's pure-JS unit tests (layout, validation, SSE parser, reducers) with node."""
+
 import shutil
 import subprocess
 from pathlib import Path

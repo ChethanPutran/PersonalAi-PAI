@@ -2,9 +2,20 @@ from pai.plans.timeline import build_timeline
 
 
 def _p(i, stage, status, outcome=None, kind="initial", tasks=("a", "b")):
-    return {"id": i, "stage": stage, "version": 1, "kind": kind, "status": status, "goal": "g", "outcome": outcome,
-            "created_at": stage, "updated_at": stage + 0.5,
-            "tasks": [{"id": t, "name": t, "capability": "x.y", "depends_on": [], "parameters": {"secret": "s3"}} for t in tasks]}
+    return {
+        "id": i,
+        "stage": stage,
+        "version": 1,
+        "kind": kind,
+        "status": status,
+        "goal": "g",
+        "outcome": outcome,
+        "created_at": stage,
+        "updated_at": stage + 0.5,
+        "tasks": [
+            {"id": t, "name": t, "capability": "x.y", "depends_on": [], "parameters": {"secret": "s3"}} for t in tasks
+        ],
+    }
 
 
 def test_step_status_from_outcome_and_plan_status():

@@ -1,10 +1,11 @@
 """Token budget (PAI-LLM-009): prompt + output must fit the model's context window."""
+
 from __future__ import annotations
 
 import pytest
 
 from pai.config.models.llm import LLMContextConfig, LLMProviderConfig
-from pai.llm.context_window import (CONTEXT_FULL, OUTPUT_CAP, ContextGuard, PromptTooLarge, estimate_request_tokens)
+from pai.llm.context_window import CONTEXT_FULL, OUTPUT_CAP, ContextGuard, PromptTooLarge, estimate_request_tokens
 from pai.llm.models import LLMMessage, LLMRequest, LLMResponse, LLMUsage
 from pai.llm.router import LLMRouter
 
@@ -65,6 +66,7 @@ def test_images_count():
     with_image = [LLMMessage(role="user", content="hi")]
     base = estimate_request_tokens(with_image)
     from pai.llm.models import ImagePart
+
     with_image[0].images.append(ImagePart(media_type="image/png", data=b"\x89PNG" + b"0" * 10))
     assert estimate_request_tokens(with_image) >= base + 1000
 
@@ -73,11 +75,11 @@ def test_estimate_calibrates_from_reported_usage():
     g = _guard()
     before = g.budget(MODEL, _msgs(1000), None).prompt_tokens
     for _ in range(10):
-        g.record_usage(MODEL, 1000, 1400)          # the provider counts 40% more than we estimate
+        g.record_usage(MODEL, 1000, 1400)  # the provider counts 40% more than we estimate
     after = g.budget(MODEL, _msgs(1000), None).prompt_tokens
     assert after > before * 1.3
     for _ in range(40):
-        g.record_usage(MODEL, 1000, 10_000)        # absurd ratios are bounded
+        g.record_usage(MODEL, 1000, 10_000)  # absurd ratios are bounded
     assert g.budget(MODEL, _msgs(1000), None).prompt_tokens <= int(estimate_request_tokens(_msgs(1000)) * 1.5) + 1
 
 
@@ -89,6 +91,7 @@ def test_length_stop_is_classified_by_cause():
 
 # ── through the router, with a fake provider ───────────────────────────────
 
+
 class _Fake:
     def __init__(self, completion=50, finish="stop", prompt=None):
         self.requests, self.completion, self.finish, self.prompt = [], completion, finish, prompt
@@ -96,9 +99,13 @@ class _Fake:
     async def generate(self, request):
         self.requests.append(request)
         used = self.prompt if self.prompt is not None else estimate_request_tokens(request.messages)
-        return LLMResponse(content="ok", provider=request.provider or "local", model=request.model or MODEL,
-                           usage=LLMUsage(prompt_tokens=used, completion_tokens=self.completion),
-                           finish_reason=self.finish)
+        return LLMResponse(
+            content="ok",
+            provider=request.provider or "local",
+            model=request.model or MODEL,
+            usage=LLMUsage(prompt_tokens=used, completion_tokens=self.completion),
+            finish_reason=self.finish,
+        )
 
 
 def _router(fake, **cfg):
@@ -152,4 +159,5 @@ async def test_enforce_off_sends_the_request_unchanged():
 
 def test_config_group_is_reloadable_and_strict():
     from pai.config.reload import LIVE_GROUPS
+
     assert "llm_context" in LIVE_GROUPS["llm"]

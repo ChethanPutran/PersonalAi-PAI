@@ -1,4 +1,5 @@
 """Task-to-task references, Phase 1 (planning/references.py, GoalDecomposer, PlanVerifier, DAGScheduler)."""
+
 import asyncio
 import json
 import uuid
@@ -14,8 +15,16 @@ from pai.planning.goal_decomposer import GoalDecomposer
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.plan_verifier import PlanVerifier
 from pai.planning.references import (
-    EXPECTED_TYPES_KEY, MAX_INLINE_BYTES, RefError, TaskRef, contains_reference, find_refs, parse_ref,
-    ref_denied, resolve_parameters, resolve_pointer,
+    EXPECTED_TYPES_KEY,
+    MAX_INLINE_BYTES,
+    RefError,
+    TaskRef,
+    contains_reference,
+    find_refs,
+    parse_ref,
+    ref_denied,
+    resolve_parameters,
+    resolve_pointer,
 )
 from pai.scheduler.validation import ScheduleValidator
 from pai.tasks.models import TaskResult
@@ -27,10 +36,17 @@ def ref(task, path=""):
 
 # ---------------------------------------------------------------- parsing and rules
 
+
 def test_parse_accepts_the_exact_shape_only():
     assert parse_ref(ref("t1", "/a/0")) == TaskRef("t1", "/a/0")
-    for bad in ({"$ref": "t1"}, {"$ref": {"task": "t1", "extra": 1}}, {"$ref": {"task": ""}},
-                {"$ref": {"task": "t1", "path": "a/b"}}, {"$ref": {"task": "t1"}, "x": 1}, {"$ref": {}}):
+    for bad in (
+        {"$ref": "t1"},
+        {"$ref": {"task": "t1", "extra": 1}},
+        {"$ref": {"task": ""}},
+        {"$ref": {"task": "t1", "path": "a/b"}},
+        {"$ref": {"task": "t1"}, "x": 1},
+        {"$ref": {}},
+    ):
         with pytest.raises(RefError) as e:
             parse_ref(bad)
         assert e.value.code == "reference_invalid"
@@ -71,7 +87,7 @@ def test_star_projects_one_field_of_every_list_element():
     assert resolve_pointer(data, "/results/*/n/x") == [1, 2]
     assert resolve_pointer(data, "/results/*") == data["results"]
     assert resolve_pointer({"results": []}, "/results/*/url") == []
-    assert resolve_pointer(data, "/star/*") == 7                      # on a dict `*` stays an ordinary key
+    assert resolve_pointer(data, "/star/*") == 7  # on a dict `*` stays an ordinary key
 
 
 def test_star_fails_the_whole_reference_when_one_element_lacks_the_path():
@@ -79,7 +95,7 @@ def test_star_fails_the_whole_reference_when_one_element_lacks_the_path():
     with pytest.raises(RefError) as e:
         resolve_pointer(data, "/results/*/url")
     assert e.value.code == "reference_unresolved" and "element 1" in str(e.value)
-    for bad in ("/results/0/*", "/*/url"):                             # `*` on a dict without that key / on a string
+    for bad in ("/results/0/*", "/*/url"):  # `*` on a dict without that key / on a string
         with pytest.raises(RefError):
             resolve_pointer({"results": [{"url": "a"}], "x": 1} if bad != "/results/0/*" else data, bad)
 
@@ -92,39 +108,50 @@ def test_a_path_may_hold_at_most_one_star():
 
 
 def test_a_star_result_is_a_list_that_obeys_the_usual_rules():
-    outputs = {"t1": {"results": [{"url": "https://one.example"}, {"url": "https://two.example"}]}, "t2": {"results": []}}
+    outputs = {
+        "t1": {"results": [{"url": "https://one.example"}, {"url": "https://two.example"}]},
+        "t2": {"results": []},
+    }
     out, inputs = resolve_parameters({"urls": ref("t1", "/results/*/url")}, outputs, expected_types={"urls": "array"})
     assert out["urls"] == ["https://one.example", "https://two.example"]
     assert inputs[0]["kind"] == "list" and inputs[0]["path"] == "/results/*/url" and inputs[0]["item_count"] == 2
-    assert "example" not in json.dumps(inputs)                                # records never hold the value
+    assert "example" not in json.dumps(inputs)  # records never hold the value
     with pytest.raises(RefError) as e:
         resolve_parameters({"u": ref("t1", "/results/*/url")}, outputs, expected_types={"u": "string"})
     assert e.value.code == "reference_type_mismatch"
-    with pytest.raises(RefError) as e:                                  # an empty projection is an empty value
+    with pytest.raises(RefError) as e:  # an empty projection is an empty value
         resolve_parameters({"u": ref("t2", "/results/*/url")}, outputs)
     assert e.value.code == "reference_unresolved"
 
 
 # ---------------------------------------------------------------- resolution
 
+
 def test_resolve_fills_values_and_records_never_contain_them():
     out, inputs = resolve_parameters(
         {"path": "/x", "content": ref("t1", "/text"), "n": ref("t2")},
-        {"t1": {"text": "the secret summary"}, "t2": 7}, expected_types={"content": "string", "n": "integer"})
+        {"t1": {"text": "the secret summary"}, "t2": 7},
+        expected_types={"content": "string", "n": "integer"},
+    )
     assert out == {"path": "/x", "content": "the secret summary", "n": 7}
     assert [(i["param"], i["from_task"], i["path"], i["kind"]) for i in inputs] == [
-        ("content", "t1", "/text", "text"), ("n", "t2", "", "number")]
+        ("content", "t1", "/text", "text"),
+        ("n", "t2", "", "number"),
+    ]
     assert "secret summary" not in json.dumps(inputs) and inputs[0]["sha256"]
 
 
-@pytest.mark.parametrize("outputs, code", [
-    ({}, "reference_unresolved"),                                    # the task produced nothing
-    ({"t1": None}, "reference_unresolved"),
-    ({"t1": ""}, "reference_unresolved"),                           # empty is not a value
-    ({"t1": b"\x00\x01"}, "reference_kind_unsupported"),            # raw bytes: Phase 2
-    ({"t1": {"_pai_file": {"name": "a.png"}}}, "reference_kind_unsupported"),   # files: Phase 2
-    ({"t1": "x" * (MAX_INLINE_BYTES + 1)}, "reference_too_large"),
-])
+@pytest.mark.parametrize(
+    "outputs, code",
+    [
+        ({}, "reference_unresolved"),  # the task produced nothing
+        ({"t1": None}, "reference_unresolved"),
+        ({"t1": ""}, "reference_unresolved"),  # empty is not a value
+        ({"t1": b"\x00\x01"}, "reference_kind_unsupported"),  # raw bytes: Phase 2
+        ({"t1": {"_pai_file": {"name": "a.png"}}}, "reference_kind_unsupported"),  # files: Phase 2
+        ({"t1": "x" * (MAX_INLINE_BYTES + 1)}, "reference_too_large"),
+    ],
+)
 def test_resolve_refuses_what_cannot_be_passed(outputs, code):
     with pytest.raises(RefError) as e:
         resolve_parameters({"content": ref("t1")}, outputs)
@@ -143,6 +170,7 @@ def test_resolve_checks_the_declared_type_and_converts_nothing():
 
 def test_referenced_values_are_hidden_in_traces_but_literals_are_not():
     from pai.planning.references import hide_referenced
+
     params = {"content": "value from task_1", "path": "/x"}
     assert mask_parameters("notes.add", params)["content"] == "value from task_1"
     with hide_referenced(["content"]):
@@ -153,10 +181,19 @@ def test_referenced_values_are_hidden_in_traces_but_literals_are_not():
 # ---------------------------------------------------------------- planner (GoalDecomposer)
 
 AVAILABLE = {
-    "web.search": {"parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
-    "files.write": {"parameters": {"type": "object", "required": ["path", "content"], "properties": {
-        "path": {"type": "string"}, "content": {"type": "string"}}}},
-    "shell.exec": {"parameters": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string"}}}},
+    "web.search": {
+        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}
+    },
+    "files.write": {
+        "parameters": {
+            "type": "object",
+            "required": ["path", "content"],
+            "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+        }
+    },
+    "shell.exec": {
+        "parameters": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string"}}}
+    },
 }
 
 
@@ -165,8 +202,10 @@ def _plan(tasks, allow=True):
 
 
 def _two(write_params):
-    return [{"id": "t1", "capability": "web.search", "parameters": {"query": "world models"}},
-            {"id": "t2", "capability": "files.write", "parameters": write_params}]
+    return [
+        {"id": "t1", "capability": "web.search", "parameters": {"query": "world models"}},
+        {"id": "t2", "capability": "files.write", "parameters": write_params},
+    ]
 
 
 def test_planner_accepts_a_reference_counts_it_as_given_and_adds_the_dependency():
@@ -184,17 +223,25 @@ def test_planner_keeps_a_dependency_the_model_already_wrote_once():
 
 def test_planner_still_requires_the_parameters_that_are_not_references():
     with pytest.raises(Exception) as e:
-        _plan(_two({"content": ref("t1")}))                       # path is neither given nor referenced
+        _plan(_two({"content": ref("t1")}))  # path is neither given nor referenced
     assert "path" in str(e.value) or "ClarificationNeeded" in type(e.value).__name__
 
 
-@pytest.mark.parametrize("tasks, text", [
-    (_two({"path": "/p", "content": ref("t2")}), "own output"),
-    (_two({"path": "/p", "content": ref("ghost")}), "unknown task"),
-    (_two({"path": "/p", "content": {"x": ref("t1")}}), "nested"),
-    ([{"id": "t1", "capability": "web.search", "parameters": {"query": "q"}},
-      {"id": "t2", "capability": "shell.exec", "parameters": {"command": ref("t1")}}], "cannot take values"),
-])
+@pytest.mark.parametrize(
+    "tasks, text",
+    [
+        (_two({"path": "/p", "content": ref("t2")}), "own output"),
+        (_two({"path": "/p", "content": ref("ghost")}), "unknown task"),
+        (_two({"path": "/p", "content": {"x": ref("t1")}}), "nested"),
+        (
+            [
+                {"id": "t1", "capability": "web.search", "parameters": {"query": "q"}},
+                {"id": "t2", "capability": "shell.exec", "parameters": {"command": ref("t1")}},
+            ],
+            "cannot take values",
+        ),
+    ],
+)
 def test_planner_rejects_bad_references(tasks, text):
     with pytest.raises(ValueError) as e:
         _plan(tasks)
@@ -208,6 +255,7 @@ def test_planner_rejects_references_when_the_feature_is_off():
 
 
 # ---------------------------------------------------------------- verifier
+
 
 def _verifier(enabled=True):
     v = PlanVerifier(None)
@@ -235,22 +283,29 @@ def test_verifier_checks_references_whoever_wrote_the_plan():
 
 # ---------------------------------------------------------------- scheduler
 
+
 class FakeBus:
-    async def publish(self, *a, **k): pass
+    async def publish(self, *a, **k):
+        pass
 
 
 class FakeTM:
     """Returns each task's configured output and records the spec it was really given and what a span would show."""
+
     def __init__(self, outputs, fail=()):
         self.outputs, self.fail = outputs, set(fail)
         self.ran, self.shown = {}, {}
-    def is_initialized(self): return True
+
+    def is_initialized(self):
+        return True
+
     async def run(self, spec, context, wait=True):
         self.ran[spec.id] = spec
         self.shown[spec.id] = mask_parameters(spec.capability, spec.parameters)
         ok = spec.id not in self.fail
-        return TaskResult(task_id=str(uuid.uuid4()), success=ok, output=self.outputs.get(spec.id),
-                          error=None if ok else "boom")
+        return TaskResult(
+            task_id=str(uuid.uuid4()), success=ok, output=self.outputs.get(spec.id), error=None if ok else "boom"
+        )
 
 
 def _go(specs, tm, enabled=True):
@@ -268,11 +323,11 @@ def _search_then_write(**kw):
 
 def test_the_task_runs_with_the_real_value_after_its_producer_finishes():
     tm = FakeTM({"a": {"text": "the summary"}})
-    out = _go(_search_then_write(), tm)                                     # no depends_on written: implied
+    out = _go(_search_then_write(), tm)  # no depends_on written: implied
     assert out.status == "completed" and set(out.completed) == {"a", "b"}
     assert tm.ran["b"].parameters == {"path": "/p", "content": "the summary"}
     assert tm.ran["b"].depends_on == ["a"]
-    assert tm.shown["b"]["content"] == REF_MASK and tm.shown["b"]["path"] == "/p"    # spans never show the value
+    assert tm.shown["b"]["content"] == REF_MASK and tm.shown["b"]["path"] == "/p"  # spans never show the value
 
 
 def test_the_span_records_where_the_value_came_from_not_the_value():
@@ -280,19 +335,32 @@ def test_the_span_records_where_the_value_came_from_not_the_value():
     previous = get_tracer()
     set_tracer(Tracer(store))
     try:
+
         async def go():
             with get_tracer().start_trace("t", trace_id="tr"):
                 dag = DAGScheduler(event_bus=FakeBus(), task_manager=FakeTM({"a": {"text": "PRIVATE-SUMMARY"}}))
                 dag.task_references = True
                 return await dag.execute(_search_then_write(), ExecutionContext(user_id="u", session_id="s"))
+
         assert asyncio.run(go()).status == "completed"
     finally:
         set_tracer(previous)
     events = store.get_trace("tr")
     inputs = [e.attributes["inputs"] for e in events if e.kind == "span.end" and "inputs" in e.attributes]
-    assert inputs == [[{"param": "content", "from_task": "a", "path": "/text", "kind": "text",
-                        "size_bytes": 15, "sha256": inputs[0][0]["sha256"], "media_type": "text/plain",
-                        "untrusted": True}]]   # web.search output: taint tracking marks it
+    assert inputs == [
+        [
+            {
+                "param": "content",
+                "from_task": "a",
+                "path": "/text",
+                "kind": "text",
+                "size_bytes": 15,
+                "sha256": inputs[0][0]["sha256"],
+                "media_type": "text/plain",
+                "untrusted": True,
+            }
+        ]
+    ]  # web.search output: taint tracking marks it
     # The consumer's own spans never show the value. (The producer's output is traced as it always was.)
     consumer = [e.attributes for e in events if e.name.endswith("notes.add")]
     assert consumer and "PRIVATE-SUMMARY" not in json.dumps(consumer)
@@ -335,16 +403,28 @@ def test_plans_without_references_are_untouched():
 
 # ---------------------------------------------------------------- schedules
 
+
 def test_a_schedule_cannot_use_another_tasks_output():
-    pf = asyncio.run(ScheduleValidator.preflight(
-        object(), user_id="u", capability="files.write", plugin_id="files", device_id="d",
-        executor_id="device_executor", parameters={"path": "/p", "content": ref("a")}))
+    pf = asyncio.run(
+        ScheduleValidator.preflight(
+            object(),
+            user_id="u",
+            capability="files.write",
+            plugin_id="files",
+            device_id="d",
+            executor_id="device_executor",
+            parameters={"path": "/p", "content": ref("a")},
+        )
+    )
     assert pf.effect == "deny" and "another task" in pf.reason
 
 
 # A device answers {"ok": true, "data": {...}}; the manifest outputSchema (and the planner's `result:` line) describe
 # only `data`. Trace 31f34878: the plan said /text, the real output had it at /data/text, and the step failed.
-BROWSER_RESULT = {"ok": True, "data": {"ok": True, "url": "https://github.com/x", "status": 200, "title": "x", "text": "profile page"}}
+BROWSER_RESULT = {
+    "ok": True,
+    "data": {"ok": True, "url": "https://github.com/x", "status": 200, "title": "x", "text": "profile page"},
+}
 
 
 def test_a_reference_reads_inside_the_device_envelope_as_the_manifest_describes_it():
@@ -366,14 +446,21 @@ def test_an_output_that_is_not_an_envelope_is_unchanged_and_a_missing_path_still
 
 def test_one_entry_of_a_files_list_is_a_file_on_the_listing_device():
     from pai.planning.artifacts import file_from_output, file_reference_problem, listing_entry_handle
+
     out = {"path": "/data/pai", "entries": ["a.log", "/data/pai/x/b.log", "../etc"]}
     assert file_reference_problem("files.list", "files.grep", "path", "/entries/0") is None
-    assert file_reference_problem("files.list", "text.summarize", "text", "/entries/0") is None      # plain text parameter
-    assert file_reference_problem("files.list", "shell.exec", "command", "/entries/0") is None      # (refs to shell are denied elsewhere)
-    assert "names a file" in file_reference_problem("files.list", "files.write", "path", "/entries/0")  # path-like, not a file parameter
-    assert "ONE file at a time" in file_reference_problem("files.list", "files.grep", "path", "/entries")   # the whole listing: names what works
+    assert file_reference_problem("files.list", "text.summarize", "text", "/entries/0") is None  # plain text parameter
+    assert (
+        file_reference_problem("files.list", "shell.exec", "command", "/entries/0") is None
+    )  # (refs to shell are denied elsewhere)
+    assert "names a file" in file_reference_problem(
+        "files.list", "files.write", "path", "/entries/0"
+    )  # path-like, not a file parameter
+    assert "ONE file at a time" in file_reference_problem(
+        "files.list", "files.grep", "path", "/entries"
+    )  # the whole listing: names what works
     h = file_from_output("files.list", out, "dev", "task_1")
     assert listing_entry_handle(h, out, "/entries/0").path == "/data/pai/a.log"
     assert listing_entry_handle(h, out, "/entries/1").path == "/data/pai/x/b.log"
     assert listing_entry_handle(h, out, "/entries/2") is None and listing_entry_handle(h, out, "/entries/9") is None
-    assert listing_entry_handle(h, {"path": "/data/pai", "entries": "a.log\n"}, "/entries/0") is None   # old text shape
+    assert listing_entry_handle(h, {"path": "/data/pai", "entries": "a.log\n"}, "/entries/0") is None  # old text shape

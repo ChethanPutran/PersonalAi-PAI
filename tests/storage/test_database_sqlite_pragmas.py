@@ -1,4 +1,5 @@
 """SQLite tuning: WAL + busy_timeout, so concurrent writers don't hit 'database is locked'."""
+
 import asyncio
 
 from sqlalchemy import text
@@ -19,7 +20,7 @@ async def test_sqlite_is_tuned_and_survives_concurrent_writers(tmp_path):
             async with db.session() as s:
                 await s.execute(text("INSERT INTO t (v) VALUES (:v)"), {"v": f"{i}-{j}"})
 
-    await asyncio.gather(*(writer(i) for i in range(30)))          # 300 contended writes
+    await asyncio.gather(*(writer(i) for i in range(30)))  # 300 contended writes
     async with db.session() as s:
         assert (await s.execute(text("SELECT COUNT(*) FROM t"))).scalar() == 300
     await db.engine.dispose()

@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from pai.config.models.voice import STTProviderName, TTSProviderName, VoiceConfig
+from pai.config.models.voice import VoiceConfig
 from pai.voice.audio import pcm_duration_ms, sine
 from pai.voice.providers import create_stt, create_tts
 from pai.voice.providers.errors import VoiceConfigurationError
@@ -16,7 +16,7 @@ async def test_fake_stt_script_partials_and_recording():
     stt = FakeSTT(["turn on the kitchen light", "thanks"], partial_every_bytes=640)
     s1 = await stt.open(sample_rate=16000, language=None)
     for _ in range(3):
-        await s1.push(sine(300, 20, 16000))                     # 640 bytes each
+        await s1.push(sine(300, 20, 16000))  # 640 bytes each
     final = await s1.finish()
     partials = [e.text async for e in s1.partials()]
     assert final == "turn on the kitchen light"
@@ -24,7 +24,7 @@ async def test_fake_stt_script_partials_and_recording():
     s2 = await stt.open(sample_rate=16000, language=None)
     await s2.push(b"\x00\x00")
     assert await s2.finish() == "thanks"
-    s3 = await stt.open(sample_rate=16000, language=None)       # script exhausted
+    s3 = await stt.open(sample_rate=16000, language=None)  # script exhausted
     await s3.push(b"\x00\x00")
     assert await s3.finish() == ""
     assert len(stt.streams) == 3
@@ -42,7 +42,7 @@ async def test_fake_stt_without_audio_and_after_close():
 
 async def test_fake_tts_duration_chunks_and_records():
     tts = FakeTTS(sample_rate=16000, ms_per_char=10, chunk_ms=40)
-    chunks = [c async for c in tts.synthesize("hello world")]       # 11 chars -> 110 ms
+    chunks = [c async for c in tts.synthesize("hello world")]  # 11 chars -> 110 ms
     assert abs(sum(pcm_duration_ms(len(c), 16000) for c in chunks) - 110) < 1
     assert tts.calls == ["hello world"] and tts.completed == ["hello world"] and tts.cancelled == []
 
@@ -84,13 +84,17 @@ def test_factory_requires_key_for_openai(monkeypatch):
 
 def test_factory_key_from_config_or_env(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    assert isinstance(create_stt(cfg(speech_to_text={"provider": "openai_realtime", "openai": {"api_key": "k"}})), OpenAIRealtimeSTT)
+    assert isinstance(
+        create_stt(cfg(speech_to_text={"provider": "openai_realtime", "openai": {"api_key": "k"}})), OpenAIRealtimeSTT
+    )
     monkeypatch.setenv("OPENAI_API_KEY", "from-env")
     assert isinstance(create_stt(cfg(speech_to_text={"provider": "openai_batch"})), OpenAIBatchSTT)
     tts = create_tts(cfg(text_to_speech={"provider": "openai", "openai": {"voice": "nova"}}, output_sample_rate=16000))
     assert isinstance(tts, OpenAITTS) and tts.sample_rate == 16000 and tts._default_voice == "nova"
     assert tts._api_key == "from-env"
-    assert create_tts(cfg(text_to_speech={"provider": "openai", "openai": {"api_key": "cfg-wins"}}))._api_key == "cfg-wins"
+    assert (
+        create_tts(cfg(text_to_speech={"provider": "openai", "openai": {"api_key": "cfg-wins"}}))._api_key == "cfg-wins"
+    )
 
 
 def test_factory_keyless_providers(monkeypatch):

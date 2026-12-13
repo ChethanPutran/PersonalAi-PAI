@@ -1,20 +1,27 @@
 """Plugin Lab filter (PAI-PLG-014): context["only_capabilities"] narrows what the planner is shown AND what a plan may use."""
+
 import json
-import pai.orchestration.builtin_plugin_list  # noqa: F401  (built-in families declare their taint/keyword metadata)
 from types import SimpleNamespace
 
 import pytest
 
+import pai.orchestration.builtin_plugin_list  # noqa: F401
 import pai.planning.goal_decomposer as gd
 from pai.config.models.prompts import PromptRegistryConfig
 from pai.planning.goal_decomposer import GoalDecomposer
 from pai.prompts.registry import PromptRegistry
 
 P = {"type": "object", "properties": {}}
-CAPS = {k: {"description": d, "parameters": P} for k, d in {
-    "camera.capture": "Take a photo with the camera", "camera.record": "Record a video",
-    "flashlight.set": "Turn the flashlight on or off", "location.get": "Where the device is",
-    "files.list": "List directory contents"}.items()}
+CAPS = {
+    k: {"description": d, "parameters": P}
+    for k, d in {
+        "camera.capture": "Take a photo with the camera",
+        "camera.record": "Record a video",
+        "flashlight.set": "Turn the flashlight on or off",
+        "location.get": "Where the device is",
+        "files.list": "List directory contents",
+    }.items()
+}
 
 
 class _Span:
@@ -25,8 +32,12 @@ class _Span:
 class _Tracer:
     def span(self, *a, **k):
         class C:
-            async def __aenter__(s): return _Span()
-            async def __aexit__(s, *e): return False
+            async def __aenter__(s):
+                return _Span()
+
+            async def __aexit__(s, *e):
+                return False
+
         return C()
 
 
@@ -51,8 +62,15 @@ def _decomposer(monkeypatch, replies, prompts):
         async def record(self, **kw): ...
 
     monkeypatch.setattr(gd, "get_tracer", lambda: _Tracer())
-    return GoalDecomposer(LLM(), Router(), None, None,
-                          PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)), Tracker(), Guard())
+    return GoalDecomposer(
+        LLM(),
+        Router(),
+        None,
+        None,
+        PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)),
+        Tracker(),
+        Guard(),
+    )
 
 
 def _plan(capability):
@@ -62,7 +80,9 @@ def _plan(capability):
 async def test_only_capabilities_hides_everything_else_from_the_planner(monkeypatch):
     prompts: list = []
     d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)
-    tasks = await d.decompose("take my photo", {"user_id": "u", "only_capabilities": ["camera.capture", "camera.record"]})
+    tasks = await d.decompose(
+        "take my photo", {"user_id": "u", "only_capabilities": ["camera.capture", "camera.record"]}
+    )
     assert [t.capability for t in tasks] == ["camera.capture"]
     assert "camera.capture" in prompts[0] and "flashlight.set" not in prompts[0] and "location.get" not in prompts[0]
 
@@ -70,10 +90,10 @@ async def test_only_capabilities_hides_everything_else_from_the_planner(monkeypa
 async def test_a_plan_naming_a_hidden_capability_is_not_accepted(monkeypatch):
     prompts: list = []
     d = _decomposer(monkeypatch, [_plan("flashlight.set")] * 4, prompts)
-    with pytest.raises(Exception):
+    with pytest.raises(gd.PlanValidationError):
         tasks = await d.decompose("turn on the torch", {"user_id": "u", "only_capabilities": ["camera.capture"]})
-        assert all(t.capability != "flashlight.set" for t in tasks)      # never planned, whatever else happens
-    assert all("flashlight.set" not in p for p in prompts)               # and never even shown
+        assert all(t.capability != "flashlight.set" for t in tasks)  # never planned, whatever else happens
+    assert all("flashlight.set" not in p for p in prompts)  # and never even shown
 
 
 async def test_without_the_filter_everything_is_shown(monkeypatch):

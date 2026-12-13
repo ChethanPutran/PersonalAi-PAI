@@ -1,4 +1,5 @@
 """Task references, Phase 3: copying a file to the device a task runs on (transfer/staging.py, DAGScheduler)."""
+
 import asyncio
 import uuid
 
@@ -20,29 +21,49 @@ def ref(task):
 
 class Svc:
     """TransferService stand-in: each transfer finishes after `polls` reads with the given outcome."""
+
     def __init__(self, status="done", saved_as="/home/me/PAI Transfers/IMG_1.jpg", polls=1):
         self.status, self.saved_as, self.left, self.cancelled = status, saved_as, polls, []
+
     def get(self, user_id, tid):
         self.left -= 1
         st = "downloading" if self.left > 0 else self.status
-        return {"id": tid, "status": st, "saved_as": self.saved_as if st == "done" else None, "error": "disk full" if st == "failed" else None}
-    async def cancel(self, user_id, tid): self.cancelled.append(tid)
+        return {
+            "id": tid,
+            "status": st,
+            "saved_as": self.saved_as if st == "done" else None,
+            "error": "disk full" if st == "failed" else None,
+        }
+
+    async def cancel(self, user_id, tid):
+        self.cancelled.append(tid)
 
 
 class Runner:
-    def __init__(self, ok=True): self.ran, self.ok = [], ok
+    def __init__(self, ok=True):
+        self.ran, self.ok = [], ok
+
     async def __call__(self, spec, context, wait=True):
         self.ran.append(spec)
-        return TaskResult(task_id="t", success=self.ok, output={"id": "xfer_1"} if self.ok else None,
-                          error=None if self.ok else "declined by the user")
+        return TaskResult(
+            task_id="t",
+            success=self.ok,
+            output={"id": "xfer_1"} if self.ok else None,
+            error=None if self.ok else "declined by the user",
+        )
 
 
 CTX = ExecutionContext(user_id="u", session_id="s")
 
 
 def spec(**kw):
-    return TaskSpec(id="b", capability="files.stat", parameters={"path": PHOTO, "x": 1},
-                    metadata={FILE_REFS_KEY: {"path": "phone"}}, **kw)
+    return TaskSpec(
+        id="b",
+        capability="files.stat",
+        parameters={"path": PHOTO, "x": 1},
+        metadata={FILE_REFS_KEY: {"path": "phone"}},
+        **kw,
+    )
 
 
 def stage(svc, runner, target="laptop"):
@@ -56,7 +77,7 @@ def test_the_file_is_copied_with_a_real_transfer_task_and_the_new_path_is_used()
     assert out.parameters == {"path": "/home/me/PAI Transfers/IMG_1.jpg", "x": 1}
     assert out.metadata[FILE_REFS_KEY] == {"path": "laptop"}
     (send,) = runner.ran
-    assert send.capability == "transfer.send"                       # goes through approval, authorization and audit
+    assert send.capability == "transfer.send"  # goes through approval, authorization and audit
     assert send.parameters == {"path": PHOTO, "from_device": "phone", "to_device": "laptop"}
 
 
@@ -67,11 +88,14 @@ def test_a_file_already_on_the_target_is_not_copied():
     assert runner.ran == [] and out.parameters["path"] == PHOTO
 
 
-@pytest.mark.parametrize("svc,runner,text", [
-    (Svc(status="failed"), Runner(), "disk full"),
-    (Svc(status="cancelled"), Runner(), "cancelled"),
-    (Svc(), Runner(ok=False), "declined"),
-])
+@pytest.mark.parametrize(
+    "svc,runner,text",
+    [
+        (Svc(status="failed"), Runner(), "disk full"),
+        (Svc(status="cancelled"), Runner(), "cancelled"),
+        (Svc(), Runner(ok=False), "declined"),
+    ],
+)
 def test_a_copy_that_does_not_happen_fails_the_task_with_a_plain_reason(svc, runner, text):
     with pytest.raises(StagingError, match=text):
         stage(svc, runner)
@@ -86,13 +110,19 @@ def test_a_copy_that_takes_too_long_is_cancelled():
 
 # ---------------------------------------------------------------- scheduler
 
+
 class Bus:
-    async def publish(self, *a, **k): pass
+    async def publish(self, *a, **k):
+        pass
 
 
 class TM:
-    def __init__(self): self.ran = {}
-    def is_initialized(self): return True
+    def __init__(self):
+        self.ran = {}
+
+    def is_initialized(self):
+        return True
+
     async def run(self, s, context, wait=True):
         self.ran[s.id] = s
         out = {"ok": True, "path": PHOTO} if s.id == "a" else {}
@@ -102,8 +132,10 @@ class TM:
 def go(staging, **b):
     dag = DAGScheduler(event_bus=Bus(), task_manager=(tm := TM()))
     dag.task_references, dag.file_staging = True, staging
-    specs = [TaskSpec(id="a", capability="camera.capture", parameters={}),
-             TaskSpec(id="b", capability="files.stat", parameters={"path": ref("a")}, **b)]
+    specs = [
+        TaskSpec(id="a", capability="camera.capture", parameters={}),
+        TaskSpec(id="b", capability="files.stat", parameters={"path": ref("a")}, **b),
+    ]
     return asyncio.run(asyncio.wait_for(dag.execute(specs, CTX), timeout=5)), tm
 
 

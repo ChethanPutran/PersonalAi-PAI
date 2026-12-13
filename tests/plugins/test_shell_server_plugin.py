@@ -1,4 +1,5 @@
 """shell_server: whitelisted commands on a server device, run without a shell."""
+
 from __future__ import annotations
 
 import asyncio
@@ -7,7 +8,10 @@ from pathlib import Path
 
 import pytest
 
-PLUGIN = Path(__file__).resolve().parents[2] / "plugin_registry/plugins/shell_server/1.0.1/linux/artifact/shell_server_plugin.py"
+PLUGIN = (
+    Path(__file__).resolve().parents[2]
+    / "plugin_registry/plugins/shell_server/1.0.1/linux/artifact/shell_server_plugin.py"
+)
 spec = importlib.util.spec_from_file_location("shell_server_under_test", PLUGIN)
 SH = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(SH)
@@ -31,7 +35,10 @@ def test_a_whitelisted_command_runs_in_the_default_folder(tmp_path):
     assert call(command="cat a.txt")["stdout"] == "hello\n"
 
 
-@pytest.mark.parametrize("cmd", ["ls; id", "ls | cat", "ls && id", "echo $HOME", "echo `id`", "ls > x", "ls\nid", "rm -rf x", "cp a b", "lsof"])
+@pytest.mark.parametrize(
+    "cmd",
+    ["ls; id", "ls | cat", "ls && id", "echo $HOME", "echo `id`", "ls > x", "ls\nid", "rm -rf x", "cp a b", "lsof"],
+)
 def test_metacharacters_and_unlisted_commands_are_refused(cmd):
     out = call(command=cmd)
     assert not out["ok"] and out["error"] == "command_not_whitelisted"
@@ -71,6 +78,7 @@ def test_secrets_in_output_are_blanked(tmp_path):
 
 def test_the_manifest_whitelist_matches_the_code():
     import json
+
     m = json.loads((PLUGIN.parents[1] / "manifest.json").read_text())
     assert m["id"] == "shell_server" and m["deviceTypes"] == ["server"] and m["permissions"] == ["shell"]
     assert set(m["metadata"]["allowedPrefixes"]) == set(SH.DEFAULT_WHITELIST)

@@ -5,6 +5,7 @@
 Needs the model endpoint (default http://127.0.0.1:8001/v1, the dev stack's llm-server; override with
 PAI_LIVE_LLM_URL / PAI_LIVE_LLM_MODEL; a server that needs a key: PAI_LIVE_LLM_API_KEY, read from the environment only). Without it every test here is skipped, never failed.
 """
+
 import asyncio
 
 import pytest
@@ -40,7 +41,7 @@ async def planner(tmp_path_factory):
     return await harness.build_planner(tmp_path_factory.mktemp("live_planner"))
 
 
-_ANSWERS = {}       # goal -> PlanView or the exception the planner raised: one model answer per goal per run
+_ANSWERS = {}  # goal -> PlanView or the exception the planner raised: one model answer per goal per run
 
 
 @pytest.fixture
@@ -49,6 +50,7 @@ def plan_for(planner):
 
     Each goal is sent once per test run and every test about that goal judges that one answer, so the tests agree
     with each other and the run stays short. Re-run the file to sample the model again."""
+
     async def run(goal: str, history=None):
         """`history`: earlier turns as [(role, text), ...], shown to the planner as RECENT CONVERSATION."""
         session = harness.SESSION_ID
@@ -58,14 +60,21 @@ def plan_for(planner):
             harness.HISTORY[session] = [harness.turn(r, t) for r, t in history]
         if key not in _ANSWERS:
             try:
-                plan = await planner.create_plan(goal, {
-                    "user_id": harness.USER_ID, "session_id": session,
-                    "source_device_id": harness.LAPTOP, "timezone": "Asia/Kolkata"})
+                plan = await planner.create_plan(
+                    goal,
+                    {
+                        "user_id": harness.USER_ID,
+                        "session_id": session,
+                        "source_device_id": harness.LAPTOP,
+                        "timezone": "Asia/Kolkata",
+                    },
+                )
                 _ANSWERS[key] = harness.PlanView(plan)
-            except Exception as exc:                      # an invalid plan is an answer too
+            except Exception as exc:  # an invalid plan is an answer too
                 _ANSWERS[key] = exc
         answer = _ANSWERS[key]
         if isinstance(answer, Exception):
             raise answer
         return answer
+
     return run

@@ -1,8 +1,7 @@
 """observability/resources.py: snapshots never raise; the monitor warns on steady RSS growth."""
+
 import asyncio
 from types import SimpleNamespace
-
-import pytest
 
 from pai.config.models.resources import ResourceMonitorConfig
 from pai.observability import resources
@@ -15,13 +14,14 @@ def test_collect_without_a_context_still_reports_the_process():
     assert snap.process.rss_bytes and snap.process.rss_bytes > 10_000_000
     assert snap.process.threads >= 1 and snap.process.open_fds and snap.process.open_fds > 2
     assert snap.runtime.gc_objects > 0 and len(snap.runtime.gc_counts) == 3
-    assert snap.collections.tasks_running is None            # nothing to look at: None, not an error
+    assert snap.collections.tasks_running is None  # nothing to look at: None, not an error
     assert "rss=" in snap.summary_line()
 
 
 def test_collect_reads_the_real_collections_and_survives_missing_parts():
     class Obj(SimpleNamespace):
         pass
+
     orch = Obj(
         task_manager=Obj(store=Obj(_tasks={"a": 1, "b": 2}), _running_tasks={"x": 1}, _pause_events={}),
         idempotency=Obj(_entries={1: 1, 2: 2, 3: 3}),
@@ -52,12 +52,16 @@ def _monitor(rss_values, **cfg):
         return ResourceSnapshot(
             taken_at=0.0,
             process=resources.ProcessStats(rss_bytes=next(it) * 1048576, threads=1),
-            runtime=resources.RuntimeStats(), collections=resources.CollectionSizes())
+            runtime=resources.RuntimeStats(),
+            collections=resources.CollectionSizes(),
+        )
+
     return m, fake_collect
 
 
 def test_monitor_warns_only_on_steady_and_large_growth(monkeypatch):
     from loguru import logger
+
     warnings = []
     sink = logger.add(lambda msg: warnings.append(msg.record["message"]), level="WARNING")
     try:
@@ -94,7 +98,7 @@ async def test_monitor_is_off_by_default_and_stops_cleanly():
     on = ResourceMonitor(None, ResourceMonitorConfig(enabled=True, interval_seconds=1.0))
     await on.start()
     await asyncio.sleep(0.05)
-    assert on.last is not None                                # it sampled at least once
+    assert on.last is not None  # it sampled at least once
     await on.stop()
     assert on._task is None
-    await on.stop()                                           # idempotent
+    await on.stop()  # idempotent

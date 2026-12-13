@@ -3,6 +3,7 @@
 The Flutter ConfirmationService once opened `WS /tasks/stream?session_id=...`, which is not a WebSocket route:
 the socket was closed at once, so a paused task waited for an approval the user never saw.
 """
+
 from fastapi import FastAPI
 from fastapi.routing import APIRoute, APIWebSocketRoute
 

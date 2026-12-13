@@ -3,8 +3,15 @@ import random
 import pytest
 
 from pai.channels.models import DataOut, Gap
-from pai.channels.ring import (DEFAULT_MAX_BYTES, DEFAULT_MAX_ITEMS, FutureSequence, ItemTooLarge, RingBuffer,
-                               item_size, replay_frames)
+from pai.channels.ring import (
+    DEFAULT_MAX_BYTES,
+    DEFAULT_MAX_ITEMS,
+    FutureSequence,
+    ItemTooLarge,
+    RingBuffer,
+    item_size,
+    replay_frames,
+)
 
 
 def line(n, pad=0):
@@ -86,7 +93,7 @@ def test_an_item_that_exactly_fills_the_buffer_is_kept_alone():
     it = line(1, pad=50)
     r = RingBuffer(max_items=10, max_bytes=item_size(it))
     r.append([it])
-    r.append([line(2, pad=50)])                              # same size: pushes the first out
+    r.append([line(2, pad=50)])  # same size: pushes the first out
     assert len(r) == 1 and r.oldest_seq == 2
 
 
@@ -95,7 +102,7 @@ def test_an_item_larger_than_the_buffer_is_refused_and_nothing_changes():
     r.append([line(1)])
     before = (len(r), r.latest_seq, r.size_bytes)
     with pytest.raises(ItemTooLarge):
-        r.append([line(2), line(3, pad=500), line(4)])       # the middle one is too big: all-or-nothing
+        r.append([line(2), line(3, pad=500), line(4)])  # the middle one is too big: all-or-nothing
     assert (len(r), r.latest_seq, r.size_bytes) == before
 
 
@@ -130,7 +137,7 @@ def test_zero_with_a_backlog_returns_the_last_n_items():
     r = RingBuffer()
     fill(r, 10)
     assert seqs(r.read_from(0, backlog=3)) == [8, 9, 10]
-    assert seqs(r.read_from(0, backlog=0)) == []             # live only
+    assert seqs(r.read_from(0, backlog=0)) == []  # live only
     assert seqs(r.read_from(0, backlog=99)) == list(range(1, 11))
 
 
@@ -173,7 +180,7 @@ def test_asking_beyond_latest_plus_one_is_an_error():
     with pytest.raises(FutureSequence):
         r.read_from(6)
     with pytest.raises(FutureSequence):
-        RingBuffer().read_from(2)                            # nothing was ever appended
+        RingBuffer().read_from(2)  # nothing was ever appended
 
 
 def test_on_an_empty_buffer_one_is_live():
@@ -183,7 +190,7 @@ def test_on_an_empty_buffer_one_is_live():
 
 def test_an_old_from_seq_yields_an_exact_inclusive_gap_then_everything_held():
     r = RingBuffer(max_items=5)
-    fill(r, 20)                                              # holds 16..20
+    fill(r, 20)  # holds 16..20
     res = r.read_from(3)
     assert res.gap == (3, 15) and seqs(res) == [16, 17, 18, 19, 20]
     res1 = r.read_from(1)
@@ -205,11 +212,11 @@ def test_a_reconnect_after_eviction_loses_exactly_the_reported_range():
     r = RingBuffer(max_items=10)
     fill(r, 5)
     last_seen = 5
-    fill(r, 30, start=6)                                     # 35 total, holds 26..35
+    fill(r, 30, start=6)  # 35 total, holds 26..35
     res = r.read_from(last_seen + 1)
     assert res.gap == (6, 25)
     got = set(range(1, last_seen + 1)) | set(range(res.gap[0], res.gap[1] + 1)) | set(seqs(res))
-    assert got == set(range(1, 36))                          # seen + reported gap + replay = everything, no hole
+    assert got == set(range(1, 36))  # seen + reported gap + replay = everything, no hole
 
 
 # ---------------------------------------------------------------- dropped counters
@@ -266,7 +273,7 @@ def test_frames_are_cut_by_item_count_and_keep_sequence_arithmetic():
     assert [f.first_seq for f in frames] == [1, 5, 9]
     for f in frames:
         for i, item in enumerate(f.items):
-            assert item["ts"] == float(f.first_seq + i)      # item i of a frame has sequence first_seq + i
+            assert item["ts"] == float(f.first_seq + i)  # item i of a frame has sequence first_seq + i
 
 
 def test_frames_are_cut_by_bytes_and_an_oversized_item_gets_its_own_frame():
@@ -274,7 +281,7 @@ def test_frames_are_cut_by_bytes_and_an_oversized_item_gets_its_own_frame():
     r.append([line(1, 10), line(2, 10), line(3, 400), line(4, 10)])
     size_small = item_size(line(1, 10))
     frames = replay_frames(r.read_from(1), max_bytes=size_small * 2)
-    assert [len(f.items) for f in frames] == [2, 1, 1]       # two small ones, the big one alone, then the last
+    assert [len(f.items) for f in frames] == [2, 1, 1]  # two small ones, the big one alone, then the last
     assert [f.first_seq for f in frames] == [1, 3, 4]
 
 

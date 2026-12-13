@@ -1,8 +1,11 @@
-# scripts/check_vector_store.py
+"""Manual check: write a document to a throwaway vector store and read it back."""
+
 import asyncio
+
 from pai.memory.vector_store import VectorStore
 
-async def main():
+
+async def main() -> None:
     vs = VectorStore(persistence_path="data/chroma_test", collection_name="test_check")
     await vs.initialize()
 
@@ -32,5 +35,6 @@ async def main():
     await vs.clear()
     print("after clear:", await vs.count())
     await vs.shutdown()
+
 
 asyncio.run(main())

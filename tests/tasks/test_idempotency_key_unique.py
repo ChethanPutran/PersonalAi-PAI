@@ -1,8 +1,10 @@
 """The idempotency key is a UNIQUE column (the database, not only the in-process claim, stops a double run)."""
+
 import json
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from pai.storage.migrations import upgrade_schema
@@ -46,22 +48,36 @@ async def test_memory_store_refuses_a_duplicate_key():
 async def test_migration_adds_the_column_backfills_and_keeps_the_newest_duplicate(tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/old.db")
     async with engine.begin() as c:
-        await c.execute(text("CREATE TABLE tasks (id VARCHAR PRIMARY KEY, status VARCHAR(16), user_id VARCHAR, "
-                             "session_id VARCHAR, parent_task_id VARCHAR, created_at DATETIME, payload JSON, "
-                             "updated_at DATETIME)"))
-        rows = [("old", "2026-01-01", "r:a"), ("new", "2026-02-01", "r:a"), ("solo", "2026-01-05", "r:b"),
-                ("nokey", "2026-01-06", None)]
+        await c.execute(
+            text(
+                "CREATE TABLE tasks (id VARCHAR PRIMARY KEY, status VARCHAR(16), user_id VARCHAR, "
+                "session_id VARCHAR, parent_task_id VARCHAR, created_at DATETIME, payload JSON, "
+                "updated_at DATETIME)"
+            )
+        )
+        rows = [
+            ("old", "2026-01-01", "r:a"),
+            ("new", "2026-02-01", "r:a"),
+            ("solo", "2026-01-05", "r:b"),
+            ("nokey", "2026-01-06", None),
+        ]
         for tid, at, key in rows:
-            await c.execute(text("INSERT INTO tasks (id, status, created_at, payload) VALUES (:i, 'created', :a, :p)"),
-                            {"i": tid, "a": at, "p": json.dumps({"idempotency_key": key})})
+            await c.execute(
+                text("INSERT INTO tasks (id, status, created_at, payload) VALUES (:i, 'created', :a, :p)"),
+                {"i": tid, "a": at, "p": json.dumps({"idempotency_key": key})},
+            )
         added = await upgrade_schema(c)
         assert "tasks.idempotency_key" in added
         got = dict((await c.execute(text("SELECT id, idempotency_key FROM tasks"))).fetchall())
         assert got == {"old": None, "new": "r:a", "solo": "r:b", "nokey": None}
-        await upgrade_schema(c)                                   # second start: nothing changes
-        with pytest.raises(Exception):
-            await c.execute(text("INSERT INTO tasks (id, status, created_at, payload, idempotency_key) "
-                                 "VALUES ('x', 'created', '2026-03-01', '{}', 'r:b')"))
+        await upgrade_schema(c)  # second start: nothing changes
+        with pytest.raises(IntegrityError):
+            await c.execute(
+                text(
+                    "INSERT INTO tasks (id, status, created_at, payload, idempotency_key) "
+                    "VALUES ('x', 'created', '2026-03-01', '{}', 'r:b')"
+                )
+            )
     await engine.dispose()
 
 

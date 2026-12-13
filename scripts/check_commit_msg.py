@@ -7,6 +7,7 @@
 
 Standard library only, so it runs anywhere (hook, CI) without installing the project.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -16,15 +17,39 @@ import sys
 
 TYPES = ("feat", "fix", "docs", "refactor", "perf", "test", "build", "ci", "chore", "revert", "style")
 SCOPES = (
-    "agent", "api", "config", "consent", "deps", "device", "devices", "executors", "frontend", "llm",
-    "memory", "orchestration", "planning", "plugins", "prompts", "scheduler", "security", "server",
-    "storage", "tasks", "voice", "recovery", "dag", "tests", "admin", "chat", "deploy", "docker", "scripts",
+    "agent",
+    "api",
+    "config",
+    "consent",
+    "deps",
+    "device",
+    "devices",
+    "executors",
+    "frontend",
+    "llm",
+    "memory",
+    "orchestration",
+    "planning",
+    "plugins",
+    "prompts",
+    "scheduler",
+    "security",
+    "server",
+    "storage",
+    "tasks",
+    "voice",
+    "recovery",
+    "dag",
+    "tests",
+    "admin",
+    "chat",
+    "deploy",
+    "docker",
+    "scripts",
 )
 MAX_SUBJECT = 100
 
-SUBJECT_RE = re.compile(
-    rf"^(?P<type>{'|'.join(TYPES)})(\((?P<scope>[a-z0-9_-]+)\))?(?P<bang>!)?: (?P<desc>\S.*)$"
-)
+SUBJECT_RE = re.compile(rf"^(?P<type>{'|'.join(TYPES)})(\((?P<scope>[a-z0-9_-]+)\))?(?P<bang>!)?: (?P<desc>\S.*)$")
 # Git-generated messages that are not authored by hand.
 EXEMPT_RE = re.compile(r"^(Merge |Revert \"|fixup! |squash! )")
 
@@ -41,9 +66,7 @@ def check(message: str, *, allow_exempt: bool = True) -> list[str]:
     errors: list[str] = []
     m = SUBJECT_RE.match(subject)
     if not m:
-        errors.append(
-            f"subject must look like '<type>(<scope>): <description>' with type in {', '.join(TYPES)}"
-        )
+        errors.append(f"subject must look like '<type>(<scope>): <description>' with type in {', '.join(TYPES)}")
     else:
         scope = m.group("scope")
         if scope and scope not in SCOPES:
@@ -90,7 +113,9 @@ def main() -> int:
     else:
         out = subprocess.run(
             ["git", "log", "--no-merges", "--format=%H%x00%B%x01", args.range],
-            check=True, capture_output=True, text=True,
+            check=True,
+            capture_output=True,
+            text=True,
         ).stdout
         for entry in filter(str.strip, out.split("\x01")):
             sha, _, body = entry.strip().partition("\x00")

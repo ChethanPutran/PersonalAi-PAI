@@ -1,4 +1,7 @@
 """Backend selection and the dialect-neutral schema upgrade."""
+
+from datetime import UTC
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -48,15 +51,15 @@ async def test_upgrade_adds_missing_column_once():
 
 
 def test_copy_makes_naive_datetimes_utc():
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    from pai.storage.database import Base
     from pai.storage import models  # noqa: F401
+    from pai.storage.database import Base
     from pai.storage.sqlite_to_postgres import _fix
 
     t = Base.metadata.tables["users"]
     row = _fix({"created_at": datetime(2026, 12, 5, 14, 53)}, t)
-    assert row["created_at"].tzinfo is timezone.utc
+    assert row["created_at"].tzinfo is UTC
 
 
 def test_database_password_is_added_to_url(monkeypatch):
@@ -65,6 +68,7 @@ def test_database_password_is_added_to_url(monkeypatch):
     monkeypatch.setenv("DATABASE__PASSWORD", "s3cr:et@x")
     cfg = Config(database={"backend": "postgresql", "url": "postgresql+asyncpg://pai@pai-database:5432/pai"})
     from sqlalchemy.engine import make_url
+
     assert make_url(cfg.database.url).password == "s3cr:et@x"
 
 

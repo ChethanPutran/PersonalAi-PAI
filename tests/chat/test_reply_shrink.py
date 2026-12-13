@@ -1,6 +1,8 @@
 """PAI-MEM-007 on the reply path: a PromptTooLarge before anything streams is answered by shrinking once and asking again."""
-import pytest
+
 from types import SimpleNamespace
+
+import pytest
 
 from pai.config.models.prompts import PromptRegistryConfig, PromptsGuardConfig
 from pai.llm.context_window import PromptTooLarge
@@ -42,13 +44,15 @@ def _orchestrator(llm):
     o.chat_reply_max_tokens, o.chat_reply_temperature = 500, 0.7
 
     async def _publish(*a, **k): ...
+
     o._publish = _publish
     return o
 
 
 def _ctx(text):
-    return ExecutionContext(user_id="u", session_id="s",
-                            metadata={"attachments": [{"name": "big.txt", "text": text, "truncated": False}]})
+    return ExecutionContext(
+        user_id="u", session_id="s", metadata={"attachments": [{"name": "big.txt", "text": text, "truncated": False}]}
+    )
 
 
 _TASK = TaskSpec(id="t", name="chat", input="hi", type="one_shot", capability="chat.reply")
@@ -60,7 +64,7 @@ async def test_the_reply_shrinks_the_attachment_once_and_succeeds():
     reply = await o._chat_reply(goal="summarize it", task=_TASK, context=_ctx("zz " * 12_000), prior_results=[])
     assert reply.startswith("Here you go")
     assert len(llm.prompts) == 2 and len(llm.prompts[1]) < len(llm.prompts[0])
-    assert "shortened" in llm.prompts[1].lower()                      # the model is told the file was cut
+    assert "shortened" in llm.prompts[1].lower()  # the model is told the file was cut
 
 
 async def test_still_too_large_after_the_shrink_raises_the_clear_error():
@@ -68,4 +72,4 @@ async def test_still_too_large_after_the_shrink_raises_the_clear_error():
     o = _orchestrator(llm)
     with pytest.raises(PromptTooLarge):
         await o._chat_reply(goal="summarize it", task=_TASK, context=_ctx("zz " * 12_000), prior_results=[])
-    assert len(llm.prompts) == 2                                      # one shrink, one retry
+    assert len(llm.prompts) == 2  # one shrink, one retry

@@ -1,5 +1,6 @@
 """The real ``pai-device`` ChannelRunner talking to the real ChannelService (no sockets in between): create -> attach ->
 file lines -> subscriber, rotation, reconnect and gaps, the device going away and back, Gate B, lease, redaction, snapshots."""
+
 import asyncio
 import os
 import time
@@ -7,15 +8,17 @@ import time
 import pytest
 
 pytest.importorskip("pai_device")
-from pai_device.channels import ChannelRunner                                  # noqa: E402
+import itertools
 
-from pai.channels.service import ChannelError, ChannelService                  # noqa: E402
-from pai.config.models.channels import ChannelsConfig                          # noqa: E402
-from tests.channels.kit import USER, Audit, Clock, Fleet                  # noqa: E402
+from pai.channels.service import ChannelService
+from pai.config.models.channels import ChannelsConfig
+from pai_device.channels import ChannelRunner
+from tests.channels.kit import USER, Audit, Clock, Fleet
 
 
 class DeviceClock:
     """Real time plus an offset: batching still works, and a test can jump the lease forward."""
+
     def __init__(self):
         self.offset = 0.0
 
@@ -32,18 +35,27 @@ class World:
     def __init__(self, tmp_path, **cfg):
         self.dir = tmp_path
         self.clock = Clock()
-        self.dclock = DeviceClock()                                   # the device's own clock (a crashed backend means it stops hearing)
+        self.dclock = DeviceClock()  # the device's own clock (a crashed backend means it stops hearing)
         self.fleet = Fleet()
         self.audit = Audit()
-        self.state = {"values": {"allowedPaths": [str(tmp_path)], "deniedPaths": [], "readOnly": False, "redactPatterns": []},
-                      "streaming": True}
+        self.state = {
+            "values": {"allowedPaths": [str(tmp_path)], "deniedPaths": [], "readOnly": False, "redactPatterns": []},
+            "streaming": True,
+        }
         self.runner = ChannelRunner(
-            send=self._to_service, files_values=lambda: self.state["values"], files_installed=lambda: True,
-            streaming_allowed=lambda: self.state["streaming"], remote_invoke_allowed=lambda by: True,
-            clock=self.dclock, poll_s=0.01)
+            send=self._to_service,
+            files_values=lambda: self.state["values"],
+            files_installed=lambda: True,
+            streaming_allowed=lambda: self.state["streaming"],
+            remote_invoke_allowed=lambda by: True,
+            clock=self.dclock,
+            poll_s=0.01,
+        )
         self.fleet_send = self.fleet.send
         self.fleet.send = self._to_device
-        self.svc = ChannelService(devices=self.fleet, config=ChannelsConfig(**cfg), clock=self.clock, wall=self.clock.wall, audit=self.audit)
+        self.svc = ChannelService(
+            devices=self.fleet, config=ChannelsConfig(**cfg), clock=self.clock, wall=self.clock.wall, audit=self.audit
+        )
         self.svc.note_device_kinds("srv", self.runner.kinds())
         self.pump = True
 
@@ -57,8 +69,13 @@ class World:
             await self.runner.handle(frame)
 
     async def start(self, **params):
-        ch = await self.svc.create(USER, device_id="srv", kind="log.tail", params={"path": str(self.dir / "t.log"), **params},
-                                   source_device_id="srv")
+        ch = await self.svc.create(
+            USER,
+            device_id="srv",
+            kind="log.tail",
+            params={"path": str(self.dir / "t.log"), **params},
+            source_device_id="srv",
+        )
         sub = await self.svc.attach(USER, ch["id"])
         return ch["id"], sub
 
@@ -101,13 +118,15 @@ async def test_a_line_written_on_the_device_reaches_the_subscriber_with_a_backlo
     write(world.dir / "t.log", "step 1 loss=2.0\nstep 2 loss=1.9\n")
     assert await until(lambda: lines(sub, got)[-2:] == ["step 1 loss=2.0", "step 2 loss=1.9"])
     seqs = [(f["first_seq"], len(f["items"])) for f in got if f["type"] == "data"]
-    assert seqs[0][0] == 1 and all(b[0] == a[0] + a[1] for a, b in zip(seqs, seqs[1:]))        # contiguous server-assigned numbers
+    assert seqs[0][0] == 1 and all(
+        b[0] == a[0] + a[1] for a, b in itertools.pairwise(seqs)
+    )  # contiguous server-assigned numbers
 
 
 async def test_rotation_and_truncation_reach_the_subscriber_as_events(world):
     p = world.dir / "t.log"
     write(p, "a\n", "w")
-    cid, sub = await world.start()
+    _cid, sub = await world.start()
     got = []
     assert await until(lambda: "a" in lines(sub, got))
     os.rename(p, world.dir / "t.log.1")
@@ -115,7 +134,9 @@ async def test_rotation_and_truncation_reach_the_subscriber_as_events(world):
     assert await until(lambda: "b" in lines(sub, got))
     assert [f for f in got if f["type"] == "event" and f["kind"] == "rotated"]
     write(p, "", "w")
-    assert await until(lambda: lines(sub, got) is not None and [f for f in got if f["type"] == "event" and f["kind"] == "truncated"])
+    assert await until(
+        lambda: lines(sub, got) is not None and [f for f in got if f["type"] == "event" and f["kind"] == "truncated"]
+    )
 
 
 async def test_closing_stops_the_device_reader(world):
@@ -128,7 +149,9 @@ async def test_closing_stops_the_device_reader(world):
     assert world.runner.active() == []
     write(p, "after close\n")
     await asyncio.sleep(0.15)
-    assert "after close" not in lines(sub, got) and world.svc.get(USER, cid)["latest_seq"] == 0       # ring cleared with the close
+    assert (
+        "after close" not in lines(sub, got) and world.svc.get(USER, cid)["latest_seq"] == 0
+    )  # ring cleared with the close
 
 
 async def test_a_viewer_that_comes_back_resumes_from_seq_and_a_gap_is_exact_when_the_ring_moved_on(tmp_path):
@@ -138,7 +161,7 @@ async def test_a_viewer_that_comes_back_resumes_from_seq_and_a_gap_is_exact_when
         write(p, "", "w")
         cid, first = await w.start(backlog_lines=0)
         got = []
-        assert await until(lambda: w.svc.get(USER, cid)["state"] == "live")     # the device has read its (empty) backlog
+        assert await until(lambda: w.svc.get(USER, cid)["state"] == "live")  # the device has read its (empty) backlog
         write(p, "".join(f"line {i}\n" for i in range(1, 41)))
         assert await until(lambda: len(lines(first, got)) + sum(f["dropped"] for f in got if f["type"] == "data") >= 40)
         total = w.svc.get(USER, cid)["latest_seq"]
@@ -147,7 +170,7 @@ async def test_a_viewer_that_comes_back_resumes_from_seq_and_a_gap_is_exact_when
         gap = [f for f in out if f["type"] == "gap"]
         hello = out[0]
         assert gap and gap[0]["from_seq"] == 2 and gap[0]["to_seq"] == hello["oldest_seq"] - 1
-        first_data = [f for f in out if f["type"] == "data"][0]
+        first_data = next(f for f in out if f["type"] == "data")
         assert first_data["first_seq"] == hello["oldest_seq"] and hello["latest_seq"] == total
     finally:
         await w.runner.stop_all()
@@ -160,14 +183,14 @@ async def test_the_device_going_away_and_back_continues_the_same_channel(world):
     cid, sub = await world.start()
     got = []
     assert await until(lambda: lines(sub, got) == ["a"])
-    await world.runner.stop_all("the connection ended")                      # the device's socket dropped: its readers stop
+    await world.runner.stop_all("the connection ended")  # the device's socket dropped: its readers stop
     world.fleet.online.discard("srv")
     await world.svc.device_disconnected("srv")
     assert world.svc.get(USER, cid)["state"] == "source_lost"
     write(p, "while away\n")
     world.clock.advance(10)
     world.fleet.online.add("srv")
-    await world.svc.device_connected("srv")                                   # re-open from the latest line
+    await world.svc.device_connected("srv")  # re-open from the latest line
     write(p, "after return\n")
     assert await until(lambda: "after return" in lines(sub, got))
     assert world.svc.get(USER, cid)["state"] == "live"
@@ -176,21 +199,21 @@ async def test_the_device_going_away_and_back_continues_the_same_channel(world):
 async def test_a_backend_that_dies_leaves_no_device_reading(world):
     p = world.dir / "t.log"
     write(p, "a\n", "w")
-    cid, sub = await world.start()
+    _cid, sub = await world.start()
     got = []
     assert await until(lambda: lines(sub, got) == ["a"])
-    world.pump = False                                                        # the backend is gone: no keepalives, no frames
-    world.dclock.advance(46)                                                  # the device's lease (45 s) runs out
+    world.pump = False  # the backend is gone: no keepalives, no frames
+    world.dclock.advance(46)  # the device's lease (45 s) runs out
     assert await until(lambda: world.runner.active() == [])
 
 
 async def test_keepalives_from_the_service_keep_the_device_reading(world):
     p = world.dir / "t.log"
     write(p, "a\n", "w")
-    cid, sub = await world.start()
+    _cid, sub = await world.start()
     got = []
     assert await until(lambda: lines(sub, got) == ["a"])
-    for _ in range(6):                                                        # 6 x 20 s = 120 s of device time, a keepalive every 15 s
+    for _ in range(6):  # 6 x 20 s = 120 s of device time, a keepalive every 15 s
         world.clock.advance(16)
         world.dclock.advance(16)
         await world.svc.tick()
@@ -231,7 +254,12 @@ async def test_secrets_never_reach_the_subscriber_or_the_ring_and_extras_only_ad
     write(p, "token Bearer abcdefghijklmnop1234 ok\npassword=hunter2hunter2\ncustomer=acme paid\nstep 3 loss=0.5\n")
     assert await until(lambda: len(lines(sub, got)) >= 4)
     text = " ".join(lines(sub, got))
-    assert "abcdefghijklmnop1234" not in text and "hunter2" not in text and "acme" not in text and "step 3 loss=0.5" in text
+    assert (
+        "abcdefghijklmnop1234" not in text
+        and "hunter2" not in text
+        and "acme" not in text
+        and "step 3 loss=0.5" in text
+    )
     replay = [f.model_dump(mode="json") for f in (await world.svc.attach(USER, cid)).drain()]
     assert "hunter2" not in repr(replay) and "abcdefghijklmnop1234" not in repr(replay)
 
@@ -239,8 +267,13 @@ async def test_secrets_never_reach_the_subscriber_or_the_ring_and_extras_only_ad
 async def test_a_snapshot_runs_end_to_end_and_stays_readable(world):
     p = world.dir / "t.log"
     write(p, "".join(f"line {i}\n" for i in range(450)), "w")
-    ch = await world.svc.create(USER, device_id="srv", kind="log.tail", params={"path": str(p), "follow": False, "backlog_lines": 450},
-                                source_device_id="srv")
+    ch = await world.svc.create(
+        USER,
+        device_id="srv",
+        kind="log.tail",
+        params={"path": str(p), "follow": False, "backlog_lines": 450},
+        source_device_id="srv",
+    )
     sub = await world.svc.attach(USER, ch["id"])
     got = []
     assert await until(lambda: world.svc.get(USER, ch["id"])["state"] == "closed")

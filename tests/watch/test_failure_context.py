@@ -1,4 +1,5 @@
 """Failure context on the server: opt-in, bounded, kept for the server's retention, and never visible to a model."""
+
 import inspect
 from types import SimpleNamespace
 
@@ -9,7 +10,6 @@ import pai.watch.builtins as builtins_module
 from pai.watch.builtins import build_watch_capabilities
 from pai.watch.models import LogTarget, ProcessTarget, WatchSpec
 from pai.watch.service import apply_report, clean_context, summarize
-
 from tests.watch.test_watch_service import SPEC, T0, make, rec_for
 
 LINES = ["UNIQ-1 step 4200 loss=1.8", "UNIQ-2 saved trace line", "UNIQ-3 RuntimeError: CUDA out of memory"]
@@ -30,12 +30,12 @@ def test_it_is_off_by_default_needs_a_log_and_is_bounded():
 def test_the_lines_are_stored_only_when_the_user_switched_it_on_and_only_on_a_final_report():
     r = rec_for(ON)
     apply_report(r, {"condition": "ok", "context": {"lines": LINES}}, T0)
-    assert "failure_context" not in r["flags"]                           # not a final report
+    assert "failure_context" not in r["flags"]  # not a final report
     apply_report(r, {"condition": "error", "matched": SECRET_LINE, "context": {"lines": LINES}}, T0)
     assert r["flags"]["failure_context"]["lines"] == LINES
     off = rec_for(SPEC)
     apply_report(off, {"condition": "error", "context": {"lines": LINES}}, T0)
-    assert "failure_context" not in off["flags"]                         # a device cannot push it on its own
+    assert "failure_context" not in off["flags"]  # a device cannot push it on its own
 
 
 def test_the_server_bounds_what_a_device_sends():
@@ -50,20 +50,26 @@ def test_the_server_bounds_what_a_device_sends():
 
 @pytest.mark.asyncio
 async def test_lines_never_appear_in_a_view_summary_notification_or_capability_result():
-    svc, devs, note, _ = make()
+    svc, _devs, note, _ = make()
     created = await svc.create("u1", device_id="srv", name="run", spec=ON)
-    await svc.on_report("srv", {"watch_id": created["id"], "condition": "error", "matched": SECRET_LINE,
-                                "context": {"lines": LINES}})
+    await svc.on_report(
+        "srv", {"watch_id": created["id"], "condition": "error", "matched": SECRET_LINE, "context": {"lines": LINES}}
+    )
     caps = {c.id: c for c in build_watch_capabilities(svc)}
-    everything = [svc.get("u1", created["id"]), svc.list("u1"), await caps["watch.status"].handler({}, user_id="u1"),
-                  await caps["watch.status"].handler({"watch_id": created["id"]}, user_id="u1"),
-                  await caps["watch.list"].handler({}, user_id="u1"), note.sent,
-                  summarize(svc._watches[created["id"]], T0)]
+    everything = [
+        svc.get("u1", created["id"]),
+        svc.list("u1"),
+        await caps["watch.status"].handler({}, user_id="u1"),
+        await caps["watch.status"].handler({"watch_id": created["id"]}, user_id="u1"),
+        await caps["watch.list"].handler({}, user_id="u1"),
+        note.sent,
+        summarize(svc._watches[created["id"]], T0),
+    ]
     for blob in everything:
         text = repr(blob)
-        assert "UNIQ-" not in text                                          # only the matched line is ever in a result
+        assert "UNIQ-" not in text  # only the matched line is ever in a result
     assert svc.get("u1", created["id"])["failure_context"]["saved"] is True
-    assert svc.failure_context("u1", created["id"])["lines"] == LINES        # the owner's REST call is the only reader
+    assert svc.failure_context("u1", created["id"])["lines"] == LINES  # the owner's REST call is the only reader
 
 
 def test_no_capability_can_read_the_lines():
@@ -75,13 +81,16 @@ def test_no_capability_can_read_the_lines():
 async def test_the_planner_cannot_switch_it_on_only_the_owner_can():
     svc, devs, _, _ = make()
     create = {c.id: c for c in build_watch_capabilities(svc)}["watch.create"].handler
-    out = await create({"device": "srv", "log": {"path": "/home/me/t.log"}, "context_on_failure": True, "context_lines": 50},
-                       user_id="u1", task=SimpleNamespace(metadata={}))
+    out = await create(
+        {"device": "srv", "log": {"path": "/home/me/t.log"}, "context_on_failure": True, "context_lines": 50},
+        user_id="u1",
+        task=SimpleNamespace(metadata={}),
+    )
     assert out["spec"]["context_on_failure"] is False
     on = await svc.set_failure_context("u1", out["id"], enabled=True, lines=10)
     assert on["failure_context"]["enabled"] is True
     watch_set = [f for _, f in devs.sent if f["type"] == "watch.set"][-1]
-    assert watch_set["watches"][0]["spec"]["context_on_failure"] is True      # the device is told
+    assert watch_set["watches"][0]["spec"]["context_on_failure"] is True  # the device is told
     assert watch_set["watches"][0]["spec"]["context_lines"] == 10
 
 
@@ -112,7 +121,7 @@ async def test_a_finished_watch_cannot_have_its_switch_changed():
 
 @pytest.mark.asyncio
 async def test_the_lines_are_deleted_after_the_servers_retention_and_the_watch_stays():
-    svc, _, _, clock = make()                                                # retention: the 48 h default
+    svc, _, _, clock = make()  # retention: the 48 h default
     w = await svc.create("u1", device_id="srv", name="run", spec=ON)
     await svc.on_report("srv", {"watch_id": w["id"], "condition": "error", "context": {"lines": LINES}})
     shown = svc.failure_context("u1", w["id"])
@@ -124,14 +133,15 @@ async def test_the_lines_are_deleted_after_the_servers_retention_and_the_watch_s
     await svc.sweep()
     after = svc.failure_context("u1", w["id"])
     assert after["lines"] == [] and svc.get("u1", w["id"])["status"] == "error"
-    assert svc._store.rows[w["id"]]["flags"].get("failure_context") is None   # gone from storage too
+    assert svc._store.rows[w["id"]]["flags"].get("failure_context") is None  # gone from storage too
 
 
 @pytest.mark.asyncio
 async def test_the_sql_store_keeps_the_lines_across_a_restart(session_factory):
     from pai.watch.service import WatchService
     from pai.watch.store import SqlWatchStore
-    svc, devs, _, clock = make()
+
+    _svc, devs, _, clock = make()
     store = SqlWatchStore(session_factory)
     first = WatchService(store=store, devices=devs, clock=clock)
     w = await first.create("u1", device_id="srv", name="run", spec=ON)

@@ -1,4 +1,5 @@
 """AgentRuntime: spawning, limits, ownership, steering, shutdown, and the planner-facing capabilities."""
+
 import asyncio
 from types import SimpleNamespace
 
@@ -19,6 +20,7 @@ def spec(**kw) -> AgentSpec:
 
 class Blocker:
     """A tool handler that parks until released (an agent stuck in a long action)."""
+
     def __init__(self):
         self.gate = asyncio.Event()
         self.started = asyncio.Event()
@@ -36,6 +38,7 @@ def blocked_runtime(n_replies=1, **kw):
 
 
 # ── spawning ────────────────────────────────────────────────────────────────
+
 
 async def test_spawn_resolves_tools_and_lists_only_the_owners_agents():
     rt, b, _ = blocked_runtime()
@@ -56,14 +59,19 @@ async def test_spawn_with_bad_tools_creates_nothing():
 async def test_another_users_agent_is_indistinguishable_from_a_missing_one():
     rt, b, _ = blocked_runtime()
     info = await rt.spawn(A, spec())
-    for call in (lambda: rt.get(B, info.id), lambda: rt.info(B, info.id), lambda: rt.events(B, info.id),
-                 lambda: rt.log(B, info.id), lambda: rt.get(A, "agt_nope")):
+    for call in (
+        lambda: rt.get(B, info.id),
+        lambda: rt.info(B, info.id),
+        lambda: rt.events(B, info.id),
+        lambda: rt.log(B, info.id),
+        lambda: rt.get(A, "agt_nope"),
+    ):
         with pytest.raises(AgentNotFound):
             call()
     for coro in (rt.send(B, info.id, "hi"), rt.pause(B, info.id), rt.resume(B, info.id), rt.cancel(B, info.id)):
         with pytest.raises(AgentNotFound):
             await coro
-    assert rt.get(A, info.id).state is not AgentState.CANCELLED          # bob's cancel did nothing
+    assert rt.get(A, info.id).state is not AgentState.CANCELLED  # bob's cancel did nothing
     b.gate.set()
 
 
@@ -73,7 +81,7 @@ async def test_limits_per_user_and_total():
     await rt.spawn(A, spec())
     with pytest.raises(AgentLimitError, match="already have 2"):
         await rt.spawn(A, spec())
-    await rt.spawn(B, spec())                                            # other users are unaffected
+    await rt.spawn(B, spec())  # other users are unaffected
     with pytest.raises(AgentLimitError, match="as many agents"):
         await rt.spawn("carol", spec())
     b.gate.set()
@@ -83,7 +91,7 @@ async def test_finished_agents_free_their_slot():
     rt = make_runtime(ScriptedLLM(fin(), fin()), limits=RuntimeLimits(max_per_user=1))
     first = await rt.spawn(A, spec())
     await finished(rt, A, first.id)
-    second = await rt.spawn(A, spec())                                   # would raise if the slot were still held
+    second = await rt.spawn(A, spec())  # would raise if the slot were still held
     await finished(rt, A, second.id)
 
 
@@ -97,10 +105,11 @@ async def test_concurrent_spawns_cannot_overshoot_the_limit():
 
 # ── steering ────────────────────────────────────────────────────────────────
 
+
 async def test_cancel_a_running_agent():
     rt, b, _ = blocked_runtime()
     info = await rt.spawn(A, spec())
-    await asyncio.wait_for(b.started.wait(), 2)                          # stuck inside a tool
+    await asyncio.wait_for(b.started.wait(), 2)  # stuck inside a tool
     out = await rt.cancel(A, info.id)
     run = rt.get(A, info.id)
     assert out.state is AgentState.CANCELLED and run.task.done() and run.log.closed
@@ -118,7 +127,7 @@ async def test_cancel_twice_is_harmless():
     rt = make_runtime(ScriptedLLM(fin()))
     info = await rt.spawn(A, spec())
     await finished(rt, A, info.id)
-    assert (await rt.cancel(A, info.id)).state is AgentState.COMPLETED   # a finished run stays finished
+    assert (await rt.cancel(A, info.id)).state is AgentState.COMPLETED  # a finished run stays finished
 
 
 async def test_pause_holds_the_next_step_until_resumed():
@@ -126,9 +135,9 @@ async def test_pause_holds_the_next_step_until_resumed():
     info = await rt.spawn(A, spec())
     await asyncio.wait_for(b.started.wait(), 2)
     assert (await rt.pause(A, info.id)).state is AgentState.PAUSED
-    b.gate.set()                                                        # the tool finishes while paused
+    b.gate.set()  # the tool finishes while paused
     await asyncio.sleep(0.15)
-    assert len(llm.calls) == 1 and rt.get(A, info.id).state is AgentState.PAUSED   # no new step started
+    assert len(llm.calls) == 1 and rt.get(A, info.id).state is AgentState.PAUSED  # no new step started
     assert (await rt.resume(A, info.id)).state is AgentState.RUNNING
     run = await finished(rt, A, info.id)
     assert run.state is AgentState.COMPLETED and len(llm.calls) == 2
@@ -158,8 +167,8 @@ async def test_empty_and_overlong_messages_and_inbox_overflow():
     with pytest.raises(ValueError):
         await rt.send(A, info.id, "   ")
     await rt.send(A, info.id, "x" * 10_000)
-    sent = [e for e in rt.events(A, info.id) if e.kind is AgentEventKind.USER][0]
-    assert len(sent.data["text"]) == 4000                                # clipped
+    sent = next(e for e in rt.events(A, info.id) if e.kind is AgentEventKind.USER)
+    assert len(sent.data["text"]) == 4000  # clipped
     for _ in range(49):
         await rt.send(A, info.id, "more")
     with pytest.raises(AgentLimitError):
@@ -169,16 +178,18 @@ async def test_empty_and_overlong_messages_and_inbox_overflow():
 
 # ── events ──────────────────────────────────────────────────────────────────
 
+
 async def test_event_replay_and_live_stream_end_when_the_agent_finishes():
     rt = make_runtime(ScriptedLLM(act("browser.read", "look"), fin("ok")))
     info = await rt.spawn(A, spec())
-    streamed = [e async for e in rt.stream(A, info.id)]                  # live, until the run is over
+    streamed = [e async for e in rt.stream(A, info.id)]  # live, until the run is over
     seqs = [e.seq for e in streamed]
     assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)
     assert [e.kind for e in streamed][:1] == [AgentEventKind.STATE]
-    assert {AgentEventKind.THOUGHT, AgentEventKind.ACTION, AgentEventKind.OBSERVATION,
-            AgentEventKind.FINAL} <= {e.kind for e in streamed}
-    missed = [e async for e in rt.stream(A, info.id, after=seqs[2])]     # a reconnect replays only what was missed
+    assert {AgentEventKind.THOUGHT, AgentEventKind.ACTION, AgentEventKind.OBSERVATION, AgentEventKind.FINAL} <= {
+        e.kind for e in streamed
+    }
+    missed = [e async for e in rt.stream(A, info.id, after=seqs[2])]  # a reconnect replays only what was missed
     assert [e.seq for e in missed] == seqs[3:]
     assert [e.seq for e in rt.events(A, info.id, after=seqs[-2])] == seqs[-1:]
 
@@ -189,7 +200,7 @@ async def test_next_batch_times_out_without_breaking_the_log():
     await asyncio.wait_for(b.started.wait(), 2)
     log = rt.log(A, info.id)
     cursor = log.last_seq
-    assert await log.next_batch(cursor, timeout=0.05) == []              # keep-alive tick
+    assert await log.next_batch(cursor, timeout=0.05) == []  # keep-alive tick
     await rt.send(A, info.id, "hi")
     batch = await log.next_batch(cursor, timeout=1)
     assert batch and batch[0].kind is AgentEventKind.USER
@@ -209,9 +220,11 @@ async def test_bus_events_carry_no_tool_arguments():
 
 # ── robustness ──────────────────────────────────────────────────────────────
 
+
 async def test_a_crashing_run_still_ends_in_a_terminal_state():
     def boom():
         raise RuntimeError("template exploded")
+
     rt = AgentRuntime(capability_source=FakeSource(), llm=ScriptedLLM(), prompt=boom)
     info = await rt.spawn(A, spec())
     run = await finished(rt, A, info.id)
@@ -234,15 +247,16 @@ async def test_finished_runs_are_reaped_but_running_ones_never_are():
         info = await rt.spawn(A, spec())
         await finished(rt, A, info.id)
         ids.append(info.id)
-    assert len(rt.list(A)) == 1                                          # only the newest finished run is kept
+    assert len(rt.list(A)) == 1  # only the newest finished run is kept
     rt, b, _ = blocked_runtime(limits=RuntimeLimits(finished_ttl_seconds=0))
     info = await rt.spawn(A, spec())
     await asyncio.wait_for(b.started.wait(), 2)
-    assert [i.id for i in rt.list(A)] == [info.id]                       # alive: not reaped despite ttl=0
+    assert [i.id for i in rt.list(A)] == [info.id]  # alive: not reaped despite ttl=0
     b.gate.set()
 
 
 # ── planner-facing capabilities ─────────────────────────────────────────────
+
 
 def caps(rt):
     return {c.id: c for c in build_agent_capabilities(rt)}
@@ -256,8 +270,8 @@ async def test_agent_start_via_the_builtin_capability():
     c = caps(rt)
     assert set(c) == {"agent.start", "agent.message", "agent.status", "agent.cancel", "agent.list"}
     out = await c["agent.start"].handler(
-        {"goal": "browse for a playlist", "tools": "browser.open, browser.read", "max_steps": 7},
-        user_id=A, task=TASK)
+        {"goal": "browse for a playlist", "tools": "browser.open, browser.read", "max_steps": 7}, user_id=A, task=TASK
+    )
     assert out["state"] in ("pending", "running") and out["tools"] == ["browser.open", "browser.read"]
     run = rt.get(A, out["agent_id"])
     assert run.session_id == "sess-9" and run.spec.limits.max_steps == 7
@@ -269,9 +283,9 @@ async def test_agent_start_validation_errors_are_readable():
     start = caps(rt)["agent.start"].handler
     with pytest.raises(ValueError, match="needs a goal"):
         await start({"tools": ["browser.*"]}, user_id=A)
-    with pytest.raises(ValueError, match="no tools selected|invalid agent request"):
+    with pytest.raises(ValueError, match=r"no tools selected|invalid agent request"):
         await start({"goal": "x"}, user_id=A)
-    with pytest.raises(ValueError, match="not an available capability"):
+    with pytest.raises(ValueError, match=r"not an available capability"):
         await start({"goal": "x", "tools": ["camera.capture"]}, user_id=A)
     with pytest.raises(ValueError, match="not allowed for agents"):
         await start({"goal": "x", "tools": ["agent.start"]}, user_id=A)
@@ -289,8 +303,11 @@ async def test_message_status_cancel_list_capabilities_are_user_scoped():
     assert status["id"] == aid and 0 < len(status["recent_events"]) <= 3
     assert [x["id"] for x in (await c["agent.list"].handler({}, user_id=A))["agents"]] == [aid]
     assert (await c["agent.list"].handler({}, user_id=B))["agents"] == []
-    for name, params in (("agent.message", {"agent_id": aid, "text": "x"}), ("agent.status", {"agent_id": aid}),
-                         ("agent.cancel", {"agent_id": aid})):
+    for name, params in (
+        ("agent.message", {"agent_id": aid, "text": "x"}),
+        ("agent.status", {"agent_id": aid}),
+        ("agent.cancel", {"agent_id": aid}),
+    ):
         with pytest.raises(ValueError, match="not found"):
             await c[name].handler(params, user_id=B)
     assert (await c["agent.cancel"].handler({"agent_id": aid}, user_id=A))["state"] == "cancelled"

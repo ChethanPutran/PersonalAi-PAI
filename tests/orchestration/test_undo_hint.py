@@ -1,4 +1,5 @@
 """``undoHint``: when a step fails, the user is told how to undo the earlier steps that already ran."""
+
 from types import SimpleNamespace
 
 import pytest
@@ -13,15 +14,18 @@ def orch(hints):
     caps = {c: SimpleNamespace(undoHint=h) for c, h in hints.items()}
     pm = SimpleNamespace(
         get_plugin_for_capability=lambda c: SimpleNamespace(id="p") if c in caps else None,
-        get_manifest=lambda pid: SimpleNamespace(get_capability=lambda c: caps.get(c)))
+        get_manifest=lambda pid: SimpleNamespace(get_capability=lambda c: caps.get(c)),
+    )
     o = TaskOrchestrator.__new__(TaskOrchestrator)
     o.plugin_manager = pm
     return o
 
 
 def results():
-    return [{"task_id": "a", "capability": "files.write", "success": True, "status": "completed"},
-            {"task_id": "b", "capability": "net.send", "success": False, "status": "failed", "hint": "Try later."}]
+    return [
+        {"task_id": "a", "capability": "files.write", "success": True, "status": "completed"},
+        {"task_id": "b", "capability": "net.send", "success": False, "status": "failed", "hint": "Try later."},
+    ]
 
 
 def test_hint_of_a_completed_step_is_added_when_a_later_step_failed():
