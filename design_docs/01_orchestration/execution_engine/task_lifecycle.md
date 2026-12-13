@@ -62,3 +62,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-12 | 1.5 | A retry after a lost device may move the task to another device that is authorized without asking again (`_reselect_device`) | ISS-0241 |
 | 2026-12-12 | 1.6 | A recovered device task waits for its device to reconnect before it is re-sent | ISS-0242 |
 | 2026-12-12 | 1.7 | Documented and tested: an approval given before a restart does not carry over | ISS-0246 |
+| 2026-12-13 | 1.8 | The task JSON (`serialize_task`) also carries `step_id` and `stage` (from the idempotency key, `tasks.attempts.split_key`; null / 1 for a task no plan created); with `trace_id` (the request id) a client joins a task to `GET /plans/{request_id}/timeline` (PAI-FE-008 T8) | Tests: `tests/tasks/test_task_trace_id.py` |
