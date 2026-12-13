@@ -125,6 +125,7 @@ row marked Covered means "a document discusses this path", not "the design is co
 | `frontend/lib/auth` | [PAI-FE-001](13_frontend/app_architecture.md) | [PAI-FE-000](13_frontend/README.md), [PAI-FE-006](13_frontend/android_native_audit.md), [PAI-FE-007](13_frontend/client_security_review.md) | Covered |
 | `frontend/lib/channels` | [PAI-COM-009](04_communication/channels_design.md), [PAI-COM-010](04_communication/channels_todo.md) | - | Covered |
 | `frontend/lib/chat` | [PAI-FE-002](13_frontend/api_client_and_realtime.md), [PAI-FE-008](13_frontend/home_command_center.md) | - | Covered |
+| `frontend/lib/config`, `frontend/lib/ui/auth` | [PAI-FE-010](13_frontend/first_run_server_setup.md) | - | Planned |
 | `frontend/lib/home` | [PAI-FE-008](13_frontend/home_command_center.md), [PAI-FE-009](13_frontend/parameterised_prompts.md) | - | Covered |
 | `frontend/lib/cloud_server` | - | [PAI-DEV-000](03_device_management/README.md), [PAI-DEV-002](03_device_management/device_registration.md), [PAI-DEV-007](03_device_management/managed_cloud_server.md), [PAI-FE-000](13_frontend/README.md), [PAI-FE-004](13_frontend/feature_screens.md) | Name match only (verify) |
 | `frontend/lib/config` | - | [PAI-FE-001](13_frontend/app_architecture.md), [PAI-FE-006](13_frontend/android_native_audit.md), [PAI-FE-007](13_frontend/client_security_review.md) | Mentioned only |
