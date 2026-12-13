@@ -1,9 +1,20 @@
+"""Scope check for network permissions: the URL host must be on the allowlist."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
-from .evaluator import ScopeResult
+
+from .models import ScopeResult
+
+if TYPE_CHECKING:
+    from pai.security.authorization.request import AuthorizationRequest
+    from pai.security.permissions.declaration import PermissionDeclaration
+
 
 class NetworkScope:
     @staticmethod
-    def evaluate(request, permission):
+    def evaluate(request: AuthorizationRequest, permission: PermissionDeclaration) -> ScopeResult:
         url = request.resource.id
         param = request.parameters.get("url")
         if url and param and param != url:

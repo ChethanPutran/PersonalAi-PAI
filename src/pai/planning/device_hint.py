@@ -6,16 +6,16 @@ the user named. This is the deterministic backstop: the goal names a kind with `
 ``to my phone``: that is a destination, not where the work runs), and exactly ONE online device is of that kind.
 Pure module: no I/O, no model calls.
 """
+
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Optional
 
 #: word in the goal -> device types it can mean (the ``type`` shown in the DEVICES block).
-_COMPUTER = frozenset({"desktop", "laptop"})        # one class: a laptop is often reported as "desktop" (and the reverse)
+_COMPUTER = frozenset({"desktop", "laptop"})  # one class: a laptop is often reported as "desktop" (and the reverse)
 _PHONE = frozenset({"mobile", "phone", "android"})
 _TABLET = frozenset({"mobile", "tablet"})
-KINDS: Dict[str, frozenset] = {
+KINDS: dict[str, frozenset[str]] = {
     "server": frozenset({"server"}),
     "vps": frozenset({"server"}),
     "desktop": _COMPUTER,
@@ -32,11 +32,13 @@ KINDS: Dict[str, frozenset] = {
     "tablet": _TABLET,
     "ipad": _TABLET,
 }
-_WHERE = re.compile(r"\b(?:on|in|at|from)\s+(?:my|the)\s+(?:(?:cloud|remote|linux|home|work)\s+)?(" + "|".join(KINDS) + r")\b",
-                    re.IGNORECASE)
+_WHERE = re.compile(
+    r"\b(?:on|in|at|from)\s+(?:my|the)\s+(?:(?:cloud|remote|linux|home|work)\s+)?(" + "|".join(KINDS) + r")\b",
+    re.IGNORECASE,
+)
 
 
-def device_named_in(goal: str, devices: List[Dict[str, str]]) -> Optional[str]:
+def device_named_in(goal: str, devices: list[dict[str, str]]) -> str | None:
     """Id of the one online device of the kind the goal says the work runs on, else None (nothing named, or not
     exactly one device of that kind: then the model's own choice, or the system's, stands)."""
     kinds = {m.group(1).lower() for m in _WHERE.finditer(goal or "")}
@@ -47,4 +49,4 @@ def device_named_in(goal: str, devices: List[Dict[str, str]]) -> Optional[str]:
     return matching[0]["id"] if len(matching) == 1 else None
 
 
-__all__ = ["device_named_in", "KINDS"]
+__all__ = ["KINDS", "device_named_in"]

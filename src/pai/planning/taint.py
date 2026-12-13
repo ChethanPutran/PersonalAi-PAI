@@ -9,9 +9,11 @@ text an outsider put into it. This module is pure (no I/O, no model).
 Which outputs are trusted is a short allow-list here, not a manifest field: everything else is untrusted (the safe
 default, design section 17.4). To trust a new capability, add it to `TRUSTED_OUTPUT_IDS` / `TRUSTED_OUTPUT_PREFIXES` (device plugins) or declare `trusted_output=` on its BuiltinPlugin (built-ins).
 """
+
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Set
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from pai.orchestration.builtin_metadata import output_trusted
 
@@ -19,15 +21,22 @@ from pai.orchestration.builtin_metadata import output_trusted
 TAINTED_INPUTS_KEY = "tainted_inputs"
 
 #: Outputs that describe the user's own system or are computed from literals in the plan.
-TRUSTED_OUTPUT_IDS = frozenset({
-    "device.info", "location.get", "input.status", "app.list", "flashlight.set", "audio.volume",
-})
+TRUSTED_OUTPUT_IDS = frozenset(
+    {
+        "device.info",
+        "location.get",
+        "input.status",
+        "app.list",
+        "flashlight.set",
+        "audio.volume",
+    }
+)
 TRUSTED_OUTPUT_PREFIXES = ("computer.status", "computer.apps.")
 # Back-end (built-in) families declare their own trusted outputs on their BuiltinPlugin (`trusted_output=`), read through
 # `pai.orchestration.builtin_metadata`; only DEVICE plugin ids stay here.
 
 
-def output_untrusted(capability: Optional[str]) -> bool:
+def output_untrusted(capability: str | None) -> bool:
     """True when what this capability returns may contain text an outsider wrote (the default)."""
     cap = capability or ""
     if cap in TRUSTED_OUTPUT_IDS or cap.startswith(TRUSTED_OUTPUT_PREFIXES) or output_trusted(cap):
@@ -35,11 +44,11 @@ def output_untrusted(capability: Optional[str]) -> bool:
     return True
 
 
-def tainted_inputs(inputs: Iterable[Mapping[str, Any]], tainted_tasks: Set[str]) -> List[str]:
+def tainted_inputs(inputs: Iterable[Mapping[str, Any]], tainted_tasks: set[str]) -> list[str]:
     """Parameter names whose value came from a task in `tainted_tasks` (records as `resolve_parameters` returns them)."""
     return [str(i["param"]) for i in inputs if i.get("from_task") in tainted_tasks]
 
 
-def mark_inputs(inputs: List[Dict[str, Any]], tainted_tasks: Set[str]) -> List[Dict[str, Any]]:
+def mark_inputs(inputs: list[dict[str, Any]], tainted_tasks: set[str]) -> list[dict[str, Any]]:
     """The same input records with `untrusted: true` on those that carry taint (for traces and the causal graph)."""
     return [{**i, "untrusted": True} if i.get("from_task") in tainted_tasks else i for i in inputs]

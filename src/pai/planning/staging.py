@@ -9,20 +9,22 @@ Safety: the second stage's values reach the planner through MODEL TEXT, which `$
 when any first-stage output may hold text an outsider wrote (everything not on `taint.TRUSTED_OUTPUT_*`), EVERY task of
 the next stage is marked tainted: none can use a remembered approval or a pre-approval, each asks again, once-only.
 """
+
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Iterable, List, Mapping, Optional
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from pai.planning.models import TaskSpec
 from pai.planning.stage_refs import stage_label
 from pai.planning.taint import TAINTED_INPUTS_KEY, output_untrusted
 
 CONTINUE_CAPABILITY_ID = "plan.continue"
-STAGE_TAINT_PARAM = "stage_results"          # the name recorded in `tainted_inputs` for a task planned from stage results
+STAGE_TAINT_PARAM = "stage_results"  # the name recorded in `tainted_inputs` for a task planned from stage results
 
-MAX_ENTRY_CHARS = 1200                       # one task's output in the digest
-MAX_DIGEST_CHARS = 6000                      # the whole digest
+MAX_ENTRY_CHARS = 1200  # one task's output in the digest
+MAX_DIGEST_CHARS = 6000  # the whole digest
 MAX_ENTRIES = 20
 
 
@@ -33,22 +35,28 @@ def has_continue(tasks: Iterable[Any]) -> bool:
 
 def should_continue(tasks: Iterable[Any], result: Mapping[str, Any], *, stage: int, max_stages: int) -> bool:
     """Plan again only when the stage asked for it, everything in it succeeded, and the stage budget allows."""
-    return (stage < max_stages and result.get("status") == "completed" and not result.get("failed")
-            and has_continue(tasks))
+    return (
+        stage < max_stages and result.get("status") == "completed" and not result.get("failed") and has_continue(tasks)
+    )
 
 
-def _entries(results: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
-    return [r for r in results if isinstance(r, Mapping) and r.get("capability") != CONTINUE_CAPABILITY_ID
-            and not str(r.get("capability") or "").startswith("chat.")]
+def _entries(results: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [
+        r
+        for r in results
+        if isinstance(r, Mapping)
+        and r.get("capability") != CONTINUE_CAPABILITY_ID
+        and not str(r.get("capability") or "").startswith("chat.")
+    ]
 
 
 def stage_digest(results: Iterable[Mapping[str, Any]]) -> str:
     """What the finished stage produced, as plain bounded text (one block per task). Untrusted DATA."""
-    lines: List[str] = []
+    lines: list[str] = []
     for r in _entries(results)[:MAX_ENTRIES]:
         who = f"{stage_label(r) or r.get('spec_id') or r.get('task_id')} ({r.get('capability') or '?'})"
         if r.get("success") is False or r.get("status") in ("failed", "skipped", "cancelled"):
-            kind = f" ({r['failure_class']})" if r.get("failure_class") else ""      # what kind of failure, when known
+            kind = f" ({r['failure_class']})" if r.get("failure_class") else ""  # what kind of failure, when known
             lines.append(f"- {who}: did not succeed{kind}: {str(r.get('error') or r.get('status') or '')[:200]}")
             continue
         out = r.get("output")
@@ -61,11 +69,14 @@ def stage_digest(results: Iterable[Mapping[str, Any]]) -> str:
 
 def stage_untrusted(results: Iterable[Mapping[str, Any]]) -> bool:
     """True when any successful task of the stage returned something an outsider may have written."""
-    return any(output_untrusted(str(r.get("capability") or "")) for r in _entries(results)
-               if r.get("success") is not False and r.get("status") not in ("failed", "skipped", "cancelled"))
+    return any(
+        output_untrusted(str(r.get("capability") or ""))
+        for r in _entries(results)
+        if r.get("success") is not False and r.get("status") not in ("failed", "skipped", "cancelled")
+    )
 
 
-def taint_stage(tasks: List[TaskSpec]) -> List[TaskSpec]:
+def taint_stage(tasks: list[TaskSpec]) -> list[TaskSpec]:
     """Mark every non-chat task of a stage planned from untrusted results: each asks again, once-only."""
     for t in tasks:
         if (t.capability or "").startswith("chat."):

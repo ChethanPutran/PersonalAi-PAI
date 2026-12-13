@@ -5,9 +5,8 @@ Each event is appended to its OWNER's log only. An event without a ``user_id`` i
 Task payloads are serialized exactly like the REST API's task objects, so the app can replace a
 list row straight from an event. High-frequency ``task.stream`` frames are not recorded.
 """
-from __future__ import annotations
 
-from typing import List
+from __future__ import annotations
 
 from loguru import logger
 from pydantic import BaseModel
@@ -30,7 +29,7 @@ class PublisherStats(BaseModel):
 class TaskEventPublisher:
     def __init__(self, *, event_bus: EventBus, log: TaskEventLog) -> None:
         self._bus, self._log = event_bus, log
-        self._subs: List[str] = []
+        self._subs: list[str] = []
         self.stats = PublisherStats()
 
     async def start(self) -> None:
@@ -41,8 +40,8 @@ class TaskEventPublisher:
         for sub_id in self._subs:
             try:
                 await self._bus.unsubscribe(sub_id)
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - shutdown: keep unsubscribing the rest
+                logger.debug("task event publisher: unsubscribe {} failed: {}", sub_id, exc)
         self._subs.clear()
 
     async def _on_event(self, event: Event) -> None:
@@ -60,6 +59,6 @@ class TaskEventPublisher:
                 data = serialize_task(data)
             await self._log.append(str(user_id), name, data)
             self.stats.recorded += 1
-        except Exception as exc:        # never break the bus for a log failure
+        except Exception as exc:  # noqa: BLE001 - never break the bus for a log failure
             self.stats.failed += 1
             logger.warning("task event log append failed for {}: {}", name, exc)

@@ -1,9 +1,12 @@
+"""The trusted inputs and per-run scratchpad of one authorization evaluation."""
+
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
 from pai.security.consent.models import ConsentRecord
+
 from .request import AuthorizationRequest
 
 
@@ -13,12 +16,13 @@ class ScopeContext(BaseModel):
     Typed on purpose: a misspelt key is a validation error, not a silent
     "no roots configured". Never derived from LLM output or call parameters.
     """
+
     model_config = ConfigDict(frozen=True)
 
     allowed_devices: list[str] = []
     filesystem_roots: list[str] = []
-    filesystem_denied: list[str] = []         # always refused, even inside an allowed root
-    filesystem_path_optional: bool = False   # the capability's manifest does not require a path
+    filesystem_denied: list[str] = []  # always refused, even inside an allowed root
+    filesystem_path_optional: bool = False  # the capability's manifest does not require a path
     network_hosts: list[str] = []
     user_roles: list[str] = []
 
@@ -28,7 +32,7 @@ class ScopeContext(BaseModel):
         meta = getattr(ctx, "metadata", None) or {}
         return cls(**{k: list(meta[k]) for k in cls.model_fields if k in meta})
 
-    def with_device(self, device_id: Optional[str]) -> "ScopeContext":
+    def with_device(self, device_id: str | None) -> "ScopeContext":
         """This scope plus the device the SERVER selected for the run.
 
         The DeviceSelector only chooses among the user's own connected devices, so the chosen
@@ -45,11 +49,12 @@ class ManifestFacts(BaseModel):
 
     Never populated from LLM output or call parameters.
     """
+
     model_config = ConfigDict(frozen=True)
 
-    requires_confirmation: bool = False        # CapabilitySpec.requireConfirmation
-    confirmation_reason: Optional[str] = None  # CapabilitySpec.confirmationReason
-    approved: bool = False                     # the user explicitly approved this request
+    requires_confirmation: bool = False  # CapabilitySpec.requireConfirmation
+    confirmation_reason: str | None = None  # CapabilitySpec.confirmationReason
+    approved: bool = False  # the user explicitly approved this request
 
 
 @dataclass
@@ -59,6 +64,7 @@ class AuthorizationContext:
     The caller supplies only ``request`` and ``manifest``; the AuthorizationManager
     fills in the rest while evaluating.
     """
+
     request: AuthorizationRequest
     manifest: ManifestFacts = field(default_factory=ManifestFacts)
     permission: Any = None

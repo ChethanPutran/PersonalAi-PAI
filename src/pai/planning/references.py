@@ -12,12 +12,13 @@ Phase 1 scope: inline values only (text, json, number, boolean, list). Files and
 (`reference_kind_unsupported`); they arrive with the artifact store in Phase 2. References are top-level parameter values
 only (no nesting, no string templating).
 """
+
 from __future__ import annotations
 
-import json
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
+from typing import Any
 
 from pai.observability.sensitive import referenced_parameters
 from pai.security.consent.binding import BOUND_PARAMETERS
@@ -48,10 +49,13 @@ _SUPPORTED_KINDS = {ValueKind.TEXT, ValueKind.JSON, ValueKind.NUMBER, ValueKind.
 EXPECTED_TYPES_KEY = "ref_param_types"
 
 
+_MAX_REF_SCAN_DEPTH = 8
+
+
 class RefError(ValueError):
     """A reference that is invalid, refused, or could not be resolved. `code` is stable; the message is for people."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str) -> None:
         super().__init__(f"{code}: {message}")
         self.code = code
 
@@ -61,7 +65,7 @@ class TaskRef:
     task: str
     pointer: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {REF_KEY: {"task": self.task, **({"path": self.pointer} if self.pointer else {})}}
 
 
@@ -88,7 +92,7 @@ def parse_ref(value: Any) -> TaskRef:
 
 
 def _contains_ref(value: Any, depth: int = 0) -> bool:
-    if depth > 8:
+    if depth > _MAX_REF_SCAN_DEPTH:
         return False
     if isinstance(value, dict):
         return REF_KEY in value or any(_contains_ref(v, depth + 1) for v in value.values())
@@ -102,9 +106,9 @@ def contains_reference(parameters: Any) -> bool:
     return isinstance(parameters, Mapping) and any(_contains_ref(v) for v in parameters.values())
 
 
-def find_refs(parameters: Mapping[str, Any]) -> Dict[str, TaskRef]:
+def find_refs(parameters: Mapping[str, Any]) -> dict[str, TaskRef]:
     """The references among a task's top-level parameters. Nested references and too many of them are errors."""
-    refs: Dict[str, TaskRef] = {}
+    refs: dict[str, TaskRef] = {}
     for key, value in (parameters or {}).items():
         if is_ref(value):
             refs[key] = parse_ref(value)
@@ -115,25 +119,42 @@ def find_refs(parameters: Mapping[str, Any]) -> Dict[str, TaskRef]:
     return refs
 
 
-def server_file_to_transfer(capability: Optional[str], param: str, producer: Optional[str], pointer: str) -> bool:
+def server_file_to_transfer(capability: str | None, param: str, producer: str | None, pointer: str) -> bool:
     """The one allowed reference into transfer.send: `path` takes the whole file a SERVER producer made (artifact.create).
     The id is minted by the server for this user, and the transfer still asks the user every time (once only)."""
     from pai.planning.artifacts import SERVER_PRODUCERS
-    return (capability == "transfer.send" and param == "path" and producer in SERVER_PRODUCERS
-            and pointer in ("", SERVER_PRODUCERS[producer]))
+
+    return (
+        capability == "transfer.send"
+        and param == "path"
+        and producer in SERVER_PRODUCERS
+        and pointer in ("", SERVER_PRODUCERS[producer])
+    )
 
 
-def ref_denied(capability: Optional[str], param: str, *, producer: Optional[str] = None,
-               pointer: str = "", lenient_server_file: bool = False) -> Optional[str]:
+def ref_denied(
+    capability: str | None,
+    param: str,
+    *,
+    producer: str | None = None,
+    pointer: str = "",
+    lenient_server_file: bool = False,
+) -> str | None:
     """Why a reference may not be used for this parameter (None = allowed).
 
     `lenient_server_file`: the caller does not know the producer yet (the decomposer); the verifier and the scheduler
     check it with the producer."""
     cap = capability or ""
-    if cap == "transfer.send" and param == "path" and (lenient_server_file or server_file_to_transfer(cap, param, producer, pointer)):
+    if (
+        cap == "transfer.send"
+        and param == "path"
+        and (lenient_server_file or server_file_to_transfer(cap, param, producer, pointer))
+    ):
         return None
     if cap in BOUND_PARAMETERS or cap.startswith(NO_REF_FAMILIES):
-        return f"{cap} runs only with parameters the user can see in the plan, so it cannot take values from another task"
+        return (
+            f"{cap} runs only with parameters the user can see in the plan, so it cannot take values from another task"
+        )
     if param in NO_REF_PARAMETERS:
         return f"parameter {param!r} chooses where something goes, so it must be written in the plan"
     return None
@@ -152,12 +173,12 @@ def resolve_pointer(value: Any, pointer: str) -> Any:
     return _walk(value, [raw.replace("~1", "/").replace("~0", "~") for raw in pointer.split("/")[1:]], pointer)
 
 
-def _walk(value: Any, tokens: List[str], pointer: str) -> Any:
+def _walk(value: Any, tokens: list[str], pointer: str) -> Any:
     for i, token in enumerate(tokens):
         if isinstance(value, dict) and token in value:
             value = value[token]
         elif token == WILDCARD and isinstance(value, list):
-            rest = tokens[i + 1:]
+            rest = tokens[i + 1 :]
             out = []
             for n, item in enumerate(value):
                 try:
@@ -168,7 +189,9 @@ def _walk(value: Any, tokens: List[str], pointer: str) -> Any:
         elif isinstance(value, list) and token.isdigit() and int(token) < len(value):
             value = value[int(token)]
         else:
-            raise RefError("reference_unresolved", f"path {pointer!r} does not exist in the output (stopped at {token!r})")
+            raise RefError(
+                "reference_unresolved", f"path {pointer!r} does not exist in the output (stopped at {token!r})"
+            )
     return value
 
 
@@ -196,8 +219,8 @@ def resolve_parameters(
     parameters: Mapping[str, Any],
     outputs: Mapping[str, Any],
     *,
-    expected_types: Optional[Mapping[str, str]] = None,
-) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    expected_types: Mapping[str, str] | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Replace each reference with the value it points to.
 
     `outputs` maps a completed task's SPEC id to its output. Returns (resolved parameters, input records). The records
@@ -206,7 +229,7 @@ def resolve_parameters(
     """
     refs = find_refs(parameters)
     resolved = dict(parameters)
-    records: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
     for param, ref in refs.items():
         if ref.task not in outputs:
             raise RefError("reference_unresolved", f"task {ref.task!r} produced no output to use for {param!r}")
@@ -215,15 +238,21 @@ def resolve_parameters(
             raise RefError("reference_unresolved", f"the value for {param!r} from {ref.task!r} is empty")
         desc = describe_output(value)
         if desc.kind not in _SUPPORTED_KINDS:
-            raise RefError("reference_kind_unsupported",
-                           f"{param!r} from {ref.task!r} is a {desc.kind.value}; only text, json, numbers, booleans and lists can be passed between tasks")
+            raise RefError(
+                "reference_kind_unsupported",
+                f"{param!r} from {ref.task!r} is a {desc.kind.value}; only text, json, numbers, booleans and lists can be passed between tasks",
+            )
         if desc.size_bytes > MAX_INLINE_BYTES:
-            raise RefError("reference_too_large",
-                           f"{param!r} from {ref.task!r} is {desc.size_bytes} bytes (limit {MAX_INLINE_BYTES})")
+            raise RefError(
+                "reference_too_large",
+                f"{param!r} from {ref.task!r} is {desc.size_bytes} bytes (limit {MAX_INLINE_BYTES})",
+            )
         want = (expected_types or {}).get(param)
         if want in _SCHEMA_TYPES and not _SCHEMA_TYPES[want](value):
-            raise RefError("reference_type_mismatch",
-                           f"{param!r} needs {want} but {ref.task!r}{ref.pointer} is {desc.kind.value}; nothing is converted automatically")
+            raise RefError(
+                "reference_type_mismatch",
+                f"{param!r} needs {want} but {ref.task!r}{ref.pointer} is {desc.kind.value}; nothing is converted automatically",
+            )
         resolved[param] = value
         records.append({"param": param, "from_task": ref.task, "path": ref.pointer, **desc.to_dict()})
     return resolved, records

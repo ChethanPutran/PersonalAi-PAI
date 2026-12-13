@@ -11,57 +11,57 @@ To add a new command:
 
     class FooCommand(ChatCommand):
         name = "foo"
-        aliases = ["f"]
+        aliases = ("f",)
         description = "Does the foo thing"
         usage = "/foo [arg]"
 
-        async def execute(self, args, *, context, orchestrator):
+        async def execute(self, args: list[str], *, context: Any, orchestrator: Any) -> CommandResult:
             return CommandResult(message="foo done")
 
     default_command_registry().register(FooCommand())
 """
+
 from __future__ import annotations
 
 import asyncio
 import re
 import shlex
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
-
-from loguru import logger
-
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Result type
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class CommandResult:
-    status: str = "completed"          # "completed" | "failed"
-    message: str = ""                  # user-facing reply
-    data: Optional[Dict[str, Any]] = None
+    status: str = "completed"  # "completed" | "failed"
+    message: str = ""  # user-facing reply
+    data: dict[str, Any] | None = None
 
 
 # ---------------------------------------------------------------------------
 # Base class
 # ---------------------------------------------------------------------------
 
+
 class ChatCommand(ABC):
     name: str = ""
-    aliases: List[str] = []
+    aliases: Sequence[str] = ()
     description: str = ""
     usage: str = ""
 
     @abstractmethod
     async def execute(
         self,
-        args: List[str],
+        args: list[str],
         *,
-        context: Any,                  # ExecutionContext
-        orchestrator: Any,             # TaskOrchestrator
-    ) -> CommandResult:
-        ...
+        context: Any,  # ExecutionContext
+        orchestrator: Any,  # TaskOrchestrator
+    ) -> CommandResult: ...
 
 
 # ---------------------------------------------------------------------------
@@ -76,7 +76,7 @@ _NAME_RE = re.compile(r"^[a-zA-Z?][a-zA-Z0-9_-]*$")
 
 class CommandRegistry:
     def __init__(self) -> None:
-        self._by_name: Dict[str, ChatCommand] = {}
+        self._by_name: dict[str, ChatCommand] = {}
 
     def register(self, cmd: ChatCommand) -> None:
         for key in [cmd.name, *cmd.aliases]:
@@ -89,14 +89,14 @@ class CommandRegistry:
             return False
         try:
             first = shlex.split(s[1:])[0]
-        except ValueError:                      # unbalanced quote ("/memory what's my plan"): split on spaces
+        except ValueError:  # unbalanced quote ("/memory what's my plan"): split on spaces
             parts = s[1:].split()
             first = parts[0] if parts else ""
         except IndexError:
             return False
         return bool(_NAME_RE.match(first))
 
-    def resolve(self, text: str) -> Optional[Tuple[ChatCommand, List[str]]]:
+    def resolve(self, text: str) -> tuple[ChatCommand, list[str]] | None:
         """
         Return (command, args) if `text` is a registered command.
         Return None if it's not a command OR the name is unknown.
@@ -115,9 +115,9 @@ class CommandRegistry:
             return None
         return cmd, parts[1:]
 
-    def list_commands(self) -> List[ChatCommand]:
-        seen: set = set()
-        out: List[ChatCommand] = []
+    def list_commands(self) -> list[ChatCommand]:
+        seen: set[int] = set()
+        out: list[ChatCommand] = []
         for cmd in self._by_name.values():
             if id(cmd) in seen:
                 continue
@@ -130,9 +130,10 @@ class CommandRegistry:
 # Utility: call the first method that exists on an object
 # ---------------------------------------------------------------------------
 
+
 async def _call_first_available(
     obj: Any,
-    method_names: List[str],
+    method_names: list[str],
     *args: Any,
     **kwargs: Any,
 ) -> Any:
@@ -152,8 +153,7 @@ async def _call_first_available(
                 return await result
             return result
     raise AttributeError(
-        f"{type(obj).__name__} exposes none of {method_names}. "
-        f"Add one of them to support this command."
+        f"{type(obj).__name__} exposes none of {method_names}. Add one of them to support this command."
     )
 
 
@@ -161,12 +161,13 @@ async def _call_first_available(
 # Built-in commands
 # ---------------------------------------------------------------------------
 
+
 class HelpCommand(ChatCommand):
     name = "help"
-    aliases = ["h", "?"]
+    aliases = ("h", "?")
     description = "List available commands"
 
-    async def execute(self, args, *, context, orchestrator):
+    async def execute(self, args: list[str], *, context: Any, orchestrator: Any) -> CommandResult:
         registry = orchestrator.command_registry
         lines = ["Available commands:"]
         for cmd in registry.list_commands():
@@ -181,10 +182,10 @@ class HelpCommand(ChatCommand):
 
 class ClearCommand(ChatCommand):
     name = "clear"
-    aliases = ["c"]
+    aliases = ("c",)
     description = "Clear the current session's conversation history"
 
-    async def execute(self, args, *, context, orchestrator):
+    async def execute(self, args: list[str], *, context: Any, orchestrator: Any) -> CommandResult:
         await _call_first_available(
             orchestrator.context_manager,
             ["clear_session", "clear_conversation", "delete_session"],
@@ -192,19 +193,18 @@ class ClearCommand(ChatCommand):
             session_id=context.session_id,
         )
         return CommandResult(
-            message=f"Conversation history cleared for session "
-                    f"{context.session_id}.",
+            message=f"Conversation history cleared for session {context.session_id}.",
             data={"session_id": context.session_id, "cleared": True},
         )
 
 
 class NewSessionCommand(ChatCommand):
     name = "new"
-    aliases = ["n"]
+    aliases = ("n",)
     description = "Start a new session (optionally with a name)"
     usage = "/new [name]"
 
-    async def execute(self, args, *, context, orchestrator):
+    async def execute(self, args: list[str], *, context: Any, orchestrator: Any) -> CommandResult:
         name = " ".join(args).strip() or None
 
         # `create_context` with `session_id=None` allocates a new session.
@@ -230,10 +230,10 @@ class NewSessionCommand(ChatCommand):
 
 class ExitCommand(ChatCommand):
     name = "exit"
-    aliases = ["quit", "q", "end"]
+    aliases = ("quit", "q", "end")
     description = "End the current session"
 
-    async def execute(self, args, *, context, orchestrator):
+    async def execute(self, args: list[str], *, context: Any, orchestrator: Any) -> CommandResult:
         await _call_first_available(
             orchestrator.context_manager,
             ["end_session", "close_session"],
@@ -250,7 +250,7 @@ class StatusCommand(ChatCommand):
     name = "status"
     description = "Show info about the current session"
 
-    async def execute(self, args, *, context, orchestrator):
+    async def execute(self, args: list[str], *, context: Any, orchestrator: Any) -> CommandResult:
         info = await _call_first_available(
             orchestrator.context_manager,
             ["get_session_info", "get_session", "session_info"],
@@ -274,10 +274,10 @@ class StatusCommand(ChatCommand):
 
 class SessionsCommand(ChatCommand):
     name = "sessions"
-    aliases = ["ls"]
+    aliases = ("ls",)
     description = "List your sessions"
 
-    async def execute(self, args, *, context, orchestrator):
+    async def execute(self, args: list[str], *, context: Any, orchestrator: Any) -> CommandResult:
         sessions = await _call_first_available(
             orchestrator.context_manager,
             ["list_sessions", "get_sessions"],
@@ -301,16 +301,14 @@ class SessionsCommand(ChatCommand):
 
         return CommandResult(
             message="\n".join(lines),
-            data={"sessions": [
-                dict(s) if isinstance(s, dict) else {"session_id": str(s)}
-                for s in sessions
-            ]},
+            data={"sessions": [dict(s) if isinstance(s, dict) else {"session_id": str(s)} for s in sessions]},
         )
 
 
 # ---------------------------------------------------------------------------
 # Default registry
 # ---------------------------------------------------------------------------
+
 
 def default_command_registry() -> CommandRegistry:
     reg = CommandRegistry()

@@ -14,18 +14,18 @@ Contract, per (user_id, session_id, key):
 
 Different users or sessions never collide: both are part of the key.
 """
+
 from __future__ import annotations
 
 import asyncio
 import re
 import time
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from enum import StrEnum
-from typing import Any, AsyncIterator, Generic, Optional, TypeVar
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-
-T = TypeVar("T")
 
 _KEY_RE = re.compile(r"^[A-Za-z0-9._:\-]{1,128}$")
 
@@ -42,10 +42,11 @@ class IdempotencyPolicy(BaseModel):
 
 class IdempotencyKey(BaseModel):
     """Scoped key. Validated so a header can't smuggle odd strings into logs/ids."""
+
     model_config = ConfigDict(frozen=True)
 
     user_id: str
-    session_id: str = ""        # "" when the client didn't pin a session
+    session_id: str = ""  # "" when the client didn't pin a session
     key: str
 
     @field_validator("key")
@@ -56,34 +57,35 @@ class IdempotencyKey(BaseModel):
         return v
 
     @classmethod
-    def from_header(cls, value: Optional[str], *, user_id: str, session_id: Optional[str]) -> Optional["IdempotencyKey"]:
+    def from_header(cls, value: str | None, *, user_id: str, session_id: str | None) -> IdempotencyKey | None:
         value = (value or "").strip()
         return cls(user_id=user_id, session_id=session_id or "", key=value) if value else None
 
 
 class Role(StrEnum):
     OWNER = "owner"
-    JOINER = "joiner"      # waited for an in-flight owner
-    REPLAY = "replay"      # served from the completed-result cache
+    JOINER = "joiner"  # waited for an in-flight owner
+    REPLAY = "replay"  # served from the completed-result cache
 
 
 class _Entry(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
-    future: asyncio.Future
-    expires_at: Optional[float] = None      # None while in flight
+    future: asyncio.Future[Any]
+    expires_at: float | None = None  # None while in flight
     created_at: float = Field(default_factory=time.monotonic)
 
 
-class Guard(BaseModel, Generic[T]):
+class Guard[T](BaseModel):
     """What ``IdempotencyRegistry.guard`` yields."""
+
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     role: Role
-    replay: Optional[Any] = None            # set for JOINER / REPLAY
-    _owner_entry: Optional[_Entry] = None
-    _registry: Optional[Any] = None
-    _key: Optional[IdempotencyKey] = None
+    replay: Any | None = None  # set for JOINER / REPLAY
+    _owner_entry: _Entry | None = None
+    _registry: Any | None = None
+    _key: IdempotencyKey | None = None
     _finished: bool = False
 
     @property
@@ -93,23 +95,23 @@ class Guard(BaseModel, Generic[T]):
     def set_result(self, value: T, *, success: bool = True) -> None:
         """Owner only: publish the outcome to joiners and the cache."""
         if self.role != Role.OWNER or self._finished or self._registry is None:
-            return          # replay, already published, or the no-key no-op guard
+            return  # replay, already published, or the no-key no-op guard
         self._finished = True
         self._registry._complete(self._key, self._owner_entry, value, success)
 
 
-class IdempotencyRegistry(Generic[T]):
+class IdempotencyRegistry[T]:
     """In-process registry. (Single-process only; swap the storage for Redis to share
     across workers — the guard() contract stays the same.)"""
 
-    def __init__(self, policy: Optional[IdempotencyPolicy] = None) -> None:
+    def __init__(self, policy: IdempotencyPolicy | None = None) -> None:
         self.policy = policy or IdempotencyPolicy()
         self._entries: dict[IdempotencyKey, _Entry] = {}
 
     # ---- public ----------------------------------------------------------
 
     @asynccontextmanager
-    async def guard(self, key: Optional[IdempotencyKey]) -> AsyncIterator[Guard[T]]:
+    async def guard(self, key: IdempotencyKey | None) -> AsyncIterator[Guard[T]]:
         """``async with registry.guard(key) as g: if g.is_replay: return g.replay; ...``
 
         ``key=None`` (no header) is a no-op owner guard: behaviour is unchanged.
@@ -135,11 +137,11 @@ class IdempotencyRegistry(Generic[T]):
         guard._owner_entry, guard._registry, guard._key = entry, self, key
         try:
             yield guard
-        except BaseException as exc:          # includes CancelledError (client disconnect)
+        except BaseException as exc:  # includes CancelledError (client disconnect)
             self._abort(key, entry, exc)
             raise
         else:
-            if not guard._finished:           # owner never published: don't leave joiners hanging
+            if not guard._finished:  # owner never published: don't leave joiners hanging
                 self._abort(key, entry, IdempotentRunAborted("run finished without a result"))
 
     # ---- internals -------------------------------------------------------
@@ -155,7 +157,7 @@ class IdempotencyRegistry(Generic[T]):
             del self._entries[key]
         if not entry.future.done():
             entry.future.set_exception(IdempotentRunAborted(str(cause) or type(cause).__name__))
-            entry.future.exception()          # mark retrieved: no "never retrieved" warning if nobody joined
+            entry.future.exception()  # mark retrieved: no "never retrieved" warning if nobody joined
 
     def _purge(self) -> None:
         now = time.monotonic()

@@ -8,6 +8,7 @@
   ``pai.security.authorization.service`` (kept out of here to avoid heavy
   imports / cycles).
 """
+
 from .decision import AuthorizationDecision, DecisionEffect
 from .enforcement import AuthorizationDenied, enforce
 from .request import AuthorizationRequest

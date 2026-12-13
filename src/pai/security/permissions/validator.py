@@ -1,11 +1,18 @@
+"""Checks that a requested permission is a declared one for the requested action."""
+
+from .declaration import PermissionDeclaration
+from .registry import PermissionRegistry
+
+
 class PermissionValidationError(ValueError):
     pass
 
+
 class PermissionValidator:
-    def __init__(self, registry):
+    def __init__(self, registry: PermissionRegistry) -> None:
         self.registry = registry
 
-    def validate(self, permission_name: str, plugin_id: str | None, action: str):
+    def validate(self, permission_name: str, plugin_id: str | None, action: str) -> PermissionDeclaration:
         if not permission_name:
             raise PermissionValidationError("Permission name is required")
         declaration = self.registry.get(permission_name)

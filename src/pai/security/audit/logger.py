@@ -1,9 +1,13 @@
-from datetime import datetime, timezone
-from typing import Any, Mapping
-from uuid import uuid4
+"""Security audit logger: builds audit events and hands them to a repository, the log and listeners."""
+
 import uuid
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from loguru import logger
+
 from .models import AuditEvent, AuditEventType
-from loguru  import logger
+
 
 class AuditLogger:
     """
@@ -18,15 +22,12 @@ class AuditLogger:
         - SIEM
     """
 
-
-    def __init__(
-        self,repository, logger_instance=None
-    ) -> None:
+    def __init__(self, repository: Any, logger_instance: Any = None) -> None:
         self._logger = logger_instance or logger
-        self._listeners: list = []
+        self._listeners: list[Callable[[AuditEvent], Any]] = []
         self.repository = repository
 
-    def add_listener(self, fn) -> None:
+    def add_listener(self, fn: Callable[[AuditEvent], Any]) -> None:
         """``fn(event)`` is called for every recorded event (e.g. the admin Events tab). It must not raise or block;
         an exception in a listener is swallowed so auditing never fails because of it."""
         self._listeners.append(fn)
@@ -70,8 +71,7 @@ class AuditLogger:
             self.repository.append(event)
 
         self._logger.info(
-            "AUDIT event=%s user=%s plugin=%s capability=%s "
-            "decision=%s device=%s reason=%s",
+            "AUDIT event=%s user=%s plugin=%s capability=%s decision=%s device=%s reason=%s",
             event.event_type.value,
             event.user_id,
             event.plugin_id,
@@ -83,12 +83,12 @@ class AuditLogger:
         for fn in list(self._listeners):
             try:
                 fn(event)
-            except Exception:                      # a listener must never break auditing
+            except Exception:  # noqa: BLE001 - a listener must never break auditing
                 logger.debug("audit listener failed", exc_info=True)
 
         return event
 
-    def log(self, request, decision) -> AuditEvent:
+    def log(self, request: Any, decision: Any) -> AuditEvent:
         """Record the outcome of an AuthorizationRequest (new authorization stack)."""
         event = AuditEvent(
             event_id=str(uuid.uuid4()),
@@ -114,7 +114,11 @@ class AuditLogger:
             self.repository.append(event)
         self._logger.info(
             "AUDIT authz request={} subject={} permission={} effect={} reason={}",
-            event.request_id, event.subject, event.permission, event.effect, event.reason,
+            event.request_id,
+            event.subject,
+            event.permission,
+            event.effect,
+            event.reason,
         )
         return event
 
@@ -134,8 +138,16 @@ class AuditLogger:
         """Record a consent decision (grant / revoke / auto-approval / once). ``metadata`` carries
         scope, binding and grant id — never raw parameter values."""
         return self.record(
-            event_type, user_id=user_id, plugin_id=plugin_id, capability=capability,
-            allowed=allowed, reason=reason, device_id=device_id, task_id=task_id, metadata=metadata)
+            event_type,
+            user_id=user_id,
+            plugin_id=plugin_id,
+            capability=capability,
+            allowed=allowed,
+            reason=reason,
+            device_id=device_id,
+            task_id=task_id,
+            metadata=metadata,
+        )
 
     def authorization(
         self,

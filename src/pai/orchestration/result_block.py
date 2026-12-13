@@ -6,10 +6,11 @@ a place: the long text fields (abstracts, page text, file contents) are shortene
 fits; only when even short fields do not fit are trailing list items dropped (and counted, so the reply can say so).
 Plain Python, no I/O; the text is still untrusted data and goes through ``PromptGuard`` afterwards like before.
 """
+
 from __future__ import annotations
 
 import json
-from typing import Any, Optional
+from typing import Any
 
 # Longest string kept per field, tried from generous to tiny.
 STRING_LADDER = (1500, 600, 300, 160, 100, 60, 40)
@@ -17,7 +18,7 @@ STRING_LADDER = (1500, 600, 300, 160, 100, 60, 40)
 LIST_LADDER = (50, 20, 10, 5, 3, 2, 1)
 
 
-def _shrink(value: Any, max_str: int, max_list: Optional[int]) -> Any:
+def _shrink(value: Any, max_str: int, max_list: int | None) -> Any:
     if isinstance(value, str):
         return value if len(value) <= max_str else value[:max_str].rstrip() + "…"
     if isinstance(value, dict):
@@ -46,8 +47,8 @@ def fit_json(value: Any, max_chars: int) -> str:
     for max_list in (None, *LIST_LADDER):
         for max_str in STRING_LADDER:
             if max_list is not None and max_str != STRING_LADDER[-1]:
-                continue                      # dropping items is tried only with the shortest strings
+                continue  # dropping items is tried only with the shortest strings
             text = _dump(_shrink(value, max_str, max_list))
             if len(text) <= max_chars:
                 return text
-    return text[:max_chars]                   # last resort: an oversized single record
+    return text[:max_chars]  # last resort: an oversized single record

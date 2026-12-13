@@ -1,19 +1,30 @@
-from dataclasses import dataclass
+"""Picks the scope check for a permission (filesystem, network, device, generic) and runs it."""
 
-@dataclass
-class ScopeResult:
-    allowed: bool
-    reason: str
-    effective_scope: dict
+from __future__ import annotations
 
-from .filesystem import FilesystemScope
-from .network import NetworkScope
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
 from .device import DeviceScope
+from .filesystem import FilesystemScope
 from .generic import GenericScope
+from .models import ScopeResult
+from .network import NetworkScope
+
+if TYPE_CHECKING:
+    from pai.security.authorization.request import AuthorizationRequest
+    from pai.security.permissions.declaration import PermissionDeclaration
+
+__all__ = ["ScopeEvaluator", "ScopeResult"]
+
 
 class ScopeEvaluator:
-    def evaluate(self, request, permission):
+    def evaluate(self, request: AuthorizationRequest, permission: PermissionDeclaration) -> ScopeResult:
         kind = permission.scopes[0] if permission.scopes else "generic"
-        evaluators = {"filesystem": FilesystemScope, "network": NetworkScope, "device": DeviceScope}
-        evaluator = evaluators.get(kind, GenericScope)
-        return evaluator.evaluate(request, permission)
+        evaluators: dict[str, Callable[[AuthorizationRequest, PermissionDeclaration], ScopeResult]] = {
+            "filesystem": FilesystemScope.evaluate,
+            "network": NetworkScope.evaluate,
+            "device": DeviceScope.evaluate,
+        }
+        evaluator = evaluators.get(kind, GenericScope.evaluate)
+        return evaluator(request, permission)

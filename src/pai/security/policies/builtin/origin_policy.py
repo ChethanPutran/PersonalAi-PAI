@@ -1,6 +1,9 @@
-from pai.common.enums.permission import Origin
+"""Policy that asks for approval for sensitive actions not started directly by a user."""
 
-from ..models import Policy, PolicyResult, PolicyEffect
+from pai.common.enums.permission import Origin
+from pai.security.authorization.context import AuthorizationContext
+
+from ..models import Policy, PolicyEffect, PolicyResult
 
 SENSITIVE_ACTIONS = {"write", "create", "update", "delete", "execute", "control", "share", "manage"}
 
@@ -12,15 +15,16 @@ class OriginPolicy(Policy):
     plugin-initiated) needs explicit approval; ``user_direct`` is unaffected.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__("origin-policy", priority=25, evaluator=self.evaluate)
 
     @staticmethod
-    def evaluate(ctx):
+    def evaluate(ctx: AuthorizationContext) -> PolicyResult:
         req = ctx.request
         if req.origin != Origin.USER_DIRECT and req.action.value in SENSITIVE_ACTIONS:
             return PolicyResult(
-                "origin-policy", PolicyEffect.APPROVAL_REQUIRED,
+                "origin-policy",
+                PolicyEffect.APPROVAL_REQUIRED,
                 f"'{req.action.value}' initiated by {req.origin.value} needs approval",
                 ["human_approval"],
             )

@@ -10,18 +10,18 @@ Policy ``orchestrator.busy_session_policy``:
 No I/O here: plain state the orchestrator drives. All decisions happen without an ``await`` between reading and
 registering, so two messages cannot both believe they are first.
 """
+
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Dict, Optional, Tuple
+from enum import StrEnum
 
 MAX_MERGED_GOAL_CHARS = 4000
 
 
-class Phase(str, Enum):
-    WAITING = "waiting"      # queued behind a run that is acting
+class Phase(StrEnum):
+    WAITING = "waiting"  # queued behind a run that is acting
     PLANNING = "planning"
     ACTING = "acting"
 
@@ -31,10 +31,10 @@ class Phase(str, Enum):
 
 @dataclass(eq=False)
 class ActiveRun:
-    key: Tuple[str, str]
+    key: tuple[str, str]
     goal: str
     phase: Phase = Phase.PLANNING
-    behind: Optional["ActiveRun"] = None                 # the acting run this one waits for
+    behind: ActiveRun | None = None  # the acting run this one waits for
     superseded: asyncio.Event = field(default_factory=asyncio.Event)
     finished: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -51,9 +51,9 @@ def merge_goals(earlier: str, later: str) -> str:
 
 class SessionRuns:
     def __init__(self) -> None:
-        self._active: Dict[Tuple[str, str], ActiveRun] = {}
+        self._active: dict[tuple[str, str], ActiveRun] = {}
 
-    def enter(self, user_id: str, session_id: Optional[str], goal: str) -> Tuple[ActiveRun, str]:
+    def enter(self, user_id: str, session_id: str | None, goal: str) -> tuple[ActiveRun, str]:
         """Register a new run; returns it and the goal to plan (merged when it amends a run still being planned)."""
         key = (user_id, session_id or "")
         prev = self._active.get(key)
@@ -64,7 +64,7 @@ class SessionRuns:
                 prev.superseded.set()
                 planned_goal = merge_goals(prev.goal, goal)
                 run.goal = planned_goal
-                run.behind = prev.behind                  # still behind the same acting run, if it was queued
+                run.behind = prev.behind  # still behind the same acting run, if it was queued
             else:
                 run.behind = prev
             if run.behind is not None:

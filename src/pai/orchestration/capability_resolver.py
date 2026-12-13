@@ -1,8 +1,9 @@
 """Capability resolution — task → plugin + viable targets."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any
 
 from loguru import logger
 
@@ -26,26 +27,20 @@ class CapabilityResolution:
     provider: Any = None
 
 
-
 class CapabilityResolver(Lifecycle):
-
     def __init__(
         self,
         plugin_manager: PluginManager,
         capability_router: CapabilityRouter,
-    ):
+    ) -> None:
         self.plugin_manager = plugin_manager
         self.capability_router = capability_router
 
     def is_initialized(self) -> bool:
-        return (
-            self.plugin_manager.is_initialized()
-            and self.capability_router.is_initialized()
-        )
+        return self.plugin_manager.is_initialized() and self.capability_router.is_initialized()
 
     async def shutdown(self) -> None:
         logger.info("CapabilityResolver shutdown complete")
-
 
     async def initialize(self) -> None:
         if not self.plugin_manager.is_initialized():
@@ -57,9 +52,9 @@ class CapabilityResolver(Lifecycle):
             len(self.plugin_manager.get_catalog()),
         )
 
-    async def get_status(self, *, user_id: Optional[str] = None) -> Dict[str, Any]:
+    async def get_status(self, *, user_id: str | None = None) -> dict[str, Any]:
         return {
-            "plugin_manager": self.plugin_manager.get_status(user_id=user_id) ,
+            "plugin_manager": self.plugin_manager.get_status(user_id=user_id),
             "capability_router": self.capability_router.get_status(user_id=user_id),
         }
 
@@ -71,9 +66,7 @@ class CapabilityResolver(Lifecycle):
     ) -> CapabilityResolution:
         tracer = get_tracer()
 
-        task_dict = (
-            task.to_dict() if hasattr(task, "to_dict") else dict(task)
-        )
+        task_dict = task.to_dict() if hasattr(task, "to_dict") else dict(task)
         task_id = task_dict.get("id")
         capability = task_dict.get("capability") or task_dict.get("type")
 
@@ -83,7 +76,6 @@ class CapabilityResolver(Lifecycle):
             capability=capability,
             user_id=user_id,
         ) as span:
-
             if not capability:
                 span.set_error("missing_capability")
                 raise RuntimeError("Task does not specify a capability")
@@ -95,42 +87,40 @@ class CapabilityResolver(Lifecycle):
                     preferred_device_id=task_dict.get("preferred_device"),
                 )
             except CapabilityNotAvailable as exc:
-                span.set_error(
-                    f"unavailable: {exc.error.detail.get('stage')}"
-                )
+                span.set_error(f"unavailable: {exc.error.detail.get('stage')}")
                 span.set_attribute("reason", exc.error.reason)
                 logger.warning(
                     "Resolver: capability={} unavailable for user={}: {}",
-                    capability, user_id, exc.error.reason,
+                    capability,
+                    user_id,
+                    exc.error.reason,
                 )
                 raise
 
             if not targets:
                 # Defensive — router should already raise
                 span.set_error("no_targets")
-                raise RuntimeError(
-                    f"Capability '{capability}' resolved to no targets"
-                )
+                raise RuntimeError(f"Capability '{capability}' resolved to no targets")
 
             primary = targets[0]
             span.set_attribute("plugin_id", primary.plugin_id)
             span.set_attribute("target_count", len(targets))
             span.set_attribute(
                 "chosen",
-                {"device_id": primary.device_id,
-                 "executor_id": primary.executor_id},
+                {"device_id": primary.device_id, "executor_id": primary.executor_id},
             )
 
             logger.debug(
                 "Resolver: {} → plugin={} ({} targets, chosen={})",
-                capability, primary.plugin_id, len(targets),
+                capability,
+                primary.plugin_id,
+                len(targets),
                 primary.device_id,
             )
 
             return CapabilityResolution(
                 capability=capability,
                 plugin_id=primary.plugin_id,
-                plugin_manifest=self.plugin_manager.get_manifest(
-                    primary.plugin_id, primary.plugin_version),
+                plugin_manifest=self.plugin_manager.get_manifest(primary.plugin_id, primary.plugin_version),
                 targets=targets,
             )

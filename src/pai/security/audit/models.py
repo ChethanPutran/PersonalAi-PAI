@@ -1,9 +1,13 @@
+"""Audit event model and event types."""
+
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from enum import Enum, StrEnum
-from typing import Any, Mapping
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
 
 from pai.memory.models import utc_now
+
 
 class AuditEventType(StrEnum):
     """Security-relevant audit event types."""
@@ -20,17 +24,19 @@ class AuditEventType(StrEnum):
     DEVICE_RESOURCE_REPORTING_CHANGED = "device_resource_reporting_changed"
     WATCH_FAILURE_CONTEXT_CHANGED = "watch_failure_context_changed"
     DEVICE_TERMINAL_CHANGED = "device_terminal_changed"
-    MANAGED_SERVER_CHANGED = "managed_server_changed"    # a cloud server was created, started, stopped, changed or removed
-    TERMINAL_OPENED = "terminal_opened"                  # a live terminal was opened (who, which device; never what was typed)
+    MANAGED_SERVER_CHANGED = (
+        "managed_server_changed"  # a cloud server was created, started, stopped, changed or removed
+    )
+    TERMINAL_OPENED = "terminal_opened"  # a live terminal was opened (who, which device; never what was typed)
     TERMINAL_CLOSED = "terminal_closed"
     TERMINAL_DENIED = "terminal_denied"
-    CHANNEL_OPENED = "channel_opened"                    # a live channel was started (who, which device and path; never content)
+    CHANNEL_OPENED = "channel_opened"  # a live channel was started (who, which device and path; never content)
     CHANNEL_CLOSED = "channel_closed"
     CHANNEL_DENIED = "channel_denied"
-    USAGE_LIMIT_CHANGED = "usage_limit_changed"          # an admin set or cleared an account's monthly LLM limit
+    USAGE_LIMIT_CHANGED = "usage_limit_changed"  # an admin set or cleared an account's monthly LLM limit
     REMOTE_INSTALL_REQUESTED = "remote_install_requested"
     REMOTE_INSTALL_DENIED = "remote_install_denied"
-    PLAN_AUTO_RESUMED = "plan_auto_resumed"              # the server resumed an interrupted plan by itself after a restart
+    PLAN_AUTO_RESUMED = "plan_auto_resumed"  # the server resumed an interrupted plan by itself after a restart
 
     AUTHENTICATION_SUCCESS = "authentication_success"
     AUTHENTICATION_FAILURE = "authentication_failure"
@@ -48,7 +54,6 @@ class AuditEventType(StrEnum):
     PLUGIN_TRUST_CHANGED = "plugin_trust_changed"
     PLUGIN_EXECUTION_BLOCKED = "plugin_execution_blocked"
 
-
     SCHEDULE_RUN = "schedule_run"
     SCHEDULE_SKIPPED = "schedule_skipped"
     SCHEDULE_DENIED = "schedule_denied"
@@ -56,7 +61,7 @@ class AuditEventType(StrEnum):
     SCHEDULE_CONSENT_GRANTED = "schedule_consent_granted"
     SCHEDULE_CONSENT_REVOKED = "schedule_consent_revoked"
 
-    CONSENT_GRANTED = "consent_granted"            # a session/always grant was created
+    CONSENT_GRANTED = "consent_granted"  # a session/always grant was created
     CONSENT_REVOKED = "consent_revoked"
     CONSENT_AUTO_APPROVED = "consent_auto_approved"  # a run proceeded without a prompt (grant / admin)
     CONSENT_APPROVED_ONCE = "consent_approved_once"
@@ -68,21 +73,23 @@ class AuditEventType(StrEnum):
     UPDATE_INSTALLED = "update_installed"
     UPDATE_FAILED = "update_failed"
     UPDATE_ROLLED_BACK = "update_rolled_back"
-    UPDATE_REQUESTED = "update_requested"        # an admin asked for a check / install / rollback
+    UPDATE_REQUESTED = "update_requested"  # an admin asked for a check / install / rollback
+
 
 @dataclass(frozen=True)
 class AuditEvent:
     """A single security audit event."""
+
     event_id: str
     event_type: AuditEventType
-    subject: str
-    action: str
-    permission: str
-    resource: str
+    subject: str | None
+    action: str | None
+    permission: str | None
+    resource: str | None
     request_id: str
-    effect: str
-    reason: str
-    risk_level: str
+    effect: str | bool | None
+    reason: str | None
+    risk_level: str | None
     policies: list[str]
     user_id: str | None
     plugin_id: str | None

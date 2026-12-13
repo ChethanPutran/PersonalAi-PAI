@@ -1,8 +1,9 @@
 """Typed results and event payloads for DAG execution (no raw dicts)."""
+
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import List, Literal, Optional, Union
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -16,56 +17,62 @@ class DagStatus(StrEnum):
 
 class SkippedTask(BaseModel):
     """A task that never ran because a dependency failed (or was unknown)."""
-    task_id: str                       # spec id
+
+    task_id: str  # spec id
     status: Literal["skipped"] = "skipped"
     error: str
-    capability: Optional[str] = None   # what the skipped step was going to do (for the reply and traces)
+    capability: str | None = None  # what the skipped step was going to do (for the reply and traces)
 
 
 class DagResult(BaseModel):
     """Outcome of DAGScheduler.execute. ids are *spec* ids (what depends_on uses)."""
+
     status: DagStatus
-    results: List[Union[TaskResult, SkippedTask]] = Field(default_factory=list)
-    completed: List[str] = Field(default_factory=list)
-    failed: List[str] = Field(default_factory=list)
-    skipped: List[str] = Field(default_factory=list)
-    reused: List[str] = Field(default_factory=list)   # spec ids taken from `prior_outputs` instead of being run (also in `completed`)
+    results: list[TaskResult | SkippedTask] = Field(default_factory=list)
+    completed: list[str] = Field(default_factory=list)
+    failed: list[str] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list)
+    reused: list[str] = Field(
+        default_factory=list
+    )  # spec ids taken from `prior_outputs` instead of being run (also in `completed`)
 
 
 class CancelOutcome(StrEnum):
-    CANCELLED_RUNNING = "cancelled_running"      # was executing; the task was killed
-    CANCELLED_PENDING = "cancelled_pending"      # hadn't started; it (and its dependents) won't run
+    CANCELLED_RUNNING = "cancelled_running"  # was executing; the task was killed
+    CANCELLED_PENDING = "cancelled_pending"  # hadn't started; it (and its dependents) won't run
     ALREADY_FINISHED = "already_finished"
     NOT_FOUND = "not_found"
-    NOT_CANCELLABLE = "not_cancellable"          # the capability can't be cancelled once started
+    NOT_CANCELLABLE = "not_cancellable"  # the capability can't be cancelled once started
 
 
 # ---- event payloads ------------------------------------------------------
 
+
 class DagEvent(BaseModel):
     """Common routing fields; `session_id` lets the status stream filter per user session."""
+
     model_config = ConfigDict(frozen=True)
     request_id: str
     user_id: str
-    session_id: Optional[str] = None
+    session_id: str | None = None
 
 
 class DagStartedEvent(DagEvent):
     task_count: int
     max_concurrency: int
-    task_ids: List[str]
+    task_ids: list[str]
 
 
 class DagTaskStartedEvent(DagEvent):
     task_id: str
-    capability: Optional[str] = None
+    capability: str | None = None
 
 
 class DagTaskFinishedEvent(DagEvent):
     task_id: str
-    capability: Optional[str] = None
+    capability: str | None = None
     status: Literal["completed", "failed", "skipped", "submitted"]
-    error: Optional[str] = None
+    error: str | None = None
     completed: int = 0
     failed: int = 0
     skipped: int = 0
@@ -82,49 +89,49 @@ class DagFinishedEvent(DagEvent):
 
 class DagFailedEvent(DagEvent):
     """Emitted when the DAG is rejected before running (e.g. a cycle)."""
+
     error: str
 
 
 # ---- live view of a run (admin DAG view) ---------------------------------
 
 from datetime import datetime  # noqa: E402
-from typing import Optional as _Opt  # noqa: E402
 
 
 class NodeStatus(StrEnum):
-    PENDING = "pending"        # waiting for its dependencies
+    PENDING = "pending"  # waiting for its dependencies
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
-    SKIPPED = "skipped"        # a dependency failed / was cancelled
-    CANCELLED = "cancelled"    # killed by a user / admin
+    SKIPPED = "skipped"  # a dependency failed / was cancelled
+    CANCELLED = "cancelled"  # killed by a user / admin
 
 
 class DagRunStatus(StrEnum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
-    CANCELLED = "cancelled"    # the whole run was killed
+    CANCELLED = "cancelled"  # the whole run was killed
 
 
 class DagNodeSnapshot(BaseModel):
     spec_id: str
-    capability: _Opt[str] = None
+    capability: str | None = None
     task_type: str = "one_shot"
     status: NodeStatus = NodeStatus.PENDING
-    runtime_task_id: _Opt[str] = None      # the TaskManager task backing this node (once it exists)
-    recovered: bool = False                # live view only: the task was re-queued after a server restart
-    paused: bool = False                   # live view only: the backing task is paused by a user (status stays `running`)
-    depends_on: List[str] = Field(default_factory=list)
-    started_at: _Opt[datetime] = None
-    finished_at: _Opt[datetime] = None
-    duration_ms: _Opt[float] = None
-    error: _Opt[str] = None
+    runtime_task_id: str | None = None  # the TaskManager task backing this node (once it exists)
+    recovered: bool = False  # live view only: the task was re-queued after a server restart
+    paused: bool = False  # live view only: the backing task is paused by a user (status stays `running`)
+    depends_on: list[str] = Field(default_factory=list)
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    duration_ms: float | None = None
+    error: str | None = None
 
 
 class DagEdge(BaseModel):
-    source: str                # dependency
-    target: str                # dependent
+    source: str  # dependency
+    target: str  # dependent
 
 
 class DagCounts(BaseModel):
@@ -138,18 +145,19 @@ class DagCounts(BaseModel):
 
 class DagSnapshot(BaseModel):
     """Point-in-time picture of one DAG run (live or finished)."""
+
     request_id: str
     user_id: str
-    session_id: _Opt[str] = None
+    session_id: str | None = None
     status: DagRunStatus = DagRunStatus.RUNNING
     started_at: datetime
-    finished_at: _Opt[datetime] = None
-    duration_ms: _Opt[float] = None
-    nodes: List[DagNodeSnapshot] = Field(default_factory=list)
-    edges: List[DagEdge] = Field(default_factory=list)
+    finished_at: datetime | None = None
+    duration_ms: float | None = None
+    nodes: list[DagNodeSnapshot] = Field(default_factory=list)
+    edges: list[DagEdge] = Field(default_factory=list)
     counts: DagCounts = Field(default_factory=DagCounts)
-    interrupted: bool = False              # the server stopped while this run was live (its tasks may be re-queued on start)
-    recovered: bool = False                # some of its tasks are being re-run after a restart; the graph itself cannot continue
+    interrupted: bool = False  # the server stopped while this run was live (its tasks may be re-queued on start)
+    recovered: bool = False  # some of its tasks are being re-run after a restart; the graph itself cannot continue
 
 
 class KillRunResult(BaseModel):

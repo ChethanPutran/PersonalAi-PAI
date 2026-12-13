@@ -14,13 +14,14 @@ How (cheapest check first, always failing toward the planner, which can do every
 A wrong CHAT is the costly mistake (the user asks for something and just gets a chat answer), so the
 rules and the classifier prompt lean heavily toward ACT.
 """
+
 from __future__ import annotations
 
 import asyncio
 import re
 import time
 from enum import StrEnum
-from typing import Any, Optional
+from typing import Any
 
 from loguru import logger
 
@@ -28,8 +29,8 @@ from pai.llm.models import LLMMessage, LLMRequest
 
 
 class TurnRoute(StrEnum):
-    CHAT = "chat"      # answer conversationally, no tools, no planner
-    ACT = "act"        # plan and run capabilities (the full pipeline)
+    CHAT = "chat"  # answer conversationally, no tools, no planner
+    ACT = "act"  # plan and run capabilities (the full pipeline)
 
 
 # Words that suggest the user wants something DONE or looked up (devices, files, schedules, the web ...).
@@ -42,7 +43,8 @@ _ACTION = re.compile(
     r"list|show|check|status|battery|wifi|bluetooth|ip address|location|where am i|directions|navigate|weather|"
     r"news|price|stock|score|translate|book|order|buy|pay|file|folder|app|application|clipboard|notification|"
     r"my (?:phone|laptop|computer|desktop|device|devices|files|photos|schedule|reminders|calendar))\b",
-    re.I)
+    re.I,
+)
 
 # Short pleasantries and questions about the assistant itself.
 _SMALL_TALK = re.compile(
@@ -50,7 +52,8 @@ _SMALL_TALK = re.compile(
     r"ok(?:ay)?|cool|great|nice|awesome|perfect|got it|sure|yes|no|yep|nope|lol|haha|bye|goodbye|see you|"
     r"how are you|how'?s it going|how do you do|what'?s up|who are you|what are you|what is your name|"
     r"what can you do|what do you do|tell me about yourself|are you there)\b[\w\s,.!?'’-]{0,48}$",
-    re.I)
+    re.I,
+)
 
 _MAX_RULE_CHARS = 70
 
@@ -71,7 +74,7 @@ Answer:"""
 _CLASSIFIER_MAX_TOKENS = 24
 
 
-def rule_route(goal: str) -> Optional[TurnRoute]:
+def rule_route(goal: str) -> TurnRoute | None:
     """The no-LLM decision, or None when the rules cannot tell."""
     text = (goal or "").strip()
     if not text:
@@ -86,12 +89,11 @@ def rule_route(goal: str) -> Optional[TurnRoute]:
 class FastRouter:
     """Rules first, then a tiny LLM call; fails toward ACT."""
 
-    def __init__(self, llm: Any, *, enabled: bool = True, timeout_seconds: float = 2.5,
-                 route: str = "chat") -> None:
+    def __init__(self, llm: Any, *, enabled: bool = True, timeout_seconds: float = 2.5, route: str = "chat") -> None:
         self._llm = llm
         self.enabled = enabled
         self._timeout = timeout_seconds
-        self._route = route                    # the fast model route (latency matters more than depth)
+        self._route = route  # the fast model route (latency matters more than depth)
 
     async def decide(self, goal: str) -> tuple[TurnRoute, str]:
         """(route, how): how is "disabled" | "rule" | "llm" | "llm_failed" for the trace."""
@@ -102,10 +104,18 @@ class FastRouter:
             return by_rule, "rule"
         t0 = time.perf_counter()
         try:
-            resp = await asyncio.wait_for(self._llm.generate_request(
-                LLMRequest(messages=[LLMMessage(role="user", content=_CLASSIFY_PROMPT.format(goal=goal[:400]))],
-                           temperature=0.0, max_tokens=_CLASSIFIER_MAX_TOKENS), route=self._route), timeout=self._timeout)
-        except Exception as exc:               # timeout, provider error, ...: the planner can always handle it
+            resp = await asyncio.wait_for(
+                self._llm.generate_request(
+                    LLMRequest(
+                        messages=[LLMMessage(role="user", content=_CLASSIFY_PROMPT.format(goal=goal[:400]))],
+                        temperature=0.0,
+                        max_tokens=_CLASSIFIER_MAX_TOKENS,
+                    ),
+                    route=self._route,
+                ),
+                timeout=self._timeout,
+            )
+        except Exception as exc:  # noqa: BLE001 - timeout, provider error, ...: the planner can always handle it
             logger.debug("fast route classifier failed after {:.0f}ms: {}", (time.perf_counter() - t0) * 1000, exc)
             return TurnRoute.ACT, "llm_failed"
         answer = (getattr(resp, "content", "") or "").strip().upper()

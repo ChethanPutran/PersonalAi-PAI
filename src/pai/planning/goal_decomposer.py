@@ -1,44 +1,42 @@
 """Goal decomposition into declarative task specifications."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
+import re
 import time
-from typing import Any, Dict, List, Optional, Sequence
+from collections import OrderedDict
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any
 
 from loguru import logger
-
-from pai.core.lifecycle import Lifecycle
-from pai.utils.structured import parse_structured
-from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, USER_PROMPT, estimate_tokens, prompt_breakdown
-from pai.llm.models import LLMMessage, LLMRequest
-from pai.llm.context_window import CONTEXT_FULL, ContextFull, PromptTooLarge
-from pai.llm.provider import LLMProvider
-from pai.llm.router import LLMRouter
 from pydantic import BaseModel, Field
 
 from pai.common.enums.task import TaskType
+from pai.core.lifecycle import Lifecycle
+from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, USER_PROMPT, estimate_tokens, prompt_breakdown
+from pai.llm.context_window import CONTEXT_FULL, ContextFull, PromptTooLarge
+from pai.llm.models import LLMMessage, LLMRequest
+from pai.llm.router import LLMRouter
 from pai.memory.manager import MemoryManager, _looks_like_retry
+from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.observability.tracer import get_tracer, set_attribute_once
-from collections import OrderedDict
-
 from pai.orchestration.capability_router import CapabilityRouter
+from pai.planning.artifacts import file_reference_problem
 from pai.planning.capability_select import missing_from, named_in, restrict, select_capabilities, widen
+from pai.planning.device_hint import KINDS, device_named_in
 from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import TaskSpec
-from pai.planning.artifacts import file_reference_problem
-from pai.planning.device_hint import KINDS, device_named_in
 from pai.planning.output_shapes import describe_shape, output_reference_problem
-from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
-import re
-
+from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.prompts.registry import PromptRegistry, PromptTemplate
-from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.prompts.shrink import cuts_summary, planner_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import PromptGuard
 from pai.storage.repositories.chat import ChatRepository
+from pai.utils.structured import parse_structured
 
 # Sentinels used end-to-end. They never get a DB row; the orchestrator handles them.
 #   chat.reply: tell the user something. Needs no answer; the plan is simply finished.
@@ -69,8 +67,11 @@ _CHAT_CAPABILITY_SPEC = {
         "type": "object",
         "properties": {
             "answer": {"type": "string", "description": "What to tell the user (shown as written when raw is false)."},
-            "raw": {"type": "boolean", "default": False,
-                    "description": "true: `answer` is raw material the system turns into the reply; false: it IS the reply."},
+            "raw": {
+                "type": "boolean",
+                "default": False,
+                "description": "true: `answer` is raw material the system turns into the reply; false: it IS the reply.",
+            },
             "tone": {
                 "type": "string",
                 "enum": ["friendly", "brief", "professional"],
@@ -95,8 +96,11 @@ _CHAT_ASK_CAPABILITY_SPEC = {
         "type": "object",
         "properties": {
             "question": {"type": "string", "description": "The one short question to ask the user."},
-            "options": {"type": "array", "items": {"type": "string"},
-                        "description": "Valid answers to offer, when there is a fixed set."},
+            "options": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Valid answers to offer, when there is a fixed set.",
+            },
         },
         "required": ["question"],
     },
@@ -106,23 +110,21 @@ _CHAT_ASK_CAPABILITY_SPEC = {
 }
 
 
-
 class ParameterIssue(BaseModel):
     """One required/enum parameter the planner could not resolve from the user's words."""
 
     task_id: str
     capability: str
     parameter: str
-    reason: str                                   # "missing" | "invalid"
+    reason: str  # "missing" | "invalid"
     value: Any = None
-    options: List[str] = Field(default_factory=list)
+    options: list[str] = Field(default_factory=list)
     description: str = ""
 
     def question(self) -> str:
         label = self.parameter.replace("_", " ")
         if self.options:
-            return (f"Which {label} should I use for {self.capability}? "
-                    f"({' / '.join(self.options)})")
+            return f"Which {label} should I use for {self.capability}? ({' / '.join(self.options)})"
         hint = f" ({self.description})" if self.description else ""
         return f"What {label} should I use for {self.capability}?{hint}"
 
@@ -138,8 +140,7 @@ DESTRUCTIVE_PARAMETERS = {"files.delete": ("path",), "files.move": ("source",)}
 # else is the model making up what the file says: trace 034f5ea2 saved "I have generated a summary" in place of the
 # summary that an earlier request produced. The plan becomes a question instead.
 CONTENT_PARAMETERS = {"files.write": "content", "artifact.create": "content"}
-_COMPOSE_WORDING = re.compile(
-    r"\b(write|compose|draft|generate|create|make|type|put|add|list|note|jot)\b", re.I)
+_COMPOSE_WORDING = re.compile(r"\b(write|compose|draft|generate|create|make|type|put|add|list|note|jot)\b", re.I)
 
 
 class PlanValidationError(ValueError):
@@ -149,13 +150,18 @@ class PlanValidationError(ValueError):
     plan again once with the message as feedback."""
 
 
+_LAST_CAPABILITIES_MAX_SESSIONS = 500
+_SHOWN_CACHE_MAX = 64
+_SHORT_FOLLOWUP_WORDS = 4
+
+
 class DeviceCannotDo(PlanValidationError):
     """The goal names a device that does not offer a capability the plan needs there.
 
     Not fixed by planning again: the model would move the step to another device and the result would land somewhere
     the user did not ask for. The Planner turns it into a question (`chat.ask`) with the alternatives as options."""
 
-    def __init__(self, task_id: str, device: str, capability: str, alternatives: List[str]):
+    def __init__(self, task_id: str, device: str, capability: str, alternatives: list[str]) -> None:
         self.device = device
         self.capability = capability
         self.alternatives = alternatives
@@ -164,10 +170,14 @@ class DeviceCannotDo(PlanValidationError):
 
     def question(self) -> str:
         if self.alternatives:
-            return (f"{self.device} can't do {self.capability} (the plugin that provides it is not installed or enabled "
-                    f"there). Do it on another device instead, or cancel?")
-        return (f"{self.device} can't do {self.capability} and none of your devices offers it (the plugin is not "
-                f"installed or enabled). Enable it and ask again, or cancel?")
+            return (
+                f"{self.device} can't do {self.capability} (the plugin that provides it is not installed or enabled "
+                f"there). Do it on another device instead, or cancel?"
+            )
+        return (
+            f"{self.device} can't do {self.capability} and none of your devices offers it (the plugin is not "
+            f"installed or enabled). Enable it and ask again, or cancel?"
+        )
 
 
 class ClarificationNeeded(ValueError):
@@ -177,20 +187,20 @@ class ClarificationNeeded(ValueError):
     works; `GoalDecomposer.decompose` catches it and turns it into a clarifying chat reply.
     """
 
-    def __init__(self, issues: List[ParameterIssue]):
+    def __init__(self, issues: list[ParameterIssue]) -> None:
         self.issues = issues
-        super().__init__("; ".join(
-            f"{i.capability}: {i.parameter} {i.reason}" for i in issues))
+        super().__init__("; ".join(f"{i.capability}: {i.parameter} {i.reason}" for i in issues))
 
 
 # Output budget for the plan. Reasoning models (e.g. the free OpenRouter ones) spend most of it on
 # hidden reasoning and return null content when it runs out, so this must be generous.
 PLANNER_MAX_TOKENS = 6000
-PLANNER_ROOM_TOKENS = 2000      # tokens a plan needs to be written; a shrink after PromptTooLarge frees this much
+PLANNER_ROOM_TOKENS = 2000  # tokens a plan needs to be written; a shrink after PromptTooLarge frees this much
 
 
 #: TaskSpec.metadata key: the capability's manifest says it asks the user (display only; never read to decide anything).
 MANIFEST_ASKS_KEY = "manifest_asks"
+
 
 class GoalDecomposer(Lifecycle):
     def __init__(
@@ -203,7 +213,7 @@ class GoalDecomposer(Lifecycle):
         prompt_tracker: PromptVersionTracker,
         prompt_guard: PromptGuard,
         max_tokens: int = PLANNER_MAX_TOKENS,
-    ):
+    ) -> None:
         self.max_tokens = max_tokens
         self.llm = llm
         self.capability_router = capability_router
@@ -214,10 +224,10 @@ class GoalDecomposer(Lifecycle):
         self.prompt_guard = prompt_guard
         # Set by the orchestrator from config (orchestration.capability_retrieval); see planning/capability_select.py.
         self.capability_retrieval = False
-        self._shown_cache: Dict[Any, Any] = {}      # (user, session, goal) -> ids shown, for the widened re-plan
+        self._shown_cache: dict[Any, Any] = {}  # (user, session, goal) -> ids shown, for the widened re-plan
         self.capability_retrieval_families = 4
-        self.capability_selector_hybrid = False      # True: keywords first, the model only when they are not confident
-        self.capability_selector: Optional[LLMCapabilitySelector] = None     # set => the model selects (mode "llm")
+        self.capability_selector_hybrid = False  # True: keywords first, the model only when they are not confident
+        self.capability_selector: LLMCapabilitySelector | None = None  # set => the model selects (mode "llm")
         # Set by the orchestrator from config (orchestrator.task_references): the planner may pass one task's
         # output to a later task (planning/references.py). Off: a plan containing a reference is rejected.
         self.task_references = False
@@ -226,7 +236,7 @@ class GoalDecomposer(Lifecycle):
         self.staged_planning = False
         # Capabilities each session's last plan used (bounded, in memory): the planner keeps showing them on a
         # follow-up ("do that again"), whose words say nothing about what to use.
-        self._last_capabilities: "OrderedDict[str, List[str]]" = OrderedDict()
+        self._last_capabilities: OrderedDict[str, list[str]] = OrderedDict()
 
     async def initialize(self) -> None:
         logger.info("GoalDecomposer initialized")
@@ -241,11 +251,7 @@ class GoalDecomposer(Lifecycle):
             used = set(re.findall(r"{{\s*(\w+)", template.source))
             undeclared = used - declared - {"loop"}  # `loop` is Jinja builtin
             if undeclared:
-                raise RuntimeError(
-                    f"{prompt_id}@{current} references undeclared variables: "
-                    f"{sorted(undeclared)}"
-                )
-
+                raise RuntimeError(f"{prompt_id}@{current} references undeclared variables: {sorted(undeclared)}")
 
     async def shutdown(self) -> None:
         logger.info("GoalDecomposer shutdown complete")
@@ -260,11 +266,11 @@ class GoalDecomposer(Lifecycle):
     async def decompose(
         self,
         goal: str,
-        context: Dict[str, Any] | None = None,
+        context: dict[str, Any] | None = None,
         *,
         _show_all: bool = False,
         _extra: Sequence[str] = (),
-    ) -> List[TaskSpec]:
+    ) -> list[TaskSpec]:
         context = context or {}
         tracer = get_tracer()
 
@@ -272,14 +278,11 @@ class GoalDecomposer(Lifecycle):
             "decomposer.decompose",
             goal=goal[:200],
         ) as span:
-
             user_id = context.get("user_id")
             session_id = context.get("session_id")
             if not user_id:
                 span.set_error("missing user_id")
-                raise ValueError(
-                    "GoalDecomposer.decompose() requires context['user_id']"
-                )
+                raise ValueError("GoalDecomposer.decompose() requires context['user_id']")
 
             # 1. Capabilities (unchanged)
             t0 = time.perf_counter()
@@ -291,7 +294,7 @@ class GoalDecomposer(Lifecycle):
                 round((time.perf_counter() - t0) * 1000, 1),
             )
 
-            capabilities: Dict[str, dict] = dict(router_caps)
+            capabilities: dict[str, dict[str, Any]] = dict(router_caps)
             capabilities[CHAT_CAPABILITY_ID] = dict(_CHAT_CAPABILITY_SPEC)
             capabilities[CHAT_ASK_CAPABILITY_ID] = dict(_CHAT_ASK_CAPABILITY_SPEC)
             # Developer filter (admin Plugin Lab, PAI-PLG-014): plan with ONLY these capabilities (chat.* stays). The
@@ -309,7 +312,7 @@ class GoalDecomposer(Lifecycle):
                 capabilities.pop(CONTINUE_CAPABILITY_ID, None)
             devices = await self._online_devices(user_id)
             offline = await self._offline_devices(user_id, {d["id"] for d in devices})
-            offers: Dict[str, set] = {}
+            offers: dict[str, set[Any]] = {}
             for cap_id, entry in router_caps.items():
                 for target in entry.get("targets") or []:
                     if target.get("device_id") not in (None, "self", "server"):
@@ -328,20 +331,23 @@ class GoalDecomposer(Lifecycle):
             if self.chat_repo is not None and session_id:
                 try:
                     msgs = await self.chat_repo.recent_messages(
-                        session_id, user_id=user_id, limit=HISTORY_WINDOW,
+                        session_id,
+                        user_id=user_id,
+                        limit=HISTORY_WINDOW,
                     )
                     if msgs:
                         history_block = "\n".join(
-                            f"{getattr(m, 'role', 'unknown')}: "
-                            f"{str(getattr(m, 'content', '') or '')[:300]}"
+                            f"{getattr(m, 'role', 'unknown')}: {str(getattr(m, 'content', '') or '')[:300]}"
                             for m in msgs
                         )
                         span.set_attribute(
-                            "history_message_count", len(msgs),
+                            "history_message_count",
+                            len(msgs),
                         )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - history is optional; the plan works without it
                     logger.warning(
-                        "GoalDecomposer: failed to fetch history: {}", exc,
+                        "GoalDecomposer: failed to fetch history: {}",
+                        exc,
                     )
 
             # The running summary of the turns older than those (PAI-MEM-008; "" while the feature is off): data, it goes
@@ -380,9 +386,9 @@ class GoalDecomposer(Lifecycle):
                     user_id=user_id,
                     limit=5,
                     session_id=session_id,
-                    exclude_session=False,              # ← always include
+                    exclude_session=False,  # ← always include
                     current_capabilities=set(capabilities.keys()),
-                    include_failed=True,                # ← always include
+                    include_failed=True,  # ← always include
                 )
             memory_block = memory_block[:2000]
 
@@ -390,17 +396,18 @@ class GoalDecomposer(Lifecycle):
             # A replan repeats the same list (trace 6faad075: 1832 bytes): written once, the repeat points back.
             set_attribute_once(span, "capabilities", sorted(capabilities.keys()))
             span.set_attribute(
-                "tool_capability_count", len(router_caps),
+                "tool_capability_count",
+                len(router_caps),
             )
             span.set_attribute("memory_block_len", len(memory_block))
             span.set_attribute("history_block_len", len(history_block))
 
-
             logger.info(
-                "GoalDecomposer: user={} session={}"
-                "{} tool capabilities + chat; available={}",
-                user_id, session_id,
-                len(router_caps), sorted(capabilities.keys()),
+                "GoalDecomposer: user={} session={}{} tool capabilities + chat; available={}",
+                user_id,
+                session_id,
+                len(router_caps),
+                sorted(capabilities.keys()),
             )
 
             is_retry = _looks_like_retry(goal or "")
@@ -409,12 +416,17 @@ class GoalDecomposer(Lifecycle):
             # Capability retrieval: show the planner only what fits the request. Validation below still uses
             # the FULL set, so a plan that names a capability we did not show is detected and re-planned.
             shown = capabilities
-            minimal_shown: Optional[Dict[str, Any]] = None      # a widened re-plan can fall back to this (PAI-MEM-007)
+            minimal_shown: dict[str, Any] | None = None  # a widened re-plan can fall back to this (PAI-MEM-007)
             cache_key = (user_id, session_id, goal)
             previous = self._shown_cache.get(cache_key)
             named = [*_extra, *named_in(context.get("plan_feedback") or (), capabilities)]
-            if self.capability_retrieval and not _show_all and not is_retry and previous is not None \
-                    and (named or context.get("plan_feedback")):
+            if (
+                self.capability_retrieval
+                and not _show_all
+                and not is_retry
+                and previous is not None
+                and (named or context.get("plan_feedback"))
+            ):
                 # A re-plan of the same goal: keep what was shown and add only the families the miss or the
                 # feedback named. No second model call to choose again.
                 shown = widen({c: capabilities[c] for c in previous if c in capabilities}, capabilities, named)
@@ -428,15 +440,25 @@ class GoalDecomposer(Lifecycle):
             elif self.capability_retrieval and not _show_all and not is_retry:
                 select_t0 = time.perf_counter()
                 sticky = list(context.get("last_capabilities") or self._last_capabilities.get(session_id or "", ()))
-                mode = ("hybrid" if self.capability_selector_hybrid else "llm") if self.capability_selector else "keywords"
+                mode = (
+                    ("hybrid" if self.capability_selector_hybrid else "llm") if self.capability_selector else "keywords"
+                )
                 # One span for the whole choice; the model calls (families, tools of a family) are its children.
-                async with tracer.span("capability_selector.select", mode=mode, total=len(capabilities),
-                                       sticky=sticky, goal=(goal or "")[:200]) as sel_span:
+                async with tracer.span(
+                    "capability_selector.select",
+                    mode=mode,
+                    total=len(capabilities),
+                    sticky=sticky,
+                    goal=(goal or "")[:200],
+                ) as sel_span:
                     selection = None
                     by = "keywords"
                     if self.capability_selector is None or self.capability_selector_hybrid:
                         selection = select_capabilities(
-                            goal or "", capabilities, top_families=self.capability_retrieval_families, sticky=sticky,
+                            goal or "",
+                            capabilities,
+                            top_families=self.capability_retrieval_families,
+                            sticky=sticky,
                         )
                         sel_span.set_attribute("keywords_confident", selection.confident)
                         sel_span.set_attribute("keywords_reason", selection.reason)
@@ -444,7 +466,8 @@ class GoalDecomposer(Lifecycle):
                         # keywords could not tell (or are not used): ask the model, which also reads the history
                         by = "llm"
                         selection = await self.capability_selector.select(
-                            goal or "", capabilities, history=history_block, sticky=sticky)
+                            goal or "", capabilities, history=history_block, sticky=sticky
+                        )
                     sel_span.set_attribute("by", by)
                     sel_span.set_attribute("reason", selection.reason)
                     sel_span.set_attribute("confident", selection.confident)
@@ -452,7 +475,7 @@ class GoalDecomposer(Lifecycle):
                 span.set_attribute("retrieval_sticky", sticky)
                 # A short follow-up ("and another one") means what the history says, not what it spells. With the
                 # last plan's capabilities kept, that is covered; without them, show everything.
-                if selection.confident and history_block and not sticky and len(goal.split()) < 4:
+                if selection.confident and history_block and not sticky and len(goal.split()) < _SHORT_FOLLOWUP_WORDS:
                     selection = type(selection)(sorted(capabilities), False, "short_followup")
                 shown = restrict(capabilities, selection)
                 if selection.confident:
@@ -460,38 +483,41 @@ class GoalDecomposer(Lifecycle):
                 span.set_attribute("retrieval", selection.reason)
                 span.set_attribute("retrieval_shown", len(shown))
                 span.set_attribute("retrieval_of", len(capabilities))
-                self._record_retrieval_savings(span, capabilities, shown, by=by,
-                                               select_ms=(time.perf_counter() - select_t0) * 1000)
+                self._record_retrieval_savings(
+                    span, capabilities, shown, by=by, select_ms=(time.perf_counter() - select_t0) * 1000
+                )
             elif self.capability_retrieval:
                 # retry or the re-plan after a miss: the full list is shown, nothing saved (visible in the trace)
-                self._record_retrieval_savings(span, capabilities, capabilities, by="none",
-                                               select_ms=0.0, reason="full_replan" if _show_all else "retry")
+                self._record_retrieval_savings(
+                    span,
+                    capabilities,
+                    capabilities,
+                    by="none",
+                    select_ms=0.0,
+                    reason="full_replan" if _show_all else "retry",
+                )
             if offer_continue and shown is not capabilities and CONTINUE_CAPABILITY_ID in capabilities:
-                shown = {**shown, CONTINUE_CAPABILITY_ID: capabilities[CONTINUE_CAPABILITY_ID]}      # never filtered out
+                shown = {**shown, CONTINUE_CAPABILITY_ID: capabilities[CONTINUE_CAPABILITY_ID]}  # never filtered out
 
-            user_tz = (
-                context.get("timezone")
-                or (context.get("user_preferences") or {}).get("timezone")
-                or "UTC"
-            )
+            user_tz = context.get("timezone") or (context.get("user_preferences") or {}).get("timezone") or "UTC"
             span.set_attribute("user_timezone", user_tz)
 
             inspection = self.prompt_guard.inspect_request(
                 user_text=goal,
                 memory_block=memory_block,
                 history_block=compose_history(summary_text, history_block),
-                tool_results_block=str(context.get("stage_results") or ""),     # staged planning: data, escaped
+                tool_results_block=str(context.get("stage_results") or ""),  # staged planning: data, escaped
                 span=span,
             )
 
-            stage_data = str(context.get("stage_results") or "")       # staged planning: kept for any re-render below
+            stage_data = str(context.get("stage_results") or "")  # staged planning: kept for any re-render below
             # 4. Build prompt
             t0 = time.perf_counter()
 
-            prompt_parts: Dict[str, str] = {}
+            prompt_parts: dict[str, str] = {}
             prompt, template = self._render_prompt(
                 sections=prompt_parts,
-                goal=inspection.user_text,        # boundary tokens escaped, like the two blocks below
+                goal=inspection.user_text,  # boundary tokens escaped, like the two blocks below
                 context=context,
                 capabilities=shown,
                 memory_block=inspection.memory_block,
@@ -513,11 +539,7 @@ class GoalDecomposer(Lifecycle):
 
             # 4b. Track usage (non-blocking, non-fatal)
             await self.prompt_tracker.record(
-                template=template,
-                rendered_text=prompt,
-                user_id=user_id,
-                session_id=session_id,
-                span=span
+                template=template, rendered_text=prompt, user_id=user_id, session_id=session_id, span=span
             )
 
             # 5. LLM call
@@ -525,63 +547,104 @@ class GoalDecomposer(Lifecycle):
                 t0 = time.perf_counter()
                 budget = self.max_tokens
                 try:
-                    llm_response = await self.llm.generate_request(LLMRequest(
-                        messages=[LLMMessage(role="user", content=prompt)],
-                        temperature=0.1,
-                        max_tokens=budget,
-                        breakdown=prompt_tokens_by_part,
-                    ), route="planner")
+                    llm_response = await self.llm.generate_request(
+                        LLMRequest(
+                            messages=[LLMMessage(role="user", content=prompt)],
+                            temperature=0.1,
+                            max_tokens=budget,
+                            breakdown=prompt_tokens_by_part,
+                        ),
+                        route="planner",
+                    )
                 except PromptTooLarge as too_big:
                     # The prompt cannot fit the model's window (PAI-LLM-009): give up the least valuable text in a fixed
                     # order (PAI-MEM-007) and call once more. Still too big after that = the clear error stands.
-                    def _render(st: Dict[str, Any]) -> str:
+                    def _render(st: dict[str, Any]) -> str:
                         insp = self.prompt_guard.inspect_request(
-                            user_text=goal, memory_block=st["memory"],
+                            user_text=goal,
+                            memory_block=st["memory"],
                             history_block=compose_history(st["summary"], st["history"]),
-                            tool_results_block=stage_data, span=span)
+                            tool_results_block=stage_data,
+                            span=span,
+                        )
                         return self._render_prompt(
-                            goal=insp.user_text, context=context, capabilities=st["shown"],
-                            memory_block=insp.memory_block, history_block=insp.history_block, is_retry=is_retry,
-                            user_tz=user_tz, plan_feedback=self._plan_feedback_text(context),
+                            goal=insp.user_text,
+                            context=context,
+                            capabilities=st["shown"],
+                            memory_block=insp.memory_block,
+                            history_block=insp.history_block,
+                            is_retry=is_retry,
+                            user_tz=user_tz,
+                            plan_feedback=self._plan_feedback_text(context),
                             devices_block=self._devices_block(devices, offline),
                             staged_planning=offer_continue,
-                            stage_results=insp.tool_results_block if stage_data else "")[0]
+                            stage_results=insp.tool_results_block if stage_data else "",
+                        )[0]
 
                     scale = min(1.6, max(0.8, too_big.prompt_tokens / max(1, estimate_tokens(prompt))))
-                    room = min(budget, PLANNER_ROOM_TOKENS)      # a plan needs room to be written, not just a few tokens
+                    room = min(budget, PLANNER_ROOM_TOKENS)  # a plan needs room to be written, not just a few tokens
                     need = too_big.over_by + max(0, room - 256)
-                    shrunk = shrink({"shown": shown, "minimal_shown": minimal_shown,
-                                     "history": history_block, "summary": summary_text, "memory": memory_block},
-                                    planner_steps(), _render, need_tokens=need, scale=scale)
+                    shrunk = shrink(
+                        {
+                            "shown": shown,
+                            "minimal_shown": minimal_shown,
+                            "history": history_block,
+                            "summary": summary_text,
+                            "memory": memory_block,
+                        },
+                        planner_steps(),
+                        _render,
+                        need_tokens=need,
+                        scale=scale,
+                    )
                     for k, v in cuts_summary(shrunk).items():
                         span.set_attribute(f"shrink_{k}", v)
-                    logger.warning("Planner prompt too large for the model window; shrank {} -> {} est. tokens ({})",
-                                   shrunk.tokens_before, shrunk.tokens_after, [c.step for c in shrunk.cuts])
+                    logger.warning(
+                        "Planner prompt too large for the model window; shrank {} -> {} est. tokens ({})",
+                        shrunk.tokens_before,
+                        shrunk.tokens_after,
+                        [c.step for c in shrunk.cuts],
+                    )
                     if not shrunk.cuts:
                         raise
                     shown = shrunk.state["shown"]
                     insp = self.prompt_guard.inspect_request(
-                        user_text=goal, memory_block=shrunk.state["memory"],
+                        user_text=goal,
+                        memory_block=shrunk.state["memory"],
                         history_block=compose_history(shrunk.state["summary"], shrunk.state["history"]),
-                        tool_results_block=stage_data, span=span)
+                        tool_results_block=stage_data,
+                        span=span,
+                    )
                     prompt_parts = {}
                     prompt, _tmpl = self._render_prompt(
-                        sections=prompt_parts, goal=insp.user_text, context=context, capabilities=shown,
-                        memory_block=insp.memory_block, history_block=insp.history_block, is_retry=is_retry,
-                        user_tz=user_tz, plan_feedback=self._plan_feedback_text(context),
+                        sections=prompt_parts,
+                        goal=insp.user_text,
+                        context=context,
+                        capabilities=shown,
+                        memory_block=insp.memory_block,
+                        history_block=insp.history_block,
+                        is_retry=is_retry,
+                        user_tz=user_tz,
+                        plan_feedback=self._plan_feedback_text(context),
                         devices_block=self._devices_block(devices, offline),
                         staged_planning=offer_continue,
-                        stage_results=insp.tool_results_block if stage_data else "")
+                        stage_results=insp.tool_results_block if stage_data else "",
+                    )
                     prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
                     span.set_attribute("prompt_length", len(prompt))
-                    llm_response = await self.llm.generate_request(LLMRequest(
-                        messages=[LLMMessage(role="user", content=prompt)],
-                        temperature=0.1,
-                        max_tokens=budget,
-                        breakdown=prompt_tokens_by_part,
-                    ), route="planner")
-                if llm_response.finish_reason == "length" \
-                        and (llm_response.metadata or {}).get("truncation") == CONTEXT_FULL:
+                    llm_response = await self.llm.generate_request(
+                        LLMRequest(
+                            messages=[LLMMessage(role="user", content=prompt)],
+                            temperature=0.1,
+                            max_tokens=budget,
+                            breakdown=prompt_tokens_by_part,
+                        ),
+                        route="planner",
+                    )
+                if (
+                    llm_response.finish_reason == "length"
+                    and (llm_response.metadata or {}).get("truncation") == CONTEXT_FULL
+                ):
                     # The model's context window was full, not its output cap: a bigger max_tokens cannot help.
                     span.set_error("llm_context_full")
                     raise ContextFull(
@@ -593,17 +656,22 @@ class GoalDecomposer(Lifecycle):
                     # Reasoning ate the budget: retry once with double before giving up.
                     budget *= 2
                     logger.warning("Planner output truncated; retrying with max_tokens={}", budget)
-                    llm_response = await self.llm.generate_request(LLMRequest(
-                        messages=[LLMMessage(role="user", content=prompt)],
-                        temperature=0.1,
-                        max_tokens=budget,
-                        breakdown=prompt_tokens_by_part,
-                    ), route="planner")
+                    llm_response = await self.llm.generate_request(
+                        LLMRequest(
+                            messages=[LLMMessage(role="user", content=prompt)],
+                            temperature=0.1,
+                            max_tokens=budget,
+                            breakdown=prompt_tokens_by_part,
+                        ),
+                        route="planner",
+                    )
                 span.set_attribute(
-                    "llm_ms", round((time.perf_counter() - t0) * 1000, 1),
+                    "llm_ms",
+                    round((time.perf_counter() - t0) * 1000, 1),
                 )
                 span.set_attribute(
-                    "finish_reason", llm_response.finish_reason,
+                    "finish_reason",
+                    llm_response.finish_reason,
                 )
 
                 # Sanitize the LLM response to remove any sensitive information before logging or further processing.
@@ -640,11 +708,17 @@ class GoalDecomposer(Lifecycle):
                 raw_tasks = self._parse_response(response)
                 span.set_attribute("raw_task_count", len(raw_tasks))
 
-                tasks = self._normalize_tasks(raw_tasks, capabilities, allow_references=self.task_references,
-                                              devices=devices, default_device=device_named_in(goal, devices),
-                                              prior_tasks=context.get("prior_tasks") or None)
-                ungrounded = self._ungrounded_destructive(tasks, f"{goal}\n{history_block}") \
-                    or self._ungrounded_content(tasks, goal, history_block)
+                tasks = self._normalize_tasks(
+                    raw_tasks,
+                    capabilities,
+                    allow_references=self.task_references,
+                    devices=devices,
+                    default_device=device_named_in(goal, devices),
+                    prior_tasks=context.get("prior_tasks") or None,
+                )
+                ungrounded = self._ungrounded_destructive(
+                    tasks, f"{goal}\n{history_block}"
+                ) or self._ungrounded_content(tasks, goal, history_block)
                 if ungrounded:
                     span.set_attribute("ungrounded_destructive", [(i.capability, i.parameter) for i in ungrounded])
                     return [self._clarification_task(ungrounded)]
@@ -659,13 +733,7 @@ class GoalDecomposer(Lifecycle):
                 span.set_attribute("task_ids", [t.id for t in tasks])
                 span.set_attribute(
                     "capabilities_used",
-                    sorted(
-                        {
-                            t.capability
-                            for t in tasks
-                            if t.capability is not None
-                        }
-                    ),
+                    sorted({t.capability for t in tasks if t.capability is not None}),
                 )
                 if tasks:
                     self._shown_cache.pop(cache_key, None)
@@ -688,32 +756,31 @@ class GoalDecomposer(Lifecycle):
                 raise PlanValidationError(str(exc)) from exc
 
             # 7. Fallback
-            fallback_tasks = self._fallback_decompose(
-                goal, context, capabilities, is_retry=is_retry
-            )
+            fallback_tasks = self._fallback_decompose(goal, context, capabilities, is_retry=is_retry)
             span.set_attribute("fallback_task_count", len(fallback_tasks))
             return fallback_tasks
 
-    def _remember_capabilities(self, session_id: Optional[str], tasks: List[TaskSpec]) -> None:
+    def _remember_capabilities(self, session_id: str | None, tasks: list[TaskSpec]) -> None:
         used = sorted({t.capability for t in tasks if t.capability and t.capability != CHAT_CAPABILITY_ID})
         if not session_id or not used:
             return
         self._last_capabilities[session_id] = used
         self._last_capabilities.move_to_end(session_id)
-        while len(self._last_capabilities) > 500:
+        while len(self._last_capabilities) > _LAST_CAPABILITIES_MAX_SESSIONS:
             self._last_capabilities.popitem(last=False)
 
     # ------------------------------------------------------------------
     # Prompt building
     # ------------------------------------------------------------------
 
-    async def _online_devices(self, user_id: Optional[str]) -> List[Dict[str, str]]:
+    async def _online_devices(self, user_id: str | None) -> list[dict[str, str]]:
         """The user's online devices as ``{id, name, type}``, for naming a device in a plan. Empty when unknown."""
         dm = getattr(self.capability_router, "device_manager", None)
         if dm is None or not user_id:
             return []
         try:
             from pai.devices.models import DeviceStatus
+
             devices = await dm.list_devices(user_id)
             out = []
             for d in devices:
@@ -723,10 +790,15 @@ class GoalDecomposer(Lifecycle):
                 # connection to run a task on, and the plan would fail there (trace 194f5523 listed "Chrome on Linux").
                 if not await self._has_live_connection(dm, d.id):
                     continue
-                out.append({"id": str(d.id), "name": str(getattr(d, "name", "") or d.id),
-                            "type": str(getattr(d, "device_type", "") or "")})
+                out.append(
+                    {
+                        "id": str(d.id),
+                        "name": str(getattr(d, "name", "") or d.id),
+                        "type": str(getattr(d, "device_type", "") or ""),
+                    }
+                )
             return out
-        except Exception as exc:                       # the plan still works without device names
+        except Exception as exc:  # noqa: BLE001 - the plan still works without device names
             logger.warning("GoalDecomposer: could not list devices: {}", exc)
             return []
 
@@ -738,10 +810,11 @@ class GoalDecomposer(Lifecycle):
             return True
         try:
             return bool(await check(str(device_id)))
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - cannot be asked: keep the old behaviour
+            logger.debug("GoalDecomposer: connection check failed for {}: {}", device_id, exc)
             return True
 
-    async def _offline_devices(self, user_id: Optional[str], online_ids: set) -> List[Dict[str, str]]:
+    async def _offline_devices(self, user_id: str | None, online_ids: set[str]) -> list[dict[str, str]]:
         """The user's registered devices that are NOT online with a live connection (name, kind), browser tabs left out.
         Shown to the planner so "notify my phone" with the phone offline is told as it is, never a guess."""
         dm = getattr(self.capability_router, "device_manager", None)
@@ -752,15 +825,20 @@ class GoalDecomposer(Lifecycle):
             for d in await dm.list_devices(user_id):
                 if str(d.id) in online_ids or str(getattr(d, "platform", "") or "").lower() == "web":
                     continue
-                out.append({"id": str(d.id), "name": str(getattr(d, "name", "") or d.id),
-                            "type": str(getattr(d, "device_type", "") or "")})
+                out.append(
+                    {
+                        "id": str(d.id),
+                        "name": str(getattr(d, "name", "") or d.id),
+                        "type": str(getattr(d, "device_type", "") or ""),
+                    }
+                )
             return out
-        except Exception as exc:                       # only a hint for the planner
+        except Exception as exc:  # noqa: BLE001 - only a hint for the planner
             logger.warning("GoalDecomposer: could not list offline devices: {}", exc)
             return []
 
     @staticmethod
-    def _devices_block(devices: List[Dict[str, str]], offline: Optional[List[Dict[str, str]]] = None) -> str:
+    def _devices_block(devices: list[dict[str, str]], offline: list[dict[str, str]] | None = None) -> str:
         """One line per device. Names are the user's own text: single line, clipped, boundary tokens escaped. Offline
         devices are listed too (marked: they cannot run anything), then which kinds have no online device at all."""
         from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
@@ -772,21 +850,29 @@ class GoalDecomposer(Lifecycle):
         for d in devices[:20]:
             line = f"- {clean(d['name'], 60)} ({clean(d['type'], 20) or 'device'})"
             if d.get("offers"):
-                line += f" offers: {clean(d['offers'], 200)}"          # capability families, e.g. "browser, files"
+                line += f" offers: {clean(d['offers'], 200)}"  # capability families, e.g. "browser, files"
             lines.append(line)
         for d in (offline or [])[:10]:
             lines.append(f"- {clean(d['name'], 60)} ({clean(d['type'], 20) or 'device'}) OFFLINE: cannot run tasks now")
         online_types = {(d.get("type") or "").lower() for d in devices}
-        absent = [label for label, types in (("phone", KINDS["phone"]), ("tablet", frozenset({"tablet"})),
-                                             ("computer (desktop/laptop)", KINDS["desktop"]), ("server", KINDS["server"]))
-                  if not online_types & types]
+        absent = [
+            label
+            for label, types in (
+                ("phone", KINDS["phone"]),
+                ("tablet", frozenset({"tablet"})),
+                ("computer (desktop/laptop)", KINDS["desktop"]),
+                ("server", KINDS["server"]),
+            )
+            if not online_types & types
+        ]
         if absent and devices:
             lines.append("No device of these kinds is online: " + ", ".join(absent) + ".")
         return "\n".join(lines)
 
     @staticmethod
-    def _resolve_device(task_id: str, capability: str, wanted: Any, entry: Dict[str, Any],
-                        devices: List[Dict[str, str]]) -> Optional[str]:
+    def _resolve_device(
+        task_id: str, capability: str, wanted: Any, entry: dict[str, Any], devices: list[dict[str, str]]
+    ) -> str | None:
         """The device id a task asked for through its optional ``device`` field, or None to let the system pick.
 
         Only the user's own online devices can match (exact name, case-insensitive, or id), the device must offer the
@@ -795,13 +881,13 @@ class GoalDecomposer(Lifecycle):
         if wanted is None or (isinstance(wanted, str) and not wanted.strip()):
             return None
         if capability.startswith("chat."):
-            return None                                           # a reply is written on the server, never device work (ISS-0248)
+            return None  # a reply is written on the server, never device work (ISS-0248)
         if not isinstance(wanted, str):
             raise ValueError(f"Task {task_id}: 'device' must be a device name from the DEVICES list")
         name = " ".join(wanted.split())
         targets = entry.get("targets") or []
         if targets and all(t.get("device_id") == "self" for t in targets):
-            return None                                           # a built-in: runs on the server, any device is moot
+            return None  # a built-in: runs on the server, any device is moot
         by_id = [d for d in devices if d["id"] == name]
         by_name = by_id or [d for d in devices if d["name"].casefold() == name.casefold()]
         if not by_name:
@@ -817,7 +903,7 @@ class GoalDecomposer(Lifecycle):
         return device["id"]
 
     @staticmethod
-    def _plan_feedback_text(context: Dict[str, Any]) -> str:
+    def _plan_feedback_text(context: dict[str, Any]) -> str:
         """Checker issues from the previous attempt (`context["plan_feedback"]`, written by the Planner, never by a
         user), one bullet each, single-line and clipped."""
         issues = context.get("plan_feedback") or []
@@ -829,8 +915,8 @@ class GoalDecomposer(Lifecycle):
         self,
         *,
         goal: str,
-        context: Dict[str, Any],
-        capabilities: Dict[str, dict],
+        context: dict[str, Any],
+        capabilities: dict[str, dict[str, Any]],
         memory_block: str = "",
         history_block: str = "",
         is_retry: bool = False,
@@ -839,13 +925,14 @@ class GoalDecomposer(Lifecycle):
         devices_block: str = "",
         staged_planning: bool = False,
         stage_results: str = "",
-        sections: Optional[Dict[str, str]] = None,
-    ) -> tuple[str, "PromptTemplate"]:
+        sections: dict[str, str] | None = None,
+    ) -> tuple[str, PromptTemplate]:
         template = self.prompts.get("planning.goal_decomposition")
         capabilities_block = self._render_capabilities(capabilities)
-        if sections is not None:        # the parts inserted verbatim, for the per-part token breakdown
-            sections.update({CAPABILITIES: capabilities_block, HISTORY: history_block,
-                             MEMORY: memory_block, USER_PROMPT: goal})
+        if sections is not None:  # the parts inserted verbatim, for the per-part token breakdown
+            sections.update(
+                {CAPABILITIES: capabilities_block, HISTORY: history_block, MEMORY: memory_block, USER_PROMPT: goal}
+            )
 
         rendered = template.render(
             goal=goal,
@@ -854,7 +941,7 @@ class GoalDecomposer(Lifecycle):
             history_block=history_block,
             is_retry=is_retry,
             user_tz=user_tz,
-            current_time=datetime.now(timezone.utc).isoformat(),
+            current_time=datetime.now(UTC).isoformat(),
             chat_capability_id=CHAT_CAPABILITY_ID,
             chat_ask_capability_id=CHAT_ASK_CAPABILITY_ID,
             task_references=self.task_references,
@@ -862,21 +949,26 @@ class GoalDecomposer(Lifecycle):
             devices_block=devices_block,
             staged_planning=staged_planning,
             stage_results=stage_results,
-            recovery=bool(context.get("recovery")),         # replanning after a failure (orchestrator.replan_on_failure)
-            source_device=(
-                context.get("source_device_id")
-                or context.get("device_id")
-            ),
+            recovery=bool(context.get("recovery")),  # replanning after a failure (orchestrator.replan_on_failure)
+            source_device=(context.get("source_device_id") or context.get("device_id")),
         )
         return rendered, template
-    
-    def _store_shown(self, key: Any, shown: Dict[str, Any]) -> None:
+
+    def _store_shown(self, key: Any, shown: dict[str, Any]) -> None:
         self._shown_cache[key] = set(shown)
-        while len(self._shown_cache) > 64:                 # bounded: only re-plans of a goal in flight need it
+        while len(self._shown_cache) > _SHOWN_CACHE_MAX:  # bounded: only re-plans of a goal in flight need it
             self._shown_cache.pop(next(iter(self._shown_cache)))
 
-    def _record_retrieval_savings(self, span: Any, full: Dict[str, dict], shown: Dict[str, dict], *, by: str,
-                                  select_ms: float, reason: Optional[str] = None) -> None:
+    def _record_retrieval_savings(
+        self,
+        span: Any,
+        full: dict[str, dict[str, Any]],
+        shown: dict[str, dict[str, Any]],
+        *,
+        by: str,
+        select_ms: float,
+        reason: str | None = None,
+    ) -> None:
         """Trace how much capability text the planner was spared, so the effect of retrieval can be judged:
         `retrieval_tokens_full` / `_shown` / `_saved` (estimated, the capability block only), `retrieval_saved_pct`,
         `retrieval_by` (keywords | llm | none) and `retrieval_select_ms` (what choosing cost in time)."""
@@ -884,7 +976,7 @@ class GoalDecomposer(Lifecycle):
         shown_tokens = full_tokens if shown is full else estimate_tokens(self._render_capabilities(shown))
         saved = max(0, full_tokens - shown_tokens)
         shown_families = {cid.split(".", 1)[0] for cid in shown}
-        span.set_attribute("retrieval_shown_ids", sorted(shown))           # exactly what the planner was offered
+        span.set_attribute("retrieval_shown_ids", sorted(shown))  # exactly what the planner was offered
         span.set_attribute("retrieval_hidden_families", sorted({cid.split(".", 1)[0] for cid in full} - shown_families))
         span.set_attribute("retrieval_by", by)
         span.set_attribute("retrieval_select_ms", round(select_ms, 1))
@@ -896,7 +988,7 @@ class GoalDecomposer(Lifecycle):
             span.set_attribute("retrieval", reason)
 
     @staticmethod
-    def _render_capabilities(capabilities: Dict[str, dict]) -> str:
+    def _render_capabilities(capabilities: dict[str, dict[str, Any]]) -> str:
         lines: list[str] = []
         for cap_id in sorted(capabilities.keys()):
             entry = capabilities[cap_id]
@@ -919,9 +1011,7 @@ class GoalDecomposer(Lifecycle):
                     if name in required and spec.get("default") is None:
                         extras.append("required")
                     if spec.get("enum"):
-                        extras.append(
-                            "one of: " + ", ".join(str(x) for x in spec["enum"])
-                        )
+                        extras.append("one of: " + ", ".join(str(x) for x in spec["enum"]))
                     if spec.get("default") is not None:
                         extras.append(f"default={spec['default']!r}")
                     if spec.get("askIfUnspecified"):
@@ -940,7 +1030,7 @@ class GoalDecomposer(Lifecycle):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _parse_response(response: str) -> List[Dict[str, Any]]:
+    def _parse_response(response: str) -> list[dict[str, Any]]:
         text = (response or "").strip()
         if text.startswith("```"):
             lines = text.splitlines()
@@ -960,17 +1050,17 @@ class GoalDecomposer(Lifecycle):
             raise PlanValidationError(
                 f"The reply was not valid JSON ({exc.msg} at line {exc.lineno}). Reply with ONLY one JSON array. A "
                 '{"$ref": ...} must be the WHOLE value of a parameter, never written inside a string or mixed with '
-                "other text; quotes inside a string must be escaped.") from exc
+                "other text; quotes inside a string must be escaped."
+            ) from exc
         if not isinstance(parsed, list):
             raise ValueError("Planner response must be a JSON array")
         return parsed
 
-
     @staticmethod
     def _validate_params(
         capability: str,
-        params: Dict[str, Any],
-        schema: Dict[str, Any],
+        params: dict[str, Any],
+        schema: dict[str, Any],
     ) -> None:
         """Raise ValueError if params violate the capability schema.
 
@@ -983,9 +1073,7 @@ class GoalDecomposer(Lifecycle):
 
         for key in required:
             if key not in params:
-                raise ValueError(
-                    f"{capability}: missing required parameter {key!r}"
-                )
+                raise ValueError(f"{capability}: missing required parameter {key!r}")
 
         for key, value in params.items():
             spec = props.get(key)
@@ -995,10 +1083,7 @@ class GoalDecomposer(Lifecycle):
             # Enum check — this is the big one for LLM hallucinations
             enum = spec.get("enum")
             if enum and value not in enum:
-                raise ValueError(
-                    f"{capability}: parameter {key!r} = {value!r} is not one "
-                    f"of {enum}"
-                )
+                raise ValueError(f"{capability}: parameter {key!r} = {value!r} is not one of {enum}")
 
             # Type check (only fail on obvious mismatch, not on lossless coercion). `_coerce_params` already ran, so
             # a value still of the wrong type here is a real mismatch. None is "unset" (the schema default).
@@ -1013,18 +1098,16 @@ class GoalDecomposer(Lifecycle):
                 "boolean": isinstance(value, bool),
                 "array": isinstance(value, list),
                 "object": isinstance(value, dict),
-            }.get(t, True)                      # no type, or one we do not know: the plugin decides
+            }.get(t, True)  # no type, or one we do not know: the plugin decides
             if not ok:
-                raise ValueError(
-                    f"{capability}: parameter {key!r} must be {t}, got {type(value).__name__}"
-                )
+                raise ValueError(f"{capability}: parameter {key!r} must be {t}, got {type(value).__name__}")
 
     @staticmethod
     def _check_precondition(
         capability: str,
-        params: Dict[str, Any],
-        cap_schema: Dict[str, Any],
-        plugin_metadata: Dict[str, Any],
+        params: dict[str, Any],
+        cap_schema: dict[str, Any],
+        plugin_metadata: dict[str, Any],
     ) -> None:
         """Enforce domain-level preconditions declared in the schema.
 
@@ -1043,51 +1126,41 @@ class GoalDecomposer(Lifecycle):
             return
 
         # Resolve allowed prefixes from plugin metadata
-        ref = pre.get("allowed_prefixes_ref", "metadata.allowed_prefixes")
         allowed = plugin_metadata.get("allowed_prefixes", [])
 
         # Command must contain no metacharacters
         forbidden = ";&|<>$`\n\r"
         if any(c in forbidden for c in command):
-            raise ValueError(
-                f"{capability}: command contains forbidden metacharacters"
-            )
+            raise ValueError(f"{capability}: command contains forbidden metacharacters")
 
         # Must match a whitelisted prefix
         trimmed = command.strip()
-        ok = any(
-            trimmed == prefix or trimmed.startswith(prefix + " ")
-            for prefix in allowed
-        )
+        ok = any(trimmed == prefix or trimmed.startswith(prefix + " ") for prefix in allowed)
         if not ok:
-            raise ValueError(
-                f"{capability}: command {trimmed[:60]!r} is not whitelisted. "
-                f"Allowed prefixes: {allowed}"
-            )
-        
+            raise ValueError(f"{capability}: command {trimmed[:60]!r} is not whitelisted. Allowed prefixes: {allowed}")
+
     @staticmethod
     def _normalize_tasks(
-        raw_tasks: List[Dict[str, Any]],
-        available: Dict[str, dict],
+        raw_tasks: list[dict[str, Any]],
+        available: dict[str, dict[str, Any]],
         allow_references: bool = False,
-        devices: Optional[List[Dict[str, str]]] = None,
-        default_device: Optional[str] = None,
-        prior_tasks: Optional[Dict[str, str]] = None,
-    ) -> List[TaskSpec]:
+        devices: list[dict[str, str]] | None = None,
+        default_device: str | None = None,
+        prior_tasks: dict[str, str] | None = None,
+    ) -> list[TaskSpec]:
         """
-        Layer 1 — Schema-level validation 
+        Layer 1 — Schema-level validation
         Normalize raw task dicts into TaskSpec objects, validating against
         the available capabilities and their schemas.
         Raises ValueError on any validation error.
         """
-        
 
         # `TaskSpec.requires_confirmation` is NOT set here, on purpose: nothing the model writes can set it (it is not read
         # from the model's output at all), and the real gate is decided at run time from the manifest, the user's grants and
         # taint (`SecurityManager.authorize` -> `task.confirm` span). So it is False in every plan view, including for a
         # capability that will ask. Read the `task.confirm` span to see whether the user was asked.
-        tasks: List[TaskSpec] = []
-        issues: List[ParameterIssue] = []
+        tasks: list[TaskSpec] = []
+        issues: list[ParameterIssue] = []
         seen_ids: set[str] = set()
 
         for index, raw in enumerate(raw_tasks):
@@ -1098,13 +1171,16 @@ class GoalDecomposer(Lifecycle):
             if not capability:
                 raise ValueError(f"Task {index} has no capability")
             # A model (or an old conversation) may still write the retired form: chat.reply with intent=clarify.
-            if capability == CHAT_CAPABILITY_ID and isinstance(raw.get("parameters"), dict) \
-                    and raw["parameters"].get("intent") == "clarify":
+            if (
+                capability == CHAT_CAPABILITY_ID
+                and isinstance(raw.get("parameters"), dict)
+                and raw["parameters"].get("intent") == "clarify"
+            ):
                 capability = CHAT_ASK_CAPABILITY_ID
 
             if capability not in available:
                 raise ValueError(
-                    f"Task {index} ({raw.get('id') or f'task_{index+1}'}) "
+                    f"Task {index} ({raw.get('id') or f'task_{index + 1}'}) "
                     f"requested capability {capability!r}, which is not "
                     f"available for this user. Available: "
                     f"{sorted(available.keys())}"
@@ -1119,12 +1195,12 @@ class GoalDecomposer(Lifecycle):
             params_raw = raw.get("parameters") or raw.get("params") or {}
             params_in = dict(params_raw) if isinstance(params_raw, dict) else {}
             if capability in CHAT_CAPABILITY_IDS:
-                params_in.pop("intent", None)                  # retired parameter: the capability says what it is
+                params_in.pop("intent", None)  # retired parameter: the capability says what it is
 
             # The reply step is handed every earlier result anyway, and a reference can never fill a chat parameter.
             # A model that writes one (e.g. `text: {"$ref": ...}`) means "tell the user this": keep the order, drop the
             # reference, rather than reject a plan whose intent is clear.
-            reply_waits_for: List[str] = []
+            reply_waits_for: list[str] = []
             if capability in CHAT_CAPABILITY_IDS and allow_references:
                 try:
                     chat_refs = find_refs(params_in)
@@ -1139,7 +1215,9 @@ class GoalDecomposer(Lifecycle):
             refs = GoalDecomposer._task_references(task_id, capability, params_in, schema, allow_references)
             for param, r in refs.items():
                 # (an earlier STAGE's step is named s<stage>_<id>: its capability comes from the hand-over, stage_refs.py)
-                producer = next((t.capability for t in tasks if t.id == r.task), None) or (prior_tasks or {}).get(r.task)
+                producer = next((t.capability for t in tasks if t.id == r.task), None) or (prior_tasks or {}).get(
+                    r.task
+                )
                 why = file_reference_problem(producer, capability, param, r.pointer)
                 if why:
                     raise ValueError(f"Task {task_id}: {why}")
@@ -1155,8 +1233,7 @@ class GoalDecomposer(Lifecycle):
 
             # Missing / invalid required-or-enum values are the user's to decide, not ours to
             # guess: collect them and ask (defaults still win; enum case is forgiven).
-            params, found = GoalDecomposer._resolve_parameter_issues(
-                task_id, capability, params, val_schema)
+            params, found = GoalDecomposer._resolve_parameter_issues(task_id, capability, params, val_schema)
             if found:
                 issues.extend(found)
                 continue
@@ -1166,17 +1243,14 @@ class GoalDecomposer(Lifecycle):
 
             # Check domain-level preconditions (e.g., shell command prefix).
             plugin_metadata = available[capability].get("metadata") or {}
-            GoalDecomposer._check_precondition(
-                capability, params, val_schema, plugin_metadata
-            )
+            GoalDecomposer._check_precondition(capability, params, val_schema, plugin_metadata)
             params.update({k: r.to_dict() for k, r in refs.items()})
 
             # Execution metadata is owned by the capability manifest. Whatever the LLM wrote
             # in "type" / "timeout" is ignored: an adversarial or sloppy plan can neither turn
             # a stream into a one-shot nor lift a deadline.
             if raw.get("type") is not None or raw.get("timeout") is not None:
-                logger.debug("Planner supplied type/timeout for {}; ignored (manifest wins)",
-                             capability)
+                logger.debug("Planner supplied type/timeout for {}; ignored (manifest wins)", capability)
             entry = available[capability]
             task_type = GoalDecomposer._manifest_task_type(entry)
 
@@ -1184,7 +1258,7 @@ class GoalDecomposer(Lifecycle):
             if not name or not isinstance(name, str):
                 name = f"{capability}_task"
 
-            spec_kwargs: Dict[str, Any] = {}
+            spec_kwargs: dict[str, Any] = {}
             if entry.get("timeout_seconds"):
                 spec_kwargs["timeout"] = float(entry["timeout_seconds"])
             if entry.get("retryable") is not None:
@@ -1207,14 +1281,22 @@ class GoalDecomposer(Lifecycle):
                 # referenced parameter is kept so the value can be checked when it exists. Set here from the
                 # capability schema, never from what the model wrote.
                 # (a step of an earlier stage has already run: there is nothing in THIS plan to wait for)
-                depends_on += [t for t in dict.fromkeys(r.task for r in refs.values())
-                               if t not in depends_on and t not in (prior_tasks or {})]
+                depends_on += [
+                    t
+                    for t in dict.fromkeys(r.task for r in refs.values())
+                    if t not in depends_on and t not in (prior_tasks or {})
+                ]
                 props = (schema.get("properties") if isinstance(schema, dict) else None) or {}
-                spec_kwargs["metadata"] = {EXPECTED_TYPES_KEY: {
-                    k: props[k]["type"] for k in refs if isinstance(props.get(k), dict) and isinstance(props[k].get("type"), str)}}
+                spec_kwargs["metadata"] = {
+                    EXPECTED_TYPES_KEY: {
+                        k: props[k]["type"]
+                        for k in refs
+                        if isinstance(props.get(k), dict) and isinstance(props[k].get("type"), str)
+                    }
+                }
 
             milestone = " ".join(str(raw.get("milestone") or "").split())[:60]
-            if milestone:                                    # optional label for the part of the goal this step serves
+            if milestone:  # optional label for the part of the goal this step serves
                 spec_kwargs["metadata"] = {**(spec_kwargs.get("metadata") or {}), "milestone": milestone}
             if entry.get("requires_confirmation"):
                 # Display only: the manifest says this capability asks. The real gate is still decided at run time
@@ -1238,15 +1320,14 @@ class GoalDecomposer(Lifecycle):
         for task in tasks:
             for dep in task.depends_on:
                 if dep not in task_ids:
-                    raise ValueError(
-                        f"Task {task.id} depends on unknown task {dep!r}"
-                    )
+                    raise ValueError(f"Task {task.id} depends on unknown task {dep!r}")
 
         return tasks
 
     @staticmethod
-    def _task_references(task_id: str, capability: str, params: Dict[str, Any], schema: Dict[str, Any],
-                         allowed: bool) -> Dict[str, TaskRef]:
+    def _task_references(
+        task_id: str, capability: str, params: dict[str, Any], schema: dict[str, Any], allowed: bool
+    ) -> dict[str, TaskRef]:
         """The references a task's parameters hold, checked. Raises ValueError (the planner's plan is rejected)."""
         try:
             refs = find_refs(params)
@@ -1268,7 +1349,7 @@ class GoalDecomposer(Lifecycle):
         return refs
 
     @staticmethod
-    def _schema_without(schema: Dict[str, Any], keys: set) -> Dict[str, Any]:
+    def _schema_without(schema: dict[str, Any], keys: set[str]) -> dict[str, Any]:
         """The parameter schema minus some parameters (those that hold references): not required, not type-checked."""
         if not keys or not isinstance(schema, dict):
             return schema
@@ -1278,7 +1359,7 @@ class GoalDecomposer(Lifecycle):
         return out
 
     @staticmethod
-    def _manifest_task_type(entry: Dict[str, Any]) -> TaskType:
+    def _manifest_task_type(entry: dict[str, Any]) -> TaskType:
         try:
             return TaskType(entry.get("task_type") or TaskType.ONE_SHOT.value)
         except ValueError:
@@ -1288,16 +1369,16 @@ class GoalDecomposer(Lifecycle):
     def _resolve_parameter_issues(
         task_id: str,
         capability: str,
-        params: Dict[str, Any],
-        schema: Dict[str, Any],
-    ) -> tuple[Dict[str, Any], List[ParameterIssue]]:
+        params: dict[str, Any],
+        schema: dict[str, Any],
+    ) -> tuple[dict[str, Any], list[ParameterIssue]]:
         """Fill defaults, forgive enum case, and report what only the user can decide."""
         props = (schema.get("properties") if isinstance(schema, dict) else None) or {}
         required = list((schema.get("required") if isinstance(schema, dict) else None) or [])
         out = {k: v for k, v in params.items() if v is not None}
-        issues: List[ParameterIssue] = []
+        issues: list[ParameterIssue] = []
 
-        def _options(spec: Dict[str, Any]) -> List[str]:
+        def _options(spec: dict[str, Any]) -> list[str]:
             return [str(x) for x in (spec.get("enum") or [])]
 
         for key in required:
@@ -1306,50 +1387,69 @@ class GoalDecomposer(Lifecycle):
             if not blank:
                 continue
             if spec.get("default") is not None:
-                out[key] = spec["default"]          # a default always beats asking
+                out[key] = spec["default"]  # a default always beats asking
                 continue
-            issues.append(ParameterIssue(
-                task_id=task_id, capability=capability, parameter=key, reason="missing",
-                options=_options(spec), description=str(spec.get("description") or "")[:120]))
+            issues.append(
+                ParameterIssue(
+                    task_id=task_id,
+                    capability=capability,
+                    parameter=key,
+                    reason="missing",
+                    options=_options(spec),
+                    description=str(spec.get("description") or "")[:120],
+                )
+            )
 
         for key, value in list(out.items()):
             spec = props.get(key)
             if not isinstance(spec, dict) or not spec.get("enum") or value in spec["enum"]:
                 continue
-            match = next((e for e in spec["enum"]
-                          if str(e).lower() == str(value).strip().lower()), None)
+            match = next((e for e in spec["enum"] if str(e).lower() == str(value).strip().lower()), None)
             if match is not None:
                 out[key] = match
                 continue
-            issues.append(ParameterIssue(
-                task_id=task_id, capability=capability, parameter=key, reason="invalid",
-                value=str(value)[:60], options=_options(spec),
-                description=str(spec.get("description") or "")[:120]))
+            issues.append(
+                ParameterIssue(
+                    task_id=task_id,
+                    capability=capability,
+                    parameter=key,
+                    reason="invalid",
+                    value=str(value)[:60],
+                    options=_options(spec),
+                    description=str(spec.get("description") or "")[:120],
+                )
+            )
         return out, issues
 
     @staticmethod
-    def _ungrounded_destructive(tasks: List[TaskSpec], grounding: str) -> List[ParameterIssue]:
+    def _ungrounded_destructive(tasks: list[TaskSpec], grounding: str) -> list[ParameterIssue]:
         """Destructive steps whose target the user never stated.
 
         A value is grounded when it appears in the user's goal or the recent conversation (case-insensitive), or is a
         reference to an earlier task's output. Anything else (`/tmp/pai/report` for "delete the old report") is the
         model guessing what to destroy: the plan becomes a question instead."""
         text = (grounding or "").casefold()
-        out: List[ParameterIssue] = []
+        out: list[ParameterIssue] = []
         for t in tasks:
             for param in DESTRUCTIVE_PARAMETERS.get(t.capability or "", ()):
                 value = (t.parameters or {}).get(param)
-                if isinstance(value, dict) or value is None:           # a reference, or already a missing-value case
+                if isinstance(value, dict) or value is None:  # a reference, or already a missing-value case
                     continue
                 if str(value).strip().casefold() not in text:
                     what = "file to delete" if t.capability == "files.delete" else "file to move"
-                    out.append(ParameterIssue(
-                        task_id=t.id, capability=t.capability or "", parameter=param, reason="missing",
-                        description=f"the exact path of the {what}; I will not guess it"))
+                    out.append(
+                        ParameterIssue(
+                            task_id=t.id,
+                            capability=t.capability or "",
+                            parameter=param,
+                            reason="missing",
+                            description=f"the exact path of the {what}; I will not guess it",
+                        )
+                    )
         return out
 
     @staticmethod
-    def _ungrounded_content(tasks: List[TaskSpec], goal: str, history: str) -> List[ParameterIssue]:
+    def _ungrounded_content(tasks: list[TaskSpec], goal: str, history: str) -> list[ParameterIssue]:
         """File steps whose text was neither referenced, quoted, nor asked to be composed.
 
         Grounded: a reference, text found in the goal or recent conversation, or any value when the goal itself asks to
@@ -1371,20 +1471,26 @@ class GoalDecomposer(Lifecycle):
                 stack.extend(dep.depends_on or [])
             return False
 
-        out: List[ParameterIssue] = []
+        out: list[ParameterIssue] = []
         for t in tasks:
             param = CONTENT_PARAMETERS.get(t.capability or "")
             value = (t.parameters or {}).get(param) if param else None
             if compose and not has_upstream_work(t):
-                continue                                   # the user asked for text to be composed and nothing feeds it
+                continue  # the user asked for text to be composed and nothing feeds it
             if isinstance(value, str) and value.strip() and value.strip().casefold() not in text:
-                out.append(ParameterIssue(
-                    task_id=t.id, capability=t.capability or "", parameter=param, reason="missing",
-                    description="the text to save; I do not have it. Say it, or tell me which earlier result to save"))
+                out.append(
+                    ParameterIssue(
+                        task_id=t.id,
+                        capability=t.capability or "",
+                        parameter=param,
+                        reason="missing",
+                        description="the text to save; I do not have it. Say it, or tell me which earlier result to save",
+                    )
+                )
         return out
 
     @staticmethod
-    def _clarification_task(issues: List[ParameterIssue]) -> TaskSpec:
+    def _clarification_task(issues: list[ParameterIssue]) -> TaskSpec:
         """A single chat.ask that puts the one most important question to the user."""
         first = issues[0]
         return TaskSpec(
@@ -1400,14 +1506,14 @@ class GoalDecomposer(Lifecycle):
 
     @staticmethod
     def _coerce_params(
-        params: Dict[str, Any],
-        schema: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        params: dict[str, Any],
+        schema: dict[str, Any],
+    ) -> dict[str, Any]:
         props = schema.get("properties") if isinstance(schema, dict) else None
         if not props:
             return params
 
-        out: Dict[str, Any] = {}
+        out: dict[str, Any] = {}
         for key, value in params.items():
             spec = props.get(key)
             if not isinstance(spec, dict):
@@ -1433,7 +1539,7 @@ class GoalDecomposer(Lifecycle):
                 elif t == "string" and isinstance(value, (int, float, bool)):
                     out[key] = str(value)
                 else:
-                    out[key] = value        # never corrupt what we do not understand
+                    out[key] = value  # never corrupt what we do not understand
             except (TypeError, ValueError):
                 out[key] = value
         return out
@@ -1445,13 +1551,13 @@ class GoalDecomposer(Lifecycle):
     def _fallback_decompose(
         self,
         goal: str,
-        context: Dict[str, Any],
-        available: Dict[str, dict],
+        context: dict[str, Any],
+        available: dict[str, dict[str, Any]],
         is_retry: bool = False,
-    ) -> List[TaskSpec]:
+    ) -> list[TaskSpec]:
         goal_lower = goal.lower()
 
-        def _pick(*candidates: str) -> Optional[str]:
+        def _pick(*candidates: str) -> str | None:
             for c in candidates:
                 if c in available:
                     return c
@@ -1459,44 +1565,62 @@ class GoalDecomposer(Lifecycle):
 
         cap = _pick("notification.send", "notification")
         if cap and ("notify" in goal_lower or "notification" in goal_lower):
-            return [TaskSpec(
-                id="task_1", type=self._manifest_task_type(available[cap]), capability=cap,
-                parameters={"title": "Notification", "message": goal},
-            )]
+            return [
+                TaskSpec(
+                    id="task_1",
+                    type=self._manifest_task_type(available[cap]),
+                    capability=cap,
+                    parameters={"title": "Notification", "message": goal},
+                )
+            ]
 
         cap = _pick("browser.navigate", "search")
         if cap and "search" in goal_lower:
             params = (
-                {"url": f"https://www.google.com/search?q={goal}"}
-                if cap == "browser.navigate"
-                else {"query": goal}
+                {"url": f"https://www.google.com/search?q={goal}"} if cap == "browser.navigate" else {"query": goal}
             )
-            return [TaskSpec(
-                id="task_1", type=self._manifest_task_type(available[cap]), capability=cap, parameters=params,
-            )]
+            return [
+                TaskSpec(
+                    id="task_1",
+                    type=self._manifest_task_type(available[cap]),
+                    capability=cap,
+                    parameters=params,
+                )
+            ]
 
         cap = _pick("camera.capture")
-        if cap and any(
-            w in goal_lower for w in ("photo", "picture", "snap", "capture")
-        ):
-            return [TaskSpec(
-                id="task_1", type=self._manifest_task_type(available[cap]), capability=cap, parameters={},
-            )]
+        if cap and any(w in goal_lower for w in ("photo", "picture", "snap", "capture")):
+            return [
+                TaskSpec(
+                    id="task_1",
+                    type=self._manifest_task_type(available[cap]),
+                    capability=cap,
+                    parameters={},
+                )
+            ]
 
         cap = _pick("browser.navigate")
         url = context.get("url")
         if cap and url:
-            return [TaskSpec(
-                id="task_1", type=self._manifest_task_type(available[cap]), capability=cap,
-                parameters={"url": url},
-            )]
+            return [
+                TaskSpec(
+                    id="task_1",
+                    type=self._manifest_task_type(available[cap]),
+                    capability=cap,
+                    parameters={"url": url},
+                )
+            ]
 
         cap = _pick("llm.complete", "llm_reason")
         if cap:
-            return [TaskSpec(
-                id="task_1", type=self._manifest_task_type(available[cap]), capability=cap,
-                parameters={"goal": goal},
-            )]
+            return [
+                TaskSpec(
+                    id="task_1",
+                    type=self._manifest_task_type(available[cap]),
+                    capability=cap,
+                    parameters={"goal": goal},
+                )
+            ]
 
         # Before the generic chat fallback, if this is a retry,
         # something is wrong upstream — don't silently replace a real
@@ -1506,7 +1630,8 @@ class GoalDecomposer(Lifecycle):
                 "Fallback decompose on retry: no tool match for goal={!r}; "
                 "refusing to emit chat.reply — retry must re-attempt the "
                 "previous task. Available: {}",
-                goal, sorted(available.keys()),
+                goal,
+                sorted(available.keys()),
             )
             # Delegate to chat anyway so the user gets *some* reply;
             # but flag it so the trace shows the fallback fired on retry.
@@ -1515,16 +1640,21 @@ class GoalDecomposer(Lifecycle):
         # Final fallback: always allow conversational reply
         if CHAT_CAPABILITY_ID in available:
             logger.info(
-                "Fallback decompose: no tool match for goal={!r}; "
-                "returning chat reply", goal,
+                "Fallback decompose: no tool match for goal={!r}; returning chat reply",
+                goal,
             )
-            return [TaskSpec(
-                id="task_1", type=self._manifest_task_type(available[CHAT_CAPABILITY_ID]), capability=CHAT_CAPABILITY_ID,
-                parameters={"tone": "friendly"},
-            )]
+            return [
+                TaskSpec(
+                    id="task_1",
+                    type=self._manifest_task_type(available[CHAT_CAPABILITY_ID]),
+                    capability=CHAT_CAPABILITY_ID,
+                    parameters={"tone": "friendly"},
+                )
+            ]
 
         logger.error(
-            "Fallback decompose: no matching capability for goal={!r}. "
-            "Available: {}", goal, sorted(available.keys()),
+            "Fallback decompose: no matching capability for goal={!r}. Available: {}",
+            goal,
+            sorted(available.keys()),
         )
         return []

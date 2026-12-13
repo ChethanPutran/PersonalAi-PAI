@@ -1,15 +1,20 @@
 """Declarative, config-driven policies (``security.authorization.rules``)."""
+
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from fnmatch import fnmatchcase
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .models import Policy, PolicyEffect, PolicyResult
+
+if TYPE_CHECKING:
+    from pai.security.authorization.context import AuthorizationContext
 
 _RISK_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 
 
-def _any_match(patterns, value) -> bool:
+def _any_match(patterns: Iterable[Any], value: Any) -> bool:
     return value is not None and any(fnmatchcase(str(value), str(p)) for p in patterns)
 
 
@@ -23,7 +28,7 @@ class RulePolicy(Policy):
     request/ctx, never from LLM parameters.
     """
 
-    def __init__(self, rule: dict[str, Any]):
+    def __init__(self, rule: dict[str, Any]) -> None:
         rid = rule.get("id") or "rule"
         super().__init__(f"rule:{rid}", priority=int(rule.get("priority", 50)), evaluator=self.evaluate)
         self.rule = rule
@@ -32,10 +37,10 @@ class RulePolicy(Policy):
         if self.effect == PolicyEffect.NOT_APPLICABLE:
             raise ValueError(f"rule '{rid}': effect must be allow/deny/approval_required")
 
-    def evaluate(self, ctx):
+    def evaluate(self, ctx: AuthorizationContext) -> PolicyResult:
         r, req = self.rule, ctx.request
         roles = req.context.get("user_roles") or []
-        checks = [
+        checks: list[tuple[Any, Callable[[], bool]]] = [
             (r.get("permissions"), lambda: _any_match(r["permissions"], req.permission)),
             (r.get("capabilities"), lambda: _any_match(r["capabilities"], req.capability)),
             (r.get("plugins"), lambda: _any_match(r["plugins"], req.plugin_id)),

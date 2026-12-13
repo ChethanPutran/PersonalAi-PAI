@@ -5,10 +5,11 @@ The orchestrator pushes SAFE text (already passed through the StreamingSanitizer
 the event bus for clients that only listen there. A sink is lossless and ordered; the bus
 is not (it may drop under load), so each event carries ``seq`` for gap detection.
 """
+
 from __future__ import annotations
 
 import asyncio
-from typing import Optional, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
@@ -24,21 +25,22 @@ class ReplySink(Protocol):
 
 
 class ChatDeltaEvent(BaseModel):
-    session_id: Optional[str] = None
+    session_id: str | None = None
     request_id: str
     seq: int
     delta: str
 
 
 class ChatReplyDoneEvent(BaseModel):
-    session_id: Optional[str] = None
+    session_id: str | None = None
     request_id: str
     text: str
 
 
 class ReplyItem(BaseModel):
     """What a QueueReplySink yields."""
-    kind: str                    # "delta" | "done"
+
+    kind: str  # "delta" | "done"
     text: str = ""
 
 
@@ -47,7 +49,7 @@ class QueueReplySink:
     purpose: the producer is an LLM (tens of tokens/second), the consumer a socket."""
 
     def __init__(self) -> None:
-        self._queue: "asyncio.Queue[Optional[ReplyItem]]" = asyncio.Queue()
+        self._queue: asyncio.Queue[ReplyItem | None] = asyncio.Queue()
 
     async def on_delta(self, text: str) -> None:
         if text:
@@ -59,5 +61,5 @@ class QueueReplySink:
     def close(self) -> None:
         self._queue.put_nowait(None)
 
-    async def get(self) -> Optional[ReplyItem]:
+    async def get(self) -> ReplyItem | None:
         return await self._queue.get()

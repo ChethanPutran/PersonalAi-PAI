@@ -11,16 +11,18 @@ information through planning, authorization, task creation and execution.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 from pai.common.enums.permission import Origin
 from pai.common.manager import Manager
 
+
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 @dataclass
@@ -30,15 +32,15 @@ class ExecutionContext:
 
     request_id: str = field(default_factory=lambda: str(uuid4()))
 
-    agent_id: Optional[str] = None
-    source_device_id: Optional[str] = None
-    origin: Optional[Origin] = None
+    agent_id: str | None = None
+    source_device_id: str | None = None
+    origin: Origin | None = None
     # Set ONLY by trusted server code (never from user/LLM input): this run is already
     # approved (e.g. a scheduled action under a valid standing consent). It resolves
     # APPROVAL_REQUIRED, never DENY.
     pre_approved: bool = False
 
-    goal: Optional[str] = None
+    goal: str | None = None
 
     # Staged planning (`plan.continue`): every stage of one request shares `request_id`, and the planner numbers
     # its tasks task_1.. again in each plan. The stage keeps their runtime tasks apart (see `task_key`).
@@ -47,21 +49,21 @@ class ExecutionContext:
     # Set ONLY by trusted server code (`prepare_resume`): plan step id -> the runtime task that an earlier run of this
     # goal already owns (recovery re-queued it after a restart, or it finished, or it was refused as not re-sendable).
     # `TaskManager.run` joins that task instead of sending the step again under this run's new idempotency key.
-    adopted_tasks: Dict[str, str] = field(default_factory=dict)
+    adopted_tasks: dict[str, str] = field(default_factory=dict)
 
-    conversation_history: List[Dict[str, Any]] = field(default_factory=list)
-    user_preferences: Dict[str, Any] = field(default_factory=dict)
+    conversation_history: list[dict[str, Any]] = field(default_factory=list)
+    user_preferences: dict[str, Any] = field(default_factory=dict)
 
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     created_at: datetime = field(default_factory=utcnow)
 
     # Device and execution parameters
-    device_id: Optional[str] = None
-    executor_id: Optional[str] = None
-    plugins: Optional[List[str]] = None
+    device_id: str | None = None
+    executor_id: str | None = None
+    plugins: list[str] | None = None
 
-    source: Optional[str] = None
+    source: str | None = None
     priority: int = 0
     timeout: float = 30.0
     max_retries: int = 3
@@ -76,7 +78,7 @@ class ExecutionContext:
         """The idempotency key of one planned task: one (request, stage, plan task) maps to one runtime task."""
         return f"{self.task_key_prefix}{spec_id}"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "request_id": self.request_id,
             "user_id": self.user_id,
@@ -138,6 +140,7 @@ class ContextManager(Manager):
 
     Concurrency: every mutating method takes `self._lock`.
     """
+
     name = "context_manager"
 
     def __init__(
@@ -146,7 +149,7 @@ class ContextManager(Manager):
         *,
         max_sessions_per_user: int = 200,
         max_sessions_total: int = 5000,
-    ):
+    ) -> None:
         super().__init__(event_bus=None)
 
         self.max_history = max_history
@@ -157,18 +160,18 @@ class ContextManager(Manager):
         self.max_sessions_total = max_sessions_total
 
         # Per-user preferences (unchanged from the original implementation)
-        self._preferences: Dict[str, Dict[str, Any]] = {}
+        self._preferences: dict[str, dict[str, Any]] = {}
 
         # session_id → session record (see shape above)
-        self._session_registry: Dict[str, Dict[str, Any]] = {}
+        self._session_registry: dict[str, dict[str, Any]] = {}
 
         # user_id → [session_id, ...] in creation order
-        self._user_sessions: Dict[str, List[str]] = {}
+        self._user_sessions: dict[str, list[str]] = {}
 
         # user_id → most recently used session_id
-        self._current_session: Dict[str, str] = {}
+        self._current_session: dict[str, str] = {}
 
-        self._active_tasks: Dict[str, Dict[str, Any]] = {}
+        self._active_tasks: dict[str, dict[str, Any]] = {}
 
         self._lock = asyncio.Lock()
 
@@ -187,7 +190,7 @@ class ContextManager(Manager):
     # Internal helpers — callers must hold self._lock
     # =================================================================
 
-    def _new_session_record(self, user_id: str, name: Optional[str]) -> Dict[str, Any]:
+    def _new_session_record(self, user_id: str, name: str | None) -> dict[str, Any]:
         now = utcnow().isoformat()
         return {
             "session_id": f"session-{uuid4()}",
@@ -218,9 +221,12 @@ class ContextManager(Manager):
 
     def _evict_sessions_locked(self, user_id: str, keep: str) -> None:
         """Drop the least-recently-updated sessions beyond the caps (never ``keep``)."""
-        def oldest(ids):
-            return sorted((i for i in ids if i != keep),
-                          key=lambda i: self._session_registry[i].get("updated_at") or "")
+
+        def oldest(ids: Iterable[str]) -> list[str]:
+            return sorted(
+                (i for i in ids if i != keep), key=lambda i: self._session_registry[i].get("updated_at") or ""
+            )
+
         mine = list(self._user_sessions.get(user_id, []))
         for sid in oldest(mine)[: max(0, len(mine) - self.max_sessions_per_user)]:
             self._drop_session_locked(sid)
@@ -232,9 +238,9 @@ class ContextManager(Manager):
     def _ensure_session_locked(
         self,
         user_id: str,
-        session_id: Optional[str],
+        session_id: str | None,
         *,
-        name: Optional[str] = None,
+        name: str | None = None,
     ) -> str:
         """
         Return a session id, creating and registering the session if needed.
@@ -269,9 +275,7 @@ class ContextManager(Manager):
             return session_id
 
         if record["user_id"] != user_id:
-            raise PermissionError(
-                f"Session {session_id} belongs to another user"
-            )
+            raise PermissionError(f"Session {session_id} belongs to another user")
         if name and not record["name"]:
             record["name"] = name
         self._current_session[user_id] = session_id
@@ -280,8 +284,8 @@ class ContextManager(Manager):
     def _resolve_session_locked(
         self,
         user_id: str,
-        session_id: Optional[str],
-    ) -> Optional[str]:
+        session_id: str | None,
+    ) -> str | None:
         """
         Resolve a session id for read/write operations.
 
@@ -306,12 +310,12 @@ class ContextManager(Manager):
     async def create_context(
         self,
         user_id: str,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
         *,
-        agent_id: Optional[str] = None,
-        source_device_id: Optional[str] = None,
-        goal: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        agent_id: str | None = None,
+        source_device_id: str | None = None,
+        goal: str | None = None,
+        metadata: dict[str, Any] | None = None,
         new: bool = False,
     ) -> ExecutionContext:
         """
@@ -332,10 +336,7 @@ class ContextManager(Manager):
             name = (metadata or {}).get("name") if metadata else None
 
             if new and session_id is not None:
-                raise ValueError(
-                    "create_context: pass either `session_id` or `new=True`, "
-                    "not both"
-                )
+                raise ValueError("create_context: pass either `session_id` or `new=True`, not both")
 
             if new:
                 sid = self._ensure_session_locked(user_id, None, name=name)
@@ -351,7 +352,7 @@ class ContextManager(Manager):
                     sid = self._ensure_session_locked(user_id, None, name=name)
 
             record = self._session_registry[sid]
-            history = list(record["history"])[-self.max_history:]
+            history = list(record["history"])[-self.max_history :]
 
             return ExecutionContext(
                 user_id=user_id,
@@ -368,9 +369,9 @@ class ContextManager(Manager):
         self,
         user_id: str,
         user_message: str,
-        response: Dict[str, Any],
+        response: dict[str, Any],
         *,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
     ) -> None:
         """
         Append a completed turn to a session's history.
@@ -395,23 +396,25 @@ class ContextManager(Manager):
                     sid = self._ensure_session_locked(user_id, None)
 
             record = self._session_registry[sid]
-            record["history"].append({
-                "timestamp": utcnow().isoformat(),
-                "user": user_message,
-                "assistant": response,
-            })
+            record["history"].append(
+                {
+                    "timestamp": utcnow().isoformat(),
+                    "user": user_message,
+                    "assistant": response,
+                }
+            )
             record["message_count"] = len(record["history"])
             record["updated_at"] = utcnow().isoformat()
 
             if len(record["history"]) > self.max_history:
-                del record["history"][:-self.max_history]
+                del record["history"][: -self.max_history]
 
             self._current_session[user_id] = sid
 
     async def update_preferences(
         self,
         user_id: str,
-        preferences: Dict[str, Any],
+        preferences: dict[str, Any],
     ) -> None:
         async with self._lock:
             self._preferences.setdefault(user_id, {}).update(preferences)
@@ -425,7 +428,7 @@ class ContextManager(Manager):
         user_id: str,
         *,
         include_ended: bool = False,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Return the user's sessions, newest first.
 
@@ -436,28 +439,30 @@ class ContextManager(Manager):
         live ones. Pass `include_ended=True` to see them anyway.
         """
         async with self._lock:
-            out: List[Dict[str, Any]] = []
+            out: list[dict[str, Any]] = []
             for sid in reversed(self._user_sessions.get(user_id, [])):
                 record = self._session_registry.get(sid)
                 if record is None:
                     continue
                 if not include_ended and record["ended"]:
                     continue
-                out.append({
-                    "session_id": record["session_id"],
-                    "name": record["name"],
-                    "created_at": record["created_at"],
-                    "updated_at": record["updated_at"],
-                    "message_count": record["message_count"],
-                    "ended": record["ended"],
-                })
+                out.append(
+                    {
+                        "session_id": record["session_id"],
+                        "name": record["name"],
+                        "created_at": record["created_at"],
+                        "updated_at": record["updated_at"],
+                        "message_count": record["message_count"],
+                        "ended": record["ended"],
+                    }
+                )
             return out
 
     async def get_sessions(
         self,
         user_id: str,
         **kwargs: Any,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Alias for `list_sessions` (kept because `_call_first_available`
         tries both names)."""
         return await self.list_sessions(user_id, **kwargs)
@@ -465,10 +470,10 @@ class ContextManager(Manager):
     async def get_session_info(
         self,
         user_id: str,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
         *,
         include_history: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Return metadata for a single session.
 
@@ -479,12 +484,9 @@ class ContextManager(Manager):
         async with self._lock:
             sid = self._resolve_session_locked(user_id, session_id)
             if sid is None:
-                raise KeyError(
-                    f"No session found for user {user_id!r}"
-                    + (f" (id={session_id})" if session_id else "")
-                )
+                raise KeyError(f"No session found for user {user_id!r}" + (f" (id={session_id})" if session_id else ""))
             record = self._session_registry[sid]
-            info: Dict[str, Any] = {
+            info: dict[str, Any] = {
                 "session_id": record["session_id"],
                 "user_id": record["user_id"],
                 "name": record["name"],
@@ -500,23 +502,23 @@ class ContextManager(Manager):
     async def get_session(
         self,
         user_id: str,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         return await self.get_session_info(user_id, session_id, **kwargs)
 
     async def session_info(
         self,
         user_id: str,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         return await self.get_session_info(user_id, session_id, **kwargs)
 
     async def clear_session(
         self,
         user_id: str,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
     ) -> int:
         """
         Clear the session's conversation history.
@@ -528,10 +530,7 @@ class ContextManager(Manager):
         async with self._lock:
             sid = self._resolve_session_locked(user_id, session_id)
             if sid is None:
-                raise KeyError(
-                    f"No session found for user {user_id!r}"
-                    + (f" (id={session_id})" if session_id else "")
-                )
+                raise KeyError(f"No session found for user {user_id!r}" + (f" (id={session_id})" if session_id else ""))
             record = self._session_registry[sid]
             n = len(record["history"])
             record["history"].clear()
@@ -542,14 +541,14 @@ class ContextManager(Manager):
     async def clear_conversation(
         self,
         user_id: str,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
     ) -> int:
         return await self.clear_session(user_id, session_id)
 
     async def delete_session(
         self,
         user_id: str,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
     ) -> bool:
         """
         Remove a session entirely.
@@ -564,10 +563,8 @@ class ContextManager(Manager):
                 return False
             record = self._session_registry.pop(sid)
             if record["user_id"] != user_id:
-                self._session_registry[sid] = record          # restore
-                raise PermissionError(
-                    f"Session {sid} belongs to another user"
-                )
+                self._session_registry[sid] = record  # restore
+                raise PermissionError(f"Session {sid} belongs to another user")
 
             user_list = self._user_sessions.get(user_id, [])
             if sid in user_list:
@@ -584,8 +581,8 @@ class ContextManager(Manager):
     async def end_session(
         self,
         user_id: str,
-        session_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
         """
         Mark a session as ended.
 
@@ -601,20 +598,16 @@ class ContextManager(Manager):
         async with self._lock:
             sid = self._resolve_session_locked(user_id, session_id)
             if sid is None:
-                raise KeyError(
-                    f"No session found for user {user_id!r}"
-                    + (f" (id={session_id})" if session_id else "")
-                )
+                raise KeyError(f"No session found for user {user_id!r}" + (f" (id={session_id})" if session_id else ""))
             record = self._session_registry[sid]
             record["ended"] = True
             record["updated_at"] = utcnow().isoformat()
 
             if self._current_session.get(user_id) == sid:
                 remaining = [
-                    s for s in self._user_sessions.get(user_id, [])
-                    if s != sid
-                    and s in self._session_registry
-                    and not self._session_registry[s]["ended"]
+                    s
+                    for s in self._user_sessions.get(user_id, [])
+                    if s != sid and s in self._session_registry and not self._session_registry[s]["ended"]
                 ]
                 if remaining:
                     self._current_session[user_id] = remaining[-1]
@@ -631,11 +624,11 @@ class ContextManager(Manager):
     async def close_session(
         self,
         user_id: str,
-        session_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
         return await self.end_session(user_id, session_id)
 
-    async def get_current_session_id(self, user_id: str) -> Optional[str]:
+    async def get_current_session_id(self, user_id: str) -> str | None:
         """Convenience accessor for callers that need to know which session
         a user's next message would land in."""
         async with self._lock:
@@ -664,7 +657,6 @@ class ContextManager(Manager):
         async with self._lock:
             self._active_tasks.pop(task_id, None)
 
-    async def get_active_tasks(self) -> Dict[str, Dict[str, Any]]:
+    async def get_active_tasks(self) -> dict[str, dict[str, Any]]:
         async with self._lock:
             return dict(self._active_tasks)
-

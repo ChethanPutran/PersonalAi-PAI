@@ -4,38 +4,53 @@ from __future__ import annotations
 
 import time
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from loguru import logger
 
+from pai.common.enums.task import TaskType
 from pai.core.lifecycle import Lifecycle
 from pai.event_bus.bus import EventBus
 from pai.llm.router import LLMRouter
 from pai.memory.manager import MemoryManager
-from pai.observability.tracer import get_tracer, set_attribute_once
+from pai.observability.tracer import Tracer, get_tracer, set_attribute_once
 from pai.observability.views import plan_view
 from pai.orchestration.capability_router import CapabilityRouter
+from pai.planning.artifacts import LISTING_AS_FILES
+from pai.planning.coverage import (
+    coverage_issues,
+    device_issues,
+    device_param_issues,
+    missing_device_kind,
+    redundant_listing_issues,
+    unmet_requests,
+)
 from pai.planning.device_hint import KINDS
-from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS, DeviceCannotDo, GoalDecomposer, PlanValidationError
-from pai.common.enums.task import TaskType
+from pai.planning.goal_decomposer import (
+    CHAT_ASK_CAPABILITY_ID,
+    CHAT_CAPABILITY_ID,
+    CHAT_CAPABILITY_IDS,
+    DeviceCannotDo,
+    GoalDecomposer,
+    PlanValidationError,
+)
+from pai.planning.lessons import classify
 from pai.planning.models import (
     Plan,
     PlanStatus,
     TaskSpec,
 )
-from pai.planning.lessons import classify
-from pai.planning.staging import has_continue
-from pai.planning.coverage import (coverage_issues, device_issues, device_param_issues, missing_device_kind,
-                                   redundant_listing_issues, unmet_requests)
 from pai.planning.plan_verifier import PlanVerifier
-from pai.planning.artifacts import LISTING_AS_FILES
+from pai.planning.staging import has_continue
+from pai.prompts.registry import PromptRegistry
+from pai.prompts.tracker import PromptVersionTracker
+from pai.security.guards.llm_guard import PromptGuard
 from pai.storage.repositories.chat import ChatRepository
-
 
 #: Most model calls a request may spend correcting its plan (validation errors, verifier issues, coverage gaps together).
 MAX_REPLANS = 2
-FILE_FROM_TEXT = "names a file, so it takes a file from an earlier task"    # artifacts.file_reference_problem
+FILE_FROM_TEXT = "names a file, so it takes a file from an earlier task"  # artifacts.file_reference_problem
 
 
 def _is_policy_denial(issue: str) -> bool:
@@ -58,21 +73,22 @@ REFERENCE_DENIED_HINT = (
     "A step that moves or runs something takes only values written in the plan. To send a file to a device: save it "
     "with files.write at a path you write (for several results, one files.write per result with append: true), then "
     "transfer.send with that same written path and to_device. (A artifact.create file may be sent: transfer.send path = the whole "
-    "artifact.create result as a reference, to_device written.) transfer.send takes no other reference.")
+    "artifact.create result as a reference, to_device written.) transfer.send takes no other reference."
+)
 
 
 class Planner(Lifecycle):
     def __init__(
         self,
-        event_bus:EventBus,
+        event_bus: EventBus,
         llm_router: LLMRouter,
         capability_router: CapabilityRouter,
         memory_manager: MemoryManager,
         chat_repo: ChatRepository,
-        prompt_registry,
-        prompt_tracker,
-        prompt_guard
-    ):
+        prompt_registry: PromptRegistry,
+        prompt_tracker: PromptVersionTracker,
+        prompt_guard: PromptGuard,
+    ) -> None:
         self._event_bus = event_bus
         self.llm = llm_router
         if self.llm is None:
@@ -83,9 +99,9 @@ class Planner(Lifecycle):
             capability_router=capability_router,
             memory_manager=memory_manager,
             chat_repo=chat_repo,
-            prompt_registry=prompt_registry,  
-            prompt_tracker=prompt_tracker,   
-            prompt_guard=prompt_guard 
+            prompt_registry=prompt_registry,
+            prompt_tracker=prompt_tracker,
+            prompt_guard=prompt_guard,
         )
         self.verifier = PlanVerifier(capability_router=capability_router)
         self._initialized = False
@@ -102,28 +118,37 @@ class Planner(Lifecycle):
 
     def is_initialized(self) -> bool:
         return self._initialized
-    
-    async def get_status(self, *, user_id: Optional[str] = None) -> Dict[str, Any]:
+
+    async def get_status(self, *, user_id: str | None = None) -> dict[str, Any]:
         return {
             "initialized": self._initialized,
         }
 
-    def chat_only_plan(self, goal: str, context: Optional[Dict[str, Any]] = None) -> Plan:
+    def chat_only_plan(self, goal: str, context: dict[str, Any] | None = None) -> Plan:
         """A one-task plan (``chat.reply``) without calling the planner LLM: for turns the fast router
         decided are plain conversation. It is exactly the plan the planner would have returned."""
-        from pai.planning.goal_decomposer import CHAT_CAPABILITY_ID, _CHAT_CAPABILITY_SPEC, GoalDecomposer
+        from pai.planning.goal_decomposer import _CHAT_CAPABILITY_SPEC, CHAT_CAPABILITY_ID, GoalDecomposer
+
         task = TaskSpec(
-            id="task_1", type=GoalDecomposer._manifest_task_type(dict(_CHAT_CAPABILITY_SPEC)),
-            capability=CHAT_CAPABILITY_ID, parameters={"tone": "friendly"})
-        plan = Plan(id=f"plan_{uuid.uuid4().hex[:12]}", goal=goal, tasks=[task], context=context or {},
-                    metadata={"planner": "fast_chat"})
+            id="task_1",
+            type=GoalDecomposer._manifest_task_type(dict(_CHAT_CAPABILITY_SPEC)),
+            capability=CHAT_CAPABILITY_ID,
+            parameters={"tone": "friendly"},
+        )
+        plan = Plan(
+            id=f"plan_{uuid.uuid4().hex[:12]}",
+            goal=goal,
+            tasks=[task],
+            context=context or {},
+            metadata={"planner": "fast_chat"},
+        )
         plan.status = PlanStatus.VERIFIED
         return plan
 
     async def create_plan(
         self,
         goal: str,
-        context: Optional[Dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
     ) -> Plan:
         if not goal or not goal.strip():
             raise ValueError("Goal cannot be empty")
@@ -135,18 +160,21 @@ class Planner(Lifecycle):
             "planner.create_plan_internal",
             goal=goal[:200],
         ) as span:
-
             logger.info("Creating plan for goal: {}", goal)
 
-            replans = 0                       # model calls spent correcting a plan; capped at MAX_REPLANS in total
+            replans = 0  # model calls spent correcting a plan; capped at MAX_REPLANS in total
             asked = False
-            feedback: List[str] = []
-            corrections: List[str] = []       # every checker message that led to a re-plan (pitfalls, see lessons.py)
+            feedback: list[str] = []
+            corrections: list[str] = []  # every checker message that led to a re-plan (pitfalls, see lessons.py)
             while True:
                 try:
                     plan, verification = await self._plan_and_verify(
-                        goal, {**context, "plan_feedback": feedback} if feedback else context, tracer, span,
-                        show_all=False)
+                        goal,
+                        {**context, "plan_feedback": feedback} if feedback else context,
+                        tracer,
+                        span,
+                        show_all=False,
+                    )
                     if feedback:
                         plan.context = context
                     break
@@ -155,7 +183,11 @@ class Planner(Lifecycle):
                     # another model call): ask instead, with the devices that can as options.
                     span.set_attribute("device_cannot_do", str(exc)[:300])
                     logger.info("Plan needs a device that cannot do it ({}); asking the user", exc)
-                    plan, verification, asked = self._question_plan(goal, context, exc), {"valid": True, "issues": []}, True
+                    plan, verification, asked = (
+                        self._question_plan(goal, context, exc),
+                        {"valid": True, "issues": []},
+                        True,
+                    )
                     break
                 except PlanValidationError as exc:
                     # The model broke a rule (wrong capability for a parameter, a reference inside text, broken JSON ...):
@@ -167,16 +199,24 @@ class Planner(Lifecycle):
                         # model's mind (trace fdd8b216: three identical rejections, 75 s): one hint, then ask the user.
                         if replans >= 1:
                             span.set_attribute("file_choice_asked", True)
-                            plan, verification, asked = self._ask_for_paths(goal, context), {"valid": True, "issues": []}, True
+                            plan, verification, asked = (
+                                self._ask_for_paths(goal, context),
+                                {"valid": True, "issues": []},
+                                True,
+                            )
                             break
                         replans += 1
                         if LISTING_AS_FILES in str(exc):
-                            feedback = [str(exc)]        # this message already says what works (one files.grep, or written paths)
+                            feedback = [
+                                str(exc)
+                            ]  # this message already says what works (one files.grep, or written paths)
                         else:
-                            feedback = [f"{exc} A path cannot be taken from a listing or from text. Do not pass files.list or "
-                                        "files.read output as a path. If the files depend on what a listing returns "
-                                        "(\"the 3 largest\", \"every log\") use agent.start when it is available, "
-                                        "otherwise ask the user for the exact paths with chat.ask."]
+                            feedback = [
+                                f"{exc} A path cannot be taken from a listing or from text. Do not pass files.list or "
+                                "files.read output as a path. If the files depend on what a listing returns "
+                                '("the 3 largest", "every log") use agent.start when it is available, '
+                                "otherwise ask the user for the exact paths with chat.ask."
+                            ]
                         corrections += feedback
                         span.set_attribute("replan_for_validation_1", feedback[0][:300])
                         await self._status(context, "Adjusting the plan...")
@@ -193,7 +233,7 @@ class Planner(Lifecycle):
             #          denials are not retried (the model would only look for a way around them). Counts as THE re-plan:
             #          step 5 does not run another. Kept only when it is better than the first plan. ----
             if replans < MAX_REPLANS and not asked and not verification["valid"]:
-                gap_only = all(i in coverage_issues(goal, plan.tasks) for i in verification["issues"])   # step 5's case
+                gap_only = all(i in coverage_issues(goal, plan.tasks) for i in verification["issues"])  # step 5's case
                 fixable = [i for i in verification["issues"] if not _is_policy_denial(i) or _is_reference_denial(i)]
                 if not gap_only and fixable and len(fixable) == len(verification["issues"]):
                     replans += 1
@@ -201,10 +241,16 @@ class Planner(Lifecycle):
                     span.set_attribute("replan_for_verifier", fixable[:5])
                     logger.info("Plan {} rejected by the verifier; re-planning once: {}", plan.id, fixable)
                     await self._status(context, "Adjusting the plan...")
-                    feedback_issues = [*fixable, REFERENCE_DENIED_HINT] if any(_is_reference_denial(i) for i in fixable) else fixable
+                    feedback_issues = (
+                        [*fixable, REFERENCE_DENIED_HINT] if any(_is_reference_denial(i) for i in fixable) else fixable
+                    )
                     retry_plan, retry_verification = await self._plan_and_verify(
-                        goal, {**context, "plan_feedback": feedback_issues}, tracer, span,
-                        show_all=any("unknown capability" in i for i in fixable))
+                        goal,
+                        {**context, "plan_feedback": feedback_issues},
+                        tracer,
+                        span,
+                        show_all=any("unknown capability" in i for i in fixable),
+                    )
                     span.set_attribute("replan_valid", retry_verification["valid"])
                     if retry_verification["valid"] or len(retry_verification["issues"]) < len(verification["issues"]):
                         plan, verification = retry_plan, retry_verification
@@ -212,8 +258,13 @@ class Planner(Lifecycle):
 
             # ---- 5. One re-plan when the ONLY problems are things the goal asks for but the plan lacks: a step
             #         (save a file) or a named device ("in catanzaro") that no step runs on ----
-            devices = [] if asked else await self.goal_decomposer._online_devices((context or {}).get("user_id")) \
-                if hasattr(self.goal_decomposer, "_online_devices") else []
+            devices = (
+                []
+                if asked
+                else await self.goal_decomposer._online_devices((context or {}).get("user_id"))
+                if hasattr(self.goal_decomposer, "_online_devices")
+                else []
+            )
             offered = None if asked else await self._offered_capabilities((context or {}).get("user_id"))
             missing_kind = None if asked else missing_device_kind(goal, plan.tasks, devices)
             if missing_kind:
@@ -222,13 +273,27 @@ class Planner(Lifecycle):
                 span.set_attribute("device_kind_missing", missing_kind)
                 offline = []
                 if hasattr(self.goal_decomposer, "_offline_devices"):
-                    offline = await self.goal_decomposer._offline_devices((context or {}).get("user_id"), {d["id"] for d in devices})
-                plan, verification, asked = self._ask_device_kind(goal, context, missing_kind, devices, offline), {"valid": True, "issues": []}, True
+                    offline = await self.goal_decomposer._offline_devices(
+                        (context or {}).get("user_id"), {d["id"] for d in devices}
+                    )
+                plan, verification, asked = (
+                    self._ask_device_kind(goal, context, missing_kind, devices, offline),
+                    {"valid": True, "issues": []},
+                    True,
+                )
             gaps = [] if asked else coverage_issues(goal, plan.tasks, offered)
-            device_gaps = [] if asked else [*device_issues(goal, plan.tasks, devices), *device_param_issues(goal, plan.tasks, devices)]
+            device_gaps = (
+                []
+                if asked
+                else [*device_issues(goal, plan.tasks, devices), *device_param_issues(goal, plan.tasks, devices)]
+            )
             # Soft gaps the verifier does not report (a listing that only feeds per-file greps, a dropped notification):
             # they cost one re-plan, but never reject a plan that is otherwise fine.
-            soft = [] if asked else [i for i in [*gaps, *redundant_listing_issues(plan.tasks)] if i not in verification["issues"]]
+            soft = (
+                []
+                if asked
+                else [i for i in [*gaps, *redundant_listing_issues(plan.tasks)] if i not in verification["issues"]]
+            )
             only_gaps = all(i in gaps for i in verification["issues"])
             if replans < MAX_REPLANS and (gaps or device_gaps or soft) and only_gaps:
                 replans += 1
@@ -238,12 +303,20 @@ class Planner(Lifecycle):
                 logger.info("Plan {} misses what the goal asks for; re-planning once: {}", plan.id, feedback)
                 await self._status(context, "Adjusting the plan...")
                 retry_plan, retry_verification = await self._plan_and_verify(
-                    goal, {**context, "plan_feedback": feedback}, tracer, span, show_all=False)
-                retry_device_gaps = [*device_issues(goal, retry_plan.tasks, devices),
-                                     *device_param_issues(goal, retry_plan.tasks, devices)]
-                retry_soft = [i for i in [*coverage_issues(goal, retry_plan.tasks, offered),
-                                          *redundant_listing_issues(retry_plan.tasks)]
-                              if i not in retry_verification["issues"]]
+                    goal, {**context, "plan_feedback": feedback}, tracer, span, show_all=False
+                )
+                retry_device_gaps = [
+                    *device_issues(goal, retry_plan.tasks, devices),
+                    *device_param_issues(goal, retry_plan.tasks, devices),
+                ]
+                retry_soft = [
+                    i
+                    for i in [
+                        *coverage_issues(goal, retry_plan.tasks, offered),
+                        *redundant_listing_issues(retry_plan.tasks),
+                    ]
+                    if i not in retry_verification["issues"]
+                ]
                 span.set_attribute("replan_valid", retry_verification["valid"] and not retry_device_gaps)
                 before = len(verification["issues"]) + len(device_gaps) + len(soft)
                 after = len(retry_verification["issues"]) + len(retry_device_gaps) + len(retry_soft)
@@ -260,66 +333,72 @@ class Planner(Lifecycle):
             if not verification["valid"]:
                 plan.status = PlanStatus.FAILED
                 plan.verification_issues = verification["issues"]
-                await self._publish("plan.rejected", {
-                    "plan_id": plan.id,
-                    "goal": plan.goal[:200],
-                    "issues": verification["issues"],
-                    "session_id": context.get("session_id"),
-                    "user_id": context.get("user_id"),
-                    "request_id": context.get("request_id"),
-                })
-                span.set_error(
-                    "invalid_plan: " + "; ".join(verification["issues"])
+                await self._publish(
+                    "plan.rejected",
+                    {
+                        "plan_id": plan.id,
+                        "goal": plan.goal[:200],
+                        "issues": verification["issues"],
+                        "session_id": context.get("session_id"),
+                        "user_id": context.get("user_id"),
+                        "request_id": context.get("request_id"),
+                    },
                 )
-                raise ValueError(
-                    "Invalid plan: " + "; ".join(verification["issues"])
-                )
+                span.set_error("invalid_plan: " + "; ".join(verification["issues"]))
+                raise ValueError("Invalid plan: " + "; ".join(verification["issues"]))
 
             if replans and corrections:
                 # What had to be corrected, as closed-set codes: stored with the goal's procedure if the plan then works.
                 plan.metadata["corrections"] = [c.value for c in classify(corrections)]
             plan.status = PlanStatus.VERIFIED
-            plan.updated_at = datetime.now(timezone.utc)
+            plan.updated_at = datetime.now(UTC)
 
-            await self._publish("plan.created", {
-                "plan_id": plan.id,
-                "goal": plan.goal[:500],
-                "task_count": len(plan.tasks),
-                "session_id": context.get("session_id"),
-                "user_id": context.get("user_id"),
-                "request_id": context.get("request_id"),
-                "capabilities": sorted({
-                    t.capability for t in plan.tasks if t.capability
-                }),
-            })
+            await self._publish(
+                "plan.created",
+                {
+                    "plan_id": plan.id,
+                    "goal": plan.goal[:500],
+                    "task_count": len(plan.tasks),
+                    "session_id": context.get("session_id"),
+                    "user_id": context.get("user_id"),
+                    "request_id": context.get("request_id"),
+                    "capabilities": sorted({t.capability for t in plan.tasks if t.capability}),
+                },
+            )
 
             logger.info(
                 "Created verified plan {} with {} tasks",
-                plan.id, len(plan.tasks),
+                plan.id,
+                len(plan.tasks),
             )
 
             return plan
 
-    async def _status(self, context: Dict[str, Any], message: str) -> None:
+    async def _status(self, context: dict[str, Any], message: str) -> None:
         """Progress line for the chat stream, so a second model call does not look like a hang."""
-        await self._publish("chat.status", {
-            "session_id": context.get("session_id"), "request_id": context.get("request_id") or "",
-            "stage": "planning", "message": message,
-        })
+        await self._publish(
+            "chat.status",
+            {
+                "session_id": context.get("session_id"),
+                "request_id": context.get("request_id") or "",
+                "stage": "planning",
+                "message": message,
+            },
+        )
 
-    async def _offered_capabilities(self, user_id: Optional[str]) -> Optional[set]:
+    async def _offered_capabilities(self, user_id: str | None) -> set[str] | None:
         """The capability ids this user can use now, or None when that cannot be told (checks that need it then skip)."""
         router = getattr(self.goal_decomposer, "capability_router", None)
         if router is None or not user_id:
             return None
         try:
             return set(await router.describe_capabilities_with_schema(user_id))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - optional hint; None means "unknown"
             logger.debug("Planner: could not list offered capabilities: {}", exc)
             return None
 
     @staticmethod
-    def _add_reply_notes(tasks: list[TaskSpec], notes: List[str]) -> None:
+    def _add_reply_notes(tasks: list[TaskSpec], notes: list[str]) -> None:
         """Put what the plan cannot do into the closing reply's raw material, so the user is told instead of it being dropped
         silently. Only for a plan that runs tools (a chat-only plan claims nothing)."""
         if not notes or not any(t.capability and t.capability not in CHAT_CAPABILITY_IDS for t in tasks):
@@ -328,41 +407,72 @@ class Planner(Lifecycle):
         if reply is None:
             return
         have = str((reply.parameters or {}).get("answer") or "").strip()
-        reply.parameters = {**(reply.parameters or {}), "raw": True,
-                            "answer": "\n".join(x for x in (have, *notes) if x)}
+        reply.parameters = {
+            **(reply.parameters or {}),
+            "raw": True,
+            "answer": "\n".join(x for x in (have, *notes) if x),
+        }
 
     @staticmethod
-    def _ask_device_kind(goal: str, context: Dict[str, Any], kind: str, devices: List[Dict[str, str]],
-                         offline: Optional[List[Dict[str, str]]] = None) -> Plan:
+    def _ask_device_kind(
+        goal: str,
+        context: dict[str, Any],
+        kind: str,
+        devices: list[dict[str, str]],
+        offline: list[dict[str, str]] | None = None,
+    ) -> Plan:
         """A plan that is only the question: the goal names a kind of device ("my phone", "my mobile") that is not
         connected. If one of that kind is registered but offline, the question names it."""
         types = KINDS.get(kind.lower(), frozenset({kind.lower()}))
         names = [d["name"] for d in devices][:6]
         known = next((d["name"] for d in (offline or []) if (d.get("type") or "").lower() in types), None)
-        why = (f"Your {kind} ({known}) is offline right now, so I can't reach it." if known
-               else f"No {kind} is connected right now, so I can't do that there.")
-        task = TaskSpec(
-            id="task_1", name="Ask which device", type=TaskType.ONE_SHOT, capability=CHAT_ASK_CAPABILITY_ID,
-            parameters={"question": f"{why} Which of your connected devices should I use instead?",
-                        "options": [*names, "Cancel"]},
+        why = (
+            f"Your {kind} ({known}) is offline right now, so I can't reach it."
+            if known
+            else f"No {kind} is connected right now, so I can't do that there."
         )
-        return Plan(id=f"plan_{uuid.uuid4().hex[:12]}", goal=goal, tasks=[task], context=context,
-                    metadata={"planner": "default", "asked": "device_kind"})
+        task = TaskSpec(
+            id="task_1",
+            name="Ask which device",
+            type=TaskType.ONE_SHOT,
+            capability=CHAT_ASK_CAPABILITY_ID,
+            parameters={
+                "question": f"{why} Which of your connected devices should I use instead?",
+                "options": [*names, "Cancel"],
+            },
+        )
+        return Plan(
+            id=f"plan_{uuid.uuid4().hex[:12]}",
+            goal=goal,
+            tasks=[task],
+            context=context,
+            metadata={"planner": "default", "asked": "device_kind"},
+        )
 
     @staticmethod
-    def _ask_for_paths(goal: str, context: Dict[str, Any]) -> Plan:
+    def _ask_for_paths(goal: str, context: dict[str, Any]) -> Plan:
         """A plan that is only a question: the files depend on a listing, which plans cannot read."""
         task = TaskSpec(
-            id="task_1", name="Ask which files", type=TaskType.ONE_SHOT, capability=CHAT_ASK_CAPABILITY_ID,
-            parameters={"question": "I cannot choose files by what a folder listing returns. Which exact file paths "
-                                    "should I use? (Or turn on the Agent plugin, which can look at the folder and decide.)",
-                        "options": ["Cancel"]},
+            id="task_1",
+            name="Ask which files",
+            type=TaskType.ONE_SHOT,
+            capability=CHAT_ASK_CAPABILITY_ID,
+            parameters={
+                "question": "I cannot choose files by what a folder listing returns. Which exact file paths "
+                "should I use? (Or turn on the Agent plugin, which can look at the folder and decide.)",
+                "options": ["Cancel"],
+            },
         )
-        return Plan(id=f"plan_{uuid.uuid4().hex[:12]}", goal=goal, tasks=[task], context=context,
-                    metadata={"planner": "default", "asked": "file_choice"})
+        return Plan(
+            id=f"plan_{uuid.uuid4().hex[:12]}",
+            goal=goal,
+            tasks=[task],
+            context=context,
+            metadata={"planner": "default", "asked": "file_choice"},
+        )
 
     @staticmethod
-    def _question_plan(goal: str, context: Dict[str, Any], exc: DeviceCannotDo) -> Plan:
+    def _question_plan(goal: str, context: dict[str, Any], exc: DeviceCannotDo) -> Plan:
         """A plan that is only the question (`chat.ask`); nothing runs until the user answers."""
         task = TaskSpec(
             id="task_1",
@@ -371,10 +481,17 @@ class Planner(Lifecycle):
             capability=CHAT_ASK_CAPABILITY_ID,
             parameters={"question": exc.question(), "options": [*exc.alternatives, "Cancel"]},
         )
-        return Plan(id=f"plan_{uuid.uuid4().hex[:12]}", goal=goal, tasks=[task], context=context,
-                    metadata={"planner": "default", "asked": "device_cannot_do"})
+        return Plan(
+            id=f"plan_{uuid.uuid4().hex[:12]}",
+            goal=goal,
+            tasks=[task],
+            context=context,
+            metadata={"planner": "default", "asked": "device_cannot_do"},
+        )
 
-    async def _plan_and_verify(self, goal, context, tracer, span, *, show_all: bool = False):
+    async def _plan_and_verify(
+        self, goal: str, context: dict[str, Any], tracer: Tracer, span: Any, *, show_all: bool = False
+    ) -> tuple[Plan, dict[str, Any]]:
         """Decompose, normalize, build the Plan and verify it. Returns ``(plan, verification)``."""
         # ---- 1. Decompose (already has its own span) ----
         t0 = time.perf_counter()
@@ -409,7 +526,8 @@ class Planner(Lifecycle):
 
         logger.info(
             "Created plan {} with {} tasks",
-            plan.id, len(plan.tasks),
+            plan.id,
+            len(plan.tasks),
         )
 
         # ---- 4. Verify ----
@@ -428,7 +546,8 @@ class Planner(Lifecycle):
             verify_span.set_attribute("verification", verification)
             if not verification["valid"]:
                 verify_span.set_attribute(
-                    "issues", verification["issues"],
+                    "issues",
+                    verification["issues"],
                 )
 
         return plan, verification
@@ -467,22 +586,24 @@ class Planner(Lifecycle):
         if not tasks or any(t.capability in CHAT_CAPABILITY_IDS for t in tasks):
             return
         if has_continue(tasks):
-            return                          # a staged plan: the reply comes with the last stage
+            return  # a staged plan: the reply comes with the last stage
         ids = {t.id for t in tasks}
         depended_on = {dep for t in tasks for dep in t.depends_on}
         reply_id = "task_reply"
         while reply_id in ids:
             reply_id += "_"
-        tasks.append(TaskSpec(
-            id=reply_id, name="Tell the user", capability=CHAT_CAPABILITY_ID, parameters={"tone": "friendly"},
-            depends_on=[t.id for t in tasks if t.id not in depended_on]))
+        tasks.append(
+            TaskSpec(
+                id=reply_id,
+                name="Tell the user",
+                capability=CHAT_CAPABILITY_ID,
+                parameters={"tone": "friendly"},
+                depends_on=[t.id for t in tasks if t.id not in depended_on],
+            )
+        )
 
     @staticmethod
     def _normalize_dependencies(tasks: list[TaskSpec]) -> None:
         task_ids = {task.id for task in tasks}
         for task in tasks:
-            task.depends_on = [
-                dependency
-                for dependency in task.depends_on
-                if dependency in task_ids
-            ]
+            task.depends_on = [dependency for dependency in task.depends_on if dependency in task_ids]

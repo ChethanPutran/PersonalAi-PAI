@@ -5,15 +5,16 @@ subset as a parameter. The planner is shown it (`describe_shape`) and the planne
 (`output_reference_problem`), so a path that cannot exist is rejected while planning, not when the task runs.
 A capability that declares nothing is not checked (the old behaviour). Pure: no I/O, no model.
 """
+
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 _MAX_DEPTH = 3
 _UNKNOWN = object()
 
 
-def _children(node: Dict[str, Any], token: str):
+def _children(node: dict[str, Any], token: str) -> Any:
     """The schema of `token` inside `node`: a dict, None (nothing declared there: accept) or _UNKNOWN (cannot exist)."""
     kind = node.get("type")
     if kind == "object":
@@ -28,15 +29,15 @@ def _children(node: Dict[str, Any], token: str):
             return _UNKNOWN
         items = node.get("items")
         return items if isinstance(items, dict) else None
-    return _UNKNOWN                                        # a string, number or boolean has nothing inside
+    return _UNKNOWN  # a string, number or boolean has nothing inside
 
 
-def resolve_shape(schema: Optional[Dict[str, Any]], pointer: str) -> Tuple[bool, Optional[Dict[str, Any]]]:
+def resolve_shape(schema: dict[str, Any] | None, pointer: str) -> tuple[bool, dict[str, Any] | None]:
     """(can the path exist?, the schema at that path or None when it is not declared).
 
     A `*` on an array (section 28) continues into `items` and the result is an array of whatever the rest of the path
     reaches."""
-    node: Optional[Dict[str, Any]] = schema if isinstance(schema, dict) else None
+    node: dict[str, Any] | None = schema if isinstance(schema, dict) else None
     if node is None:
         return True, None
     wild = False
@@ -58,7 +59,7 @@ def resolve_shape(schema: Optional[Dict[str, Any]], pointer: str) -> Tuple[bool,
     return True, ({"type": "array", "items": node} if wild else node)
 
 
-def _compatible(have: Optional[str], want: Optional[str]) -> bool:
+def _compatible(have: str | None, want: str | None) -> bool:
     if not have or not want:
         return True
     if want == "number":
@@ -66,13 +67,13 @@ def _compatible(have: Optional[str], want: Optional[str]) -> bool:
     return have == want
 
 
-def output_reference_problem(schema: Optional[Dict[str, Any]], pointer: str, want_type: Optional[str] = None) -> Optional[str]:
+def output_reference_problem(schema: dict[str, Any] | None, pointer: str, want_type: str | None = None) -> str | None:
     """Why `pointer` cannot be read from a result of this declared shape, or why its type does not fit (None = fine)."""
     if not isinstance(schema, dict):
         return None
     exists, node = resolve_shape(schema, pointer)
     if not exists:
-        return (f"the result of that task has no {pointer or '/'!r}; its shape is {describe_shape(schema)}")
+        return f"the result of that task has no {pointer or '/'!r}; its shape is {describe_shape(schema)}"
     have = (node or {}).get("type")
     if not _compatible(have, want_type):
         where = pointer or "the whole result"
@@ -80,7 +81,7 @@ def output_reference_problem(schema: Optional[Dict[str, Any]], pointer: str, wan
     return None
 
 
-def describe_shape(schema: Optional[Dict[str, Any]], depth: int = 0) -> str:
+def describe_shape(schema: dict[str, Any] | None, depth: int = 0) -> str:
     """A compact one-line form for the planner prompt: `{iso: string, from: {iso: string}}`, `[string]`, `string`."""
     if not isinstance(schema, dict):
         return "any"

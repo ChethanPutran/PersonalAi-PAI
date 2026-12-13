@@ -1,10 +1,13 @@
+"""The authorization request: who (actors) wants to do what (action) to which resource, with context."""
+
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 from uuid import uuid4
 
 from pai.common.enums.permission import (
@@ -67,17 +70,14 @@ REDACTED = "[REDACTED]"
 def redact(value: Any) -> Any:
     """Recursively redact values whose *key* looks sensitive."""
     if isinstance(value, Mapping):
-        return {
-            str(k): (REDACTED if _SENSITIVE_KEY.search(str(k)) else redact(v))
-            for k, v in value.items()
-        }
+        return {str(k): (REDACTED if _SENSITIVE_KEY.search(str(k)) else redact(v)) for k, v in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
         return [redact(v) for v in value]
     return value
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 @dataclass(frozen=True)

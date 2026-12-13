@@ -1,11 +1,12 @@
+"""Permission declarations and loading of the system permission set from configuration."""
+
 from dataclasses import dataclass, field
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .registry import PermissionSet
 
 from pai.common.enums.permission import PermissionResource
-
 
 # Permissions that are considered sensitive and should normally
 # require explicit authorization.
@@ -38,6 +39,7 @@ MANIFEST_PERMISSION_MAP: dict[str, PermissionResource] = {
     "input": PermissionResource.INPUT,
 }
 
+
 def permissions_from_manifest_strings(strings: list[str]) -> frozenset[PermissionResource]:
     """Map manifest permission string list to Permission enum values.
 
@@ -51,14 +53,12 @@ def permissions_from_manifest_strings(strings: list[str]) -> frozenset[Permissio
     return frozenset(result)
 
 
-
-
-
 _system_permission_cache: "dict[tuple[str, str | None], PermissionSet]" = {}
 
 
 def load_system_permissions(config_path: str | None = None, plugin: str | None = None) -> "PermissionSet":
     from .registry import PermissionSet
+
     """Load what the user granted ONE plugin from ~/.config/pai/permissions.json.
 
     The device agent stores every decision per plugin: {"pai.camera/camera": "allow", ...} (key =
@@ -91,9 +91,9 @@ def load_system_permissions(config_path: str | None = None, plugin: str | None =
     granted: set[PermissionResource] = set()
     for name, value in data.items():
         if not str(name).startswith(prefix):
-            continue                                   # another plugin's decision, or a legacy shared one
+            continue  # another plugin's decision, or a legacy shared one
         if str(value).lower() in ("allow", "true", "yes", "1"):
-            perm = MANIFEST_PERMISSION_MAP.get(str(name)[len(prefix):].lower())
+            perm = MANIFEST_PERMISSION_MAP.get(str(name)[len(prefix) :].lower())
             if perm is not None:
                 granted.add(perm)
 
@@ -104,7 +104,8 @@ def load_system_permissions(config_path: str | None = None, plugin: str | None =
 def clear_system_permission_cache() -> None:
     """Force a reload on next call to load_system_permissions()."""
     _system_permission_cache.clear()
-    
+
+
 @dataclass(frozen=True)
 class PermissionDeclaration:
     name: str

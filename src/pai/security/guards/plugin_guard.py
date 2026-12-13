@@ -13,20 +13,18 @@ Two independent layers:
 The Python guard is defense-in-depth: even if a plugin has a bug, the
 guard blocks obviously-abusive inputs at a higher level.
 """
+
 from __future__ import annotations
 
-import asyncio
 import logging
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from enum import Enum, StrEnum
-from typing import Any, Dict, List, Optional
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pai.storage.models import PluginAuditModel, TrustedDeviceModel
-
 
 logger = logging.getLogger(__name__)
 
@@ -40,20 +38,20 @@ class Decision(StrEnum):
 @dataclass(frozen=True)
 class GuardResult:
     decision: Decision
-    reason: Optional[str] = None
+    reason: str | None = None
     # Populated when decision=CONFIRM
-    confirmation_payload: Optional[Dict[str, Any]] = None
+    confirmation_payload: dict[str, Any] | None = None
     # Populated when decision=DENY
-    denial_code: Optional[str] = None
+    denial_code: str | None = None
 
 
 class PluginGuard:
     def __init__(
         self,
-        session_factory: async_sessionmaker,
-        plugin_manager,
-        device_manager,
-    ):
+        session_factory: async_sessionmaker[AsyncSession],
+        plugin_manager: Any,
+        device_manager: Any,
+    ) -> None:
         self.session_factory = session_factory
         self.plugin_manager = plugin_manager
         self.device_manager = device_manager
@@ -65,25 +63,32 @@ class PluginGuard:
     async def is_device_trusted(self, user_id: str, device_id: str) -> bool:
         async with self.session_factory() as session:
             result = await session.execute(
-                select(TrustedDeviceModel).where(
+                select(TrustedDeviceModel)
+                .where(
                     TrustedDeviceModel.user_id == user_id,
                     TrustedDeviceModel.device_id == device_id,
-                ).limit(1)
+                )
+                .limit(1)
             )
             return result.scalar_one_or_none() is not None
 
     async def trust_device(self, user_id: str, device_id: str) -> None:
         async with self.session_factory() as session:
             existing = await session.execute(
-                select(TrustedDeviceModel).where(
+                select(TrustedDeviceModel)
+                .where(
                     TrustedDeviceModel.user_id == user_id,
                     TrustedDeviceModel.device_id == device_id,
-                ).limit(1)
+                )
+                .limit(1)
             )
             if existing.scalar_one_or_none() is None:
-                session.add(TrustedDeviceModel(
-                    user_id=user_id, device_id=device_id,
-                ))
+                session.add(
+                    TrustedDeviceModel(
+                        user_id=user_id,
+                        device_id=device_id,
+                    )
+                )
                 await session.commit()
 
     async def untrust_device(self, user_id: str, device_id: str) -> None:
@@ -108,10 +113,10 @@ class PluginGuard:
         *,
         user_id: str,
         device_id: str,
-        source_device_id: Optional[str],
+        source_device_id: str | None,
         capability: str,
-        parameters: Dict[str, Any],
-        task_id: Optional[str] = None,
+        parameters: dict[str, Any],
+        task_id: str | None = None,
     ) -> GuardResult:
         """Evaluate the invocation against all policies.
 
@@ -133,16 +138,24 @@ class PluginGuard:
         if metadata.get("requires_trusted_source", False):
             if not source_device_id:
                 return await self._deny(
-                    user_id, device_id, source_device_id, capability,
-                    parameters, task_id,
+                    user_id,
+                    device_id,
+                    source_device_id,
+                    capability,
+                    parameters,
+                    task_id,
                     "no source_device_id supplied",
                     "no_source_device",
                 )
             trusted = await self.is_device_trusted(user_id, source_device_id)
             if not trusted:
                 return await self._deny(
-                    user_id, device_id, source_device_id, capability,
-                    parameters, task_id,
+                    user_id,
+                    device_id,
+                    source_device_id,
+                    capability,
+                    parameters,
+                    task_id,
                     f"device {source_device_id} is not trusted by user {user_id}",
                     "untrusted_source",
                 )
@@ -153,8 +166,12 @@ class PluginGuard:
             command = str(parameters.get("command", ""))
             if not _command_allowed(command, allowed_prefixes):
                 return await self._deny(
-                    user_id, device_id, source_device_id, capability,
-                    parameters, task_id,
+                    user_id,
+                    device_id,
+                    source_device_id,
+                    capability,
+                    parameters,
+                    task_id,
                     f"command '{command[:80]}' not whitelisted",
                     "command_not_whitelisted",
                 )
@@ -166,8 +183,12 @@ class PluginGuard:
             for p in paths:
                 if not _path_in_roots(p, allowed_roots):
                     return await self._deny(
-                        user_id, device_id, source_device_id, capability,
-                        parameters, task_id,
+                        user_id,
+                        device_id,
+                        source_device_id,
+                        capability,
+                        parameters,
+                        task_id,
                         f"path '{p}' outside allowed roots",
                         "path_outside_roots",
                     )
@@ -175,8 +196,13 @@ class PluginGuard:
         # ---- 4. Confirmation gate ----
         if metadata.get("requires_confirmation", False):
             await self._audit(
-                user_id, device_id, source_device_id, task_id,
-                capability, parameters, "awaiting_confirmation",
+                user_id,
+                device_id,
+                source_device_id,
+                task_id,
+                capability,
+                parameters,
+                "awaiting_confirmation",
                 "user must approve",
             )
             return GuardResult(
@@ -191,22 +217,44 @@ class PluginGuard:
 
         # ---- 5. Allowed ----
         await self._audit(
-            user_id, device_id, source_device_id, task_id,
-            capability, parameters, "allowed", None,
+            user_id,
+            device_id,
+            source_device_id,
+            task_id,
+            capability,
+            parameters,
+            "allowed",
+            None,
         )
         return GuardResult(decision=Decision.ALLOW)
 
     async def _deny(
-        self, user_id, device_id, source_device_id, capability,
-        parameters, task_id, reason, code,
+        self,
+        user_id: str,
+        device_id: str,
+        source_device_id: str | None,
+        capability: str,
+        parameters: dict[str, Any],
+        task_id: str | None,
+        reason: str,
+        code: str,
     ) -> GuardResult:
         await self._audit(
-            user_id, device_id, source_device_id, task_id,
-            capability, parameters, "denied", reason,
+            user_id,
+            device_id,
+            source_device_id,
+            task_id,
+            capability,
+            parameters,
+            "denied",
+            reason,
         )
         logger.warning(
             "PluginGuard DENY: capability=%s user=%s source=%s reason=%s",
-            capability, user_id, source_device_id, reason,
+            capability,
+            user_id,
+            source_device_id,
+            reason,
         )
         return GuardResult(
             decision=Decision.DENY,
@@ -215,21 +263,30 @@ class PluginGuard:
         )
 
     async def _audit(
-        self, user_id, device_id, source_device_id, task_id,
-        capability, parameters, status, reason,
+        self,
+        user_id: str,
+        device_id: str,
+        source_device_id: str | None,
+        task_id: str | None,
+        capability: str,
+        parameters: dict[str, Any],
+        status: str,
+        reason: str | None,
     ) -> None:
         try:
             async with self.session_factory() as session:
-                session.add(PluginAuditModel(
-                    user_id=user_id,
-                    device_id=device_id,
-                    source_device_id=source_device_id,
-                    task_id=task_id,
-                    capability=capability,
-                    parameters_json=parameters,
-                    result_status=status,
-                    decision_reason=reason,
-                ))
+                session.add(
+                    PluginAuditModel(
+                        user_id=user_id,
+                        device_id=device_id,
+                        source_device_id=source_device_id,
+                        task_id=task_id,
+                        capability=capability,
+                        parameters_json=parameters,
+                        result_status=status,
+                        decision_reason=reason,
+                    )
+                )
                 await session.commit()
         except Exception:
             logger.exception("plugin_audit: write failed")
@@ -242,7 +299,7 @@ class PluginGuard:
 _FORBIDDEN_SHELL_CHARS = set(";&|<>$`\n\r")
 
 
-def _command_allowed(command: str, prefixes: List[str]) -> bool:
+def _command_allowed(command: str, prefixes: list[str]) -> bool:
     if not command or not prefixes:
         return False
     for c in command:
@@ -262,8 +319,8 @@ def _command_allowed(command: str, prefixes: List[str]) -> bool:
     return False
 
 
-def _extract_paths(capability: str, params: Dict[str, Any]) -> List[str]:
-    paths: List[str] = []
+def _extract_paths(capability: str, params: dict[str, Any]) -> list[str]:
+    paths: list[str] = []
     for key in ("path", "source", "destination"):
         v = params.get(key)
         if isinstance(v, str) and v:
@@ -271,8 +328,9 @@ def _extract_paths(capability: str, params: Dict[str, Any]) -> List[str]:
     return paths
 
 
-def _path_in_roots(path: str, roots: List[str]) -> bool:
+def _path_in_roots(path: str, roots: list[str]) -> bool:
     import os
+
     expanded = os.path.expanduser(path)
     if "/../" in expanded or expanded.endswith("/.."):
         return False

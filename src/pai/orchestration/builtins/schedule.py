@@ -1,20 +1,29 @@
 """Built-in capabilities for schedule management."""
+
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from pai.utils.structured import parse_structured
-from typing import Any, Dict
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from pai.common.ref_match import resolve_ref
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.orchestration.builtin_plugins import BuiltinPlugin
 from pai.scheduler.validation import (
-    REMINDER_CAPABILITY, ScheduleSpec, ScheduleValidationError, ScheduleValidator,
+    REMINDER_CAPABILITY,
+    ScheduleSpec,
+    ScheduleValidationError,
+    ScheduleValidator,
 )
 from pai.storage.models import ScheduleModel
 from pai.storage.repositories.schedule import ScheduleRepository
+from pai.utils.structured import parse_structured
 
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from pai.scheduler.scheduler_service import SchedulerService
 
 # How far in the past an absolute `when` may be and still be honoured (slow planning, not a stale request).
 PLAN_LATENCY_GRACE_SECONDS = 120
@@ -24,24 +33,28 @@ def _parse_when(when: str, tz_name: str) -> datetime:
     dt = datetime.fromisoformat(when.replace("Z", "+00:00"))
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=ZoneInfo(tz_name))
-    return dt.astimezone(timezone.utc)
+    return dt.astimezone(UTC)
 
 
-ONE_SHOT_SAME_WITHIN_SECONDS = 60       # two one-shots for the same thing this close together are one request
+ONE_SHOT_SAME_WITHIN_SECONDS = 60  # two one-shots for the same thing this close together are one request
 
 
-def _utc(dt):
+def _utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
-def _same_schedule(row, existing):
+def _same_schedule(row: Any, existing: Iterable[Any]) -> Any | None:
     """An enabled schedule of the user's that is what `row` would be (a duplicate from one request), or None."""
     for e in existing:
         if not e.enabled or e.kind != row.kind or (e.title or "").strip() != (row.title or "").strip():
             continue
-        if (e.capability, e.target_device_id, e.parameters or {}) != (row.capability, row.target_device_id, row.parameters or {}):
+        if (e.capability, e.target_device_id, e.parameters or {}) != (
+            row.capability,
+            row.target_device_id,
+            row.parameters or {},
+        ):
             continue
         if (e.body or "") != (row.body or "") or e.timezone != row.timezone:
             continue
@@ -57,11 +70,11 @@ def _same_schedule(row, existing):
 
 
 def build_schedule_capabilities(
-    session_factory,
-    scheduler_service,
-    validator: "ScheduleValidator | None" = None,
+    session_factory: async_sessionmaker[AsyncSession],
+    scheduler_service: SchedulerService,
+    validator: ScheduleValidator | None = None,
 ) -> list[BuiltinCapability]:
-    async def _create(params: Dict[str, Any], *, user_id: str, **_):
+    async def _create(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         """Create a reminder or a scheduled action (chat / voice path).
 
         Same validation as the REST route. This path can NEVER grant consent: whatever the
@@ -70,13 +83,13 @@ def build_schedule_capabilities(
         """
         tz_name = params.get("timezone", "UTC")
         capability = params.get("capability") or REMINDER_CAPABILITY
-        plugin_params = parse_structured(params.get("parameters") or {})   # tolerate "{'a': 1}" text
+        plugin_params = parse_structured(params.get("parameters") or {})  # tolerate "{'a': 1}" text
         if not isinstance(plugin_params, dict):
             raise ValueError("schedule.create: 'parameters' must be an object")
         kind = params["repeat"]
         fire_at = None
         if kind == "one_shot":
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             after = params.get("after_seconds")
             if after is not None:
                 # Relative delay ("in 5 seconds"): resolved HERE, at execution time. The model
@@ -85,7 +98,7 @@ def build_schedule_capabilities(
                 try:
                     delay = float(after)
                 except (TypeError, ValueError):
-                    raise ValueError("schedule.create: 'after_seconds' must be a number")
+                    raise ValueError("schedule.create: 'after_seconds' must be a number") from None
                 if not 0 < delay <= 366 * 86400:
                     raise ValueError("schedule.create: 'after_seconds' must be between 1 second and a year")
                 fire_at = now + timedelta(seconds=delay)
@@ -109,15 +122,20 @@ def build_schedule_capabilities(
             capability=capability,
             # A reminder keeps its text in title/body (the notification capability reads it).
             # Any other capability gets ONLY the parameters the user asked for.
-            parameters=({"title": params["title"], "body": params.get("body", "")}
-                        if capability == REMINDER_CAPABILITY
-                        else dict(plugin_params)),
+            parameters=(
+                {"title": params["title"], "body": params.get("body", "")}
+                if capability == REMINDER_CAPABILITY
+                else dict(plugin_params)
+            ),
             catch_up=params.get("catch_up", "once"),
-            misfire_grace_seconds=(int(params["misfire_grace_seconds"])
-                                   if params.get("misfire_grace_seconds") is not None else None),
+            misfire_grace_seconds=(
+                int(params["misfire_grace_seconds"]) if params.get("misfire_grace_seconds") is not None else None
+            ),
             enabled=True,
             fire_at=fire_at,
-            interval_seconds=int(params["interval_seconds"]) if kind == "interval" and params.get("interval_seconds") else None,
+            interval_seconds=int(params["interval_seconds"])
+            if kind == "interval" and params.get("interval_seconds")
+            else None,
             cron=params.get("cron") if kind == "cron" else None,
         )
         if kind == "interval" and not row.interval_seconds:
@@ -127,14 +145,24 @@ def build_schedule_capabilities(
 
         if validator is not None:
             try:
-                v = await validator.validate(user_id, ScheduleSpec(
-                    title=row.title, kind=kind, fire_at=fire_at, cron=row.cron,
-                    interval_seconds=row.interval_seconds, timezone=tz_name,
-                    capability=capability, parameters=row.parameters,
-                    target_device_id=row.target_device_id))
+                v = await validator.validate(
+                    user_id,
+                    ScheduleSpec(
+                        title=row.title,
+                        kind=kind,
+                        fire_at=fire_at,
+                        cron=row.cron,
+                        interval_seconds=row.interval_seconds,
+                        timezone=tz_name,
+                        capability=capability,
+                        parameters=row.parameters,
+                        target_device_id=row.target_device_id,
+                    ),
+                )
             except ScheduleValidationError as exc:
-                raise ValueError("schedule.create: " + "; ".join(
-                    f"{e.field}: {e.message}" for e in exc.errors))
+                raise ValueError(
+                    "schedule.create: " + "; ".join(f"{e.field}: {e.message}" for e in exc.errors)
+                ) from exc
             row.capability, row.target_device_id, row.parameters = v.capability, v.target_device_id, v.parameters
             row.requires_consent, row.risk, row.executor = v.requires_consent, v.risk, v.executor
             if v.fire_at is not None:
@@ -169,10 +197,11 @@ def build_schedule_capabilities(
         if row.requires_consent:
             result["message"] = (
                 "Created, but it will not run until you approve it: open the Reminders screen "
-                "and approve this scheduled action. Approval cannot be given by voice or chat.")
+                "and approve this scheduled action. Approval cannot be given by voice or chat."
+            )
         return result
 
-    async def _list(params: Dict[str, Any], *, user_id: str, **_):
+    async def _list(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         async with session_factory() as session:
             repo = ScheduleRepository(session)
             rows = await repo.list_for_user(user_id)
@@ -183,20 +212,24 @@ def build_schedule_capabilities(
                     "title": r.title,
                     "kind": r.kind,
                     "enabled": r.enabled,
-                    "next_fire_at":
-                        r.next_fire_at.isoformat() if r.next_fire_at else None,
+                    "next_fire_at": r.next_fire_at.isoformat() if r.next_fire_at else None,
                     "cron": r.cron,
                 }
                 for r in rows
             ]
         }
 
-    async def _delete(params: Dict[str, Any], *, user_id: str, **_):
+    async def _delete(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         async with session_factory() as session:
             repo = ScheduleRepository(session)
             # The planner cannot know a UUID (trace 74ab03249dc9): accept the id or the reminder's title.
-            row = resolve_ref(params["schedule_id"], await repo.list_for_user(user_id),
-                              id_of=lambda r: r.id, name_of=lambda r: r.title, noun="schedule")
+            row = resolve_ref(
+                params["schedule_id"],
+                await repo.list_for_user(user_id),
+                id_of=lambda r: r.id,
+                name_of=lambda r: r.title,
+                noun="schedule",
+            )
             if row is None:
                 raise ValueError(f"Schedule {params['schedule_id']} not found")
             deleted_id = row.id
@@ -231,8 +264,14 @@ def build_schedule_capabilities(
                         "type": "string",
                         "enum": ["one_shot", "interval", "cron"],
                     },
-                    "when": {"type": "string", "description": "Absolute clock time, ISO 8601 with UTC offset. Not for delays."},
-                    "after_seconds": {"type": "number", "description": "Delay from now in seconds (for 'in/after N ...')."},
+                    "when": {
+                        "type": "string",
+                        "description": "Absolute clock time, ISO 8601 with UTC offset. Not for delays.",
+                    },
+                    "after_seconds": {
+                        "type": "number",
+                        "description": "Delay from now in seconds (for 'in/after N ...').",
+                    },
                     "cron": {"type": "string"},
                     "interval_seconds": {"type": "integer"},
                     "timezone": {"type": "string", "default": "UTC"},
@@ -242,21 +281,45 @@ def build_schedule_capabilities(
                 },
                 "required": ["title", "repeat"],
             },
-            output={"type": "object", "properties": {
-                "id": {"type": "string"}, "title": {"type": "string"}, "kind": {"type": "string"},
-                "capability": {"type": "string"}, "next_fire_at": {"type": "string"},
-                "requires_consent": {"type": "boolean"}, "message": {"type": "string"},
-                "duplicate": {"type": "boolean"}, "note": {"type": "string"}}},
+            output={
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "title": {"type": "string"},
+                    "kind": {"type": "string"},
+                    "capability": {"type": "string"},
+                    "next_fire_at": {"type": "string"},
+                    "requires_consent": {"type": "boolean"},
+                    "message": {"type": "string"},
+                    "duplicate": {"type": "boolean"},
+                    "note": {"type": "string"},
+                },
+            },
             handler=_create,
         ),
         BuiltinCapability(
             id="schedule.list",
             description="List the user's existing reminders/schedules.",
             parameters={"type": "object", "properties": {}},
-            output={"type": "object", "properties": {"schedules": {"type": "array", "items": {
-                "type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"},
-                                                 "kind": {"type": "string"}, "enabled": {"type": "boolean"},
-                                                 "next_fire_at": {"type": "string"}, "cron": {"type": "string"}}}}}},
+            output={
+                "type": "object",
+                "properties": {
+                    "schedules": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string"},
+                                "title": {"type": "string"},
+                                "kind": {"type": "string"},
+                                "enabled": {"type": "boolean"},
+                                "next_fire_at": {"type": "string"},
+                                "cron": {"type": "string"},
+                            },
+                        },
+                    }
+                },
+            },
             handler=_list,
         ),
         BuiltinCapability(
@@ -277,6 +340,13 @@ def build_schedule_capabilities(
 
 
 PLUGIN = BuiltinPlugin(
-    id="schedule", title="Schedules", requires=("session_factory", "scheduler_service"), trusted_output=("schedule.",),
+    id="schedule",
+    title="Schedules",
+    requires=("session_factory", "scheduler_service"),
+    trusted_output=("schedule.",),
     build=lambda deps: build_schedule_capabilities(
-        session_factory=deps["session_factory"], scheduler_service=deps["scheduler_service"], validator=deps.get("schedule_validator")))
+        session_factory=deps["session_factory"],
+        scheduler_service=deps["scheduler_service"],
+        validator=deps.get("schedule_validator"),
+    ),
+)
