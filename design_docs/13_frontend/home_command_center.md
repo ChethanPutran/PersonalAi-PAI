@@ -98,7 +98,9 @@ workflows; T15 web parity. One branch and PR per task.
 Home sections list only what the services return; a device pill shows the real state (online, offline, connecting, error; unknown counts as offline). Home (T4) takes text only: attachments and voice are used on the Assistant tab it hands over to. The app now opens on Home, not on Chat.
 
 Goldens were not regenerated (the shell tests build their own destination lists, so no committed image shows a renamed label).
-The web chat and landing page get the same changes in T11 and T15.
+The landing page was rewritten in T11; the web chat page gets the starter goals, saved prompts and blanks in T15 (PR #343), with device-plugin goals left to the app because the web page cannot tell what a device has.
+
+**Reconciliation (T14).** Tasks T1 to T11, T13a, T13b, T13c and T15 are built; T12 was dropped by decision (D4, keep the existing theme); T14 is this record. Total 16 = 15 built + 1 dropped, none blocked. Reused as they were: `HudPanel`, `StatusChip`, `DeviceTile`, `ChatService`, the task SSE feed, `GET /plans/{id}/timeline`, `/account/plugins`, the schedule service. Extended: `Task` (request/step/stage), `DeviceInfo` (state), `GET /account/devices` (status), the task JSON (`step_id`, `stage`), `PaiTab`, the Plugins screen (outcome groups), `chat.html`, `home.html`. New: `HomeOverview`, `ChatHandoff`, `DeviceState`, `RequestTimeline`, `PluginAvailability`, the starter goals, `/saved-prompts`, `PromptTemplate`, `GET /devices/{id}/resources/latest`. What is left is in ISSUES (ISS-0279 to ISS-0283).
 
 ## 11. Change History
 
@@ -113,7 +115,6 @@ The web chat and landing page get the same changes in T11 and T15.
 | 2026-12-13 | 0.3 | T5: Home sections; `PendingPrompt` renamed `ChatHandoff` (also opens a conversation) |
 | 2026-12-13 | 0.2 | T4: Home tab and the hand-off to the Assistant |
 | 2026-12-13 | 0.1 | Created with T1 to T3 |
-| 2026-12-13 | 0.4 | T6: Devices tab, `DeviceState`, `status` on `/account/devices` |
 
 ## 12. References
 

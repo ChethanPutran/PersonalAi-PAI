@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | PAI-STATUS-001 |
-| Last updated | 2026-12-12 |
+| Last updated | 2026-12-13 |
 | Basis | All 14 modules audited by reading source and running the relevant tests; depth per module is in each module README ("not audited"). |
 
 ## Overall
@@ -49,6 +49,19 @@ Issues logged with this work: [ISS-0213 to ISS-0218](ISSUES.md).
 
 Decision point for the scorer: after a week or two of data, read the card's "Free choice" figure first. If real choices between devices are rare, stop; otherwise review the disagreements before building manifest hints and ranking (exit criteria in PAI-ORCH-016 section 6).
 Issue logged with this work: [ISS-0209](ISSUES.md) (duplicate test basename broke a single-process test run; fixed).
+
+## Home and command-center work (2026-12-13)
+
+From the product note `ui.md`; design, audit and task list in [PAI-FE-008](13_frontend/home_command_center.md), one branch and pull request per task, each checked by the full local parallel test run (last runs: 5709 passed, 0 failed with backend and frontend; 1254 frontend only). Merged: the tab enum and renames, Home and its sections, the Devices tab, request steps on the task page, the Activity tab, Capabilities grouped by outcome, the landing-page copy, the starter gallery and the two API additions (`GET /devices/{id}/resources/latest`, `step_id`/`stage` on tasks, `status` on `/account/devices`). Open at the time of writing: saved prompts (backend #340, app #341), fill-in blanks (#342) and the web chat parity (#343).
+
+| Feature | Doc | State | Not yet verified |
+|---|---|---|---|
+| Home, Devices, Activity, Capabilities, starter gallery, request steps | [PAI-FE-008](13_frontend/home_command_center.md) | Implemented, merged | Not run on a phone; goldens skipped locally and in CI; no `flutter analyze` run for infos |
+| Saved prompts | PAI-API-007 (in PR #340) | Implemented, in review | mypy not run on the backend changes |
+| Saved prompts with blanks | PAI-FE-009 (in PR #342) | Implemented, in review | Not run on a phone |
+| Web chat parity | [PAI-FE-008](13_frontend/home_command_center.md) | Implemented, in review | Rendered once in headless Chromium against stubbed answers; not used signed in against a real server |
+
+Issues logged with this work: [ISS-0279 to ISS-0283](ISSUES.md). Getting these screens onto a phone needs a signed Android release (ISS-0283).
 
 ## Planning-engine roadmap (2026-12-12): reliability, recovery, replanning
 
