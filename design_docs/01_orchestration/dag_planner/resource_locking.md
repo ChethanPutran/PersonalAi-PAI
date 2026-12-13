@@ -7,10 +7,10 @@
 | Document ID | PAI-ORCH-026 |
 | Title | Keeping parallel steps from racing on the same file (resource keys and implicit ordering) |
 | Module | [01 Orchestration](../README.md) |
-| Status | Proposed |
-| Implementation status | **Not Started** (design only; current behaviour read from source 2026-12-13) |
+| Status | Approved |
+| Implementation status | **Implemented, flag off** (`orchestration.resource_locks`, default `false`): manifest field, ordering module, scheduler wiring, tests. Not yet: file plugin manifests declaring `resources`, prompt note, live-planner comparison (steps 5 and 6 of section 7) |
 | Created / Updated | 2026-12-13 / 2026-12-13 |
-| Version | 0.1 |
+| Version | 1.0 |
 | Related | [task_graph_design.md](task_graph_design.md) (concurrency caps, `$ref` implied edges), [task_references_design.md](task_references_design.md), [plan_checks.md](plan_checks.md), [foreach_fan_out.md](foreach_fan_out.md), [../resource_aware_routing.md](../resource_aware_routing.md) (a different "resource": device load) |
 | Implementation references | `planning/dag_scheduler.py` (`execute` launch loop, `_with_implied_dependencies`, `_detect_cycle`), `planning/artifacts.py` (`FILE_PARAMETERS`, `PATH_LIKE_PARAMETERS`, `load_manifest`, `x-pai-kind: file`), `plugins/manifest_models.py` (`CapabilitySpec`, `sideEffects`), `prompts/planning/goal_decomposition/v1.3.8.j2` |
 
@@ -104,16 +104,22 @@ The result is deterministic: the same plan always gets the same edges. "Plan ord
 
 | Step | Task | Status |
 |---|---|---|
-| 1 | `resources` field on `CapabilitySpec` and `manifest.schema.json`, validation (parameter exists, at most 8), docs in `manifest_and_schema.md` | Not Started |
-| 2 | `planning/resources.py` with the fallback table for the file families, pure functions and unit tests (the conflict table, subtree cover, unknown device, `$ref` value gives no key, no-conflict plans unchanged, deterministic edges, cycle guard) | Not Started |
-| 3 | Wire into `DAGScheduler.execute` behind `orchestrator.resource_locks`; trace attributes `resource_edges`, `resource_edge_skipped`; plan view shows the edge | Not Started |
-| 4 | Scheduler tests: a write and a read of one file run in order though the plan has no edge, two reads still overlap (timing with events, not sleeps), different devices overlap | Not Started |
+| 1 | `resources` field on `CapabilitySpec` and `manifest.schema.json`, validation (parameter exists, at most 8), docs in `manifest_and_schema.md` | Done 2026-12-13 |
+| 2 | `planning/resources.py` with the fallback table for the file families, pure functions and unit tests (the conflict table, subtree cover, unknown device, `$ref` value gives no key, no-conflict plans unchanged, deterministic edges, cycle guard) | Done 2026-12-13 |
+| 3 | Wire into `DAGScheduler.execute` behind `orchestrator.resource_locks`; trace attributes `resource_edges`, `resource_edge_skipped`; plan view shows the edge | Done 2026-12-13 |
+| 4 | Scheduler tests: a write and a read of one file run in order though the plan has no edge, two reads still overlap (timing with events, not sleeps), different devices overlap | Done 2026-12-13 |
 | 5 | New patch version of the file plugins declaring `resources`; prompt version note (list order matters); live-planner comparison before default-on | Not Started |
-| 6 | Update `task_graph_design.md`, `ISSUES.md`, `PROJECT_STATUS.md`, `COVERAGE.md` | Not Started |
+| 6 | Update `task_graph_design.md`, `ISSUES.md`, `PROJECT_STATUS.md`, `COVERAGE.md` | Done 2026-12-13 (for steps 1 to 4) |
 
 ## 8. Implementation Status
 
-Design only. Nothing in this document is built.
+Built 2026-12-13 (ISS-0267), with `orchestration.resource_locks` **off** by default.
+
+- `plugins/manifest_models.py` `ResourceUse` + `CapabilitySpec.resources` (at most 8; every named parameter and `recursiveParam` must exist in the capability's schema) and `manifest.schema.json` `resourceUse`, changed together.
+- `planning/resources.py`: `FILE_FALLBACK` (the `files.*` capabilities of `files`, `files_server` and `files_android`), `load_manifest` (called by `PluginManager.initialize` next to the file-parameter registry; a manifest declaration wins), `keys_of`, `conflicts`, `add_resource_edges(specs) -> (specs, added, skipped)`.
+- `DAGScheduler.execute` calls it right after the `$ref` implied edges when `resource_locks` is on and records `resource_edges` / `resource_edges_skipped` on the `dag.execute` span; each ordered step carries `metadata["resource_edges"] = [{after, path, mode}]`. `TaskOrchestrator` copies the flag from `orchestration.resource_locks`.
+- Differences from the proposal: a read capability may declare a directory as `recursive` (`files.grep`, `files.du`, `files.archive` source, `files.extract` destination are subtree uses in the fallback table), and `files.list` / `files.delete` take it from their own `recursive` argument. A step the plan already ordered the other way round is not changed and is reported in `skipped`; no cycle check is needed because an edge is added only when no path exists in either direction.
+- Tests: `tests/planning/test_resource_ordering.py` (conflict table, subtree, normalization, `$ref` gives no key, determinism, scheduler ordering with the flag on and unchanged behaviour with it off, two reads still overlap, manifest validation and loading).
 
 ## 9. Testing and Validation
 
@@ -132,6 +138,7 @@ Pure-function tests cover the whole conflict table. Scheduler tests use the exis
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-13 | 1.0 | Built behind `orchestration.resource_locks` (off) | ISS-0267 |
 | 2026-12-13 | 0.1 | Initial proposal | Delivery item 8 |
 
 ## 12. References

@@ -73,6 +73,7 @@ Verified for the validation stack. `.venv/bin/python -m pytest tests/plugins tes
 | 2026-12-12 | 1.2 | Capabilities may declare `needsGpu` | ISS-0245 |
 | 2026-12-13 | 1.3 | Capabilities may declare `minMemoryMb` (integer MiB, 1 to 1048576; models and schema changed together) | ISS-0261 |
 | 2026-12-13 | 1.4 | Capabilities may declare `undoHint` (one sentence, 1 to 300 chars; models and schema changed together) | ISS-0265 |
+| 2026-12-13 | 1.5 | Capabilities may declare `resources` (`param`, `kind: path`, `mode`, `recursive`, `recursiveParam`; models and schema changed together) | ISS-0267 |
 
 ## Undo hint (ISS-0265)
 
