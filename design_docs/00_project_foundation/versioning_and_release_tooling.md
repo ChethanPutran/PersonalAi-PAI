@@ -41,15 +41,17 @@ Implemented. I read `versioning.py` (sync, targets, policy, check functions, mai
 
 - `bump-plugin = "scripts.bump_plugin:main"` points at the repo-root `scripts/` folder, but `[tool.setuptools.packages.find]` uses `where = ["src"]` and there is no `src/scripts`, so the console script cannot import its module from an installed package (works only from a checkout with the repo root on `sys.path`). Confirmed 2026-12-11: running `.venv/bin/bump-plugin --help` from `/tmp` fails with `ModuleNotFoundError: No module named 'scripts'` (`scripts/` has no `__init__.py` and is outside `src`). Separate from ISS-0033 (the script's own bug).
 - `sync` regexes assume the first `version = "..."` line in `pyproject.toml` is `[project].version`; reordering the file would silently retarget it.
+- A pre-release app build: `[tool.pai.versions] app` stays plain `X.Y.Z` (the version being prepared); `frontend/pubspec.yaml` and `kAppVersion` may carry a pre-release of exactly that version (`1.0.1-dev.1`, `-beta.N`, `rcN`), which `sync` treats as in sync and `--write` never rewrites. The release workflow requires those two to equal the tag, so a dev release is: set `app` to the target version, set both files to the pre-release, tag `app/v<pre-release>`. Promoting it to stable means editing both files to the plain version by hand. `.postN` is not accepted.
 - The runtime version `1.0.0` is also the `[project].version`; there is no separate package version.
 - `manifest_schema_max = 2` has no documented meaning for schema 2 (ISS-0046).
 
 ## 6. Tests
 
-Not run here: `tests/plugins/test_version_policy.py`, `tests/plugins/test_manifest_schema.py` (named in CLAUDE.md; plugin module).
+Pre-release handling: `tests/plugins/test_version_policy.py` (`test_a_prerelease_of_the_app_version_is_in_sync`, `test_a_prerelease_of_another_version_is_drift_and_write_fixes_it`). Not run in the audit: `tests/plugins/test_version_policy.py`, `tests/plugins/test_manifest_schema.py` (named in CLAUDE.md; plugin module).
 
 ## 7. Change history
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-13 | 1.1 | `sync` accepts a pre-release of the policy's app version in `pubspec.yaml` / `kAppVersion` | `app/v1.0.1-dev.1` could not be tagged: the workflow needs the files to equal the tag, the sync check needed plain `X.Y.Z` (ISS-0284) |

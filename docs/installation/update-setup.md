@@ -184,7 +184,7 @@ Use the `dev` channel first: only clients set to `dev` see it, so stable users a
    |---|---|
    | `agent/v1.0.1-dev.1` | `version` in `device/pyproject.toml` (`1.0.1.dev1` is the same version in PEP 440) |
    | `backend/v1.0.1-dev.1` | `version` in `pyproject.toml` |
-   | `app/v1.0.1-dev.1` | `frontend/pubspec.yaml` (via `pai-sync-versions`) |
+   | `app/v1.0.1-dev.1` | `version` in `frontend/pubspec.yaml` and `kAppVersion` in `frontend/lib/core/app_version.dart`, both `1.0.1-dev.1`; `app` in `[tool.pai.versions]` is the plain `1.0.1` (`pai-sync-versions` accepts a pre-release of that version in those two files and never rewrites it) |
 3. The tag points at the **tip of the default branch**.
 
 **Publish**

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../home/prompt_template.dart';
 import '../../home/saved_prompts_controller.dart';
 import '../theme/theme.dart';
+import 'prompt_parameters_dialog.dart';
 
 /// "Saved prompts" on Home: the user's own kept requests. Tapping one puts it into the input (it is never sent by
 /// itself); the trash icon deletes it. Shows nothing until the first load succeeds, and says so when a load failed.
@@ -63,8 +65,15 @@ class SavedPromptsSection extends StatelessWidget {
                   icon: const Icon(Icons.delete_outline, size: 18),
                   onPressed: () => controller.delete(prompt),
                 ),
-                onTap: () {
-                  onUse(prompt.text);
+                onTap: () async {
+                  var text = prompt.text;
+                  final template = PromptTemplate.parse(prompt.text);
+                  if (template.hasPlaceholders) {
+                    final filled = await showPromptParametersDialog(context, template);
+                    if (filled == null) return; // cancelled: nothing changes and the use is not recorded
+                    text = filled;
+                  }
+                  onUse(text);
                   controller.markUsed(prompt);
                 },
               ),
