@@ -84,4 +84,18 @@ void main() {
     expect(t.feed(0.9), isFalse);
     expect(t.feed(0.9), isTrue);
   });
+
+  test('by default nothing can trigger while the buffers are still filling, however high the scores', () {
+    final t = WakeTrigger();
+    for (var i = 0; i < WakePipeline.fillChunks; i++) {
+      expect(t.feed(0.99), isFalse, reason: 'chunk $i is still warm-up');
+    }
+    expect(t.feed(0.99), isFalse); // the first real high score
+    expect(t.feed(0.99), isTrue); // the second in a row
+  });
+
+  test('the warm-up covers the mel buffer plus the embedding buffer (about two seconds)', () {
+    expect(WakePipeline.fillChunks, greaterThanOrEqualTo(WakePipeline.embeddingFrames + 9));
+    expect(WakePipeline.fillChunks * WakePipeline.chunkSamples / WakePipeline.sampleRate, lessThan(3.0));
+  });
 }
