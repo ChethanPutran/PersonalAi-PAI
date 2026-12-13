@@ -112,6 +112,15 @@ jobs:
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=$KEY_PASSWORD"
           } > frontend/android/key.properties
+      - name: Firebase config (optional; without the secret the APK is built with push notifications off)
+        env:
+          GOOGLE_SERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_B64" ]; then
+            echo "$GOOGLE_SERVICES_B64" | base64 -d > frontend/android/app/google-services.json
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON_B64 is not set: building without Firebase (no push notifications)"
+          fi
       - name: Build the APK (versionCode from the commit count keeps it monotonic)
         working-directory: frontend
         run: |
@@ -130,7 +139,7 @@ jobs:
         with: { name: android, path: dist, retention-days: 7 }
       - name: Remove the keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks" frontend/android/key.properties
+        run: rm -f "$RUNNER_TEMP/release.jks" frontend/android/key.properties frontend/android/app/google-services.json
 
   linux-app:
     if: needs.meta.outputs.kind == 'app'
