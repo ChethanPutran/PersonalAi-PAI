@@ -44,6 +44,11 @@ class ExecutionContext:
     # its tasks task_1.. again in each plan. The stage keeps their runtime tasks apart (see `task_key`).
     stage: int = 1
 
+    # Set ONLY by trusted server code (`prepare_resume`): plan step id -> the runtime task that an earlier run of this
+    # goal already owns (recovery re-queued it after a restart, or it finished, or it was refused as not re-sendable).
+    # `TaskManager.run` joins that task instead of sending the step again under this run's new idempotency key.
+    adopted_tasks: Dict[str, str] = field(default_factory=dict)
+
     conversation_history: List[Dict[str, Any]] = field(default_factory=list)
     user_preferences: Dict[str, Any] = field(default_factory=dict)
 

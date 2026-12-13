@@ -8,7 +8,7 @@ the user gave before the restart does not exist any more.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
 
@@ -38,3 +38,4 @@ class ResumeJob:
     specs: List[Any]
     prior: Dict[str, Dict[str, Any]]     # step id -> stored output of a step that already completed
     context: Any                         # ExecutionContext of the resumed run (fresh request id, no approvals)
+    adopted: Dict[str, str] = field(default_factory=dict)   # step id -> runtime task an earlier run still owns (joined, not re-sent)

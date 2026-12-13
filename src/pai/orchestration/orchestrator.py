@@ -924,19 +924,26 @@ class TaskOrchestrator(Manager):
         found = await attempts.latest_completed_outputs(
             request_ids_of(rows, row["goal_id"]), user_id=user_id, stage=row["stage"])
         prior = {sid: v for sid, v in found.items() if sid in {s.id for s in specs}}
+        # A step an earlier run still owns (recovery re-queued it after the restart, or it finished, or recovery refused to
+        # re-send it) is joined, never sent again under this run's new idempotency key.
+        adopted: Dict[str, str] = {}
+        adopt = getattr(self.task_manager, "adoptable_tasks", None)
+        if callable(adopt):
+            adopted = await adopt(request_ids_of(rows, row["goal_id"]), [s.id for s in specs if s.id not in prior],
+                                  stage=row["stage"], user_id=user_id, session_id=row["session_id"])
         if not await repo.set_status(plan_id, "superseded", {"resumed": True}):
             raise PlanResumeError("already_taken", "This plan was just resumed or changed by another request.")
         plan = Plan(goal=row["goal"], tasks=specs, metadata={
             "goal_id": row["goal_id"], "parent_plan_id": row["id"], "kind": "resume", "version": row["version"] + 1})
         context = ExecutionContext(user_id=user_id, session_id=row["session_id"], origin=Origin.USER_DIRECT,
-                                   source_device_id=source_device_id, goal=row["goal"])
-        return ResumeJob(row=row, plan=plan, specs=specs, prior=prior, context=context)
+                                   source_device_id=source_device_id, goal=row["goal"], adopted_tasks=dict(adopted))
+        return ResumeJob(row=row, plan=plan, specs=specs, prior=prior, context=context, adopted=adopted)
 
     async def run_resume(self, job: ResumeJob) -> Dict[str, Any]:
         """Run a claimed resume: the steps that did not complete run through the normal path; the others are reused."""
         result = await self._execute_plan(plan=job.plan, task_specs=job.specs, context=job.context,
                                           stage=job.row["stage"], prior_outputs=job.prior)
-        return {**result, "resumed_from": job.row["id"], "reused": sorted(job.prior)}
+        return {**result, "resumed_from": job.row["id"], "reused": sorted(job.prior), "adopted": sorted(job.adopted)}
 
     async def resume_plan(self, *, plan_id: str, user_id: str,
                           source_device_id: Optional[str] = None) -> Dict[str, Any]:

@@ -47,6 +47,25 @@ Non-goals: a general workflow engine or checkpoints inside one device action; ex
 - **Resume.** `prepare_resume` accepts only an `interrupted` plan, claims it (`superseded`, atomic, so two resumes cannot both run), loads the stored outputs of completed steps (`latest_completed_outputs`), and `run_resume` runs only what is left through the normal path: authorization, confirmation and audit as for a new request. No approval is carried over.
 - **Tasks.** `recover_unfinished` re-queues CREATED, INITIALIZED and in-flight tasks; a paused task comes back behind the confirmation gate; a task that is not retryable and had been dispatched is failed ("Interrupted by a restart (not retryable)").
 
+### 4a. Three restart features today, and where they should end up (owner note, 2026-12-13)
+
+Three pieces deal with "a request was running when the server stopped", and they grew at different layers:
+
+| Feature | Layer | Trigger | State |
+|---|---|---|---|
+| **Task recovery** (`TaskManager.recover_unfinished`) | tasks (it only knows `tasks` rows) | automatic at startup | built |
+| **Plan resume** (`POST /plans/{id}/resume`, `prepare_resume`) | a whole plan | the user | built; since ISS-0269 it joins tasks recovery already owns |
+| **Auto-resume** (5.3 below) | a whole plan | automatic at startup, behind a flag | designed, built after the ISS-0269 fix |
+
+They overlap on purpose for now: recovery finishes what was already in flight, resume (or auto-resume) runs the rest of the plan. The overlap was the cause of ISS-0269 (two owners of one step).
+
+**Future direction (not started; do it only after auto-resume has run for a while and the tests pin the behaviour): merge and split.**
+- **One restart reconciler** that owns every step of every RECORDED plan after a restart and decides per step: finished (reuse the stored output), in flight (wait for the device or re-send under the same key), not started (run it), may already have run and cannot be repeated (stop and ask the user). The rules recovery and auto-resume each carry today (not retryable and already on a device, paused, owner, usage limit) would then exist once.
+- **Task recovery stays, but narrower**: only for tasks that belong to no recorded plan (a schedule, an agent's tool call, `execute_action`; plans are not recorded for those, see `plan_persistence.md` limitation 1). A task that belongs to a plan (its idempotency key matches a plan row's `request_id`) is left to the reconciler.
+- **Manual resume becomes the same reconciler called for one plan on demand.**
+
+Why not merge first: recovery is working and tested code that runs at every startup; narrowing it without the resume/recovery tests (`tests/integration/test_resume_vs_recovery.py`) would be rewriting it without a safety net.
+
 ## 5. Proposed Design
 
 Three independent changes. Each can ship alone; none changes what an action may do.

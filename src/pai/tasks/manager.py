@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import dataclasses
 import time
-from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Literal, Optional, Sequence
 
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -392,10 +392,39 @@ class TaskManager(Manager):
     # Recovery & manual retry
     # ------------------------------------------------------------------
 
+    #: The error recovery gives a task it refused to re-send (not retryable, and it had reached a device).
+    INTERRUPTED_NOT_RETRYABLE = "Interrupted by a restart (not retryable)"
+
     _UNFINISHED = (
         TaskStatus.CREATED, TaskStatus.INITIALIZED, TaskStatus.QUEUED,
         TaskStatus.RUNNING, TaskStatus.RETRYING, TaskStatus.PAUSED,
     )
+
+    async def adoptable_tasks(
+        self, request_ids: Sequence[str], spec_ids: Iterable[str], *, stage: int, user_id: str,
+        session_id: Optional[str],
+    ) -> Dict[str, str]:
+        """Plan step id -> the runtime task an earlier run of the goal already owns, so a RESUME joins it instead of
+        sending the step a second time under a new idempotency key (the key holds the request id).
+
+        Adopted: a task that is still unfinished (recovery re-queued it, or it is running), one that COMPLETED, and one
+        recovery refused to re-send (``INTERRUPTED_NOT_RETRYABLE``: it may already have run, the user decides). Not
+        adopted: a task that failed or was cancelled for any other reason (those steps run again, as before) and a step
+        with no task. Only the NEWEST request that has a task for the step counts.
+        """
+        out: Dict[str, str] = {}
+        for sid in spec_ids:
+            for rid in reversed(list(request_ids)):
+                key = f"{rid}:" if stage <= 1 else f"{rid}:s{stage}:"
+                task = await self.find_by_idempotency_key(f"{key}{sid}", user_id=user_id, session_id=session_id)
+                if task is None:
+                    continue
+                if (task.status in self._UNFINISHED or task.status == TaskStatus.COMPLETED
+                        or (task.status == TaskStatus.FAILED
+                            and (task.error or "").startswith(self.INTERRUPTED_NOT_RETRYABLE))):
+                    out[sid] = task.id
+                break
+        return out
 
     async def recover_unfinished(self) -> list[str]:
         """Re-queue tasks a previous process left unfinished. Returns their ids.
@@ -414,7 +443,7 @@ class TaskManager(Manager):
                         and status in (TaskStatus.RUNNING, TaskStatus.PAUSED)):
                     # It reached the device and may already have run; never auto re-send a
                     # non-retryable action. (One that never got that far is safe to queue again.)
-                    await self._fail_interrupted(task, "Interrupted by a restart (not retryable)")
+                    await self._fail_interrupted(task, self.INTERRUPTED_NOT_RETRYABLE)
                     continue
                 if status == TaskStatus.PAUSED:
                     task.requires_confirmation = True
@@ -645,6 +674,14 @@ class TaskManager(Manager):
         # A repeated run() (client retry, DAG re-drive, recovery) joins it instead of
         # creating — and executing — a duplicate.
         idempotency_key = context.task_key(task_id)
+        # A resumed plan adopts the task an earlier run of the goal already owns (see ExecutionContext.adopted_tasks).
+        adopted_id = (getattr(context, "adopted_tasks", None) or {}).get(task_id)
+        if adopted_id:
+            adopted = await self.store.get(adopted_id)
+            if adopted is not None:
+                logger.info("Task {} of step {} is already owned by an earlier run: joining, not sending again",
+                            adopted.id, task_id)
+                return await self.join_existing(adopted, wait)
         # The check and the create are separated by awaits (capability resolution, authorization), so two
         # concurrent run()s of one key both passed the check and both executed. Claim the key BEFORE checking
         # (no await between seeing it free and taking it): the second caller waits for the first one's task to
