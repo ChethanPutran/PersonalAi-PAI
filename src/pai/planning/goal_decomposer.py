@@ -15,7 +15,17 @@ from pydantic import BaseModel, Field
 
 from pai.common.enums.task import TaskType
 from pai.core.lifecycle import Lifecycle
-from pai.files import DeviceFolders, PathProblem, resolve_path
+from pai.files import (
+    DeviceCandidate,
+    DeviceChoice,
+    DeviceChosenBy,
+    DeviceFolders,
+    NeedsDeviceChoice,
+    PathProblem,
+    choose_device,
+    is_data_bound,
+    resolve_path,
+)
 from pai.files.prompt import folders_block as render_folders_block
 from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, USER_PROMPT, estimate_tokens, prompt_breakdown
 from pai.llm.context_window import CONTEXT_FULL, ContextFull, PromptTooLarge
@@ -27,7 +37,7 @@ from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.artifacts import file_reference_problem
 from pai.planning.capability_select import missing_from, named_in, restrict, select_capabilities, widen
-from pai.planning.device_hint import KINDS, device_named_in
+from pai.planning.device_hint import KINDS, device_named_by_name, device_named_in, devices_of_kind_named
 from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
@@ -154,6 +164,7 @@ class PlanValidationError(ValueError):
 
 
 _LAST_CAPABILITIES_MAX_SESSIONS = 500
+_MIN_DEVICES_TO_CHOOSE = 2  # the ladder only matters when more than one device could do the step
 _SHOWN_CACHE_MAX = 64
 _SHORT_FOLLOWUP_WORDS = 4
 
@@ -725,7 +736,9 @@ class GoalDecomposer(Lifecycle):
                     capabilities,
                     allow_references=self.task_references,
                     devices=devices,
-                    default_device=device_named_in(goal, devices),
+                    default_device=device_named_by_name(goal, devices) or device_named_in(goal, devices),
+                    requester_device=(context.get("source_device_id") or context.get("device_id")),
+                    kind_devices=devices_of_kind_named(goal, devices),
                     prior_tasks=context.get("prior_tasks") or None,
                     folders=folder_map,
                 )
@@ -881,6 +894,26 @@ class GoalDecomposer(Lifecycle):
         if absent and devices:
             lines.append("No device of these kinds is online: " + ", ".join(absent) + ".")
         return "\n".join(lines)
+
+    @staticmethod
+    def _device_for_data(
+        entry: dict[str, Any],
+        devices: list[dict[str, str]],
+        requester_device: str | None,
+        kind_devices: list[str] | None,
+    ) -> DeviceChoice | NeedsDeviceChoice | None:
+        """The device ladder for a step with a path parameter, over the online devices that offer the capability.
+
+        ``None`` when there is nothing to decide (fewer than two devices offer it: the router's single answer stands).
+        When the goal named a kind with several matches ("on my laptop", two laptops) only those are offered and the
+        requester does not decide: the user picks. A request from a device that offers it means that device."""
+        offering = {t.get("device_id") for t in entry.get("targets") or []}
+        candidates = [DeviceCandidate(id=d["id"], name=d["name"]) for d in devices if d["id"] in offering]
+        if kind_devices:
+            candidates = [c for c in candidates if c.id in kind_devices]
+        if len(candidates) < _MIN_DEVICES_TO_CHOOSE:
+            return None
+        return choose_device(candidates, requester=None if kind_devices else requester_device)
 
     @staticmethod
     def _resolve_device(
@@ -1229,6 +1262,8 @@ class GoalDecomposer(Lifecycle):
         default_device: str | None = None,
         prior_tasks: dict[str, str] | None = None,
         folders: dict[str, DeviceFolders] | None = None,
+        requester_device: str | None = None,
+        kind_devices: list[str] | None = None,
     ) -> list[TaskSpec]:
         """
         Layer 1 — Schema-level validation
@@ -1353,6 +1388,24 @@ class GoalDecomposer(Lifecycle):
                 offering = {t.get("device_id") for t in entry.get("targets") or []}
                 if default_device in offering:
                     preferred = default_device
+            chosen_by = DeviceChosenBy.NAMED if preferred else None
+            if not preferred and is_data_bound(schema) and not capability.startswith("chat."):
+                # A step about files: the data lives on one device, so which device is a question of meaning, never
+                # of load (PAI-PLG-015, 5.9.2). The ladder picks one or the user is asked.
+                outcome = GoalDecomposer._device_for_data(entry, devices or [], requester_device, kind_devices)
+                if isinstance(outcome, NeedsDeviceChoice):
+                    issues.append(
+                        ParameterIssue(
+                            task_id=task_id,
+                            capability=capability,
+                            parameter="device",
+                            reason="ambiguous",
+                            options=outcome.options,
+                        )
+                    )
+                    continue
+                if outcome is not None:
+                    preferred, chosen_by = outcome.device_id, outcome.by
             if preferred:
                 spec_kwargs["preferred_device"] = preferred
             params = GoalDecomposer._place_paths(task_id, params, preferred, entry, folders)
@@ -1381,6 +1434,9 @@ class GoalDecomposer(Lifecycle):
             milestone = " ".join(str(raw.get("milestone") or "").split())[:60]
             if milestone:  # optional label for the part of the goal this step serves
                 spec_kwargs["metadata"] = {**(spec_kwargs.get("metadata") or {}), "milestone": milestone}
+            if preferred and chosen_by is not None:
+                # Why this device: shown in the plan view and the trace; the run-time selector keeps the pin.
+                spec_kwargs["metadata"] = {**(spec_kwargs.get("metadata") or {}), "device_chosen_by": chosen_by.value}
             if entry.get("requires_confirmation"):
                 # Display only: the manifest says this capability asks. The real gate is still decided at run time
                 # (grants, taint, risk), so `requires_confirmation` stays False and nothing reads this key to decide.

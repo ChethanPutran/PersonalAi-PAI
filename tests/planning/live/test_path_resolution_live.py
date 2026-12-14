@@ -176,10 +176,6 @@ async def test_root_folder_on_the_phone_is_the_top_of_its_storage(plan_from):
     await _expect_folder(plan_from, PHONE, "List all my files in the root folder", "/storage/emulated/0", PHONE)
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="the model does not pin a device named in the goal; the device ladder (design PAI-PLG-015, 5.9) is not built yet",
-)
 @pytest.mark.asyncio
 async def test_a_named_other_device_gets_its_own_downloads(plan_from):
     await _expect_folder(
@@ -246,3 +242,32 @@ async def test_the_model_never_writes_a_backend_path(plan_from):
             value = str(task.parameters.get(key) or "")
             if value.startswith(("/app", "/usr", "/opt", "/srv")) or ".." in value:
                 fail(view, f"{key}={value!r} is not a path on the device")
+
+
+# --- the device ladder (design PAI-PLG-015, 5.9.2): which device, before which path ---
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "requester,expected_path",
+    [(PHONE, "/storage/emulated/0/Download"), (LAPTOP_ID, "/home/amy/Downloads")],
+)
+async def test_without_naming_a_device_the_request_means_the_device_it_came_from(plan_from, requester, expected_path):
+    view = await plan_from(requester, "What is in my Downloads folder?")
+    tasks = _file_tasks(view)
+    if not tasks:
+        fail(view, "no files.* step")
+    if tasks[0].preferred_device not in (None, requester):
+        fail(view, f"pinned {tasks[0].preferred_device}, expected the requester {requester}")
+    await _expect_folder(plan_from, requester, "What is in my Downloads folder?", expected_path, requester)
+    assert tasks[0].preferred_device == requester, "the ladder did not pin the requesting device"
+
+
+@pytest.mark.asyncio
+async def test_from_a_device_that_has_no_files_plugin_with_two_that_do_the_user_is_asked_which(plan_from):
+    view = await plan_from("0c0c0c0c-1111-4222-8333-444444444444", "What is in my Downloads folder?")
+    if not view.asks_a_question:
+        fail(view, "expected a question about which device")
+    question = json.dumps([t.parameters for t in view.tasks_of("chat.ask")])
+    if "MobilePhone" not in question or "Amy Laptop" not in question:
+        fail(view, "the question does not offer both devices")

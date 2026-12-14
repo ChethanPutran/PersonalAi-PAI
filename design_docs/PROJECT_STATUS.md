@@ -114,6 +114,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 | 2026-12-14 | Reasoning levels per role (PAI-LLM-010): `llm_reasoning` none/minimal/low/medium/high, planner `low` and chat `none` by default, works on gateways and local servers, Settings dropdowns; ISS-0295 |
 | 2026-12-14 | File path resolution designed (PAI-PLG-015, proposed, no code): folder names and aliases (Downloads, Documents, root) to absolute device paths; ISS-0292 |
 | 2026-12-14 | File path resolution steps 7 and 8: a plain message for every path problem code; `transfer.send`, `watch.create` and log channels place folder names on their device (PAI-PLG-015) |
+| 2026-12-14 | File path resolution step 11: device ladder for steps about files (named, requesting device, only candidate, otherwise ask) and a requester-first tie-break in `DeviceSelector` (PAI-PLG-015) |
 | 2026-12-12 | Planning-engine roadmap recorded (failure classification, plan persistence and resume, verification, replanning, device cap and re-selection, resource routing `on`); what is not built and why |
 | 2026-12-11 | Device presence history now pruned (`devices.presence_retention_days`, 90, anchor event kept); web Settings page has the resource-sharing switch |
 | 2026-12-11 | Recorded the three device features built after the audit (presence history, resource reporting, shadow routing scorer) with their unverified parts; counts updated (149 documents, 139 ids, 210 issues) |

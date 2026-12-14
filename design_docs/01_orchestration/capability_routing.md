@@ -53,3 +53,4 @@ Full list with reproductions: [deep_audit_findings.md](deep_audit_findings.md); 
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
+| 2026-12-14 | 1.2 | `DeviceSelector.select` now prefers the requesting device among targets with an EQUAL score (and never over a better score or a pinned device); before, ties fell to the alphabetical device id. `TaskManager._pin_data_bound_device` pins the requester (or fails with `device_choice_needed`) for an unpinned step with a path parameter. Changes existing routing for every capability with tied scores: flagged for owner review (PAI-PLG-015, 5.9.2) | File path resolution step 11 |
