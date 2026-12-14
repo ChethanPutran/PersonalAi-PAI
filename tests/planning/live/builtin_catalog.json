@@ -356,7 +356,7 @@
    "timeout_seconds": null
   },
   "calc.eval": {
-   "description": "Exact arithmetic and unit conversion, e.g. '(12.5*8)/3', 'sqrt(144)', '5 km to miles', '72 F to C'. Prefer it to doing sums yourself.",
+   "description": "Exact arithmetic and unit conversion, e.g. '(12.5*8)/3', 'sqrt(144)', '5 km to miles', '72 F to C'. Use it for every sum, percentage (GST, tip, discount, interest) and conversion: never a shell command and never a guess.",
    "id": "calc.eval",
    "output": {
     "properties": {
@@ -1450,7 +1450,7 @@
         "type": "string"
        }
       ],
-      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      },
      "mode": {
       "description": "Default driving.",
@@ -1482,7 +1482,7 @@
         "type": "string"
        }
       ],
-      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      }
     },
     "required": [
@@ -1541,7 +1541,7 @@
         "type": "string"
        }
       ],
-      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      },
      "mode": {
       "description": "Default driving.",
@@ -1573,7 +1573,7 @@
         "type": "string"
        }
       ],
-      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      }
     },
     "required": [
@@ -1686,7 +1686,7 @@
         "type": "string"
        }
       ],
-      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      },
      "mode": {
       "description": "Default driving.",
@@ -1718,7 +1718,7 @@
         "type": "string"
        }
       ],
-      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      }
     },
     "required": [
@@ -1889,7 +1889,7 @@
         "type": "string"
        }
       ],
-      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      },
      "mode": {
       "description": "Default driving.",
@@ -1921,7 +1921,7 @@
         "type": "string"
        }
       ],
-      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      }
     },
     "required": [
@@ -1988,7 +1988,7 @@
         "type": "string"
        }
       ],
-      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      },
      "zoom": {
       "maximum": 19,
@@ -2117,7 +2117,7 @@
         "type": "string"
        }
       ],
-      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      },
      "radius_m": {
       "description": "Metres around the point (default 1000, capped by the admin).",
@@ -2200,7 +2200,7 @@
         "type": "string"
        }
       ],
-      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      },
      "query": {
       "type": "string"
@@ -3778,7 +3778,7 @@
    "timeout_seconds": null
   },
   "usage.get": {
-   "description": "The user's own LLM usage this month and their usage limit (how much is left). scope='server' shows the whole server's usage and credits instead (admin only).",
+   "description": "The user's own AI usage and spend this month against their monthly limit or budget (how much is used and how much is left). Use for 'how much of my AI budget have I used'. scope='server' shows the whole server's usage and credits instead (admin only).",
    "id": "usage.get",
    "output": {
     "additionalProperties": true,

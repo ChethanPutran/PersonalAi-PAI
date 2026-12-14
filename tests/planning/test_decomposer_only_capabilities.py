@@ -84,7 +84,7 @@ async def test_only_capabilities_hides_everything_else_from_the_planner(monkeypa
         "take my photo", {"user_id": "u", "only_capabilities": ["camera.capture", "camera.record"]}
     )
     assert [t.capability for t in tasks] == ["camera.capture"]
-    assert "camera.capture" in prompts[0] and "flashlight.set" not in prompts[0] and "location.get" not in prompts[0]
+    assert "camera.capture" in prompts[0] and "flashlight.set" not in prompts[0] and "- location.get\n" not in prompts[0]
 
 
 async def test_a_plan_naming_a_hidden_capability_is_not_accepted(monkeypatch):

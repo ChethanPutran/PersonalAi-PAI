@@ -39,33 +39,32 @@ def plan_of(planner):
 
     async def run(scenario: Scenario) -> harness.PlanView:
         if scenario.id not in _PLANS:
-            plan = await planner.create_plan(
-                scenario.goal,
-                {
-                    "user_id": harness.USER_ID,
-                    "session_id": f"scenario-{scenario.id}",
-                    "source_device_id": fleet.BY_KEY[scenario.requester],
-                    "timezone": "Asia/Kolkata",
-                },
-            )
+            context = {
+                "user_id": harness.USER_ID,
+                "session_id": f"scenario-{scenario.id}",
+                "source_device_id": fleet.BY_KEY[scenario.requester],
+                "timezone": "Asia/Kolkata",
+            }
+            planner.goal_decomposer.staged_planning = scenario.staged  # what orchestrator.staged_planning sets
+            if scenario.staged:
+                context.update(stage=1, max_stages=2)
+            try:
+                plan = await planner.create_plan(scenario.goal, context)
+            finally:
+                planner.goal_decomposer.staged_planning = False
             _PLANS[scenario.id] = harness.PlanView(plan)
         return _PLANS[scenario.id]
 
     return run
 
 
-# Real planner defects seen with the live model (Qwen3-32B-AWQ), 2026-12-14. Each is an xfail (not strict: a model is
-# stochastic), so a fix shows up as XPASS; remove the entry then. Do NOT loosen a scenario to make one pass.
+# Planner defects still open after prompt v1.3.11 (ISS-0298, Qwen3-32B-AWQ, 2026-12-14). Each is an xfail (not strict: a
+# model is stochastic), so a fix shows up as XPASS; remove the entry then. Do NOT loosen a scenario to make one pass.
 KNOWN_PLANNER_GAPS = {
-    "watch_and_schedule": "asks which repeat to use instead of planning the watch first",
-    "research_then_act": "$ref of /results (an array) into a string parameter: PlanValidationError",
-    "where_am_i_to_hospital": "asks 'where are you' instead of reading location.get on the phone",
-    "coffee_shops_note": "asks whether to use the location instead of maps.search_places",
-    "arithmetic_and_dates": "answers inline in chat.reply instead of calc.eval / time.now",
-    "how_much_have_i_used": "plans document.list/summarize instead of usage.get",
-    "search_papers": "$ref of /results (an array) into a string parameter: PlanValidationError",
-    "send_latest_download": "sometimes $refs a value into transfer.send, which forbids it (flaky)",
-    "cross_device_pipeline": "sometimes $refs a value into transfer.send, which forbids it (flaky)",
+    "research_then_act": "unstable (1/3 to 2/3): sometimes document.read / a mid-plan chat.reply for a laptop file, "
+    "or a list result referenced into a text parameter",
+    "coffee_shops_note": "a LIST result (/results) is referenced into the note's text `body`; nothing converts a list "
+    "to text (design decision, ISS-0298), so the plan is rejected unless the model picks one field",
 }
 
 
@@ -84,6 +83,16 @@ def fail(scenario: Scenario, view: harness.PlanView, why: str) -> None:
 
 def _steps(view, capability):
     return [t for t in view.tasks if t.capability == capability]
+
+
+def _named_device(task) -> str | None:
+    """The device id a step names in its own `device` PARAMETER (`watch.create`, `transfer.send` take the device as a
+    parameter, not as the task field), or None."""
+    named = str((task.parameters or {}).get("device") or "").strip().casefold()
+    for device_id, name in fleet.NAMES.items():
+        if named in (device_id.casefold(), name.casefold()):
+            return device_id
+    return None
 
 
 def _ancestors(view, task) -> set[str]:
@@ -139,7 +148,7 @@ def check_well_formed(s: Scenario, view: harness.PlanView) -> None:
         for dep in t.depends_on or []:
             if dep not in ids:
                 fail(s, view, f"{t.id} waits for unknown step {dep}")
-    if view.tasks[-1].capability not in NON_PLAN_CAPABILITIES:
+    if view.tasks[-1].capability not in (*NON_PLAN_CAPABILITIES, "plan.continue"):
         fail(s, view, "the plan does not end by telling or asking the user")
     for t in view.tasks:
         for producer in view.reads_from(t):
@@ -166,10 +175,11 @@ def check_expectations(s: Scenario, view: harness.PlanView) -> None:
     for cap, device_key in s.on_device:
         for step in _steps(view, cap):
             want = fleet.BY_KEY[device_key]
-            if step.preferred_device is None and fleet.devices_offering(cap) == {want}:
+            pinned = step.preferred_device or _named_device(step)
+            if pinned is None and fleet.devices_offering(cap) == {want}:
                 continue  # only that device can run it: nothing to choose, so nothing is pinned
-            if step.preferred_device != want:
-                got = fleet.NAMES.get(step.preferred_device, step.preferred_device)
+            if pinned != want:
+                got = fleet.NAMES.get(pinned, pinned)
                 fail(s, view, f"{step.id} ({cap}) should run on {fleet.NAMES[want]}, is pinned to {got}")
     for later, earlier in s.after:
         later_steps, earlier_steps = _steps(view, later), _steps(view, earlier)

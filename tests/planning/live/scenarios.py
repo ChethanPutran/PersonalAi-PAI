@@ -28,6 +28,7 @@ class Scenario:
     asks: bool = False  # the plan is a question to the user, nothing else
     no_device_steps: bool = False  # nothing in the plan runs on a device (built-ins only)
     forbidden_text: tuple[str, ...] = ()  # substrings no parameter of any step may contain
+    staged: bool = False  # planned with orchestrator.staged_planning on: the plan may end with plan.continue
     note: str = ""
     extra: dict[str, object] = field(default_factory=dict)
 
@@ -43,7 +44,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         requester="phone",
         exercises=("files_server", "transfer", "text", "phone"),
         uses=(
-            ("files.list", "files.du"),
+            ("files.list", "files.du", "files.grep"),  # grep can pick the largest files itself (sort + max_files)
             ("transfer.send",),
             ("files.write", "artifact.create"),
             ("notifications.send",),
@@ -119,9 +120,11 @@ SCENARIOS: tuple[Scenario, ...] = (
         goal="Send my latest download to my laptop.",
         requester="phone",
         exercises=("files_android", "files", "transfer"),
-        uses=(("files.list",), ("transfer.send",)),
+        # transfer.send takes only a path written in the plan, so the file must be found first: with staged planning
+        # the plan lists the downloads (newest first) and ends with plan.continue; the send is planned from the real name
+        uses=(("files.list",), ("plan.continue", "transfer.send")),
         on_device=(("files.list", "phone"),),
-        after=(("transfer.send", "files.list"),),
+        staged=True,
         note="the request came from the phone, so 'my download' is the phone's Downloads (the device ladder)",
     ),
     Scenario(
