@@ -24,11 +24,10 @@ def _sqlite_wal_for_tests(dbapi_conn, _record) -> None:
     concurrent DAG-node writes intermittently fail with "database is locked" (reported to the
     owner of storage/database.py). WAL + busy_timeout on the temp DBs keeps these tests about
     the admin features rather than about that."""
-    if (
-        "sqlite3" in type(dbapi_conn).__module__
-        or "aiosqlite" in type(dbapi_conn).__module__
-        or hasattr(dbapi_conn, "_connection")
-    ):
+    # Only SQLite connections (the sqlite3 module or SQLAlchemy's aiosqlite adapter, both have "sqlite" in the module name).
+    # This listener is global once imported: a looser test (`hasattr(conn, "_connection")`) also matched the asyncpg
+    # adapter and sent PRAGMA to PostgreSQL in the same worker process (tests/storage/test_postgres_container.py).
+    if "sqlite" in type(dbapi_conn).__module__:
         cur = dbapi_conn.cursor()
         try:
             cur.execute("PRAGMA journal_mode=WAL")
