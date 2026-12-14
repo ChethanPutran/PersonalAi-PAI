@@ -23,6 +23,7 @@ class ScopeContext(BaseModel):
     filesystem_roots: list[str] = []
     filesystem_denied: list[str] = []  # always refused, even inside an allowed root
     filesystem_path_optional: bool = False  # the capability's manifest does not require a path
+    known_folders: dict[str, str] = {}  # what the target device reported (PAI-PLG-015); advisory, bounded
     network_hosts: list[str] = []
     user_roles: list[str] = []
 
@@ -30,7 +31,7 @@ class ScopeContext(BaseModel):
     def from_execution_context(cls, ctx: Any) -> "ScopeContext":
         """Pick only the known trusted keys from ExecutionContext.metadata."""
         meta = getattr(ctx, "metadata", None) or {}
-        return cls(**{k: list(meta[k]) for k in cls.model_fields if k in meta})
+        return cls(**{k: (dict(meta[k]) if k == "known_folders" else list(meta[k])) for k in cls.model_fields if k in meta})
 
     def with_device(self, device_id: str | None) -> "ScopeContext":
         """This scope plus the device the SERVER selected for the run.

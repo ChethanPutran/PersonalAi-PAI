@@ -20,6 +20,7 @@ from pai.common.enums.permission import (
 )
 from pai.common.manager import Manager
 from pai.event_bus.bus import EventBus
+from pai.files import PathProblem, PathResolution, ResolvedPath, resolve_path
 from pai.observability.tracer import get_tracer
 from pai.plugins.manifest import PluginManifest
 from pai.security.authorization.context import AuthorizationContext, ManifestFacts, ScopeContext
@@ -63,7 +64,7 @@ from .policies.repository import PolicyRepository
 from .risk.classifier import RiskClassifier
 from .risk.registry import RiskRegistry
 from .scopes.evaluator import ScopeEvaluator
-from .scopes.filesystem import PATH_KEYS, request_paths
+from .scopes.filesystem import PATH_KEYS, infer_device_home, known_folders_from, request_paths
 from .tokens.issuer import TokenIssuer
 from .tokens.validator import TokenValidator
 
@@ -461,6 +462,43 @@ class SecurityManager(Manager):
             # is not persisted, so a recovered task must be approved again.
             approved=approved or auth.pre_approved,
         )
+
+    async def resolve_path_parameters(
+        self,
+        *,
+        device_id: str,
+        plugin_id: str,
+        plugin_manifest: PluginManifest | None,
+        capability: str,
+        parameters: dict[str, Any],
+        scope: ScopeContext | None = None,
+    ) -> PathResolution:
+        """Turn the folder NAMES in a call's path parameters into absolute paths on the chosen device.
+
+        The device must receive the same path the scope check judged, so this runs before authorization and the
+        resolved value replaces the name (``Downloads`` -> ``/storage/emulated/0/Download``). Only capabilities whose
+        manifest declares the filesystem permission are touched; a ``~`` path is left to the scope check, and a real absolute path comes back normalised. The
+        inputs are the device's own roots and reports, never anything the model wrote (design PAI-PLG-015, 5.3).
+        """
+        cap_spec = plugin_manifest.get_capability(capability) if plugin_manifest else None
+        permissions = {str(getattr(r, "value", r)) for r in (getattr(cap_spec, "permissions", None) or [])}
+        names = [k for k in PATH_KEYS if isinstance(parameters.get(k), str) and not parameters[k].startswith("~")]
+        if "filesystem" not in permissions or not names:
+            return PathResolution(parameters=parameters)
+        scope = scope or ScopeContext()
+        policy = await self._device_path_policy(device_id, plugin_id)
+        roots = list(scope.filesystem_roots or (policy or {}).get("allowed") or _manifest_filesystem_roots(plugin_manifest))
+        known = known_folders_from(scope.known_folders)
+        home = infer_device_home([*roots, *((policy or {}).get("denied") or [])])
+        resolved: list[ResolvedPath] = []
+        out = dict(parameters)
+        for key in names:
+            outcome = resolve_path(str(parameters[key]), folders=known, allowed_roots=roots, device_home=home)
+            if isinstance(outcome, PathProblem):
+                return PathResolution(parameters=parameters, resolved=resolved, problem=outcome)
+            resolved.append(outcome)
+            out[key] = outcome.path
+        return PathResolution(parameters=out, resolved=resolved)
 
     async def _device_path_policy(self, device_id: str | None, plugin_id: str | None) -> dict[str, Any] | None:
         """Path settings the user chose for this plugin on this device, or None when it has none."""
