@@ -29,6 +29,7 @@ app = "1.2.0"
 [tool.pai.plugins]
 registry = "plugin_registry/plugins"
 base_ref = "main"
+require_tests_for_new_versions = false
 """
 VERSION_PY = (
     'RUNTIME_VERSION = "1.0.0"\nMANIFEST_SCHEMA_MIN = 1\nMANIFEST_SCHEMA_MAX = 2\nMIN_SUPPORTED_APP_VERSION = "1.0.0"\n'
@@ -83,6 +84,7 @@ def repo(tmp_path) -> Path:
     (r / "src/pai/plugins/manifest.schema.json").write_text(SCHEMA)
     (r / "frontend/pubspec.yaml").write_text(PUBSPEC)
     (r / "frontend/lib/core/app_version.dart").write_text(DART)
+    (r / V.STRUCTURE_LOCK).write_text(json.dumps({"schemaVersion": 2, "fingerprint": V.structure_fingerprint(r)}))
     put(r, "foo", "1.0.0")
     git(r, "init", "-q", "-b", "main")
     git(r, "add", "-A")
@@ -367,3 +369,107 @@ def test_cli_without_a_pyproject_section_is_a_usage_error(tmp_path, monkeypatch)
 
 def test_the_real_repository_passes_the_manifest_checks():
     assert [str(v) for v in V.check_manifests(V.load_policy(REPO), REPO)] == []
+
+
+# ── a changed manifest structure needs a higher schemaVersion ───────────────
+
+
+def _change_structure(repo: Path) -> None:
+    schema = repo / "src/pai/plugins/manifest.schema.json"
+    schema.write_text(schema.read_text().replace('"id": {}', '"id": {}, "newField": {"type": "string"}'))
+
+
+def test_the_structure_fingerprint_ignores_the_synced_version_range(repo):
+    before = V.structure_fingerprint(repo)
+    schema = repo / "src/pai/plugins/manifest.schema.json"
+    schema.write_text(
+        schema.read_text().replace('"maximum": 2', '"maximum": 3').replace('"minimum": 1', '"minimum": 2')
+    )
+    assert V.structure_fingerprint(repo) == before
+
+
+def test_a_structure_change_without_a_version_bump_is_refused_and_write_does_not_hide_it(repo):
+    _change_structure(repo)
+    policy = V.load_policy(repo)
+    drift = V.sync(policy, repo)
+    assert [d.what for d in drift] == [
+        "manifest structure changed: raise manifest_schema_max in [tool.pai.versions] (readers gate on it)"
+    ]
+    V.sync(policy, repo, write=True)
+    assert V.sync(policy, repo), "--write must not refresh the lock while the version is unchanged"
+
+
+def test_raising_the_version_lets_the_lock_be_refreshed(repo):
+    _change_structure(repo)
+    pyproject = repo / "pyproject.toml"
+    pyproject.write_text(pyproject.read_text().replace("manifest_schema_max = 2", "manifest_schema_max = 3"))
+    policy = V.load_policy(repo)
+    assert V.sync(policy, repo)  # copies and the lock are behind
+    V.sync(policy, repo, write=True)
+    assert V.sync(policy, repo) == []
+    assert json.loads((repo / V.STRUCTURE_LOCK).read_text())["schemaVersion"] == 3
+
+
+def test_a_missing_lock_is_reported_and_written(repo):
+    (repo / V.STRUCTURE_LOCK).unlink()
+    policy = V.load_policy(repo)
+    assert [d.what for d in V.sync(policy, repo)] == ["manifest structure lock"]
+    V.sync(policy, repo, write=True)
+    assert V.sync(policy, repo) == []
+
+
+# ── a new plugin or version needs tests that name every capability ──────────
+
+
+def _tests_on(repo: Path) -> None:
+    pyproject = repo / "pyproject.toml"
+    pyproject.write_text(pyproject.read_text().replace("require_tests_for_new_versions = false\n", ""))
+
+
+def _manifest_with_capabilities(pid: str, version: str, *ids: str, **over) -> dict:
+    return manifest(pid, version, capabilities=[{"id": i} for i in ids], **over)
+
+
+def test_a_new_version_without_tests_is_refused(repo):
+    _tests_on(repo)
+    put(repo, "foo", "1.0.1", m=manifest("foo", "1.0.1", changelog={"summary": "x"}))
+    v = check(repo)
+    assert rules(v) == {"new-version-needs-tests"} and "plugin_registry/tests/plugins/foo/" in v[0].message
+
+
+def test_a_brand_new_plugin_without_tests_is_refused_too(repo):
+    _tests_on(repo)
+    put(repo, "bar", "1.0.0", m=manifest("bar", "1.0.0"))
+    assert rules(check(repo)) == {"new-version-needs-tests"}
+
+
+def test_tests_must_name_every_capability_of_the_new_version(repo):
+    _tests_on(repo)
+    put(
+        repo,
+        "foo",
+        "1.0.1",
+        m=_manifest_with_capabilities("foo", "1.0.1", "foo.read", "foo.write", changelog={"summary": "x"}),
+    )
+    tests = repo / "plugin_registry/tests/plugins/foo"
+    tests.mkdir(parents=True)
+    (tests / "test_foo.py").write_text('def test_read():\n    assert "foo.read"\n')
+    v = check(repo)
+    assert rules(v) == {"new-version-needs-tests"} and "foo.write" in v[0].message and "foo.read" not in v[0].message
+    (tests / "test_foo.py").write_text('def test_all():\n    assert ("foo.read", "foo.write")\n')
+    assert check(repo) == []
+
+
+def test_old_tests_that_were_not_touched_do_not_count(repo):
+    """The tests must be part of THIS change: a stale file from an earlier release proves nothing about the new version."""
+    tests = repo / "plugin_registry/tests/plugins/foo"
+    tests.mkdir(parents=True)
+    (tests / "test_foo.py").write_text('def test_x():\n    assert "foo.read"\n')
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "tests")
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--ff-only", "feature")
+    git(repo, "checkout", "-q", "-b", "feature2")
+    _tests_on(repo)
+    put(repo, "foo", "1.0.1", m=_manifest_with_capabilities("foo", "1.0.1", "foo.read", changelog={"summary": "x"}))
+    assert rules(check(repo)) == {"new-version-needs-tests"}

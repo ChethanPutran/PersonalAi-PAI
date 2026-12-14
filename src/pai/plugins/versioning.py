@@ -23,6 +23,7 @@ update to an existing plugin, carry a `changelog.summary`.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -53,6 +54,9 @@ class Policy:
     tag_format: str = "plugin/{id}/v{version}"
     immutable_released_versions: bool = True
     require_changelog_on_update: bool = True
+    # A new plugin or a new version must come with tests that name every capability it declares.
+    require_tests_for_new_versions: bool = True
+    tests_dir: str = "plugin_registry/tests/plugins"
     base_ref: str = "origin/main"
 
     def tag_for(self, plugin_id: str, version: str) -> str:
@@ -217,6 +221,75 @@ def _found(t: _Target, text: str) -> str | None:
     return m.group(2).strip().strip("\"'")
 
 
+STRUCTURE_LOCK = "src/pai/plugins/manifest_structure.lock.json"
+SCHEMA_FILE = "src/pai/plugins/manifest.schema.json"
+
+
+def structure_fingerprint(root: Path) -> str:
+    """Hash of the manifest STRUCTURE: the JSON schema without the synced `schemaVersion` range.
+
+    Any change to a field, a type, a constraint or a required key changes it. The `schemaVersion` minimum/maximum are
+    removed because `pai-sync-versions` writes them: raising the version must not by itself look like a structure change.
+    """
+    schema = json.loads((root / SCHEMA_FILE).read_text(encoding="utf-8"))
+    sv = schema.get("properties", {}).get("schemaVersion")
+    if isinstance(sv, dict):
+        sv.pop("minimum", None)
+        sv.pop("maximum", None)
+    canonical = json.dumps(schema, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _structure_drift(policy: Policy, root: Path, write: bool) -> list[Drift]:
+    """A changed manifest structure needs a higher `manifest_schema_max` (every reader gates on it).
+
+    The lock records the fingerprint of the structure at a given `schemaVersion`. A different fingerprint at the SAME
+    version is the error this exists for: the structure changed and the version did not. `--write` refuses to paper over
+    it; it only refreshes the lock once the version has been raised.
+    """
+    if not (root / SCHEMA_FILE).exists():
+        return []
+    path = root / STRUCTURE_LOCK
+    fp = structure_fingerprint(root)
+    try:
+        lock = json.loads(path.read_text(encoding="utf-8"))
+        locked_version, locked_fp = int(lock["schemaVersion"]), str(lock["fingerprint"])
+    except (OSError, ValueError, KeyError, TypeError):
+        locked_version, locked_fp = None, None
+
+    def refresh() -> None:
+        path.write_text(
+            json.dumps({"schemaVersion": policy.manifest_schema_max, "fingerprint": fp}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    if locked_fp == fp and locked_version == policy.manifest_schema_max:
+        return []
+    if locked_version is None:
+        if write:
+            refresh()
+        return [Drift(STRUCTURE_LOCK, "manifest structure lock", "present", None)]
+    if locked_fp != fp and policy.manifest_schema_max <= locked_version:
+        return [
+            Drift(
+                SCHEMA_FILE,
+                "manifest structure changed: raise manifest_schema_max in [tool.pai.versions] (readers gate on it)",
+                f"schemaVersion > {locked_version}",
+                f"schemaVersion {policy.manifest_schema_max}",
+            )
+        ]
+    if write:
+        refresh()
+    return [
+        Drift(
+            STRUCTURE_LOCK,
+            "manifest structure lock",
+            f"v{policy.manifest_schema_max} {fp[:12]}",
+            f"v{locked_version} {str(locked_fp)[:12]}",
+        )
+    ]
+
+
 def sync(policy: Policy, root: Path, *, write: bool = False) -> list[Drift]:
     """Compare (and with write=True, fix) every place the versions are copied to. Returns what was off."""
     drift: list[Drift] = []
@@ -252,6 +325,7 @@ def sync(policy: Policy, root: Path, *, write: bool = False) -> list[Drift]:
                     new = t.pattern.sub(t.render, new, count=1)
         if write and new != text:
             path.write_text(new, encoding="utf-8")
+    drift += _structure_drift(policy, root, write)
     return drift
 
 
@@ -464,6 +538,67 @@ def check_released(policy: Policy, root: Path, base_ref: str | None = None) -> l
                                 f'{pid} {ver} updates an existing plugin: add "changelog": {{"summary": "..."}}',
                             )
                         )
+    if policy.require_tests_for_new_versions:
+        out += _missing_tests(policy, root, base, in_base, on_disk)
+    return out
+
+
+def _missing_tests(
+    policy: Policy, root: Path, base: str, in_base: dict[str, set[str]], on_disk: dict[str, set[str]]
+) -> list[Violation]:
+    """A NEW plugin or a NEW version needs tests (``<tests_dir>/<plugin id>/``) added or changed in the same change.
+
+    Every capability the new manifest declares must be named in those tests, so a capability that never ran in a test
+    cannot reach a device. (Released versions are immutable, so only new versions are held to this.)
+    """
+    tests_root = policy.tests_dir.rstrip("/")
+    touched = {
+        path
+        for path in (
+            _git(root, "diff", "--name-only", "--no-renames", "--diff-filter=AM", base, "--", tests_root).splitlines()
+            + _git(root, "ls-files", "--others", "--exclude-standard", "--", tests_root).splitlines()
+        )
+        if Path(path).name.startswith("test_") and path.endswith(".py")
+    }
+    out: list[Violation] = []
+    reg = policy.registry.rstrip("/")
+    for folder, versions in sorted(on_disk.items()):
+        for ver in sorted(versions - in_base.get(folder, set())):
+            for mf in sorted((root / reg / folder / ver).glob(f"*/{policy.manifest_name}")):
+                try:
+                    manifest = json.loads(mf.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue  # reported by check_manifests
+                pid = str(manifest.get("id") or folder)
+                where = mf.relative_to(root).as_posix()
+                names = {pid, folder}
+                mine = sorted(p for p in touched if Path(p).relative_to(tests_root).parts[0] in names)
+                if not mine:
+                    out.append(
+                        Violation(
+                            "new-version-needs-tests",
+                            where,
+                            f"{pid} {ver} is new but this change adds or edits no test under {tests_root}/{pid}/. "
+                            f"Write tests that load the plugin and call each of its capabilities (valid and hostile "
+                            f"input): a capability that never ran in a test is found on a device instead.",
+                        )
+                    )
+                    continue
+                text = "\n".join((root / p).read_text(encoding="utf-8") for p in mine)
+                untested = sorted(
+                    str(c["id"])
+                    for c in manifest.get("capabilities", [])
+                    if isinstance(c, dict) and str(c.get("id")) not in text
+                )
+                if untested:
+                    out.append(
+                        Violation(
+                            "new-version-needs-tests",
+                            where,
+                            f"{pid} {ver}: no test under {tests_root}/{pid}/ names these capabilities: "
+                            f"{', '.join(untested)}.",
+                        )
+                    )
     return out
 
 
@@ -502,6 +637,11 @@ def sync_main(argv: Sequence[str] | None = None) -> int:
         print(f"updated {len({d.file for d in drift})} file(s) to match pyproject.toml:")
         for d in drift:
             print(f"  ✔ {d}")
+        unfixable = sync(policy, root)  # a structure change without a version bump is never written over
+        if unfixable:
+            print("NOT fixed (needs a decision):")
+            _emit(unfixable, a.github, "version drift")
+            return 1
         return 0
     print("versions are out of sync with pyproject.toml [tool.pai.versions]:")
     _emit(drift, a.github, "version drift")

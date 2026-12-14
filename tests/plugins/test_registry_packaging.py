@@ -6,7 +6,6 @@ can never fail at startup.
 """
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 import pytest
@@ -15,8 +14,7 @@ from pai.common.enums.device import DevicePlatform
 from pai.plugins.manifest_install import load_manifest_file
 from pai.plugins.packager import PluginPackager
 
-
-REGISTRY = Path(__file__).parent.parent / "plugins"
+REGISTRY = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins"
 
 
 def _all_manifests() -> list[Path]:

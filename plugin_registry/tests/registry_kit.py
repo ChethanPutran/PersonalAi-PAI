@@ -102,8 +102,7 @@ def latest_version(folder: str) -> str:
 
 def load_artifact(folder: str, module: str, platform: str = "linux", version: str | None = None):
     """Import ``<folder>/<version>/<platform>/artifact/<module>.py`` (latest version unless given)."""
-    import importlib.util
-
+    
     path = REGISTRY / folder / (version or latest_version(folder)) / platform / "artifact" / f"{module}.py"
     spec = importlib.util.spec_from_file_location(f"{folder}_{module}_under_test", path)
     mod = importlib.util.module_from_spec(spec)
@@ -150,17 +149,3 @@ def control_runs_marker(r: Path, marker: Path):
     ran = marker.exists()
     marker.unlink(missing_ok=True)
     return ran
-
-
-def load_light(dotted: str, file: str):
-    """Import one backend module BY FILE, without running its package ``__init__``.
-
-    The registry CI job installs only the small tools (no SQLAlchemy, NATS, ...), and ``pai.security/__init__`` imports the
-    whole security manager. The risk table and the bound-parameter table are plain data modules, so load just those.
-    """
-    path = Path(__file__).resolve().parents[2] / "src" / "pai" / file
-    spec = importlib.util.spec_from_file_location("_light_" + dotted.replace(".", "_"), path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module

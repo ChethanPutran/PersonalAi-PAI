@@ -9,12 +9,12 @@ import sys
 from pathlib import Path
 
 import pytest
-from registry_kit import REGISTRY
 
 from pai.plugins import bump
 from pai.plugins.manifest_install import _main as validate_main
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[2]
+REGISTRY = REPO / "plugin_registry" / "plugins"
 BASELINE = REPO / "plugin_registry" / "lint_baseline.json"
 
 
