@@ -34,6 +34,7 @@ from pai.storage.repositories import (
 from pai.tasks.models import TaskStatus
 from pai.tasks.serialization import serialize_task
 from pai.tasks.store import TaskNotFoundError
+from pai.version import RUNTIME_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -52,14 +53,14 @@ _ADMIN_LEGACY_HTML = _ADMIN_DIR / "admin_legacy.html"  # the previous single-fil
 
 @router.get("/health", response_model=None)
 async def health_check() -> dict[str, str]:
-    return {"status": "healthy", "system": "Personal AI", "version": "1.0.0"}
+    return {"status": "healthy", "system": "Personal AI", "version": RUNTIME_VERSION}
 
 
 @router.get("/info", response_model=None)
 async def get_system_info() -> dict[str, Any]:
     return {
         "name": "Personal AI (PAI)",
-        "version": "1.0.0",
+        "version": RUNTIME_VERSION,
         "description": "Context-Aware Autonomous Personal Agent System",
         "components": [
             "AI Kernel",

@@ -41,7 +41,6 @@ class PluginManager(Manager):
     ) -> None:
         super().__init__(session_factory=session_factory, event_bus=event_bus)
         self.registry = PluginRegistry(plugin_registry_dir, artifact_store, packager)
-        self._catalog: dict[str, PluginInfo] = {}
         self._capability_router: Any = None
         # Tracked remote install/uninstall operations; attached once the device manager exists.
         self.operations: PluginOperations | None = None
@@ -170,7 +169,7 @@ class PluginManager(Manager):
         capability: str,
     ) -> PluginInfo | None:
         self._check_initialized()
-        for p in self._catalog.values():
+        for p in self.get_catalog():
             if capability in p.capabilities:
                 return p
         return None
@@ -234,13 +233,11 @@ class PluginManager(Manager):
         user_plugins: Any = await self._with_session(_load) or {}
         enabled_map = {r.plugin_id: r.is_enabled for r in user_plugins}
 
-        if enabled_map is None:
-            enabled_map = {}
-
+        # Keyed by plugin_id (the string id); `p.id` is the integer row id and would never match.
         if enabled is not None:
-            plugin_index = [p for p in user_plugins if enabled_map.get(p.id, False) == enabled]
+            plugin_index = [p for p in user_plugins if enabled_map.get(p.plugin_id, False) == enabled]
         else:
-            plugin_index = [p for p in user_plugins if p.id in enabled_map]
+            plugin_index = [p for p in user_plugins if p.plugin_id in enabled_map]
 
         return plugin_index
 
@@ -747,9 +744,10 @@ class PluginManager(Manager):
         }
 
     async def get_status(self, *, user_id: str | None = None) -> dict[str, Any]:
+        catalog = self.get_catalog()
         return {
             **await super().get_status(user_id=user_id),
-            "plugin_count": len(self._catalog),
-            "plugins": list(self._catalog.keys()),
+            "plugin_count": len(catalog),
+            "plugins": [p.id for p in catalog],
             "plugin_registry_dir": str(self.plugin_registry_dir),
         }

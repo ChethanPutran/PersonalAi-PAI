@@ -679,15 +679,16 @@ class TaskManager(Manager):
                               minted only after the user approves.
         ALLOW              -> mint tokens bound to this task.
         """
+        tainted = self._tainted(task)
         task.authorization = TaskAuthorization(
             required=True,
             agent_id=context.agent_id,
             origin=context.origin or Origin.AGENT_AUTONOMOUS,
             source_device_id=context.source_device_id,
             scope=ScopeContext.from_execution_context(context).with_device(task.device_id),
-            pre_approved=context.pre_approved,
+            # A task that read untrusted data never inherits a pre-approval (it must ask again).
+            pre_approved=context.pre_approved and not tainted,
         )
-        tainted = self._tainted(task)
         if context.pre_approved and not tainted:
             # The flag is deliberately not stored; _execute reloads the task from the store, so remember it here.
             self._pre_approved_ids.add(task.id)

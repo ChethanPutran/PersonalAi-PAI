@@ -464,3 +464,19 @@ def test_one_entry_of_a_files_list_is_a_file_on_the_listing_device():
     assert listing_entry_handle(h, out, "/entries/1").path == "/data/pai/x/b.log"
     assert listing_entry_handle(h, out, "/entries/2") is None and listing_entry_handle(h, out, "/entries/9") is None
     assert listing_entry_handle(h, {"path": "/data/pai", "entries": "a.log\n"}, "/entries/0") is None  # old text shape
+
+
+def test_non_ascii_digit_in_a_list_index_is_a_reference_error_not_a_crash():
+    # ISS-0149: "²".isdigit() is True but int("²") raises ValueError.
+    from pai.planning.references import RefError, resolve_pointer
+
+    with pytest.raises(RefError):
+        resolve_pointer({"items": ["a", "b"]}, "/items/²")
+
+
+def test_device_choosing_parameter_denial_ignores_case():
+    # ISS-0150: the deny-list was compared case-sensitively.
+    from pai.planning.references import ref_denied
+
+    assert ref_denied("files.read", "Device_ID") is not None
+    assert ref_denied("files.read", "TO_DEVICE") is not None

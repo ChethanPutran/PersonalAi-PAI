@@ -222,6 +222,7 @@ async def test_pre_approval_does_not_cover_a_tainted_value(monkeypatch):
     m.decision = _allow()
     await m.apply_authorization(t, m.decision, ctx)
     assert t.requires_confirmation and t.id not in m._pre_approved_ids
+    assert t.authorization.pre_approved is False  # ISS-0016: the stored flag must not carry a pre-approval either
 
 
 @pytest.mark.asyncio
