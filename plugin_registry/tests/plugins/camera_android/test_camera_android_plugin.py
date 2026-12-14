@@ -2,8 +2,8 @@
 
 The camera needs the Android runtime, so each capability is held to its manifest and Kotlin sources (``kotlin_kit``) and
 the limits the manifest offers are compared with ``CaptureRules.kt``. Behaviour: the JVM tests in ``src/test/kotlin``.
-The legacy camelCase parameter names (``outputPath``, ``maxDimension``, ``durationMs``, ``saveToGallery``) are what the
-shipped ``plugin.dex`` reads; renaming them needs a rebuilt dex (see ``test_manifest_naming.py``).
+Parameters are snake_case since 1.0.7 (``output_path``, ``max_dimension``, ``duration_ms``, ``save_to_gallery``); the
+code still accepts the old camelCase names as aliases (``LegacyNames.kt``).
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def test_recording_is_riskier_than_a_photo() -> None:
 
 
 def test_camera_capture_limits_match_the_rules_in_the_code() -> None:
-    dim = PLUGIN.capability("camera.capture")["parameters"]["properties"]["maxDimension"]
+    dim = PLUGIN.capability("camera.capture")["parameters"]["properties"]["max_dimension"]
     assert dim["default"] == _const("DEFAULT_MAX_DIMENSION")
     assert (dim["minimum"], dim["maximum"]) == (320, 4096) and "coerceIn(320, 4096)" in PLUGIN.source
     assert PLUGIN.capability("camera.capture")["parameters"]["properties"]["format"]["enum"] == ["jpeg"]
@@ -53,7 +53,7 @@ def test_camera_capture_limits_match_the_rules_in_the_code() -> None:
 
 
 def test_camera_record_duration_limits_match_the_rules_in_the_code() -> None:
-    duration = PLUGIN.capability("camera.record")["parameters"]["properties"]["durationMs"]
+    duration = PLUGIN.capability("camera.record")["parameters"]["properties"]["duration_ms"]
     assert (duration["minimum"], duration["maximum"], duration["default"]) == (
         _const("MIN_RECORD_MS"),
         _const("MAX_RECORD_MS"),
@@ -83,3 +83,17 @@ def test_a_busy_camera_is_reported_and_never_used_twice_at_once() -> None:
 
 def test_camera_stream_is_not_offered_because_a_call_returns_one_result() -> None:
     assert "camera.stream" not in PLUGIN.declared_capabilities
+
+
+def test_parameters_are_snake_case_and_the_old_camel_case_names_stay_accepted_as_aliases() -> None:
+    names = {n for c in PLUGIN.manifest["capabilities"] for n in c["parameters"]["properties"]}
+    assert {"output_path", "max_dimension", "duration_ms", "save_to_gallery"} <= names
+    assert not {"outputPath", "maxDimension", "durationMs", "saveToGallery"} & names
+    aliases = dict(re.findall(r'"(\w+)" to "(\w+)"', (PLUGIN.directory / "src/main/kotlin/com/pai/plugins/camera/LegacyNames.kt").read_text()))
+    assert aliases == {
+        "outputPath": "output_path",
+        "maxDimension": "max_dimension",
+        "durationMs": "duration_ms",
+        "saveToGallery": "save_to_gallery",
+    }
+    assert "LegacyNames.apply(params)" in PLUGIN.source

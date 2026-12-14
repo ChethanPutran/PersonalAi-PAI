@@ -54,7 +54,7 @@ def _keys(text: str) -> set[str]:
 
 def test_the_newest_android_version_is_the_one_with_the_schemas(manifest) -> None:
     assert manifest["id"] == "files_android" and manifest["version"] == VERSION
-    assert VERSION == latest_version("files")  # the Android build follows the folder's newest version
+    assert VERSION == latest_version("files", "android")
     assert sorted(c["id"] for c in manifest["capabilities"]) == sorted(CAPABILITIES)
     assert (KOTLIN / "FilesPlugin.kt").is_file() and (DIR / "artifact").is_dir()
 
@@ -122,3 +122,14 @@ class FilesPluginDispatch:
         hit = re.search(rf'"{re.escape(cap)}" -> o\.(\w+)\(', plugin)
         assert hit, f"{cap} is not routed in FilesPlugin.invoke"
         return hit.group(1)
+
+
+def test_parameters_are_snake_case_and_the_old_camel_case_names_stay_accepted_as_aliases(manifest) -> None:
+    props = {c["id"]: set(c["parameters"]["properties"]) for c in manifest["capabilities"]}
+    assert "max_bytes" in props["files.read"] and "maxBytes" not in props["files.read"]
+    assert "create_dirs" in props["files.write"] and "createDirs" not in props["files.write"]
+    plugin = (KOTLIN / "FilesPlugin.kt").read_text()
+    assert 'p["max_bytes"]' in plugin and 'p["create_dirs"]' in plugin
+    assert "LegacyNames.apply(params)" in plugin
+    aliases = dict(re.findall(r'"(\w+)" to "(\w+)"', (KOTLIN / "LegacyNames.kt").read_text()))
+    assert aliases == {"maxBytes": "max_bytes", "createDirs": "create_dirs"}

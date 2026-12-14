@@ -25,7 +25,7 @@ def test_location_get_asks_first_and_says_why() -> None:
 
 
 def test_the_timeout_limits_match_the_rules_in_the_code() -> None:
-    timeout = PLUGIN.capability("location.get")["parameters"]["properties"]["timeoutMs"]
+    timeout = PLUGIN.capability("location.get")["parameters"]["properties"]["timeout_ms"]
     src = PLUGIN.source
     assert int(re.search(r"DEFAULT_TIMEOUT_MS = ([\d_]+)L", src).group(1).replace("_", "")) == timeout["default"]
     assert int(re.search(r"MAX_TIMEOUT_MS = ([\d_]+)L", src).group(1).replace("_", "")) == timeout["maximum"]
@@ -46,3 +46,9 @@ def test_the_failures_a_user_can_hit_have_their_own_codes() -> None:
 def test_a_fix_at_null_island_or_outside_the_globe_is_never_returned() -> None:
     assert "lat in -90.0..90.0" in PLUGIN.source and "lon in -180.0..180.0" in PLUGIN.source
     assert "lat == 0.0 && lon == 0.0" in PLUGIN.source
+
+
+def test_the_timeout_is_snake_case_and_the_old_name_stays_accepted_as_an_alias() -> None:
+    props = PLUGIN.capability("location.get")["parameters"]["properties"]
+    assert "timeout_ms" in props and "timeoutMs" not in props
+    assert '"timeoutMs" to "timeout_ms"' in PLUGIN.source and "LegacyNames.apply(params)" in PLUGIN.source
