@@ -8,7 +8,7 @@
 | Title | Staged planning with `plan.continue` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
-| Implementation status | Implemented, off by default (`orchestrator.staged_planning`); verified against fakes (`tests/planning/test_staged_planning.py`, `tests/planning/test_planner_context_full.py`, `tests/prompts/test_goal_decomposition_task_references.py`). Not run against a live model |
+| Implementation status | Implemented, off by default (`orchestration.staged_planning`, now the deprecated alias of `orchestration.planning_strategy: staged`, [PAI-ORCH-031](planning_strategies.md)); verified against fakes (`tests/planning/test_staged_planning.py`, `tests/planning/test_planner_context_full.py`, `tests/prompts/test_goal_decomposition_task_references.py`). Not run against a live model |
 | Created / Updated | 2026-12-12 / 2026-12-12 |
 | Version | 1.0 |
 | Related | [task_references_design.md](task_references_design.md) (PAI-ORCH-013 section 18, taint), [plan_checks.md](plan_checks.md) (PAI-ORCH-017), [prompt_shrinking.md](../../05_memory_and_context/prompt_shrinking.md) (PAI-MEM-007) |

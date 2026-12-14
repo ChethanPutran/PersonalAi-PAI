@@ -7,10 +7,10 @@
 | Document ID | PAI-ORCH-031 |
 | Title | Selectable planning strategies: `single_shot`, `staged`, `hierarchical`, `auto` (`orchestrator.planning_strategy`) |
 | Module | [01 Orchestration](../README.md) |
-| Status | Proposed |
-| Implementation status | Not started. `single_shot` and `staged` exist today as behaviour (`staged_planning` flag), not as a named strategy; `hierarchical` and `auto` are new. The `single_shot` baseline on the live tiers is measured (section 11); the build starts from it |
+| Status | Approved |
+| Implementation status | Phase 1 done (interface and no-op move): `PlanningStrategyName`, the `PlanningStrategy` protocol, `StrategyRegistry`, `SingleShotStrategy` and `StagedStrategy` wrapping today's code, `orchestration.planning_strategy` (+ the `staged_planning` alias), the `planning` live reload group, the dev-only per-request override and the `orchestrator.strategy` trace span. `hierarchical` and `auto` are named in the enum but refused by the config until phases 3 and 4. The comparison harness (phase 2) is in the tier runner. Tests: `tests/planning/test_planning_strategies.py` |
 | Created / Updated | 2026-12-14 / 2026-12-14 |
-| Version | 0.2 |
+| Version | 0.3 |
 | Related | [staged_planning.md](staged_planning.md) (PAI-ORCH-018, the data channel, taint and `plan.continue`), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [plan_scenarios_live.md](plan_scenarios_live.md) (tier A), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033, tiers 0, B and C and the baseline), [builtin_switching_and_text.md](../../12_builtin_plugins/builtin_switching_and_text.md) (`text.render_list`, list to text), [invented_capability_ids.md](invented_capability_ids.md) (PAI-ORCH-032),  [task_references_design.md](task_references_design.md) (PAI-ORCH-013, `$ref`, taint), [plan_checks.md](plan_checks.md) (PAI-ORCH-017), [../execution_engine/plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020), [../../11_agents_and_automation/README.md](../../11_agents_and_automation/README.md) (long-running agents, a different mechanism) |
 | Implementation references (planned) | `planning/strategies/` (new: `base.py`, `single_shot.py`, `staged.py`, `hierarchical.py`, `auto.py`, `outline.py`), `planning/planner.py` (`Planner.create_plan` becomes the single-shot strategy's body), `orchestration/orchestrator.py` (`_run_next_stage`, `_execute_plan`), `config/models/orchestration.py`, `config/reload.py` (`LIVE_GROUPS`), `scripts/run_live_planner_tiers.py` |
 
@@ -156,6 +156,18 @@ The question "which strategy fits which scenario" is answered by measurement, wi
 5. **UI:** show the outline and step status in the app's plan view and the admin Traces; Settings needs nothing.
 6. **Decide defaults** from data and document the result here (section 12).
 
+### 10.1 Phase 1 as built (2026-12-14)
+
+- **Code:** `common/enums/planning.py` (`PlanningStrategyName`, `StrategyChosenBy`, `IMPLEMENTED_PLANNING_STRATEGIES`), `planning/strategies/` (`base.py` protocol and `StrategyChoice`, `single_shot.py`, `staged.py`, `registry.py`), `config/models/orchestration.py` (`planning_strategy`, `effective_planning_strategy()`), `config/reload.py` (group `planning`), `orchestration/orchestrator.py`.
+- **The protocol is hooks, not `drive` yet.** Phase 1 must not rewrite the run loop, so `PlanningStrategy` has `offers_continue`, `max_stages`, `plan_first(planner, goal, context)` and `wants_next_stage(tasks, result, stage=)`. `SingleShotStrategy` and `StagedStrategy` delegate to `Planner.create_plan` and `planning.staging.should_continue`; the loop that runs a stage and plans the next stays in the orchestrator (`_execute_plan`, `_run_next_stage`). The `drive`/`StageRunner` shape in section 5 arrives with `hierarchical` (phase 3), the first strategy whose loop differs.
+- **Config key.** The YAML section is `orchestration:` (the field name of `Config`), so the setting is `orchestration.planning_strategy`. `hierarchical` and `auto` exist in the enum (the Settings dropdown lists them) but the `Config` validator refuses them with "not implemented yet"; the registry also falls back to `single_shot` with a warning if one is ever forced in (`model_construct`, or a dev override). Phases 3 and 4 add them to `IMPLEMENTED_PLANNING_STRATEGIES`.
+- **Alias.** `staged_planning: true` with `planning_strategy: single_shot` selects `staged` and logs one deprecation warning each time the registry is built (startup and each reload). An explicit `planning_strategy` wins over a `false` alias.
+- **Live swap.** Group `planning` = `orchestration.planning_strategy`, `.staged_planning`, `.staged_planning_max_stages`. `_reload_planning` builds a complete new `StrategyRegistry` and assigns it to `TaskOrchestrator.strategies` in one step. `run()` pins the request's strategy in a `ContextVar` (`_REQUEST_STRATEGY`) so stages, replans and the `plan.completed` decision of a running request use the strategy it started with. The planner is told per request whether `plan.continue` is offered through the planning-context key `offer_plan_continue` (the decomposer's own `staged_planning` flag is the fallback for direct callers).
+- **Override gate.** `context["planning_strategy"]` is honoured in `orchestrator._choose_strategy` (a module function, so `run` still works on stand-ins in unit tests) only when `AdminService.dev_tools_enabled` (dev tools AND `app.environment == "development"`) and the caller is an admin account (`user_is_admin`, wired in `app_context.py`); otherwise it is ignored with a warning and the request runs on the configured strategy. `/chat` builds its context from fixed fields, so a client cannot send it.
+- **Trace.** Span `orchestrator.strategy` (`strategy`, `chosen_by`: `config|override|auto`, `reason`); attribute `strategy` on `orchestrator.planner` and `orchestrator.stage`.
+- **Equivalence evidence.** The existing `tests/planning`, `tests/orchestration`, `tests/plans` and `tests/admin` suites pass unchanged; `test_planning_strategies.py` checks `StagedStrategy.wants_next_stage` against `should_continue` over stage, limit, marker and status combinations and that both strategies make exactly one unchanged `create_plan` call.
+- **Not covered yet:** the Plugin Lab LLM test (`api/routes/dev_plugins.py::_plan`) calls `Planner.create_plan` directly, not `orchestrator.run`, so it does not take the override (ISS-0320).
+
 ## 11. Baseline and Open Questions
 
 ### 11.1 Baseline for `single_shot` (measured 2026-12-14)
@@ -199,6 +211,7 @@ Prompt v1.3.11, Qwen3-32B-AWQ, 5 runs per scenario, a scenario passes at 60 % or
 |---|---|---|
 | 0.1 | 2026-12-14 | Proposed: four strategies, settings, comparison method |
 | 0.2 | 2026-12-14 | Added the measured `single_shot` baseline (tiers 0, B, C), the `text.render_list` and constrained-id results, and how hierarchical interacts with the id constraint |
+| 0.3 | 2026-12-14 | Phase 1 built: strategy interface, registry, `single_shot` and `staged` wrappers, setting, alias, live reload, dev override, trace attributes (section 10.1) |
 
 ## 14. References
 

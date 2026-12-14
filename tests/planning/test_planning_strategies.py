@@ -135,6 +135,16 @@ def test_the_settings_editor_schema_offers_the_strategies_as_an_enum():
     assert schema["$defs"][enum_name]["enum"] == [s.value for s in PlanningStrategyName]
 
 
+def test_pai_validate_config_accepts_the_key_and_refuses_an_unbuilt_value(tmp_path):
+    from pai.config.strict import validate_files
+
+    ok, bad = tmp_path / "ok.yaml", tmp_path / "bad.yaml"
+    ok.write_text("orchestration:\n  planning_strategy: staged\n")
+    bad.write_text("orchestration:\n  planning_strategy: hierarchical\n")
+    assert validate_files([ok]) == 0
+    assert validate_files([bad]) != 0
+
+
 def test_the_shipped_config_files_accept_the_key():
     from pai.config import settings_admin as S
 
@@ -183,14 +193,14 @@ def make_orchestrator(*, dev_tools, admin, config=None):
 )
 def test_the_orchestrator_gates_the_override_on_dev_tools_and_an_admin_caller(dev_tools, user, expected):
     o = make_orchestrator(dev_tools=dev_tools, admin=True)
-    strategy, _ = asyncio.run(o._choose_strategy(user, {STRATEGY_OVERRIDE_KEY: "staged"}))
+    strategy, _ = asyncio.run(orch_module._choose_strategy(o, user, {STRATEGY_OVERRIDE_KEY: "staged"}))
     assert strategy.name is expected
 
 
 def test_without_the_admin_hook_nobody_can_override():
     o = make_orchestrator(dev_tools=True, admin=True)
     o.is_admin_user = None
-    strategy, choice = asyncio.run(o._choose_strategy("root", {STRATEGY_OVERRIDE_KEY: "staged"}))
+    strategy, choice = asyncio.run(orch_module._choose_strategy(o, "root", {STRATEGY_OVERRIDE_KEY: "staged"}))
     assert strategy.name is SINGLE and choice.chosen_by is StrategyChosenBy.CONFIG
 
 
@@ -220,7 +230,7 @@ def test_a_reload_swaps_the_registry_in_one_step_and_a_running_request_keeps_its
     seen = {}
 
     async def request():
-        token = orch_module._REQUEST_STRATEGY.set(await o._choose_strategy("u", None))
+        token = orch_module._REQUEST_STRATEGY.set(await orch_module._choose_strategy(o, "u", None))
         try:
             seen["start"] = o._request_strategy().name
             swapped.set()

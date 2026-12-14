@@ -77,6 +77,7 @@ from pai.planning.strategies import (
     PlanningStrategy,
     StagedStrategy,
     StrategyChoice,
+    StrategyChosenBy,
     StrategyRegistry,
     build_registry,
 )
@@ -171,6 +172,33 @@ _RUN_HANDLE: ContextVar[ActiveRun | None] = ContextVar("pai_run_handle", default
 _REQUEST_STRATEGY: ContextVar[tuple[PlanningStrategy, StrategyChoice] | None] = ContextVar(
     "pai_request_strategy", default=None
 )
+
+
+def _legacy_strategy(orchestrator: Any) -> PlanningStrategy:
+    """The strategy the ``staged_planning`` / ``staged_max_stages`` attributes describe (an orchestrator without a
+    registry: bare unit tests). ``orchestrator`` is untyped on purpose: those tests pass stand-ins."""
+    if getattr(orchestrator, "staged_planning", False):
+        return StagedStrategy(max_stages=getattr(orchestrator, "staged_max_stages", 2))
+    return SingleShotStrategy()
+
+
+async def _choose_strategy(
+    orchestrator: Any, user_id: str, context: Mapping[str, Any] | None
+) -> tuple[PlanningStrategy, StrategyChoice]:
+    """The planning strategy of one request, taken from the live registry now and kept for the whole request.
+
+    The configured one, unless the context asks for another AND the caller may: dev tools on, a development
+    environment and an admin account (the same gate as the Plugin Lab). Anyone else asking is ignored with a warning.
+    A module function (not a method) because ``run`` is also called on stand-ins in unit tests."""
+    registry: StrategyRegistry | None = getattr(orchestrator, "strategies", None)
+    if registry is None:
+        legacy = _legacy_strategy(orchestrator)
+        return legacy, StrategyChoice(strategy=legacy.name, chosen_by=StrategyChosenBy.CONFIG, reason="legacy flags")
+    requested = (context or {}).get(STRATEGY_OVERRIDE_KEY)
+    allowed = False
+    if requested is not None and orchestrator.dev_tools_enabled() and orchestrator.is_admin_user is not None:
+        allowed = await orchestrator.is_admin_user(user_id)
+    return registry.choose(requested, override_allowed=allowed)
 
 
 class TaskOrchestrator(Manager):
@@ -268,7 +296,9 @@ class TaskOrchestrator(Manager):
                     timeout_seconds=orchestrator_config.capability_selector_timeout_seconds,
                 )
             decomposer.task_references = orchestrator_config.task_references
-            decomposer.staged_planning = orchestrator_config.effective_planning_strategy() is PlanningStrategyName.STAGED
+            decomposer.staged_planning = (
+                orchestrator_config.effective_planning_strategy() is PlanningStrategyName.STAGED
+            )
             decomposer.constrain_capability_ids = orchestrator_config.constrain_capability_ids
         verifier = getattr(self.planner, "verifier", None)
         if verifier is not None:
@@ -281,6 +311,11 @@ class TaskOrchestrator(Manager):
         self.staged_planning = orchestrator_config.effective_planning_strategy() is PlanningStrategyName.STAGED
         # The live strategies (planning/strategies/): replaced as a whole by the settings reload (config/reload.py).
         self.strategies: StrategyRegistry = build_registry(orchestrator_config)
+        logger.info(
+            "planning strategy: {} (orchestration.planning_strategy = {})",
+            self.strategies.default.value,
+            orchestrator_config.planning_strategy.value,
+        )
         # The per-request strategy override is a dev tool: both callables are wired by the app context and fail closed.
         self.dev_tools_enabled: Callable[[], bool] = lambda: False
         self.is_admin_user: Callable[[str], Awaitable[bool]] | None = None
@@ -522,7 +557,7 @@ class TaskOrchestrator(Manager):
         handle_token = None
         strategy_token = None
         try:
-            strategy_token = _REQUEST_STRATEGY.set(await self._choose_strategy(user_id, kwargs.get("context")))
+            strategy_token = _REQUEST_STRATEGY.set(await _choose_strategy(self, user_id, kwargs.get("context")))
             goal = kwargs.get("goal") or ""
             if (
                 getattr(self, "busy_session_policy", "allow") == "amend"
@@ -568,19 +603,6 @@ class TaskOrchestrator(Manager):
                 _REQUEST_STRATEGY.reset(strategy_token)
             current_user.reset(token)
 
-    async def _choose_strategy(
-        self, user_id: str, context: Mapping[str, Any] | None
-    ) -> tuple[PlanningStrategy, StrategyChoice]:
-        """The planning strategy of one request, taken from the live registry now and kept for the whole request.
-
-        The configured one, unless the context asks for another AND the caller may: dev tools on, a development
-        environment and an admin account (the same gate as the Plugin Lab). Anyone else asking is ignored with a warning."""
-        requested = (context or {}).get(STRATEGY_OVERRIDE_KEY)
-        allowed = False
-        if requested is not None and self.dev_tools_enabled() and self.is_admin_user is not None:
-            allowed = await self.is_admin_user(user_id)
-        return self.strategies.choose(requested, override_allowed=allowed)
-
     def _request_strategy(self) -> PlanningStrategy:
         """The strategy pinned to the running request. Outside a request (a resume, a direct call) the live default;
         an orchestrator built without a registry (bare unit tests) behaves from its ``staged_planning`` flags."""
@@ -590,9 +612,7 @@ class TaskOrchestrator(Manager):
         registry: StrategyRegistry | None = getattr(self, "strategies", None)
         if registry is not None:
             return registry.get(registry.default)
-        if self.staged_planning:
-            return StagedStrategy(max_stages=self.staged_max_stages)
-        return SingleShotStrategy()
+        return _legacy_strategy(self)
 
     async def _wait_behind(self, handle: ActiveRun) -> bool:
         """Wait for the acting run this one is queued behind. False = a newer message replaced this one meanwhile."""
