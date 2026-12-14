@@ -136,7 +136,7 @@ pai-migrate-sqlite-to-postgres = "pai.storage.sqlite_to_postgres:main"
 runtime = "1.0.0"
 
 manifest_schema_min = 1
-manifest_schema_max = 2
+manifest_schema_max = 3
 
 min_supported_app = "1.0.0"
 app = "1.0.1"
