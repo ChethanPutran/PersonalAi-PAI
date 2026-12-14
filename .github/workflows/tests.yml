@@ -154,7 +154,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install ./device                       # pai-device is a local package (uv workspace member), not on PyPI
-          pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1   # xdist: the main part runs on every core
+          pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1 pytest-cov==5.0.0   # xdist: the main part runs on every core; cov: coverage summary
 
       - name: Tests (${{ matrix.part }})
         run: ${{ matrix.command }}
