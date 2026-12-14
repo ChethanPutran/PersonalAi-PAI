@@ -37,7 +37,7 @@ Notes:
 
 Implemented. `tests/memory/test_memory.py` covers short-term newest-first and per-user, long-term per-user, episodic per-user search,
 vector add/find; `test_sqlite_path.py` covers URL-to-path resolution; `test_memory_pipeline.py` covers isolation in every layer
-(`test_users_are_fully_isolated_in_every_layer`). Run 2026-12-11: `tests/memory`: 69 passed. Not run: any test against real Neo4j or a
+(`test_users_are_fully_isolated_in_every_layer`). Run 2026-12-11: `tests/memory`: 69 passed. Since 2026-12-14 `tests/memory/test_knowledge_graph_container.py` runs `KnowledgeGraph` against a real `neo4j:5.22` started with `docker run` (skipped without Docker): entities and relationships, MERGE does not duplicate, one user's graph never holds another's entities, injection-shaped labels/relations are refused before any query, the unique-id constraint exists and a failed write is swallowed, a wrong password leaves the graph unavailable and every call harmless (5 passed, about 75 s). Not run: a
 downloaded embedding model (the vector test uses a `tmp_path`; whether it exercised Chroma or the fallback was not checked).
 
 ## 4. Known limitations
@@ -54,6 +54,7 @@ downloaded embedding model (the vector test uses a `tmp_path`; whether it exerci
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-14 | 1.1 | Real-Neo4j container test for `KnowledgeGraph` | The class had no direct test (CI to-do list, PAI-SEC-012) |
 
 ## 6. Deep audit 2026-12-11
 
