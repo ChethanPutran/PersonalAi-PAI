@@ -23,7 +23,7 @@ from registry_kit import (
 
 PYTHON = python_artifacts(ENTRIES)
 # Names a plugin may still answer to after a manifest renamed them (kept so an old plan keeps working).
-LEGACY_ALIASES = {"browser.fill_form"}
+LEGACY_ALIASES = {"browser.fill_form", "browser.fillForm"}
 # pip distribution name -> import name, where they differ.
 IMPORT_NAME = {"pyyaml": "yaml", "pillow": "PIL", "beautifulsoup4": "bs4", "opencv-python": "cv2"}
 # Released versions are immutable: a defect fixed in a LATER version is recorded here, not hidden (strict: when the

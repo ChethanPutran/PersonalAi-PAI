@@ -20,10 +20,18 @@ BASELINE = REPO / "plugin_registry" / "lint_baseline.json"
 
 @pytest.fixture
 def registry(tmp_path: Path) -> Path:
-    """A throwaway copy of two real plugins: a one-platform one and a two-platform one."""
+    """A throwaway copy of two real plugins: a one-platform one and a two-platform one.
+
+    ``computer_control`` is copied up to 1.0.2, its last version with BOTH platform builds (the Android build has moved
+    on alone since), so that "bump a two-platform plugin" stays what the tests below mean.
+    """
     root = tmp_path / "plugins"
-    for folder in ("files_server", "computer_control"):
-        shutil.copytree(REGISTRY / folder, root / folder)
+    shutil.copytree(REGISTRY / "files_server", root / "files_server")
+    shutil.copytree(
+        REGISTRY / "computer_control",
+        root / "computer_control",
+        ignore=lambda _dir, names: [n for n in names if n.count(".") == 2 and n > "1.0.2"],
+    )
     return root
 
 

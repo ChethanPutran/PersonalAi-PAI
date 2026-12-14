@@ -1,16 +1,4 @@
 [
-  "no-confirmation camera/1.0.0/linux camera.stream",
-  "no-confirmation camera/1.0.4/linux camera.stream",
-  "no-confirmation camera/1.0.5/linux camera.stream",
-  "path-without-filesystem desktop/1.0.0/linux audio.play",
-  "path-without-filesystem desktop/1.1.0/linux audio.play",
-  "path-without-filesystem desktop/1.2.0/linux audio.play",
-  "path-without-filesystem desktop/1.2.1/linux audio.play",
-  "path-without-filesystem desktop/1.2.2/linux audio.play",
   "path-without-filesystem desktop/1.2.3/linux audio.play",
-  "path-without-filesystem screen/1.0.0/linux screen.capture",
-  "path-without-filesystem screen/1.1.0/linux screen.capture",
-  "path-without-filesystem screen/1.1.1/linux screen.capture",
-  "path-without-filesystem screen/1.1.2/linux screen.capture",
-  "path-without-filesystem system_server/1.0.0/linux system.disk"
+  "path-without-filesystem screen/1.1.2/linux screen.capture"
 ]
