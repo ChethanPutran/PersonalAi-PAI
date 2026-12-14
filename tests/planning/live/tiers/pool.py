@@ -13,6 +13,7 @@ from pathlib import Path
 
 from pai.planning.planner import Planner
 from tests.planning.live import fleet, harness
+from tests.planning.live.tiers import metering
 
 
 def _only(*keys: str) -> tuple:
@@ -58,6 +59,7 @@ class PlannerPool:
                     tmp, devices=devices_of(fleet_name), user_plugins=user_plugins_of(fleet_name), retrieval=retrieval
                 )
                 planner.goal_decomposer.folder_facts = fleet.folder_facts
+                metering.attach(planner.goal_decomposer.llm)  # count the planner's model calls per run
                 planner.goal_decomposer.staged_planning = staged  # what orchestrator.staged_planning sets
                 self._planners[key] = planner
             return self._planners[key]
