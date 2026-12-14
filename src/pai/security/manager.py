@@ -110,6 +110,9 @@ def build_authorization_manager(authz_config: Any = None, grant_repository: Any 
 
 from pai.plugins.config_schema import READ_ONLY_BLOCKED, path_policy  # noqa: E402  (pure module)
 
+#: Folder policy used when the owner's settings cannot be read: root is denied, so no path is allowed, and writes are blocked.
+DENY_ALL_PATHS: dict[str, Any] = {"allowed": [], "denied": ["/"], "read_only": True}
+
 _RISK_ORDER = [RiskLevel.LOW, RiskLevel.MEDIUM, RiskLevel.HIGH, RiskLevel.CRITICAL]
 
 
@@ -527,7 +530,9 @@ class SecurityManager(Manager):
         plugin_id: str | None = None
         if self.plugin_manager is not None:
             installed = {
-                p["plugin_id"] for p in await self.plugin_manager.list_device_plugins(device_id) if p.get("is_installed")
+                p["plugin_id"]
+                for p in await self.plugin_manager.list_device_plugins(device_id)
+                if p.get("is_installed")
             }
             plugin_id = next((pid for pid in FILES_PLUGIN_IDS if pid in installed), None)
         manifest = self.plugin_manager.get_manifest(plugin_id) if plugin_id and self.plugin_manager else None
@@ -572,8 +577,12 @@ class SecurityManager(Manager):
             return None
         try:
             state = await self.device_config_lookup(device_id, plugin_id)
-        except Exception:  # settings unavailable: fall back to the manifest, never open up
-            return None
+        except Exception as exc:  # noqa: BLE001 - settings unavailable: refuse file access, never open up
+            # Falling back to the manifest's folders would drop the user's denied folders and read-only switch.
+            logger.warning(
+                "device path settings for {}/{} unavailable, denying file access: {}", device_id, plugin_id, exc
+            )
+            return dict(DENY_ALL_PATHS)
         policy = path_policy(state.get("effective") or {})
         if not (policy["allowed"] or policy["denied"] or policy["read_only"]):
             return None

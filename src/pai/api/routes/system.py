@@ -79,6 +79,7 @@ async def get_system_info() -> dict[str, Any]:
 @router.get("/status")
 async def get_system_status(
     context: PAIAppContext = Depends(get_app_context),
+    _admin: str = Depends(get_current_admin),  # device, plugin and agent counts are operator information
 ) -> dict[str, Any]:
     kernel = context.orchestrator
     return {

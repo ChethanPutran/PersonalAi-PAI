@@ -457,22 +457,22 @@ class ScheduleValidator:
             expr = (spec.cron or "").strip()
             if not expr or not croniter.is_valid(expr):
                 errors.append(FieldError(field="cron", message="not a valid cron expression"))
+            elif len(expr.split()) != CRON_FIELD_COUNT:
+                # Also for reminders: a seconds field would get round their 10 s interval floor.
+                errors.append(
+                    FieldError(
+                        field="cron",
+                        message=("use the 5-field form (minute hour day month weekday); seconds are not allowed"),
+                    )
+                )
             elif not is_reminder:
-                if len(expr.split()) != CRON_FIELD_COUNT:
+                itr = croniter(expr, now.astimezone(tz))
+                first, second = itr.get_next(datetime), itr.get_next(datetime)
+                if (second - first) < timedelta(seconds=MIN_PLUGIN_INTERVAL_SECONDS):
                     errors.append(
                         FieldError(
                             field="cron",
-                            message=("use the 5-field form (minute hour day month weekday); seconds are not allowed"),
+                            message=(f"runs more often than every {MIN_PLUGIN_INTERVAL_SECONDS} seconds"),
                         )
                     )
-                else:
-                    itr = croniter(expr, now.astimezone(tz))
-                    first, second = itr.get_next(datetime), itr.get_next(datetime)
-                    if (second - first) < timedelta(seconds=MIN_PLUGIN_INTERVAL_SECONDS):
-                        errors.append(
-                            FieldError(
-                                field="cron",
-                                message=(f"runs more often than every {MIN_PLUGIN_INTERVAL_SECONDS} seconds"),
-                            )
-                        )
         return fire_at

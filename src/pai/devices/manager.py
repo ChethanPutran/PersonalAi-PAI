@@ -677,6 +677,10 @@ class DeviceManager(Manager):
         device = await self.registry.get(device_id)
         if device is not None:
             device.allow_terminal = bool(record.allow_terminal)
+        await self._publish(
+            EventType.DEVICE_TERMINAL_CHANGED,
+            {"device_id": device_id, "user_id": record.user_id, "allow_terminal": bool(record.allow_terminal)},
+        )
         try:
             if await self.is_connected(device_id):
                 await self.send(

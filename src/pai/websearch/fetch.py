@@ -32,11 +32,18 @@ class FetchError(RuntimeError):
     """The URL was refused or could not be read. The message is safe to show the user."""
 
 
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")  # well-known prefix: the last 4 bytes are an IPv4 address
+
+
 def _public(ip: str) -> bool:
+    """True only for an address that is global unicast; a NAT64 address is judged by the IPv4 inside it."""
     try:
-        return ipaddress.ip_address(ip).is_global
+        addr = ipaddress.ip_address(ip)
     except ValueError:
         return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr in _NAT64:
+        addr = ipaddress.IPv4Address(addr.packed[-4:])  # 64:ff9b::7f00:1 is 127.0.0.1 behind a NAT64 gateway
+    return addr.is_global and not addr.is_multicast
 
 
 async def check_url(url: str) -> str:

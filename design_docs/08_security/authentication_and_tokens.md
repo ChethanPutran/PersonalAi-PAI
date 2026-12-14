@@ -61,6 +61,14 @@ task was authorized. They must not be interchangeable.
 - Order: `decode_access_token`; if `None`, `decode_device_token`; a device token on a path not in the allow-list gets 403 `device_scope`
   (98-109). State carries `user_id` and `device_scope` (135).
 
+### Failed-login throttle (`security/login_throttle.py`)
+- `POST /auth/login` keeps two in-memory sliding windows (5 minutes): failures per (client address, e-mail), limit 10, and per client
+  address, limit 40. Over the limit the answer is 429 with `Retry-After`, before the password is checked. A success clears the pair;
+  unknown accounts count like wrong passwords. The counter lives on `app.state` (one per app), is bounded to 20 000 keys and is lost on
+  restart. Behind a reverse proxy all callers may share one address: the per-pair limit still holds per e-mail.
+- Not covered: password change and registration are not throttled; there is no per-account lockout on purpose (it would let anyone lock
+  a victim out). ISS-0091, ISS-0193.
+
 ### Task tokens (`tokens/issuer.py`, `validator.py`)
 HMAC-SHA256 over canonical JSON, key `os.urandom(32)` per process, 300 s TTL, compared with `hmac.compare_digest`. Tokens are never persisted,
 so a server restart invalidates all outstanding tokens; `TaskManager` re-authorizes just before dispatch. `models.py` (`SecurityToken`) is unused.
@@ -117,6 +125,7 @@ cached 30 s; deletion forgets it at once. **Login tokens now die with the accoun
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-13 | 1.1 | Device-token revocation on device deletion | ISS-0262 |
 | 2026-12-13 | 1.2 | Login tokens revoked by password change and account deletion; `exp` required (F-SEC-A7) | ISS-0272 |
+| 2026-12-14 | 1.3 | Failed-login throttle on `/auth/login` | ISS-0091, ISS-0193 |
 
 ## 12. References
 

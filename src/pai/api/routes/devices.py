@@ -215,7 +215,7 @@ async def disconnect_my_device(
     if device is None:
         raise HTTPException(404, "Device not found")
     if getattr(device, "user_id", None) != user_id:
-        raise HTTPException(403, "Not your device")
+        raise HTTPException(404, "Device not found")
     await dm.disconnect(device_id)
     return {"device_id": device_id, "disconnected": True}
 
@@ -231,7 +231,7 @@ async def remove_my_device(
     if device is None:
         raise HTTPException(404, "Device not found")
     if getattr(device, "user_id", None) != user_id:
-        raise HTTPException(403, "Not your device")
+        raise HTTPException(404, "Device not found")
     servers = getattr(context, "managed_servers", None)
     if servers is not None and await servers.server_for_device(device_id) is not None:
         # A cloud server's device cannot be removed on its own: removing it removes the server (container, files).
@@ -731,7 +731,7 @@ async def invoke_on_device(
     if device is None:
         raise HTTPException(404, f"Device '{device_id}' not found")
     if getattr(device, "user_id", None) and device.user_id != user_id:
-        raise HTTPException(403, "Device belongs to a different user")
+        raise HTTPException(404, f"Device '{device_id}' not found")
     if not await dm.is_connected(device_id):
         raise HTTPException(409, f"Device '{device_id}' is not connected")
 

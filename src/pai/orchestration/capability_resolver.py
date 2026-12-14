@@ -54,8 +54,8 @@ class CapabilityResolver(Lifecycle):
 
     async def get_status(self, *, user_id: str | None = None) -> dict[str, Any]:
         return {
-            "plugin_manager": self.plugin_manager.get_status(user_id=user_id),
-            "capability_router": self.capability_router.get_status(user_id=user_id),
+            "plugin_manager": await self.plugin_manager.get_status(user_id=user_id),
+            "capability_router": await self.capability_router.get_status(user_id=user_id),
         }
 
     async def resolve(

@@ -16,6 +16,7 @@ import inspect
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import tarfile
@@ -246,7 +247,9 @@ class NativePluginAdapter(PluginAdapter):
             return contract_failure(err.code, err.message)
         except OSError as err:
             logger.exception("could not store a plugin blob")
-            return contract_failure("device_error", f"Could not store the plugin's binary result: {err.strerror or err}")
+            return contract_failure(
+                "device_error", f"Could not store the plugin's binary result: {err.strerror or err}"
+            )
 
     async def stop(self) -> None:
         """Drop the module and the library (the library stays mapped in the process; ctypes cannot unload it)."""
@@ -569,6 +572,15 @@ class InstalledPlugin:
 # ============================================================================
 
 
+_PATH_COMPONENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
+
+
+def _check_path_component(what: str, value: str) -> None:
+    """A plugin id or version is used as a folder name: refuse anything that could leave ``plugin_root``."""
+    if not isinstance(value, str) or ".." in value or not _PATH_COMPONENT.fullmatch(value):
+        raise ValueError(f"invalid {what}: {value!r}")
+
+
 class DevicePluginManager:
     """Owns the installed plugin set + dispatch by capability."""
 
@@ -677,6 +689,8 @@ class DevicePluginManager:
         rebuild state on restart.
         """
         check_manifest_schema(manifest)  # the backend filters too; the agent never trusts it alone
+        _check_path_component("plugin id", plugin_id)  # both become folder names under plugin_root
+        _check_path_component("plugin version", version)
         async with self._lock:
             if plugin_id in self._plugins:
                 logger.info(

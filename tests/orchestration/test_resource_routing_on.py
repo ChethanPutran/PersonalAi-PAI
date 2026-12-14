@@ -146,3 +146,17 @@ def test_on_mode_sends_a_gpu_capability_to_the_device_that_has_one():
     assert (
         pick(sel, [target("cpu_only"), target("gpu_box")], needs_gpu=False).device_id == "cpu_only"
     )  # the router's pick stands
+
+
+def test_without_targets_the_selector_asks_the_router():
+    # ISS-0148: the default used to be () so the router was never asked.
+    asked = []
+
+    async def resolve(**kw):
+        asked.append(kw["capability"])
+        return [target("a")]
+
+    sel = make("off", {})
+    sel.capability_router = SimpleNamespace(resolve=resolve)
+    chosen = asyncio.run(sel.select(user_id="u", capability="files.read", task_spec=SimpleNamespace(id="t1")))
+    assert asked == ["files.read"] and chosen.device_id == "a"
