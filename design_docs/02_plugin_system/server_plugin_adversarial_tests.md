@@ -14,15 +14,14 @@
 | Version | 1.0 |
 | Related Documents | [files_plugins.md](files_plugins.md), [shell_plugins.md](shell_plugins.md), [browser_plugin.md](browser_plugin.md), [plugin_catalogue.md](plugin_catalogue.md), [device agent deep audit](../03_device_management/device_agent_deep_audit.md) |
 | Related ADRs | none yet |
-| Implementation References | `plugin_registry/plugins/files_server/1.1.2/linux/artifact/files_server_plugin.py`, `shell_server/1.0.0/...`, `git_server/1.0.0/...`, `docker_server/1.0.0/...`, `system_server/1.0.0/...`, `browser/1.0.6/...`; tests `tests/plugins/test_files_server_plugin.py` (25), `test_server_ops_plugins.py` (14), `test_shell_server_plugin.py` (8) |
+| Implementation References | `plugin_registry/plugins/files_server/1.1.2/linux/artifact/files_server_plugin.py`, `shell_server/1.0.0/...`, `git_server/1.0.0/...`, `docker_server/1.0.0/...`, `system_server/1.0.0/...`, `browser/1.0.6/...`; tests `plugin_registry/tests/plugins/files_server` (25), `test_server_ops_plugins.py` (14), `test_shell_server_plugin.py` (8) |
 
 ## 2. Method
 
 Each plugin module was loaded with `importlib` and driven in-process (`create_plugin(...).invoke(...)`) with temp directories
 under the audit scratch folder (`PAI_FILES_ROOTS`, `PAI_GIT_ROOTS`, `HOME` pointed at temp dirs; a fake `docker` script on `PATH`
 that only records its argument list). Nothing touched real user files, the network or Docker. Memory and ReDoS cases ran in
-bounded child processes (address-space limit, timeouts). Baseline: `tests/plugins/test_files_server_plugin.py
-test_server_ops_plugins.py test_shell_server_plugin.py`: `60 passed in 3.04s`.
+bounded child processes (address-space limit, timeouts). Baseline (when the audit ran, in `tests/plugins`: `test_files_server_plugin.py`, `test_server_ops_plugins.py`, `test_shell_server_plugin.py`): `60 passed in 3.04s`. Those tests now live in `plugin_registry/tests/plugins/<plugin_id>/`.
 
 `browser` could not be run (`playwright` is not installed in the venv; nothing was installed); it is read only.
 `files` (native `.so`, C++ in `plugin_registry/plugins/files/1.2.1/linux/src`) has no Python part and was not audited here.

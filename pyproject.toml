@@ -91,7 +91,7 @@ pai = "pai.main:main"
 pai-provisioner = "pai.managed_servers.provisioner:main"
 
 # Plugin management
-bump-plugin = "scripts.bump_plugin:main"
+bump-plugin = "pai.plugins.bump:main"
 pai-code-review = "pai.code_review.cli:main"
 pai-validate-manifests = "pai.plugins.manifest_install:main"
 pai-package-plugin = "pai.plugins.release:main"
@@ -279,6 +279,7 @@ ignore = [
 # Tests: fixtures and asserts are not application code.
 "tests/**" = ["ANN", "D100", "PLR2004", "T20", "BLE", "B011", "RUF012", "F811", "E402", "E731"]
 "device/tests/**" = ["ANN", "D100", "PLR2004", "T20", "BLE", "B011", "RUF012"]
+"plugin_registry/tests/**" = ["ANN", "D100", "PLR2004", "T20", "BLE", "B011", "RUF012", "F811", "E402", "E731"]  # tests, like tests/**
 # Command line tools talk to the user through stdout.
 "scripts/**" = ["T20", "PLR2004"]
 "**/cli*.py" = ["T20"]
@@ -286,6 +287,7 @@ ignore = [
 "src/pai/channels/schema_gen.py" = ["T20"]  # a command (`python -m pai.channels.schema_gen`): stdout is its output
 "src/pai/plugins/versioning.py" = ["T20"]  # CI/release command line tools: stdout is their output
 "src/pai/plugins/manifest_install.py" = ["T20"]
+"src/pai/plugins/bump.py" = ["T20"]  # `bump-plugin` command line tool
 "src/pai/plugins/release.py" = ["T20"]
 "src/pai/storage/sqlite_to_postgres.py" = ["T20"]  # `pai-migrate-sqlite-to-postgres`
 "device/src/pai_device/voicecli.py" = ["T20"]

@@ -1,0 +1,9 @@
+[
+  "browser_linux@1.0.1: capability 'browser.fillForm.fields': object parameter has no 'properties' \u2014 callers will guess the shape",
+  "browser_linux@1.0.2: capability 'browser.fillForm.fields': object parameter has no 'properties' \u2014 callers will guess the shape",
+  "browser_linux@1.0.3: capability 'browser.fillForm.fields': object parameter has no 'properties' \u2014 callers will guess the shape",
+  "browser_linux@1.0.4: capability 'browser.fillForm.fields': object parameter has no 'properties' \u2014 callers will guess the shape",
+  "browser_linux@1.0.5: capability 'browser.fillForm.fields': object parameter has no 'properties' \u2014 callers will guess the shape",
+  "browser_linux@1.0.6: capability 'browser.fillForm.fields': object parameter has no 'properties' \u2014 callers will guess the shape",
+  "browser_linux@1.0.7: capability 'browser.fillForm.fields': object parameter has no 'properties' \u2014 callers will guess the shape"
+]
