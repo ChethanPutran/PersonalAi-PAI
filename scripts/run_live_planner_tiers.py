@@ -47,6 +47,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--only", action="append", default=[], help="only scenarios whose id contains this (repeatable)")
     ap.add_argument("--runs", type=int, default=5, help="runs per scenario (default 5)")
     ap.add_argument("--concurrency", type=int, default=4, help="scenarios planned at the same time (default 4)")
+    ap.add_argument("--strategy", default="single_shot", help="planning strategy: single_shot (default) or staged")
     ap.add_argument("--label", default="", help="name for the result file (default: the prompt version)")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help=f"folder for the JSON result (default {DEFAULT_OUT})")
     ap.add_argument("--compare", nargs="+", metavar="JSON", help="compare earlier result files (no model needed)")
@@ -113,6 +114,7 @@ def to_json(results: list, args: argparse.Namespace, seconds: float) -> dict:
         "when": datetime.now(UTC).isoformat(timespec="seconds"),
         "model": harness.LLM_MODEL,
         "prompt_version": prompt_version(),
+        "strategy": args.strategy,
         "runs": args.runs,
         "seconds": round(seconds, 1),
         "summary": summarize(results),
@@ -190,7 +192,7 @@ async def main(args: argparse.Namespace) -> int:
         done += 1
         print(f"  [{done}/{len(chosen)}] {result.scenario.id}: {result.pass_rate:.0%}", file=sys.stderr, flush=True)
 
-    results = await run_all(PlannerPool(), chosen, args.runs, args.concurrency, progress)
+    results = await run_all(PlannerPool(), chosen, args.runs, args.concurrency, progress, args.strategy)
     seconds = time.monotonic() - started
     order = {s.id: i for i, s in enumerate(ALL)}
     results.sort(key=lambda r: order[r.scenario.id])

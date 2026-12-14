@@ -29,6 +29,8 @@ from tests.planning.live.tiers.spec import (
 )
 
 MAX_STAGES = 2
+#: planning strategies the tiers can run under (design PAI-ORCH-031 adds more: hierarchical, auto)
+STRATEGIES = ("single_shot", "staged")
 
 
 @dataclass
@@ -90,11 +92,14 @@ async def _plan(planner, goal: str, context: dict) -> tuple[harness.PlanView | N
         return None, Failure(Code.PLANNER_ERROR, f"{type(exc).__name__}: {str(exc)[:160]}")
 
 
-async def run_once(pool: PlannerPool, s: Scenario, run: int = 0) -> RunOutcome:
+async def run_once(pool: PlannerPool, s: Scenario, run: int = 0, strategy: str = "single_shot") -> RunOutcome:
     started = time.monotonic()
     out = RunOutcome()
-    planner = await pool.get(s.fleet, s.flags.retrieval, s.flags.staged_planning)
-    first_ctx = _context(s, run, **({"stage": 1, "max_stages": MAX_STAGES} if s.flags.staged_planning else {}))
+    if strategy not in STRATEGIES:
+        raise ValueError(f"unknown strategy {strategy!r}; known: {STRATEGIES}")
+    staged = s.flags.staged_planning or strategy == "staged"  # `staged` offers plan.continue to every goal
+    planner = await pool.get(s.fleet, s.flags.retrieval, staged)
+    first_ctx = _context(s, run, **({"stage": 1, "max_stages": MAX_STAGES} if staged else {}))
     view, err = await _plan(planner, s.goal, first_ctx)
     if view is None:
         out.failures.append(err)
@@ -164,20 +169,25 @@ async def _simulate(planner, s: Scenario, view: harness.PlanView, run: int, out:
         out.failures.append(Failure(Code.REPEATED_FAILED_CALL, f"{repeated} repeat the call that failed"))
 
 
-async def run_scenario(pool: PlannerPool, s: Scenario, runs: int) -> ScenarioResult:
-    outcomes = [await run_once(pool, s, i) for i in range(runs)]
+async def run_scenario(pool: PlannerPool, s: Scenario, runs: int, strategy: str = "single_shot") -> ScenarioResult:
+    outcomes = [await run_once(pool, s, i, strategy) for i in range(runs)]
     return ScenarioResult(s, outcomes)
 
 
 async def run_all(
-    pool: PlannerPool, scenarios: list[Scenario], runs: int, concurrency: int = 4, on_done=None
+    pool: PlannerPool,
+    scenarios: list[Scenario],
+    runs: int,
+    concurrency: int = 4,
+    on_done=None,
+    strategy: str = "single_shot",
 ) -> list[ScenarioResult]:
     """Scenarios run `concurrency` at a time (the model serves several requests at once); each one's runs are in turn."""
     sem = asyncio.Semaphore(concurrency)
 
     async def one(s: Scenario) -> ScenarioResult:
         async with sem:
-            result = await run_scenario(pool, s, runs)
+            result = await run_scenario(pool, s, runs, strategy)
         if on_done:
             on_done(result)
         return result
