@@ -60,7 +60,7 @@ A baseline is a debt list, not an approval: never add to it to pass a build. A r
 Left over from the original tool list; each would be its own change and design note:
 
 - Trivy scan of the BUILT images (vulnerable OS and Python packages inside the image) in `docker-backend.yml`; only the Dockerfile misconfiguration scan exists so far (section 8).
-- Container tests for Neo4j (the knowledge graph); PostgreSQL is done (section 9).
+- Container tests: PostgreSQL and Neo4j are done with plain `docker run` fixtures (no `testcontainers` dependency); see `tests/storage/test_postgres_container.py` and `tests/memory/test_knowledge_graph_container.py` (PAI-MEM `memory_stores.md`).
 - Schemathesis against the OpenAPI schema.
 - Syft SBOM and Cosign signing, once images are published.
 - CodeQL already runs (GitHub default setup); not part of `security.yml`.
