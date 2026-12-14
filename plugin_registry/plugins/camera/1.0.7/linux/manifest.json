@@ -1,0 +1,343 @@
+{
+  "schemaVersion": 3,
+  "id": "camera_linux",
+  "name": "Camera",
+  "type": "native",
+  "version": "1.0.7",
+  "description": "Capture photos and record video using the device camera.",
+  "author": "PAI",
+  "license": "MIT",
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.camera",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/libpai_camera.so",
+      "entrypoint": "pai_plugin_module_create",
+      "abiVersion": 2
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "desktop"
+  ],
+  "permissions": [
+    "camera",
+    "microphone",
+    "filesystem"
+  ],
+  "metadata": {
+    "allowedRoots": [
+      "~/Pictures",
+      "~/Videos",
+      "~/Desktop",
+      "/tmp/pai",
+      "/data/pai"
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "camera.capture",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "description": "Take a still photo.",
+      "permissions": [
+        "camera",
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "Capturing photos can be sensitive. Please confirm that you want to take a photo.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "lens": {
+            "type": "string",
+            "enum": [
+              "front",
+              "back"
+            ],
+            "default": "back"
+          },
+          "outputPath": {
+            "type": "string",
+            "description": "Where to save the file (must name a file; the owner's folder rules decide which folders are allowed)"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "jpeg"
+            ],
+            "default": "jpeg"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "pixelFormat": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "camera.record",
+      "taskType": "long_running",
+      "description": "Record a video.",
+      "requireConfirmation": true,
+      "confirmationReason": "Recording video can be sensitive. Please confirm that you want to record a video.",
+      "permissions": [
+        "camera",
+        "microphone",
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "durationMs": {
+            "type": "integer",
+            "default": 5000,
+            "minimum": 1000,
+            "maximum": 60000
+          },
+          "outputPath": {
+            "type": "string",
+            "description": "Where to save the file (must name a file; the owner's folder rules decide which folders are allowed)"
+          },
+          "audio": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": "integer"
+          },
+          "size_bytes": {
+            "type": "integer"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "framerate": {
+            "type": "integer"
+          },
+          "has_audio": {
+            "type": "boolean"
+          },
+          "warning": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "camera.stream",
+      "taskType": "one_shot",
+      "description": "Open the camera once and return a short live preview: up to 4 JPEG frames taken interval_ms apart, each returned as a blob (nothing is saved to the folders). Repeat the call for a longer preview.",
+      "requireConfirmation": true,
+      "confirmationReason": "Streaming camera feed can be sensitive. Please confirm that you want to open a live preview.",
+      "permissions": [
+        "camera"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "frames": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "default": 3,
+            "description": "How many frames (1-4)"
+          },
+          "interval_ms": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 2000,
+            "default": 500,
+            "description": "Pause between frames, ms"
+          },
+          "device": {
+            "type": "string",
+            "pattern": "^/dev/video[0-9]{1,3}$",
+            "description": "A camera node; default: the first capture device"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "pixelFormat": {
+            "type": "string"
+          },
+          "interval_ms": {
+            "type": "integer"
+          },
+          "frame_count": {
+            "type": "integer"
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "size_bytes": {
+                  "type": "integer"
+                },
+                "image": {
+                  "type": "object",
+                  "properties": {
+                    "blob": {
+                      "type": "string"
+                    },
+                    "mime_type": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "blob",
+                    "mime_type",
+                    "size",
+                    "sha256",
+                    "path"
+                  ],
+                  "description": "A stored binary result (ABI v2 blob): the file is on THIS device, move it with the transfer service"
+                }
+              },
+              "required": [
+                "index",
+                "size_bytes",
+                "image"
+              ]
+            }
+          },
+          "warning": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
+      "timeoutSeconds": 30
+    }
+  ],
+  "changelog": {
+    "summary": "camera 1.0.7: native C ABI v2; camera.stream is a real bounded preview; recording and paths are checked before the device opens",
+    "features": [
+      "Native C ABI v2: typed JSON in and out (real numbers, booleans, arrays) instead of text-only key/values; the library exports pai_plugin_abi_version",
+      "camera.stream returns up to 4 JPEG frames from one open of the camera, each as a blob, and still asks first"
+    ],
+    "fixes": [
+      "camera.stream was declared but always failed with stream_not_implemented: it works now",
+      "camera.record accepted any durationMs: values outside 1000..60000 are refused before the camera opens",
+      "outputPath (capture and record) must name a file; an empty or folder path is refused before the camera opens",
+      "device accepts only /dev/videoN, never another file",
+      "camera.record framerate is an integer (it was declared as text)",
+      "Rebuilt from source on a glibc 2.35 host (the 1.0.x library needed glibc 2.38, so it did not load on Ubuntu 22.04)"
+    ],
+    "breaking": [
+      "Library speaks native C ABI v2: the older C ABI v1 is no longer loaded, so devices need a pai-device / app that supports v2"
+    ]
+  }
+}

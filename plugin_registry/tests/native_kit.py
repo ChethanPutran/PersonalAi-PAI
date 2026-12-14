@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -46,18 +47,44 @@ def invoke(
 ) -> dict:
     """One call in a fresh process: ``{"rc", "error": code | None, "result": {...typed...}, "blobs": [meta]}``.
 
-    With ``blob_dir`` each returned blob's bytes are written there as ``<name>.bin``.
+    Each returned blob's bytes are written to ``blob_dir`` (default: a fresh temporary folder) as ``<name>.bin`` and the
+    folder is reported as ``out["blob_dir"]``; ``host_result`` turns ``{"$blob": name}`` references into descriptors.
     """
+    blob_dir = blob_dir or Path(tempfile.mkdtemp(prefix="pai_blobs_"))
     cmd = [sys.executable, "-I", str(PAI_TEST), str(so), "--capability", capability, "--params", json.dumps(params or {})]
-    if blob_dir is not None:
-        cmd += ["--blob-dir", str(blob_dir)]
+    cmd += ["--blob-dir", str(blob_dir)]
     done = subprocess.run(
         cmd, capture_output=True, text=True, env=env if env is not None else os.environ.copy(), timeout=60
     )
     assert done.stdout.strip(), done.stderr
     out = json.loads(done.stdout)
     out["result"] = out.get("result") or {}
+    out["blob_dir"] = str(blob_dir)
     return out
+
+
+def host_result(out: dict) -> dict:
+    """The result as the backend receives it: each ``{"$blob": name}`` becomes the descriptor the device stores
+    (``{"blob", "mime_type", "size", "sha256", "path"}``, the path being the ``<name>.bin`` file of this run)."""
+    meta = {b["name"]: b for b in out.get("blobs", [])}
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, dict):
+            if set(value) == {"$blob"}:
+                b = meta[value["$blob"]]
+                return {
+                    "blob": b["name"],
+                    "mime_type": b["mime_type"],
+                    "size": b["size"],
+                    "sha256": b["sha256"],
+                    "path": str(Path(out["blob_dir"]) / f"{b['name']}.bin"),
+                }
+            return {k: walk(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        return value
+
+    return walk(out["result"])
 
 
 def conforms(schema: dict[str, Any], result: dict[str, Any]) -> list[str]:

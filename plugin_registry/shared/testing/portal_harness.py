@@ -110,7 +110,8 @@ class PluginSession:
 
     def __init__(self, so: Path, env: Dict[str, str], timeout: float = 30.0) -> None:
         self.timeout = timeout
-        self.proc = subprocess.Popen([sys.executable, "-I", str(SESSION_DRIVER), str(so)], stdin=subprocess.PIPE,
+        self.blob_dir = tempfile.mkdtemp(prefix="pai_session_blobs_")
+        self.proc = subprocess.Popen([sys.executable, "-I", str(SESSION_DRIVER), str(so), self.blob_dir], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
 
     def call(self, capability: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -121,6 +122,7 @@ class PluginSession:
             raise AssertionError(f"plugin process died: {self.proc.stderr.read()[-500:]}")
         out = json.loads(line)
         out["result"] = out.get("result") or {}
+        out["blob_dir"] = self.blob_dir          # native_kit.host_result turns blob references into descriptors
         return out
 
     def setenv(self, **env: object) -> None:

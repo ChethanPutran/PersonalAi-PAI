@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 3,
+  "id": "shell",
+  "name": "Shell",
+  "version": "1.0.3",
+  "description": "Execute whitelisted shell commands on the host.",
+  "author": "PAI",
+  "license": "MIT",
+  "type": "native",
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.shell",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/libpai_shell.so",
+      "entrypoint": "pai_plugin_module_create",
+      "abiVersion": 2
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "desktop"
+  ],
+  "permissions": [
+    "shell"
+  ],
+  "metadata": {
+    "allowedPrefixes": [
+      "ls",
+      "pwd",
+      "whoami",
+      "date",
+      "uptime",
+      "hostname",
+      "uname",
+      "df",
+      "du",
+      "free",
+      "ps",
+      "top",
+      "htop",
+      "iostat",
+      "vmstat",
+      "cat",
+      "head",
+      "tail",
+      "wc",
+      "grep",
+      "find",
+      "stat",
+      "file",
+      "git status",
+      "git log",
+      "git diff",
+      "git branch",
+      "git show",
+      "systemctl status",
+      "systemctl list-units",
+      "docker ps",
+      "docker images",
+      "docker logs",
+      "echo",
+      "cp",
+      "mv",
+      "mkdir",
+      "xdg-open",
+      "eog",
+      "eom",
+      "xviewer",
+      "display",
+      "feh",
+      "gpicview",
+      "gthumb"
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "shell.exec",
+      "description": "Execute a whitelisted shell command on the host. Shell metacharacters (; & | > < $ `) are rejected. Configure PAI_SHELL_WHITELIST env to add prefixes.",
+      "permissions": [
+        "shell"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "Executing shell commands can be dangerous. Please confirm that you want to run this command.",
+      "precondition": {
+        "type": "commandPrefix",
+        "field": "command",
+        "allowedPrefixesRef": "metadata.allowed_prefixes"
+      },
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command to run, e.g. 'ls -la /tmp'"
+          },
+          "timeoutSec": {
+            "type": "integer",
+            "default": 30,
+            "description": "Hard timeout in seconds (1-300)"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "timed_out": {
+            "type": "boolean"
+          },
+          "command": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true,
+        "description": "exit_code, stdout and stderr are present once the command ran; ok is false for a non-zero exit, a timeout (timed_out true, error timeout) or a refusal (error command_not_whitelisted ...)"
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "shell 1.0.3: native C ABI v2 with typed results; the manifest's timeoutSec is honoured",
+    "features": [
+      "Native C ABI v2: typed JSON in and out (real numbers, booleans, arrays) instead of text-only key/values; the library exports pai_plugin_abi_version",
+      "shell.exec declares exit_code as an integer and timed_out as a boolean"
+    ],
+    "fixes": [
+      "timeoutSec (the name this manifest declares) was ignored: the library read timeout_sec; both spellings work now (ISS-0305)",
+      "Rebuilt from source on a glibc 2.35 host (the 1.0.x library needed glibc 2.38, so it did not load on Ubuntu 22.04)"
+    ],
+    "breaking": [
+      "Library speaks native C ABI v2: the older C ABI v1 is no longer loaded, so devices need a pai-device / app that supports v2"
+    ]
+  }
+}
