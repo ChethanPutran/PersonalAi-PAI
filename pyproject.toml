@@ -341,6 +341,10 @@ ignore_missing_imports = true
 # TESTING
 # =============================================================================
 
+# Coverage is reported, not enforced (tests.yml, job summary). Relative paths keep the table readable.
+[tool.coverage.run]
+relative_files = true
+
 [tool.pytest.ini_options]
 
 # Automatically handle asynchronous tests.
