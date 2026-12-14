@@ -86,7 +86,7 @@ class PushService:
             return 0
 
         key = collapse_key(title, body, data)
-        cid = hashlib.sha1(key.encode()).hexdigest()[:40]  # FCM/APNs ids are short and ASCII
+        cid = hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()[:40]  # FCM/APNs ids are short and ASCII
         ident = (key, tuple(sorted(set(tokens))))
         now = time.monotonic()
         for k in [k for k, t in self._recent.items() if now - t > self.dedup_window]:

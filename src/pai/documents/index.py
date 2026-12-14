@@ -75,7 +75,7 @@ def allowed_by_policy(path: str, policy: Mapping[str, Any]) -> bool:
 
 
 def chunk_id(user_id: str, device_id: str, path: str, ordinal: int) -> str:
-    return hashlib.sha1(f"{user_id}\x00{device_id}\x00{path}\x00{ordinal}".encode()).hexdigest()
+    return hashlib.sha1(f"{user_id}\x00{device_id}\x00{path}\x00{ordinal}".encode(), usedforsecurity=False).hexdigest()
 
 
 class DocumentIndex:

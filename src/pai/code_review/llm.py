@@ -7,6 +7,16 @@ import json
 import urllib.error
 import urllib.request
 from typing import Protocol
+from urllib.parse import urlsplit
+
+_ALLOWED_SCHEMES = frozenset({"http", "https"})
+
+
+def require_http_url(url: str) -> str:
+    """Return ``url`` if it is http(s); ``urlopen`` would also open ``file:`` and ``ftp:`` URLs, which a model endpoint never is."""
+    if urlsplit(url).scheme not in _ALLOWED_SCHEMES:
+        raise ValueError(f"model server URL must start with http:// or https://, got {url!r}")
+    return url
 
 
 class LLM(Protocol):
@@ -23,7 +33,7 @@ class HttpLLM:
     def __init__(
         self, base_url: str, model: str, api_key: str = "", timeout: float = 600.0, temperature: float = 0.1
     ) -> None:
-        self.url = base_url.rstrip("/") + "/chat/completions"
+        self.url = require_http_url(base_url.rstrip("/") + "/chat/completions")
         self.model, self.key, self.timeout, self.temperature = model, api_key, timeout, temperature
 
     def _call(self, system: str, user: str, max_tokens: int) -> str:

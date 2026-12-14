@@ -462,3 +462,14 @@ def test_the_terminal_wrapper_runs_resumes_and_prints_a_report(tmp_path, monkeyp
         assert main(["report", "--out", str(tmp_path / "none")]) == 2
     finally:
         srv.shutdown()
+
+
+def test_model_server_url_must_be_http_or_https() -> None:
+    from pai.code_review.llm import HttpLLM, require_http_url
+
+    assert require_http_url("https://llm.example/v1") == "https://llm.example/v1"
+    for bad in ("file:///etc/passwd", "ftp://x/y", "/just/a/path"):
+        with pytest.raises(ValueError):
+            require_http_url(bad)
+    with pytest.raises(ValueError):
+        HttpLLM("file:///etc", "m")

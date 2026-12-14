@@ -87,7 +87,7 @@ class Chunk:
     def id(self) -> str:
         """Stable while the code is unchanged: a re-run skips it, an edited chunk is reviewed again."""
         return (
-            f"{self.path}:{self.start}-{self.end}:{hashlib.sha1(self.text.encode('utf-8', 'replace')).hexdigest()[:10]}"
+            f"{self.path}:{self.start}-{self.end}:{hashlib.sha1(self.text.encode('utf-8', 'replace'), usedforsecurity=False).hexdigest()[:10]}"
         )
 
 
@@ -119,7 +119,7 @@ class Finding:
 
 def finding_id(path: str, line: int, claim: str) -> str:
     norm = re.sub(r"\W+", " ", claim.lower()).strip()[:120]
-    return hashlib.sha1(f"{path}|{line // 5}|{norm}".encode()).hexdigest()[:12]
+    return hashlib.sha1(f"{path}|{line // 5}|{norm}".encode(), usedforsecurity=False).hexdigest()[:12]
 
 
 @dataclass

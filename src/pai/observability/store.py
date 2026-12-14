@@ -372,7 +372,7 @@ class TraceStore:
         if not _SAFE.fullmatch(trace_id or ""):
             return None
         text = redact_text(text[:_BLOB_MAX_CHARS])  # the tracer redacts first; this keeps a direct caller honest too
-        ref = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:16]
+        ref = hashlib.sha1(text.encode("utf-8", "replace"), usedforsecurity=False).hexdigest()[:16]
         key = (trace_id, ref)
         if key in self._blob_cache:
             self._blob_cache.move_to_end(key)

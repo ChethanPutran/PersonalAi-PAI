@@ -43,7 +43,7 @@ _WRITTEN_MAX = 2048
 
 
 def _digest(value: Any) -> str:
-    return hashlib.sha1(json.dumps(value, sort_keys=True, default=str).encode("utf-8", "replace")).hexdigest()[:16]
+    return hashlib.sha1(json.dumps(value, sort_keys=True, default=str).encode("utf-8", "replace"), usedforsecurity=False).hexdigest()[:16]
 
 
 def _remember(trace_id: str, key: str, digest: str, span_id: str) -> None:

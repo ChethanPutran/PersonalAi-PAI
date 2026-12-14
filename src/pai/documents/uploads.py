@@ -203,7 +203,7 @@ class DocumentUploads:
 
     # ---- storage helpers
     def _user_dir(self, user_id: str) -> Path:
-        safe = hashlib.sha1(user_id.encode()).hexdigest()[:24]  # a user id is never a path
+        safe = hashlib.sha1(user_id.encode(), usedforsecurity=False).hexdigest()[:24]  # a user id is never a path
         return self._dir / safe
 
     def _blob(self, rec: dict[str, Any]) -> Path:

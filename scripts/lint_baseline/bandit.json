@@ -1,17 +1,17 @@
 {
   "errors": [],
-  "generated_at": "2026-12-14T08:33:21Z",
+  "generated_at": "2026-12-14T09:15:08Z",
   "metrics": {
     "_totals": {
-      "CONFIDENCE.HIGH": 46,
+      "CONFIDENCE.HIGH": 39,
       "CONFIDENCE.LOW": 1,
       "CONFIDENCE.MEDIUM": 12,
       "CONFIDENCE.UNDEFINED": 0,
-      "SEVERITY.HIGH": 9,
+      "SEVERITY.HIGH": 2,
       "SEVERITY.LOW": 37,
       "SEVERITY.MEDIUM": 13,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 92613,
+      "loc": 93099,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1753,7 +1753,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 784,
+      "loc": 786,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -2286,16 +2286,16 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 1,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 49,
+      "loc": 56,
       "nosec": 0,
       "skipped_tests": 0
     },
     "src/pai/code_review/models.py": {
-      "CONFIDENCE.HIGH": 2,
+      "CONFIDENCE.HIGH": 0,
       "CONFIDENCE.LOW": 0,
       "CONFIDENCE.MEDIUM": 0,
       "CONFIDENCE.UNDEFINED": 0,
-      "SEVERITY.HIGH": 2,
+      "SEVERITY.HIGH": 0,
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
@@ -3292,11 +3292,11 @@
       "skipped_tests": 0
     },
     "src/pai/documents/index.py": {
-      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.HIGH": 0,
       "CONFIDENCE.LOW": 0,
       "CONFIDENCE.MEDIUM": 0,
       "CONFIDENCE.UNDEFINED": 0,
-      "SEVERITY.HIGH": 1,
+      "SEVERITY.HIGH": 0,
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
@@ -3383,11 +3383,11 @@
       "skipped_tests": 0
     },
     "src/pai/documents/uploads.py": {
-      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.HIGH": 0,
       "CONFIDENCE.LOW": 0,
       "CONFIDENCE.MEDIUM": 0,
       "CONFIDENCE.UNDEFINED": 0,
-      "SEVERITY.HIGH": 1,
+      "SEVERITY.HIGH": 0,
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
@@ -4345,11 +4345,11 @@
       "skipped_tests": 0
     },
     "src/pai/notifications/push_service.py": {
-      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.HIGH": 0,
       "CONFIDENCE.LOW": 0,
       "CONFIDENCE.MEDIUM": 0,
       "CONFIDENCE.UNDEFINED": 0,
-      "SEVERITY.HIGH": 1,
+      "SEVERITY.HIGH": 0,
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
@@ -4527,11 +4527,11 @@
       "skipped_tests": 0
     },
     "src/pai/observability/store.py": {
-      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.HIGH": 0,
       "CONFIDENCE.LOW": 0,
       "CONFIDENCE.MEDIUM": 0,
       "CONFIDENCE.UNDEFINED": 0,
-      "SEVERITY.HIGH": 1,
+      "SEVERITY.HIGH": 0,
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
@@ -4553,11 +4553,11 @@
       "skipped_tests": 0
     },
     "src/pai/observability/tracer.py": {
-      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.HIGH": 0,
       "CONFIDENCE.LOW": 0,
       "CONFIDENCE.MEDIUM": 0,
       "CONFIDENCE.UNDEFINED": 0,
-      "SEVERITY.HIGH": 1,
+      "SEVERITY.HIGH": 0,
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
@@ -5462,6 +5462,19 @@
       "nosec": 0,
       "skipped_tests": 0
     },
+    "src/pai/plugins/prune.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 220,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
     "src/pai/plugins/registry.py": {
       "CONFIDENCE.HIGH": 0,
       "CONFIDENCE.LOW": 0,
@@ -5471,7 +5484,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 307,
+      "loc": 408,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -5523,7 +5536,7 @@
       "SEVERITY.LOW": 3,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 483,
+      "loc": 639,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -7788,7 +7801,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "47         try:\n48             with urllib.request.urlopen(req, timeout=self.timeout) as resp:\n49                 data = json.loads(resp.read().decode(\"utf-8\", \"replace\"))\n",
+      "code": "57         try:\n58             with urllib.request.urlopen(req, timeout=self.timeout) as resp:\n59                 data = json.loads(resp.read().decode(\"utf-8\", \"replace\"))\n",
       "col_offset": 17,
       "end_col_offset": 66,
       "filename": "src/pai/code_review/llm.py",
@@ -7799,53 +7812,13 @@
       },
       "issue_severity": "MEDIUM",
       "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
-      "line_number": 48,
+      "line_number": 58,
       "line_range": [
-        48
+        58
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b310-urllib-urlopen",
       "test_id": "B310",
       "test_name": "blacklist"
-    },
-    {
-      "code": "89         return (\n90             f\"{self.path}:{self.start}-{self.end}:{hashlib.sha1(self.text.encode('utf-8', 'replace')).hexdigest()[:10]}\"\n91         )\n",
-      "col_offset": 51,
-      "end_col_offset": 101,
-      "filename": "src/pai/code_review/models.py",
-      "issue_confidence": "HIGH",
-      "issue_cwe": {
-        "id": 327,
-        "link": "https://cwe.mitre.org/data/definitions/327.html"
-      },
-      "issue_severity": "HIGH",
-      "issue_text": "Use of weak SHA1 hash for security. Consider usedforsecurity=False",
-      "line_number": 90,
-      "line_range": [
-        90
-      ],
-      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html",
-      "test_id": "B324",
-      "test_name": "hashlib"
-    },
-    {
-      "code": "121     norm = re.sub(r\"\\W+\", \" \", claim.lower()).strip()[:120]\n122     return hashlib.sha1(f\"{path}|{line // 5}|{norm}\".encode()).hexdigest()[:12]\n123 \n",
-      "col_offset": 11,
-      "end_col_offset": 62,
-      "filename": "src/pai/code_review/models.py",
-      "issue_confidence": "HIGH",
-      "issue_cwe": {
-        "id": 327,
-        "link": "https://cwe.mitre.org/data/definitions/327.html"
-      },
-      "issue_severity": "HIGH",
-      "issue_text": "Use of weak SHA1 hash for security. Consider usedforsecurity=False",
-      "line_number": 122,
-      "line_range": [
-        122
-      ],
-      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html",
-      "test_id": "B324",
-      "test_name": "hashlib"
     },
     {
       "code": "42     cors: CORSConfig = Field(default_factory=CORSConfig)\n43     host: str = Field(default=\"0.0.0.0\")\n44     port: int = Field(default=8000)\n",
@@ -7886,46 +7859,6 @@
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b108_hardcoded_tmp_directory.html",
       "test_id": "B108",
       "test_name": "hardcoded_tmp_directory"
-    },
-    {
-      "code": "77 def chunk_id(user_id: str, device_id: str, path: str, ordinal: int) -> str:\n78     return hashlib.sha1(f\"{user_id}\\x00{device_id}\\x00{path}\\x00{ordinal}\".encode()).hexdigest()\n79 \n",
-      "col_offset": 11,
-      "end_col_offset": 84,
-      "filename": "src/pai/documents/index.py",
-      "issue_confidence": "HIGH",
-      "issue_cwe": {
-        "id": 327,
-        "link": "https://cwe.mitre.org/data/definitions/327.html"
-      },
-      "issue_severity": "HIGH",
-      "issue_text": "Use of weak SHA1 hash for security. Consider usedforsecurity=False",
-      "line_number": 78,
-      "line_range": [
-        78
-      ],
-      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html",
-      "test_id": "B324",
-      "test_name": "hashlib"
-    },
-    {
-      "code": "205     def _user_dir(self, user_id: str) -> Path:\n206         safe = hashlib.sha1(user_id.encode()).hexdigest()[:24]  # a user id is never a path\n207         return self._dir / safe\n",
-      "col_offset": 15,
-      "end_col_offset": 45,
-      "filename": "src/pai/documents/uploads.py",
-      "issue_confidence": "HIGH",
-      "issue_cwe": {
-        "id": 327,
-        "link": "https://cwe.mitre.org/data/definitions/327.html"
-      },
-      "issue_severity": "HIGH",
-      "issue_text": "Use of weak SHA1 hash for security. Consider usedforsecurity=False",
-      "line_number": 206,
-      "line_range": [
-        206
-      ],
-      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html",
-      "test_id": "B324",
-      "test_name": "hashlib"
     },
     {
       "code": "184     app = create_provisioner_app(provider, ProvisionerPolicy.from_env(), env.get(\"PAI_PROVISIONER_TOKEN\", \"\"))\n185     uvicorn.run(app, host=env.get(\"PAI_PROVISIONER_HOST\", \"0.0.0.0\"), port=int(env.get(\"PAI_PROVISIONER_PORT\", 9000)))\n",
@@ -8016,66 +7949,6 @@
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b613_trojansource.html",
       "test_id": "B613",
       "test_name": "trojansource"
-    },
-    {
-      "code": "88         key = collapse_key(title, body, data)\n89         cid = hashlib.sha1(key.encode()).hexdigest()[:40]  # FCM/APNs ids are short and ASCII\n90         ident = (key, tuple(sorted(set(tokens))))\n",
-      "col_offset": 14,
-      "end_col_offset": 40,
-      "filename": "src/pai/notifications/push_service.py",
-      "issue_confidence": "HIGH",
-      "issue_cwe": {
-        "id": 327,
-        "link": "https://cwe.mitre.org/data/definitions/327.html"
-      },
-      "issue_severity": "HIGH",
-      "issue_text": "Use of weak SHA1 hash for security. Consider usedforsecurity=False",
-      "line_number": 89,
-      "line_range": [
-        89
-      ],
-      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html",
-      "test_id": "B324",
-      "test_name": "hashlib"
-    },
-    {
-      "code": "374         text = redact_text(text[:_BLOB_MAX_CHARS])  # the tracer redacts first; this keeps a direct caller honest too\n375         ref = hashlib.sha1(text.encode(\"utf-8\", \"replace\")).hexdigest()[:16]\n376         key = (trace_id, ref)\n",
-      "col_offset": 14,
-      "end_col_offset": 59,
-      "filename": "src/pai/observability/store.py",
-      "issue_confidence": "HIGH",
-      "issue_cwe": {
-        "id": 327,
-        "link": "https://cwe.mitre.org/data/definitions/327.html"
-      },
-      "issue_severity": "HIGH",
-      "issue_text": "Use of weak SHA1 hash for security. Consider usedforsecurity=False",
-      "line_number": 375,
-      "line_range": [
-        375
-      ],
-      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html",
-      "test_id": "B324",
-      "test_name": "hashlib"
-    },
-    {
-      "code": "45 def _digest(value: Any) -> str:\n46     return hashlib.sha1(json.dumps(value, sort_keys=True, default=str).encode(\"utf-8\", \"replace\")).hexdigest()[:16]\n47 \n",
-      "col_offset": 11,
-      "end_col_offset": 98,
-      "filename": "src/pai/observability/tracer.py",
-      "issue_confidence": "HIGH",
-      "issue_cwe": {
-        "id": 327,
-        "link": "https://cwe.mitre.org/data/definitions/327.html"
-      },
-      "issue_severity": "HIGH",
-      "issue_text": "Use of weak SHA1 hash for security. Consider usedforsecurity=False",
-      "line_number": 46,
-      "line_range": [
-        46
-      ],
-      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html",
-      "test_id": "B324",
-      "test_name": "hashlib"
     },
     {
       "code": "63 \n64         self._jinja = Environment(\n65             loader=FileSystemLoader(str(self.root)),\n66             undefined=StrictUndefined,\n67             trim_blocks=True,\n68             lstrip_blocks=True,\n69             keep_trailing_newline=True,\n70         )\n71         self._cache: dict[str, PromptTemplate] = {}\n",
