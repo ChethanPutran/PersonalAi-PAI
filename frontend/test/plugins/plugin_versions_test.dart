@@ -70,4 +70,25 @@ void main() {
     expect(p.schemaVersion, 2);
     expect(p.compatible, isFalse);
   });
+
+  test('manifestSchemaIncompatibility refuses a manifest newer than the app reads', () {
+    expect(manifestSchemaIncompatibility(1), isNull);
+    expect(manifestSchemaIncompatibility(kManifestSchemaMax), isNull);
+    expect(manifestSchemaIncompatibility(kManifestSchemaMax + 1), contains('newer version of PAI'));
+    expect(manifestSchemaIncompatibility(3, max: 2), isNotNull);
+  });
+
+  test('a plugin whose manifest is newer than the app reads is incompatible even if the server says compatible', () {
+    final p = PluginInfo.fromJson({
+      'id': 'future',
+      'name': 'Future',
+      'version': '1.0.0',
+      'schemaVersion': kManifestSchemaMax + 1,
+      'compatible': true,
+    });
+    expect(p.compatible, isFalse);
+    expect(p.incompatibleReason, contains('Update the app'));
+    final ok = PluginInfo.fromJson({'id': 'now', 'name': 'Now', 'version': '1.0.0', 'schemaVersion': kManifestSchemaMax});
+    expect(ok.compatible, isTrue);
+  });
 }

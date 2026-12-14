@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pai_device.manifest_schema import ManifestSchemaError, check_manifest_schema
+
 logger = logging.getLogger(__name__)
 
 
@@ -564,6 +566,11 @@ class DevicePluginManager:
                     continue
                 try:
                     manifest = json.loads(manifest_path.read_text())
+                    try:
+                        check_manifest_schema(manifest)
+                    except ManifestSchemaError as err:
+                        logger.warning("Not loading %s: %s", version_dir, err)
+                        continue
                     artifact = self._find_artifact(version_dir)
                     if artifact is None:
                         logger.warning("No artifact in %s", version_dir)
@@ -600,6 +607,7 @@ class DevicePluginManager:
         persisted alongside the artifact so :meth:`load_existing` can
         rebuild state on restart.
         """
+        check_manifest_schema(manifest)  # the backend filters too; the agent never trusts it alone
         async with self._lock:
             if plugin_id in self._plugins:
                 logger.info(

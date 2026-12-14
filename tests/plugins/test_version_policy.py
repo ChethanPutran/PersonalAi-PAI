@@ -35,7 +35,8 @@ VERSION_PY = (
 )
 SCHEMA = '{ "properties": {\n  "schemaVersion": { "type": "integer", "minimum": 1, "maximum": 2 },\n  "id": {} } }\n'
 PUBSPEC = "name: app\nversion: 1.2.0+7\n"
-DART = "const String kAppVersion = '1.2.0';\n"
+DART = "const String kAppVersion = '1.2.0';\nconst int kManifestSchemaMax = 2;\n"
+DEVICE_SCHEMA_PY = "MANIFEST_SCHEMA_MAX = 2\n"
 
 
 def manifest(pid="foo", version="1.0.0", platform="linux", **over) -> dict:
@@ -81,6 +82,8 @@ def repo(tmp_path) -> Path:
     (r / "pyproject.toml").write_text(PYPROJECT)
     (r / "src/pai/version.py").write_text(VERSION_PY)
     (r / "src/pai/plugins/manifest.schema.json").write_text(SCHEMA)
+    (r / "device/src/pai_device").mkdir(parents=True)
+    (r / "device/src/pai_device/manifest_schema.py").write_text(DEVICE_SCHEMA_PY)
     (r / "frontend/pubspec.yaml").write_text(PUBSPEC)
     (r / "frontend/lib/core/app_version.dart").write_text(DART)
     put(r, "foo", "1.0.0")
@@ -154,6 +157,8 @@ def test_in_sync_tree_has_no_drift(repo):
             "[project].version",
         ),
         ("src/pai/plugins/manifest.schema.json", '"maximum": 2', '"maximum": 5', "schemaVersion maximum"),
+        ("device/src/pai_device/manifest_schema.py", "MANIFEST_SCHEMA_MAX = 2", "MANIFEST_SCHEMA_MAX = 1", "MANIFEST_SCHEMA_MAX (device agent)"),
+        ("frontend/lib/core/app_version.dart", "kManifestSchemaMax = 2", "kManifestSchemaMax = 1", "kManifestSchemaMax (app)"),
         ("frontend/pubspec.yaml", "version: 1.2.0+7", "version: 1.1.0+7", "version (before +build)"),
         ("frontend/lib/core/app_version.dart", "'1.2.0'", "'1.1.0'", "kAppVersion"),
     ],
@@ -183,7 +188,7 @@ def test_a_missing_target_file_is_reported(repo):
 @pytest.mark.parametrize("dev", ["1.2.0-dev.1", "1.2.0-beta.2", "1.2.0rc1"])
 def test_a_prerelease_of_the_app_version_is_in_sync(repo, dev):
     (repo / "frontend/pubspec.yaml").write_text(f"name: app\nversion: {dev}+7\n")
-    (repo / "frontend/lib/core/app_version.dart").write_text(f"const String kAppVersion = '{dev}';\n")
+    (repo / "frontend/lib/core/app_version.dart").write_text(f"const String kAppVersion = '{dev}';\nconst int kManifestSchemaMax = 2;\n")
     assert V.sync(V.load_policy(repo), repo, write=True) == []
     assert (repo / "frontend/pubspec.yaml").read_text() == f"name: app\nversion: {dev}+7\n"
 

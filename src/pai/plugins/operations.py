@@ -103,6 +103,12 @@ _FAILURES: list[tuple[re.Pattern[str], str, str, str]] = [
         "Open the PAI app on that device, make sure it is connected, then try again.",
     ),
     (
+        re.compile(r"manifest schema .* newer than", re.I),
+        "schema_unsupported",
+        "This plugin was built for a newer version of PAI than the device runs.",
+        "Update the PAI app or device agent on that device, then try again.",
+    ),
+    (
         re.compile(r"timed? ?out|timeout", re.I),
         "device_timeout",
         "The device took too long to finish.",
