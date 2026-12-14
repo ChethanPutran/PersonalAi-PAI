@@ -105,8 +105,8 @@ jobs:
       # Misconfiguration scan of the Dockerfiles (not of image contents); ignores in .trivyignore.yaml.
       - name: Trivy config scan
         run: |
-          docker run --rm -v "$PWD:/w" aquasec/trivy:0.58.1 config \
-            --severity HIGH,CRITICAL --ignorefile /w/.trivyignore.yaml --exit-code 1 /w/docker
+          docker run --rm -v "$PWD:/w" -w /w aquasec/trivy:0.58.1 config \
+            --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml --exit-code 1 docker
 
   workflows:
     name: workflows
