@@ -352,7 +352,7 @@ asyncio_mode = "auto"
 
 # Run from the repo root; tests import each other as `tests.<area>.<module>`.
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "device/src"]  # device sources first: the CI environment is cached and holds an OLD pai_device
 
 # Available test markers.
 markers = [

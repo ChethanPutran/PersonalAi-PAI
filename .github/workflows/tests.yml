@@ -154,7 +154,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install ./device                       # pai-device is a local package (uv workspace member), not on PyPI
-          pip install --force-reinstall --no-deps ./device   # a cached env holds the same version with OLD device code; pip alone would skip it
           pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1   # xdist: the main part runs on every core
 
       # Only the main part, and removed again at the end: when pytest-cov was part of the cached installation the
