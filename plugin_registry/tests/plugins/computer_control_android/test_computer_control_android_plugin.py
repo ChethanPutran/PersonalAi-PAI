@@ -8,7 +8,12 @@ from __future__ import annotations
 import pytest
 from kotlin_kit import KotlinPlugin
 
-PLUGIN = KotlinPlugin("computer_control", "computer_control_android", aliases=frozenset({"observation_id"}), helper_reads=frozenset({"from", "to"}))
+PLUGIN = KotlinPlugin(
+    "computer_control",
+    "computer_control_android",
+    aliases=frozenset({"observation_id"}),
+    helper_reads=frozenset({"from", "to"}),
+)
 CAPABILITIES = [
     "computer.status",
     "computer.observe",
@@ -84,8 +89,14 @@ def test_swipe_needs_both_ends_as_x_y_points() -> None:
 
 def test_observe_bounds_match_the_clamps_in_the_code() -> None:
     props = PLUGIN.capability("computer.observe")["parameters"]["properties"]
-    assert props["max_nodes"].get("maximum", 1000) == 1000 and 'intIn(p["max_nodes"], "max_nodes", TreeBuilder.DEFAULT_MAX_NODES, 1, 1000)' in PLUGIN.source
-    assert props["max_depth"].get("maximum", 40) == 40 and 'intIn(p["max_depth"], "max_depth", TreeBuilder.DEFAULT_MAX_DEPTH, 1, 40)' in PLUGIN.source
+    assert (
+        props["max_nodes"].get("maximum", 1000) == 1000
+        and 'intIn(p["max_nodes"], "max_nodes", TreeBuilder.DEFAULT_MAX_NODES, 1, 1000)' in PLUGIN.source
+    )
+    assert (
+        props["max_depth"].get("maximum", 40) == 40
+        and 'intIn(p["max_depth"], "max_depth", TreeBuilder.DEFAULT_MAX_DEPTH, 1, 40)' in PLUGIN.source
+    )
 
 
 def test_launching_an_app_never_launches_a_guess() -> None:

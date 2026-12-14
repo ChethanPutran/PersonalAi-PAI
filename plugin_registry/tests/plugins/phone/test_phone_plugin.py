@@ -90,7 +90,13 @@ def test_app_launch_never_launches_a_guess() -> None:
 
 
 def test_app_open_only_opens_the_link_kinds_the_manifest_names() -> None:
-    schemes = set(re.search(r"OPENABLE = setOf\((.*?)\)", PLUGIN.source, re.S).group(1).replace('"', "").replace(" ", "").split(","))
+    schemes = set(
+        re.search(r"OPENABLE = setOf\((.*?)\)", PLUGIN.source, re.S)
+        .group(1)
+        .replace('"', "")
+        .replace(" ", "")
+        .split(",")
+    )
     description = PLUGIN.capability("app.open")["parameters"]["properties"]["url"]["description"]
     assert schemes == {"http", "https", "mailto", "tel", "geo", "sms", "smsto"}
     assert all(s in description for s in ("http", "https", "mailto", "tel", "geo", "sms"))

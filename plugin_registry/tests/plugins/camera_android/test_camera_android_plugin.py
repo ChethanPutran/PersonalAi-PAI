@@ -76,7 +76,9 @@ def test_a_result_is_only_ever_written_inside_the_plugins_own_folder() -> None:
 
 
 def test_a_busy_camera_is_reported_and_never_used_twice_at_once() -> None:
-    assert "camera_busy" in PLUGIN.failure_codes and "busy.tryLock()" in PLUGIN.source and "busy.unlock()" in PLUGIN.source
+    assert (
+        "camera_busy" in PLUGIN.failure_codes and "busy.tryLock()" in PLUGIN.source and "busy.unlock()" in PLUGIN.source
+    )
 
 
 def test_camera_stream_is_not_offered_because_a_call_returns_one_result() -> None:

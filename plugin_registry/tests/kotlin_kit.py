@@ -111,11 +111,15 @@ class KotlinPlugin:
         Draft202012Validator.check_schema(schema)
         assert schema["type"] == "object" and schema["properties"].get("ok") == {"type": "boolean"}, "`ok` is a boolean"
         promised = _property_names(schema) - dynamic_keys
-        assert promised <= self.result_keys, f"{cap_id}: promised but never built: {sorted(promised - self.result_keys)}"
+        assert promised <= self.result_keys, (
+            f"{cap_id}: promised but never built: {sorted(promised - self.result_keys)}"
+        )
 
     def check_whole_plugin(self) -> None:
         manifest_ids = [c["id"] for c in self.manifest["capabilities"]]
-        assert sorted(self.declared_capabilities) == sorted(manifest_ids), "manifest and class list different capabilities"
+        assert sorted(self.declared_capabilities) == sorted(manifest_ids), (
+            "manifest and class list different capabilities"
+        )
         assert sorted(self.declared_permissions) == sorted(self.manifest.get("permissions", [])), (
             "manifest and class declare different permissions"
         )

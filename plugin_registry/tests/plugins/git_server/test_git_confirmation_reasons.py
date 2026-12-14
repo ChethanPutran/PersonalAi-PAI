@@ -22,7 +22,7 @@ def test_the_manifest_lists_exactly_the_capabilities_the_code_answers_to() -> No
 @pytest.mark.parametrize("cap", CAPABILITIES)
 def test_a_capability_asks_first_exactly_when_it_is_meant_to_and_says_why(cap: str) -> None:
     spec = _spec(cap)
-    assert bool(spec["requireConfirmation"]) is (cap in ASKS_FIRST), cap
+    assert bool(spec.get("requireConfirmation")) is (cap in ASKS_FIRST), cap
     reason = str(spec.get("confirmationReason") or "").strip()
     assert bool(reason) is (cap in ASKS_FIRST), f"{cap}: a reason only where it asks"
     if reason:
