@@ -198,7 +198,7 @@ def load_pages(path: Path, ext: str, *, pages: Any, cfg: OcrConfig, force: bool)
             out.append(PageInput(i + 1, text=layer))
             continue
         try:
-            imgs = [im.data for im in page.images]
+            imgs = [im.data for im in page.images if im.data is not None]
         except ImportError:
             out.append(
                 PageInput(i + 1, note="needs the 'Pillow' package on the server to take the picture out of this PDF")
