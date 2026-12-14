@@ -13,6 +13,8 @@ config/overrides.yaml.bak
 !.github/workflows/
 !.github/dependabot.yml
 !.github/requirements-tools.txt
+!.github/PULL_REQUEST_TEMPLATE.md
+!.github/ISSUE_TEMPLATE/
 .gradle
 .gradle/*
 __pycache__
