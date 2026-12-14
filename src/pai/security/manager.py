@@ -20,7 +20,7 @@ from pai.common.enums.permission import (
 )
 from pai.common.manager import Manager
 from pai.event_bus.bus import EventBus
-from pai.files import PathProblem, PathResolution, ResolvedPath, resolve_path
+from pai.files import DeviceFolders, PathProblem, PathResolution, ResolvedPath, resolve_path
 from pai.observability.tracer import get_tracer
 from pai.plugins.manifest import PluginManifest
 from pai.security.authorization.context import AuthorizationContext, ManifestFacts, ScopeContext
@@ -499,6 +499,17 @@ class SecurityManager(Manager):
             resolved.append(outcome)
             out[key] = outcome.path
         return PathResolution(parameters=out, resolved=resolved)
+
+    async def device_folders(self, user_id: str, device_id: str, plugin_id: str) -> DeviceFolders | None:
+        """The folders of ONE device for the planner and the plan-time check: the owner's allowed folders for the plugin
+        there, else the manifest's own, plus what the device reported. Trusted server data only; None when the plugin
+        is unknown (design PAI-PLG-015, 5.5)."""
+        manifest = self.plugin_manager.get_manifest(plugin_id) if self.plugin_manager is not None else None
+        if manifest is None:
+            return None
+        policy = await self._device_path_policy(device_id, plugin_id)
+        roots = list((policy or {}).get("allowed") or _manifest_filesystem_roots(manifest))
+        return DeviceFolders(device_id=device_id, name=device_id, plugin_id=plugin_id, allowed_roots=roots)
 
     async def _device_path_policy(self, device_id: str | None, plugin_id: str | None) -> dict[str, Any] | None:
         """Path settings the user chose for this plugin on this device, or None when it has none."""

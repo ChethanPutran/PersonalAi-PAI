@@ -16,6 +16,7 @@ from types import SimpleNamespace as NS
 import pytest
 import pytest_asyncio
 
+from pai.files import DeviceFolders, KnownFolder, KnownFolders
 from pai.plugins.manifest import PluginManifest
 from pai.security.authorization.context import ScopeContext
 from pai.security.manager import SecurityManager
@@ -54,9 +55,22 @@ LAYOUT = {
 FILE_PATH_KEYS = ("path", "source", "destination")
 
 
+async def _folder_facts(_user_id, device_id, plugin_id):
+    """What the app would hand the planner for a device: the owner's allowed folders and what the device reported."""
+    layout = LAYOUT[device_id]
+    known = KnownFolders(folders={KnownFolder(k): v for k, v in layout["known"].items()})
+    return DeviceFolders(
+        device_id=device_id, name=device_id, plugin_id=plugin_id, allowed_roots=layout["allowed"], known=known
+    )
+
+
 @pytest_asyncio.fixture(scope="module")
 async def fleet_planner(tmp_path_factory):
-    return await harness.build_planner(tmp_path_factory.mktemp("live_paths"), devices=FLEET, user_plugins=USER_PLUGINS)
+    planner = await harness.build_planner(
+        tmp_path_factory.mktemp("live_paths"), devices=FLEET, user_plugins=USER_PLUGINS
+    )
+    planner.goal_decomposer.folder_facts = _folder_facts
+    return planner
 
 
 _PLANS = {}
@@ -157,11 +171,6 @@ async def test_documents_on_the_phone(plan_from):
     await _expect_folder(plan_from, PHONE, "Show me the files in my Documents", "/storage/emulated/0/Documents", PHONE)
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="the model writes '/' for 'the root folder'; it needs the planner folder block and the 'write the alias "
-    "root' rule (design PAI-PLG-015, 5.5), not built yet",
-)
 @pytest.mark.asyncio
 async def test_root_folder_on_the_phone_is_the_top_of_its_storage(plan_from):
     await _expect_folder(plan_from, PHONE, "List all my files in the root folder", "/storage/emulated/0", PHONE)

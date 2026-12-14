@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.9
+current: v1.3.10
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -23,6 +23,7 @@ variables:
   staged_planning:    "True when the plan may end with plan.continue and be planned again from the first stage's results (optional; off when missing)"
   stage_results:      "What the first stage returned, bounded plain text (optional; present only when planning the second stage)"
   task_references:    "True when a task may use an earlier task's result as a parameter (optional; off when missing)"
+  folders_block:      "The folders of each device that works with files: alias word, real path, allowed or not (optional; omitted when unknown)"
   recovery:           "True when an earlier plan for this goal partly failed and this one replaces the failed part (optional; off when missing)"
 
 versions:
@@ -184,3 +185,11 @@ versions:
       deletes or creates it: the one that must happen first is listed earlier and the other depends on it. Two
       readers stay independent. (The scheduler also orders such pairs when orchestration.resource_locks is on;
       this tells the planner to get it right itself.) Everything else as v1.3.8.
+  v1.3.10:
+    created_at: "2026-12-14"
+    notes: >
+      Adds the FOLDERS section (folders_block, design PAI-PLG-015, 5.5): the planner is shown each file-capable
+      device's folders with the real paths and whether they are allowed, and told to write the alias word
+      (downloads, documents, root, ...) or a real path in the listed folders, never an invented absolute path and
+      never "/" for the root folder. The system resolves the word on the device that runs the step. Without a
+      folders_block the prompt renders exactly as v1.3.9.
