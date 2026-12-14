@@ -48,8 +48,10 @@ def test_every_capability_that_acts_or_exposes_private_text_asks_first():
     ):
         assert asks[cid] is True, cid
     from pai.common.enums.permission import RiskLevel
-    from pai.security.consent.binding import BOUND_PARAMETERS
-    from pai.security.risk.registry import CAPABILITY_RISK_REGISTRY
+    from registry_kit import load_light
+
+    BOUND_PARAMETERS = load_light("binding", "security/consent/binding.py").BOUND_PARAMETERS
+    CAPABILITY_RISK_REGISTRY = load_light("risk", "security/risk/registry.py").CAPABILITY_RISK_REGISTRY
 
     for cid in asks:
         assert cid in CAPABILITY_RISK_REGISTRY, cid  # none falls back to the default risk

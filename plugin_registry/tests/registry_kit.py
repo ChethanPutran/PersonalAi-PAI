@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import os
 import subprocess
@@ -149,3 +150,17 @@ def control_runs_marker(r: Path, marker: Path):
     ran = marker.exists()
     marker.unlink(missing_ok=True)
     return ran
+
+
+def load_light(dotted: str, file: str):
+    """Import one backend module BY FILE, without running its package ``__init__``.
+
+    The registry CI job installs only the small tools (no SQLAlchemy, NATS, ...), and ``pai.security/__init__`` imports the
+    whole security manager. The risk table and the bound-parameter table are plain data modules, so load just those.
+    """
+    path = Path(__file__).resolve().parents[2] / "src" / "pai" / file
+    spec = importlib.util.spec_from_file_location("_light_" + dotted.replace(".", "_"), path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module

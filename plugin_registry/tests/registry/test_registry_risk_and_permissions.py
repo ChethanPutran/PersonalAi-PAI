@@ -14,12 +14,12 @@ import json
 from pathlib import Path
 
 import pytest
-from registry_kit import ENTRIES, Entry
+from registry_kit import ENTRIES, Entry, load_light
 
 from pai.common.enums.permission import RiskLevel
 from pai.files.targeting import PATH_PARAMETERS
-from pai.security.risk.registry import CAPABILITY_RISK_REGISTRY
 
+CAPABILITY_RISK_REGISTRY = load_light("risk", "security/risk/registry.py").CAPABILITY_RISK_REGISTRY
 ORDER = {RiskLevel.LOW.value: 0, RiskLevel.MEDIUM.value: 1, RiskLevel.HIGH.value: 2, RiskLevel.CRITICAL.value: 3}
 ASKS_AT_OR_ABOVE = ORDER[RiskLevel.HIGH.value]
 
