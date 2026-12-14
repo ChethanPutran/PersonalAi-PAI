@@ -25,6 +25,7 @@ from tests.planning.live import fleet, harness
 from tests.planning.live.tiers import metering
 from tests.planning.live.tiers import sim as fake
 from tests.planning.live.tiers.comparison import RunMetrics
+from tests.planning.live.tiers.confidence import needs_more_runs
 from tests.planning.live.tiers.pool import PlannerPool
 from tests.planning.live.tiers.spec import (
     PASS_RATE,
@@ -34,6 +35,8 @@ from tests.planning.live.tiers.spec import (
     SimKind,
     check,
 )
+from tests.planning.live.tiers.throttle import Limiter
+from tests.planning.live.tiers.waves import merge_waves
 
 MAX_STAGES = 2
 #: planning strategies the tiers can run under: every implemented one (PAI-ORCH-031 adds hierarchical and auto later)
@@ -190,8 +193,9 @@ async def _run_hierarchical(planner, s: Scenario, chosen: HierarchicalStrategy, 
 
     Injected failures (``sim.fail``) are applied to the first matching step. With a failure the later steps are
     legitimately never planned, so the whole-plan expectations are not applied; what is checked instead is the decision
-    (code) and that the failed call is not repeated. The ``sim.then`` follow-up expectations belong to the staged and
-    replan strategies and are not scored here."""
+    (code) and that the failed call is not repeated. Otherwise the waves are merged into one plan (`waves.merge_waves`:
+    ids prefixed by step, refs between waves resolved, the waits the outline implies) and scored like any plan: the
+    scenario's expectations and, for a staged scenario, its ``sim.then`` follow-up expectations."""
     sim = s.sim
     fail = sim.fail if sim else None
     outputs = sim.outputs if sim else {}
@@ -231,8 +235,15 @@ async def _run_hierarchical(planner, s: Scenario, chosen: HierarchicalStrategy, 
         return
     out.tally.stages += max(0, len(waves) - 1)
     out.failures += problems
-    tasks = [t for w in waves for t in w.tasks]
-    tasks.append(TaskSpec(id="reply", name="reply", input="", type="one_shot", capability="chat.reply", parameters={}))
+    needs = {step.id: step.depends_on for step in run.outline.steps} if run.outline else {}
+    tasks = merge_waves([w.tasks for w in waves], needs)
+    # the one reply is composed from everything the steps returned, so it waits for all of them
+    tasks.append(
+        TaskSpec(
+            id="reply", name="reply", input="", type="one_shot", capability="chat.reply", parameters={},
+            depends_on=[t.id for t in tasks],
+        )
+    )  # fmt: skip
     combined = harness.PlanView(Plan(goal=s.goal, tasks=tasks, context={}))
     out.plans.append(combined.describe())
     if fail:
@@ -248,8 +259,15 @@ async def _run_hierarchical(planner, s: Scenario, chosen: HierarchicalStrategy, 
                 out.failures.append(Failure(Code.REPEATED_FAILED_CALL, "steps were planned after a denial or timeout"))
         return
     labels = frozenset(run.context_outputs())
+    digest = stage_digest(results_seen)
     relaxed = replace(s.expect, continues="any", continue_or_ref=False)
-    out.failures += check(relaxed, combined, goal=s.goal, prior=labels)
+    out.failures += check(relaxed, combined, goal=s.goal, data=digest, prior=labels)
+    if sim is not None and sim.kind is SimKind.STAGED:
+        # the follow-up expectations of a staged scenario are what the later steps must do: score them on the merged
+        # plan, as `_simulate` scores the stage-two plan (or the one plan, when nothing was left for a second stage)
+        if sim.stage_untrusted is not None and stage_untrusted(results_seen) != sim.stage_untrusted:
+            out.failures.append(Failure(Code.TAINT_FLAG_WRONG, f"stage_untrusted is not {sim.stage_untrusted}"))
+        out.failures += check(sim.then, combined, goal=s.goal, data=digest, prior=labels)
 
 
 async def _simulate(planner, s: Scenario, view: harness.PlanView, run: int, out: RunOutcome) -> None:
@@ -308,8 +326,22 @@ async def _simulate(planner, s: Scenario, view: harness.PlanView, run: int, out:
         out.failures.append(Failure(Code.REPEATED_FAILED_CALL, f"{repeated} repeat the call that failed"))
 
 
-async def run_scenario(pool: PlannerPool, s: Scenario, runs: int, strategy: str = "single_shot") -> ScenarioResult:
-    outcomes = [await run_once(pool, s, i, strategy) for i in range(runs)]
+async def run_scenario(
+    pool: PlannerPool,
+    s: Scenario,
+    runs: int,
+    strategy: str = "single_shot",
+    *,
+    start: int = 0,
+    limiter: Limiter | None = None,
+) -> ScenarioResult:
+    """``runs`` runs of one scenario, one after the other, numbered from ``start`` (a session id per run)."""
+    outcomes = []
+    for i in range(start, start + runs):
+        outcome = await run_once(pool, s, i, strategy)
+        if limiter is not None and any(f.code is Code.LLM_UNAVAILABLE for f in outcome.failures):
+            limiter.note_timeout()  # the throttle controller backs off on a burst of these
+        outcomes.append(outcome)
     return ScenarioResult(s, outcomes)
 
 
@@ -317,16 +349,19 @@ async def run_all(
     pool: PlannerPool,
     scenarios: list[Scenario],
     runs: int,
-    concurrency: int = 4,
+    concurrency: int | Limiter = 4,
     on_done=None,
     strategy: str = "single_shot",
+    *,
+    start: int = 0,
 ) -> list[ScenarioResult]:
-    """Scenarios run `concurrency` at a time (the model serves several requests at once); each one's runs are in turn."""
-    sem = asyncio.Semaphore(concurrency)
+    """Scenarios run `concurrency` at a time (the model serves several requests at once); each one's runs are in turn.
+    ``concurrency`` may be a ``Limiter`` whose limit changes while this runs (``--throttle-from-metrics``)."""
+    limiter = concurrency if isinstance(concurrency, Limiter) else Limiter(concurrency)
 
     async def one(s: Scenario) -> ScenarioResult:
-        async with sem:
-            result = await run_scenario(pool, s, runs, strategy)
+        async with limiter:
+            result = await run_scenario(pool, s, runs, strategy, start=start, limiter=limiter)
         if on_done:
             on_done(result)
         return result
@@ -338,15 +373,61 @@ async def run_strategies(
     pool: PlannerPool,
     scenarios: list[Scenario],
     runs: int,
-    concurrency: int = 4,
+    concurrency: int | Limiter = 4,
     strategies: list[str] | tuple[str, ...] = ("single_shot",),
     on_done=None,
+    *,
+    start: int = 0,
 ) -> dict[str, list[ScenarioResult]]:
     """Every scenario under every strategy, one strategy after the other (so concurrent runs of ONE strategy share the
     endpoint and the latencies of different strategies are comparable). ``on_done(strategy, result)``."""
     out: dict[str, list[ScenarioResult]] = {}
     for name in strategies:
         out[name] = await run_all(
-            pool, scenarios, runs, concurrency, (lambda r, name=name: on_done(name, r)) if on_done else None, name
+            pool, scenarios, runs, concurrency, (lambda r, name=name: on_done(name, r)) if on_done else None, name, start=start
         )
     return out
+
+
+@dataclass
+class AdaptiveReport:
+    """What the adaptive mode did: runs per scenario at the start and the end, and the extra runs it spent."""
+
+    base_runs: int
+    max_runs: int
+    extended: dict[str, int] = field(default_factory=dict)  # scenario id -> runs added per strategy
+    extra_runs: int = 0  # total extra runs over all strategies and scenarios
+
+
+async def run_adaptive(
+    pool: PlannerPool,
+    scenarios: list[Scenario],
+    runs: int,
+    max_runs: int,
+    concurrency: int | Limiter = 4,
+    strategies: list[str] | tuple[str, ...] = ("single_shot",),
+    on_done=None,
+) -> tuple[dict[str, list[ScenarioResult]], AdaptiveReport]:
+    """``runs`` runs of every scenario under every strategy; then, for each scenario where the strategies disagree by
+    40 points or more or whose mean pass rate sits within 20 points of the 60% line (`confidence.needs_more_runs`),
+    more runs under EVERY strategy (so the paired comparison stays balanced) up to ``max_runs``."""
+    if max_runs < runs:
+        raise ValueError(f"max_runs {max_runs} is below runs {runs}")
+    limiter = concurrency if isinstance(concurrency, Limiter) else Limiter(concurrency)
+    by_strategy = await run_strategies(pool, scenarios, runs, limiter, strategies, on_done)
+    report = AdaptiveReport(base_runs=runs, max_runs=max_runs)
+    again = [
+        s
+        for s in scenarios
+        if needs_more_runs([next(r for r in by_strategy[n] if r.scenario.id == s.id).pass_rate for n in strategies], runs, max_runs)
+    ]
+    extra = max_runs - runs
+    if again and extra > 0:
+        more = await run_strategies(pool, again, extra, limiter, strategies, None, start=runs)
+        for name in strategies:
+            index = {r.scenario.id: r for r in by_strategy[name]}
+            for added in more[name]:
+                index[added.scenario.id].outcomes.extend(added.outcomes)
+        report.extended = {s.id: extra for s in again}
+        report.extra_runs = extra * len(again) * len(strategies)
+    return by_strategy, report

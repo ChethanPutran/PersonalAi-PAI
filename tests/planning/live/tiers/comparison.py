@@ -24,11 +24,13 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
+from tests.planning.live.tiers import confidence, groups
+
 if TYPE_CHECKING:
     from tests.planning.live.tiers.runner import ScenarioResult
 
-TIERS = ("tier0", "tierB", "tierC")
-RESULT_FILE_VERSION = 2
+TIERS = ("tier0", "tierB", "tierC", "tierD")
+RESULT_FILE_VERSION = 3
 TOKENS_PER_MILLION = 1_000_000.0
 
 
@@ -77,6 +79,10 @@ class TierStats(BaseModel, frozen=True):
     cost_per_passed_scenario: float | None  # None when no scenario passed
     tokens_per_passed_scenario: float | None
     usage_unknown_calls: int = 0
+    passed_runs: int = 0  # runs (of every scenario of the tier) that satisfied every check
+    run_pass_rate: float = 0.0  # passed_runs / runs
+    run_pass_low: float = 0.0  # 95% Wilson interval of that pooled rate
+    run_pass_high: float = 1.0
 
 
 def _mean(values: Sequence[float]) -> float:
@@ -100,6 +106,7 @@ def summarize_tier(results: Sequence[ScenarioResult], price: Price) -> TierStats
     tokens_in, tokens_out = sum(m.tokens_in for m in metrics), sum(m.tokens_out for m in metrics)
     cost = price.cost(tokens_in, tokens_out)
     passing = sum(r.passes for r in results)
+    interval = confidence.wilson(sum(o.passed for o in runs), len(runs))
     return TierStats(
         scenarios=len(results),
         passing=passing,
@@ -118,6 +125,10 @@ def summarize_tier(results: Sequence[ScenarioResult], price: Price) -> TierStats
         cost_per_passed_scenario=round(cost / passing, 6) if passing else None,
         tokens_per_passed_scenario=round((tokens_in + tokens_out) / passing, 0) if passing else None,
         usage_unknown_calls=sum(m.usage_unknown_calls for m in metrics),
+        passed_runs=sum(o.passed for o in runs),
+        run_pass_rate=round(interval.rate, 3),
+        run_pass_low=round(interval.low, 3),
+        run_pass_high=round(interval.high, 3),
     )
 
 
@@ -142,6 +153,9 @@ def _rows(stats: TierStats) -> dict[str, str]:
     return {
         "scenarios passing (>=60%)": f"{stats.passing}/{stats.scenarios}",
         "mean pass rate": f"{stats.mean_pass_rate:.0%}",
+        "run pass rate [95% CI]": confidence.Interval(
+            stats.passed_runs, stats.runs, stats.run_pass_low, stats.run_pass_high
+        ).text(),
         "planner calls / run": f"{stats.planner_calls_per_run:.2f}",
         "planner tokens in / run": f"{stats.tokens_in_per_run:.0f}",
         "planner tokens out / run": f"{stats.tokens_out_per_run:.0f}",
@@ -185,7 +199,7 @@ def render_scenarios(tier: str, per_strategy: Mapping[str, Sequence[ScenarioResu
     ids = [r.scenario.id for r in next(iter(per_strategy.values()))]
     lines = [
         f"--- {tier} scenarios: pass rate / planner calls per run",
-        f"{'scenario':<38} " + " ".join(f"{n:>16}" for n in names),
+        f"{'scenario':<38} " + " ".join(f"{n:>30}" for n in names),
     ]
     for sid in ids:
         cells = []
@@ -195,12 +209,99 @@ def render_scenarios(tier: str, per_strategy: Mapping[str, Sequence[ScenarioResu
                 cells.append("-")
                 continue
             calls = _mean([o.metrics.planner_calls for o in r.outcomes])
-            cells.append(f"{r.pass_rate:.0%} / {calls:.1f}{'' if r.passes else ' F'}")
-        lines.append(f"{sid:<38} " + " ".join(f"{c:>16}" for c in cells))
+            ci = scenario_interval(r)
+            cells.append(f"{ci.text()} / {calls:.1f}{'' if r.passes else ' F'}")
+        lines.append(f"{sid:<38} " + " ".join(f"{c:>30}" for c in cells))
     return "\n".join(lines)
 
 
 # ------------------------------------------------------------------ result files
+
+
+def scenario_interval(r: ScenarioResult) -> confidence.Interval:
+    """The pass rate of one scenario's runs with its 95% Wilson interval."""
+    return confidence.wilson(sum(o.passed for o in r.outcomes), len(r.outcomes))
+
+
+# ------------------------------------------------------------------ paired comparison and goal classes
+
+
+def paired_rows(per_strategy: Mapping[str, Sequence[ScenarioResult]]) -> list[confidence.PairedRow]:
+    """Strategy A vs B, scenario by scenario (wins, ties, losses; clear = the intervals do not overlap)."""
+    return confidence.paired_table(
+        {name: {r.scenario.id: scenario_interval(r) for r in rs if r.outcomes} for name, rs in per_strategy.items()}
+    )
+
+
+def render_paired(per_strategy: Mapping[str, Sequence[ScenarioResult]]) -> str:
+    """The paired table: for every pair of strategies, scenarios A won / tied / lost and how many were clear."""
+    rows = paired_rows(per_strategy)
+    if not rows:
+        return ""
+    lines = [
+        "--- paired comparison per scenario (A vs B; clear = the 95% intervals do not overlap)",
+        f"{'A':<14} {'B':<14} {'A wins':>7} {'ties':>5} {'A loses':>8} {'clear W/L':>10}  verdict",
+    ]
+    for row in rows:
+        verdict = (
+            f"{row.a} clearly better"
+            if row.clearly_better
+            else f"{row.b} clearly better"
+            if row.clear_losses > 0 and row.clear_wins == 0
+            else "no clear difference"
+            if row.clear_wins == row.clear_losses == 0
+            else "mixed"
+        )
+        lines.append(
+            f"{row.a:<14} {row.b:<14} {row.wins:>7} {row.ties:>5} {row.losses:>8} "
+            f"{f'{row.clear_wins}/{row.clear_losses}':>10}  {verdict}"
+        )
+    return "\n".join(lines)
+
+
+def class_summary(results: Sequence[ScenarioResult]) -> dict[str, dict]:
+    """Per goal class (`groups.classes_of`): scenarios, scenarios passing, pooled run pass rate with its interval."""
+    out: dict[str, dict] = {}
+    for cls in groups.ALL_CLASSES:
+        members = [r for r in results if cls in groups.classes_of(r.scenario) and r.outcomes]
+        if not members:
+            continue
+        runs = [o for r in members for o in r.outcomes]
+        ci = confidence.wilson(sum(o.passed for o in runs), len(runs))
+        out[cls] = {
+            "scenarios": len(members),
+            "passing": sum(r.passes for r in members),
+            "runs": len(runs),
+            "passed_runs": ci.passed,
+            "run_pass_rate": round(ci.rate, 3),
+            "ci": [round(ci.low, 3), round(ci.high, 3)],
+        }
+    return out
+
+
+def render_classes(per_strategy: Mapping[str, Sequence[ScenarioResult]]) -> str:
+    """One row per goal class, one column per strategy: scenarios passing and the run pass rate with its interval."""
+    names = list(per_strategy)
+    summaries = {n: class_summary(rs) for n, rs in per_strategy.items()}
+    classes = [c for c in groups.ALL_CLASSES if any(c in summaries[n] for n in names)]
+    if not classes:
+        return ""
+    lines = [
+        "--- per goal class: scenarios passing, run pass rate [95% CI]",
+        f"{'class':<16} " + " ".join(f"{n:>30}" for n in names),
+    ]
+    for cls in classes:
+        cells = []
+        for n in names:
+            row = summaries[n].get(cls)
+            cells.append(
+                "-"
+                if row is None
+                else f"{row['passing']}/{row['scenarios']} "
+                f"{confidence.Interval(row['passed_runs'], row['runs'], row['ci'][0], row['ci'][1]).text()}"
+            )
+        lines.append(f"{cls:<16} " + " ".join(f"{c:>30}" for c in cells))
+    return "\n".join(lines)
 
 
 def scenario_record(r: ScenarioResult) -> dict:
@@ -210,7 +311,9 @@ def scenario_record(r: ScenarioResult) -> dict:
         "tier": r.scenario.tier.value,
         "difficulty": r.scenario.difficulty.value,
         "goal": r.scenario.goal,
+        "classes": list(groups.classes_of(r.scenario)),
         "pass_rate": r.pass_rate,
+        "ci": [round(scenario_interval(r).low, 3), round(scenario_interval(r).high, 3)],
         "passes": r.passes,
         "reasons": dict(r.reasons()),
         "runs": [
@@ -229,6 +332,7 @@ def scenario_record(r: ScenarioResult) -> dict:
 def strategy_record(results: Sequence[ScenarioResult], price: Price) -> dict:
     return {
         "summary": {tier: s.model_dump() for tier, s in summarize(results, price).items()},
+        "by_class": class_summary(results),
         "scenarios": [scenario_record(r) for r in results],
     }
 
@@ -278,10 +382,15 @@ __all__ = [
     "Price",
     "RunMetrics",
     "TierStats",
+    "class_summary",
     "load_result_file",
+    "paired_rows",
+    "render_classes",
     "render_compare",
+    "render_paired",
     "render_scenarios",
     "render_tier_table",
+    "scenario_interval",
     "scenario_record",
     "strategy_record",
     "summarize",

@@ -7,6 +7,8 @@ and print a table per tier (PAI-ORCH-031 section 8).
     ... --strategy all --tier tierB --runs 3                               # every implemented strategy, side by side
     ... --strategy staged --concurrency 6                                  # one strategy
     ... --only staged_ --only replan_                                     # scenarios whose id contains a word
+    ... --adaptive --runs 5 --max-runs 10                                  # extra runs only where they are informative
+    ... --concurrency 16 --throttle-from-metrics                           # follow the endpoint's own /metrics (AIMD)
     ... --price-in 0.6 --price-out 2.4                                     # USD per million tokens, for cost per pass
     PAI_LIVE_PROMPT_VERSION=v1.3.6 ... --label v1.3.6                      # plan with an older prompt, to compare
     .venv/bin/python scripts/run_live_planner_tiers.py --compare a.json b.json   # side by side, no model
@@ -15,7 +17,11 @@ A scenario passes a manual run when at least 60% of its runs satisfy every deter
 tiers/spec.py). Per tier and strategy the table shows pass rate, planner calls, planner tokens in/out, planning latency,
 verifier rejections, replans, stages and cost per passed scenario (definitions: tests/planning/live/tiers/comparison.py).
 Calls and tokens are counted at the LLM router boundary (tiers/metering.py); production code is not changed. The model
-endpoint, its key and the prompt version come from the environment only (the key is never printed or written). The
+endpoint, its key and the prompt version come from the environment only (the key is never printed or written). Every pass rate
+comes with its 95% Wilson interval; the report ends with a paired per-scenario comparison and a per-goal-class summary.
+`--throttle-from-metrics` reads the vLLM /metrics of the endpoint (read-only GET, no key) before and during the run and
+moves the concurrency inside [--min-concurrency, --max-concurrency] (AIMD: +2 after a calm window, halve on a timeout
+burst or a queue longer than 4); the samples go into the JSON under "server". The
 JSON result goes to ``data/live_tiers/<label>-<time>.json`` (``data/`` is gitignored); it holds the failing plans, never
 the key. Strategies run one after the other on the same model and prompt, so their latencies are comparable.
 """
@@ -51,11 +57,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument(
-        "--tier", action="append", choices=["tier0", "tierB", "tierC"], help="a tier (repeatable); default all"
+        "--tier", action="append", choices=["tier0", "tierB", "tierC", "tierD"], help="a tier (repeatable); default all"
     )
     ap.add_argument("--only", action="append", default=[], help="only scenarios whose id contains this (repeatable)")
     ap.add_argument("--runs", type=int, default=5, help="runs per scenario (default 5)")
     ap.add_argument("--concurrency", type=int, default=4, help="scenarios planned at the same time (default 4)")
+    ap.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="run --runs of every scenario, then add runs (up to --max-runs) where strategies disagree by >= 40 points "
+        "or the mean sits within 20 points of the 60%% line",
+    )
+    ap.add_argument("--max-runs", type=int, default=10, help="with --adaptive: most runs per scenario (default 10)")
+    ap.add_argument(
+        "--throttle-from-metrics",
+        action="store_true",
+        help="read the endpoint's vLLM /metrics and adjust the concurrency (AIMD); default off",
+    )
+    ap.add_argument("--min-concurrency", type=int, default=4, help="with the throttle: lowest concurrency (default 4)")
+    ap.add_argument("--max-concurrency", type=int, default=24, help="with the throttle: highest concurrency (default 24)")
     ap.add_argument(
         "--strategy",
         action="append",
@@ -121,7 +141,12 @@ def print_failures(strategy: str, tier: str, results: list[ScenarioResult], show
 
 
 def to_json(
-    by_strategy: dict[str, list[ScenarioResult]], args: argparse.Namespace, seconds: float, price: Price
+    by_strategy: dict[str, list[ScenarioResult]],
+    args: argparse.Namespace,
+    seconds: float,
+    price: Price,
+    server: dict | None = None,
+    adaptive: dict | None = None,
 ) -> dict:
     from tests.planning.live import harness
     from tests.planning.live.tiers.comparison import RESULT_FILE_VERSION, strategy_record
@@ -132,6 +157,14 @@ def to_json(
         "model": harness.LLM_MODEL,
         "prompt_version": prompt_version(),
         "runs": args.runs,
+        "concurrency": {
+            "start": args.concurrency,
+            "throttled": args.throttle_from_metrics,
+            "min": args.min_concurrency,
+            "max": args.max_concurrency,
+        },
+        **({"server": server} if server else {}),
+        **({"adaptive": adaptive} if adaptive else {}),
         "seconds": round(seconds, 1),
         "price": price.model_dump(),
         "strategies": {name: strategy_record(results, price) for name, results in by_strategy.items()},
@@ -153,10 +186,24 @@ async def main(args: argparse.Namespace) -> int:
     logger.add(sys.stderr, level="ERROR")
 
     from tests.planning.live import harness
-    from tests.planning.live.tiers.comparison import TIERS, render_scenarios, render_tier_table, summarize
+    from tests.planning.live.tiers.comparison import (
+        TIERS,
+        render_classes,
+        render_paired,
+        render_scenarios,
+        render_tier_table,
+        summarize,
+    )
     from tests.planning.live.tiers.pool import PlannerPool
     from tests.planning.live.tiers.registry import ALL
-    from tests.planning.live.tiers.runner import run_strategies
+    from tests.planning.live.tiers.runner import run_adaptive, run_strategies
+    from tests.planning.live.tiers.throttle import (
+        ConcurrencyController,
+        HttpMetricsSource,
+        Limiter,
+        ServerRecord,
+        watching,
+    )
 
     if not harness.llm_reachable():
         print(f"planning model not reachable at {harness.LLM_URL} (set PAI_LIVE_LLM_URL)", file=sys.stderr)
@@ -186,7 +233,41 @@ async def main(args: argparse.Namespace) -> int:
             flush=True,
         )
 
-    by_strategy = await run_strategies(PlannerPool(), chosen, args.runs, args.concurrency, args.strategies, progress)
+    start = args.concurrency
+    controller = None
+    source = None
+    if args.throttle_from_metrics:
+        controller = ConcurrencyController(args.min_concurrency, args.max_concurrency, start)
+        start = controller.limit
+        source = HttpMetricsSource(harness.LLM_URL)
+    limiter = Limiter(start)
+    record = ServerRecord(url=source.url if source else "", throttled=controller is not None)
+    adaptive: dict | None = None
+    async with watching(source, controller, limiter, record):
+        if args.adaptive:
+            by_strategy, report = await run_adaptive(
+                PlannerPool(), chosen, args.runs, args.max_runs, limiter, args.strategies, progress
+            )
+            adaptive = {
+                "base_runs": report.base_runs,
+                "max_runs": report.max_runs,
+                "extra_runs": report.extra_runs,
+                "scenarios_extended": len(report.extended),
+                "extended": report.extended,
+            }
+            print(
+                f"adaptive: {report.extra_runs} extra runs on {len(report.extended)} of {len(chosen)} scenarios "
+                f"(up to {args.max_runs} runs each)"
+            )
+        else:
+            by_strategy = await run_strategies(PlannerPool(), chosen, args.runs, limiter, args.strategies, progress)
+    if source is not None:
+        print(
+            f"server: peak running {record.peak_running:.0f}, peak waiting {record.peak_waiting:.0f}, "
+            f"peak kv cache {record.peak_kv_cache}, avg queue {record.avg_queue_seconds}s, "
+            f"avg e2e {record.avg_e2e_seconds}s, concurrency {record.concurrency_min}..{record.concurrency_max}"
+            f"{'' if record.readable else ' (metrics NOT readable: no throttling happened)'}"
+        )
     seconds = time.monotonic() - started
     order = {s.id: i for i, s in enumerate(ALL)}
     for results in by_strategy.values():
@@ -203,11 +284,14 @@ async def main(args: argparse.Namespace) -> int:
         print(render_scenarios(tier, per_strategy))
         for name, group in per_strategy.items():
             print_failures(name, tier, group, args.show_plans)
+    print()
+    print(render_paired(by_strategy))
+    print(render_classes(by_strategy))
     print(f"\nrun time {seconds / 60:.1f} min")
     args.out.mkdir(parents=True, exist_ok=True)
     label = args.label or prompt_version()
     target = args.out / f"{label}-{datetime.now(UTC):%Y%m%dT%H%M%S}.json"
-    target.write_text(json.dumps(to_json(by_strategy, args, seconds, price), indent=1, default=str))
+    target.write_text(json.dumps(to_json(by_strategy, args, seconds, price, record.model_dump() if source else None, adaptive), indent=1, default=str))
     print(f"result written to {target}")
     return 0
 
