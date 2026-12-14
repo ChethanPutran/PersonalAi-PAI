@@ -73,8 +73,8 @@ jobs:
           TARGET: ${{ inputs.registry_path || 'plugin_registry/plugins' }}
         run: ./plugin_registry/tests/install_plugin_manifest.sh "$TARGET"
 
-      - name: Packaging is deterministic and the tools work on the real layout
-        run: pytest -q tests/plugins/test_registry_packaging.py tests/plugins/test_registry_tooling.py -p no:cacheprovider
+      # Packaging and the registry tools are tested with the backend (tests/plugins/test_registry_*.py in tests.yml,
+      # which also runs when plugin_registry/plugins/** changes): this job installs only the small tools.
 
       - name: Registry tests (standalone, no pai import; structure, naming, per-plugin conformance and behaviour)
         run: pytest -q plugin_registry/tests -p no:cacheprovider
