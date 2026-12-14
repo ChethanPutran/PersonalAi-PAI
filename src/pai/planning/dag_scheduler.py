@@ -26,12 +26,12 @@ from pai.planning.artifacts import (
     FILE_LIST_REFS_KEY,
     FILE_REFS_KEY,
     LIST_PRODUCERS,
-    PATH_LIKE_PARAMETERS,
     FileHandle,
     file_from_output,
     is_array_file_param,
     is_file_param,
     is_file_ref_target,
+    is_path_like_param,
     listing_entry_handle,
     listing_entry_handles,
 )
@@ -741,7 +741,7 @@ class DAGScheduler(Lifecycle):
                         f"{param!r} of {spec.capability} does not take a file; {ref.task!r} produced one",
                     )
                 files[param] = handle
-            elif param in PATH_LIKE_PARAMETERS:
+            elif is_path_like_param(spec.capability, param):
                 raise RefError(
                     "reference_not_allowed",
                     f"{param!r} names a file, so it takes a file from an earlier task, not text",

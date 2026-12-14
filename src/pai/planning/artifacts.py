@@ -76,6 +76,10 @@ PATH_LIKE_PARAMETERS = frozenset(
     {"path", "source", "destination", "src", "dest", "file", "filename", "directory", "dir", "other", "paths"}
 )
 
+#: Capability families whose `destination` / `source` / `file` ... parameters are places, people or other values, not
+#: paths: a text reference may fill them (a maps route to `/results/0` of a place search is not a file mix-up).
+NON_PATH_FAMILIES = ("maps.",)
+
 FILE_REFS_KEY = "file_refs"  # spec.metadata: {param: device_id}, set by the scheduler, read by TaskManager
 FILE_LIST_REFS_KEY = (
     "file_list_refs"  # spec.metadata: {param: device_id} of a LIST of files from a listing (never copied)
@@ -136,6 +140,12 @@ def reset() -> None:
     _declared.clear()
 
 
+def is_path_like_param(capability: str | None, param: str) -> bool:
+    """A parameter whose NAME says it holds a path (`destination`, `source`, `file` ...), unless the capability belongs
+    to a family where those names mean something else (`maps.*`). Declared file parameters are checked separately."""
+    return param in PATH_LIKE_PARAMETERS and not (capability or "").startswith(NON_PATH_FAMILIES)
+
+
 def is_file_param(capability: str | None, param: str) -> bool:
     cap = capability or ""
     return param in FILE_PARAMETERS.get(cap, ()) or param in _declared.get(cap, ())
@@ -152,10 +162,10 @@ def file_reference_problem(producer: str | None, consumer: str, param: str, poin
     if producer in LIST_PRODUCERS and _ENTRY.match(pointer or ""):
         if is_file_param(consumer, param):
             return None  # one entry of a listing is a file for a file parameter
-        if param not in PATH_LIKE_PARAMETERS:
+        if not is_path_like_param(consumer, param):
             return None  # a plain text parameter reads the entry as text
         return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted({*PRODUCERS, *SERVER_PRODUCERS}))}) or one entry of a files.list, not other text"
-    if producer in LIST_PRODUCERS and (is_file_param(consumer, param) or param in PATH_LIKE_PARAMETERS):
+    if producer in LIST_PRODUCERS and (is_file_param(consumer, param) or is_path_like_param(consumer, param)):
         # The whole listing (or `*`, a details line ...) as a file parameter: the model's usual mistake is
         # files.read_many with paths = /entries (trace 6faad075). Say what works instead of the generic text.
         return (
@@ -177,7 +187,7 @@ def file_reference_problem(producer: str | None, consumer: str, param: str, poin
             if is_file_param(consumer, param)
             else f"{param!r} of {consumer} does not take a file, but {producer} produces one"
         )
-    if is_file_param(consumer, param) or param in PATH_LIKE_PARAMETERS:
+    if is_file_param(consumer, param) or is_path_like_param(consumer, param):
         return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted({*PRODUCERS, *SERVER_PRODUCERS}))}), not text"
     return None
 
@@ -290,6 +300,7 @@ __all__ = [
     "FILE_REFS_KEY",
     "LIST_PRODUCERS",
     "MAX_LISTED_FILES",
+    "NON_PATH_FAMILIES",
     "PATH_LIKE_PARAMETERS",
     "PRODUCERS",
     "REF_KEY",
@@ -301,6 +312,7 @@ __all__ = [
     "is_array_file_param",
     "is_file_param",
     "is_file_ref_target",
+    "is_path_like_param",
     "listing_entry_handle",
     "listing_entry_handles",
     "load_manifest",
