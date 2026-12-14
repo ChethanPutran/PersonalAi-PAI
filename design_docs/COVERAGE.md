@@ -79,6 +79,7 @@ row marked Covered means "a document discusses this path", not "the design is co
 | `device/src/pai_device/config.py` | - | [PAI-DEV-005](03_device_management/remote_access_switches.md) | Mentioned only |
 | `device/src/pai_device/config_file.py` | [PAI-DEV-005](03_device_management/remote_access_switches.md) | - | Covered |
 | `device/src/pai_device/crash.py` | [PAI-DEV-009](03_device_management/crash_reports.md) | - | Covered |
+| `device/src/pai_device/manifest_schema.py` | [PAI-PLG-004](02_plugin_system/manifest_and_schema.md) | - | Covered |
 | `device/src/pai_device/known_folders.py` | [PAI-PLG-015](02_plugin_system/file_path_resolution.md) | - | Covered |
 | `device/src/pai_device/resources.py` | [PAI-DEV-021](03_device_management/resource_reporting.md) | - | Covered |
 | `device/src/pai_device/files_plugin.py` | - | [PAI-AGT-004](11_agents_and_automation/watchers.md), [PAI-BIP-005](12_builtin_plugins/document_uploads_index_and_attachments.md), [PAI-COM-004](04_communication/file_transfer_relay.md), [PAI-COM-005](04_communication/channels_log_tail.md), [PAI-COM-009](04_communication/channels_design.md) | Name match only (verify) |
