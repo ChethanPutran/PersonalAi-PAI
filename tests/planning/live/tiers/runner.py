@@ -166,7 +166,9 @@ async def run_once(pool: PlannerPool, s: Scenario, run: int = 0, strategy: str =
     return out
 
 
-async def _run_plans(planner, s: Scenario, chosen: PlanningStrategy, first_ctx: dict, run: int, out: RunOutcome) -> None:
+async def _run_plans(
+    planner, s: Scenario, chosen: PlanningStrategy, first_ctx: dict, run: int, out: RunOutcome
+) -> None:
     view, err = await _plan(planner, s.goal, first_ctx, out, strategy=chosen)
     if view is None:
         out.failures.append(err)

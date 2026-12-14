@@ -1,6 +1,6 @@
 {
  "src/pai/security/manager.py": {
-  "BLE001": 2
+  "BLE001": 1
  },
  "src/pai/version.py": {
   "UP045": 12

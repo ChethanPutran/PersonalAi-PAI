@@ -87,7 +87,7 @@ def _p90(values: Sequence[float]) -> float:
     if not values:
         return 0.0
     ordered = sorted(values)
-    return ordered[min(len(ordered) - 1, int(round(0.9 * (len(ordered) - 1))))]
+    return ordered[min(len(ordered) - 1, round(0.9 * (len(ordered) - 1)))]
 
 
 def summarize_tier(results: Sequence[ScenarioResult], price: Price) -> TierStats:
@@ -246,7 +246,7 @@ def load_result_file(path: str | Path) -> list[tuple[str, dict]]:
 def render_compare(columns: Sequence[tuple[str, dict]]) -> str:
     """Pass rate (and mean planner calls when recorded) of the same scenarios across files and strategies."""
     names = [n for n, _ in columns]
-    lines = [f"{'scenario':<38} " + " ".join(f"{n[-26:]:>26}" for n in names)]
+    lines = [f"{'scenario':<38} " + " ".join(f"{n[-34:]:>34}" for n in names)]
     ids = list(dict.fromkeys(s["id"] for _, rec in columns for s in rec["scenarios"]))
     for sid in ids:
         cells = []
@@ -257,7 +257,7 @@ def render_compare(columns: Sequence[tuple[str, dict]]) -> str:
                 continue
             calls = [r["metrics"]["planner_calls"] for r in found["runs"] if "metrics" in r]
             cells.append(f"{found['pass_rate']:.0%}" + (f" / {_mean(calls):.1f}c" if calls else ""))
-        lines.append(f"{sid:<38} " + " ".join(f"{c:>26}" for c in cells))
+        lines.append(f"{sid:<38} " + " ".join(f"{c:>34}" for c in cells))
     tiers = sorted({s["tier"] for _, rec in columns for s in rec["scenarios"]})
     for tier in tiers:
         cells = []
@@ -267,7 +267,7 @@ def render_compare(columns: Sequence[tuple[str, dict]]) -> str:
             if "planner_calls_per_run" in summary:
                 rate += f" / {summary['planner_calls_per_run']:.1f}c"
             cells.append(rate)
-        lines.append(f"{'MEAN ' + tier:<38} " + " ".join(f"{c:>26}" for c in cells))
+        lines.append(f"{'MEAN ' + tier:<38} " + " ".join(f"{c:>34}" for c in cells))
     lines.append("(cells: pass rate / planner calls per run, c = calls; older files have no call counts)")
     return "\n".join(lines)
 
