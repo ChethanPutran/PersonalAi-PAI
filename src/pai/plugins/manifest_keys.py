@@ -39,6 +39,7 @@ class K:
     class Platform:
         ARTIFACT = "artifact"
         ENTRYPOINT = "entrypoint"
+        ABI_VERSION = "abiVersion"
 
     class Cap:
         ID = "id"

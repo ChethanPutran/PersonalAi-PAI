@@ -1,6 +1,7 @@
 package com.pai.agent.bridge
 
 import com.pai.agent.permissions.PermissionManager
+import com.pai.agent.plugins.BlobStore
 import com.pai.agent.plugins.CAbiPluginModule
 import com.pai.agent.plugins.DefaultPluginContext
 import com.pai.agent.plugins.DynamicLoader
@@ -169,11 +170,20 @@ class PluginChannel(
         } catch (t: Throwable) {
             return mapOf("ok" to false, "error" to (t.message ?: "dlopen_failed"))
         }
-        if (handle == 0L) {
+        if (handle == DynamicLoader.ABI_UNSUPPORTED) {
+            return mapOf(
+                "ok" to false,
+                "error" to "abi_unsupported",
+                "message" to "This plugin was built for an older plugin interface; this app only runs plugin ABI 2. " +
+                    "Install a newer version of the plugin.",
+            )
+        }
+        if (handle <= 0L) {
             return mapOf("ok" to false, "error" to "dlopen_failed")
         }
 
-        val module = CAbiPluginModule(handle)
+        // Binary results (screenshots, photos) are stored here as private files (PAI-PLG-016).
+        val module = CAbiPluginModule(handle, BlobStore(java.io.File(activity.cacheDir, "blobs")))
         val manifestPerms = module.permissions
 
         // Ask for ONLY what this plugin needs. Dialog runs on Main.

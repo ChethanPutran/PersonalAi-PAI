@@ -2,11 +2,8 @@
 
 Two adapters are provided:
 
-  * NativePluginAdapter — ctypes, for .so/.dll/.dylib artifacts
-  * PythonPluginAdapter — direct import, for .py artifacts (dev/testing)
-
-Customize the ABI symbol names / Python plugin protocol to match your
-actual plugins.
+  * NativePluginAdapter — ctypes, for .so/.dll/.dylib artifacts (plugin C ABI v2, PAI-PLG-016)
+  * PythonPluginAdapter — direct import, for .py artifacts
 """
 
 from __future__ import annotations
@@ -27,6 +24,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pai_device.blobs import (
+    MAX_BLOB_BYTES,
+    MAX_BLOBS_PER_RESULT,
+    MAX_RESULT_BLOB_BYTES,
+    MAX_RESULT_JSON_BYTES,
+    BlobError,
+    BlobStore,
+    RawBlob,
+)
 from pai_device.manifest_schema import ManifestSchemaError, check_manifest_schema
 
 logger = logging.getLogger(__name__)
@@ -70,120 +76,182 @@ class PluginAdapter(ABC):
         ...
 
 
+class _CBlob(ctypes.Structure):
+    """pai_blob_t (plugin_registry/interface/c/pai_plugin_abi.h)."""
+
+    _fields_ = [
+        ("name", ctypes.c_char_p),
+        ("mime_type", ctypes.c_char_p),
+        ("data", ctypes.POINTER(ctypes.c_ubyte)),
+        ("length", ctypes.c_size_t),
+    ]
+
+
+class _CResult(ctypes.Structure):
+    """pai_result_t."""
+
+    _fields_ = [
+        ("json", ctypes.c_char_p),
+        ("blobs", ctypes.POINTER(_CBlob)),
+        ("blob_count", ctypes.c_size_t),
+    ]
+
+
+class _CModule(ctypes.Structure):
+    """pai_plugin_module_t (ABI 2)."""
+
+
+_CModule._fields_ = [
+    ("abi_version", ctypes.c_int),
+    ("name", ctypes.CFUNCTYPE(ctypes.c_char_p)),
+    ("capabilities", ctypes.CFUNCTYPE(ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_size_t))),
+    ("permissions", ctypes.CFUNCTYPE(ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_size_t))),
+    ("invoke", ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(_CResult))),
+    (
+        "request_permissions",
+        ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t, ctypes.POINTER(_CResult)),
+    ),
+    ("free_result", ctypes.CFUNCTYPE(None, ctypes.POINTER(_CResult))),
+]
+
+PAI_PLUGIN_ABI_VERSION = 2
+ABI_UNSUPPORTED = "abi_unsupported"
+ABI_UNSUPPORTED_MESSAGE = (
+    "This plugin was built for an older plugin interface (C ABI {found}); this app only runs ABI "
+    f"{PAI_PLUGIN_ABI_VERSION}. Install a newer version of the plugin."
+)
+
+
+class PluginAbiError(RuntimeError):
+    """A native library that does not speak the plugin C ABI this agent supports. ``code`` is ``abi_unsupported``."""
+
+    code = ABI_UNSUPPORTED
+
+    def __init__(self, found: object) -> None:
+        super().__init__(f"{ABI_UNSUPPORTED}: " + ABI_UNSUPPORTED_MESSAGE.format(found=found))
+
+
 class NativePluginAdapter(PluginAdapter):
-    """
-    ctypes-based adapter. Adjust the symbol names + signatures to match
-    your native plugins.
+    """Loads a native plugin library that speaks the plugin C ABI v2 (``plugin_registry/interface/c/pai_plugin_abi.h``).
 
-    Expected ABI (customize as needed):
-
-        int32_t pai_plugin_init(const char* config_json, void** out_handle);
-        int32_t pai_plugin_invoke(
-            void* handle,
-            const char* capability,
-            const char* params_json,
-            char** out_result_json
-        );
-        void    pai_plugin_free_string(char* s);
-        void    pai_plugin_shutdown(void* handle);
-
-    Return 0 on success. Result JSON on success should be the raw
-    plugin output (any JSON value).
+    One JSON object goes in, one comes out, plus binary blobs that never travel inside the JSON. Blobs are stored as
+    files in the device's blob folder and replaced in the result by a descriptor with the file's path (PAI-PLG-016).
+    A library without ``pai_plugin_abi_version`` or with another version (every v1 library) is refused with the code
+    ``abi_unsupported`` before any module call.
     """
 
-    INIT_SYM = "pai_plugin_init"
-    INVOKE_SYM = "pai_plugin_invoke"
-    FREE_SYM = "pai_plugin_free_string"
-    SHUTDOWN_SYM = "pai_plugin_shutdown"
+    VERSION_SYM = "pai_plugin_abi_version"
+    CREATE_SYM = "pai_plugin_module_create"
+    DESTROY_SYM = "pai_plugin_module_destroy"
 
-    def __init__(self) -> None:
+    def __init__(self, blob_store: BlobStore | None = None) -> None:
         # Populated by start(); all None until the library is loaded.
         self._lib: ctypes.CDLL | None = None
-        self._handle = ctypes.c_void_p()
-        self._init_fn = None
-        self._invoke_fn = None
-        self._free_fn = None
-        self._shutdown_fn = None
-        # Serialises invoke() calls — most native ABI's are not reentrant.
+        self._module: Any = None  # POINTER(_CModule)
+        self.blob_store = blob_store
+        # Serialises invoke() calls: plugins may keep process-wide state (a camera, an X connection).
         self._lock = asyncio.Lock()
 
     async def start(self, manifest: dict[str, Any], artifact: Path, config: dict[str, Any]) -> None:
-        """Load the shared library and call ``pai_plugin_init``."""
-        logger.debug(
-            "Loading native plugin %s from %s",
-            manifest.get("id"),
-            artifact,
-        )
-        self._lib = ctypes.CDLL(str(artifact))
-
-        self._init_fn = getattr(self._lib, self.INIT_SYM)
-        self._init_fn.argtypes = [ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)]
-        self._init_fn.restype = ctypes.c_int32
-
-        self._invoke_fn = getattr(self._lib, self.INVOKE_SYM)
-        self._invoke_fn.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_char_p,
-            ctypes.c_char_p,
-            ctypes.POINTER(ctypes.c_char_p),
-        ]
-        self._invoke_fn.restype = ctypes.c_int32
-
-        # ``pai_plugin_free_string`` is optional — some plugins may not
-        # allocate strings at all.
+        """Load the library, check its ABI version, create the module."""
+        logger.debug("Loading native plugin %s from %s", manifest.get("id"), artifact)
+        lib = ctypes.CDLL(str(artifact))
         try:
-            self._free_fn = getattr(self._lib, self.FREE_SYM)
-            self._free_fn.argtypes = [ctypes.c_char_p]
-            self._free_fn.restype = None
+            version_fn = getattr(lib, self.VERSION_SYM)
         except AttributeError:
-            self._free_fn = None
-
-        # ``pai_plugin_shutdown`` is optional — allow fire-and-forget plugins.
-        try:
-            self._shutdown_fn = getattr(self._lib, self.SHUTDOWN_SYM)
-            self._shutdown_fn.argtypes = [ctypes.c_void_p]
-            self._shutdown_fn.restype = None
-        except AttributeError:
-            self._shutdown_fn = None
-
-        rc = self._init_fn(json.dumps(config).encode(), ctypes.byref(self._handle))
-        if rc != 0:
-            raise RuntimeError(f"{self.INIT_SYM} returned {rc} for {manifest.get('id')}")
+            raise PluginAbiError("1 (no pai_plugin_abi_version symbol)") from None
+        version_fn.argtypes = []
+        version_fn.restype = ctypes.c_int
+        found = version_fn()
+        if found != PAI_PLUGIN_ABI_VERSION:
+            raise PluginAbiError(found)
+        create = getattr(lib, self.CREATE_SYM)
+        create.argtypes = []
+        create.restype = ctypes.POINTER(_CModule)
+        module = create()
+        if not module:
+            raise RuntimeError(f"{self.CREATE_SYM} returned NULL for {manifest.get('id')}")
+        if module.contents.abi_version != PAI_PLUGIN_ABI_VERSION:
+            raise PluginAbiError(module.contents.abi_version)
+        self._lib = lib
+        self._module = module
         logger.info("Native plugin initialised: %s", manifest.get("id"))
 
-    async def invoke(self, capability: str, parameters: dict[str, Any]) -> Any:
-        """Call ``pai_plugin_invoke`` and decode the returned JSON."""
-        if self._lib is None:
+    def describe(self) -> dict[str, Any]:
+        """The module's own name, capabilities and permissions (the manifest stays authoritative)."""
+        if self._module is None:
             raise RuntimeError("Plugin not started")
+        mod = self._module.contents
 
+        def names(fn: Any) -> list[str]:
+            n = ctypes.c_size_t()
+            ptr = fn(ctypes.byref(n))
+            return [ptr[i].decode() for i in range(n.value)] if ptr else []
+
+        return {
+            "name": (mod.name() or b"").decode(),
+            "abi_version": mod.abi_version,
+            "capabilities": names(mod.capabilities),
+            "permissions": names(mod.permissions),
+        }
+
+    def _call(self, capability: str, parameters: dict[str, Any]) -> tuple[int, bytes, list[RawBlob]]:
+        """One blocking module call; copies everything out of plugin memory, then frees it once."""
+        mod = self._module.contents
+        out = _CResult()
+        rc = mod.invoke(capability.encode(), json.dumps(parameters).encode(), ctypes.byref(out))
+        try:
+            raw = out.json or b""
+            blobs: list[RawBlob] = []
+            total = 0
+            for i in range(out.blob_count if out.blobs else 0):
+                b = out.blobs[i]
+                total += b.length
+                if b.length > MAX_BLOB_BYTES or total > MAX_RESULT_BLOB_BYTES or i >= MAX_BLOBS_PER_RESULT:
+                    # Refuse before copying a huge buffer; check_blobs reports the code.
+                    blobs.append(RawBlob((b.name or b"").decode(errors="replace"), "", b""))
+                    raise BlobError("blob_too_large", "The plugin returned more data than a result may carry")
+                data = ctypes.string_at(b.data, b.length) if b.length else b""
+                blobs.append(RawBlob((b.name or b"").decode(), (b.mime_type or b"").decode(), data))
+            return rc, raw, blobs
+        finally:
+            mod.free_result(ctypes.byref(out))
+
+    async def invoke(self, capability: str, parameters: dict[str, Any]) -> Any:
+        """Call the module and return its result object (blob references replaced by descriptors)."""
+        if self._module is None:
+            raise RuntimeError("Plugin not started")
         async with self._lock:
-            out = ctypes.c_char_p()
-            rc = self._invoke_fn(
-                self._handle,
-                capability.encode(),
-                json.dumps(parameters).encode(),
-                ctypes.byref(out),
-            )
-            if rc != 0:
-                raise RuntimeError(f"{self.INVOKE_SYM} returned {rc}")
             try:
-                raw = ctypes.cast(out, ctypes.c_char_p).value
-                return json.loads(raw.decode()) if raw else None
-            finally:
-                # Always free the plugin-allocated result string, even if
-                # JSON decoding raised.
-                if self._free_fn is not None and out:
-                    self._free_fn(out)
+                rc, raw, blobs = await asyncio.to_thread(self._call, capability, parameters)
+            except BlobError as err:
+                return contract_failure(err.code, err.message)
+        if len(raw) > MAX_RESULT_JSON_BYTES:
+            return contract_failure("result_too_large", "The plugin returned more data than a result may carry")
+        try:
+            result = json.loads(raw.decode("utf-8", errors="replace")) if raw else None
+        except ValueError:
+            return contract_failure("device_error", "The plugin returned a result that is not valid JSON")
+        if not isinstance(result, dict):
+            return contract_failure("device_error", "The plugin did not return a result object")
+        if rc != 0 or result.get("ok") is False:
+            return contract_result({**result, "ok": False})
+        try:
+            if self.blob_store is None:
+                if blobs:
+                    return contract_failure("device_error", "This device has no folder for binary plugin results")
+                return contract_result(result)
+            return contract_result(self.blob_store.attach(result, blobs))
+        except BlobError as err:
+            return contract_failure(err.code, err.message)
+        except OSError as err:
+            logger.exception("could not store a plugin blob")
+            return contract_failure("device_error", f"Could not store the plugin's binary result: {err.strerror or err}")
 
     async def stop(self) -> None:
-        """Call ``pai_plugin_shutdown`` (if present) and drop the library."""
-        if self._shutdown_fn is not None and self._handle:
-            try:
-                self._shutdown_fn(self._handle)
-            except Exception:
-                logger.exception("native plugin shutdown failed")
+        """Drop the module and the library (the library stays mapped in the process; ctypes cannot unload it)."""
+        self._module = None
         self._lib = None
-        self._handle = ctypes.c_void_p()
         logger.debug("Native plugin stopped")
 
 
@@ -441,7 +509,7 @@ class PythonPluginAdapter(PluginAdapter):
         logger.debug("Python plugin stopped")
 
 
-def pick_adapter(artifact: Path) -> PluginAdapter:
+def pick_adapter(artifact: Path, blob_store: BlobStore | None = None) -> PluginAdapter:
     """Choose a plugin adapter based on the artifact's file extension.
 
     * ``.so`` / ``.dylib`` / ``.dll`` → :class:`NativePluginAdapter`
@@ -451,7 +519,7 @@ def pick_adapter(artifact: Path) -> PluginAdapter:
     """
     suffix = artifact.suffix.lower()
     if suffix in (".so", ".dylib", ".dll"):
-        return NativePluginAdapter()
+        return NativePluginAdapter(blob_store)
     if suffix == ".py":
         return PythonPluginAdapter()
     raise RuntimeError(f"Unsupported plugin artifact: {artifact}")
@@ -504,8 +572,8 @@ class InstalledPlugin:
 class DevicePluginManager:
     """Owns the installed plugin set + dispatch by capability."""
 
-    def __init__(self, plugin_root: Path) -> None:
-        """Create a manager rooted at ``plugin_root``.
+    def __init__(self, plugin_root: Path, blob_dir: Path | None = None) -> None:
+        """Create a manager rooted at ``plugin_root``; native plugins store their binary results in ``blob_dir``.
 
         The directory is created if it does not exist. ``_plugins`` is the
         authoritative in-memory registry; ``_cap_index`` is a fast lookup
@@ -513,6 +581,7 @@ class DevicePluginManager:
         """
         self.plugin_root = plugin_root
         self.plugin_root.mkdir(parents=True, exist_ok=True)
+        self.blob_store = BlobStore(blob_dir) if blob_dir is not None else None
         self._plugins: dict[str, InstalledPlugin] = {}
         self._cap_index: dict[str, str] = {}
         # Serialises install / stop / uninstall so they cannot interleave.
@@ -669,7 +738,7 @@ class DevicePluginManager:
         if plugin is None or plugin.running:
             return
         if plugin.adapter is None:
-            plugin.adapter = pick_adapter(plugin.artifact)
+            plugin.adapter = pick_adapter(plugin.artifact, self.blob_store)
         await plugin.adapter.start(plugin.manifest, plugin.artifact, config={})
         plugin.running = True
         logger.info("Plugin started: %s@%s", plugin.id, plugin.version)

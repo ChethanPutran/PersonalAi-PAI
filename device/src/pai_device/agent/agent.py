@@ -40,6 +40,7 @@ from pai_device.channels import ChannelRunner
 from pai_device.manifest_schema import check_manifest_schema
 from pai_device.terminal import TerminalRunner
 
+from ..blobs import STORE_DIR_NAME
 from ..config import (
     DeviceConfig,
     DeviceRegistrationInfo,
@@ -137,7 +138,7 @@ class DeviceAgent:
         )
         self.ws = WSClient(config.ws_url, self.api)
         self.outbox = ResultOutbox(self.state_dir / "outbox")
-        self.plugins = DevicePluginManager(config.plugin_dir)
+        self.plugins = DevicePluginManager(config.plugin_dir, blob_dir=self.state_dir / STORE_DIR_NAME)
         # Effective per-plugin settings (the user's choices), persisted so they apply before/without the backend.
         self.config_store = PluginConfigStore(self.state_dir / "plugin_config")
         self.plugin_configs: dict[str, dict[str, Any]] = self.config_store.load_all()

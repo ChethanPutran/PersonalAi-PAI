@@ -94,6 +94,7 @@
 | PAI-PLG-013 | [Server-Device Plugins: Adversarial Test Results (2026-12-11)](02_plugin_system/server_plugin_adversarial_tests.md) | Audit record | Verified |
 | PAI-PLG-014 | [Admin Plugin Lab (dev-only plugin inspector and tester)](02_plugin_system/admin_plugin_lab.md) | Approved | Implemented |
 | PAI-PLG-015 | [File path resolution (folder names and aliases to device paths)](02_plugin_system/file_path_resolution.md) | Proposed | Partially Implemented |
+| PAI-PLG-016 | [Native plugin C ABI v2 (typed JSON, binary blobs, v1 dropped)](02_plugin_system/native_abi_v2.md) | Approved | Partially Implemented |
 
 ### 03 Device Management
 | ID | Document | Design status | Implementation status |

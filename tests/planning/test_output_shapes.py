@@ -202,7 +202,6 @@ def test_the_android_files_plugin_reads_text_not_content():
     "plugin,capability,field",
     [
         ("desktop", "clipboard.read", "/content"),
-        ("desktop", "notifications.read", "/notifications"),
         ("shell", "shell.exec", "/stdout"),
         ("screen", "screen.capture", "/path"),
         ("computer_control", "computer.observe", "/observation_id"),

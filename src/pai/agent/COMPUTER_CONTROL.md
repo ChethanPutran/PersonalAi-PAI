@@ -41,7 +41,7 @@ silent no-op. Coordinates are screen pixels of the CURRENT observation (`screen.
 
 * `computer.status` -> `{ready: bool, platform, missing: [string], how_to_fix: string|null, features: {tree, screenshot, ocr, input}}`
 * `computer.observe` `{include_tree=true, include_screenshot=false, max_nodes=150, max_depth=12}` ->
-  `{app: {id, name, title}, screen: {width, height}, tree: [Node]|null, screenshot: {mime: "image/png", base64, width, height}|null, truncated: bool, observation_id: string}`
+  `{app: {id, name, title}, screen: {width, height}, tree: [Node]|null, screenshot: {mime: "image/png", base64, width, height}|null (Android) or {image: <blob descriptor of a PNG file on the device>, width, height}, absent when not taken (Linux, native ABI v2: no base64), truncated: bool, observation_id: string}`
   * `Node = {id, role, name, text, bounds: [x, y, w, h], enabled, focused, checked: bool|null, clickable, scrollable, editable, children: [Node]}`
     Roles are normalized: `button, link, text, input, checkbox, switch, radio, menu, menu_item, tab, list, list_item, image, window, dialog, scroll, other`.
   * `id` is stable only within one `observation_id`.

@@ -14,6 +14,8 @@ V = json.loads((IFACE / "vectors.json").read_text(encoding="utf-8"))
 
 def _subset(expected, actual):
     """Every key in `expected` must match in `actual` (extra keys in actual, e.g. message/hint, are fine)."""
+    if isinstance(expected, bool) or isinstance(actual, bool):
+        return type(expected) is type(actual) and expected == actual   # True is not 1
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(k in actual and _subset(v, actual[k]) for k, v in expected.items())
     return expected == actual
@@ -32,6 +34,8 @@ def test_describe(plugin):
 
 @pytest.mark.parametrize("case", V["cases"], ids=lambda c: c["name"])
 def test_invoke(plugin, case):
+    if case.get("scope") == "native":
+        pytest.skip("blobs and byte-level checks exist only in the C ABI")
     result = plugin.invoke(case["capability"], case["params"])
     assert _subset(case["expect"], result), result
     assert isinstance(result.get("ok"), bool)

@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include "pai_plugin_abi.h"
+#include "blob_store.h"
 #include "plugin_module.h"
 
 namespace pai::agent {
@@ -21,7 +22,9 @@ class DynamicLoader {
 
   /// Load a .so that exports pai_plugin_module_create/destroy.
   /// Throws std::runtime_error on any failure.
-  static std::shared_ptr<PluginModule> Load(const std::string& path);
+  /// [blobs] receives the binary results of the module's capabilities (stored as files, see BlobStore). Refuses a
+  /// library that is not plugin C ABI 2 with the error text "abi_unsupported: ...".
+  static std::shared_ptr<PluginModule> Load(const std::string& path, BlobStore* blobs);
 };
 
 }  // namespace pai::agent
