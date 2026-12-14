@@ -474,6 +474,35 @@ def _versions_on_disk(root: Path, registry: str) -> dict[str, set[str]]:
     return out
 
 
+def _pruned(policy: Policy, root: Path) -> set[tuple[str, str]]:
+    """Versions retired on purpose (``plugin_registry/prune.json``, written by ``pai-prune-plugins``)."""
+    from pai.plugins.prune import read_pruned
+
+    try:
+        return read_pruned(root, policy)
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
+def _bad_prunes(
+    policy: Policy, root: Path, in_base: dict[str, set[str]], pruned: set[tuple[str, str]]
+) -> list[Violation]:
+    """A retired version that is still on disk, or the newest of its plugin, is a mistake in prune.json."""
+    reg = policy.registry.rstrip("/")
+    on_disk = _versions_on_disk(root, reg)
+    out: list[Violation] = []
+    for folder, version in sorted(pruned):
+        where = f"{Path(reg).parent.as_posix()}/prune.json"
+        if version in on_disk.get(folder, set()):
+            out.append(Violation("prune-list", where, f"{folder} {version} is listed as pruned but still in the registry"))
+            continue
+        known = in_base.get(folder, set()) | on_disk.get(folder, set()) | {version}
+        newest = max(known, key=lambda s: _v(s) or Version("0"))
+        if newest == version:
+            out.append(Violation("prune-list", where, f"{folder} {version} is the NEWEST version: it cannot be pruned"))
+    return out
+
+
 def _is_manifest_file(policy: Policy, path: str) -> bool:
     return Path(path).name == policy.manifest_name
 
@@ -485,6 +514,8 @@ def check_released(policy: Policy, root: Path, base_ref: str | None = None) -> l
     reg = policy.registry.rstrip("/")
     in_base = _versions_at(root, base, reg)
     out: list[Violation] = []
+    pruned = _pruned(policy, root)
+    out += _bad_prunes(policy, root, in_base, pruned)
 
     if policy.immutable_released_versions:
         changes = [
@@ -500,6 +531,8 @@ def check_released(policy: Policy, root: Path, base_ref: str | None = None) -> l
             if len(parts) < _MIN_REGISTRY_PARTS:
                 continue
             plugin_id, version = parts[0], parts[1]
+            if (plugin_id, version) in pruned and status[:1] == "D":
+                continue  # a file of a version that was archived on purpose
             if version in in_base.get(plugin_id, set()):
                 verb = {"A": "added to", "M": "modified in", "D": "deleted from", "T": "retyped in"}.get(
                     status[:1], "changed in"
@@ -516,6 +549,8 @@ def check_released(policy: Policy, root: Path, base_ref: str | None = None) -> l
         for pid, versions in in_base.items():  # a whole released version removed
             now = _versions_on_disk(root, reg).get(pid, set())
             for gone in sorted(versions - now):
+                if (pid, gone) in pruned:
+                    continue  # retired on purpose: listed in prune.json by pai-prune-plugins
                 out.append(
                     Violation(
                         "released-version-immutable",

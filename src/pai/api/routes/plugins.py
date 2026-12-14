@@ -281,6 +281,11 @@ async def get_artifact(
     path = context.orchestrator.plugin_artifact_store.get_artifact_path(artifact_path)
 
     if not path.is_file():
+        # Older versions are packaged the first time they are asked for, not at startup: a device that kept a
+        # package URL from before a restart must still get it.
+        context.orchestrator.plugin_manager.registry.ensure_package(artifact_path)
+
+    if not path.is_file():
         raise HTTPException(status_code=404, detail="Artifact not found")
 
     return FileResponse(
