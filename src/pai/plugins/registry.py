@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,18 +16,66 @@ from pai.observability.tracer import get_tracer
 from pai.plugins.manifest import PluginManifest
 from pai.plugins.manifest_info import PluginInfo
 from pai.plugins.manifest_install import load_manifest_file
-from pai.plugins.packager import PackageArtifact, PluginPackager
+from pai.plugins.packager import PluginPackager
 from pai.plugins.store import PluginArtifactStore
 from pai.version import RUNTIME_VERSION, Compatibility, check_compatibility, version_key
 
 MANIFEST_FILENAME = "manifest.json"
 
 
+#: Full manifests/infos kept warm for versions that are NOT the served one (older versions, on demand).
+WARM_VERSIONS = 24
+
+
 @dataclass(frozen=True)
+class _Meta:
+    """The few facts needed to pick a version without holding its manifest or package: read once at discovery."""
+
+    plugin_id: str
+    name: str
+    version: str
+    platform: str
+    platforms: frozenset[str]
+    architectures: frozenset[str]
+    schema_version: int
+    min_runtime: str | None
+    min_app: str | None
+    version_dir: Path
+    manifest_path: Path
+
+
+def _read_meta(manifest_path: Path, version_dir: Path, platform: str) -> _Meta:
+    """The selection facts of one manifest, from its raw JSON (no model validation)."""
+    DevicePlatform(platform)  # a folder that is not a platform is skipped
+    raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    runtime = raw.get("runtime") or {}
+    platforms = raw.get("platforms") or {}
+    if platform not in platforms:
+        raise ValueError(f"Platform {platform!r} is not declared by {raw.get('id')}")
+    return _Meta(
+        plugin_id=str(raw["id"]),
+        name=str(raw.get("name", raw["id"])),
+        version=str(raw["version"]),
+        platform=platform,
+        platforms=frozenset(str(k) for k in platforms),
+        architectures=frozenset(str(a) for a in raw.get("architectures") or []),
+        schema_version=int(raw["schemaVersion"]),
+        min_runtime=runtime.get("minPaiVersion"),
+        min_app=runtime.get("minAppVersion"),
+        version_dir=version_dir,
+        manifest_path=manifest_path,
+    )
+
+
 class _Entry:
-    info: PluginInfo
-    manifest: PluginManifest
-    path: Path
+    """One version of one plugin. The manifest and the catalog info are loaded on first use (see ``PluginRegistry``)."""
+
+    __slots__ = ("info", "manifest", "meta")
+
+    def __init__(self, meta: _Meta) -> None:
+        self.meta = meta
+        self.manifest: PluginManifest | None = None
+        self.info: PluginInfo | None = None
 
 
 class PluginRegistry(Lifecycle):
@@ -58,6 +108,9 @@ class PluginRegistry(Lifecycle):
         self._paths: dict[str, Path] = {}  # id -> plugin dir
         # plugin id -> version -> entry (all versions on disk)
         self._versions: dict[str, dict[str, _Entry]] = {}
+        # entries (not served) whose manifest/info are currently loaded, oldest first: bounded by WARM_VERSIONS
+        self._warm: OrderedDict[tuple[str, str], _Entry] = OrderedDict()
+        self._served: set[tuple[str, str]] = set()  # (id, version) kept loaded: what the catalog serves
         # capability -> plugin ID -> PluginInfo
         self._capability_registry: dict[str, dict[str, PluginInfo]] = {}
         self._initialized = False
@@ -80,6 +133,8 @@ class PluginRegistry(Lifecycle):
         self._info.clear()
         self._paths.clear()
         self._versions.clear()
+        self._warm.clear()
+        self._served.clear()
         self._initialized = False
         logger.info("PluginRegistry: shutdown complete")
 
@@ -93,6 +148,8 @@ class PluginRegistry(Lifecycle):
             self._manifests.clear()
             self._paths.clear()
             self._versions.clear()
+            self._warm.clear()
+            self._served.clear()
             self._capability_registry.clear()
 
             if not self.plugins_dir.exists():
@@ -144,14 +201,13 @@ class PluginRegistry(Lifecycle):
                     continue
 
                 try:
-                    manifest = load_manifest_file(manifest_path)
-                    platform = DevicePlatform(platform_dir.name)
-                    artifact = self.packager.package(
-                        manifest=manifest,
-                        version_dir=version_dir,
-                        platform=platform,
-                    )
-                    self._register(manifest, version_dir, artifact)
+                    meta = _read_meta(manifest_path, version_dir, platform_dir.name)
+                    versions = self._versions.setdefault(meta.plugin_id, {})
+                    if meta.version in versions:
+                        raise ValueError(f"Duplicate plugin {meta.plugin_id}@{meta.version}")
+                    # Only the facts that choose a version are kept (read from the raw JSON: full validation is the
+                    # expensive part and happens when a version is actually loaded).
+                    versions[meta.version] = _Entry(meta)
                 except Exception as exc:  # noqa: BLE001 - one bad version must not hide the others; logged
                     # One bad version must not hide the plugin's other versions.
                     logger.warning(
@@ -175,17 +231,19 @@ class PluginRegistry(Lifecycle):
             await self.initialize()
         out: list[PluginInfo] = []
         for versions in self._versions.values():
-            ordered = sorted(versions.values(), key=lambda e: version_key(e.info.version), reverse=True)
-            ordered = [e for e in ordered if platform in e.info.platforms and architecture in e.info.architectures]
+            ordered = sorted(versions.values(), key=lambda e: version_key(e.meta.version), reverse=True)
+            ordered = [e for e in ordered if platform in e.meta.platforms and architecture in e.meta.architectures]
             if not ordered:
                 continue
             for e in ordered:
-                if self.entry_compatibility(e.manifest, app_version).compatible:
-                    out.append(e.info)
+                if self._meta_compatibility(e.meta, app_version).compatible:
+                    if (info := self._try_info(e)) is not None:
+                        out.append(info)
                     break
             else:
-                reason = self.entry_compatibility(ordered[0].manifest, app_version).reason
-                out.append(ordered[0].info.model_copy(update={"compatible": False, "incompatibleReason": reason}))
+                reason = self._meta_compatibility(ordered[0].meta, app_version).reason
+                if (info := self._try_info(ordered[0])) is not None:
+                    out.append(info.model_copy(update={"compatible": False, "incompatibleReason": reason}))
         if not out:
             logger.warning(
                 "No compatible plugins found for platform={} architecture={}",
@@ -212,9 +270,13 @@ class PluginRegistry(Lifecycle):
             await self.initialize()
         for versions in self._versions.values():
             e = versions.get(version)
-            p = e.info if e else None
-            if p and p.name == plugin_name and platform in p.platforms and architecture in p.architectures:
-                return p
+            if (
+                e is not None
+                and e.meta.name == plugin_name
+                and platform in e.meta.platforms
+                and architecture in e.meta.architectures
+            ):
+                return self._try_info(e)
         return None
 
     async def get_latest_plugin(self, plugin_name: str, platform: str, architecture: str) -> PluginInfo | None:
@@ -237,33 +299,62 @@ class PluginRegistry(Lifecycle):
         except InvalidVersion:
             return Version("0.0.0")
 
-    def _register(
-        self,
-        manifest: PluginManifest,
-        plugin_dir: Path,
-        artifact: PackageArtifact,
-    ) -> None:
-        versions = self._versions.setdefault(manifest.id, {})
-        if manifest.version in versions:
-            raise ValueError(f"Duplicate plugin {manifest.id}@{manifest.version}")
+    # ── lazy loading ────────────────────────────────────────────
+    # Discovery keeps only a `_Meta` per version. The manifest is read, and the package built or verified, the first
+    # time a version is asked for; the served (newest usable) version of each plugin stays loaded, the others are kept
+    # warm up to WARM_VERSIONS and dropped oldest-first.
 
-        package_url = self.artifact_store.url_for(artifact)
-        info = manifest.to_info(
-            packageUrl=package_url,
-            checksum=artifact.checksum,
-            size=artifact.size,
-        )
-        logger.debug("Registering plugin {} version {} with package URL {}", manifest.id, manifest.version, package_url)
-        versions[manifest.version] = _Entry(info=info, manifest=manifest, path=plugin_dir)
+    def _manifest_of(self, e: _Entry) -> PluginManifest:
+        if e.manifest is None:
+            e.manifest = load_manifest_file(e.meta.manifest_path)
+            self._touch(e)
+        return e.manifest
 
-        logger.info(
-            "registered {id}@{ver} ({kind}, {n} caps, {size} bytes)",
-            id=manifest.id,
-            ver=manifest.version,
-            kind=manifest.runtime.kind,
-            n=len(manifest.capabilities),
-            size=artifact.size,
-        )
+    def _info_of(self, e: _Entry) -> PluginInfo:
+        if e.info is None:
+            manifest = self._manifest_of(e)
+            artifact = self.packager.package(
+                manifest=manifest, version_dir=e.meta.version_dir, platform=DevicePlatform(e.meta.platform)
+            )
+            e.info = manifest.to_info(
+                packageUrl=self.artifact_store.url_for(artifact), checksum=artifact.checksum, size=artifact.size
+            )
+            self._touch(e)
+            logger.debug("loaded {}@{} ({} bytes)", manifest.id, manifest.version, artifact.size)
+        return e.info
+
+    def _try_info(self, e: _Entry) -> PluginInfo | None:
+        """The info of a version, or None (logged) when its manifest or package cannot be built."""
+        try:
+            return self._info_of(e)
+        except Exception as exc:  # noqa: BLE001 - one bad version must not break the catalog; logged
+            logger.warning("cannot load {}@{}: {}", e.meta.plugin_id, e.meta.version, exc)
+            return None
+
+    def _touch(self, e: _Entry) -> None:
+        key = (e.meta.plugin_id, e.meta.version)
+        if key in self._served:
+            return
+        self._warm[key] = e
+        self._warm.move_to_end(key)
+        while len(self._warm) > WARM_VERSIONS:
+            _, old = self._warm.popitem(last=False)
+            old.manifest = None
+            old.info = None
+
+    def ensure_package(self, artifact_path: str) -> bool:
+        """Build the package behind a download URL path (``<id>/<version>/<platform>/package.tar.gz``) if it is missing."""
+        parts = artifact_path.strip("/").split("/")
+        if len(parts) < 3:  # noqa: PLR2004 - id/version/platform
+            return False
+        entry = self._versions.get(parts[0], {}).get(parts[1])
+        if entry is None or entry.meta.platform != parts[2]:
+            return False
+        return self._try_info(entry) is not None
+
+    def loaded_versions(self) -> int:
+        """How many versions currently hold a manifest in memory (served + warm): for tests and the admin view."""
+        return len(self._served) + len(self._warm)
 
     # ── latest / compatibility ──────────────────────────────────
 
@@ -280,46 +371,78 @@ class PluginRegistry(Lifecycle):
             app_version=app_version,
         )
 
+    def _meta_compatibility(self, meta: _Meta, app_version: str | None = None) -> Compatibility:
+        return check_compatibility(
+            schema_version=meta.schema_version,
+            min_runtime=meta.min_runtime,
+            min_app=meta.min_app,
+            runtime_version=RUNTIME_VERSION,
+            app_version=app_version,
+        )
+
     def _rebuild_latest(self) -> None:
         """Point the flat maps + capability registry at the newest runtime-compatible version."""
         self._info.clear()
         self._manifests.clear()
         self._paths.clear()
         self._capability_registry.clear()
-        for plugin_id, versions in self._versions.items():
-            ordered = sorted(versions.values(), key=lambda e: version_key(e.info.version), reverse=True)
-            usable = [e for e in ordered if self.entry_compatibility(e.manifest).compatible]
+        self._served.clear()
+        for plugin_id in list(self._versions):
+            versions = self._versions[plugin_id]
+            chosen: _Entry | None = None
+            usable = False
+            while versions:
+                ordered = sorted(versions.values(), key=lambda e: version_key(e.meta.version), reverse=True)
+                good = [e for e in ordered if self._meta_compatibility(e.meta).compatible]
+                candidate = (good or ordered)[0]
+                usable = bool(good)
+                if self._try_info(candidate) is not None:
+                    chosen = candidate
+                    break
+                versions.pop(candidate.meta.version)  # its package cannot be built: as before, the version is skipped
+            if chosen is None:
+                self._versions.pop(plugin_id, None)
+                continue
+            self._served.add((plugin_id, chosen.meta.version))
+            self._warm.pop((plugin_id, chosen.meta.version), None)
+            manifest, info = self._manifest_of(chosen), self._info_of(chosen)
+            self._info[plugin_id] = info
+            self._manifests[plugin_id] = manifest
+            self._paths[plugin_id] = chosen.meta.version_dir
             # None usable: still expose the newest so the catalog can say WHY it can't be installed,
             # but never advertise its capabilities to the planner.
-            chosen = (usable or ordered)[0]
-            self._info[plugin_id] = chosen.info
-            self._manifests[plugin_id] = chosen.manifest
-            self._paths[plugin_id] = chosen.path
             if not usable:
                 logger.warning("{}: no version is compatible with runtime {}", plugin_id, RUNTIME_VERSION)
                 continue
-            for capability in chosen.manifest.capability_names:
-                self._capability_registry.setdefault(capability, {})[plugin_id] = chosen.info
+            for capability in manifest.capability_names:
+                self._capability_registry.setdefault(capability, {})[plugin_id] = info
 
     # ── multi-version access ────────────────────────────────────
 
     def list_versions(self, plugin_id: str) -> list[PluginInfo]:
         """Every known version of a plugin, newest first."""
         entries = self._versions.get(plugin_id, {}).values()
-        return [e.info for e in sorted(entries, key=lambda e: version_key(e.info.version), reverse=True)]
+        ordered = sorted(entries, key=lambda e: version_key(e.meta.version), reverse=True)
+        return [info for e in ordered if (info := self._try_info(e)) is not None]
 
     def get_version_info(self, plugin_id: str, version: str | None) -> PluginInfo | None:
         if not version:
             return self._info.get(plugin_id)
         e = self._versions.get(plugin_id, {}).get(version)
-        return e.info if e else None
+        return self._try_info(e) if e else None
 
     def get_version_manifest(self, plugin_id: str, version: str | None) -> PluginManifest | None:
         """Manifest of a specific version (``None`` version = newest usable)."""
         if not version:
             return self._manifests.get(plugin_id)
         e = self._versions.get(plugin_id, {}).get(version)
-        return e.manifest if e else None
+        if e is None:
+            return None
+        try:
+            return self._manifest_of(e)
+        except Exception as exc:  # noqa: BLE001 - an unreadable manifest is "unknown version", logged
+            logger.warning("cannot read the manifest of {}@{}: {}", plugin_id, version, exc)
+            return None
 
     def get_catalog(self) -> list[PluginInfo]:
         return list(self._info.values())
