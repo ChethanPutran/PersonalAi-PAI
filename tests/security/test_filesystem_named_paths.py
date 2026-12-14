@@ -105,3 +105,10 @@ def test_a_linux_style_path_on_an_android_device_and_the_reverse_are_outside_the
     assert not _eval("/storage/emulated/0/DCIM", ["/home/amy"]).allowed
     assert _eval("/storage/emulated/0/DCIM", ["/storage/emulated/0"]).allowed
     assert _eval("/home/amy/projects", ["/home/amy"]).allowed
+
+
+def test_the_named_path_denial_still_maps_to_the_friendly_outside_roots_message():
+    from pai.tasks.user_errors import explain_error
+
+    reason = _eval("Downloads", APP_ROOTS).reason
+    assert explain_error(PermissionError(f"Authorization denied: {reason}")).code == "path_outside_roots"

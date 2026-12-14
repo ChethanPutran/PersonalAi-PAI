@@ -119,7 +119,7 @@ class FilesystemScope:
         reason = "Path is inside allowed root" if not outside else "Path is outside allowed roots"
         named = [p for p, t in zip(paths, placed, strict=True) if isinstance(t, Path) and t != Path(p).resolve(strict=False)]
         if outside and named:  # say what the name came to, so the user can allow that folder
-            reason = f"'{named[0][:80]}' is {outside[0]} on this device, which is outside the folders this plugin may use"
+            reason = f"'{named[0][:80]}' is {outside[0]} on this device, which is outside the allowed folders for this plugin"
         return ScopeResult(
             not outside,
             reason,
