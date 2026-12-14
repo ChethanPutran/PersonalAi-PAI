@@ -1,0 +1,49 @@
+"""planning.goal_decomposition v1.3.11: the wording that fixes the planner defects of the live scenarios (ISS-0298)."""
+
+from pai.config.models.prompts import PromptRegistryConfig
+from pai.prompts.registry import PromptRegistry
+
+BASE = dict(
+    goal="how much is 18% of 4560",
+    capabilities_block="- calc.eval",
+    memory_block="",
+    history_block="",
+    is_retry=False,
+    user_tz="UTC",
+    current_time="2026-12-14T00:00:00+00:00",
+    chat_capability_id="chat.reply",
+    chat_ask_capability_id="chat.ask",
+    source_device="",
+)
+
+
+def _get(version=None):
+    return PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True)).get(
+        "planning.goal_decomposition", version=version
+    )
+
+
+def test_the_current_version_has_the_capability_choice_and_no_ask_rules():
+    text = _get().render(**BASE)
+    assert _get().version == "v1.3.11"
+    assert "PICK THE CAPABILITY MADE FOR THE JOB" in text
+    assert "`calc.eval` (never `shell.exec`" in text and "`usage.get`" in text and "`time.now`" in text
+    assert "Never ask for what a listed capability can read" in text
+    assert "Never ask permission or confirmation to use a capability" in text
+    assert "`location.get` first, then the `maps.*` step" in text
+
+
+def test_the_reference_rules_name_lists_authored_text_and_the_transfer_limit():
+    text = _get().render(task_references=True, **BASE)
+    assert "A LIST result" in text and "/results/0/title" in text
+    assert "Text YOU must author" in text
+    assert "a listing entry can never be" in text and "`plan.continue` is offered" in text
+
+
+def test_without_references_the_reference_rules_stay_out():
+    text = _get().render(**BASE)
+    assert "A LIST result" not in text and "Text YOU must author" not in text
+
+
+def test_the_previous_version_is_still_loadable_for_comparison():
+    assert "PICK THE CAPABILITY MADE FOR THE JOB" not in _get("v1.3.10").render(**BASE)

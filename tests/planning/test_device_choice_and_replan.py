@@ -384,6 +384,18 @@ def test_composing_wording_does_not_excuse_text_that_should_come_from_an_earlier
     assert len(GoalDecomposer._ungrounded_content(plan, "open x.y, generate a summary and save it", "")) == 1
 
 
+def test_an_authored_document_is_grounded_even_after_a_lookup_but_a_summary_is_not():
+    search = TaskSpec(id="s", capability="web.search", parameters={"query": "flutter"})
+    steps = "1. Back up the project.\n2. Update the SDK."
+    goal = "search the web for the latest Flutter and, if mine is older, create a checklist file of upgrade steps"
+    assert GoalDecomposer._ungrounded_content([search, _write(steps, deps=["s"])], goal, "") == []
+    # a checklist asked for in old chat wording does not count, only the current goal does
+    assert len(GoalDecomposer._ungrounded_content([search, _write(steps, deps=["s"])], "save it", "make a checklist")) == 1
+    # a summary of what the search returned is still the search's output, not the model's invention
+    summary = "create a summary of the results"
+    assert len(GoalDecomposer._ungrounded_content([search, _write(steps, deps=["s"])], summary, "")) == 1
+
+
 def test_old_chat_wording_cannot_excuse_it():
     hist = "user: write a poem\nassistant: done"
     assert len(GoalDecomposer._ungrounded_content([_write("invented")], "folder name is received", hist)) == 1

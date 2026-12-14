@@ -164,7 +164,8 @@ async def test_followup_keeps_the_capabilities_the_last_plan_used(monkeypatch):
     assert d._last_capabilities["s1"] == ["flashlight.set"]
     prompts.clear()
     await d.decompose("take my photo now", ctx)
-    assert "flashlight.set" in prompts[0] and "location.get" not in prompts[0]
+    # the capability LIST line, not the prompt rules, which name location.get as an example
+    assert "- flashlight.set" in prompts[0] and "- location.get\n" not in prompts[0]
     assert "s2" not in d._last_capabilities  # other sessions are unaffected
 
 

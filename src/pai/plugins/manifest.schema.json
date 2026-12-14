@@ -9,7 +9,7 @@
     "author", "license", "type", "runtime", "capabilities"
   ],
   "properties": {
-    "schemaVersion": { "type": "integer", "minimum": 1, "maximum": 2 },
+    "schemaVersion": { "type": "integer", "minimum": 1, "maximum": 3 },
     "id":            { "type": "string", "minLength": 1, "pattern": "^[a-z][a-z0-9._-]*$" },
     "name":          { "type": "string", "minLength": 1 },
     "version":       { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
@@ -84,7 +84,8 @@
       "required": ["artifact", "entrypoint"],
       "properties": {
         "artifact":   { "type": "string" },
-        "entrypoint": { "type": "string" }
+        "entrypoint": { "type": "string" },
+        "abiVersion": { "type": "integer", "enum": [2] }
       }
     },
     "precondition": {

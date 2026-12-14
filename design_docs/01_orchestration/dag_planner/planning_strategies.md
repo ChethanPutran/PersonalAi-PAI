@@ -1,0 +1,182 @@
+# Planning Strategies (single shot, staged, hierarchical, auto)
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-ORCH-031 |
+| Title | Selectable planning strategies: `single_shot`, `staged`, `hierarchical`, `auto` (`orchestrator.planning_strategy`) |
+| Module | [01 Orchestration](../README.md) |
+| Status | Proposed |
+| Implementation status | Not started. `single_shot` and `staged` exist today as behaviour (`staged_planning` flag), not as a named strategy; `hierarchical` and `auto` are new. The build waits for the baseline of the live scenario tiers (section 11) |
+| Created / Updated | 2026-12-14 / 2026-12-14 |
+| Version | 0.1 |
+| Related | [staged_planning.md](staged_planning.md) (PAI-ORCH-018, the data channel, taint and `plan.continue`), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [plan_scenarios_live.md](plan_scenarios_live.md) (the live scenarios and their tiers), [task_references_design.md](task_references_design.md) (PAI-ORCH-013, `$ref`, taint), [plan_checks.md](plan_checks.md) (PAI-ORCH-017), [../execution_engine/plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020), [../../11_agents_and_automation/README.md](../../11_agents_and_automation/README.md) (long-running agents, a different mechanism) |
+| Implementation references (planned) | `planning/strategies/` (new: `base.py`, `single_shot.py`, `staged.py`, `hierarchical.py`, `auto.py`, `outline.py`), `planning/planner.py` (`Planner.create_plan` becomes the single-shot strategy's body), `orchestration/orchestrator.py` (`_run_next_stage`, `_execute_plan`), `config/models/orchestration.py`, `config/reload.py` (`LIVE_GROUPS`), `scripts/run_live_planner_tiers.py` |
+
+## 2. Problem Statement
+
+Today there is one way to turn a goal into work: the planner writes the whole plan in ONE model call. Two add-ons exist behind flags: `staged_planning` (stop at `plan.continue`, plan the rest from the real results, at most 4 stages) and `replan_on_failure` (replace the failed part). They cover short and medium goals well, but a long goal ("research three options, compare them, write a note, send it to my other device, schedule a reminder, watch the result") has two problems:
+
+1. **One prompt holds the whole plan.** Every step's capability, parameters and data flow must be right at once. The longer the plan, the more often the model invents a capability id, binds a `$ref` to the wrong producer or passes a list where text is needed. A mistake anywhere makes the verifier reject or re-plan the whole thing.
+2. **The later steps are guesses.** A step that depends on what an earlier one finds is planned before that result exists. Staged planning fixes this but only in two to four coarse stages, with no outline that survives between stages and no way for the user to see where the work stands.
+
+There is also no way to compare approaches. A different strategy cannot be tried on the same goals without editing code, so "which approach is best for which kind of goal" is guessed, not measured.
+
+## 3. Goals and Non-Goals
+
+### Goals
+- Make the planning approach a named, switchable setting, chosen from the Settings page and changeable on the running server, with the current behaviour as the default.
+- Add a **hierarchical** strategy: plan a short outline first, expand ONE outline step into concrete tasks at a time with the earlier results in view, and revise the rest of the outline when a result changes things.
+- Add an **auto** strategy that picks one of the other three for a goal, with a recorded reason.
+- Make the strategies comparable: the same scenarios run under each, with pass rate, planner calls, tokens and time side by side, and every trace says which strategy planned the request.
+- Keep every safety rule exactly as is. A strategy decides HOW a plan is produced, never WHAT is allowed to run.
+
+### Non-Goals
+- Replacing long-running agents (`agent.start`, a ReAct loop with its own tools). An agent chooses one action at a time with no plan graph; a strategy here still produces `TaskSpec`s that go through the verifier, the scheduler and the approval dialog. Open-ended work that cannot be outlined stays an agent's job.
+- Changing the verifier, `DAGScheduler`, authorization, confirmation, taint or the audit log.
+- Letting a model rewrite a capability id or a parameter after verification (see PAI-ORCH-017 and the invented-id work in ISS-0298).
+- A learned (trained) strategy chooser. `auto` is rule based first; data from the comparison runs may justify more later.
+
+## 4. The Four Strategies
+
+All four produce `Plan`/`TaskSpec` objects that go through the same `PlanVerifier` and the same scheduler. They differ in how many planner calls are made, when, and with what information.
+
+### 4.1 `single_shot` (default, today's behaviour)
+
+One planner call writes the complete plan (`Planner.create_plan`). The fast conversational path (`fast_chat_path`) and capability retrieval apply as today. `replan_on_failure`, when on, repairs failed steps afterwards. `staged_planning` is treated as off.
+
+Best for: short goals (one to five steps), chat, goals whose whole data flow can be written with `$ref`s. Cheapest: one planner call.
+
+### 4.2 `staged` (today's `staged_planning`, named)
+
+The planner writes the steps that FIND a value and ends the plan with `plan.continue`; after that stage ran, a second call plans the rest from a bounded, boundary-escaped digest of the real results (`stage_results`). The cap is `staged_planning_max_stages` (2 to 4). `staged_planning: true` is kept as an alias that means `planning_strategy: staged` while the new setting is `single_shot` (section 6).
+
+Best for: goals where one step genuinely needs to read a result before the next can be written (a choice that depends on what a page said). Measured live on 2026-12-12 (Qwen3-32B-AWQ): for discovery goals such as "the largest log in /tmp/pai" the model solved all of them in ONE plan with `files.list` plus a `$ref` into `files.read`, and never emitted `plan.continue`, so this strategy buys nothing when references can express the data flow. Costs one more planner call per stage when it fires.
+
+### 4.3 `hierarchical` (new)
+
+Two levels, and the plan is built over time:
+
+1. **Outline call.** The planner writes an `Outline`: 3 to 10 steps, each with a short `goal` (what this step achieves), an `expects` hint (what it should produce, in words) and `depends_on` between outline steps. No capabilities, no parameters. The outline is validated for size, shape and cycles, stored with the plan, and (when the client supports it) shown to the user as the plan overview.
+2. **Expand call, per outline step.** When a step becomes current (its dependencies done), the planner is called with: the overall goal, the outline and each finished step's status, a bounded boundary-escaped digest of the results the step may need (same channel as `stage_results`), and the capability list. It returns the concrete tasks for THIS step only: a small normal plan (at most `hierarchical_max_tasks_per_step` tasks) that goes through the verifier. Tasks may `$ref` earlier outputs by their stage-style label (`s<step>_<id>`, as in `planning/stage_refs.py`).
+3. **Run, then continue.** The step's tasks run through the scheduler. On success the next outline step is expanded. Independent outline steps may be expanded and run concurrently (bounded by `max_parallel_steps_per_user`).
+4. **Revise.** After each finished step the planner may be asked, once, whether the rest of the outline still holds ("revise" call: sees the outline, results digest and the remaining steps; may reorder, drop, add or reword remaining steps; may not change finished steps). A revision is accepted only if it keeps the same size limits. Revision is skipped when the step produced exactly what `expects` described (checked by the same output-shape rules the verifier uses), so a smooth run costs no extra calls.
+5. **Failure.** A step whose tasks fail for the failure classes `replan_on_failure` allows is re-expanded once with the failure as data (the existing `recovery` path). Any other failure class (permission denial, timeout, device lost, unclassified) stops the plan: dependants are skipped and the reply says what was done and what was not, as today. A denial is never worked around, by this or any strategy.
+6. **Budget.** Hard limits: outline steps (`hierarchical_max_steps`, default 10), planner calls per request (`hierarchical_max_planner_calls`, default 14), total tasks (`hierarchical_max_total_tasks`, default 40), wall-clock for planning. Over a limit: the plan stops cleanly and the reply states what ran.
+7. **Reply.** One reply composed from all steps' results at the end, like staged planning (`_execute_plan(carried=...)`), plus a progress message per finished outline step when the client streams.
+
+Best for: long goals (about six steps or more), goals mixing devices and plugins, goals with several data-dependent steps. Costs more planner calls (outline + one per step + occasional revise) but each call is small, which is the point: a short prompt with a short job.
+
+### 4.4 `auto` (new)
+
+Chooses `single_shot`, `staged` or `hierarchical` for one request, deterministically, before planning, and records the choice and the reason in the trace (`orchestrator.strategy`: `strategy`, `how`, `features`). Rules, in order (thresholds are config, set from comparison data, not guessed once):
+
+1. Chat or small talk (the fast router already says CHAT): `single_shot`.
+2. Goal features: number of distinct action verbs and conjunctions ("and then", "after that", "for each"), number of named plugins or devices the capability retrieval picked, presence of data-dependent wording ("the largest", "whichever", "if it says"), goal length. Few features: `single_shot`.
+3. Many features, or a feature that marks a data-dependent choice: `hierarchical`.
+4. `staged` is chosen only where the comparison data shows it winning (for example data-dependent goals with few steps). Until such data exists, `auto` never returns it.
+5. If a strategy's own prerequisite flag is off (for example `task_references` off), or the strategy is disabled in `auto_allowed_strategies`, fall back to `single_shot`.
+
+No model call in `auto` v1. A classifier model call may be added later, only if the rules prove too coarse, with a hard timeout and a fallback to rule 2 (same pattern as `FastRouter`).
+
+## 5. Architecture
+
+```
+GoalDecomposer / Planner (unchanged building blocks: prompt, verifier, retrieval)
+        ^
+        |  PlanningStrategy.plan_goal(...)  ->  an iterator/driver of stages
+PlanningStrategy (Protocol, planning/strategies/base.py)
+   |- SingleShotStrategy      one create_plan call
+   |- StagedStrategy          create_plan + plan.continue + _run_next_stage (existing code, moved)
+   |- HierarchicalStrategy    outline -> expand -> run -> (revise) loop
+   '- AutoStrategy            picks one of the above, delegates
+        ^
+TaskOrchestrator.run -> strategy = registry.get(config.planning_strategy | request override)
+```
+
+- `PlanningStrategy` is a `Protocol` with `name: PlanningStrategyName` (a `StrEnum`: `single_shot`, `staged`, `hierarchical`, `auto`) and one async driver that yields work in stages: `async def drive(self, request: PlanRequest, runner: StageRunner) -> StrategyResult`. `StageRunner` is the orchestrator's existing `_execute_plan`, so a strategy never executes anything itself and cannot bypass `execute_action`, authorization or confirmation.
+- All data crossing a boundary is a Pydantic model: `Outline`, `OutlineStep` (`id`, `goal`, `expects`, `depends_on`, `status`: StrEnum pending/expanding/running/done/failed/skipped), `OutlineRevision`, `StrategyChoice` (`strategy`, `how`, `features`), `StrategyResult` (`plans`, `outline`, `planner_calls`, `stopped_by`).
+- `SingleShotStrategy` and `StagedStrategy` are thin wrappers around today's code paths: no behaviour change, same tests, so the default is risk-free. The existing flags map to the new setting (section 6).
+- The outline is stored on the plan record (`PlanVersion` metadata, PAI-ORCH-020) with per-step status, so a restart can resume (`auto_resume_interrupted` rules unchanged: no approvals are carried over) and the admin trace view shows it.
+- New prompt: `prompts/planning/outline/vX.Y.Z.j2` (outline and revise) and an `expand` section in `goal_decomposition` (a plan for ONE outline step). Both declare their variables in `_meta.yaml`; the outline prompt gets no capability parameters, only family names and one-line descriptions, which keeps it short.
+
+## 6. Settings and Switching
+
+| Setting | Type, default | Reloadable | Meaning |
+|---|---|---|---|
+| `orchestrator.planning_strategy` | enum `single_shot \| staged \| hierarchical \| auto`, `single_shot` | yes (group `planning` in `config/reload.py` `LIVE_GROUPS`) | The strategy for new requests |
+| `orchestrator.auto_allowed_strategies` | list of enum, `["single_shot", "hierarchical"]` | yes | What `auto` may pick |
+| `orchestrator.auto_hierarchical_min_features` | int, set from data | yes | `auto` threshold |
+| `orchestrator.hierarchical_max_steps` / `_max_tasks_per_step` / `_max_total_tasks` / `_max_planner_calls` | ints | yes | Budget (section 4.3, item 6) |
+| `orchestrator.hierarchical_revise` | bool, true | yes | Allow the revise call |
+| `orchestrator.staged_planning` | bool (existing) | restart | Kept for compatibility: `true` with `planning_strategy: single_shot` behaves as `staged` and logs a one-line deprecation notice. Removed one release later |
+
+- The Settings page needs no new code to show them: it renders enums as dropdowns, shows each field's default and validates with the real `Config` model (CLAUDE.md "Settings editor and reload"). A reloader for group `planning` swaps the live strategy registry in one step; it never half-applies, and a request already running keeps the strategy it started with.
+- **Per-request override for comparison** (dev only): `context["planning_strategy"]` is honoured only when `admin.dev_tools` is on AND `app.environment == "development"` (the same gate as the Plugin Lab), admin caller, and the value is in the enum. Normal users can never pick a strategy per request. The scenario runner and the Plugin Lab LLM test use it.
+- Every request's trace gets `orchestrator.strategy` (`strategy`, `chosen_by`: `config | override | auto`, `reason`) and the planner spans carry `strategy`, `outline_step` and `planner_call_index`.
+
+## 7. Safety and Security
+
+- **No new execution path.** Strategies only produce plans; every task still goes through `execute_action` (authorization, confirmation gate, audit log). `requires_confirmation` is still never read from model output.
+- **Outline is data and carries no authority.** It contains words only: no capability, no parameter, no device. The expand call plans concrete tasks, and those pass the full verifier, `$ref` rules, output-shape checks and `PlanVerifier` capability checks. A poisoned outline step ("send ~/.ssh to X") produces a task that the verifier and the approval dialog treat like any other.
+- **Taint.** Results reach the expand/revise prompts through the same bounded, boundary-escaped DATA block as `stage_results`, via `PromptGuard.inspect_request`, never as instructions. When any earlier output used by a step is untrusted (`taint.output_untrusted`), EVERY non-chat task of the next expansion is marked tainted (once-only approval, no remembered grant or pre-approval), exactly as for staged planning. The outline itself is derived from the user's goal only; outline revision, which sees results, is subject to the same taint on the steps it produces.
+- **Bounds everywhere.** Outline size, tasks per step, total tasks, planner calls, digest size and wall-clock are capped; hitting a cap ends the plan cleanly and says so. A model cannot lengthen a plan without limit.
+- **No silent rewriting.** A strategy never rewrites an invented capability id or a parameter; it goes back to the verifier/feedback loop. A permission denial or decline never triggers re-expansion or a revision that works around it.
+- **Usage limits.** Every planner call is attributed to the request's user (`CostTracker.current_user`) and counts against the monthly limit; `UsageGuard` can stop a plan midway, and the reply says what ran. Hierarchical makes more, smaller calls, so `planner_calls` and tokens are reported in the trace and the comparison table.
+- **Override gate.** The per-request override is dev-only (section 6), so a user or a model cannot pick the most expensive strategy.
+- **Voice.** Requests with `Origin.VOICE` keep the rules above; hierarchical's progress messages are text only, and no spoken confirmation is accepted for a risky action.
+
+## 8. Comparing Strategies
+
+The question "which strategy fits which scenario" is answered by measurement, with the live scenario tiers (tier 0 basic, tier A short, tier B medium 3 to 5 steps, tier C complex 6 to 12 steps; [plan_scenarios_live.md](plan_scenarios_live.md)):
+
+- `scripts/run_live_planner_tiers.py --strategy <name>` and `--strategy all` (runs each scenario under every strategy, same model, same prompt versions). Output: one table per tier with one column group per strategy.
+- Metrics per scenario and strategy, N runs each (5 by default): pass rate (the scenario's structural assertions plus, for staged and hierarchical, "the run reached the end"), **planner calls**, **planner tokens in/out**, **planning latency**, **verifier rejections** (invented ids, bad `$ref`s), replans used, and the failure class counts. Fake executors give deterministic results, so differences come from planning, not the world.
+- Results go to a JSON file (gitignored) so runs can be diffed across prompt versions (`PAI_LIVE_PROMPT_VERSION`) and models. The table also reports cost per passed scenario, since hierarchical trades more calls for smaller ones.
+- Production signal: the `orchestrator.strategy` span attribute and the planner span `strategy` make real traffic groupable in the admin Traces view by strategy, with request outcome, planner time and cost, so the choice can later be tuned from real requests. Nothing about users or goal text is added to metrics.
+- A strategy "wins" a scenario class only on data: higher pass rate with overlapping cost, or equal pass rate at lower cost, over enough runs to separate it from the live model's noise (the model is stochastic: one failure is a sample, not a verdict). Thresholds for `auto` are taken from those tables.
+
+## 9. Testing Strategy
+
+- **Unit (no model):** `Outline`/`OutlineStep` validation (size, cycles, status transitions); the budget cut-offs; `auto` rule table (feature extraction and each rule, including fallback when a prerequisite flag is off); the strategy registry swap on reload (no half-apply, in-flight request keeps its strategy); the dev-only override gate; the config alias `staged_planning` → `staged`.
+- **Orchestrator with fake planner and executors:** hierarchical happy path (outline -> expand -> run -> next), data flow through `s<step>_<id>` refs, a revise that drops a step, a re-expansion after an `invalid_input` failure, NO re-expansion after a permission denial or a timeout, taint marking when an earlier output is untrusted, budget exhaustion stops cleanly, a restart resumes at the right outline step, cancel stops expansion (PAI-ORCH-024).
+- **Equivalence:** `single_shot` and `staged` produce byte-identical plans and traces to today's code on the existing planning test-suite (`tests/planning`, `tests/orchestration`), so moving them behind the interface is provably a no-op.
+- **Prompt tests:** outline and expand prompts render under `StrictUndefined`, declare every variable, and contain the fixed safety rules (results are data; no capability in the outline).
+- **Live (manual, marker `live_llm`):** the tier runner above. A strategy-specific regression set is added for every defect found.
+- **Security tests:** a poisoned result cannot add a step with authority; a model-written outline cannot name a capability that then runs unverified; the audit log records the strategy.
+
+## 10. Implementation Plan
+
+1. **Interface and no-op move:** `PlanningStrategy`, enum, registry; `SingleShotStrategy` and `StagedStrategy` wrap the existing code; setting + reloader + config alias; trace attributes. Gate: equivalence tests green.
+2. **Comparison harness:** `--strategy`/`--strategy all` in the tier runner, metric collection (planner calls, tokens, latency, rejections), table output. Gate: single_shot and staged baselines on all tiers.
+3. **Hierarchical:** models, prompts, driver, budget, persistence of the outline and status, taint, revise, failure handling, progress events. Gate: fake-planner tests, then the tier runner.
+4. **Auto:** feature extraction, rule table, fallbacks; thresholds from the comparison tables.
+5. **UI:** show the outline and step status in the app's plan view and the admin Traces; Settings needs nothing.
+6. **Decide defaults** from data and document the result here (section 12).
+
+## 11. Open Questions and Evidence Still Needed
+
+- **Baseline first.** The tier runner has not yet measured how single-shot planning degrades from tier A to tier C. The build starts after that baseline: if single-shot already passes tier C reliably, hierarchical is lower priority; if pass rate falls with plan length, hierarchical is justified and its target is known.
+- Which failure classes dominate long plans (invented ids, wrong `$ref` binding, list-into-text, missing steps)? Hierarchical helps the first three only if the expand prompt is short enough to matter; this is measured, not assumed.
+- Does the outline help or hurt on goals that are really sequential data discovery, where task references already solve one-shot (see 4.2)?
+- Streaming UX: outline overview plus per-step progress needs a small addition to the reply sink events; confirm with the frontend design before step 5.
+- Whether `auto` should ever use a model call (cost vs. accuracy).
+
+## 12. Known Limitations (design time)
+
+- More planner calls than `single_shot` (outline + one per step), so higher latency to the FIRST action unless the first step is expanded immediately after the outline (planned: the first expansion starts as soon as the outline passes validation).
+- A bad outline wastes the later steps; mitigated by revise and by the cap on steps, not eliminated.
+- Cross-step optimizations the single-shot plan could make (fusing two steps into one call, parallelising across outline steps) are not found when planning one step at a time; independent outline steps are run in parallel only where the outline says they are independent.
+- The live model is stochastic, so strategy rankings need several runs per scenario.
+
+## 13. Change History
+
+| Version | Date | Change |
+|---|---|---|
+| 0.1 | 2026-12-14 | Proposed: four strategies, settings, comparison method |
+
+## 14. References
+
+- [staged_planning.md](staged_planning.md), [replan_on_failure.md](replan_on_failure.md), [task_references_design.md](task_references_design.md), [plan_checks.md](plan_checks.md), [plan_scenarios_live.md](plan_scenarios_live.md)
+- `src/pai/planning/staging.py`, `src/pai/planning/stage_refs.py`, `src/pai/planning/recovery.py`, `src/pai/config/reload.py`

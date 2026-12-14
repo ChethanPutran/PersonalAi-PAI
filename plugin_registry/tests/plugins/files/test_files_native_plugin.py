@@ -1,61 +1,18 @@
-"""The native (C++) Files plugin for Linux desktops, loaded through the device agent's own ctypes adapter."""
+"""The native (C++) Files plugin for Linux desktops (newest version), through the C ABI v2 with typed parameters."""
 
 from __future__ import annotations
 
-import ctypes
 import json
 import os
 import shutil
-from ctypes import CFUNCTYPE, POINTER, Structure, c_char_p, c_int, c_size_t, c_void_p
 from pathlib import Path
 
 import pytest
+from native_kit import host_result, invoke, library
+from registry_kit import REGISTRY, latest_version
 
-DIR = Path(__file__).resolve().parents[3] / "plugins" / "files"
-LIB = DIR / "1.2.1" / "linux" / "artifact" / "libpai_files.so"
-pytestmark = pytest.mark.skipif(
-    not LIB.exists(), reason="libpai_files.so 1.2.1 is not built (plugin_registry/shared/build_linux.sh files@1.2.1)"
-)
-
-
-class _KV(Structure):
-    _fields_ = [("key", c_char_p), ("value", c_char_p)]
-
-
-class _KVList(Structure):
-    _fields_ = [("items", POINTER(_KV)), ("count", c_size_t)]
-
-
-class _Module(Structure):
-    _fields_ = [
-        ("abi_version", c_int),
-        ("name", CFUNCTYPE(c_char_p)),
-        ("capabilities", CFUNCTYPE(POINTER(c_char_p), POINTER(c_size_t))),
-        ("permissions", CFUNCTYPE(POINTER(c_char_p), POINTER(c_size_t))),
-        ("invoke", CFUNCTYPE(c_int, c_char_p, POINTER(_KVList), POINTER(_KVList), POINTER(c_void_p))),
-        ("request_permissions", c_void_p),
-        ("free_kv_list", CFUNCTYPE(None, POINTER(_KVList))),
-        ("free_string", CFUNCTYPE(None, c_void_p)),
-    ]
-
-
-class Native:
-    """The plugin through its C ABI (plugin_registry/interface/c/pai_plugin_abi.h): string parameters in, strings out."""
-
-    def __init__(self, lib: Path):
-        self.lib = ctypes.CDLL(str(lib))
-        self.lib.pai_plugin_module_create.restype = POINTER(_Module)
-        self.m = self.lib.pai_plugin_module_create().contents
-
-    def invoke(self, capability: str, params: dict) -> dict:
-        items = (_KV * max(1, len(params)))(*[_KV(k.encode(), v.encode()) for k, v in params.items()])
-        plist, out, err = _KVList(items, len(params)), _KVList(), c_void_p()
-        self.m.invoke(capability.encode(), ctypes.byref(plist), ctypes.byref(out), ctypes.byref(err))
-        result = {out.items[i].key.decode(): out.items[i].value.decode("utf-8", "replace") for i in range(out.count)}
-        self.m.free_kv_list(ctypes.byref(out))
-        if err:
-            self.m.free_string(err)
-        return result
+DIR = REGISTRY / "files"
+NEWEST = latest_version("files")
 
 
 def truthy(v):
@@ -63,14 +20,15 @@ def truthy(v):
 
 
 @pytest.fixture
-def box(tmp_path, monkeypatch):
+def box(tmp_path):
+    so = library("files", "libpai_files.so", "PAI_FILES_SO")
     root = tmp_path / "data"
     root.mkdir()
-    monkeypatch.setenv("PAI_FILES_ROOTS", str(root))
-    plugin = Native(LIB)
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "PAI_FILES_ROOTS": str(root)}
 
     def call(cap, **params):
-        return plugin.invoke(cap, {k: (str(v).lower() if isinstance(v, bool) else str(v)) for k, v in params.items()})
+        typed = {k: (str(v) if isinstance(v, Path) else v) for k, v in params.items()}
+        return host_result(invoke(so, cap, typed, env))
 
     call.root = root
     return call
@@ -87,14 +45,14 @@ def logfile(box, name, lines):
 
 
 def test_the_manifest_matches_what_the_library_offers():
-    m = json.loads((DIR / "1.2.1" / "linux" / "manifest.json").read_text())
+    m = json.loads((DIR / NEWEST / "linux" / "manifest.json").read_text())
     ids = {c["id"] for c in m["capabilities"]}
     assert (
-        m["version"] == "1.2.1"
+        m["version"] == NEWEST
         and {"files.grep", "files.du", "files.hash", "files.diff", "files.mkdir", "files.archive", "files.extract"}
         <= ids
     )
-    src = (DIR / "1.2.1" / "linux" / "src" / "files_plugin.cpp").read_text()
+    src = (DIR / NEWEST / "linux" / "src" / "files_plugin.cpp").read_text()
     for cid in ids:
         assert f'"{cid}"' in src, cid
 
@@ -160,7 +118,7 @@ def test_mkdir_hash_diff_du_and_stat_extras(box):
     assert (
         truthy(box("files.mkdir", path=str(d))["ok"]) and d.is_dir() and truthy(box("files.mkdir", path=str(d))["ok"])
     )
-    assert box("files.mkdir", path=str(box.root / "p" / "q"), parents="false")["error"] == "file_not_found"
+    assert box("files.mkdir", path=str(box.root / "p" / "q"), parents=False)["error"] == "file_not_found"
     a, b = logfile(box, "a.txt", ["one", "two", "three"]), logfile(box, "b.txt", ["one", "TWO", "three"])
     big = box.root / "big.bin"
     big.write_bytes(os.urandom(300000))
@@ -239,3 +197,34 @@ def test_grep_can_choose_the_biggest_or_newest_files_in_one_call(box):
     assert str(box("files.grep", path=p, pattern="ERROR", glob="*.log", max_files=1)["files_scanned"]) == "1"
     assert box("files.grep", path=p, pattern="ERROR", sort="colour")["error"] == "bad_parameter"
     assert box("files.grep", path=p, pattern="ERROR", max_files="many")["error"] == "bad_parameter"
+
+
+def test_a_binary_read_returns_a_blob_not_base64_and_text_is_unchanged(box, tmp_path):
+    so = library("files", "libpai_files.so", "PAI_FILES_SO")
+    data = bytes(range(256)) * 8
+    f = box.root / "pic.png"
+    f.write_bytes(data)
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "PAI_FILES_ROOTS": str(box.root)}
+    out = invoke(so, "files.read", {"path": str(f), "binary": True}, env, blob_dir=tmp_path / "blobs")
+    assert out["error"] is None and [b["name"] for b in out["blobs"]] == ["content"]
+    assert out["blobs"][0]["mime_type"] == "image/png" and out["blobs"][0]["size"] == len(data)
+    assert (tmp_path / "blobs" / "content.bin").read_bytes() == data
+    result = host_result(out)
+    assert result["encoding"] == "blob" and result["blob"]["sha256"] == out["blobs"][0]["sha256"] and "content" not in result
+    assert result["size"] == len(data) and "base64" not in json.dumps(result).lower()
+    # a text read of the same plugin carries no blob
+    (box.root / "t.txt").write_text("hi")
+    text = invoke(so, "files.read", {"path": str(box.root / "t.txt")}, env)
+    assert text["blobs"] == [] and text["result"]["content"] == "hi" and text["result"]["encoding"] == "raw"
+    # too big for a blob: refused with a code and a hint, nothing attached
+    (box.root / "big.bin").write_bytes(b"\x00" * (8 * 1024 * 1024 + 1))
+    big = invoke(so, "files.read", {"path": str(box.root / "big.bin"), "binary": True, "maxBytes": 10 * 1024 * 1024}, env)
+    assert big["error"] == "file_too_large" and big["blobs"] == [] and big["result"]["max_bytes"] == 8 * 1024 * 1024
+
+
+def test_every_capability_that_asks_first_says_why_and_declares_the_filesystem_permission():
+    m = json.loads((DIR / NEWEST / "linux" / "manifest.json").read_text())
+    for cap in m["capabilities"]:
+        assert "filesystem" in cap["permissions"], cap["id"]
+        if cap.get("requireConfirmation") is True:
+            assert cap.get("confirmationReason", "").strip(), f"{cap['id']} asks first without saying why"

@@ -1,4 +1,4 @@
-"""planning.goal_decomposition v1.3.10: the FOLDERS section (design PAI-PLG-015, 5.5), and nothing else changes."""
+"""planning.goal_decomposition v1.3.10 and later: the FOLDERS section (design PAI-PLG-015, 5.5), and nothing else changes."""
 
 from pai.config.models.prompts import PromptRegistryConfig
 from pai.prompts.registry import PromptRegistry
@@ -34,4 +34,4 @@ def test_the_folders_section_is_present_only_with_a_block_and_tells_the_model_to
 
 
 def test_without_a_block_the_prompt_is_the_previous_version_apart_from_nothing():
-    assert _get().render(**BASE) == _get("v1.3.9").render(**BASE)
+    assert _get("v1.3.10").render(**BASE) == _get("v1.3.9").render(**BASE)

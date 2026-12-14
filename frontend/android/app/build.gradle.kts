@@ -118,4 +118,9 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-analytics")
     implementation(project(":plugin-api"))
+
+    // JVM unit tests (./gradlew :app:testDebugUnitTest): native result handling (src/test/kotlin/.../NativeResultsTest.kt).
+    // The Android SDK's org.json is stubbed in unit tests, so the real library is added for them.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -1,8 +1,7 @@
 """Drive a built native plugin (``libpai_*.so``) the way the host does, for the registry tests.
 
-The host (the Flutter runner) reaches a plugin through the C ABI, which carries only strings; it turns ``ok`` into a
-real boolean (``frontend/lib/plugins/plugin_service.dart``) and passes every other value on as text. ``host_view``
-does the same, so a real result can be checked against the capability's ``outputSchema``.
+The plugin C ABI v2 returns typed JSON (real numbers, booleans, lists) plus blobs, exactly what the backend receives, so a
+real result is checked against the capability's ``outputSchema`` as it is: no text coercion.
 """
 
 from __future__ import annotations
@@ -12,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -38,53 +38,55 @@ def library(folder: str, filename: str, env_var: str, platform: str = "linux") -
     return so
 
 
-def invoke(so: Path, capability: str, params: dict[str, Any] | None = None, env: dict[str, str] | None = None) -> dict:
-    """One call in a fresh process: ``{"error": code | None, "result": {...}}`` (the result is the raw text map)."""
+def invoke(
+    so: Path,
+    capability: str,
+    params: dict[str, Any] | None = None,
+    env: dict[str, str] | None = None,
+    blob_dir: Path | None = None,
+) -> dict:
+    """One call in a fresh process: ``{"rc", "error": code | None, "result": {...typed...}, "blobs": [meta]}``.
+
+    Each returned blob's bytes are written to ``blob_dir`` (default: a fresh temporary folder) as ``<name>.bin`` and the
+    folder is reported as ``out["blob_dir"]``; ``host_result`` turns ``{"$blob": name}`` references into descriptors.
+    """
+    blob_dir = blob_dir or Path(tempfile.mkdtemp(prefix="pai_blobs_"))
+    cmd = [sys.executable, "-I", str(PAI_TEST), str(so), "--capability", capability, "--params", json.dumps(params or {})]
+    cmd += ["--blob-dir", str(blob_dir)]
     done = subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            str(PAI_TEST),
-            str(so),
-            "--capability",
-            capability,
-            "--params",
-            json.dumps(params or {}),
-        ],
-        capture_output=True,
-        text=True,
-        env=env if env is not None else os.environ.copy(),
-        timeout=60,
+        cmd, capture_output=True, text=True, env=env if env is not None else os.environ.copy(), timeout=60
     )
     assert done.stdout.strip(), done.stderr
     out = json.loads(done.stdout)
     out["result"] = out.get("result") or {}
+    out["blob_dir"] = str(blob_dir)
     return out
 
 
-def host_view(result: dict[str, Any]) -> dict[str, Any]:
-    """What the app hands on: ``ok`` as a boolean, everything else as the plugin's text."""
-    return {**result, "ok": str(result.get("ok")).lower() == "true"}
+def host_result(out: dict) -> dict:
+    """The result as the backend receives it: each ``{"$blob": name}`` becomes the descriptor the device stores
+    (``{"blob", "mime_type", "size", "sha256", "path"}``, the path being the ``<name>.bin`` file of this run)."""
+    meta = {b["name"]: b for b in out.get("blobs", [])}
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, dict):
+            if set(value) == {"$blob"}:
+                b = meta[value["$blob"]]
+                return {
+                    "blob": b["name"],
+                    "mime_type": b["mime_type"],
+                    "size": b["size"],
+                    "sha256": b["sha256"],
+                    "path": str(Path(out["blob_dir"]) / f"{b['name']}.bin"),
+                }
+            return {k: walk(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        return value
+
+    return walk(out["result"])
 
 
 def conforms(schema: dict[str, Any], result: dict[str, Any]) -> list[str]:
     """The ways ``result`` breaks ``schema`` (empty = it conforms)."""
     return [e.message for e in Draft202012Validator(schema).iter_errors(result)]
-
-
-def coerce_to_schema(schema: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
-    """Read each text value as the type the schema declares for it (``"3"`` as 3, ``"true"`` as True).
-
-    Only for older native schemas that declare logical types (integer, boolean, array) for values the C ABI delivers
-    as text; the schemas written for the text values themselves are checked with ``host_view`` alone.
-    """
-    out = dict(result)
-    for name, spec in (schema.get("properties") or {}).items():
-        value = out.get(name)
-        if not isinstance(value, str) or not isinstance(spec, dict) or spec.get("type") == "string":
-            continue
-        try:
-            out[name] = json.loads(value)
-        except ValueError:
-            pass  # left as text: the schema check then reports it
-    return out

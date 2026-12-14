@@ -9,6 +9,7 @@ add_executable(${BINARY_NAME}
   "agent/plugins/native_module_registry.cc"
   "agent/plugins/plugin_manager.cc"
   "agent/plugins/dynamic_loader.cc"
+  "agent/plugins/blob_store.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 
@@ -16,6 +17,8 @@ add_executable(${BINARY_NAME}
 target_include_directories(${BINARY_NAME} PRIVATE
   "${FLUTTER_MANAGED_DIR}/cpp_client_wrapper/include"
   "${CMAKE_SOURCE_DIR}/../../plugin_registry/interface/c"
+  # nlohmann/json (vendored once, MIT) for the typed JSON of plugin ABI v2
+  "${CMAKE_SOURCE_DIR}/../../plugin_registry/shared/third_party"
 )
 
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)

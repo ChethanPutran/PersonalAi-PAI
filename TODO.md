@@ -33,6 +33,15 @@ Not started. Items are grouped by area; nothing here is a known regression.
 
 
 
+## Native ABI v2: verification still missing (PAI-PLG-016)
+
+Code and desktop tests are done and merged; these parts have never run (no Android SDK/NDK build of the app, no camera on the dev host).
+
+- [ ] **Android parts of ABI v2.** Build and run the Android JNI loader, the Kotlin side and `NativeResultsTest.kt`: Gradle + NDK build of the app, then on a real device or emulator load a v2 plugin and check typed results and blobs (blob folder `cacheDir/blobs`, size/age limits). Only a desktop JVM harness with a stub `android/log.h` has been run.
+- [ ] **`flutter test` for the new Dart `abiVersion` field** (`PluginInfo`, manifest `platforms.<p>.abiVersion`, `kManifestSchemaMax` = 3). A Flutter SDK is installed at `/data2/chethan/tools/sdk/flutter` (3.50.3); the CI frontend job runs it, but run it locally once and read the result.
+- [ ] **`camera.stream` against a real camera.** Only the refusals, the no-device failure and the result shape are tested (no `/dev/video*` on the dev host). Check 1 to 4 JPEG frames come back as blobs, that it asks first, and that `interval_ms` and `duration_ms` limits hold.
+- [ ] Same for `computer_control` on a real desktop (only the mock portal was used) and the rebuilt desktop library (`notifications.*`, `audio.*`) on a real session.
+
 ## Plugin capabilities: what is still missing
 
 Done: `files_server` 1.1.2 and `files` 1.2.1 (Linux native) have `files.list` sort and filters, `files.read` tail/head/offset/length, `files.stat` extras, `files.grep|mkdir|hash|diff|du|archive|extract`; `system_server`, `git_server`, `docker_server` exist (see CLAUDE.md).

@@ -23,6 +23,12 @@ if TYPE_CHECKING:
     from pai.plugins.manifest_info import PluginInfo
 
 
+#: The one plugin C ABI the hosts load (design PAI-PLG-016), and the manifest schemaVersion from which a native
+#: plugin must declare it.
+NATIVE_ABI_VERSION = 2
+NATIVE_ABI_MANIFEST_SCHEMA = 3
+
+
 class PluginManifest(BaseModel):
     model_config = _STRICT
 
@@ -77,6 +83,11 @@ class PluginManifest(BaseModel):
                 raise ValueError("runtime.kind='device' must not include 'server' in deviceTypes")
         if not self.capabilities:
             raise ValueError(f"plugin {self.id!r} must declare at least one capability")
+        # A native library must say which C ABI it speaks; the hosts load only ABI 2 (code abi_unsupported otherwise).
+        if self.type == "native" and self.schemaVersion >= NATIVE_ABI_MANIFEST_SCHEMA:
+            for name, spec in self.platforms.items():
+                if spec.abiVersion != NATIVE_ABI_VERSION:
+                    raise ValueError(f"native plugin {self.id!r}: platforms.{name}.abiVersion must be {NATIVE_ABI_VERSION}")
 
         # duplicate capability ids
         ids = [c.id for c in self.capabilities]

@@ -33,62 +33,85 @@ namespace pai::agent
       return out;
     }
 
-    // Convert a single FlValue to its string representation for the
-    // string-keyed ABI. Returns (ok, value) — ok=false means "not
-    // representable, skip this entry."
-    std::pair<bool, std::string> StringifyFlValue(FlValue *v)
+    // FlValue -> JSON with the types kept (plugin C ABI v2: a number stays a number, a flag a flag, a list a list).
+    // Bytes have no JSON form (binary data comes from plugins as blobs, never from the app as a parameter): they are dropped.
+    Json FlToJson(FlValue *v)
     {
       if (v == nullptr)
-        return {false, {}};
+        return nullptr;
       switch (fl_value_get_type(v))
       {
+      case FL_VALUE_TYPE_NULL:
+        return nullptr;
+      case FL_VALUE_TYPE_BOOL:
+        return fl_value_get_bool(v);
+      case FL_VALUE_TYPE_INT:
+        return static_cast<int64_t>(fl_value_get_int(v));
+      case FL_VALUE_TYPE_FLOAT:
+        return fl_value_get_float(v);
       case FL_VALUE_TYPE_STRING:
       {
         const gchar *s = fl_value_get_string(v);
-        return {true, s ? std::string(s) : std::string()};
+        return std::string(s ? s : "");
       }
-      case FL_VALUE_TYPE_BOOL:
-        // Lowercase — matches the `== "true"` idiom used by plugins
-        // that have not yet adopted pai::plugin::detail::GetBool.
-        return {true, fl_value_get_bool(v) ? "true" : "false"};
-      case FL_VALUE_TYPE_INT:
-        return {true, std::to_string(fl_value_get_int(v))};
-      case FL_VALUE_TYPE_FLOAT:
+      case FL_VALUE_TYPE_LIST:
       {
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "%g", fl_value_get_float(v));
-        return {true, std::string(buf)};
+        Json out = Json::array();
+        const size_t n = fl_value_get_length(v);
+        for (size_t i = 0; i < n; ++i)
+          out.push_back(FlToJson(fl_value_get_list_value(v, i)));
+        return out;
       }
-      case FL_VALUE_TYPE_NULL:
-        // Preserve "not provided" semantics — do NOT convert to "".
-        // A missing `content` should remain missing, not become an
-        // explicit empty-string write.
-        return {false, {}};
+      case FL_VALUE_TYPE_MAP:
+      {
+        Json out = Json::object();
+        const size_t n = fl_value_get_length(v);
+        for (size_t i = 0; i < n; ++i)
+        {
+          FlValue *k = fl_value_get_map_key(v, i);
+          if (fl_value_get_type(k) == FL_VALUE_TYPE_STRING)
+            out[fl_value_get_string(k)] = FlToJson(fl_value_get_map_value(v, i));
+        }
+        return out;
+      }
       default:
-        // LIST, MAP, BYTES — not representable at the string ABI.
-        // Plugins that need them will need a separate encoding
-        // (base64 / JSON) which is a future ABI change.
-        return {false, {}};
+        return nullptr;
       }
     }
 
-    std::map<std::string, std::string> GetStrMap(FlValue *v)
+    // JSON -> FlValue with the types kept (the app reads real bools, ints, doubles, lists and maps).
+    FlValue *JsonToFl(const Json &j)
     {
-      std::map<std::string, std::string> out;
-      if (v == nullptr || fl_value_get_type(v) != FL_VALUE_TYPE_MAP)
-        return out;
-      const size_t n = fl_value_get_length(v);
-      for (size_t i = 0; i < n; ++i)
+      if (j.is_null())
+        return fl_value_new_null();
+      if (j.is_boolean())
+        return fl_value_new_bool(j.get<bool>());
+      if (j.is_number_integer())
+        return fl_value_new_int(j.get<int64_t>());
+      if (j.is_number_float())
+        return fl_value_new_float(j.get<double>());
+      if (j.is_string())
+        return fl_value_new_string(j.get<std::string>().c_str());
+      if (j.is_array())
       {
-        FlValue *k = fl_value_get_map_key(v, i);
-        FlValue *val = fl_value_get_map_value(v, i);
-        if (fl_value_get_type(k) != FL_VALUE_TYPE_STRING)
-          continue;
-        auto [ok, s] = StringifyFlValue(val);
-        if (ok)
-          out[fl_value_get_string(k)] = std::move(s);
+        FlValue *list = fl_value_new_list();
+        for (const auto &e : j)
+          fl_value_append_take(list, JsonToFl(e));
+        return list;
       }
-      return out;
+      FlValue *map = fl_value_new_map();
+      for (auto it = j.begin(); it != j.end(); ++it)
+        fl_value_set_string_take(map, it.key().c_str(), JsonToFl(it.value()));
+      return map;
+    }
+
+    void ReplyJson(FlMethodCall *call, const Json &j)
+    {
+      FlValue *v = JsonToFl(j);
+      g_autoptr(FlMethodResponse) resp =
+          FL_METHOD_RESPONSE(fl_method_success_response_new(v));
+      fl_method_call_respond(call, resp, nullptr);
+      fl_value_unref(v);
     }
 
     FlValue *ToFlMap(const std::map<std::string, std::string> &m)
@@ -226,14 +249,26 @@ namespace pai::agent
         std::shared_ptr<PluginModule> mod;
         try
         {
-          mod = DynamicLoader::Load(path);
+          mod = DynamicLoader::Load(path, &self->blobs);
         }
         catch (const std::exception &e)
         {
+          // "abi_unsupported: <plain message>" (a library built for another plugin ABI) keeps its own code.
+          const std::string what = e.what();
+          const std::string abi = "abi_unsupported: ";
+          if (what.rfind(abi, 0) == 0)
+          {
+            ReplyMap(call, {
+                               {"ok", "false"},
+                               {"error", "abi_unsupported"},
+                               {"message", what.substr(abi.size())},
+                           });
+            return;
+          }
           ReplyMap(call, {
                              {"ok", "false"},
                              {"error", "load_failed"},
-                             {"message", e.what()},
+                             {"message", what},
                          });
           return;
         }
@@ -327,14 +362,16 @@ namespace pai::agent
       if (std::strcmp(method, "invoke") == 0)
       {
         std::string module, capability;
-        std::map<std::string, std::string> params;
+        Json params = Json::object();
         if (args && fl_value_get_type(args) == FL_VALUE_TYPE_MAP)
         {
           module = GetStr(fl_value_lookup_string(args, "nativeModule"));
           capability = GetStr(fl_value_lookup_string(args, "capability"));
-          params = GetStrMap(fl_value_lookup_string(args, "parameters"));
+          Json p = FlToJson(fl_value_lookup_string(args, "parameters"));
+          if (p.is_object())
+            params = std::move(p);
         }
-        ReplyMap(call, self->manager.Invoke(module, capability, params));
+        ReplyJson(call, self->manager.Invoke(module, capability, params));
         return;
       }
 
@@ -430,7 +467,16 @@ namespace pai::agent
 
   } // namespace
 
-  PluginChannel::PluginChannel(FlBinaryMessenger *messenger)
+  namespace
+  {
+    // <user data dir>/<application id>/blobs, e.g. ~/.local/share/com.example.pai_mobile/blobs
+    std::string DefaultBlobRoot()
+    {
+      return std::string(g_get_user_data_dir()) + "/" + APPLICATION_ID + "/blobs";
+    }
+  } // namespace
+
+  PluginChannel::PluginChannel(FlBinaryMessenger *messenger) : blobs(DefaultBlobRoot())
   {
     g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
     channel_ = fl_method_channel_new(

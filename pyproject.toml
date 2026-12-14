@@ -25,7 +25,7 @@ dependencies = [
     # Database and storage
     "aiosqlite>=0.22.1",
     "asyncpg>=0.29",              # PostgreSQL: the main database (config.yaml default)
-    "chromadb==1.5.9",
+    "chromadb==0.5.5",
     "neo4j==6.4.1",
     "torch>=2.2",                 # pulled by sentence-transformers; named so [tool.uv.sources] can pin the CPU build
     "sqlalchemy[asyncio]==2.1.9",
@@ -136,7 +136,7 @@ pai-migrate-sqlite-to-postgres = "pai.storage.sqlite_to_postgres:main"
 runtime = "1.0.0"
 
 manifest_schema_min = 1
-manifest_schema_max = 2
+manifest_schema_max = 3
 
 min_supported_app = "1.0.0"
 app = "1.0.1"
