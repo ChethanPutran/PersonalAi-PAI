@@ -32,7 +32,7 @@ Implemented. Manifests Verified (`pai-validate-manifests`, schema parity, permis
 
 ## 5. Known limitations
 
-- Observation results (UI tree and optional base64 screenshot) are not declared `sensitiveResult` in the manifests and `computer.observe` is not in the built-in masking defaults of `observability/sensitive.py` (`computer.type` `text` is). Whether traces store the observation needs verification.
+- Observation results (UI tree and optional screenshot: base64 on Android, a blob descriptor on Linux 1.0.4 and later) are not declared `sensitiveResult` in the manifests and `computer.observe` is not in the built-in masking defaults of `observability/sensitive.py` (`computer.type` `text` is). Whether traces store the observation needs verification.
 - The contract cites a spec at `.idea/components/computer_control.md`; that file exists in the working tree but `.idea/*` is gitignored, so the spec is not part of the repository and is not a stable reference.
 - All three versions share one binary (`libpai_computer_control.so` and `plugin.dex` have identical sha256 across 1.0.0 to 1.0.2), so the patch bumps carry no code change visible in the artifacts.
 - `computer.apps.launch` declares no permission; on Android the manifest relies on inference.

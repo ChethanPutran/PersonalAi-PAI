@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.10
+current: v1.3.11
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -193,3 +193,11 @@ versions:
       (downloads, documents, root, ...) or a real path in the listed folders, never an invented absolute path and
       never "/" for the root folder. The system resolves the word on the device that runs the step. Without a
       folders_block the prompt renders exactly as v1.3.9.
+  v1.3.11:
+    created_at: "2026-12-14"
+    notes: >
+      Fixes planner defects recorded by the tier-A live scenarios (ISS-0298): never ask for what a capability can read
+      (location, time) or for permission to use one; use calc.eval / time.now / usage.get / files.* instead of a
+      shell, a guess or document.*; no $ref inside a chat.reply answer; a list result cannot fill a text parameter;
+      text the model must author is written in the saving step; a transfer of a file a listing must find uses
+      plan.continue (or asks).

@@ -43,7 +43,10 @@ def maps_plugin_info() -> PluginInfo:
 
 
 _POINT = {
-    "description": 'Either {"lat": number, "lng": number} or an address / place name as text.',
+    "description": (
+        'Either {"lat": number, "lng": number} or an address / place name as text. A whole location.get result '
+        "(it carries latitude and longitude) or one place of a search result works too."
+    ),
     "anyOf": [
         {
             "type": "object",

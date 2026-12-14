@@ -40,6 +40,7 @@ Authorization lives in security; this module calls it.
 | [execution_engine/large_value_spilling.md](execution_engine/large_value_spilling.md) | Values over 64 KiB go to the `ArtifactStore` | Proposed | Not Started |
 | [dag_planner/plan_checks.md](dag_planner/plan_checks.md) | Deterministic checks on the model's plan (devices, notify limit, redundant listing, file parameters) and the single targeted retry | Approved (as built) | Implemented |
 | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) | Plan, run, then plan the rest from the real results (`plan.continue`), tainted when untrusted | Approved | Implemented, off by default |
+| [dag_planner/planning_strategies.md](dag_planner/planning_strategies.md) | Selectable planning strategies (`single_shot`, `staged`, `hierarchical`, `auto`) switchable from Settings and comparable on the live tiers | Proposed | Not Started |
 | [dag_planner/replan_on_failure.md](dag_planner/replan_on_failure.md) | Replace the failed part of a plan, keep what worked (`replan_on_failure`) | Approved | Implemented, off by default |
 | [dag_planner/cancel_request.md](dag_planner/cancel_request.md) | Cancel a whole running request: pending never start, running stop, nothing further is planned | Approved | Implemented |
 | [dag_planner/resource_locking.md](dag_planner/resource_locking.md) | Order parallel steps that touch the same file (resource keys from the manifest, implicit edges) | Approved | Implemented (flag off) |

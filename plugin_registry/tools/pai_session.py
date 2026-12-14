@@ -7,7 +7,10 @@ stdin line, {"capability": "...", "params": {...}}, loads the library once, writ
 per call: {"error": ..., "result": {...}}. A line {"env": {"NAME": "value"|null}} changes the process
 environment between calls. Exits at EOF.
 
-    printf '%s\n' '{"capability":"input.status"}' | pai_session.py path/to/libpai_input.so
+    printf '%s\n' '{"capability":"input.status"}' | pai_session.py path/to/libpai_input.so [blob_dir]
+
+Each answer also lists the call's blobs ("blobs": [{name, mime_type, size, sha256}]); with a blob_dir the bytes are written
+there as <name>.bin (a later call's blob of the same name replaces it).
 """
 import json
 import os
@@ -19,10 +22,11 @@ from pai_test import invoke, load_plugin  # noqa: E402
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
         return 2
     lib, module = load_plugin(Path(sys.argv[1]))
+    blob_dir = Path(sys.argv[2]) if len(sys.argv) == 3 else None
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -34,10 +38,10 @@ def main() -> int:
                     os.environ.pop(name, None)
                 else:
                     os.environ[name] = str(value)
-            print(json.dumps({"error": None, "result": {"ok": "true"}}), flush=True)
+            print(json.dumps({"error": None, "result": {"ok": True}, "blobs": []}), flush=True)
             continue
-        out = invoke(lib, module, call["capability"], call.get("params") or {})
-        print(json.dumps({"error": out.get("error"), "result": out.get("result") or {}}), flush=True)
+        out = invoke(lib, module, call["capability"], call.get("params") or {}, blob_dir)
+        print(json.dumps({"error": out.get("error"), "result": out.get("result") or {}, "blobs": out["blobs"]}), flush=True)
     return 0
 
 

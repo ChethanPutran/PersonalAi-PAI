@@ -8,13 +8,12 @@ events the plugin would have sent.
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
 import pytest
 from jsonschema import Draft202012Validator
-from native_kit import conforms, host_view, library
+from native_kit import conforms, host_result, library
 from registry_kit import REGISTRY, latest_manifest
 
 sys.path.insert(0, str(REGISTRY.parent / "shared" / "testing"))
@@ -44,7 +43,7 @@ class Rig:
 
     def call(self, cap: str, **params: object) -> dict:
         out = self.plugin.call(cap, params)
-        return {**host_view(out["result"]), "_error": out["error"]}
+        return {**host_result(out), "_error": out["error"]}
 
     def close(self) -> None:
         self.plugin.close()
@@ -67,7 +66,7 @@ def rig(tmp_path):
 
 
 def fits(cap: str, result: dict) -> dict:
-    """The real result must fit the declared schema as it is (text values, ok a boolean)."""
+    """The real result must fit the declared schema as it is (real booleans, integers, a list of screens)."""
     shown = {k: v for k, v in result.items() if k != "_error"}
     assert not conforms(SCHEMAS[cap], shown), (cap, shown, conforms(SCHEMAS[cap], shown))
     return result
@@ -83,24 +82,24 @@ def test_the_manifest_declares_a_schema_for_exactly_the_capabilities_tested_here
 def test_every_capability_succeeds_and_its_result_fits_its_output_schema(rig) -> None:
     r = rig(MOCK_STREAMS="0,0,1920,1080;1920,0,1366,768")
     idle = fits("input.status", r.call("input.status"))
-    assert idle["active"] == "false"
+    assert idle["active"] is False
     start = fits("input.start", r.call("input.start"))
-    assert start["active"] == "true" and start["already_active"] == "false" and start["keyboard"] == "true"
-    assert json.loads(start["screens"])[0] == {"x": 0, "y": 0, "w": 1920, "h": 1080}
-    assert start["desktop"] == "0,0,3286,1080" and "several monitors" in start["hint"]
-    assert fits("input.start", r.call("input.start"))["already_active"] == "true"
-    assert fits("input.status", r.call("input.status"))["pointer"] == "true"
-    assert fits("keyboard.type", r.call("keyboard.type", text="Hi!", delayMs=0))["typed"] == "3"
+    assert start["active"] is True and start["already_active"] is False and start["keyboard"] is True
+    assert start["screens"][0] == {"x": 0, "y": 0, "w": 1920, "h": 1080}
+    assert start["desktop"] == {"x": 0, "y": 0, "w": 3286, "h": 1080} and "several monitors" in start["hint"]
+    assert fits("input.start", r.call("input.start"))["already_active"] is True
+    assert fits("input.status", r.call("input.status"))["pointer"] is True
+    assert fits("keyboard.type", r.call("keyboard.type", text="Hi!", delayMs=0))["typed"] == 3
     key = fits("keyboard.key", r.call("keyboard.key", keys="ctrl+shift+t", count=2))
-    assert key["keys"] == "ctrl+shift+t" and key["count"] == "2"
+    assert key["keys"] == "ctrl+shift+t" and key["count"] == 2
     move = fits("mouse.move", r.call("mouse.move", x=10, y=20))
-    assert (move["screen_x"], move["screen_y"]) == ("10", "20")
+    assert (move["screen_x"], move["screen_y"]) == (10, 20)
     click = fits("mouse.click", r.call("mouse.click", x=5, y=5, button="right", count=2))
-    assert click["button"] == "right" and click["count"] == "2" and click["moved"] == "true"
-    assert fits("mouse.click", r.call("mouse.click"))["moved"] == "false"
+    assert click["button"] == "right" and click["count"] == 2 and click["moved"] is True
+    assert fits("mouse.click", r.call("mouse.click"))["moved"] is False
     scroll = fits("mouse.scroll", r.call("mouse.scroll", dy=3))
-    assert scroll["dy"] == "3" and scroll["dx"] == "0"
-    assert fits("input.stop", r.call("input.stop"))["active"] == "false"
+    assert scroll["dy"] == 3 and scroll["dx"] == 0
+    assert fits("input.stop", r.call("input.stop"))["active"] is False
 
 
 def test_every_input_action_is_refused_with_a_code_until_input_start_succeeded(rig) -> None:
@@ -146,4 +145,4 @@ def test_a_user_who_declines_makes_input_start_fail_in_the_declared_shape(rig) -
     out = r.call("input.start")
     assert out["ok"] is False and out["_error"] == "input_denied" and "declined" in out["hint"]
     fits("input.start", out)
-    assert fits("input.status", r.call("input.status"))["active"] == "false"
+    assert fits("input.status", r.call("input.status"))["active"] is False

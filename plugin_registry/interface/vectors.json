@@ -1,19 +1,296 @@
 {
-  "interface_version": 1,
-  "describe": {"name": "contract", "capabilities": ["contract.echo", "contract.fail"], "permissions": []},
-  "cases": [
-    {"name": "echo ok", "capability": "contract.echo", "params": {"text": "hi"},
-     "expect": {"ok": true, "text": "hi", "length": 2}},
-    {"name": "echo unicode", "capability": "contract.echo", "params": {"text": "héllo ✓"},
-     "expect": {"ok": true, "text": "héllo ✓", "length": 7}},
-    {"name": "wrong type", "typed": true, "capability": "contract.echo", "params": {"text": 5},
-     "expect": {"ok": false, "error": "bad_parameter"}},
-    {"name": "missing param", "capability": "contract.echo", "params": {},
-     "expect": {"ok": false, "error": "bad_parameter"}},
-    {"name": "declared failure", "capability": "contract.fail", "params": {},
-     "expect": {"ok": false, "error": "device_error"}},
-    {"name": "unknown capability", "capability": "contract.nope", "params": {},
-     "expect": {"ok": false, "error": "unknown_capability"}}
+ "interface_version": 2,
+ "describe": {
+  "name": "contract",
+  "capabilities": [
+   "contract.echo",
+   "contract.fail",
+   "contract.typed",
+   "contract.sum",
+   "contract.blob"
   ],
-  "permissions": {"request": ["camera"], "expect": {"ok": true, "granted": ["camera"]}}
+  "permissions": []
+ },
+ "cases": [
+  {
+   "name": "echo ok",
+   "capability": "contract.echo",
+   "params": {
+    "text": "hi"
+   },
+   "expect": {
+    "ok": true,
+    "text": "hi",
+    "length": 2
+   }
+  },
+  {
+   "name": "echo unicode",
+   "capability": "contract.echo",
+   "params": {
+    "text": "héllo ✓"
+   },
+   "expect": {
+    "ok": true,
+    "text": "héllo ✓",
+    "length": 7
+   }
+  },
+  {
+   "name": "wrong type",
+   "capability": "contract.echo",
+   "params": {
+    "text": 5
+   },
+   "expect": {
+    "ok": false,
+    "error": "bad_parameter"
+   }
+  },
+  {
+   "name": "null where a string is needed",
+   "capability": "contract.echo",
+   "params": {
+    "text": null
+   },
+   "expect": {
+    "ok": false,
+    "error": "bad_parameter"
+   }
+  },
+  {
+   "name": "missing param",
+   "capability": "contract.echo",
+   "params": {},
+   "expect": {
+    "ok": false,
+    "error": "bad_parameter"
+   }
+  },
+  {
+   "name": "declared failure",
+   "capability": "contract.fail",
+   "params": {},
+   "expect": {
+    "ok": false,
+    "error": "device_error"
+   }
+  },
+  {
+   "name": "unknown capability",
+   "capability": "contract.nope",
+   "params": {},
+   "expect": {
+    "ok": false,
+    "error": "unknown_capability"
+   }
+  },
+  {
+   "name": "typed values survive both ways",
+   "capability": "contract.typed",
+   "params": {
+    "value": {
+     "n": 3,
+     "f": 1.5,
+     "yes": true,
+     "no": false,
+     "nothing": null,
+     "list": [
+      1,
+      "a",
+      null,
+      [
+       2
+      ]
+     ],
+     "nested": {
+      "a": {
+       "b": [
+        {
+         "c": 0
+        }
+       ]
+      }
+     },
+     "text": "ü"
+    }
+   },
+   "expect": {
+    "ok": true,
+    "value": {
+     "n": 3,
+     "f": 1.5,
+     "yes": true,
+     "no": false,
+     "nothing": null,
+     "list": [
+      1,
+      "a",
+      null,
+      [
+       2
+      ]
+     ],
+     "nested": {
+      "a": {
+       "b": [
+        {
+         "c": 0
+        }
+       ]
+      }
+     },
+     "text": "ü"
+    }
+   }
+  },
+  {
+   "name": "a bare null value",
+   "capability": "contract.typed",
+   "params": {
+    "value": null
+   },
+   "expect": {
+    "ok": true,
+    "value": null
+   }
+  },
+  {
+   "name": "integers stay integers",
+   "capability": "contract.sum",
+   "params": {
+    "a": 2,
+    "b": 3
+   },
+   "expect": {
+    "ok": true,
+    "sum": 5,
+    "big": 9007199254740993
+   }
+  },
+  {
+   "name": "a number is not a string",
+   "capability": "contract.sum",
+   "params": {
+    "a": "2",
+    "b": 3
+   },
+   "expect": {
+    "ok": false,
+    "error": "bad_parameter"
+   }
+  },
+  {
+   "name": "a blob is named in the result",
+   "scope": "native",
+   "capability": "contract.blob",
+   "params": {
+    "text": "hello"
+   },
+   "expect": {
+    "ok": true,
+    "data": {
+     "$blob": "payload"
+    }
+   },
+   "blobs": [
+    {
+     "name": "payload",
+     "mime_type": "text/plain",
+     "text": "hello"
+    }
+   ]
+  },
+  {
+   "name": "binary bytes are not text",
+   "scope": "native",
+   "capability": "contract.blob",
+   "params": {
+    "bytes": [
+     0,
+     255,
+     10,
+     128
+    ]
+   },
+   "expect": {
+    "ok": true,
+    "data": {
+     "$blob": "payload"
+    }
+   },
+   "blobs": [
+    {
+     "name": "payload",
+     "mime_type": "application/octet-stream",
+     "bytes": [
+      0,
+      255,
+      10,
+      128
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a blob over the cap is refused",
+   "scope": "native",
+   "capability": "contract.blob",
+   "params": {
+    "size": 9000000
+   },
+   "expect": {
+    "ok": false,
+    "error": "blob_too_large"
+   },
+   "blobs": []
+  },
+  {
+   "name": "a reference to a missing blob is a plugin error",
+   "scope": "native",
+   "capability": "contract.blob",
+   "params": {
+    "dangling": true
+   },
+   "expect": {
+    "ok": false,
+    "error": "device_error"
+   },
+   "blobs": []
+  },
+  {
+   "name": "a failure carries no blobs",
+   "scope": "native",
+   "capability": "contract.blob",
+   "params": {
+    "fail": true
+   },
+   "expect": {
+    "ok": false,
+    "error": "device_error"
+   },
+   "blobs": []
+  },
+  {
+   "name": "invalid utf-8 in a result is replaced, not fatal",
+   "scope": "native",
+   "capability": "contract.blob",
+   "params": {
+    "badtext": true
+   },
+   "expect": {
+    "ok": true,
+    "text": "a�b"
+   },
+   "blobs": []
+  }
+ ],
+ "permissions": {
+  "request": [
+   "camera"
+  ],
+  "expect": {
+   "ok": true
+  }
+ }
 }

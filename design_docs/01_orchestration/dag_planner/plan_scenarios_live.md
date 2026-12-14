@@ -8,7 +8,7 @@
 | Title | 32 goals planned against a fake server + laptop + phone fleet with a real model |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
-| Implementation status | Implemented; 32 scenarios, 7 recorded as known planner defects (xfail); run on Qwen3-32B-AWQ 2026-12-14 |
+| Implementation status | Implemented; 32 scenarios, 2 still recorded as known planner defects (xfail) after prompt v1.3.11; run on Qwen3-32B-AWQ 2026-12-14 |
 | Created / Updated | 2026-12-14 / 2026-12-14 |
 | Version | 1.0 |
 | Related | [replan_on_failure.md](replan_on_failure.md), [staged_planning.md](staged_planning.md), [../../02_plugin_system/file_path_resolution.md](../../02_plugin_system/file_path_resolution.md) |
@@ -28,4 +28,18 @@ The live tests covered single features. Nothing checked whole goals across devic
 
 ## 4. Known Limitations
 
-Planner defects seen: asks instead of planning the watch (`watch_and_schedule`); `/results` array `$ref`ed into a string parameter (`research_then_act`, `search_papers`); no `location.get` use; asks about location before `maps.search_places`; arithmetic and dates answered inline instead of `calc.eval` / `time.now`; `usage.get` missed; a `$ref` into `transfer.send`, which forbids it (flaky). See ISS-0298.
+Planner defects found by the first run (ISS-0298) and what was done, 3 samples per scenario on prompt v1.3.10 (before) and v1.3.11 plus code fixes (after; samples lost to a model-server error are not counted):
+
+| Scenario | Cause | Fix | Before | After |
+|---|---|---|---|---|
+| `arithmetic_and_dates` | prompt + description: shell `bc` instead of `calc.eval` | prompt "pick the capability made for the job"; `calc.eval` description | 0/3 | 3/3 |
+| `how_much_have_i_used` | description: `usage.get` did not say budget/spend | prompt + `usage.get` description | 0/3 | 3/3 |
+| `watch_and_schedule` | scenario expectation wrong: `watch.create` takes the device as a PARAMETER | check reads `parameters.device` | 0/3 | 2/3 to 3/3 |
+| `send_latest_download` | design limit: `transfer.send` cannot take a listing entry; scenario ran without staged planning | scenario planned with `staged_planning` on (`Scenario.staged`); prompt example ending with `plan.continue` | 0/3 | 3/3 |
+| `cross_device_pipeline` | scenario expectation too narrow (`files.grep` is the taught way); notification pinned to the server | accept `files.grep`; prompt: a notification for the user takes no `device` | 1/3 | 2/3 |
+| `where_am_i_to_hospital` | prompt (asked where the user is); code (`destination` of `maps.*` treated as a file path); `{lat,lng}` rebuilt from fields | prompt; `artifacts.is_path_like_param`; pass the whole `location.get` result | 0/3 | 3/3 clean samples |
+| `search_papers` | `/results` list into a text parameter | prompt (a list cannot fill text; reference one item or let the reply list) | 1/3 | 2/3 |
+| `coffee_shops_note` | prompt (asked permission); list result into the note body | prompt; still open for the list | 0/3 | 1/3 to 3/3, unstable |
+| `research_then_act` | code: an authored checklist counted as made-up content; model uses `document.read` / mid-plan `chat.reply` | `_AUTHORED_DOCUMENT_WORDING` in `_ungrounded_content`; prompt | 0/3 | 1/3 to 2/3, unstable |
+
+Still open: a LIST result cannot fill a text parameter (design: "nothing is converted"); a decision whether to render lists as text for note bodies is needed. `Qwen3-32B-AWQ` also invents capability ids (`maps.find`) on long plans; the planner re-plans with feedback.

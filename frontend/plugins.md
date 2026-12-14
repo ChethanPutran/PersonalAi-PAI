@@ -525,6 +525,11 @@ agent/
 
 ## 10. The C ABI
 
+> **Superseded (2026-12-14).** The string key/value ABI v1 described in this section (`pai_kv_t`, `PAI_PLUGIN_ABI_VERSION 1`)
+> is no longer loaded by any host. The current contract is **ABI v2** (typed JSON in and out, binary blobs beside the JSON,
+> exported `pai_plugin_abi_version`): see `plugin_registry/interface/CONTRACT.md`, `plugin_registry/interface/c/pai_plugin_abi.h`
+> and `design_docs/02_plugin_system/native_abi_v2.md` (PAI-PLG-016). The text below is kept as history of the vtable idea only.
+
 Every plugin exports a **single vtable of function pointers**. This is what makes the system language-neutral.
 
 ### 10.1 Header

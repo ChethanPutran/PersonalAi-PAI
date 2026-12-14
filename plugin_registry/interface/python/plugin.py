@@ -2,7 +2,7 @@
 from abc import ABC, abstractmethod
 from typing import Any
 
-INTERFACE_VERSION = 1
+INTERFACE_VERSION = 2
 
 
 def ok(**fields: Any) -> dict:

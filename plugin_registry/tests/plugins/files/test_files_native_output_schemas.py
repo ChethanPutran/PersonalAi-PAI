@@ -12,12 +12,9 @@ import os
 from pathlib import Path
 
 import pytest
-from native_kit import coerce_to_schema, conforms, host_view, invoke, library
+from native_kit import conforms, host_result, invoke, library
 from registry_kit import latest_manifest
 
-# The four capabilities whose schema was added with 1.2.3 describe the text the library really returns; the older
-# ones declare logical types (integer, boolean) for the same text values: see `coerce_to_schema`.
-NEW_IN_1_2_3 = {"files.write", "files.delete", "files.copy", "files.move"}
 ALL_CAPABILITIES = [
     "files.list",
     "files.read",
@@ -49,21 +46,21 @@ def box(tmp_path: Path):
     env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "PAI_FILES_ROOTS": str(root)}
 
     def call(cap: str, **params: object) -> dict:
-        text = {k: (str(v).lower() if isinstance(v, bool) else str(v)) for k, v in params.items()}
-        return invoke(so, cap, text, env)
+        typed = {k: (str(v) if isinstance(v, Path) else v) for k, v in params.items()}
+        out = invoke(so, cap, typed, env)
+        out["host"] = host_result(out)
+        return out
 
     call.root = root
     return call
 
 
 def check(manifest: dict, cap: str, out: dict) -> dict:
-    """The real result of `cap` must fit its declared schema; returns the result."""
+    """The real result of `cap` must fit its declared schema as it is (real types); returns the result."""
     schema = next(c["outputSchema"] for c in manifest["capabilities"] if c["id"] == cap)
-    view = host_view(out["result"])
-    if cap not in NEW_IN_1_2_3:
-        view = coerce_to_schema(schema, view)
+    view = out["host"]
     assert not conforms(schema, view), (cap, view, conforms(schema, view))
-    return out["result"]
+    return view
 
 
 def test_the_manifest_names_exactly_the_capabilities_tested_here(manifest) -> None:
@@ -74,22 +71,22 @@ def test_every_capability_runs_and_its_result_fits_its_output_schema(box, manife
     root = box.root
     a, c, sub = root / "a.txt", root / "c.txt", root / "sub"
     r = check(manifest, "files.write", box("files.write", path=a, content="hello\nworld\n"))
-    assert r["ok"] == "true" and r["bytes_written"] == "12" and Path(r["path"]) == a.resolve()
+    assert r["ok"] is True and r["bytes_written"] == 12 and Path(r["path"]) == a.resolve()
     check(manifest, "files.write", box("files.write", path=a, content="more\n", append=True))
     assert a.read_text() == "hello\nworld\nmore\n"
     assert check(manifest, "files.list", box("files.list", path=root))["entries"].startswith("a.txt")
     assert check(manifest, "files.read", box("files.read", path=a))["content"] == "hello\nworld\nmore\n"
-    assert check(manifest, "files.stat", box("files.stat", path=a))["is_file"] == "true"
+    assert check(manifest, "files.stat", box("files.stat", path=a))["is_file"] is True
     r = check(manifest, "files.copy", box("files.copy", source=a, destination=root / "b.txt"))
     assert Path(r["source"]) == a.resolve() and Path(r["destination"]) == (root / "b.txt").resolve()
     r = check(manifest, "files.move", box("files.move", source=root / "b.txt", destination=c))
     assert c.read_text() == a.read_text() and not (root / "b.txt").exists()
-    assert check(manifest, "files.grep", box("files.grep", path=a, pattern="world"))["matches"] == "1"
+    assert check(manifest, "files.grep", box("files.grep", path=a, pattern="world"))["matches"] == 1
     check(manifest, "files.mkdir", box("files.mkdir", path=sub))
     assert sub.is_dir()
     assert len(check(manifest, "files.hash", box("files.hash", path=a))["hash"]) == 64
-    assert check(manifest, "files.diff", box("files.diff", path=a, other=c))["identical"] == "true"
-    assert check(manifest, "files.du", box("files.du", path=root))["files"] == "2"
+    assert check(manifest, "files.diff", box("files.diff", path=a, other=c))["identical"] is True
+    assert check(manifest, "files.du", box("files.du", path=root))["files"] == 2
     check(manifest, "files.archive", box("files.archive", source=sub, destination=root / "sub.tar.gz"))
     check(manifest, "files.extract", box("files.extract", source=root / "sub.tar.gz", destination=root / "out"))
     r = check(manifest, "files.delete", box("files.delete", path=c))
@@ -117,7 +114,7 @@ def test_a_failure_is_ok_false_with_a_snake_case_error_and_a_message_for_every_c
     assert sorted(hostile) == sorted(ALL_CAPABILITIES)
     for cap, params in hostile.items():
         out = box(cap, **params)
-        res = host_view(out["result"])
+        res = out["host"]
         assert res["ok"] is False and out["error"], (cap, out)
         assert out["error"] == out["error"].lower() and " " not in out["error"], (cap, out)
         assert res.get("message"), (cap, out)

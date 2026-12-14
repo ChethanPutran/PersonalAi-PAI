@@ -154,6 +154,12 @@ DESTRUCTIVE_PARAMETERS = {"files.delete": ("path",), "files.move": ("source",)}
 # summary that an earlier request produced. The plan becomes a question instead.
 CONTENT_PARAMETERS = {"files.write": "content", "artifact.create": "content"}
 _COMPOSE_WORDING = re.compile(r"\b(write|compose|draft|generate|create|make|type|put|add|list|note|jot)\b", re.I)
+# Documents a person asks the assistant to AUTHOR (not to report on): their text is the model's own work even when
+# earlier steps looked something up ("if mine is older, create a checklist of upgrade steps"), unlike a summary of
+# what a step returned, which must come from that step's output.
+_AUTHORED_DOCUMENT_WORDING = re.compile(
+    r"\b(checklist|template|outline|boilerplate|skeleton|to-?do list|cheat ?sheet|agenda)\b", re.I
+)
 
 
 class PlanValidationError(ValueError):
@@ -1594,6 +1600,7 @@ class GoalDecomposer(Lifecycle):
         Grounded: a reference, text found in the goal or recent conversation, or any value when the goal itself asks to
         write/compose/generate (checked on the goal alone, so wording in old chat messages cannot excuse it)."""
         compose = bool(_COMPOSE_WORDING.search(goal or ""))
+        authored = compose and bool(_AUTHORED_DOCUMENT_WORDING.search(goal or ""))
         text = f"{goal}\n{history}".casefold()
         by_id = {t.id: t for t in tasks}
 
@@ -1614,8 +1621,8 @@ class GoalDecomposer(Lifecycle):
         for t in tasks:
             param = CONTENT_PARAMETERS.get(t.capability or "")
             value = (t.parameters or {}).get(param) if param else None
-            if compose and not has_upstream_work(t):
-                continue  # the user asked for text to be composed and nothing feeds it
+            if compose and (authored or not has_upstream_work(t)):
+                continue  # asked to be composed and nothing feeds it, or a document the model is asked to author
             if isinstance(value, str) and value.strip() and value.strip().casefold() not in text:
                 out.append(
                     ParameterIssue(

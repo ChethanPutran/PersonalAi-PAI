@@ -1,15 +1,1 @@
-[
- "computer_control_linux computer.status",
- "computer_control_linux computer.observe",
- "computer_control_linux computer.click",
- "computer_control_linux computer.long_press",
- "computer_control_linux computer.type",
- "computer_control_linux computer.key",
- "computer_control_linux computer.scroll",
- "computer_control_linux computer.swipe",
- "computer_control_linux computer.apps.list",
- "computer_control_linux computer.apps.launch",
- "computer_control_linux computer.apps.foreground",
- "screen screen.capture",
- "shell shell.exec"
-]
+[]

@@ -61,6 +61,9 @@ class PlatformSpec(BaseModel):
 
     artifact: str
     entrypoint: str
+    # Native C/C++ libraries only: the C ABI the library implements. 2 is the only version (v1 is gone, see
+    # design_docs/02_plugin_system/native_abi_v2.md). Required of a native plugin from schemaVersion 3 on.
+    abiVersion: Literal[2] | None = None
 
 
 class PluginRuntime(BaseModel):

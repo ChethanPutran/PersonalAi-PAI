@@ -352,7 +352,8 @@ def build_assist_capabilities(
         BuiltinCapability(
             id="usage.get",
             description=(
-                "The user's own LLM usage this month and their usage limit (how much is left). "
+                "The user's own AI usage and spend this month against their monthly limit or budget (how much is used "
+                "and how much is left). Use for 'how much of my AI budget have I used'. "
                 "scope='server' shows the whole server's usage and credits instead (admin only)."
             ),
             parameters=obj({"scope": {"type": "string", "enum": ["you", "server"], "default": "you"}}),
@@ -386,7 +387,8 @@ def build_assist_capabilities(
             id="calc.eval",
             description=(
                 "Exact arithmetic and unit conversion, e.g. '(12.5*8)/3', 'sqrt(144)', '5 km to miles', '72 F to C'. "
-                "Prefer it to doing sums yourself."
+                "Use it for every sum, percentage (GST, tip, discount, interest) and conversion: never a shell "
+                "command and never a guess."
             ),
             parameters=obj({"expression": {"type": "string"}}, ["expression"]),
             output=_CALC_RESULT,

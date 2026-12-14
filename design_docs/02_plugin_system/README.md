@@ -48,6 +48,7 @@ own the backend's built-in families (module 12).
 | [computer_control_plugin.md](computer_control_plugin.md) | PAI-PLG-012 | `computer_control_linux` / `_android` | Approved (as built) | Implemented |
 | [admin_plugin_lab.md](admin_plugin_lab.md) | PAI-PLG-014 | Dev-only admin Plugin Lab: full manifest view, manual capability test, LLM test | Approved | Implemented |
 | [file_path_resolution.md](file_path_resolution.md) | PAI-PLG-015 | Resolve folder names and aliases (Downloads, Documents, root) to absolute device paths | Proposed | Partially Implemented |
+| [native_abi_v2.md](native_abi_v2.md) | PAI-PLG-016 | Native C ABI v2: typed JSON in and out, binary blobs, v1 dropped | Approved | Partially Implemented |
 | [server_plugin_adversarial_tests.md](server_plugin_adversarial_tests.md) | PAI-PLG-013 | Adversarial run of `files_server`, `shell_server`, `git_server`, `docker_server`, `system_server`; `browser` read | Audit record | Verified by running (findings open) |
 
 Not documented separately (covered in the catalogue): `camera`, `contacts`, `desktop`, `device_info`, `input`, `location`,

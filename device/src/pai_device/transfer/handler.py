@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 
+from ..blobs import is_blob_file
 from ..files_policy import NO_FOLDERS, needs_files_plugin, strict_refusal  # noqa: F401  (re-exported for callers)
 from ..path_policy import resolve
 from .client import TransferClient
@@ -36,6 +37,10 @@ def transfer_refusal(path: str, values: dict[str, Any] | None, capability: str, 
 
     The strict rule of ``files_policy`` (Files plugin required, only its allowed folders, no default fallback), plus
     PAI's own inbox (``~/PAI Transfers``) for received files when the sender names no folder."""
+    # A binary result a plugin handed back (a photo, a screenshot) lives in PAI's own blob folder: the device may send
+    # it whatever the owner's folder rules say, because the plugin produced it for the owner's request (PAI-PLG-016).
+    if capability == "files.read" and is_blob_file(path):
+        return None
     return strict_refusal(
         path,
         values,

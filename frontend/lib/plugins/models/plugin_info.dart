@@ -62,7 +62,16 @@ class PlatformSpec {
 
   final Map<String, dynamic> extra;
 
-  const PlatformSpec({required this.platform, required this.artifact, required this.entrypoint, this.extra = const {}});
+  /// Native libraries only: the plugin C ABI the library implements (2 is the only version, PAI-PLG-016).
+  final int? abiVersion;
+
+  const PlatformSpec({
+    required this.platform,
+    required this.artifact,
+    required this.entrypoint,
+    this.extra = const {},
+    this.abiVersion,
+  });
 
   factory PlatformSpec.fromJson(Map<String, dynamic> json) {
     final platform = json['platform']?.toString();
@@ -82,6 +91,7 @@ class PlatformSpec {
       artifact: artifact,
       entrypoint: entrypoint ?? '',
       extra: json['extra'] is Map ? Map<String, dynamic>.from(json['extra'] as Map) : const {},
+      abiVersion: json['abiVersion'] is int ? json['abiVersion'] as int : null,
     );
   }
 
@@ -90,6 +100,7 @@ class PlatformSpec {
     'artifact': artifact,
     'entrypoint': entrypoint,
     'extra': extra,
+    if (abiVersion != null) 'abiVersion': abiVersion,
   };
 }
 
