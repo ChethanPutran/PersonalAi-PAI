@@ -240,9 +240,11 @@ class Planner(Lifecycle):
                             ]  # this message already says what works (one files.grep, or written paths)
                         else:
                             feedback = [
-                                f"{exc} A path cannot be taken from a listing or from text. Do not pass files.list or "
-                                "files.read output as a path. If the files depend on what a listing returns "
-                                '("the 3 largest", "every log") use agent.start when it is available, '
+                                f"{exc} Text from a result (files.du, files.grep, files.read ...) can never be a path. "
+                                "A file that depends on what a folder holds ('the 3 largest', 'every log') is ONE ENTRY "
+                                'of a files.list ({"$ref": {"task": "<id>", "path": "/entries/0"}}; its `sort`, `order`, '
+                                "`limit` and `pattern` choose which), or use ONE files.grep with glob, sort and "
+                                "max_files. Only when no capability can choose: use agent.start when it is available, "
                                 "otherwise ask the user for the exact paths with chat.ask."
                             ]
                         corrections += feedback

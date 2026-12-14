@@ -346,3 +346,9 @@ def test_an_object_into_text_lists_the_text_fields_it_has():
 def test_a_flag_into_text_says_to_write_the_text():
     msg = output_reference_problem(PLACES, "/ok", "string") or ""
     assert "boolean" in msg and "write the text" in msg
+
+
+def test_a_path_that_joins_several_fields_is_told_to_use_one_ISS_0315():
+    """Live tier C `nearest_pharmacy_route`: path '/distance\\n\\nduration\\n\\nsteps' to build one note body."""
+    msg = output_reference_problem(TIME, "/iso\n\noffset", "string") or ""
+    assert "ONE field" in msg and "one step per field" in msg
