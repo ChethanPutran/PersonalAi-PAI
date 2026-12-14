@@ -78,6 +78,10 @@ Two more jobs in `security.yml`:
 
 `tests.yml` runs the main backend part with `--cov=pai` and writes a markdown table (least covered files first) and the total to the job summary (`[tool.coverage.run] relative_files` keeps paths short). Report only, no threshold: use it to find thin spots in authorization, consent and the device scope before choosing a floor.
 
-## 10. Tests
+## 10. PostgreSQL container tests (added 2026-12-14)
 
-`.venv/bin/python -m pytest tests/utils/test_audit_ratchet.py -q`
+PostgreSQL is the production default, but only DDL text was tested before. `tests/storage/test_postgres_container.py` starts `postgres:16-alpine` (the image of `docker/Dockerfile.database`) with plain `docker run` on a random localhost port, waits for TCP readiness (`pg_isready -h 127.0.0.1`: the image first runs a socket-only temporary server) and checks: schema creation, `upgrade_schema` twice, `Database.health()` (no password in it), and `copy_sqlite_to_postgres` (rows, counts, a second copy refused). It skips itself when Docker is not usable and always removes the container. No new dependency (the `testcontainers` library was not needed). Not covered yet: Neo4j.
+
+## 11. Tests
+
+`.venv/bin/python -m pytest tests/utils/test_audit_ratchet.py tests/storage/test_postgres_container.py -q` (the second needs Docker)
