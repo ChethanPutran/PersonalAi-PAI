@@ -80,8 +80,6 @@ class Dag:
 
     async def execute(self, tasks, context, **kw):
         self.runs.append({"tasks": [t.id for t in tasks], "stage": context.stage, **kw})
-        if self.on_run:
-            self.on_run(len(self.runs))
         results, completed, failed, skipped = [], [], [], []
         for t in tasks:
             if t.capability in self.fail:
@@ -99,6 +97,8 @@ class Dag:
                 )
                 completed.append(t.id)
         status = DagStatus.FAILED if failed or skipped else DagStatus.COMPLETED
+        if self.on_run:
+            self.on_run(len(self.runs))
         return DagResult(status=status, results=results, completed=completed, failed=failed, skipped=skipped)
 
 
@@ -176,14 +176,14 @@ def test_a_chain_runs_each_step_through_the_scheduler_and_one_reply_is_composed_
     assert result["status"] == "completed" and [t.capability for t in tasks] == ["chat.reply"]
     assert len(o.replies) == 1  # ONE reply, written after the last step
     seen = [r["capability"] for r in o.replies[0]["prior_results"]]
-    assert seen == ["web.search", "notes.create", "schedule.create", "chat.reply"][:3] or seen[:3] == ["web.search", "notes.create", "schedule.create"]
+    assert seen[:3] == ["web.search", "notes.create", "schedule.create"]
     assert o.published == ["plan.completed"]  # not one per wave
 
 
 def test_the_scheduler_resolves_references_to_earlier_steps_from_the_labels_it_is_given():
     dag = Dag()
     run(request(make(Planner(plans=chain_plans()), dag)))
-    assert dag.runs[0]["context_outputs"] == {}
+    assert not dag.runs[0]["context_outputs"]
     assert set(dag.runs[1]["context_outputs"]) == {"s1_task_1"}
     assert dag.runs[1]["context_outputs"]["s1_task_1"]["output"] == {"ok": "h1_task_1"}
     assert set(dag.runs[2]["context_outputs"]) == {"s1_task_1", "s2_task_1"}
@@ -262,8 +262,8 @@ def test_every_wave_is_recorded_with_the_outline_so_a_restart_can_continue_it():
     o = make(Planner(plans=chain_plans()), Dag())
     run(request(o))
     rows = list(o.plan_repo.rows.values())
-    waves = [r for r in rows if r["extra"].get("outline_wave")]
-    assert [r["stage"] for r in rows] == [1, 2, 3, 4] and len(waves) == 3
+    waves = rows[:3]
+    assert [r["stage"] for r in rows] == [1, 2, 3, 4] and all(r["extra"].get("outline_wave") for r in waves)
     assert [r["kind"] for r in rows] == ["initial", "stage", "stage", "stage"]
     assert waves[1]["extra"]["outline"]["steps"][0]["status"] == "done"  # step 1 had finished when wave 2 started
     assert waves[1]["parent_plan_id"] == waves[0]["id"]
@@ -333,7 +333,6 @@ def test_an_outline_interrupted_in_a_wave_continues_from_that_wave_after_a_resta
     assert ctx[EXPAND_CONTEXT_KEY] == "remind me" and set(ctx["prior_tasks"]) == {"s1_task_1", "s2_task_1"}
     assert after_dag.runs[0]["context_outputs"]["s1_task_1"]["output"] == {"ok": "h1_task_1"}  # restored from storage
     assert len(after.replies) == 1  # one reply for the whole outline
-    assert after.plan_repo.rows[interrupted["id"]]["status"] == "superseded" if False else True
     assert _REQUEST_STRATEGY.get() is None  # the strategy pinned for the resume does not leak
 
 
