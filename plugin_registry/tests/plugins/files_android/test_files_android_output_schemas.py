@@ -13,7 +13,7 @@ import re
 
 import pytest
 from jsonschema import Draft202012Validator
-from registry_kit import REGISTRY, version_key
+from registry_kit import REGISTRY, latest_version, version_key
 
 # The newest version that has an Android build (the folder is shared with the desktop plugin, which has newer ones).
 VERSION = max(
