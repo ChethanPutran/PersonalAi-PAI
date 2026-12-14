@@ -61,12 +61,35 @@ _RULES: list[tuple[re.Pattern[str], str, str, str, str | None]] = [
         "A built-in safety rule blocks this kind of action, and an approval can't override it.",
         "Ask for something else, or do this one yourself.",
     ),
+    # A folder name PAI could not turn into a path on the device (pai.files PathProblemCode; the task manager tags the
+    # denial "[path:<code>]"). Before the generic "outside the allowed folders" rule: they are different problems.
+    (
+        re.compile(r"\[path:unknown_folder\]", re.I),
+        "path_unknown_folder",
+        "failed",
+        "PAI doesn't know where that folder is on this device.",
+        "Say the full path, or open PAI on that device so it can report its folders, then try again.",
+    ),
+    (
+        re.compile(r"\[path:ambiguous\]", re.I),
+        "path_ambiguous",
+        "failed",
+        "That name could mean more than one folder on this device.",
+        "Say which one you mean, for example by giving the full path.",
+    ),
+    (
+        re.compile(r"\[path:invalid\]", re.I),
+        "path_invalid",
+        "failed",
+        "That isn't a usable file or folder path.",
+        "Give a folder name such as Downloads, or a full path such as /home/you/Documents.",
+    ),
     (
         re.compile(r"outside allowed roots|path_outside|outside the allowed", re.I),
         "path_outside_roots",
         "denied",
         "That location isn't one this plugin is allowed to use.",
-        "Pick a folder it can access, such as Documents, Downloads, Pictures or Videos.",
+        "Pick a folder it can access, or add this folder in the plugin's settings on that device.",
     ),
     (
         re.compile(r"no filesystem roots configured", re.I),

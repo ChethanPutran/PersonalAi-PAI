@@ -22,6 +22,7 @@ from typing import Any, Protocol
 
 from loguru import logger
 
+from pai.files.placer import PathPlacer, place_path
 from pai.observability.tracer import get_tracer, lifecycle_trace_id
 from pai.watch.models import CONDITIONS, MAX_CONTEXT_LINE_BYTES, MAX_CONTEXT_LINES, MAX_CONTEXT_TOTAL_BYTES, WatchSpec
 
@@ -333,7 +334,9 @@ class WatchService:
         offline_grace: float = OFFLINE_GRACE_SECONDS,
         context_retention_hours: float = 48.0,
         finished_retention_days: float = 30.0,
+        path_placer: PathPlacer | None = None,
     ) -> None:
+        self._path_placer = path_placer
         self._store = store
         self._devices = devices  # DeviceManager: get(id), is_connected(id), send(id, frame), list_devices(user)
         self._notifier = notifier
@@ -348,6 +351,10 @@ class WatchService:
         self._reports: dict[str, int] = {}  # watch id -> samples received (counted, not traced)
         self._loop_task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
+
+    async def place_path(self, device_id: str, text: str) -> str:
+        """The real path a folder name in a watch's log path means on its device (design PAI-PLG-015, 5.6)."""
+        return await place_path(self._path_placer, device_id, text)
 
     # ----- lifecycle
     async def start(self) -> None:

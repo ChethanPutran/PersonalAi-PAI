@@ -72,6 +72,10 @@ class PathProblem(BaseModel):
     message: str
     candidates: list[str] = Field(default_factory=list)
 
+    def tag(self) -> str:
+        """The stable marker a failed task's error text carries, so ``pai.tasks.user_errors`` can pick the message by code."""
+        return f"[path:{self.code.value}]"
+
 
 class PathResolution(BaseModel):
     """The path parameters of one call after resolution: what the device should receive, or why it cannot."""

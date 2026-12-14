@@ -417,6 +417,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     watch_service = WatchService(
         store=SqlWatchStore(database.sessionmaker),
         devices=device_manager,
+        path_placer=security_manager.place_device_path,
         context_retention_hours=config.watch.failure_context_retention_hours,
         finished_retention_days=config.watch.finished_retention_days,
         notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager),
@@ -453,6 +454,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         directory=_Path("data/transfers"),
         devices=device_manager,
         has_files_plugin=_has_files_plugin,
+        path_placer=security_manager.place_device_path,
         artifacts=artifact_store,
         notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager),
     )
@@ -464,6 +466,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         devices=device_manager,
         config=config.channels,
         has_files_plugin=_has_files_plugin,
+        path_placer=security_manager.place_device_path,
         audit=lambda *a, **kw: orchestrator.security_manager.audit_logger.record(*a, **kw),
     )
 

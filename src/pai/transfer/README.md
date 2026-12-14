@@ -23,6 +23,7 @@ The same view is pushed live to ALL of the owner's connected devices as `{"type"
 `GET /transfers/{id}` and the `transfer.status` capability ("how is the transfer going?") return it too.
 
 ## Safety
+* A folder name in `path` / `dest_path` ("Downloads/report.pdf") is placed on the device that holds it (`pai.files.place_path` via `SecurityManager.place_device_path`) before anything is sent; a destination that cannot be placed stays as written for the device (design PAI-PLG-015, 5.6).
 * Approval: `transfer.send` is a built-in that opts in (`BuiltinCapability.requires_confirmation`,
   `TaskManager.confirming_builtins`); HIGH risk in `risk/registry.py`; a remembered approval must pin `path` and
   `to_device` (`consent.binding.BOUND_PARAMETERS`). Server pre-approval (admin tester) skips it, nothing else.

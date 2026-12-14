@@ -20,6 +20,7 @@ from loguru import logger
 from pydantic import ValidationError
 
 from pai.config.models.channels import ChannelsConfig
+from pai.files.placer import PathPlacementError, PathPlacer, place_path
 
 from .kinds import ChannelKind, ItemError, KindRegistry, ParamError, default_registry
 from .models import (
@@ -148,6 +149,7 @@ class ChannelService:
         config: ChannelsConfig | None = None,
         registry: KindRegistry | None = None,
         has_files_plugin: Callable[[str], Awaitable[bool]] | None = None,
+        path_placer: PathPlacer | None = None,
         audit: Audit | None = None,
         store: ChannelStore | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -157,6 +159,7 @@ class ChannelService:
         self.cfg = config or ChannelsConfig()
         self.registry = registry or default_registry()
         self._has_files_plugin = has_files_plugin
+        self._path_placer = path_placer
         self._audit = audit
         self._store: ChannelStore = store or InMemoryChannelStore()
         self._clock = clock
@@ -226,8 +229,15 @@ class ChannelService:
             raise ChannelError(f"{name} is offline: a live log needs the device to be online", 409)
         # 3. the kind, matched against what the device and the sink both support, then its parameters
         impl = self._pick_kind(kind, version, sink_supports, device_id, name)
+        params = dict(params or {})
+        if isinstance(params.get("path"), str):
+            # "Downloads/app.log" -> the real path on that device, before the kind checks it is absolute
+            try:
+                params["path"] = await place_path(self._path_placer, device_id, params["path"])
+            except PathPlacementError as exc:
+                raise ChannelError(exc.problem.message, 400) from None
         try:
-            clean = impl.validate_params(params or {})
+            clean = impl.validate_params(params)
         except ParamError as exc:
             raise ChannelError(str(exc), 400) from None
         path = impl.path_of(clean)
