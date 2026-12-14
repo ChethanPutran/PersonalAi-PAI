@@ -1,3 +1,4 @@
+import '../../core/app_version.dart';
 import 'plugin_update.dart';
 
 enum PluginLanguage { native, kotlin, swift, python, javascript, unknown }
@@ -162,6 +163,8 @@ class PluginInfo {
 
   factory PluginInfo.fromJson(Map<String, dynamic> json) {
     final runtimeJson = json['runtimeSpec'] ?? json['runtime_spec'] ?? json['runtime'];
+    final schemaVersion = (json['schemaVersion'] as num?)?.toInt() ?? 1;
+    final schemaReason = manifestSchemaIncompatibility(schemaVersion);
 
     final runtime = runtimeJson is Map
         ? PluginRuntimeSpec.fromJson(Map<String, dynamic>.from(runtimeJson))
@@ -206,12 +209,14 @@ class PluginInfo {
       packageUrl: (json['packageUrl'] ?? json['package_url'])?.toString(),
       checksum: json['checksum']?.toString(),
       size: (json['size'] as num?)?.toInt() ?? 0,
-      schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 1,
+      schemaVersion: schemaVersion,
       changelog: json['changelog'] is Map
           ? ChangelogEntry.fromJson({...Map<String, dynamic>.from(json['changelog'] as Map), 'version': version})
           : null,
-      compatible: json['compatible'] != false,
-      incompatibleReason: json['incompatibleReason']?.toString(),
+      // The server says whether it can run the plugin; the app checks the manifest format itself too, so an app
+      // older than the newest manifests never offers (or installs) one it cannot read.
+      compatible: json['compatible'] != false && schemaReason == null,
+      incompatibleReason: json['incompatibleReason']?.toString() ?? schemaReason,
     );
   }
 

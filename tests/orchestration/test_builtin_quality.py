@@ -70,3 +70,23 @@ def test_a_user_switched_family_is_stamped_and_the_others_are_not():
 
 def test_no_two_families_register_the_same_capability_id():
     assert len(IDS) == len(set(IDS))
+
+
+_SNAKE = __import__("re").compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
+
+
+def _names(properties, prefix=""):
+    for name, spec in (properties or {}).items():
+        yield prefix + name
+        if isinstance(spec, dict):
+            yield from _names(spec.get("properties"), prefix + name + ".")
+            if isinstance(spec.get("items"), dict):
+                yield from _names(spec["items"].get("properties"), prefix + name + "[].")
+
+
+@pytest.mark.parametrize("pid,cap", CAPS, ids=IDS)
+def test_a_builtin_capability_and_its_parameters_are_snake_case(pid, cap):
+    """Capability ids (`maps.get_directions`) and parameter names (`max_bytes`) are snake_case segments."""
+    assert all(_SNAKE.match(part) for part in cap.id.split(".")), cap.id
+    bad = [n for n in _names(cap.parameters.get("properties")) if not all(_SNAKE.match(p.replace("[]", "")) for p in n.split("."))]
+    assert not bad, f"{cap.id}: parameter names must be snake_case: {bad}"

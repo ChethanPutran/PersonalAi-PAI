@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 # Parameters that carry a path or a folder name. Mirrors ``pai.security.scopes.filesystem.PATH_KEYS`` (kept apart so this
 # module stays free of the security package, which imports ``pai.files``).
-PATH_PARAMETERS = frozenset({"path", "outputPath", "source", "destination", "other"})
+PATH_PARAMETERS = frozenset({"path", "outputPath", "output_path", "source", "destination", "other"})
 
 
 class DeviceChosenBy(StrEnum):

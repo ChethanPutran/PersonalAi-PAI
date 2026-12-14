@@ -83,3 +83,18 @@ completed step of the same request whose capability declares one is listed in th
 `hint`, which the reply is told to report ("Steps that already ran were not undone: ..."). Built-ins and capabilities without the field add
 nothing; a lookup error is swallowed so a reply is never lost. No plugin declares one yet; add it where a capability's `sideEffects` is
 `reversible`. Tests: `tests/orchestration/test_undo_hint.py`.
+
+## Manifest format gate and naming rule (2026-12-14)
+
+**`schemaVersion` is the manifest STRUCTURE version.** Change the structure, raise `[tool.pai.versions].manifest_schema_max`; every reader must refuse a manifest above what it understands. `pai-sync-versions` writes the number to every copy: `src/pai/version.py`, `manifest.schema.json`, `device/src/pai_device/manifest_schema.py` (`MANIFEST_SCHEMA_MAX`) and `frontend/lib/core/app_version.dart` (`kManifestSchemaMax`); `pai-sync-versions` (and its test) fail on drift.
+
+| Reader | Check |
+|---|---|
+| Backend | `PluginManifest` validator + `check_compatibility` (`schema_unsupported`); the catalog shows `compatible`/`incompatibleReason` |
+| App | `PluginInfo.fromJson` marks a manifest above `kManifestSchemaMax` incompatible (even when the server says compatible); `PluginManager.install` already refuses incompatible plugins |
+| Device agent | `check_manifest_schema` in `_install_plugin` (before download), `DevicePluginManager.install` and `load_existing` (skipped with a warning); the operation fails with code `schema_unsupported` |
+
+**Naming rule (owner decision):** capability ids (`plugin.action_name`) and parameter names, at any depth, are snake_case segments `[a-z][a-z0-9]*(_[a-z0-9]+)*`. Released versions are immutable, so the names that predate the rule are listed in `plugin_registry/tests/test_manifest_naming.py` (strict: may not grow, entries must be removed when they disappear): `browser.fillForm` (never worked, the code answers `fill_form`) and 22 camelCase parameters (`outputPath`, `maxBytes`, `timeoutMs`, ...). Built-ins follow the rule too (`tests/orchestration/test_builtin_quality.py`). The path resolver treats `output_path` like `outputPath` (`PATH_KEYS`, `PATH_PARAMETERS`).
+
+Known limitations: the Dart tests were not run in this session (no Flutter SDK); a legacy name is renamed only in a new plugin version.
+

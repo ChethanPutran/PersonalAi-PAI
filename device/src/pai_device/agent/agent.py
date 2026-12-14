@@ -37,6 +37,7 @@ from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from pai_device.agent.capabilities import BuiltinCapabilities
 from pai_device.channels import ChannelRunner
+from pai_device.manifest_schema import check_manifest_schema
 from pai_device.terminal import TerminalRunner
 
 from ..config import (
@@ -1559,6 +1560,7 @@ class DeviceAgent:
         """
         logger.debug("Fetching manifest for %s@%s", plugin_id, version)
         manifest = await self.api.fetch_manifest(plugin_id, version)
+        check_manifest_schema(manifest)  # a manifest newer than this agent reads is never installed
         info = await self.api.fetch_plugin_info(plugin_id, version)
         vinfo = self.api.version_entry(info)
         if not vinfo["artifacts"]:
