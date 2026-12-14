@@ -5,14 +5,14 @@
 | Field | Value |
 |---|---|
 | Document ID | PAI-BIP-008 |
-| Title | How a built-in family is switched per user, and `text.summarize` |
+| Title | How a built-in family is switched per user, `text.summarize` and `text.render_list` |
 | Module | [12 Built-in plugins](README.md) |
 | Status | Approved (as built) |
 | Implementation status | Verified: `tests/orchestration/test_builtin_plugin_gating.py` (6) and `tests/server/test_builtin_plugins_api.py` (7) passed 2026-12-11 |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Created / Updated | 2026-12-11 / 2026-12-14 |
 | Version | 1.0 |
 | Related | [capability routing](../01_orchestration/capability_routing.md) (declaration and routing: not repeated), [documents_and_formats](documents_and_formats.md) |
-| Implementation references | `src/pai/orchestration/builtin_plugins.py` (`register_user_switches`), `capability_router.py:466-472,697-705`, `src/pai/plugins/manager.py:177-199`, `src/pai/text/builtins.py`, `src/pai/orchestration/builtin_plugin_list.py` |
+| Implementation references | `src/pai/orchestration/builtin_plugins.py` (`register_user_switches`), `capability_router.py:466-472,697-705`, `src/pai/plugins/manager.py:177-199`, `src/pai/text/builtins.py`, `src/pai/textlist/render.py`, `src/pai/textlist/builtins.py`, `src/pai/orchestration/builtin_plugin_list.py` |
 
 ## 2. Problem
 
@@ -36,6 +36,31 @@ answer through the response guard, empty answer an error). The output is untrust
 **Safety consistency**: `web.get_page_metadata` and `web.resolve_url` are MEDIUM risk and ask first; ask-first declarations live in the capability definitions, risk levels in `security/risk/registry.py`
 (kept consistent by `tests/security/test_builtin_safety_consistency.py`, not run here).
 
+### `text.render_list` (ISS-0298, 2026-12-14)
+
+A LIST result (`maps.search_places` `/results`, `web.search` `/results`) cannot fill a text parameter and nothing converts it by
+itself, so "save the top three coffee shops in a note" had no valid plan. `text.render_list` is the explicit conversion, in
+code, with no model call (family `text_render`, package `pai/textlist`, no dependencies, always offered, LOW risk, no
+confirmation; the capability selector files it under the `text` family).
+
+- Parameters: `items` (the list, normally `{"$ref": {"task": "t1", "path": "/results"}}`), `field` or `fields` (what to take from
+  each object item), `template` such as `"- {name} ({address})"`, `separator`, `max_items` (default 50, hard cap 200),
+  `max_chars` (default 8000, hard cap 20000).
+- Result `{text, count, dropped, truncated, missing_fields}` (declared `output=`, validated in `tests/textlist`). The planner
+  references `/text` of this step in the note body or file content; `output_reference_problem` and the scheduler already accept an
+  array into `items` and a string `/text` into a text parameter, while a list straight into a text parameter is still refused.
+- Safe formatting: a template may only name top-level item fields as `{name}`; anything else (`{name.x}`, `{name!r}`,
+  `{name:>9}`, `{0}`, `{}`, `%(name)s`) stays literal text, so there is no attribute access or format-spec trick. An unknown field
+  renders empty and is listed in `missing_fields`. Each value becomes ONE line (control characters and line breaks turned into
+  spaces, 500 characters at most), so an item cannot forge extra list lines or markdown headings.
+- Truncation is never silent: items beyond `max_items` or `max_chars` are counted in `dropped` (whole items are dropped; a single
+  line longer than the limit is cut) and `truncated` is true.
+- The text is built from untrusted items, so the result is NOT on the taint allow-list (`taint.output_untrusted("text.render_list")`
+  is true): a note created from it asks the user again, once only, exactly as for a note made from the web text directly
+  (`tests/textlist/test_render_list.py`, `tests/orchestration/test_builtin_plugins.py`).
+- Prompt `goal_decomposition` v1.3.12 tells the planner: a list never fills a text parameter; add `text.render_list` and reference its
+  `/text`; if the user only wants to see the list, add no step.
+
 ## 4. Status with evidence
 
 Verified: gating tests passed in the module run (`111 passed, 4 skipped`), including `test_hidden_until_enabled_then_offered` and `test_plugin_info_matches_capabilities`.
@@ -44,14 +69,16 @@ Verified: gating tests passed in the module run (`111 passed, 4 skipped`), inclu
 
 - Two ids for documents (`document` vs `documents`) is easy to get wrong when adding a family; `tests/orchestration/test_builtin_plugin_gating.py` covers the parametrised ids.
 - The switch is read from the database on every index build; there is no caching layer in this path (router invalidation covers rebuild).
+- `text.render_list` is covered by `tests/textlist` (renderer, hostile templates, schema validation of the real result, planner acceptance, taint).
 - No test calls `summarize_text` itself that I could find: `grep -rl 'text.summarize\|summarize_text' tests` lists registration, planning and pending-question tests (and `documents/test_spreadsheet_tools.py`, skipped here); `tests/text` does not exist.
 
 ## 6. Tests
 
-`tests/orchestration/test_builtin_plugin_gating.py`, `tests/server/test_builtin_plugins_api.py`; routing tests are listed in [capability routing](../01_orchestration/capability_routing.md).
+`tests/orchestration/test_builtin_plugin_gating.py`, `tests/server/test_builtin_plugins_api.py`, `tests/textlist`; routing tests are listed in [capability routing](../01_orchestration/capability_routing.md).
 
 ## 7. Change history
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-14 | 1.1 | Added `text.render_list` | A list result could not be saved as text (ISS-0298) |

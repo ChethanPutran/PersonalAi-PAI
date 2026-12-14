@@ -138,7 +138,7 @@ device/               — SEPARATE installable package `pai-device` (import name
 
 prompts/
   chat/reply/       — versioned, current v1.7.0 (see its _meta.yaml)
-  planning/goal_decomposition/  — versioned, current v1.3.11
+  planning/goal_decomposition/  — versioned, current v1.3.12
   agent/react/      — versioned, current v1.2.0
   admin/assistant/  — versioned, current v1.2.0
 
@@ -460,10 +460,15 @@ Things that bit before, so they do not come back:
 - Behind `orchestrator.task_references` (default off). A plan parameter may be `{"$ref": {"task": "<id>", "path": "/pointer"}}`; `DAGScheduler` replaces it with the earlier task's output just before `TaskManager.run`, so authorization, the confirmation dialog and the audit log see the real value. Design and limits: `design_docs/01_orchestration/dag_planner/task_references_design.md` (section 18); code: `pai/planning/references.py`.
 - Inline values only (text/json/number/boolean/list, 64 KiB); never into `shell.`/`input.`/`keyboard.`/`computer.`/`transfer.`/`agent.`/`chat.`/`schedule.`/`watch.` capabilities, `BOUND_PARAMETERS` capabilities or device-choosing parameters (`ref_denied`, enforced in the planner, verifier and scheduler). Output descriptors (`pai.tasks.values.describe_output`) go to traces, never the value.
 - **Taint** (`pai/planning/taint.py`, `orchestration.task_reference_taint`, default on): a value read through a `$ref` from a task whose output is untrusted (everything not on the trusted allow-list: web, files, clipboard, model text) marks the consumer (`metadata.tainted_inputs`). Such a task cannot use a remembered grant or a pre-approval: it asks again, once-only (`ConfirmationInfo.untrusted_inputs`, scopes `[once]`). Tests: `.venv/bin/python -m pytest tests/planning/test_task_taint.py -q`.
+- **List into text**: a list result never fills a text parameter (nothing converts it silently). The planner adds the builtin `text.render_list` (`pai/textlist/`, no model, LOW risk, no confirmation; `items` = the list, `template` / `field`, `max_items` / `max_chars` capped) and references its `/text`. Truncation is reported (`dropped`, `truncated`), a template can only name plain item fields, every value is one line, and the result is untrusted (a note made from it asks once-only). Prompt `goal_decomposition` v1.3.12. Tests: `.venv/bin/python -m pytest tests/textlist -q`.
 - **Output shapes** (`pai/planning/output_shapes.py`): a capability may declare its result in the manifest (`outputSchema`, mirrored in `manifest.schema.json`) or on a built-in (`output=`). The planner sees it as a `result:` line and a `$ref` path/type is checked against it while planning. Undeclared = not checked. Tests: `.venv/bin/python -m pytest tests/planning/test_output_shapes.py -q`.
 - **Vision** (`src/pai/vision/`, see its README): `image.describe` (builtin, asks first) sends a photo/screenshot from an earlier task to the `vision` LLM route (`llm_routes.vision`; a model with `vision` in models.yaml). `LLMMessage.images` carries pictures (user messages only); traces never contain the pixels. Tests: `.venv/bin/python -m pytest tests/vision -q`.
 - **Server-produced files**: `artifact.create` (builtin) makes a text file held in the `ArtifactStore`; a later device task takes it as a file reference and `FileStager` copies it server -> device through `transfer.send` (`from_device: "server"`, asks first).  `transfer.send` itself may take it as `path` (the whole result, the one reference it accepts; `to_device` stays written): the scheduler sets `from_device: "server"` and marks `path` tainted, so it asks every time, once only. Section 26 of the design doc; tests: `.venv/bin/python -m pytest tests/transfer/test_server_produced_files.py -q`.
 - Tests: `.venv/bin/python -m pytest tests/planning/test_task_references.py tests/prompts/test_goal_decomposition_task_references.py -q`.
+
+## Invented capability ids
+
+- The planning model sometimes writes an id that does not exist (`maps.find`) on long plans. The rejection feeds back the nearest real ids (`planning/did_you_mean.py`: same family first, word overlap with a few synonyms, at most 3) so the retry converges; an id is NEVER rewritten automatically, an unverified guess must not run. Behind `orchestrator.constrain_capability_ids` (default off) the planner request also carries a JSON schema (`planning/plan_schema.py`) that limits `capability` to the ids it was shown (`LLMRequest.json_schema`; `LLMRouter` sends it as `response_format` only to the `local` provider, vLLM, and retries once without it if the server answers HTTP 400, remembering that for the process). Design `design_docs/01_orchestration/dag_planner/invented_capability_ids.md`; tests `.venv/bin/python -m pytest tests/planning/test_invented_capability_ids.py tests/llm/test_schema_constraint.py -q`.
 
 ## Staged planning (plan, run, plan the rest)
 

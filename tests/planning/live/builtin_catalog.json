@@ -3314,6 +3314,87 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
+  "text.render_list": {
+   "description": "Turn a LIST result of an earlier task (places, search hits, file names) into plain text, with no model. A list can never fill a text parameter (a note body, a file's content): put this step between them and pass its {\"$ref\": {\"task\": \"<id>\", \"path\": \"/text\"}}. `items` takes the list; `template` like \"- {name} ({address})\" or `field` picks what to show per item; the result says how many items were left out (`dropped`).",
+   "id": "text.render_list",
+   "output": {
+    "properties": {
+     "count": {
+      "description": "items rendered",
+      "type": "integer"
+     },
+     "dropped": {
+      "description": "items left out (max_items / max_chars)",
+      "type": "integer"
+     },
+     "missing_fields": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "text": {
+      "description": "the rendered list, one item per line (or per separator)",
+      "type": "string"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "text",
+     "count",
+     "dropped"
+    ],
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "field": {
+      "description": "Take this field of each object item (e.g. name).",
+      "type": "string"
+     },
+     "fields": {
+      "description": "Several fields, joined by ', '.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "items": {
+      "description": "The list to render (normally {\"$ref\": {\"task\": \"<id>\", \"path\": \"/results\"}}).",
+      "type": "array"
+     },
+     "max_chars": {
+      "description": "Default 8000, at most 20000.",
+      "maximum": 20000,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "max_items": {
+      "description": "Default 50, at most 200.",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "separator": {
+      "description": "Between items (default: a new line).",
+      "type": "string"
+     },
+     "template": {
+      "description": "One line per item using only item fields, e.g. \"- {name} ({address})\". An unknown field renders empty and is reported.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": 10
+  },
   "text.summarize": {
    "description": "Summarize, shorten or rewrite TEXT that an earlier task produced (page text from browser.navigate, a file read with files.read ...). `text` takes that task's text: {\"$ref\": {\"task\": \"<id>\", \"path\": \"<field>\"}}. Returns {\"text\"}: pass it on the same way, for example as the `content` of files.write. This is the way to \"generate a summary\"; it is not for images.",
    "id": "text.summarize",
@@ -4757,6 +4838,10 @@
    "requires_confirmation": false
   },
   "task.list": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "text.render_list": {
    "plugin_id": "builtin",
    "requires_confirmation": false
   },

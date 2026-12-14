@@ -13,6 +13,7 @@ from pai.orchestration.builtins.devices import PLUGIN as DEVICE
 from pai.orchestration.builtins.schedule import PLUGIN as SCHEDULE
 from pai.orchestration.builtins.tasks import PLUGIN as TASK
 from pai.text.builtins import PLUGIN as TEXT
+from pai.textlist.builtins import PLUGIN as TEXT_RENDER
 from pai.transfer.builtins import ARTIFACT_PLUGIN, TRANSFER_PLUGIN
 from pai.vision.builtins import PLUGIN as VISION
 from pai.watch.builtins import PLUGIN as WATCH
@@ -23,6 +24,7 @@ ALL_BUILTIN_PLUGINS: list[BuiltinPlugin] = [
     TASK,
     DEVICE,
     TEXT,
+    TEXT_RENDER,
     ASSIST,
     AGENT,
     WATCH,
