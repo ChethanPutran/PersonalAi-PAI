@@ -15,14 +15,11 @@ class PluginManager {
   PluginManager(NativeModuleRegistry* registry, PermissionManager* permissions)
       : registry_(registry), permissions_(permissions) {}
 
-  std::map<std::string, std::string> Invoke(
+  /// Typed JSON in, typed JSON out (plugin C ABI v2). Never throws: a failure is {"ok": false, "error", "message"}.
+  Json Invoke(
       const std::string& native_module,
       const std::string& capability,
-      const std::map<std::string, std::string>& params);
-
-  std::map<std::string, std::string> RequestPermissions(
-      const std::string& native_module,
-      const std::vector<std::string>& permissions);
+      const Json& params);
 
 private:
   NativeModuleRegistry* registry_;

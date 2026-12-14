@@ -350,8 +350,9 @@ namespace pai::plugin
                     r["error"] = "failed";
                 else
                     r["error"] = ToCode(r["error"].get<std::string>());
+                // Every failure carries a message: spell the code out when the plugin gave none.
                 if (!NonEmptyString(r, "message"))
-                    r["message"] = "The action did not succeed";
+                    r["message"] = Humanize(r["error"].get<std::string>());
             }
         }
 
@@ -523,21 +524,13 @@ namespace pai::plugin
 #define PAI_EXPORT __attribute__((visibility("default"))) __attribute__((used))
 #endif
 
-extern "C" PAI_EXPORT int pai_plugin_abi_version(void)
-{
-    return PAI_PLUGIN_ABI_VERSION;
-}
-
-extern "C" PAI_EXPORT pai_plugin_module_t *pai_plugin_module_create(void)
-{
-    return &pai::plugin::detail::g_module;
-}
-
-extern "C" PAI_EXPORT void pai_plugin_module_destroy(pai_plugin_module_t *) {}
-
-// Usage in each plugin:
+// Usage in each plugin, in exactly ONE translation unit (the macro defines the three exported C symbols; a plugin with
+// several source files includes this header everywhere but registers once):
 //   PAI_PLUGIN_REGISTER("pai.shell", ({"shell.exec"}), ({"process"}), &DispatchShell)
 #define PAI_PLUGIN_REGISTER(NAME, CAPS, PERMS, DISPATCH) \
+    extern "C" PAI_EXPORT int pai_plugin_abi_version(void) { return PAI_PLUGIN_ABI_VERSION; } \
+    extern "C" PAI_EXPORT pai_plugin_module_t *pai_plugin_module_create(void) { return &pai::plugin::detail::g_module; } \
+    extern "C" PAI_EXPORT void pai_plugin_module_destroy(pai_plugin_module_t *) {} \
     namespace                                            \
     {                                                    \
         struct AutoRegistrar                             \
