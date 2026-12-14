@@ -1,8 +1,10 @@
-SHELL=plugins/shell/1.0.0/linux/artifact/libpai_shell.so
-FILES=plugins/files/1.0.0/linux/artifact/libpai_files.so
-SCREEN=plugins/screen/1.0.0/linux/artifact/libpai_screen.so
-DESKTOP=plugins/desktop/1.0.0/linux/artifact/libpai_desktop.so
-CAMERA=plugins/camera/1.0.0/linux/artifact/libpai_camera.so
+# The newest version of each plugin (old versions are pruned: plugin_registry/prune.json), so no version is hardcoded.
+newest() { ls -d plugins/"$1"/*/linux/artifact/"$2" | sort -V | tail -1; }
+SHELL=$(newest shell libpai_shell.so)
+FILES=$(newest files libpai_files.so)
+SCREEN=$(newest screen libpai_screen.so)
+DESKTOP=$(newest desktop libpai_desktop.so)
+CAMERA=$(newest camera libpai_camera.so)
 
 
 # Setup: create test files inside an allowed root

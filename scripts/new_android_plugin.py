@@ -20,7 +20,20 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TEMPLATE = ROOT / "plugin_registry/plugins/camera/1.0.0/android"
+
+
+def _template() -> Path:
+    """The Gradle wrapper files to copy: the newest `camera` version that has an Android build (old ones are pruned)."""
+    builds = sorted(
+        (ROOT / "plugin_registry/plugins/camera").glob("*/android"),
+        key=lambda p: tuple(int(x) for x in p.parent.name.split(".")),
+    )
+    if not builds:
+        raise SystemExit("error: no camera/<version>/android in the registry to take the Gradle wrapper from")
+    return builds[-1]
+
+
+TEMPLATE = _template()
 
 SETTINGS = """pluginManagement {
     repositories {

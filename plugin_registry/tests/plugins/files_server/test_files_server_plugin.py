@@ -42,7 +42,7 @@ def test_it_is_a_python_plugin_for_server_devices_only():
 
 
 def test_it_offers_the_desktop_files_capabilities_with_the_same_confirmation_rules_and_more():
-    desktop = {c["id"]: c for c in manifest(REGISTRY / "files" / "1.1.1" / "linux" / "manifest.json")["capabilities"]}
+    desktop = {c["id"]: c for c in manifest(REGISTRY / "files" / latest_version("files") / "linux" / "manifest.json")["capabilities"]}
     server = {c["id"]: c for c in manifest()["capabilities"]}
     assert set(server) == set(MOD.CAPABILITIES) and set(desktop) < set(
         server

@@ -487,7 +487,7 @@ Override by setting `risk` explicitly.
 }
 ```
 
-Both live under `plugin_registry/plugins/camera/1.0.0/{linux,android}/manifest.json`.
+Both live under `plugin_registry/plugins/camera/<version>/{linux,android}/manifest.json`.
 
 ### Shell with a command-prefix precondition
 
@@ -535,7 +535,7 @@ Runs two layers:
 You can also validate a single file:
 
 ```bash
-python -m pai.plugins.manifest_install plugin_registry/plugins/files/1.0.0/manifest.json
+python -m pai.plugins.manifest_install plugin_registry/plugins/files/1.2.3/linux/manifest.json
 ```
 
 ### Lint (advisory)
@@ -543,7 +543,7 @@ python -m pai.plugins.manifest_install plugin_registry/plugins/files/1.0.0/manif
 The same command also emits non-fatal warnings:
 
 ```
-OK  plugin_registry/plugins/browser/1.0.1/manifest.json: browser@1.0.1 (python, server)
+OK  plugin_registry/plugins/browser/1.0.8/linux/manifest.json: browser@1.0.8 (python, server)
     WARN capability 'browser.fillForm': object parameter has no 'properties'
     WARN capability 'browser.book': array parameter has no 'items' schema
 ```

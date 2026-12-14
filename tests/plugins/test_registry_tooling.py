@@ -35,6 +35,11 @@ def registry(tmp_path: Path) -> Path:
     return root
 
 
+def _newest(plugin_dir: Path) -> Path:
+    """The newest version folder of a plugin (old versions are pruned, so no test may name one)."""
+    return max((d for d in plugin_dir.iterdir() if d.is_dir()), key=lambda d: tuple(int(x) for x in d.name.split(".")))
+
+
 def _tree(path: Path) -> dict[str, bytes]:
     return {str(p.relative_to(path)): p.read_bytes() for p in sorted(path.rglob("*")) if p.is_file()}
 
@@ -105,7 +110,7 @@ def test_a_version_that_is_not_higher_is_refused(registry: Path, target: str) ->
 
 
 def test_an_existing_version_is_refused(registry: Path) -> None:
-    assert bump.main(["files_server", "1.0.1", "--summary", "x", "--registry", str(registry)]) == 1
+    assert bump.main(["files_server", _newest(registry / "files_server").name, "--summary", "x", "--registry", str(registry)]) == 1
 
 
 def test_the_console_entry_point_imports_without_the_scripts_folder() -> None:
@@ -133,7 +138,7 @@ def test_the_scripts_wrapper_still_runs() -> None:
 
 def _bad_lint_manifest(root: Path) -> Path:
     """A copy of a real manifest whose object parameter has no `properties` (schema-valid, lint-unclean)."""
-    src = REGISTRY / "files_server" / "1.0.0" / "linux" / "manifest.json"
+    src = _newest(REGISTRY / "files_server") / "linux" / "manifest.json"
     raw = json.loads(src.read_text())
     raw["id"] = "lintme"
     # schema-valid, but callers "will guess the shape" (the lint the released browser manifests trip)
