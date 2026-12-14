@@ -880,9 +880,8 @@ async def reload_plugins(
     _admin: str = Depends(get_current_admin),
 ) -> dict[str, Any]:
     pm = context.orchestrator.plugin_manager
-    pm._catalog.clear()
-    await pm._on_initialize()
-    return {"reloaded": True, "plugin_count": len(pm._catalog)}
+    await pm._on_initialize()  # the registry re-discovers every plugin folder itself
+    return {"reloaded": True, "plugin_count": len(pm.get_catalog())}
 
 
 @router.get("/device/{device_id}/{plugin_id}/config")
