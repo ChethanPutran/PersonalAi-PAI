@@ -286,6 +286,10 @@ class DeviceModel(Base):
     allow_resource_reporting: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1", nullable=False)
     # Static hardware profile the device last reported ({"cpu_model", "cores", "ram_total", "gpus", ...}); None = never.
     resource_profile: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # What the device reported about its own folders ({"folders": {"downloads": "/abs", ...}, "volumes": [...]}),
+    # advisory (design PAI-PLG-015); None = never reported.
+    known_folders: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    known_folders_reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

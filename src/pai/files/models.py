@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import posixpath
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class KnownFolder(StrEnum):
@@ -92,3 +93,39 @@ class DeviceFolders(BaseModel):
     plugin_id: str
     allowed_roots: list[str] = Field(default_factory=list)
     known: KnownFolders | None = None
+
+
+_MAX_FOLDER_PATH = 512
+_MAX_VOLUMES = 8
+
+
+def _clean_path(value: object) -> str | None:
+    """An absolute, normalised, bounded path, else None (relative, NUL, too long or odd values are dropped)."""
+    if not isinstance(value, str) or not value.startswith("/") or "\x00" in value or len(value) > _MAX_FOLDER_PATH:
+        return None
+    return posixpath.normpath(value)
+
+
+class KnownFoldersReport(BaseModel):
+    """What a device says about its own layout (design PAI-PLG-015, 5.1). Advisory: it never grants access, and an
+    entry that is not an absolute path, or a name outside the fixed folder set, is dropped, never an error."""
+
+    model_config = ConfigDict(frozen=True)
+
+    folders: dict[KnownFolder, str] = Field(default_factory=dict)
+    volumes: list[str] = Field(default_factory=list)  # extra storage (an SD card), absolute paths
+
+    @field_validator("folders", mode="before")
+    @classmethod
+    def _only_known_absolute(cls, value: object) -> dict[str, str]:
+        if not isinstance(value, dict):
+            return {}
+        kept = {str(k): _clean_path(v) for k, v in value.items() if str(k) in KnownFolder._value2member_map_}
+        return {k: v for k, v in kept.items() if v}
+
+    @field_validator("volumes", mode="before")
+    @classmethod
+    def _bounded_volumes(cls, value: object) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        return [p for p in (_clean_path(v) for v in value[:_MAX_VOLUMES]) if p]

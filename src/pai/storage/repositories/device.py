@@ -370,6 +370,16 @@ class DeviceRepository(BaseRepository[DeviceModel]):
             record.resource_profile = profile
             await self.session.flush()
 
+    async def set_known_folders(self, device_id: str, report: dict[str, Any]) -> bool:
+        """Keep what the device reported about its folders (already validated by KnownFoldersReport)."""
+        record = await self.get(device_id)
+        if record is None:
+            return False
+        record.known_folders = report
+        record.known_folders_reported_at = _utc_now()
+        await self.session.flush()
+        return True
+
     async def set_resource_reporting(self, device_id: str, allow: bool) -> DeviceModel | None:
         record = await self.get(device_id)
         if record is None:

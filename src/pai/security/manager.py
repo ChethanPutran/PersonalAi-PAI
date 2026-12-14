@@ -20,7 +20,7 @@ from pai.common.enums.permission import (
 )
 from pai.common.manager import Manager
 from pai.event_bus.bus import EventBus
-from pai.files import DeviceFolders, PathProblem, PathResolution, ResolvedPath, resolve_path
+from pai.files import DeviceFolders, KnownFolders, PathProblem, PathResolution, ResolvedPath, resolve_path
 from pai.observability.tracer import get_tracer
 from pai.plugins.manifest import PluginManifest
 from pai.security.authorization.context import AuthorizationContext, ManifestFacts, ScopeContext
@@ -29,6 +29,7 @@ from pai.security.authorization.enforcement import enforce
 from pai.security.authorization.request import Actor, AuthorizationRequest, ResourceRef
 from pai.security.permissions.requirement import PermissionRequirement
 from pai.security.remote_access import remote_access_denial
+from pai.storage.repositories.device import DeviceRepository
 from pai.storage.repositories.plugin import UserPluginRepository
 
 from .audit.logger import AuditLogger
@@ -347,6 +348,10 @@ class SecurityManager(Manager):
                     manifest_roots = (policy or {}).get("allowed") or _manifest_filesystem_roots(plugin_manifest)
                     if manifest_roots:
                         scope = scope.model_copy(update={"filesystem_roots": manifest_roots})
+                if not scope.known_folders:
+                    reported = await self._device_known(device_id)
+                    if reported:
+                        scope = scope.model_copy(update={"known_folders": reported})
 
                 for req_ in requirements:
                     res_type = PermissionResource(req_.permission)
@@ -488,7 +493,7 @@ class SecurityManager(Manager):
         scope = scope or ScopeContext()
         policy = await self._device_path_policy(device_id, plugin_id)
         roots = list(scope.filesystem_roots or (policy or {}).get("allowed") or _manifest_filesystem_roots(plugin_manifest))
-        known = known_folders_from(scope.known_folders)
+        known = known_folders_from(scope.known_folders or await self._device_known(device_id))
         home = infer_device_home([*roots, *((policy or {}).get("denied") or [])])
         resolved: list[ResolvedPath] = []
         out = dict(parameters)
@@ -500,6 +505,21 @@ class SecurityManager(Manager):
             out[key] = outcome.path
         return PathResolution(parameters=out, resolved=resolved)
 
+    async def _device_known(self, device_id: str | None) -> dict[str, str]:
+        """What the device reported about its folders ({} when it never did, or when there is no database)."""
+        if not device_id:
+            return {}
+
+        async def _read(session: AsyncSession) -> dict[str, str]:
+            record = await DeviceRepository(session).get(device_id)
+            return dict((getattr(record, "known_folders", None) or {}).get("folders") or {})
+
+        try:
+            return await self._with_session(_read) or {}
+        except Exception as exc:  # noqa: BLE001 - advisory data: unreadable means "not reported", never a denial
+            logger.debug("SecurityManager: reported folders of {} unreadable: {}", device_id, exc)
+            return {}
+
     async def device_folders(self, user_id: str, device_id: str, plugin_id: str) -> DeviceFolders | None:
         """The folders of ONE device for the planner and the plan-time check: the owner's allowed folders for the plugin
         there, else the manifest's own, plus what the device reported. Trusted server data only; None when the plugin
@@ -509,7 +529,13 @@ class SecurityManager(Manager):
             return None
         policy = await self._device_path_policy(device_id, plugin_id)
         roots = list((policy or {}).get("allowed") or _manifest_filesystem_roots(manifest))
-        return DeviceFolders(device_id=device_id, name=device_id, plugin_id=plugin_id, allowed_roots=roots)
+        return DeviceFolders(
+            device_id=device_id,
+            name=device_id,
+            plugin_id=plugin_id,
+            allowed_roots=roots,
+            known=known_folders_from(await self._device_known(device_id)),
+        )
 
     async def _device_path_policy(self, device_id: str | None, plugin_id: str | None) -> dict[str, Any] | None:
         """Path settings the user chose for this plugin on this device, or None when it has none."""
