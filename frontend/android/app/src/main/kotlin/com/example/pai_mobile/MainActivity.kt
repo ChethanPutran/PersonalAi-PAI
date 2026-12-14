@@ -8,6 +8,7 @@ import com.pai.agent.accessibility.OverlayHub
 import com.pai.agent.accessibility.OverlayState
 import com.pai.agent.accessibility.OverlayVoice
 import com.pai.agent.bridge.PluginChannel
+import com.example.pai_mobile.folders.KnownFoldersProbe
 import com.example.pai_mobile.resources.ResourceProbe
 import com.example.pai_mobile.update.UpdateInstaller
 import com.example.pai_mobile.wake.WakeBridge
@@ -102,6 +103,10 @@ class MainActivity : FlutterActivity() {
         // Resource figures for the backend (Dart side: lib/device/resource_reporter.dart)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ResourceProbe.CHANNEL)
             .setMethodCallHandler(ResourceProbe(applicationContext))
+        // Where this phone keeps its public folders, for the backend's folder-name resolver
+        // (Dart side: lib/device/known_folders_reporter.dart)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, KnownFoldersProbe.CHANNEL)
+            .setMethodCallHandler(KnownFoldersProbe(applicationContext))
         // App self-update (PackageInstaller): Dart side is lib/updates/update_installer.dart
         val updateChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
