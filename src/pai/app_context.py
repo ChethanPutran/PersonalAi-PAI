@@ -135,6 +135,10 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     # ── Memory —
     memory_manager = MemoryManager(event_bus=event_bus, config=config.memory)
+    # The recall log keeps recalled text in RAM: only for the dev-only Memory tab (same rule as AdminService.dev_tools_enabled).
+    memory_manager.recall_log.enabled = bool(
+        config.admin.enabled and config.admin.dev_tools and config.app.environment.strip().lower() == "development"
+    )
 
     device_manager = DeviceManager(session_factory=database.factory, event_bus=event_bus, config=config.devices)
     agent_manager = AgentManager(event_bus=event_bus)

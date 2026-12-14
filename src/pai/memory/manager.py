@@ -1135,6 +1135,8 @@ class MemoryManager(Manager):
                     "dropped_risky": self.recall_sanitizer.dropped_risky,
                 },
             )
+            if not self.recall_log.enabled:
+                return result, None
             record = RecallRecord(
                 user_id=user_id,
                 session_id=session_id,

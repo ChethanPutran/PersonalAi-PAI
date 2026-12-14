@@ -52,11 +52,14 @@ class RecallRecord(BaseModel):
 class RecallLog:
     """Ring buffer of :class:`RecallRecord`, newest last."""
 
-    def __init__(self, maxlen: int = MAX_RECORDS) -> None:
+    def __init__(self, maxlen: int = MAX_RECORDS, *, enabled: bool = False) -> None:
         self._records: deque[RecallRecord] = deque(maxlen=maxlen)
+        # Off by default: a production server must not keep recalled text in RAM for a screen nobody can open.
+        self.enabled = enabled
 
     def add(self, record: RecallRecord) -> None:
-        self._records.append(record)
+        if self.enabled:
+            self._records.append(record)
 
     def attach_prompt(
         self, record: RecallRecord, *, block: str, include_failed: bool, filtered: FilteredCounts
