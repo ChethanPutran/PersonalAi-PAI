@@ -23,6 +23,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, Field, ValidationError
 
+from pai.common.enums.llm import LLMProviderName
 from pai.config.models.llm import ModelPrice
 
 _SIZE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([KMB]?)\s*$", re.I)
@@ -243,6 +244,8 @@ def load_registry(path: str | Path) -> ModelRegistry:
 # ───────────────────────────────────────────────────────── checks for the configured models
 
 #: roles whose model must call tools: the planner emits a JSON plan, agents act through tools
+# A local server has no graded reasoning levels (on/off per request), so any level is accepted for its models.
+LOCAL_PROVIDER = LLMProviderName.LOCAL.value
 NEEDS_TOOLS = ("planner", "agent")
 NEEDS_VISION = ("vision",)
 
@@ -278,7 +281,7 @@ def check_configured(
     for role, effort in (reasoning or {}).items():
         model = roles.get(role) or default_model
         info = registry.find_llm(model)
-        if info is not None and effort not in info.reasoning_efforts:
+        if info is not None and effort not in info.reasoning_efforts and info.provider != LOCAL_PROVIDER:
             allowed = ", ".join(info.reasoning_efforts) or "none: its reasoning cannot be controlled"
             out.append(
                 f"llm_reasoning.{role}: {effort!r} is ignored, model {model!r} accepts [{allowed}] (models.yaml reasoning_efforts)"

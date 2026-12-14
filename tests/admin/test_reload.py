@@ -63,6 +63,20 @@ async def test_models_routes_and_prices_apply_live(tmp_path):
     assert (await run(ctx, new))["unchanged"] is True
 
 
+async def test_reasoning_levels_apply_live_per_role(tmp_path):
+    ctx, new = make(tmp_path)
+    router = ctx.orchestrator.planner.llm
+    new.llm_reasoning.planner = "medium"
+    new.llm_reasoning.chat = "none"
+    r = await run(ctx, new)
+    assert r["ok"] and [a["group"] for a in r["applied"]] == ["llm"] and r["restart_required"] == []
+    assert router._reasoning["planner"] == "medium" and router._reasoning["chat"] == "none"
+    assert S.get_path(ctx.running_settings, "llm_reasoning.planner") == "medium"
+    new.llm_reasoning.chat = None  # a role left empty goes back to the model's own default
+    await run(ctx, new)
+    assert "chat" not in router._reasoning
+
+
 async def test_settings_that_need_a_restart_are_listed_and_not_marked_as_running(tmp_path):
     ctx, new = make(tmp_path)
     before_port = S.get_path(ctx.running_settings, "api.port")

@@ -4,9 +4,9 @@ cost is registered in config/models.yaml (see model_registry.py).
 
 from typing import Any
 
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
-from pai.common.enums.llm import LLMModel, LLMProviderName
+from pai.common.enums.llm import LLMModel, LLMProviderName, ReasoningEffort
 
 
 class ModelPrice(BaseModel):
@@ -14,6 +14,49 @@ class ModelPrice(BaseModel):
 
     input_per_million: float = Field(default=0.0, ge=0)
     output_per_million: float = Field(default=0.0, ge=0)
+
+
+_EFFORT_HELP = (
+    "How long the model may think before it answers: none = off (fastest), minimal / low = a short think, "
+    "medium = a normal think, high = a long think (slowest, most careful). Empty = the model's own default. "
+    "A model only takes the values listed for it in config/models.yaml (reasoning_efforts); a local server "
+    "(vLLM) has only on/off, so every level but none means on. Applied live by Reload system."
+)
+
+
+class LLMReasoningConfig(BaseModel):
+    """Per-role reasoning level (design PAI-LLM-010). Planning wants to think; chat replies want speed.
+
+    Role names are the ``llm_routes`` roles. A role left empty keeps the model's own default (for a local server:
+    the global ``llm_provider.thinking``). Other role names are accepted (a custom route) and checked the same way.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    planner: ReasoningEffort | None = Field(
+        default=None, description="Planning (goal to task plan, strict JSON). " + _EFFORT_HELP
+    )
+    chat: ReasoningEffort | None = Field(
+        default=None, description="Chat replies, voice and the fast router (latency matters). " + _EFFORT_HELP
+    )
+    agent: ReasoningEffort | None = Field(default=None, description="Long-running ReAct agents. " + _EFFORT_HELP)
+    admin_ai: ReasoningEffort | None = Field(
+        default=None, description="The admin panel's troubleshooting AI. " + _EFFORT_HELP
+    )
+    vision: ReasoningEffort | None = Field(default=None, description="Image description. " + _EFFORT_HELP)
+
+    @model_validator(mode="after")
+    def _check_custom_roles(self) -> "LLMReasoningConfig":
+        """A custom role's value must be a level too: a typo is an error, not a silently ignored setting."""
+        for value in (self.model_extra or {}).values():
+            if value is not None:
+                ReasoningEffort(value)  # ValueError names the allowed values
+        return self
+
+    def as_map(self) -> dict[str, str]:
+        """role -> level for every role that has one (the shape the router and the registry check take)."""
+        named = {name: getattr(self, name) for name in type(self).model_fields}
+        return {role: str(ReasoningEffort(v)) for role, v in {**named, **(self.model_extra or {})}.items() if v}
 
 
 class LLMCostConfig(BaseModel):
@@ -69,7 +112,7 @@ class LLMProviderConfig(BaseModel):
     local_model_path: str | None = Field(default=None)
     # Local provider only (vLLM / SGLang). Qwen3-style models "think" before answering: slow, and it can use up max_tokens
     # before any reply or JSON plan is written. false (default) sends chat_template_kwargs.enable_thinking=false with every
-    # request; true lets the model think. Applied live by Reload system. Ollama ignores it (use its own `think` setting).
+    # request; true lets the model think. A role with an `llm_reasoning` entry overrides this for its own requests. Applied live by Reload system. Ollama ignores it (use its own `think` setting).
     thinking: bool = Field(
         default=False,
         description="Local provider: let the model think before it answers (Qwen3 style). Off is faster and keeps the planner's JSON inside max_tokens. Sent as chat_template_kwargs.enable_thinking on every request.",

@@ -12,7 +12,7 @@ from typing import Any
 
 from loguru import logger
 
-from pai.common.enums.llm import LLMModel
+from pai.common.enums.llm import LLMModel, LLMProviderName, ReasoningEffort
 from pai.config.models.llm import LLMProviderConfig, ModelPrice
 from pai.observability.tracer import current_span_id, current_trace_id, get_tracer
 
@@ -208,9 +208,11 @@ class LLMRouter:
     # ------------------------------------------------------------------
     # Reasoning effort (per role)
     # ------------------------------------------------------------------
-    # Only providers known to take `reasoning_effort` on /chat/completions get it, and only for models whose
-    # models.yaml entry lists the value (the gateway answers HTTP 400 to a value a model does not take).
-    _REASONING_PROVIDERS = frozenset({"airouter"})
+    # airouter-style gateways take `reasoning_effort` on /chat/completions, and only for models whose models.yaml entry
+    # lists the value (the gateway answers HTTP 400 to a value a model does not take). A local server (vLLM) has no
+    # graded levels, only the chat-template switch `enable_thinking`: any level but "none" turns thinking on.
+    _REASONING_PROVIDERS = frozenset({LLMProviderName.AIROUTER.value})
+    _THINKING_SWITCH_PROVIDERS = frozenset({LLMProviderName.LOCAL.value})
 
     def set_reasoning(
         self, effort_by_role: dict[str, str] | None, supported: dict[str, tuple[str, ...]] | None = None
@@ -219,13 +221,21 @@ class LLMRouter:
         self._reasoning_support = {str(m): tuple(v) for m, v in (supported or {}).items()}
 
     def _apply_reasoning(self, request: LLMRequest, route: str | None, provider: str) -> None:
-        """Add the role's reasoning effort unless the caller already chose one or the model can't take it."""
+        """Add the role's reasoning level unless the caller already chose one or the provider/model can't take it.
+
+        ``planner`` thinks and ``chat`` does not by default (config ``llm_reasoning``); a role with no entry is left
+        to the model (local: the global ``llm_provider.thinking``). A value the caller put in ``request.extra`` wins.
+        """
         effort = self._reasoning.get(route or "")
-        if not effort or provider not in self._REASONING_PROVIDERS or "reasoning_effort" in (request.extra or {}):
+        if not effort:
             return
-        model = str(getattr(request.model, "value", request.model) or "")
-        if effort in self._reasoning_support.get(model, ()):
-            request.extra = {**(request.extra or {}), "reasoning_effort": effort}
+        extra = request.extra or {}
+        if provider in self._REASONING_PROVIDERS:
+            model = str(getattr(request.model, "value", request.model) or "")
+            if "reasoning_effort" not in extra and effort in self._reasoning_support.get(model, ()):
+                request.extra = {**extra, "reasoning_effort": effort}
+        elif provider in self._THINKING_SWITCH_PROVIDERS and "chat_template_kwargs" not in extra:
+            request.extra = {**extra, "chat_template_kwargs": {"enable_thinking": effort != ReasoningEffort.NONE}}
 
     # ------------------------------------------------------------------
     # Provider management

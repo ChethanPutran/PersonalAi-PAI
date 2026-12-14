@@ -16,6 +16,21 @@ class LLMProviderName(StrEnum):
     LOCAL = "local"
 
 
+class ReasoningEffort(StrEnum):
+    """How long a model may think before it answers (the extent of hidden reasoning), per role.
+
+    ``none`` turns reasoning off. The others are increasing budgets: ``minimal``/``low`` = short, ``medium``,
+    ``high`` = longer. A gateway provider takes the value as ``reasoning_effort`` (only values the model lists in
+    models.yaml); a local server only has an on/off switch, so every level but ``none`` means "think".
+    """
+
+    NONE = "none"
+    MINIMAL = "minimal"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
 class LLMModel(StrEnum):
     """Enumeration of supported LLM models."""
 

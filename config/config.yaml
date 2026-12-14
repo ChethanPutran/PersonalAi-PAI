@@ -165,6 +165,18 @@ llm_routes:
   # admin_ai: <model>   # the admin panel's troubleshooting AI (reads traces; keep it on your own model if traces must not leave); left out = the default model
   # vision: <a model with vision in models.yaml>   # image.describe (photos, screenshots); left out = the default model
 
+# How long each role may THINK before it answers (design PAI-LLM-010): none (off) | minimal | low | medium | high.
+# Planning thinks (a better plan is worth a few seconds); chat replies and voice do not (latency matters most).
+# A role left out keeps the model's own default. The values a model takes are listed per model in config/models.yaml
+# (reasoning_efforts; the planner model below accepts none or low, so "medium" would be ignored with a startup warning).
+# airouter: sent as `reasoning_effort`. local (vLLM): only on/off, any level but none turns thinking on for that role
+# (the global llm_provider.thinking is the fallback for a role with no entry). Settings > llm_reasoning; applied live.
+llm_reasoning:
+  planner: low
+  chat: none
+  # agent: none
+  # vision: none
+
 # Rolling summary of a chat's older turns (design PAI-MEM-008). Off by default: when on, the turns older than the last
 # 10 messages are folded into a short guard-checked summary (one small model call in the background, billed to the
 # chat's user) that goes into the planner and reply prompts ahead of the recent messages.
