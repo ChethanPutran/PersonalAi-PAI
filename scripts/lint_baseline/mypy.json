@@ -203,20 +203,11 @@
  "src/pai/devices/resources.py": {
   "index": 2
  },
- "src/pai/documents/formats.py": {
-  "import-not-found": 2
- },
- "src/pai/documents/ocr.py": {
-  "import-not-found": 1
- },
  "src/pai/documents/sheet_write.py": {
   "import-untyped": 2
  },
  "src/pai/documents/tables.py": {
   "import-untyped": 1
- },
- "src/pai/documents/uploads.py": {
-  "import-not-found": 1
  },
  "src/pai/event_bus/bus.py": {
   "unreachable": 1
@@ -460,9 +451,6 @@
  "src/pai/version.py": {
   "operator": 1,
   "type-arg": 1
- },
- "src/pai/voice/providers/vosk_stt.py": {
-  "import-untyped": 1
  },
  "src/pai/voice/session.py": {
   "type-var": 1

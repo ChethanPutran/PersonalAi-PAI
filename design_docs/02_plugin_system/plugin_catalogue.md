@@ -76,11 +76,11 @@ Capability ids shared by several plugins (alternative targets of the same capabi
 
 | Plugin | Where tested | Run for this document? |
 |---|---|---|
-| `files` (native) | `tests/plugins/test_files_native_plugin.py` (7: loads `libpai_files.so` 1.2.1 through the device ctypes adapter; manifest parity, list/read/grep/mkdir/hash/diff/du/archive) | yes, passed |
-| `files_server` | `tests/plugins/test_files_server_plugin.py` (25), `test_document_index.py` (8) | yes, passed |
-| `shell_server` | `tests/plugins/test_shell_server_plugin.py` (8) | yes, passed |
-| `system_server`, `git_server`, `docker_server` | `tests/plugins/test_server_ops_plugins.py` (14) | yes, passed |
-| `browser_linux` | `tests/plugins/test_browser_navigate_http_errors.py` (5: only the `http_failure` helper); `tests/test.html` fixture in each version folder is a manual page | yes (helper only); `navigate`, `fillForm`, `book` are untested |
+| `files` (native) | `plugin_registry/tests/plugins/files/test_files_native_plugin.py` (7: loads `libpai_files.so` 1.2.1 through the device ctypes adapter; manifest parity, list/read/grep/mkdir/hash/diff/du/archive) | yes, passed |
+| `files_server` | `plugin_registry/tests/plugins/files_server` (25), `test_document_index.py` (8) | yes, passed |
+| `shell_server` | `plugin_registry/tests/plugins/shell_server` (8) | yes, passed |
+| `system_server`, `git_server`, `docker_server` | `plugin_registry/tests/plugins/system_server plugin_registry/tests/plugins/git_server plugin_registry/tests/plugins/docker_server plugin_registry/tests/registry/test_registry_server_ops_shared.py` (14) | yes, passed |
+| `browser_linux` | `plugin_registry/tests/plugins/browser_linux/test_browser_navigate_http_errors.py` (5: only the `http_failure` helper); `tests/test.html` fixture in each version folder is a manual page | yes (helper only); `navigate`, `fillForm`, `book` are untested |
 | `computer_control_linux` | in-tree `1.0.x/linux/tests` (C++ unit binary with ASan/UBSan, ABI/consent tests, mock portal, private X server + AT-SPI end-to-end) | no |
 | `desktop`, `screen`, `input` | in-tree `tests/test_desktop_1_2_0.py`, `test_screen_1_1_0.py`, `test_input_1_0_0.py` | no |
 | `files_android`, `location`, `contacts`, `device_info`, `phone`, `computer_control_android` | Kotlin unit tests under `<version>/android/src/test/kotlin` (e.g. `FilesPluginTest`, `FileOpsTest`, `LocationRulesTest`, `ContactRulesTest`, `InfoRulesTest`, `ControlRulesTest`); none for `camera_android` sources found | no |

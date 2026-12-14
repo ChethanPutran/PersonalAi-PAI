@@ -26,7 +26,7 @@ server-device plugins are in [server_plugin_adversarial_tests.md](../02_plugin_s
 ## 3. Method and evidence base
 
 - `device/tests`: `489 passed, 1 skipped in 85.54s` (run 2026-12-11, `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest device/tests -q -p no:cacheprovider`).
-- `tests/plugins/test_files_server_plugin.py tests/plugins/test_server_ops_plugins.py tests/plugins/test_shell_server_plugin.py`: `60 passed in 3.04s`.
+- `plugin_registry/tests/plugins/files_server plugin_registry/tests/plugins/system_server plugin_registry/tests/plugins/git_server plugin_registry/tests/plugins/docker_server plugin_registry/tests/registry/test_registry_server_ops_shared.py plugin_registry/tests/plugins/shell_server`: `60 passed in 3.04s`.
 - Eight scratch scripts (kept outside the repository, in the audit scratch folder) drove the real classes in-process with temp directories:
   `t1_invoke.py` (agent frame handler), `t2_install.py` (package, id and checksum handling), `t6_watch_crash.py`, `t7_misc.py`
   (path policy, config store, terminal, transfer), `t8_update.py` (signed manifests, archives, URL policy), and the plugin scripts.

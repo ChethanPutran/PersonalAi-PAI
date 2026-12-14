@@ -140,6 +140,23 @@ def test_the_rules_agree_with_the_workflow_file(rtp):
         assert token.rstrip("/") in wf, f"{token} is in the runner's rules but not in tests.yml (keep them in step)"
 
 
+def test_registry_paths_need_the_backend_side_and_agree_with_its_workflow(rtp):
+    for f in (
+        "plugin_registry/tests/registry/test_registry_structure.py",
+        "plugin_registry/plugins/files_server/1.1.7/linux/manifest.json",
+        "src/pai/plugins/bump.py",
+        "device/src/pai_device/plugins/x.py",
+        "scripts/bump_plugin.py",
+        ".github/workflows/plugin-manifests.yml",
+    ):
+        assert rtp.sides_for([f]) == {"backend": True, "frontend": False}, f
+    assert rtp.sides_for(["plugin_registry/README.md"]) == {"backend": False, "frontend": False}
+    wf = (Path(rtp.REPO) / rtp.REGISTRY_WORKFLOW).read_text()
+    for token in (*rtp.REGISTRY_PREFIXES, *rtp.REGISTRY_FILES):
+        assert token in wf, f"{token} is in the runner's registry rules but not in plugin-manifests.yml"
+    assert "plugin_registry/tests" in rtp.discover()
+
+
 def test_plan_flags_win_and_unknown_diff_means_both(rtp):
     both = {"backend": True, "frontend": True}
     assert rtp.plan_run(None, True, ["README.md"])[0] == both

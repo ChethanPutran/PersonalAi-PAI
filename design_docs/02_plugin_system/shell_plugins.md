@@ -12,7 +12,7 @@
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [plugin_catalogue.md](plugin_catalogue.md), [manifest_and_schema.md](manifest_and_schema.md); security module (consent binding, risk) |
-| Implementation references | `plugin_registry/plugins/shell/1.0.2/linux/manifest.json` + `libpai_shell.so`, `plugin_registry/plugins/shell_server/1.0.0/linux/artifact/shell_server_plugin.py` (174 lines), `src/pai/planning/goal_decomposer.py` (`_check_precondition`), `src/pai/security/guards/plugin_guard.py`, `tests/plugins/test_shell_server_plugin.py` |
+| Implementation references | `plugin_registry/plugins/shell/1.0.2/linux/manifest.json` + `libpai_shell.so`, `plugin_registry/plugins/shell_server/1.0.0/linux/artifact/shell_server_plugin.py` (174 lines), `src/pai/planning/goal_decomposer.py` (`_check_precondition`), `src/pai/security/guards/plugin_guard.py`, `plugin_registry/tests/plugins/shell_server` |
 
 ## 2. Problem
 
@@ -28,7 +28,7 @@ text to a shell, and always asks the user.
 
 ## 4. Implementation status
 
-Partially Implemented. `shell_server` Verified: `tests/plugins/test_shell_server_plugin.py` (8 tests: whitelisted command runs in default folder, metacharacters and unlisted commands refused, changing options refused, env whitelist replaces the default, `cwd` jail, timeout/missing program, secret blanking, "the manifest whitelist matches the code") passed 2026-12-11. Native `shell`: no test found in `tests/`, `device/tests` or the plugin folder (only a reference in `plugin_registry/tests/test_plugins.sh`, not run).
+Partially Implemented. `shell_server` Verified: `plugin_registry/tests/plugins/shell_server` (8 tests: whitelisted command runs in default folder, metacharacters and unlisted commands refused, changing options refused, env whitelist replaces the default, `cwd` jail, timeout/missing program, secret blanking, "the manifest whitelist matches the code") passed 2026-12-11. Native `shell`: no test found in `tests/`, `device/tests` or the plugin folder (only a reference in `plugin_registry/tests/test_plugins.sh`, not run).
 
 ## 5. Known limitations
 

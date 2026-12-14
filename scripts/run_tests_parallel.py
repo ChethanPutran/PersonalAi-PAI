@@ -101,8 +101,9 @@ def discover(repo: Path = REPO) -> list[str]:
     for d in sorted((repo / "tests").iterdir()):
         if d.is_dir() and d.name != "__pycache__" and f"tests/{d.name}" != LEAKS and any(d.rglob("test_*.py")):
             dirs.append(f"tests/{d.name}")
-    if (repo / "device" / "tests").is_dir():
-        dirs.append("device/tests")
+    for extra in EXTRA_TEST_DIRS:
+        if (repo / extra).is_dir():
+            dirs.append(extra)
     return sorted(dirs, key=lambda p: -sum(1 for _ in (repo / p).rglob("test_*.py")))
 
 
@@ -143,6 +144,12 @@ FRONTEND = "frontend"
 BACKEND_PREFIXES = ("src/", "tests/", "device/", "prompts/", "config/", "scripts/")
 BACKEND_FILES = ("pyproject.toml", "uv.lock", "pytest.ini")
 WORKFLOW = ".github/workflows/tests.yml"
+# `plugin_registry/tests` (the registry's own tests) is run by plugin-manifests.yml, not tests.yml: what it reads
+# is what that workflow's `paths:` filter lists, and a test keeps the two in step.
+EXTRA_TEST_DIRS = ("device/tests", "plugin_registry/tests")
+REGISTRY_WORKFLOW = ".github/workflows/plugin-manifests.yml"
+REGISTRY_PREFIXES = ("plugin_registry/", "src/pai/plugins/", "device/src/pai_device/plugins/")
+REGISTRY_FILES = ("scripts/bump_plugin.py", "src/pai/version.py", "pyproject.toml")
 _FLUTTER_COUNT = re.compile(r"\+(\d+)(?: ~(\d+))?(?: -(\d+))?: ")
 
 
@@ -152,13 +159,15 @@ def sides_for(files: Sequence[str]) -> dict[str, bool]:
     for f in files:
         if f == WORKFLOW:
             backend = frontend = True
+        elif f == REGISTRY_WORKFLOW:
+            backend = True
         elif f.endswith(".md"):
             continue
         elif f.startswith("frontend/"):
             frontend = True
         elif f == "scripts/check_commit_msg.py":
             continue
-        elif f.startswith(BACKEND_PREFIXES) or f in BACKEND_FILES:
+        elif f.startswith(BACKEND_PREFIXES + REGISTRY_PREFIXES) or f in BACKEND_FILES + REGISTRY_FILES:
             backend = True
     return {"backend": backend, "frontend": frontend}
 

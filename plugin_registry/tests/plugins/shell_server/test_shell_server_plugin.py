@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 PLUGIN = (
-    Path(__file__).resolve().parents[2]
-    / "plugin_registry/plugins/shell_server/1.0.1/linux/artifact/shell_server_plugin.py"
+    Path(__file__).resolve().parents[3]
+    / "plugins/shell_server/1.0.1/linux/artifact/shell_server_plugin.py"
 )
 spec = importlib.util.spec_from_file_location("shell_server_under_test", PLUGIN)
 SH = importlib.util.module_from_spec(spec)

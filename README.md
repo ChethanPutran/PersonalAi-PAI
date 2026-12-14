@@ -303,7 +303,7 @@ To add a plugin:
 3. Check version rules, then publish a change to an existing plugin as a new version:
    ```bash
    uv run pai-check-plugin-versions
-   python scripts/bump_plugin.py desktop patch
+   python scripts/bump_plugin.py desktop patch --summary "what changed"
    ```
    A plugin version that exists on `main` is immutable. A change needs a new version and a `changelog.summary`.
 4. `src/pai/plugins/manifest.schema.json` mirrors the Pydantic models in `manifest_models.py`; change both together.
@@ -432,7 +432,7 @@ Three independent version axes are defined in one place, `[tool.pai.versions]` a
 ```bash
 uv run pai-sync-versions --write                              # update every copy (pai/version.py, pubspec.yaml, …)
 uv run pai-check-plugin-versions                              # manifests valid; a released plugin version never changes
-python scripts/bump_plugin.py desktop patch                   # publish a change as a NEW plugin version
+python scripts/bump_plugin.py desktop patch --summary "what changed"                   # publish a change as a NEW plugin version
 uv run pai-package-plugin plugin/desktop/v1.2.0 --out dist    # what a release publishes
 ```
 

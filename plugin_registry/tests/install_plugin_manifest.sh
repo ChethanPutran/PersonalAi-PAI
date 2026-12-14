@@ -75,7 +75,8 @@ echo "validating manifests under: $TARGET_DIR"
 echo
 
 set +e
-python -m pai.plugins.manifest_install "$TARGET_DIR"
+# Released manifests are immutable, so their old lint findings are baselined; a NEW finding fails.
+python -m pai.plugins.manifest_install --lint-baseline "$REPO_ROOT/plugin_registry/lint_baseline.json" "$TARGET_DIR"
 rc=$?
 set -e
 
