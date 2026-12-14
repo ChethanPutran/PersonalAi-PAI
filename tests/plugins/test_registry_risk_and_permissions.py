@@ -3,9 +3,15 @@
 Complements ``tests/security/test_manifest_permissions_resolve.py`` (permissions resolve) and
 ``tests/plugins/test_manifest_postconditions.py``: here the registry's own declarations are held to the risk registry.
 
-Manifests of RELEASED versions are immutable, so a gap in one cannot be fixed in place (it needs a new version). Known
-gaps are listed in ``registry_risk_known_gaps.json`` as ``<rule> <folder>/<version>/<platform> <capability>``: a NEW gap fails, and an
-entry whose gap no longer exists must be removed (a ratchet, like ``scripts/lint_baseline``).
+Manifests of RELEASED versions are immutable, so a gap in one cannot be fixed in place (it needs a new version). Only
+the NEWEST version of each ``<folder>/<platform>`` is judged: it is what the registry offers, and an older one is
+superseded history that can never change. Known gaps are listed in ``registry_risk_known_gaps.json`` as
+``<rule> <folder>/<version>/<platform> <capability>``: a NEW gap fails, and an entry whose gap no longer exists must be
+removed (a ratchet, like ``scripts/lint_baseline``).
+
+A capability that asks first (``requireConfirmation`` or HIGH risk, declared or in the risk registry) must also say why
+(``confirmationReason``): the dialog shows it. Gaps of that kind (native plugins, being fixed) are listed in
+``registry_confirmation_reason_known_gaps.json`` with the same ratchet.
 """
 
 from __future__ import annotations
@@ -31,10 +37,25 @@ class Entry:
     raw: dict
 
 
-ENTRIES = [
-    Entry(str(p.parents[2].relative_to(PLUGINS) / p.parents[1].name / p.parents[0].name), json.loads(p.read_text()))
-    for p in sorted(PLUGINS.glob("*/*/*/manifest.json"))
-]
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def _newest_per_platform() -> list[Entry]:
+    """The highest version of every ``<folder>/<platform>`` (platforms of one folder are versioned independently)."""
+    newest: dict[tuple[str, str], Path] = {}
+    for p in sorted(PLUGINS.glob("*/*/*/manifest.json")):
+        folder, version, platform = p.parents[2].name, p.parents[1].name, p.parents[0].name
+        held = newest.get((folder, platform))
+        if held is None or _version_key(version) > _version_key(held.parents[1].name):
+            newest[(folder, platform)] = p
+    return [
+        Entry(f"{p.parents[2].name}/{p.parents[1].name}/{p.parents[0].name}", json.loads(p.read_text()))
+        for p in sorted(newest.values())
+    ]
+
+
+ENTRIES = _newest_per_platform()
 ORDER = {RiskLevel.LOW.value: 0, RiskLevel.MEDIUM.value: 1, RiskLevel.HIGH.value: 2, RiskLevel.CRITICAL.value: 3}
 ASKS_AT_OR_ABOVE = ORDER[RiskLevel.HIGH.value]
 
@@ -44,7 +65,7 @@ def _caps(e: Entry) -> list[tuple[str, dict]]:
 
 
 KNOWN_GAPS = Path(__file__).with_name("registry_risk_known_gaps.json")
-RULES = ("understated-risk", "no-confirmation", "path-without-filesystem")
+KNOWN_REASON_GAPS = Path(__file__).with_name("registry_confirmation_reason_known_gaps.json")
 
 
 def findings(e: Entry) -> set[str]:
@@ -65,6 +86,18 @@ def findings(e: Entry) -> set[str]:
     return out
 
 
+def asks_without_reason(e: Entry) -> set[str]:
+    """Capabilities that ask first (declared or by the risk registry) but carry no ``confirmationReason``."""
+    out: set[str] = set()
+    for cid, cap in _caps(e):
+        known = CAPABILITY_RISK_REGISTRY.get(cid)
+        levels = [ORDER[x] for x in (cap.get("risk"), known.value if known else None) if x is not None]
+        asks = cap.get("requireConfirmation") is True or bool(levels and max(levels) >= ASKS_AT_OR_ABOVE)
+        if asks and not str(cap.get("confirmationReason") or "").strip():
+            out.add(f"{e.test_id} {cid}")
+    return out
+
+
 def _known() -> set[str]:
     return set(json.loads(KNOWN_GAPS.read_text(encoding="utf-8")))
 
@@ -79,3 +112,23 @@ def test_every_known_gap_still_exists() -> None:
     live = set().union(*(findings(e) for e in ENTRIES))
     stale = _known() - live
     assert not stale, f"remove from registry_risk_known_gaps.json (fixed or gone): {sorted(stale)}"
+
+
+def _known_reason_gaps() -> set[str]:
+    return set(json.loads(KNOWN_REASON_GAPS.read_text(encoding="utf-8")))
+
+
+def test_there_are_newest_manifests_to_check() -> None:
+    assert len(ENTRIES) >= 15
+
+
+@pytest.mark.parametrize("e", ENTRIES, ids=lambda e: e.test_id)
+def test_every_capability_that_asks_first_says_why(e: Entry) -> None:
+    new = asks_without_reason(e) - _known_reason_gaps()
+    assert not new, "asks first without a confirmationReason (add one in a new version): " + "; ".join(sorted(new))
+
+
+def test_every_known_missing_reason_still_exists() -> None:
+    live = set().union(*(asks_without_reason(e) for e in ENTRIES))
+    stale = _known_reason_gaps() - live
+    assert not stale, f"remove from registry_confirmation_reason_known_gaps.json (fixed or gone): {sorted(stale)}"

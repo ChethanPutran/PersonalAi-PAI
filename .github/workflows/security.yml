@@ -1,4 +1,5 @@
-# Security scans: committed secrets (gitleaks), Python security patterns (bandit) and known-vulnerable dependencies (pip-audit).
+# Security scans: committed secrets (gitleaks), Python security patterns (bandit), known-vulnerable dependencies (pip-audit),
+# Dockerfile lint and misconfiguration (hadolint, trivy config) and workflow security (zizmor).
 #
 # The code base predates these checks, so each one is a ratchet like code-standards.yml: what already exists is recorded in
 # scripts/lint_baseline/ (gitleaks.json, bandit.json, pip_audit.json) and a NEW finding fails. Do not add to a baseline to get
@@ -83,3 +84,46 @@ jobs:
 
       - name: No new advisory compared with the baseline
         run: python scripts/audit_ratchet.py "$RUNNER_TEMP/audit.json"
+
+  dockerfiles:
+    name: dockerfiles
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Config in .hadolint.yaml (warning or worse fails; inline `# hadolint ignore=` lines say why).
+      - name: Hadolint
+        run: |
+          for f in docker/Dockerfile.*; do
+            echo "== $f"
+            docker run --rm -i -v "$PWD/.hadolint.yaml:/.hadolint.yaml:ro" hadolint/hadolint:v2.16.1 hadolint - < "$f"
+          done
+
+      # Misconfiguration scan of the Dockerfiles (not of image contents); ignores in .trivyignore.yaml.
+      - name: Trivy config scan
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w aquasec/trivy:0.58.1 config \
+            --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml --exit-code 1 docker
+
+  workflows:
+    name: workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - run: pip install zizmor==1.33.1
+
+      # Security problems in the workflows themselves (actionlint, in workflow-lint.yml, checks syntax). Judged
+      # exceptions are in .github/zizmor.yml. --offline: no token needed and the result does not depend on GitHub.
+      - name: zizmor
+        run: zizmor --offline --config .github/zizmor.yml --min-severity low .github/workflows

@@ -1,5 +1,7 @@
-"""ISS-0028: every parameter the browser_linux manifest declares is read by the code (camelCase in the manifest,
-snake_case inside the plugin used to disagree: book returned missing_required_param, submit never clicked)."""
+"""ISS-0028: every parameter the browser_linux manifest declares is read by the code (the manifest was camelCase and
+the plugin snake_case: book returned missing_required_param, submit never clicked). Since 1.0.8 the manifest is
+snake_case too (``browser.fill_form``, ``wait_until``, ``submit_selector``, ``start_url``); the old camelCase names
+are still accepted and tested below."""
 
 import asyncio
 import importlib.util
@@ -7,7 +9,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-PLUGIN = Path(__file__).resolve().parents[3] / "plugins" / "browser" / "1.0.7" / "linux"
+PLUGIN = Path(__file__).resolve().parents[3] / "plugins" / "browser" / "1.0.8" / "linux"
 MANIFEST = json.loads((PLUGIN / "manifest.json").read_text())
 
 
@@ -78,29 +80,50 @@ def run(p, cap, params):
     return asyncio.run(p.invoke(cap, params))
 
 
-def test_navigate_reads_url_and_waitUntil(tmp_path):
-    assert set(caps()["browser.navigate"]) == {"url", "waitUntil"}
+def test_navigate_reads_url_and_wait_until(tmp_path):
+    assert set(caps()["browser.navigate"]) == {"url", "wait_until"}
     page = Page()
-    out = run(plugin(page, tmp_path), "browser.navigate", {"url": "https://x.test/", "waitUntil": "networkidle"})
+    out = run(plugin(page, tmp_path), "browser.navigate", {"url": "https://x.test/", "wait_until": "networkidle"})
     assert out["ok"] and page.calls[0][2]["wait_until"] == "networkidle"
 
 
-def test_fillForm_reads_fields_submitSelector_and_screenshot(tmp_path):
-    assert set(caps()["browser.fillForm"]) == {"url", "fields", "submitSelector", "screenshot"}
+def test_the_manifest_declares_snake_case_names_only() -> None:
+    assert "browser.fillForm" not in caps() and "browser.fill_form" in caps()
+    declared = {n for props in caps().values() for n in props}
+    assert not {"waitUntil", "submitSelector", "startUrl"} & declared
+
+
+def test_the_legacy_camel_case_names_still_work(tmp_path):
+    page = Page()
+    out = run(plugin(page, tmp_path), "browser.navigate", {"url": "https://x.test/", "waitUntil": "load"})
+    assert out["ok"] and page.calls[0][2]["wait_until"] == "load"
     page = Page()
     out = run(
         plugin(page, tmp_path),
         "browser.fillForm",
-        {"url": "https://x.test/", "fields": {"#a": "1"}, "submitSelector": "#go", "screenshot": True},
+        {"url": "https://x.test/", "fields": {"#a": "1"}, "submitSelector": "#go"},
+    )
+    assert out["ok"] and ("click", ("#go",), {}) in page.calls
+    out = run(plugin(Page(), tmp_path), "browser.book", {"startUrl": "https://x.test/", "steps": []})
+    assert out["ok"], out
+
+
+def test_fill_form_reads_fields_submit_selector_and_screenshot(tmp_path):
+    assert set(caps()["browser.fill_form"]) == {"url", "fields", "submit_selector", "screenshot"}
+    page = Page()
+    out = run(
+        plugin(page, tmp_path),
+        "browser.fill_form",
+        {"url": "https://x.test/", "fields": {"#a": "1"}, "submit_selector": "#go", "screenshot": True},
     )
     names = [c[0] for c in page.calls]
     assert out["ok"] and ("click", ("#go",), {}) in page.calls and "fill" in names and "screenshot" in names
     assert out["submit"]["clicked"] is True
 
 
-def test_book_reads_startUrl_and_every_step_field_and_action(tmp_path):
+def test_book_reads_start_url_and_every_step_field_and_action(tmp_path):
     props = caps()["browser.book"]
-    assert set(props) == {"startUrl", "steps"}
+    assert set(props) == {"start_url", "steps"}
     step = props["steps"]["items"]["properties"]
     assert set(step) == {"action", "selector", "value", "url", "ms"}
     page = Page()
@@ -113,7 +136,7 @@ def test_book_reads_startUrl_and_every_step_field_and_action(tmp_path):
         {"action": "screenshot"},
     ]
     assert {s["action"] for s in steps} == set(step["action"]["enum"])
-    out = run(plugin(page, tmp_path), "browser.book", {"startUrl": "https://x.test/", "steps": steps})
+    out = run(plugin(page, tmp_path), "browser.book", {"start_url": "https://x.test/", "steps": steps})
     assert out["ok"], out
     seen = [(c[0], c[1]) for c in page.calls]
     assert ("goto", ("https://x.test/",)) in seen and ("goto", ("https://y.test/",)) in seen
@@ -127,14 +150,14 @@ def test_wait_ms_is_milliseconds(tmp_path):
     page = Page()
     t = time.monotonic()
     run(
-        plugin(page, tmp_path), "browser.book", {"startUrl": "https://x.test/", "steps": [{"action": "wait", "ms": 50}]}
+        plugin(page, tmp_path), "browser.book", {"start_url": "https://x.test/", "steps": [{"action": "wait", "ms": 50}]}
     )
     assert time.monotonic() - t < 1.0
 
 
-def test_missing_required_manifest_names_are_reported_by_their_manifest_name(tmp_path):
+def test_missing_required_names_are_reported_by_their_manifest_name(tmp_path):
     out = run(plugin(Page(), tmp_path), "browser.book", {"steps": []})
-    assert out["error"] == "missing_required_param" and "startUrl" in out["message"]
+    assert out["error"] == "missing_required_param" and "start_url" in out["message"]
 
 
 def test_snake_case_still_works(tmp_path):

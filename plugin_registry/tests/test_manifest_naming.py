@@ -5,6 +5,10 @@ matches ``[a-z][a-z0-9]*(_[a-z0-9]+)*``. Released plugin versions are immutable,
 are listed below and may not grow: a NEW name outside the rule fails, and a legacy name that disappears must be removed
 from the list (the test fails until it is). Rename a legacy name only in a new plugin version.
 
+Only the NEWEST version of each ``<folder>/<platform>`` is judged: it is what the registry offers, and an older release
+is superseded history that cannot change. So a name disappears from the lists below as soon as its plugin ships a new
+version without it.
+
 Built-in capabilities (backend) follow the same rule: ``tests/orchestration/test_builtin_quality.py``.
 """
 
@@ -20,14 +24,11 @@ import pytest
 SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
 
-#: Capability ids that predate the rule (plugin id -> ids). `browser.fillForm` never worked: the code answers `fill_form`.
-LEGACY_CAPABILITIES: dict[str, frozenset[str]] = {"browser_linux": frozenset({"browser.fillForm"})}
+#: Capability ids that predate the rule (plugin id -> ids). None are left (`browser.fillForm` became `fill_form` in 1.0.8).
+LEGACY_CAPABILITIES: dict[str, frozenset[str]] = {}
 
 #: Parameter names that predate the rule (plugin id -> "capability:parameter").
 LEGACY_PARAMETERS: dict[str, frozenset[str]] = {
-    "browser_linux": frozenset(
-        {"browser.book:startUrl", "browser.fillForm:submitSelector", "browser.navigate:waitUntil"}
-    ),
     "camera_android": frozenset(
         {
             "camera.capture:maxDimension",
@@ -41,7 +42,6 @@ LEGACY_PARAMETERS: dict[str, frozenset[str]] = {
     "camera_linux": frozenset({"camera.capture:outputPath", "camera.record:durationMs", "camera.record:outputPath"}),
     "files": frozenset({"files.read:maxBytes"}),
     "files_android": frozenset({"files.read:maxBytes", "files.write:createDirs"}),
-    "files_server": frozenset({"files.read:maxBytes"}),
     "input": frozenset(
         {
             "keyboard.type:delayMs",
@@ -72,7 +72,14 @@ def _parameter_names(properties: object, prefix: str = "") -> Iterator[str]:
 
 
 def _manifests() -> list[tuple[str, dict]]:
-    return [(m["id"], m) for m in (json.loads(p.read_text()) for p in sorted(PLUGINS.glob("*/*/*/manifest.json")))]
+    """The manifest of the highest version of every ``<folder>/<platform>`` (platforms are versioned independently)."""
+    newest: dict[tuple[str, str], tuple[tuple[int, ...], Path]] = {}
+    for p in sorted(PLUGINS.glob("*/*/*/manifest.json")):
+        folder, version, platform = p.parents[2].name, p.parents[1].name, p.parents[0].name
+        key = tuple(int(part) for part in version.split("."))
+        if (folder, platform) not in newest or key > newest[(folder, platform)][0]:
+            newest[(folder, platform)] = (key, p)
+    return [(m["id"], m) for m in (json.loads(p.read_text()) for _, p in sorted(newest.values(), key=lambda v: v[1]))]
 
 
 MANIFESTS = _manifests()
@@ -99,7 +106,7 @@ def _bad_parameters() -> dict[str, set[str]]:
 
 
 def test_there_are_manifests_to_check():
-    assert len(MANIFESTS) > 50
+    assert len(MANIFESTS) >= 15
 
 
 def test_no_new_capability_id_breaks_snake_case():

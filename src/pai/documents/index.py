@@ -75,7 +75,9 @@ def allowed_by_policy(path: str, policy: Mapping[str, Any]) -> bool:
 
 
 def chunk_id(user_id: str, device_id: str, path: str, ordinal: int) -> str:
-    return hashlib.sha1(f"{user_id}\x00{device_id}\x00{path}\x00{ordinal}".encode()).hexdigest()
+    # sha256 since 2026-12-14 (was sha1). An id is only an upsert key: a file's chunks are removed by metadata before it is
+    # indexed again, so chunks stored under the old ids need no migration.
+    return hashlib.sha256(f"{user_id}\x00{device_id}\x00{path}\x00{ordinal}".encode()).hexdigest()
 
 
 class DocumentIndex:

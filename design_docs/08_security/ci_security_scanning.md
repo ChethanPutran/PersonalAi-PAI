@@ -48,25 +48,36 @@ A baseline is a debt list, not an approval: never add to it to pass a build. A r
 
 ## 6. Known Limitations
 
-- The pip-audit baseline still holds 8 real advisories: chromadb 0.5.5 (3) and orjson (4), neither with a fixed version listed, and pytest 8.3.2 (1, dev only; the fix is 9.0.3, which needs a newer pytest-asyncio). The upgrade of fastapi 0.110.3 -> 0.168.0, starlette 0.37.2 -> 1.10.0, filelock and certifi removed the other 38. `torch` (local CPU build) cannot be audited.
+- The pip-audit baseline still holds 7 real advisories: chromadb 0.5.5 (3) and orjson (4), neither with a fixed version listed. History: 46 at first; the 2026-12-14 upgrade of fastapi 0.110.3 -> 0.168.0, starlette 0.37.2 -> 1.10.0, filelock and certifi removed 38, and pytest 8.3.2 -> 9.0.3 (with pytest-asyncio 1.5.0, pytest-cov 7.1.0, pytest-xdist 3.9.0 in the lock) removed the last one. `torch` (local CPU build) cannot be audited.
 - FastAPI 0.168 keeps an included router as one opaque `_IncludedRouter` entry in `app.routes`; tests that walk `app.routes` must read the router's own `routes` (`tests/task_events/test_confirmation_socket_route.py` did).
 - The bandit baseline matches by code text, so moving a baselined line can reappear as new; re-baseline with the same command if it was moved unchanged.
 - Gitleaks baseline fingerprints include the commit, so a history rewrite invalidates it.
-- Triage of the bandit baseline (2026-12-14): five of the seven weak-hash findings (B324, sha1 used for ids and dedupe keys) were fixed with `usedforsecurity=False`. The other two, `documents/index.py` `chunk_id` and `documents/uploads.py` `_user_dir`, are left as they were: their hash is a stored id / folder name, so changing it (CodeQL also flags the user id there) needs a data migration, not an edit; `urlopen` in `code_review` now only accepts http(s) URLs (B310 stays listed, the check cannot see the guard). Accepted as they are: B104 bind-all defaults for containers, B108 default folders (not temp files), B314 XML parsing (both parsers already refuse entity definitions), B608 SQL built from `?` placeholders or schema table names, B613 the bidi-character detector regex, B701 Jinja for plain-text prompts, B103 chmod 755 on extracted folders.
+- Triage of the bandit baseline (2026-12-14): the weak-hash findings (B324, sha1 used for ids and dedupe keys) are fixed: five with `usedforsecurity=False`, and the two that hash a user id into stored names (`documents/index.py` `chunk_id`, `documents/uploads.py` `_user_dir`) moved to sha256, with the upload folders renamed on load (`DocumentUploads._migrate_user_dirs`; chunk ids need no migration because a file's chunks are deleted by metadata before it is indexed again). `urlopen` in `code_review` now only accepts http(s) URLs (B310 stays listed, the check cannot see the guard). Accepted as they are: B104 bind-all defaults for containers, B108 default folders (not temp files), B314 XML parsing (both parsers already refuse entity definitions), B608 SQL built from `?` placeholders or schema table names, B613 the bidi-character detector regex, B701 Jinja for plain-text prompts, B103 chmod 755 on extracted folders.
 - Regenerate: `bandit -q -ll -r src device/src -f json -o scripts/lint_baseline/bandit.json`; pip-audit: see the `scripts/audit_ratchet.py` header.
 
 ## 7. To do (not started)
 
 Left over from the original tool list; each would be its own change and design note:
 
-- Hadolint and Trivy on the five `docker/Dockerfile.*` and the built images, in `docker-backend.yml`.
-- zizmor (workflow security) next to actionlint.
-- Coverage reporting with `pytest-cov` (already a dev dependency): report only, no threshold at first.
+- Trivy scan of the BUILT images (vulnerable OS and Python packages inside the image) in `docker-backend.yml`; only the Dockerfile misconfiguration scan exists so far (section 8).
 - Testcontainers for Postgres and Neo4j integration tests.
 - Schemathesis against the OpenAPI schema.
 - Syft SBOM and Cosign signing, once images are published.
 - CodeQL already runs (GitHub default setup); not part of `security.yml`.
 
-## 8. Tests
+## 8. Dockerfile and workflow scans (added 2026-12-14)
+
+Two more jobs in `security.yml`:
+
+- `dockerfiles`: Hadolint 2.16.1 on each `docker/Dockerfile.*` (config `.hadolint.yaml`: a warning fails; DL3008 apt pins and DL3066 non-numeric user are ignored globally with reasons; DL3013 and DL3025 are ignored inline where the shell form or lower bounds are on purpose) and `trivy config` 0.58.1 on `docker/` (HIGH and CRITICAL; `.trivyignore.yaml` lists AVD-DS-0002 for the postgres image only).
+- `workflows`: zizmor 1.33.1, offline, `--min-severity low`, config `.github/zizmor.yml`. Tag pins are accepted for actions (Dependabot keeps them current). Fixed: `${{ github.base_ref }}` spliced into scripts (now env), checkouts without `persist-credentials: false`, `update-tests.yml` without `permissions`.
+- Left on purpose (listed in `zizmor.yml`, ISS-0306): `dangerous-triggers` for `docker-backend.yml` (`workflow_run` only after `tests` passed on main, builds the tested commit), `template-injection` for `release-components.yml` (maintainer-supplied tags and versions) and `cache-poisoning` for `release-plugin.yml`.
+- Not done: scanning the built image contents with Trivy (needs the torch-sized build in CI), Syft SBOM and Cosign.
+
+## 9. Coverage report
+
+`tests.yml` runs the main backend part with `--cov=pai` and writes a markdown table (least covered files first) and the total to the job summary (`[tool.coverage.run] relative_files` keeps paths short). Report only, no threshold: use it to find thin spots in authorization, consent and the device scope before choosing a floor.
+
+## 10. Tests
 
 `.venv/bin/python -m pytest tests/utils/test_audit_ratchet.py -q`

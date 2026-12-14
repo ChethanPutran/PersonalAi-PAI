@@ -1,0 +1,19 @@
+# zizmor (security.yml, job `workflows`). Each entry is a finding judged and left on purpose; see
+# design_docs/08_security/ci_security_scanning.md. A NEW finding anywhere else fails the build.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Tag pins are the repo's convention; Dependabot (github-actions) keeps them current.
+        "*": ref-pin
+  dangerous-triggers:
+    ignore:
+      # workflow_run only after `tests` passed on a push to main; it builds the tested commit and runs no PR code.
+      - docker-backend.yml
+  template-injection:
+    ignore:
+      # Release tooling: inputs are tag names / versions from maintainers. To move to env vars one step at a time.
+      - release-components.yml
+  cache-poisoning:
+    ignore:
+      - release-plugin.yml

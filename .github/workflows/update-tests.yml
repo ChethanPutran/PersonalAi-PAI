@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
     paths: ["device/src/pai_update/**", "device/tests/update/**"]
+permissions:
+  contents: read
 jobs:
   python:
     runs-on: ubuntu-latest

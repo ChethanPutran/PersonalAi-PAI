@@ -112,6 +112,7 @@ jobs:
               pytest tests -q -p no:cacheprovider -n auto --dist loadfile
               --ignore=tests/leaks --ignore=tests/consent
               --ignore=tests/memory/test_memory.py --ignore=tests/tasks/test_task_fail_undelivered.py
+              --cov=pai --cov-report=
           - part: consent
             command: pytest tests/consent -q -p no:cacheprovider
           - part: leaks
@@ -153,10 +154,34 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install ./device                       # pai-device is a local package (uv workspace member), not on PyPI
+          pip install --force-reinstall --no-deps ./device   # a cached env holds the same version with OLD device code; pip alone would skip it
           pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1   # xdist: the main part runs on every core
+
+      # Only the main part, and removed again at the end: when pytest-cov was part of the cached installation the
+      # leaks part (memory growth, limit 800 KB) failed with 3.8 MB in PR #382. Cause not investigated.
+      - name: Install pytest-cov (main part only)
+        if: matrix.part == 'main'
+        run: pip install pytest-cov==5.0.0
 
       - name: Tests (${{ matrix.part }})
         run: ${{ matrix.command }}
+
+      # Report only, no threshold: coverage tells where tests are thin (security paths first), it does not gate merges.
+      # The main part measures `src/pai`; pytest-cov combines the xdist workers' data itself.
+      - name: Coverage summary (main part)
+        if: always() && matrix.part == 'main'
+        run: |
+          {
+            echo "### Backend coverage (src/pai, main test part)"
+            coverage report --format=markdown --skip-covered --sort=cover | head -60
+            echo
+            echo "Total: $(coverage report --format=total)%"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Keeps the installation that actions/cache saves at the end of the job free of the coverage tools.
+      - name: Remove pytest-cov again (main part only)
+        if: always() && matrix.part == 'main'
+        run: pip uninstall -y pytest-cov coverage
 
   # One stable check name for branch protection: it passes when every part passed and is skipped with the parts.
   backend:

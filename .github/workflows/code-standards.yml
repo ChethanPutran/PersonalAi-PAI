@@ -51,7 +51,9 @@ jobs:
 
       - name: New Python files are formatted
         if: github.event_name == 'pull_request'
-        run: python scripts/lint_ratchet.py format-new --base "origin/${{ github.base_ref }}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python scripts/lint_ratchet.py format-new --base "origin/${BASE_REF}"
 
   mypy:
     name: mypy

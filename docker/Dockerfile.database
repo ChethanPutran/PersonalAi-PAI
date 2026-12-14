@@ -7,5 +7,7 @@ ENV POSTGRES_USER=pai \
     POSTGRES_DB=pai
 # Not published on the host by default; the backend reaches it as pai-database:5432 on the compose network.
 EXPOSE 5432
+# the shell form is needed: $POSTGRES_USER / $POSTGRES_DB are expanded by the shell
+# hadolint ignore=DL3025
 HEALTHCHECK --interval=5s --timeout=3s --retries=10 \
   CMD pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" || exit 1
