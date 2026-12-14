@@ -8,9 +8,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from registry_kit import latest_version
 
 REGISTRY = Path(__file__).resolve().parents[3] / "plugins" / "browser"
-PLUGIN = REGISTRY / "1.0.6" / "linux"
+PLUGIN = REGISTRY / latest_version("browser") / "linux"  # the newest keeps the fix
 
 
 def load():
@@ -101,9 +102,22 @@ def test_navigate_returns_the_failure_for_429_and_the_page_for_200():
     assert good["ok"] is True and good["status"] == 200 and good["text"].startswith("Our systems")
 
 
+def _is_pruned(version: str) -> bool:
+    """A released version is immutable; once pruned it is gone from plugins/ and recorded in prune.json."""
+    pruned = json.loads((REGISTRY.parents[1] / "prune.json").read_text())["pruned"]
+    return any(e["folder"] == "browser" and e["version"] == version for e in pruned)
+
+
 def test_the_new_version_is_declared_with_a_changelog_and_the_old_one_is_untouched():
-    m = json.loads((PLUGIN / "manifest.json").read_text())
-    assert m["version"] == "1.0.6" and m["changelog"]["summary"] and m["changelog"]["fixes"]
-    old = json.loads((REGISTRY / "1.0.5" / "linux" / "manifest.json").read_text())
-    assert old["version"] == "1.0.5"
-    assert "http_failure" not in (REGISTRY / "1.0.5" / "linux" / "artifact" / "browser_plugin.py").read_text()
+    new_dir = REGISTRY / "1.0.6" / "linux"
+    if new_dir.exists():
+        m = json.loads((new_dir / "manifest.json").read_text())
+        assert m["version"] == "1.0.6" and m["changelog"]["summary"] and m["changelog"]["fixes"]
+    else:
+        assert _is_pruned("1.0.6")
+    old_dir = REGISTRY / "1.0.5" / "linux"
+    if old_dir.exists():
+        assert json.loads((old_dir / "manifest.json").read_text())["version"] == "1.0.5"
+        assert "http_failure" not in (old_dir / "artifact" / "browser_plugin.py").read_text()
+    else:
+        assert _is_pruned("1.0.5")

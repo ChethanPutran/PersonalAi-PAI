@@ -14,9 +14,16 @@ from pai.common.enums.permission import Origin
 from pai.plugins.manifest_install import load_manifest_file
 from pai.security.authorization.context import ScopeContext
 
-_M = load_manifest_file(
-    Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "files" / "1.0.0" / "linux" / "manifest.json"
-)
+_PLUGINS = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins"
+
+
+def _newest_linux_manifest(plugin: str) -> Path:
+    """The newest version of a plugin that ships a linux build (old versions are pruned, so never hardcode one)."""
+    versions = [d for d in (_PLUGINS / plugin).iterdir() if (d / "linux" / "manifest.json").is_file()]
+    return max(versions, key=lambda d: tuple(int(x) for x in d.name.split("."))) / "linux" / "manifest.json"
+
+
+_M = load_manifest_file(_newest_linux_manifest("files"))
 MANIFEST = SimpleNamespace(
     get_capability=lambda c: next((x for x in _M.capabilities if x.id == c), None), metadata=_M.metadata
 )
@@ -105,9 +112,7 @@ async def test_a_required_path_cannot_be_left_out(security):
 
 # ---- camera: approved capture must not be denied, but an outputPath is contained
 
-_C = load_manifest_file(
-    Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "camera" / "1.0.0" / "linux" / "manifest.json"
-)
+_C = load_manifest_file(_newest_linux_manifest("camera"))
 CAMERA = SimpleNamespace(
     get_capability=lambda c: next((x for x in _C.capabilities if x.id == c), None), metadata=_C.metadata
 )

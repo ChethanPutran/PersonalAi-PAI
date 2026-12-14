@@ -158,8 +158,14 @@ def test_the_parameter_type_enum_matches_the_model():
 # ── the schema rejects what the models reject (and accepts what they accept) ─
 
 
+def _newest_desktop_manifest() -> Path:
+    """The newest `desktop` manifest (old versions are pruned, so the tests must not name one)."""
+    desktop = [p for p in MANIFESTS if p.parts[-4] == "desktop"]
+    return max(desktop, key=lambda p: tuple(int(x) for x in p.parts[-3].split(".")))
+
+
 def good() -> dict:
-    return copy.deepcopy(json.loads(next(p for p in MANIFESTS if "desktop/1.2.0" in p.as_posix()).read_text()))
+    return copy.deepcopy(json.loads(_newest_desktop_manifest().read_text()))
 
 
 def mutate(fn):

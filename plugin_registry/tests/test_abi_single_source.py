@@ -17,9 +17,11 @@ HOST_CMAKE = [
 
 
 def _superseded_release(p: Path) -> bool:
-    """A header inside an older, released plugin version: those folders never change (immutable), so they keep the copy
-    they shipped with. Only the newest version of each plugin has to use the shared header."""
+    """A header inside an older, released plugin version (or an archived, pruned one): those folders never change (immutable), so they
+    keep the copy they shipped with. Only the newest version of each plugin has to use the shared header."""
     parts = p.relative_to(ROOT).parts
+    if parts[:2] == ("plugin_registry", "archive"):
+        return True  # pruned versions (plugin_registry/prune.json) keep the copy they shipped with
     if parts[:2] != ("plugin_registry", "plugins"):
         return False
     versions = [d.name for d in (ROOT / "plugin_registry/plugins" / parts[2]).iterdir() if d.is_dir()]

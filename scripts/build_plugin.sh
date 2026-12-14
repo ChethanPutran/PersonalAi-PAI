@@ -5,7 +5,7 @@
 #   scripts/build_plugin.sh <plugin-dir> <version>
 #
 # Example:
-#   scripts/build_plugin.sh plugin_registry/plugins/camera/1.0.0/android 1.0.0
+#   scripts/build_plugin.sh plugin_registry/plugins/camera/1.0.3/android 1.0.3
 #
 # Output: <plugin-dir>/artifact/plugin.dex
 set -euo pipefail

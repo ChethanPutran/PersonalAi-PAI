@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 import pytest
-from registry_kit import ENTRIES, Entry, version_key
+from registry_kit import ENTRIES, REGISTRY, Entry, version_key
 
 # The registry stands on its own (no `pai` import): these are ITS copies of the platform and device-type vocabulary.
 # `tests/plugins/test_registry_vs_backend.py` fails if they drift from the backend's enums.
@@ -23,7 +23,9 @@ DEVICE_TYPES_BY_PLATFORM = {
 
 
 def test_the_registry_is_not_empty() -> None:
-    assert len(ENTRIES) >= 60
+    # Old versions are pruned (plugin_registry/prune.json), so count plugins, not versions: every folder has a manifest.
+    folders = {p.name for p in REGISTRY.iterdir() if p.is_dir()}
+    assert len(folders) >= 15 and {e.folder for e in ENTRIES} == folders
 
 
 @pytest.mark.parametrize("e", ENTRIES, ids=lambda e: e.test_id)

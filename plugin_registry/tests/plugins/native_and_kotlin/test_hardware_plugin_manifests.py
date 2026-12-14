@@ -17,7 +17,7 @@ NO_REASON_IN_RELEASED = {f"files/{v}/linux" for v in ("1.0.0", "1.1.0", "1.1.1",
 
 
 def test_the_hardware_plugins_were_found() -> None:
-    assert {e.raw["type"] for e in HARDWARE} == {"native", "kotlin"} and len(HARDWARE) >= 40
+    assert {e.raw["type"] for e in HARDWARE} == {"native", "kotlin"} and len(HARDWARE) >= 25
 
 
 @pytest.mark.parametrize("e", HARDWARE, ids=lambda e: e.test_id)
